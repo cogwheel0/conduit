@@ -35,6 +35,8 @@ final class HermesPendingDesktopDecision {
     this.questions = const <HermesClarifyQuestion>[],
     this.profile,
     this.connectionId,
+    this.approvalKind,
+    this.access,
   });
 
   final String origin;
@@ -61,6 +63,11 @@ final class HermesPendingDesktopDecision {
   /// Saved Hermes connection that raised the decision. Null for records
   /// written before saved connections existed; those match by origin alone.
   final String? connectionId;
+
+  /// An approval for a sandbox's folder (`access`) or site (`network`), and
+  /// a folder's access (`read`, `read_write`): its card's words and answers.
+  final String? approvalKind;
+  final String? access;
 
   /// Whether this record belongs to [connectionId] (null matches any).
   bool belongsTo(String? connectionId) =>
@@ -96,6 +103,8 @@ final class HermesPendingDesktopDecision {
       'questions': [for (final question in questions) question.toJson()],
     if (profile != null) 'profile': profile,
     if (connectionId != null) 'connection_id': connectionId,
+    if (approvalKind != null) 'approval_kind': approvalKind,
+    if (access != null) 'access': access,
   });
 
   static HermesPendingDesktopDecision? fromStorage(String source) {
@@ -181,6 +190,17 @@ final class HermesPendingDesktopDecision {
           final String id when HermesConnectionProfile.isValidId(id) => id,
           _ => null,
         },
+        approvalKind: kind == HermesPendingDesktopDecisionKind.approval
+            ? switch (value['approval_kind']) {
+                'access' || 'network' => value['approval_kind'] as String,
+                _ => null,
+              }
+            : null,
+        access: switch (value['access']) {
+          'read' || 'read_write' when value['approval_kind'] == 'access' =>
+            value['access'] as String,
+          _ => null,
+        },
       );
     } catch (_) {
       return null;
@@ -223,6 +243,7 @@ final class HermesPendingDecisionStore {
     Iterable<String> sensitiveValues = const <String>[],
     String? profile,
     String? connectionId,
+    ({String kind, String subject, String? access})? approval,
   }) => _serialize(() async {
     final stored = validateHermesOpaqueIdentifier(storedSessionId);
     final runtime = validateHermesOpaqueIdentifier(runtimeId);
@@ -273,7 +294,18 @@ final class HermesPendingDecisionStore {
       // update can never silently drop a bot chat back to the connection.
       profile: profile ?? previous?.profile,
       connectionId: connectionId,
-      prompt: _sanitizePrompt(prompt, sensitiveValues),
+      // A folder's or site's name is kept exactly (its text was made safe
+      // to show already); the sanitizer would fold its spaces.
+      prompt:
+          approval != null && kind == HermesPendingDesktopDecisionKind.approval
+          ? _exactPrompt(prompt, sensitiveValues)
+          : _sanitizePrompt(prompt, sensitiveValues),
+      approvalKind: kind == HermesPendingDesktopDecisionKind.approval
+          ? approval?.kind
+          : null,
+      access: kind == HermesPendingDesktopDecisionKind.approval
+          ? approval?.access
+          : null,
       mcpServer: kind == HermesPendingDesktopDecisionKind.mcpSetup
           ? validateHermesBoundedString(mcpServer, maxCharacters: 128)
           : null,
@@ -395,6 +427,8 @@ final class HermesPendingDecisionStore {
               // profile, or the rebound decision answers under the connection.
               profile: record.profile,
               connectionId: record.connectionId,
+              approvalKind: record.approvalKind,
+              access: record.access,
             )
           : record;
       rebound.removeWhere(
@@ -558,4 +592,32 @@ String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
     safe = String.fromCharCodes(scalars.take(512)).trim();
   }
   return safe.isEmpty ? null : safe;
+}
+
+/// A sandbox approval's text, as `hermesSandboxApprovalSummary` made it, with the
+/// connection's secrets redacted and the stored bound kept; never folded.
+String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
+  if (value == null || value.trim().isEmpty) return null;
+  if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
+  final secrets = sensitiveValues.where((secret) => secret.isNotEmpty);
+  // The text was redacted once already: the text between its markers is
+  // redacted again, never a marker itself, so saving it again changes
+  // nothing. Nothing is cut here but by the marked bound below.
+  final safe = [
+    for (final part in value.split('[REDACTED]'))
+      redactSensitiveValuesInUnicodePrefix(
+        part,
+        sensitiveValues: secrets,
+        maxVisibleScalars: part.runes.length,
+      ),
+  ].join('[REDACTED]');
+  // Replacement markers can outgrow what they replaced: the stored bound is
+  // kept after them, as it is read back.
+  return hermesApprovalBound(
+    String.fromCharCodes([
+      for (final rune in safe.runes)
+        rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
+    ]),
+    512,
+  );
 }

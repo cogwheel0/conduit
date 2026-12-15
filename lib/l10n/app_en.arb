@@ -7518,6 +7518,26 @@
   "@hermesApprovalAlwaysAllow": {
     "description": "Approval option that always permits a Hermes tool call."
   },
+  "hermesApprovalAllowUntilSandboxOff": "Allow Until the Sandbox Is Off",
+  "@hermesApprovalAllowUntilSandboxOff": {
+    "description": "Button on a Hermes approval for a folder or a site: allows it until the sandbox is switched off (Hermes's 'once' answer for these approvals)."
+  },
+  "hermesApprovalAlwaysFolderNote": "Always Allow adds this folder to the profile's sandbox. Hermes won't ask about it again in any chat.",
+  "@hermesApprovalAlwaysFolderNote": {
+    "description": "Shown on a Hermes approval for a folder when Always Allow is offered: what Always Allow does there."
+  },
+  "hermesApprovalAlwaysSiteNote": "Always Allow adds this site to the profile's allowed sites. Hermes won't ask about it again in any chat.",
+  "@hermesApprovalAlwaysSiteNote": {
+    "description": "Shown on a Hermes approval for a site when Always Allow is offered: what Always Allow does there."
+  },
+  "hermesApprovalAccessReadOnly": "Read only",
+  "@hermesApprovalAccessReadOnly": {
+    "description": "On a Hermes approval for a folder: the access asked for is to read its files only."
+  },
+  "hermesApprovalAccessReadWrite": "Read and write",
+  "@hermesApprovalAccessReadWrite": {
+    "description": "On a Hermes approval for a folder: the access asked for is to read and change its files."
+  },
   "hermesClarificationTitle": "Hermes Needs Clarification",
   "@hermesClarificationTitle": {
     "description": "Title of a Hermes card asking the user to clarify a request."

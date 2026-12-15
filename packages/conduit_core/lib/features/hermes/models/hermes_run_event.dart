@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 /// Typed events emitted by the Hermes Agent runs stream
 /// (`GET /v1/runs/{id}/events`) and the chat-completions
@@ -96,6 +97,125 @@ final class HermesApprovalRequested extends HermesRunEvent {
   /// The raw approval payload, preserved for forward-compatibility.
   final Map<String, dynamic> raw;
 }
+
+/// What a sandbox's approval asks for: a folder (`kind: access`, its
+/// `path`, read or read-write) or a site (`kind: network`, its `host`).
+/// Null for a command, and for a request that names no folder or site,
+/// which Hermes's contract refuses.
+({String kind, String subject, String? access})? hermesApprovalTarget(
+  Map<Object?, Object?> payload,
+) {
+  // Untrimmed: `/srv/demo ` and `/srv/demo` can be two folders.
+  String? text(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value : null;
+  return switch (payload['kind']) {
+    'access' => switch (text(payload['path'])) {
+      final path? => (
+        kind: 'access',
+        subject: path,
+        access: switch (payload['access']) {
+          'read' || 'read_write' => payload['access'] as String,
+          _ => null,
+        },
+      ),
+      null => null,
+    },
+    'network' => switch (text(payload['host'])) {
+      final host? => (kind: 'network', subject: host, access: null),
+      null => null,
+    },
+    _ => null,
+  };
+}
+
+/// A command approval's text for its card: the command, else its
+/// description, as sent (the run's approval sanitizer takes it from there).
+/// A folder or site approval's text is `hermesSandboxApprovalSummary`'s.
+String hermesApprovalSummary(Map<Object?, Object?> payload) {
+  String text(Object? value) => value is String ? value.trim() : '';
+  final command = text(payload['command']);
+  return command.isNotEmpty ? command : text(payload['description']);
+}
+
+/// A folder's path or a site's name as an approval card shows it, the same
+/// live and restored. What is approved is what is read, so nothing in it is
+/// folded or trimmed. In order, on the whole name:
+/// - each connection secret and each credential label's value
+///   (`password=…`), found on the name itself, is `[REDACTED]`;
+/// - every character that shows as nothing or as a blank other than a space
+///   (general categories Cc, Cf, Cs, Zl, Zp, and Zs other than U+0020: the
+///   controls, the bidi overrides, isolates and marks, the zero-width and
+///   other spaces) is made visible: a C0 control or DEL by its Control
+///   Pictures symbol (a line break ␊, a tab ␉), any other as `⟨U+2066⟩`;
+/// - [dropSuffix], if the redacted name ends with it, is dropped (empty
+///   when nothing but blanks would be left);
+/// - past [maxCharacters] it is cut on a whole character and marked `…`
+///   ([hermesApprovalBound]);
+/// - with a space at either end, it is quoted.
+String hermesApprovalSubjectText(
+  String name, {
+  Iterable<String> sensitiveValues = const [],
+  int maxCharacters = kMaxHermesApprovalNameCharacters,
+  String? dropSuffix,
+}) {
+  // Secrets and labels found on the name itself and replaced as one, so
+  // neither parts the other; neither cuts it: the only cut is the marked
+  // one below. A suffix is dropped after, so a secret running into it is
+  // matched whole first.
+  var redacted =
+      redactSecretsAndCredentialLabels(
+        name,
+        sensitiveValues: sensitiveValues,
+        keepLines: true,
+      ) ??
+      '[REDACTED]';
+  if (dropSuffix != null && redacted.endsWith(dropSuffix)) {
+    redacted = redacted.substring(0, redacted.length - dropSuffix.length);
+    if (redacted.trim().isEmpty) return '';
+  }
+  final shown = StringBuffer();
+  for (final rune in redacted.runes) {
+    if (!_hiddenInApprovalName.hasMatch(String.fromCharCode(rune))) {
+      shown.writeCharCode(rune);
+    } else if (rune < 0x20) {
+      shown.writeCharCode(0x2400 + rune);
+    } else if (rune == 0x7F) {
+      shown.writeCharCode(0x2421);
+    } else {
+      final code = rune.toRadixString(16).toUpperCase().padLeft(4, '0');
+      shown.write('\u27E8U+$code\u27E9');
+    }
+  }
+  final text = hermesApprovalBound(shown.toString(), maxCharacters);
+  return text.startsWith(' ') || text.endsWith(' ') ? '"$text"' : text;
+}
+
+/// The longest folder or site name an approval card shows, in characters
+/// as shown (a made-visible character counts as its marker).
+const int kMaxHermesApprovalNameCharacters = 240;
+
+final _hiddenInApprovalName = RegExp(
+  r'[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|(?! )\p{Zs}',
+  unicode: true,
+);
+
+/// [text] cut to at most [limit] characters, marked `…` when cut, and never
+/// inside a `[REDACTED]` or `⟨U+…⟩` marker (cut before it instead).
+String hermesApprovalBound(String text, int limit) {
+  final runes = text.runes;
+  if (runes.length <= limit) return text;
+  var head = String.fromCharCodes(runes.take(limit - 1));
+  for (final open in const ['[', '\u27E8']) {
+    final at = head.lastIndexOf(open);
+    final marker = at < 0 ? null : _approvalMarker.matchAsPrefix(text, at);
+    if (marker != null && marker.end > head.length) {
+      head = head.substring(0, at);
+    }
+  }
+  return '$head…';
+}
+
+final _approvalMarker = RegExp(r'\[REDACTED\]|\u27E8U\+[0-9A-F]{4,6}\u27E9');
 
 /// An approval or clarify prompt was answered, timed out, or was withdrawn.
 ///

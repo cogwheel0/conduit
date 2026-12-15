@@ -28,6 +28,8 @@ import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart'
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters;
 
+part 'hermes_approval_summary.dart';
+
 /// Metadata key under which Hermes approval state is stored on an assistant
 /// [ChatMessage]. The value is a map: `{state, approvalId, runId, summary}`.
 const String kHermesApprovalMeta = 'hermesApproval';
@@ -2032,7 +2034,12 @@ void _handleEvent(
         );
         break;
       }
-      final safeSummary = summary == null
+      // A sandbox's folder or site: the summary names it exactly, and is
+      // final (a sanitizer would fold its spaces), and holds no price.
+      final target = hermesApprovalTarget(raw);
+      final safeSummary = target != null
+          ? hermesSandboxApprovalSummary(raw, sensitiveValues: sensitiveValues)
+          : summary == null
           ? null
           : _sanitizeHermesApprovalSummary(
               summary,
@@ -2044,14 +2051,16 @@ void _handleEvent(
       // A paid MCP tool states its price in the approval's command; a REST
       // card shows the description instead, so the price is kept apart.
       final command = raw['command'];
-      final cost = parseHermesApprovalCost([
-        safeSummary,
-        if (command is String)
-          _sanitizeHermesApprovalSummary(
-            command,
-            sensitiveValues: sensitiveValues,
-          ),
-      ]);
+      final cost = target != null
+          ? null
+          : parseHermesApprovalCost([
+              safeSummary,
+              if (command is String)
+                _sanitizeHermesApprovalSummary(
+                  command,
+                  sensitiveValues: sensitiveValues,
+                ),
+            ]);
       updateMessage((m) {
         final meta = Map<String, dynamic>.from(m.metadata ?? const {});
         meta[kHermesApprovalMeta] = {
@@ -2063,6 +2072,14 @@ void _handleEvent(
           if (safeChoices.isNotEmpty) 'choices': safeChoices,
           'executionGeneration': ?executionGeneration,
           if (cost != null) 'cost': cost.toJson(),
+          if (target != null) ...{
+            'approvalKind': target.kind,
+            'subject': hermesApprovalSubjectText(
+              target.subject,
+              sensitiveValues: sensitiveValues,
+            ),
+            'access': ?target.access,
+          },
         };
         return m.copyWith(metadata: meta);
       });
@@ -2248,35 +2265,6 @@ String? _sanitizeHermesStatusDetail(
   );
   if (safe == 'Hermes run failed.' || safe == '[REDACTED]') return null;
   return safe;
-}
-
-String? _sanitizeHermesApprovalSummary(
-  String raw, {
-  required Iterable<String> sensitiveValues,
-}) {
-  String? sanitize(String text, int maxCharacters) {
-    final safe = sanitizeHermesProviderErrorMessage(
-      text,
-      sensitiveValues: sensitiveValues,
-      maxCharacters: maxCharacters,
-    );
-    return safe == 'Hermes run failed.' || safe == '[REDACTED]' ? null : safe;
-  }
-
-  // Credentials go first, across the whole text: a label and its value
-  // can sit on either side of the blank line split below, which stays.
-  raw = redactCredentialLabels(raw, keepParagraphs: true);
-  // Sanitizing folds whitespace: the opening paragraph (where Hermes states
-  // a price) stays apart from the tool's input after it, which must never
-  // read as a price.
-  final split = raw.indexOf('\n\n');
-  if (split < 0) return sanitize(raw, kMaxHermesApprovalSummaryCharacters);
-  final head =
-      sanitize(raw.substring(0, split), kMaxHermesApprovalSummaryCharacters) ??
-      '[REDACTED]';
-  final room = kMaxHermesApprovalSummaryCharacters - head.runes.length - 2;
-  final tail = room <= 0 ? null : sanitize(raw.substring(split + 2), room);
-  return tail == null ? head : '$head\n\n$tail';
 }
 
 /// A clarify payload's questions, stored as [HermesClarifyQuestion.toJson]

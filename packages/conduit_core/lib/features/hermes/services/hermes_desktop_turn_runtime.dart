@@ -341,22 +341,20 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             payload['request_id'] ?? payload['id'],
           );
           if (requestId != null) {
-            final prompt = value('command').isNotEmpty
-                ? value('command')
-                : value('description');
             _persistPendingQuietly(
               _rememberPendingDecision(
                 binding,
                 requestId: requestId,
                 kind: HermesPendingDesktopDecisionKind.approval,
-                prompt: prompt,
+                prompt: _approvalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
+                approval: hermesApprovalTarget(payload),
               ),
             );
             controller.add(
               HermesApprovalRequested(
                 approvalId: requestId,
-                summary: prompt,
+                summary: _approvalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
                 raw: payload,
               ),
@@ -1091,8 +1089,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     };
     if (kind == null) return false;
     final prompt = switch (event.type) {
-      'approval.request' =>
-        event.payload['command'] ?? event.payload['description'],
+      'approval.request' => _approvalSummary(event.payload),
       'clarify.request' => event.payload['question'],
       'secret.request' => event.payload['prompt'] ?? event.payload['env_var'],
       'mcp.setup.request' => event.payload['reason'] ?? event.payload['server'],
@@ -1118,6 +1115,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           : const [],
       sensitiveValues: config.sensitiveValues,
       profile: _sessionProfiles[storedId],
+      approval: hermesApprovalTarget(event.payload),
     );
   }
 
@@ -1136,6 +1134,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     Iterable<Object?> choices = const <Object?>[],
     bool multiSelect = false,
     Iterable<HermesClarifyQuestion> questions = const [],
+    ({String kind, String subject, String? access})? approval,
   }) => HermesPendingDecisionStore.upsert(
     origin: _origin,
     connectionId: config.connectionId,
@@ -1151,6 +1150,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     questions: questions,
     sensitiveValues: config.sensitiveValues,
     profile: _sessionProfiles[binding.storedId],
+    approval: approval,
   );
 
   Future<void> _applySessionOptions(
