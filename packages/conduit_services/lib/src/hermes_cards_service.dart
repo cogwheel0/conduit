@@ -878,6 +878,11 @@ final class HermesCardsService {
       }
       if (decision == null || renewed) {
         _settle(offer, choice: 'deny');
+      } else {
+        // The same request shown again, as it stands now: a reconnect replay
+        // brings the answers another surface locked, which [answer] leaves
+        // out. Its deadline and turn stay.
+        offer.decision = decision;
       }
     }
     if (decision == null) return;
@@ -928,6 +933,9 @@ final class HermesCardsService {
     if (offer == null) return true;
     if (offer.decision.requestId == decision.requestId &&
         offer.decision.runtimeId == decision.runtimeId) {
+      // As it stands now: what another surface locked meanwhile is left out
+      // of the answer ([answer]). Its deadline and turn stay.
+      offer.decision = decision;
       return true;
     }
     if (hermesDecisionsAskTheSame(offer.decision, decision) &&
@@ -1091,8 +1099,18 @@ final class HermesCardsService {
     final turn = offer.turn;
     bool current() =>
         !offer.done && offer.turn == turn && (offer.holds?.call() ?? true);
+    // A question another surface locked keeps its lock, as the core's own
+    // answers leave it out (`hermesClarifyAnswers`): Hermes lays a form's
+    // answers over its locks, so one sent for it would replace it. A window
+    // may not know of the lock yet: a replay keeps its card as it was asked.
+    final locked = {
+      for (final question in decision.questions)
+        if (question.locked) question.id,
+    };
     final answers = <String, String?>{
-      for (final answer in request.answers) answer.questionId: answer.answer,
+      for (final answer in request.answers)
+        if (!locked.contains(answer.questionId))
+          answer.questionId: answer.answer,
     };
     // A plain reply (asked without question text) takes its one answer as
     // a value.

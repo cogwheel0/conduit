@@ -475,6 +475,67 @@ void main() {
       check(answersSent().single['id']).equals('srq-2');
     });
 
+    // A resumed session replays the form with the answers another surface
+    // locked meanwhile: under new ids, or under the same ones (Hermes keeps
+    // a request's id while its locks change, and the core reads a replay
+    // with more locked as news).
+    for (final (name, requestId, runtimeId) in [
+      ('new ids', 'srq-2', 'rt-2'),
+      ('the same ids', 'srq-1', 'rt-stored-1'),
+    ]) {
+      test('a form asked again under $name with a question locked elsewhere '
+          'sends no answer for that question, so the lock stands', () async {
+        List<Map<String, Object?>> questions({required bool locked}) => [
+          <String, Object?>{
+            'qid': 'q1',
+            'question': 'Which pots?',
+            'choices': <String>['Clay', 'Plastic'],
+            'multi_select': true,
+            if (locked) 'locked': true,
+            if (locked) 'answer': '["Clay"]',
+          },
+          <String, Object?>{'qid': 'q2', 'question': 'Which paint?'},
+        ];
+        final put = await askedOf(
+          waitingOn(<String, Object?>{
+            'kind': 'clarification',
+            'questions': questions(locked: false),
+          }),
+        );
+
+        // The same card, the same request.
+        show(
+          waitingOn(<String, Object?>{
+            'kind': 'clarification',
+            'questions': questions(locked: true),
+            'requestId': requestId,
+            'runtimeId': runtimeId,
+          }),
+        );
+        await pumpEventQueue();
+        check(asked()).length.equals(1);
+
+        // The page still shows the question as it was asked, and answers it.
+        final took = await cards.answer(
+          HermesDecisionAnswer(
+            requestId: put.requestId,
+            answers: const <HermesClarifyAnswer>[
+              HermesClarifyAnswer(questionId: 'q1', answer: '["Plastic"]'),
+              HermesClarifyAnswer(questionId: 'q2', answer: 'Teal'),
+            ],
+          ),
+        );
+        check(took.status).equals(HermesDecisionStatus.answered);
+        check(answersSent().single['id']).equals(requestId);
+        check(answersSent().single['result'])
+            .isA<Map<Object?, Object?>>()
+            .deepEquals(<String, Object?>{
+              'answers': <String, Object?>{'q2': 'Teal'},
+              'outcome': 'submitted',
+            });
+      });
+    }
+
     test('an approval on the same answer shows first, as on the app\'s '
         'card; the question follows once it is answered', () async {
       final put = await askedOf(
