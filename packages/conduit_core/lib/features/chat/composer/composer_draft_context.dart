@@ -1,4 +1,7 @@
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseProvider;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -129,7 +132,9 @@ ComposerDraftContext resolveComposerDraftContext(
   AppDatabase? database;
   if (!temporary && !readOnly && !(hermes && hermesIdentity == null)) {
     if (active != null) {
-      if (hermes || !conversationUsesOpenWebUiStorage(active)) {
+      if (chatStorageKindOf(active) == ChatStorageKind.libreChat) {
+        database = read(libreChatDatabaseProvider);
+      } else if (hermes || !conversationUsesOpenWebUiStorage(active)) {
         database = read(directLocalDatabaseProvider);
       } else if (active.userId == null || active.userId == userId) {
         database = read(appDatabaseProvider);
