@@ -2,23 +2,30 @@ import Foundation
 
 /// Where an MCP form card's heading and the server's words sit when the room
 /// is short: above the window with the fields (`fields`), the words in the
-/// window (`message`), or both in it (`all`). Decided from sizes alone, never
-/// from where they sit now, so the same sizes always give the same answer
-/// and the card settles.
+/// window (`message`), or both in it (`all`); and, when even then the window
+/// cannot show one whole row of the form, the line and the buttons too,
+/// below the fields (`buttons`). Decided from sizes alone, never from where they sit
+/// now, so the same sizes always give the same answer and the card settles.
 enum PromptFormTiers {
-  enum Tier: CaseIterable, Equatable { case fields, message, all }
+  enum Tier: CaseIterable, Equatable { case fields, message, all, buttons }
 
-  /// `room`: the height the card gives the heading, the words and the window
-  /// together (the window's bottom in its column), however they sit now.
+  /// `room`: the height the card leaves the heading, the words and the window
+  /// together above the line and the buttons, however they all sit now.
   /// `heading`, `message`: their heights at the card's width, `message` 0
   /// when there are none. `must`: what the window must show whole (the
-  /// first field, or the one typed in). `gap`: the column's spacing. Nil when
-  /// there is nothing to decide from: nothing laid out yet.
-  static func tier(room: Double, heading: Double, message: Double, must: Double, gap: Double) -> Tier? {
+  /// first field, or the one typed in). `gap`: the column's spacing.
+  /// `wholeRow`: the least the window must show whole before the line and
+  /// the buttons join it (the field typed in, or at rest the first field
+  /// from its title to its first control); 0 for none. Nil when there is
+  /// nothing to decide from: nothing laid out yet.
+  static func tier(
+    room: Double, heading: Double, message: Double, must: Double, gap: Double, wholeRow: Double = 0
+  ) -> Tier? {
     guard room > 0, heading > 0, message >= 0, must >= 0, gap >= 0 else { return nil }
     let words = message > 0 ? message + gap : 0
     if room + 0.5 >= heading + gap + words + must { return .fields }
     if room + 0.5 >= heading + gap + must { return .message }
+    if wholeRow > 0 && room + 0.5 < wholeRow { return .buttons }
     return .all
   }
 
@@ -230,7 +237,7 @@ enum PromptFormTiers {
       message.isHidden = prompt.message.isEmpty
       // The heading and the words stay where the tier has them, in the
       // window or above it; only the last form's content goes.
-      body.arrangedSubviews.filter { $0 !== heading && $0 !== message }.forEach { $0.removeFromSuperview() }
+      body.arrangedSubviews.filter { !placed.contains($0) }.forEach { $0.removeFromSuperview() }
       blocks = []
       textFields = []
       rows = []
@@ -259,7 +266,10 @@ enum PromptFormTiers {
       submit.configuration?.title = form?.url == nil ? strings.openWebUiPromptSubmit : strings.terminalOpenInBrowserAction
       submit.isHidden = form?.url == nil && form?.supported != true
       buttons.refresh()
-      setNeedsLayout()
+      // The new content went in after whatever the tier had in the window:
+      // put the heading, the words, the line and the buttons back where the
+      // tier keeps them, around it.
+      hold(tier)
     }
 
     private func note(_ text: String) -> UILabel {
@@ -557,13 +567,19 @@ enum PromptFormTiers {
       // What the window must hold whole: the text field typed in (not its
       // title, which may scroll away first), else the first field.
       let typedIn = activeField.flatMap { $0.isHidden ? nil : $0 }
-      let first = body.arrangedSubviews.first { $0 !== heading && $0 !== message }
+      let first = body.arrangedSubviews.first { !placed.contains($0) }
+      // What sits below the window as the column lays it out, measured
+      // wherever it sits now (in the window, in the last step).
+      let below =
+        column.customSpacing(after: scroll) + divider.bounds.height + gap
+        + (line.isHidden ? 0 : line.sizeThatFits(unbounded).height + gap) + buttons.bounds.height
       let wanted = PromptFormTiers.tier(
-        room: scroll.frame.maxY,
+        room: column.bounds.height - below,
         heading: heading.sizeThatFits(unbounded).height,
         message: messageShown ? message.sizeThatFits(unbounded).height : 0,
         must: min(fits, (typedIn ?? first)?.bounds.height ?? fits),
-        gap: gap)
+        gap: gap,
+        wholeRow: Double(typedIn?.bounds.height ?? first.map(firstRow) ?? 0))
       if let next = gate.offer(wanted) {
         DispatchQueue.main.async { [weak self] in
           guard let self, self.gate.cycleEnded() else { return }
@@ -598,9 +614,23 @@ enum PromptFormTiers {
       }
     }
 
+    /// The first row a person can answer in `content`: a field's title, its
+    /// description and its first control, the top of the block down; other
+    /// content (a link, the can't-show line) whole.
+    private func firstRow(_ content: UIView) -> CGFloat {
+      guard let block = content as? UIStackView,
+        let control = block.arrangedSubviews.first(where: { !($0 is UILabel) && !$0.isHidden })
+      else { return content.bounds.height }
+      return control.frame.maxY
+    }
+
+    /// The views a tier moves between the column and the window, which a
+    /// new form leaves where they are.
+    private var placed: [UIView] { [heading, message, divider, line, buttons] }
+
     private func hold(_ tier: Tier) {
       startedFor = nil
-      for view in [heading, message] { view.removeFromSuperview() }
+      placed.forEach { $0.removeFromSuperview() }
       switch tier {
       case .fields:
         column.insertArrangedSubview(heading, at: 0)
@@ -608,11 +638,20 @@ enum PromptFormTiers {
       case .message:
         column.insertArrangedSubview(heading, at: 0)
         body.insertArrangedSubview(message, at: 0)
-      case .all:
+      case .all, .buttons:
         body.insertArrangedSubview(heading, at: 0)
         body.insertArrangedSubview(message, at: 1)
       }
+      // The line and the buttons: below the window, or, while the field
+      // typed in cannot fit whole above them, in it after the fields.
+      let bottom = tier == .buttons ? body : column
+      for view in [divider, line, buttons] { bottom.addArrangedSubview(view) }
+      column.setCustomSpacing(8, after: scroll)
       message.isHidden = (message.text ?? "").isEmpty
+      if tier == .buttons {
+        // The buttons are below, out of sight: the window says it scrolls.
+        DispatchQueue.main.async { [weak self] in self?.scroll.flashScrollIndicators() }
+      }
       setNeedsLayout()
     }
 
