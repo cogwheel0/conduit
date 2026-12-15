@@ -339,4 +339,24 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertFalse(failed)
     XCTAssertTrue(model.failed)
   }
+
+  func testAFormThatComesBackIsANewArrivalAndOneOfferedAgainInPlaceIsNot() async {
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    let first = model.arrival
+    // Paused and live again in place: the same arrival, what was typed stays.
+    changed(form(reconnecting: true))
+    XCTAssertEqual(model.takeArrival(), .none)
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .none)
+    XCTAssertEqual(model.arrival, first)
+
+    // The page shows another chat, then this one again: a new arrival, and
+    // the card starts from the server's defaults.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    XCTAssertNotEqual(model.arrival, first)
+  }
 }

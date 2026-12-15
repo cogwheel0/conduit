@@ -64,7 +64,10 @@
     /// What was shown last, drawn again when the text size changes (the
     /// monospace font and the buttons' arrangement do not follow it).
     private var last:
-      (prompt: ChatPromptDto, deciding: Bool, failed: Bool, invalidField: String?, strings: ConduitStrings)?
+      (
+        prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, invalidField: String?,
+        strings: ConduitStrings
+      )?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -124,9 +127,10 @@
     required init?(coder: NSCoder) { nil }
 
     func show(
-      _ prompt: ChatPromptDto, deciding: Bool, failed: Bool, invalidField: String? = nil, strings: ConduitStrings
+      _ prompt: ChatPromptDto, arrival: Int = 0, deciding: Bool, failed: Bool, invalidField: String? = nil,
+      strings: ConduitStrings
     ) {
-      last = (prompt, deciding, failed, invalidField, strings)
+      last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
       let fills = prompt.kind == .elicitation
       form.isHidden = !fills
@@ -135,7 +139,8 @@
         decision.isHidden = true
         questions.endTyping()
         questions.isHidden = true
-        form.show(prompt, deciding: deciding, failed: failed, invalidField: invalidField, strings: strings)
+        form.show(
+          prompt, arrival: arrival, deciding: deciding, failed: failed, invalidField: invalidField, strings: strings)
         return
       }
       let asks = prompt.kind == .askUser
@@ -196,8 +201,8 @@
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let last
       else { return }
       show(
-        last.prompt, deciding: last.deciding, failed: last.failed, invalidField: last.invalidField,
-        strings: last.strings)
+        last.prompt, arrival: last.arrival, deciding: last.deciding, failed: last.failed,
+        invalidField: last.invalidField, strings: last.strings)
     }
 
     private func decide(_ approved: Bool) {
@@ -293,8 +298,8 @@
       var shown = false
       if case .card(let waiting) = prompt.shown, !facts.readOnly {
         promptCard.show(
-          waiting, deciding: prompt.deciding != nil, failed: prompt.failed, invalidField: prompt.invalidField,
-          strings: strings)
+          waiting, arrival: prompt.arrival, deciding: prompt.deciding != nil, failed: prompt.failed,
+          invalidField: prompt.invalidField, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
         promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)

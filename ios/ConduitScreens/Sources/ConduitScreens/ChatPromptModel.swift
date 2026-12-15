@@ -46,6 +46,11 @@ public final class ChatPromptModel {
   private var failedFor: Owned?
   /// The prompt the page last said had arrived, while it is shown.
   private var arrived: Owned?
+  /// Counts the arrivals `takeArrival` reported: a card keeps what was
+  /// typed for one arrival, and starts again from the server's defaults
+  /// when the prompt comes back after the page showed another chat. A
+  /// prompt offered again in place (paused, live again) is no new arrival.
+  public private(set) var arrival = 0
   /// The form whose last accept the services refused, and the field they
   /// named: its card says so until it is pressed again or goes.
   private var invalid: (owned: Owned, field: String)?
@@ -105,6 +110,7 @@ public final class ChatPromptModel {
     }
     guard owned != arrived else { return .none }
     arrived = owned
+    arrival += 1
     return shown
   }
 

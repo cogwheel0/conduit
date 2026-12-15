@@ -77,6 +77,9 @@ enum PromptFormTiers {
     private var startedFor: (tier: Tier, height: CGFloat, activeField: String?)?
 
     private var prompt: ChatPromptDto?
+    /// The arrival shown (`ChatPromptModel.arrival`): a new one starts a
+    /// fresh draft.
+    private var arrival = 0
     private var draft = ElicitationDraft([])
     private var strings: ConduitStrings?
     private var deciding = false
@@ -151,9 +154,11 @@ enum PromptFormTiers {
     required init?(coder: NSCoder) { nil }
 
     func show(
-      _ prompt: ChatPromptDto, deciding: Bool, failed: Bool, invalidField: String?, strings: ConduitStrings
+      _ prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, invalidField: String?,
+      strings: ConduitStrings
     ) {
-      let fresh = prompt.id != self.prompt?.id
+      let fresh = prompt.id != self.prompt?.id || arrival != self.arrival
+      self.arrival = arrival
       let paused = prompt.reconnecting && !reconnecting && !fresh
       self.prompt = prompt
       self.strings = strings
