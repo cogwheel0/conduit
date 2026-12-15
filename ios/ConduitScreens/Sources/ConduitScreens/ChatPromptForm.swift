@@ -306,7 +306,9 @@ enum PromptFormTiers {
         let description = note(field.description)
         description.font = .preferredFont(forTextStyle: .footnote)
         description.textColor = .secondaryLabel
-        description.isAccessibilityElement = false
+        // Read once, as its own text after the field's name and before its
+        // control, whatever kind of field it is (as the question card reads
+        // its question).
         stack.addArrangedSubview(description)
       }
       let spoken = field.required ? "\(field.title), \(strings.workspaceValveRequired)" : field.title
@@ -326,7 +328,6 @@ enum PromptFormTiers {
         input.text = draft.text(field.name)
         input.delegate = self
         input.accessibilityLabel = spoken
-        input.accessibilityHint = field.description.isEmpty ? nil : field.description
         input.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         switch (field.kind, field.format) {
         case (.number, _):
