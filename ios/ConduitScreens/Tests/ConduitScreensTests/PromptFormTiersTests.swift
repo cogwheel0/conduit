@@ -34,7 +34,7 @@ final class PromptFormTiersTests: XCTestCase {
       return sizes.heading + gap + (words ? sizes.message + gap : 0) + sizes.fields
     case .message:
       return sizes.heading + gap + (words ? sizes.message + windowGap : 0) + sizes.fields
-    case .all:
+    case .all, .buttons:
       return sizes.heading + windowGap + (words ? sizes.message + windowGap : 0) + sizes.fields
     }
   }
@@ -135,5 +135,38 @@ final class PromptFormTiersTests: XCTestCase {
     XCTAssertEqual(PromptFormTiers.start(target: 2040...2078, window: 83, content: 2078), 1995)
     XCTAssertEqual(PromptFormTiers.start(target: nil, window: 83, content: 2078), 0)
     XCTAssertEqual(PromptFormTiers.start(target: 611...681, window: 0, content: 0), 0)
+  }
+
+  /// The line and the buttons join the window whenever it cannot show one
+  /// whole row of the form: while typing, the field typed in; at rest, the
+  /// first field from its title to its first control. All at the largest
+  /// text, as measured: the heading 62 pt, the words 105.
+  func testTheButtonsJoinTheWindowWhenItCannotShowOneWholeRow() {
+    func tier(room: Double, must: Double, row: Double) -> Tier? {
+      PromptFormTiers.tier(room: room, heading: 62, message: 105, must: must, gap: gap, wholeRow: row)
+    }
+    // Typing, the field 70 pt: a 375 pt card with 300 pt above the keyboard
+    // leaves 53 pt under three button rows.
+    XCTAssertEqual(tier(room: 53, must: 70, row: 70), .buttons)
+    // The iPhone 17 Pro (83 pt left) and an iPhone SE with 327 pt above the
+    // keyboard (80 pt) hold it above the buttons; exactly 70 still does.
+    XCTAssertEqual(tier(room: 83, must: 70, row: 70), .all)
+    XCTAssertEqual(tier(room: 80, must: 70, row: 70), .all)
+    XCTAssertEqual(tier(room: 70, must: 70, row: 70), .all)
+
+    // At rest on an iPhone SE (a 324 pt card between the navigation bar and
+    // a two-line message box): 45 to 60 pt above three button rows, while
+    // Berth's title, description and first choice take 243 pt, and the
+    // whole field 383.
+    for room in [45.0, 53, 60] {
+      XCTAssertEqual(tier(room: room, must: 383, row: 243), .buttons, "\(room) pt at rest")
+    }
+    // With room for that row, the card is as before: the iPhone 17 Pro at
+    // rest has 397 pt, and with 460 the words alone go into the window.
+    XCTAssertEqual(tier(room: 397, must: 383, row: 243), .all)
+    XCTAssertEqual(tier(room: 250, must: 383, row: 243), .all)
+    XCTAssertEqual(tier(room: 460, must: 383, row: 243), .message)
+    // No row to hold (nothing laid out yet): never the last step.
+    XCTAssertEqual(tier(room: 45, must: 383, row: 0), .all)
   }
 }
