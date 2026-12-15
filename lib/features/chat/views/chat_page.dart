@@ -188,6 +188,7 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'chat_timeline_row_rebuild_keys.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
@@ -4051,19 +4052,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _rowBuilderTimeline = timeline;
     _rowBuilderLayout = layoutMetadata;
     _rowBuilderSuppressHaptics = suppressStreamingHaptics;
-    _rowRebuildKeysMemo = List<Object?>.unmodifiable([
-      for (var renderIndex = 0; renderIndex < messageIds.length; renderIndex++)
-        if (timeline.sourceIndexAtRenderIndex(renderIndex) case final index?)
-          (
-            layout: index < layoutMetadata.rows.length
-                ? layoutMetadata.rows[index]
-                : null,
-            isTail: timeline.tailAssistantRenderIndex == renderIndex,
-            suppressStreamingHaptics: suppressStreamingHaptics,
-          )
-        else
-          null,
-    ]);
+    _rowRebuildKeysMemo = buildChatTimelineRowRebuildKeys(
+      timeline: timeline,
+      layoutRows: layoutMetadata.rows,
+      suppressStreamingHaptics: suppressStreamingHaptics,
+    );
     return _rowBuilderMemo = rowBuilder;
   }
 

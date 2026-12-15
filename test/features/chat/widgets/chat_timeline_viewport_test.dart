@@ -21,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+part 'chat_timeline_viewport_extent_tests.dart';
 
 class _TestTextToSpeechController extends TextToSpeechController {
   @override
@@ -862,41 +863,7 @@ void main() {
     );
   }
 
-  _viewportTest('scrolling does not re-estimate the remaining history', (
-    tester,
-  ) async {
-    final controller = _controller(tester);
-    var estimates = 0;
-    final ids = List.generate(10000, (index) => 'synthetic-$index');
-    await tester.pumpWidget(
-      _viewportHost(
-        _viewport(
-          controller: controller,
-          ids: ids,
-          followLatest: false,
-          initialAnchor: const ChatScrollAnchor(
-            messageId: 'synthetic-5000',
-            offsetWithinMessage: 0,
-          ),
-          estimateRowExtent: (_) {
-            estimates++;
-            return 100;
-          },
-          rowBuilder: (_, index) => SizedBox(height: index.isEven ? 60 : 240),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final estimatesAtRest = estimates;
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable))
-        .position;
-    for (var frame = 0; frame < 60; frame++) {
-      position.jumpTo(position.pixels - 80);
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(estimates - estimatesAtRest, 0);
-  });
+  _registerExtentTests();
 
   for (final direction in [-1, 1]) {
     _viewportTest(
