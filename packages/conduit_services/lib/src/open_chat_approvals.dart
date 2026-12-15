@@ -132,6 +132,33 @@ extension OpenChatApprovals on TurnsService {
     }
   }
 
+  /// Puts the pause the LibreChat run writing [answer] waits on to the
+  /// windows ([_answerLibreChatAction]), once per pause, for [session]'s
+  /// turn: a window's turn's, or the app's own in its open chat, which the
+  /// app's card shows while the run is live in the app. Its card goes when
+  /// the pause is answered elsewhere, gives way to another, or is stopped.
+  void _hostLibreChatPause(_ChatSession session, ChatMessage answer) {
+    final libreChat = session.scope.isDisposed
+        ? null
+        : libreChatPendingActionFor(session.scope.container, answer.id);
+    final actionId = libreChat?.actionId;
+    // The pause a card waits on was answered elsewhere (a resumed stream no
+    // longer has it) or gave way to another: its card is settled here, in
+    // this step, before the next is put.
+    final waiting = session.libreChatPause;
+    if (waiting != null &&
+        waiting.messageId == answer.id &&
+        waiting.actionId != actionId) {
+      session.libreChatPause = null;
+      waiting.withdraw();
+    }
+    if (libreChat != null &&
+        actionId != null &&
+        session.asked.add('librechat:$actionId')) {
+      unawaited(_answerLibreChatAction(session, answer.id, libreChat));
+    }
+  }
+
   /// Whether the app's card shows [approval]: a restored one only for the
   /// gateway binding that asked it, a live one only where the server takes
   /// an answer.
