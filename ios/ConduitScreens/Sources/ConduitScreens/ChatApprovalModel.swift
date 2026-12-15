@@ -438,7 +438,26 @@ public final class ChatApprovalModel {
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
       if self.owned == owned { failedFor = owned }
+      keepTried(requestId, LibreChatAgain(choice: choice, text: text ?? ""))
       return false
+    }
+  }
+
+  /// A LibreChat answer that did not reach the services (the host's session
+  /// down): kept on its card, which stays, so what was typed (an edit's
+  /// JSON, a response, a question's words or picks) is there to send again.
+  private func keepTried(_ requestId: String, _ tried: LibreChatAgain) {
+    guard !tried.text.isEmpty, let place = waiting.firstIndex(where: { $0.request.requestId == requestId }) else {
+      return
+    }
+    switch waiting[place].request {
+    case .libreChatTool(var tool):
+      tool.again = tried
+      waiting[place].request = .libreChatTool(tool)
+    case .question(var question) where question.libreChat != nil:
+      question.libreChat?.again = tried
+      waiting[place].request = .question(question)
+    default: return
     }
   }
 

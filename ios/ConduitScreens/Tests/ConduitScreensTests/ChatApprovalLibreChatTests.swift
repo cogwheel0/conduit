@@ -187,6 +187,27 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
   }
 
+  /// The answer could not reach the services (the host's session down): the
+  /// card says so, and what was typed is kept for it, so Edit opens again
+  /// with the person's own JSON, not the call's.
+  func testWhatWasTypedStaysWhenTheAnswerCannotBeSent() async {
+    host.fail(Methods.UiRespond.self, .serverError)
+    tool("t-1")
+    let edited = await model.decide("t-1", "edit", text: #"{"harbour":"Gull Haven"}"#)
+    XCTAssertFalse(edited)
+    XCTAssertTrue(model.failed)
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+    let responded = await model.decide("t-1", "respond", text: "Low tide at noon")
+    XCTAssertFalse(responded)
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "respond", text: "Low tide at noon"))
+    settled("t-1")
+    question("q-1")
+    _ = await model.answerLibreChat("q-1", places: [], words: " Fern Cove ")
+    XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
+    _ = await model.answerLibreChat("q-1", places: [1], words: "")
+    XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "options", text: "[1]"))
+  }
+
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)
