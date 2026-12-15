@@ -106,7 +106,7 @@
       column.axis = .vertical
       column.spacing = 4
       column.translatesAutoresizingMaskIntoConstraints = false
-      for view in [headerRow, scrollWindow, hint, problem, sentLine, buttons] { column.addArrangedSubview(view) }
+      for view in [headerRow, prompt, scrollWindow, hint, problem, sentLine, buttons] { column.addArrangedSubview(view) }
       addSubview(column)
       windowHeight = scrollWindow.heightAnchor.constraint(equalToConstant: 0)
       windowHeight.priority = UILayoutPriority(700)
@@ -177,8 +177,9 @@
           .joined(separator: " ")
         words = [words, line].filter { !$0.isEmpty }.joined(separator: "\n")
       }
-      // A plain reply's prompt is its one question's text, shown with it.
-      if case .clarify(let questions) = question.kind, questions.count == 1, questions[0].text == words { words = "" }
+      // A form says it all in its questions (a plain reply's prompt is its
+      // one question's text), as Flutter's form card has it.
+      if case .clarify = question.kind { words = "" }
       prompt.text = words
       prompt.isHidden = words.isEmpty
       problem.text = {
