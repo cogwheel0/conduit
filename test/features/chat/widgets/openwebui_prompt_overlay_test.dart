@@ -167,6 +167,40 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('waiting for its connection, it answers nothing and keeps '
+        'what was typed until the form is back', (tester) async {
+      final sent = <Map<String, dynamic>>[];
+      Widget card({required bool reconnecting}) => OpenWebUiPromptOverlay(
+        prompt: _berthForm,
+        reconnecting: reconnecting,
+        onElicit: sent.add,
+      );
+      await _pump(tester, card(reconnecting: false));
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-vessel-input')),
+        'Kite',
+      );
+
+      await _pump(tester, card(reconnecting: true));
+      expect(find.text('Reconnecting…'), findsOneWidget);
+      for (final button in ['Submit', 'Decline', 'Cancel']) {
+        await tester.tap(find.text(button), warnIfMissed: false);
+        await tester.pump();
+      }
+      expect(sent, isEmpty);
+
+      await _pump(tester, card(reconnecting: false));
+      expect(find.text('Reconnecting…'), findsNothing);
+      await tester.tap(find.text('Submit'));
+      await tester.pump();
+      expect(sent, [
+        {
+          'action': 'accept',
+          'content': {'vessel': 'Kite'},
+        },
+      ]);
+    });
+
     testWidgets('names the first field that fails, and sends nothing', (
       tester,
     ) async {

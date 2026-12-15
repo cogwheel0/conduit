@@ -61,6 +61,7 @@ class OpenWebUiElicitationCard extends StatefulWidget {
     required this.prompt,
     required this.onRespond,
     this.openLink = launchExternalLink,
+    this.reconnecting = false,
   });
 
   /// An [OpenWebUiComposerPromptKind.elicitation] prompt.
@@ -72,6 +73,10 @@ class OpenWebUiElicitationCard extends StatefulWidget {
 
   /// Opens a link-mode address in the in-app browser; whether it opened.
   final Future<bool> Function(String url) openLink;
+
+  /// The connection the form came over went, and it waits for Open WebUI
+  /// to send it again: shown as it was, with nothing answerable.
+  final bool reconnecting;
 
   @override
   State<OpenWebUiElicitationCard> createState() =>
@@ -86,6 +91,10 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
   String? _invalid;
   bool _openFailed = false;
   bool _busy = false;
+
+  /// Nothing can be answered now: an answer is on its way, or the form
+  /// waits to be sent again.
+  bool get _held => _busy || widget.reconnecting;
 
   /// The browser is being opened: a second tap starts nothing.
   bool _opening = false;
@@ -143,7 +152,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
   }
 
   Future<void> _respond(Map<String, dynamic> response) async {
-    if (_busy) return;
+    if (_held) return;
     setState(() => _busy = true);
     try {
       await widget.onRespond(response);
@@ -166,7 +175,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
 
   Future<void> _open(String url) async {
     final uri = Uri.tryParse(url);
-    if (_busy ||
+    if (_held ||
         _opening ||
         uri == null ||
         !(uri.isScheme('http') || uri.isScheme('https'))) {
@@ -309,7 +318,16 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                     height: BorderWidth.thin,
                     color: theme.dividerColor,
                   ),
-                  if (_invalid != null || _openFailed) ...[
+                  if (widget.reconnecting) ...[
+                    const SizedBox(height: Spacing.sm),
+                    Text(
+                      AppLocalizations.of(context)!.computerReconnecting,
+                      key: const ValueKey('openwebui-elicitation-reconnecting'),
+                      style: AppTypography.bodySmallStyle.copyWith(
+                        color: context.conduitTheme.textSecondary,
+                      ),
+                    ),
+                  ] else if (_invalid != null || _openFailed) ...[
                     const SizedBox(height: Spacing.sm),
                     Text(
                       _openFailed
@@ -331,7 +349,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                         text: l10n.cancel,
                         isCompact: true,
                         isSecondary: true,
-                        onPressed: _busy
+                        onPressed: _held
                             ? null
                             : () => _respond(OpenWebUiElicitation.cancelled),
                       ),
@@ -339,7 +357,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                         text: l10n.openWebUiElicitationDecline,
                         isCompact: true,
                         isSecondary: true,
-                        onPressed: _busy
+                        onPressed: _held
                             ? null
                             : () => _respond(OpenWebUiElicitation.declined),
                       ),
@@ -348,14 +366,14 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                           text: l10n.terminalOpenInBrowserAction,
                           isCompact: true,
                           isLoading: _busy,
-                          onPressed: _busy ? null : () => _open(url),
+                          onPressed: _held ? null : () => _open(url),
                         )
                       else if (form.supported)
                         ConduitButton(
                           text: l10n.openWebUiPromptSubmit,
                           isCompact: true,
                           isLoading: _busy,
-                          onPressed: _busy ? null : _submit,
+                          onPressed: _held ? null : _submit,
                         ),
                     ],
                   ),
@@ -416,7 +434,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                       : l10n.openWebUiElicitationNo,
                   multiSelect: false,
                   selected: _draft.boolean(field.name) == value,
-                  onTap: _busy
+                  onTap: _held
                       ? null
                       : () => _changed(
                           () => _draft.pickBoolean(field.name, value),
@@ -435,7 +453,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                   multiSelect:
                       field.kind == OpenWebUiElicitationFieldKind.choices,
                   selected: _draft.choices(field.name).contains(index),
-                  onTap: _busy
+                  onTap: _held
                       ? null
                       : () => _changed(() => _draft.pick(field.name, index)),
                 ),
@@ -462,7 +480,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
     return AccessibleFormField(
       key: ValueKey('openwebui-elicitation-${field.name}-input'),
       controller: _text[field.name],
-      enabled: !_busy,
+      enabled: !_held,
       isCompact: true,
       semanticLabel: field.title,
       hint: switch (field.format) {

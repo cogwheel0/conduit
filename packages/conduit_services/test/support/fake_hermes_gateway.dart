@@ -62,9 +62,7 @@ final class FakeHermesGateway {
   }
 
   Future<void> close() async {
-    for (final socket in _sockets) {
-      await socket.close();
-    }
+    await dropSockets();
     await _server.close(force: true);
   }
 
@@ -172,20 +170,29 @@ final class FakeHermesGateway {
         : <String, Object?>{};
     // An answer may be a future: the method answers once it completes. A
     // [FakeRpcRefusal] is answered as Hermes's error.
-    void send(Object? result) => socket.add(
-      jsonEncode({
-        'jsonrpc': '2.0',
-        'id': id,
-        if (result is FakeRpcRefusal)
-          'error': {
-            'code': result.code,
-            'message': result.message,
-            'data': ?result.data,
-          }
-        else
-          'result': result,
-      }),
-    );
+    void send(Object? result) {
+      // The client may have gone by the time a held answer completes, or
+      // [dropSockets] may be closing it: a socket being closed still reads
+      // as open until its incoming stream ends.
+      if (!_sockets.contains(socket) || socket.readyState != WebSocket.open) {
+        return;
+      }
+      socket.add(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': id,
+          if (result is FakeRpcRefusal)
+            'error': {
+              'code': result.code,
+              'message': result.message,
+              'data': ?result.data,
+            }
+          else
+            'result': result,
+        }),
+      );
+    }
+
     if (answered is Future<Object?>) {
       unawaited(answered.then(send));
     } else {
