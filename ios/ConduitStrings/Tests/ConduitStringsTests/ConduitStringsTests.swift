@@ -31,6 +31,7 @@ final class ConduitStringsTests: XCTestCase {
       "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
       "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine", "embedLoadFailedWithStatus",
       "chatSettingErrorRange", "chatSettingErrorMinimum", "hermesClarifyProgress", "directMcpApprovalAlwaysMessage",
+      "libreChatApprovalRun", "libreChatQuestionProgress",
       "hermesContextUsed", "hermesContextPercentFull", "hermesContextRequestEstimate", "hermesContextUsedPercent",
       "hermesContextResets", "hermesContextLeftOf", "hermesContextRenews", "hermesContextRateLimitedUntil",
       "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",

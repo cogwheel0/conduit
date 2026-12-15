@@ -340,6 +340,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Vždy povolit tento nástroj?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ bude moci spouštět %2$@ bez dalšího dotazu. Pokud se změní schéma nástroje, schválení se automaticky zruší."),
         "directMcpApprovalSaveFailed": .text("Toto schválení se nepodařilo uložit. Můžete to zkusit znovu nebo zvolit jinou možnost."),
+        "libreChatApprovalRun": .format("Povolit spuštění %1$@?"),
+        "libreChatApprovalRespond": .text("Odpovědět"),
+        "libreChatApprovalArguments": .text("Argumenty (JSON)"),
+        "libreChatQuestionProgress": .format("Otázka %1$ld z %2$ld"),
+        "libreChatAnswerFailed": .text("Odpověď se nepodařilo odeslat. Zkuste to znovu."),
+        "workspaceModelInvalidJson": .text("Zadejte platný objekt JSON."),
+        "tools": .text("Nástroje"),
         "directMcpContentLoading": .text("Načítání obsahu MCP…"),
         "requiredFieldHelper": .text("Povinné pole"),
         "continueAction": .text("Pokračovat"),
@@ -905,6 +912,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Dieses Werkzeug immer erlauben?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ darf %2$@ künftig ohne Nachfrage ausführen. Die Freigabe wird automatisch widerrufen, wenn sich das Schema des Werkzeugs ändert."),
         "directMcpApprovalSaveFailed": .text("Diese Freigabe konnte nicht gespeichert werden. Du kannst es erneut versuchen oder eine andere Option wählen."),
+        "libreChatApprovalRun": .format("%1$@ ausführen lassen?"),
+        "libreChatApprovalRespond": .text("Antworten"),
+        "libreChatApprovalArguments": .text("Argumente (JSON)"),
+        "libreChatQuestionProgress": .format("Frage %1$ld von %2$ld"),
+        "libreChatAnswerFailed": .text("Deine Antwort konnte nicht gesendet werden. Versuche es erneut."),
+        "workspaceModelInvalidJson": .text("Gib ein gültiges JSON-Objekt ein."),
+        "tools": .text("Werkzeuge"),
         "directMcpContentLoading": .text("MCP-Inhalt wird geladen…"),
         "requiredFieldHelper": .text("Pflichtfeld"),
         "continueAction": .text("Weiter"),
@@ -1470,6 +1484,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("¿Permitir siempre esta herramienta?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ podrá ejecutar %2$@ sin volver a preguntar. La aprobación se revoca automáticamente si cambia el esquema de la herramienta."),
         "directMcpApprovalSaveFailed": .text("No se pudo recordar esta aprobación. Puedes reintentarlo o elegir otra opción."),
+        "libreChatApprovalRun": .format("¿Permitir que se ejecute %1$@?"),
+        "libreChatApprovalRespond": .text("Responder"),
+        "libreChatApprovalArguments": .text("Argumentos (JSON)"),
+        "libreChatQuestionProgress": .format("Pregunta %1$ld de %2$ld"),
+        "libreChatAnswerFailed": .text("No se pudo enviar tu respuesta. Inténtalo de nuevo."),
+        "workspaceModelInvalidJson": .text("Introduce un objeto JSON válido."),
+        "tools": .text("Herramientas"),
         "directMcpContentLoading": .text("Cargando contenido MCP…"),
         "requiredFieldHelper": .text("Campo obligatorio"),
         "continueAction": .text("Continuar"),
@@ -2035,6 +2056,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Toujours autoriser cet outil ?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ pourra exécuter %2$@ sans redemander. L'approbation est révoquée automatiquement si le schéma de l'outil change."),
         "directMcpApprovalSaveFailed": .text("Impossible de mémoriser cette approbation. Vous pouvez réessayer ou choisir une autre option."),
+        "libreChatApprovalRun": .format("Autoriser l’exécution de %1$@ ?"),
+        "libreChatApprovalRespond": .text("Répondre"),
+        "libreChatApprovalArguments": .text("Arguments (JSON)"),
+        "libreChatQuestionProgress": .format("Question %1$ld sur %2$ld"),
+        "libreChatAnswerFailed": .text("Impossible d’envoyer ta réponse. Réessaie."),
+        "workspaceModelInvalidJson": .text("Saisissez un objet JSON valide."),
+        "tools": .text("Outils"),
         "directMcpContentLoading": .text("Chargement du contenu MCP…"),
         "requiredFieldHelper": .text("Champ obligatoire"),
         "continueAction": .text("Continuer"),
@@ -2600,6 +2628,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Consentire sempre questo strumento?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ potrà eseguire %2$@ senza chiedere di nuovo. L'approvazione viene revocata automaticamente se lo schema dello strumento cambia."),
         "directMcpApprovalSaveFailed": .text("Impossibile memorizzare questa approvazione. Puoi riprovare o scegliere un'altra opzione."),
+        "libreChatApprovalRun": .format("Consentire l’esecuzione di %1$@?"),
+        "libreChatApprovalRespond": .text("Rispondi"),
+        "libreChatApprovalArguments": .text("Argomenti (JSON)"),
+        "libreChatQuestionProgress": .format("Domanda %1$ld di %2$ld"),
+        "libreChatAnswerFailed": .text("Impossibile inviare la risposta. Riprova."),
+        "workspaceModelInvalidJson": .text("Inserisci un oggetto JSON valido."),
+        "tools": .text("Strumenti"),
         "directMcpContentLoading": .text("Caricamento dei contenuti MCP…"),
         "requiredFieldHelper": .text("Campo obbligatorio"),
         "continueAction": .text("Continua"),
@@ -3165,6 +3200,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("このツールを常に許可しますか？"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ は今後、確認なしで %2$@ を実行できるようになります。ツールのスキーマが変わると、承認は自動的に取り消されます。"),
         "directMcpApprovalSaveFailed": .text("この承認を記憶できませんでした。再試行するか、別のオプションを選択してください。"),
+        "libreChatApprovalRun": .format("%1$@ の実行を許可しますか？"),
+        "libreChatApprovalRespond": .text("応答する"),
+        "libreChatApprovalArguments": .text("引数（JSON）"),
+        "libreChatQuestionProgress": .format("質問 %1$ld / %2$ld"),
+        "libreChatAnswerFailed": .text("回答を送信できませんでした。もう一度お試しください。"),
+        "workspaceModelInvalidJson": .text("有効な JSON オブジェクトを入力してください。"),
+        "tools": .text("ツール"),
         "directMcpContentLoading": .text("MCP コンテンツを読み込んでいます…"),
         "requiredFieldHelper": .text("必須項目"),
         "continueAction": .text("続行"),
@@ -3730,6 +3772,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("이 도구를 항상 허용하시겠습니까?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@이(가) 다시 묻지 않고 %2$@을(를) 실행할 수 있게 됩니다. 도구 스키마가 변경되면 승인이 자동으로 철회됩니다."),
         "directMcpApprovalSaveFailed": .text("이 승인을 기억할 수 없습니다. 다시 시도하거나 다른 옵션을 선택하세요."),
+        "libreChatApprovalRun": .format("%1$@ 실행을 허용할까요?"),
+        "libreChatApprovalRespond": .text("응답하기"),
+        "libreChatApprovalArguments": .text("인수(JSON)"),
+        "libreChatQuestionProgress": .format("질문 %1$ld/%2$ld"),
+        "libreChatAnswerFailed": .text("답변을 보내지 못했습니다. 다시 시도하세요."),
+        "workspaceModelInvalidJson": .text("올바른 JSON 객체를 입력하세요."),
+        "tools": .text("도구"),
         "directMcpContentLoading": .text("MCP 콘텐츠를 불러오는 중…"),
         "requiredFieldHelper": .text("필수 필드"),
         "continueAction": .text("계속"),
@@ -4295,6 +4344,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Deze tool altijd toestaan?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ mag %2$@ voortaan uitvoeren zonder het opnieuw te vragen. De toestemming wordt automatisch ingetrokken als het schema van de tool verandert."),
         "directMcpApprovalSaveFailed": .text("Kan deze toestemming niet onthouden. Je kunt het opnieuw proberen of een andere optie kiezen."),
+        "libreChatApprovalRun": .format("%1$@ laten uitvoeren?"),
+        "libreChatApprovalRespond": .text("Beantwoorden"),
+        "libreChatApprovalArguments": .text("Argumenten (JSON)"),
+        "libreChatQuestionProgress": .format("Vraag %1$ld van %2$ld"),
+        "libreChatAnswerFailed": .text("Je antwoord kon niet worden verstuurd. Probeer het opnieuw."),
+        "workspaceModelInvalidJson": .text("Voer een geldig JSON-object in."),
+        "tools": .text("Hulpmiddelen"),
         "directMcpContentLoading": .text("MCP-inhoud laden…"),
         "requiredFieldHelper": .text("Verplicht veld"),
         "continueAction": .text("Doorgaan"),
@@ -4860,6 +4916,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Zawsze zezwalać na to narzędzie?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ będzie mógł uruchamiać %2$@ bez ponownego pytania. Zgoda zostanie automatycznie cofnięta, jeśli zmieni się schemat narzędzia."),
         "directMcpApprovalSaveFailed": .text("Nie udało się zapamiętać tej zgody. Możesz spróbować ponownie lub wybrać inną opcję."),
+        "libreChatApprovalRun": .format("Pozwolić na uruchomienie %1$@?"),
+        "libreChatApprovalRespond": .text("Odpowiedz"),
+        "libreChatApprovalArguments": .text("Argumenty (JSON)"),
+        "libreChatQuestionProgress": .format("Pytanie %1$ld z %2$ld"),
+        "libreChatAnswerFailed": .text("Nie udało się wysłać odpowiedzi. Spróbuj ponownie."),
+        "workspaceModelInvalidJson": .text("Wpisz prawidłowy obiekt JSON."),
+        "tools": .text("Narzędzia"),
         "directMcpContentLoading": .text("Wczytywanie zawartości MCP…"),
         "requiredFieldHelper": .text("Pole wymagane"),
         "continueAction": .text("Kontynuuj"),
@@ -5425,6 +5488,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Всегда разрешать этот инструмент?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ сможет запускать %2$@ без повторного запроса. Разрешение автоматически отзывается, если схема инструмента изменится."),
         "directMcpApprovalSaveFailed": .text("Не удалось запомнить это разрешение. Повторите попытку или выберите другой вариант."),
+        "libreChatApprovalRun": .format("Разрешить запуск %1$@?"),
+        "libreChatApprovalRespond": .text("Ответить"),
+        "libreChatApprovalArguments": .text("Аргументы (JSON)"),
+        "libreChatQuestionProgress": .format("Вопрос %1$ld из %2$ld"),
+        "libreChatAnswerFailed": .text("Не удалось отправить ответ. Попробуйте ещё раз."),
+        "workspaceModelInvalidJson": .text("Введите корректный JSON-объект."),
+        "tools": .text("Инструменты"),
         "directMcpContentLoading": .text("Загрузка контента MCP…"),
         "requiredFieldHelper": .text("Обязательное поле"),
         "continueAction": .text("Продолжить"),
@@ -5990,6 +6060,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Vždy povoliť tento nástroj?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ bude môcť spúšťať %2$@ bez ďalšieho opýtania. Ak sa zmení schéma nástroja, schválenie sa automaticky zruší."),
         "directMcpApprovalSaveFailed": .text("Toto schválenie sa nepodarilo uložiť. Môžete to skúsiť znova alebo zvoliť inú možnosť."),
+        "libreChatApprovalRun": .format("Povoliť spustenie %1$@?"),
+        "libreChatApprovalRespond": .text("Odpovedať"),
+        "libreChatApprovalArguments": .text("Argumenty (JSON)"),
+        "libreChatQuestionProgress": .format("Otázka %1$ld z %2$ld"),
+        "libreChatAnswerFailed": .text("Odpoveď sa nepodarilo odoslať. Skúste to znova."),
+        "workspaceModelInvalidJson": .text("Zadajte platný objekt JSON."),
+        "tools": .text("Nástroje"),
         "directMcpContentLoading": .text("Načítava sa obsah MCP…"),
         "requiredFieldHelper": .text("Povinné pole"),
         "continueAction": .text("Pokračovať"),
@@ -6555,6 +6632,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("始终允许此工具？"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ 将可以运行 %2$@，无需再次询问。如果工具架构发生变化，此批准会自动撤销。"),
         "directMcpApprovalSaveFailed": .text("无法记住此批准。您可以重试或选择其他选项。"),
+        "libreChatApprovalRun": .format("允许运行 %1$@ 吗？"),
+        "libreChatApprovalRespond": .text("回应"),
+        "libreChatApprovalArguments": .text("参数（JSON）"),
+        "libreChatQuestionProgress": .format("第 %1$ld 个问题，共 %2$ld 个"),
+        "libreChatAnswerFailed": .text("无法发送你的回答，请重试。"),
+        "workspaceModelInvalidJson": .text("请输入有效的 JSON 对象。"),
+        "tools": .text("工具"),
         "directMcpContentLoading": .text("正在加载 MCP 内容…"),
         "requiredFieldHelper": .text("必填项"),
         "continueAction": .text("继续"),
@@ -7120,6 +7204,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("一律允許此工具？"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ 將可執行 %2$@，不會再次詢問。如果工具結構描述變更，此核准會自動撤銷。"),
         "directMcpApprovalSaveFailed": .text("無法記住此核准。您可以重試或選擇其他選項。"),
+        "libreChatApprovalRun": .format("允許執行 %1$@ 嗎？"),
+        "libreChatApprovalRespond": .text("回應"),
+        "libreChatApprovalArguments": .text("引數（JSON）"),
+        "libreChatQuestionProgress": .format("第 %1$ld 個問題，共 %2$ld 個"),
+        "libreChatAnswerFailed": .text("無法傳送你的回答，請再試一次。"),
+        "workspaceModelInvalidJson": .text("請輸入有效的 JSON 物件。"),
+        "tools": .text("工具"),
         "directMcpContentLoading": .text("正在載入 MCP 內容…"),
         "requiredFieldHelper": .text("必填項"),
         "continueAction": .text("繼續"),
@@ -7685,6 +7776,13 @@ extension ConduitStrings {
         "directMcpApprovalAlwaysTitle": .text("Always allow this tool?"),
         "directMcpApprovalAlwaysMessage": .format("%1$@ will be allowed to run %2$@ without asking again. The approval is revoked automatically if the tool schema changes."),
         "directMcpApprovalSaveFailed": .text("Could not remember this approval. You can retry or choose another option."),
+        "libreChatApprovalRun": .format("Allow %1$@ to run?"),
+        "libreChatApprovalRespond": .text("Respond"),
+        "libreChatApprovalArguments": .text("Arguments (JSON)"),
+        "libreChatQuestionProgress": .format("Question %1$ld of %2$ld"),
+        "libreChatAnswerFailed": .text("Couldn't send your answer. Try again."),
+        "workspaceModelInvalidJson": .text("Enter a valid JSON object."),
+        "tools": .text("Tools"),
         "directMcpContentLoading": .text("Loading MCP content…"),
         "requiredFieldHelper": .text("Required field"),
         "continueAction": .text("Continue"),
@@ -8220,6 +8318,11 @@ extension ConduitStrings {
     ("directMcpApprovalDeny", \.directMcpApprovalDeny),
     ("directMcpApprovalAlwaysTitle", \.directMcpApprovalAlwaysTitle),
     ("directMcpApprovalSaveFailed", \.directMcpApprovalSaveFailed),
+    ("libreChatApprovalRespond", \.libreChatApprovalRespond),
+    ("libreChatApprovalArguments", \.libreChatApprovalArguments),
+    ("libreChatAnswerFailed", \.libreChatAnswerFailed),
+    ("workspaceModelInvalidJson", \.workspaceModelInvalidJson),
+    ("tools", \.tools),
     ("directMcpContentLoading", \.directMcpContentLoading),
     ("requiredFieldHelper", \.requiredFieldHelper),
     ("continueAction", \.continueAction),
@@ -10136,6 +10239,45 @@ extension ConduitStrings {
   ///
   /// Safe error shown when a remembered Direct MCP tool approval cannot be persisted.
   public var directMcpApprovalSaveFailed: String { self.table.text("directMcpApprovalSaveFailed") }
+
+  /// Allow {tool} to run?
+  ///
+  /// Approval card question when a LibreChat run waits to call a tool.
+  public func libreChatApprovalRun(tool a1: String) -> String {
+    self.table.format("libreChatApprovalRun", [a1 as NSString])
+  }
+
+  /// Respond
+  ///
+  /// Button on a LibreChat tool approval: answer in the tool's place with text instead of running it.
+  public var libreChatApprovalRespond: String { self.table.text("libreChatApprovalRespond") }
+
+  /// Arguments (JSON)
+  ///
+  /// Label of the field where a LibreChat tool call's arguments are edited before it runs.
+  public var libreChatApprovalArguments: String { self.table.text("libreChatApprovalArguments") }
+
+  /// Question {current} of {total}
+  ///
+  /// Progress through a LibreChat agent's batch of questions.
+  public func libreChatQuestionProgress(current a1: Int, total a2: Int) -> String {
+    self.table.format("libreChatQuestionProgress", [a1, a2])
+  }
+
+  /// Couldn't send your answer. Try again.
+  ///
+  /// Shown when answering a LibreChat approval or question didn't reach the server.
+  public var libreChatAnswerFailed: String { self.table.text("libreChatAnswerFailed") }
+
+  /// Enter a valid JSON object.
+  ///
+  /// Validation error for a malformed JSON field.
+  public var workspaceModelInvalidJson: String { self.table.text("workspaceModelInvalidJson") }
+
+  /// Tools
+  ///
+  /// Header for a tools/actions section.
+  public var tools: String { self.table.text("tools") }
 
   /// Loading MCP content…
   ///

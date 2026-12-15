@@ -1,0 +1,120 @@
+{
+ "about": "Whether the text typed for a LibreChat tool call's Edit is a JSON object, the only arguments LibreChat runs a tool with: LibreChatPauseController.editedArguments (Dart's jsonDecode) decides, and the native iPhone page checks the same while the person edits.",
+ "cases": [
+  {
+   "name": "an object",
+   "text": "{\"harbour\":\"Gull Haven\"}",
+   "object": true
+  },
+  {
+   "name": "spaces and a newline around it",
+   "text": "  {\"harbour\":\"Gull Haven\"}\n",
+   "object": true
+  },
+  {
+   "name": "an empty object",
+   "text": "{}",
+   "object": true
+  },
+  {
+   "name": "nested values",
+   "text": "{\"tide\":{\"times\":[1,2,{\"pier\":null}],\"high\":true}}",
+   "object": true
+  },
+  {
+   "name": "a key given twice",
+   "text": "{\"days\":1,\"days\":2}",
+   "object": true
+  },
+  {
+   "name": "a lone surrogate escape",
+   "text": "{\"mark\":\"\\ud83c\"}",
+   "object": true
+  },
+  {
+   "name": "an exponent past a double",
+   "text": "{\"depth\":1e400}",
+   "object": true
+  },
+  {
+   "name": "a list",
+   "text": "[\"Port Wren\"]",
+   "object": false
+  },
+  {
+   "name": "a string",
+   "text": "\"Port Wren\"",
+   "object": false
+  },
+  {
+   "name": "a number",
+   "text": "3",
+   "object": false
+  },
+  {
+   "name": "null",
+   "text": "null",
+   "object": false
+  },
+  {
+   "name": "nothing",
+   "text": "",
+   "object": false
+  },
+  {
+   "name": "only spaces",
+   "text": "   ",
+   "object": false
+  },
+  {
+   "name": "cut short",
+   "text": "{\"harbour\":",
+   "object": false
+  },
+  {
+   "name": "trailing commas",
+   "text": "{\"days\":[\"mon\",],}",
+   "object": false
+  },
+  {
+   "name": "two objects",
+   "text": "{\"a\":1}{\"b\":2}",
+   "object": false
+  },
+  {
+   "name": "a byte-order mark first",
+   "text": "\ufeff{\"a\":1}",
+   "object": false
+  },
+  {
+   "name": "single quotes",
+   "text": "{'harbour':'Port Wren'}",
+   "object": false
+  },
+  {
+   "name": "a comment after it",
+   "text": "{\"a\":1} // note",
+   "object": false
+  },
+  {
+   "name": "a leading zero",
+   "text": "{\"days\":01}",
+   "object": false
+  },
+  {
+   "name": "a raw tab in a string",
+   "text": "{\"note\":\"a\tb\"}",
+   "object": false
+  },
+  {
+   "name": "a no-break space first",
+   "text": "\u00a0{\"a\":1}",
+   "object": false
+  },
+  {
+   "name": "NaN",
+   "text": "{\"depth\":NaN}",
+   "object": false
+  }
+ ]
+}

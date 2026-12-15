@@ -408,6 +408,13 @@ directMcpApprovalDeny
 directMcpApprovalAlwaysTitle
 directMcpApprovalAlwaysMessage
 directMcpApprovalSaveFailed
+libreChatApprovalRun
+libreChatApprovalRespond
+libreChatApprovalArguments
+libreChatQuestionProgress
+libreChatAnswerFailed
+workspaceModelInvalidJson
+tools
 directMcpContentLoading
 requiredFieldHelper
 continueAction

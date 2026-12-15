@@ -12,7 +12,9 @@
   /// `ChatPromptQuestionsView`; for an MCP server's form,
   /// `ChatPromptFormView`; for a Hermes approval, `ChatHermesApprovalView`;
   /// for a Hermes question, `ChatHermesQuestionView`; for a Direct MCP
-  /// approval, `ChatMcpApprovalView`. Plain, on the page's own background.
+  /// approval, `ChatMcpApprovalView`; for a LibreChat run's tool call,
+  /// `ChatLibreChatToolView`, and for its question, `ChatHermesQuestionView`.
+  /// Plain, on the page's own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
@@ -35,11 +37,27 @@
       get { hermesQuestion.onAnswer }
       set { hermesQuestion.onAnswer = newValue }
     }
+    var onLibreChatAnswer: ((String, [Int], String) -> Void)? {
+      get { hermesQuestion.onLibreChatAnswer }
+      set { hermesQuestion.onLibreChatAnswer = newValue }
+    }
+    var onLibreChatDecide: ((String, String, String?) -> Void)? {
+      get { libreChatTool.onDecide }
+      set { libreChatTool.onDecide = newValue }
+    }
+    var onLibreChatEdit: ((String, String) -> Void)? {
+      get { libreChatTool.onEdit }
+      set { libreChatTool.onEdit = newValue }
+    }
+    /// The Edit sheet up for the card's LibreChat tool call: it closes with
+    /// the call.
+    weak var editing: LibreChatEditSheet?
     var onTyping: ((Bool) -> Void)? {
       didSet {
         questions.onTyping = onTyping
         form.onTyping = onTyping
         hermesQuestion.onTyping = onTyping
+        libreChatTool.onTyping = onTyping
       }
     }
     var onElicit: ((String, ChatElicitationAction, [ChatElicitationValueDto]) -> Void)? {
@@ -52,12 +70,13 @@
     }
 
     /// A field of the card has the keyboard.
-    var typing: Bool { questions.typing || form.typing || hermesQuestion.typing }
+    var typing: Bool { questions.typing || form.typing || hermesQuestion.typing || libreChatTool.typing }
 
     func endTyping() {
       questions.endTyping()
       form.endTyping()
       hermesQuestion.endTyping()
+      libreChatTool.endTyping()
     }
 
     /// The card goes: the keyboard with it, and a typed password or secret.
@@ -65,6 +84,7 @@
       questions.endTyping()
       form.endTyping()
       hermesQuestion.forget()
+      libreChatTool.endTyping()
     }
 
     private let title = UILabel()
@@ -84,6 +104,7 @@
     private let hermes = ChatHermesApprovalView()
     private let hermesQuestion = ChatHermesQuestionView()
     private let mcp = ChatMcpApprovalView()
+    private let libreChatTool = ChatLibreChatToolView()
     private var scrollHeight: NSLayoutConstraint!
     private var scrollAtLeast: NSLayoutConstraint!
     private var shownId: String?
@@ -124,7 +145,9 @@
       form.isHidden = true
       hermesQuestion.isHidden = true
       mcp.isHidden = true
-      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes, hermesQuestion, mcp])
+      libreChatTool.isHidden = true
+      let column = UIStackView(
+        arrangedSubviews: [decision, questions, form, hermes, hermesQuestion, mcp, libreChatTool])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
       backing.translatesAutoresizingMaskIntoConstraints = false
@@ -161,6 +184,8 @@
       last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
       mcp.isHidden = true
+      libreChatTool.endTyping()
+      libreChatTool.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
       let fills = prompt.kind == .elicitation
@@ -211,6 +236,7 @@
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
       mcp.isHidden = true
+      libreChatTool.isHidden = true
       hermes.isHidden = false
       hermes.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
@@ -225,6 +251,7 @@
       hermes.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
+      libreChatTool.isHidden = true
       mcp.isHidden = false
       mcp.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
@@ -241,8 +268,26 @@
       form.isHidden = true
       hermes.isHidden = true
       mcp.isHidden = true
+      libreChatTool.endTyping()
+      libreChatTool.isHidden = true
       hermesQuestion.isHidden = false
       hermesQuestion.show(question, deciding: deciding, failed: failed, sent: sent, strings: strings)
+    }
+
+    /// A LibreChat run's tool call in place of an Open WebUI prompt.
+    func show(_ tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+      last = nil
+      questions.endTyping()
+      form.endTyping()
+      decision.isHidden = true
+      questions.isHidden = true
+      form.isHidden = true
+      hermes.isHidden = true
+      hermesQuestion.forget()
+      hermesQuestion.isHidden = true
+      mcp.isHidden = true
+      libreChatTool.isHidden = false
+      libreChatTool.show(tool, deciding: deciding, failed: failed, strings: strings)
     }
 
     override func layoutSubviews() {
@@ -330,6 +375,15 @@
           if answered == .settledElsewhere { self?.sayAlreadyAnswered() }
         }
       }
+      promptCard.onLibreChatDecide = { [weak self] requestId, decision, text in
+        guard let approval = self?.approval else { return }
+        Task { await approval.decide(requestId, decision, text: text) }
+      }
+      promptCard.onLibreChatEdit = { [weak self] requestId, text in self?.editLibreChatCall(requestId, text) }
+      promptCard.onLibreChatAnswer = { [weak self] requestId, places, words in
+        guard let approval = self?.approval else { return }
+        Task { await approval.answerLibreChat(requestId, places: places, words: words) }
+      }
       prompt?.onChange = { [weak self] in self?.showPrompt() }
       approval?.onChange = { [weak self] in self?.showPrompt() }
     }
@@ -379,6 +433,9 @@
       } else if let approval, let waiting = approval.mcp, !facts.readOnly {
         promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
+      } else if let approval, let waiting = approval.libreChatTool, !facts.readOnly {
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
+        shown = true
       } else if let approval, let waiting = approval.question, !facts.readOnly {
         promptCard.show(
           waiting, deciding: approval.busy, failed: approval.failed, sent: approval.sent, strings: strings)
@@ -392,6 +449,11 @@
       if let alert = promptCard.confirming, approval?.confirming == nil {
         approval?.cancelAlways()
         alert.dismiss(animated: true)
+      }
+      // An Edit open for a LibreChat call no longer shown (Stop, answered on
+      // Flutter's card, another chat): the sheet goes, sending nothing.
+      if let sheet = promptCard.editing, approval?.libreChatTool?.requestId != sheet.requestId {
+        sheet.dismiss(animated: true)
       }
       guard promptCard.isHidden == shown else { return }
       let change = {
@@ -435,10 +497,29 @@
       presentOnTop(alert)
     }
 
-    /// What VoiceOver says as a Hermes approval or question, or a Direct
-    /// MCP approval, arrives.
+    /// Edit pressed on a LibreChat tool call: its arguments on a sheet, sent
+    /// only as a JSON object.
+    private func editLibreChatCall(_ requestId: String, _ text: String) {
+      guard let approval, approval.libreChatTool?.requestId == requestId, !approval.busy else { return }
+      let sheet = LibreChatEditSheet(requestId: requestId, text: text, strings: strings) { edited in
+        Task { await approval.decide(requestId, "edit", text: edited) }
+      }
+      dress(sheet)
+      promptCard.editing = sheet
+      chatOpened.add(sheet)
+      presentOnTop(sheet)
+    }
+
+    /// What VoiceOver says as a Hermes approval or question, a Direct MCP
+    /// approval, or a LibreChat run's tool call or question, arrives.
     private func announcement(_ arrived: ChatApprovalModel.Shown) -> String {
       switch arrived {
+      case .libreChatTool(let tool):
+        return "\(strings.hermesApprovalRequired), \(strings.libreChatApprovalRun(tool: tool.tool.isEmpty ? strings.tools : tool.tool))"
+      case .question(let question) where question.libreChat != nil:
+        let ask = question.libreChat
+        let place = ask?.progress.map { strings.libreChatQuestionProgress(current: $0.current, total: $0.total) }
+        return [place, ask?.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
       case .mcp(let mcp):
         return "\(strings.directMcpApprovalTitle), \(mcp.serverName) · \(mcp.toolName)"
       case .approval(let approval):
