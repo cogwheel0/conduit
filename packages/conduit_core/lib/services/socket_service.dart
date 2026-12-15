@@ -657,13 +657,25 @@ class SocketService {
 
   static const String _takenKey = 'conduit:interaction_taken';
 
-  /// The signed-in person, as Open WebUI's answer to `user-join` names them.
+  /// The signed-in person, as Open WebUI's answer to `user-join` names them;
+  /// null until this connection's sign-in is answered.
   String? _signedInUserId;
 
   /// Who waits for the server's end of an interactive request, by its id
   /// ([SocketInteractionDone.onInteractionDone]).
-  final Map<String, Set<void Function()>> _interactionEnds =
-      <String, Set<void Function()>>{};
+  final Map<String, Set<void Function(SocketInteractionEnd)>> _interactionEnds =
+      <String, Set<void Function(SocketInteractionEnd)>>{};
+
+  /// The chats joined while a form waits in them ([SocketChatJoins]).
+  final Set<String> _joinedChats = <String>{};
+
+  /// Told when Open WebUI answers a join: whether it took it.
+  void Function(String chatId, bool joined)? chatJoinedHandler;
+
+  /// Offered an MCP form no stream takes before it is cancelled; true when
+  /// it took the form.
+  bool Function(Map<String, dynamic> event, void Function(dynamic) ack)?
+  unownedFormHandler;
 
   /// Called by the handler that answers an interactive request [event]
   /// handed to it: the stream of the answer whose tool asked, by its own

@@ -1,0 +1,233 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeServerProvider, socketServiceProvider;
+import 'package:conduit_core/services/socket_service.dart';
+
+/// Whether a form held in this container's live prompt joins its chat on
+/// Open WebUI's socket, so that it comes back after a reconnect or a
+/// relaunch. The app's own chat does; a window's chat (a chat scope)
+/// overrides this off, as a form sent again reaches no scope.
+final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
+
+/// How long after a join is answered Open WebUI has to send a waiting form
+/// again: it looks for a joined session each second, so silence means it has
+/// stopped waiting.
+const Duration kOpenWebUiFormResendWait = Duration(seconds: 5);
+
+/// The chats an MCP server's form waits in, in the app's own chat, by when
+/// Open WebUI stops waiting. Kept across a relaunch (the chat's id and that
+/// time only, nothing from the form) until the time passes or the account
+/// changes, and joined on the socket while kept: the chat list marks them as
+/// waiting.
+final openWebUiWaitingFormsProvider =
+    NotifierProvider<OpenWebUiWaitingForms, Map<String, DateTime>>(
+      OpenWebUiWaitingForms.new,
+    );
+
+class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
+  SocketService? _socket;
+  final Map<String, Timer> _resendWaits = <String, Timer>{};
+  Timer? _prune;
+
+  @override
+  Map<String, DateTime> build() {
+    ref.onDispose(() {
+      _unbind();
+      for (final wait in _resendWaits.values) {
+        wait.cancel();
+      }
+      _prune?.cancel();
+    });
+    // Another person or server: what waited was theirs. A first sign-in
+    // after a launch is not a change.
+    void accountChanged(Object? previous, Object? next) {
+      if (previous != null && previous != next) _forgetAll();
+    }
+
+    ref.listen<String?>(
+      currentUserProvider2.select((user) => user?.id),
+      accountChanged,
+    );
+    ref.listen<String?>(
+      activeServerProvider.select((server) => server.asData?.value?.id),
+      accountChanged,
+    );
+    final kept = _read();
+    ref.listen<SocketService?>(
+      socketServiceProvider,
+      (_, next) => _bind(next, state.keys),
+    );
+    _bind(ref.read(socketServiceProvider), kept.keys);
+    _schedulePrune(kept);
+    return kept;
+  }
+
+  /// When Open WebUI stops waiting on the form in [chatId], if one is kept.
+  DateTime? deadlineFor(String chatId) {
+    final deadline = state[chatId];
+    return deadline != null && deadline.isAfter(clock.now()) ? deadline : null;
+  }
+
+  /// A form waits in [chatId] until [deadline]: kept, and the chat joined.
+  void remember(String chatId, DateTime deadline) {
+    if (!deadline.isAfter(clock.now())) return;
+    _write({...state, chatId: deadline});
+    _socket?.joinChat(chatId);
+  }
+
+  /// The form in [chatId] ended: forgotten, and the chat left.
+  void forget(String chatId) {
+    _resendWaits.remove(chatId)?.cancel();
+    _socket?.leaveChat(chatId);
+    if (!state.containsKey(chatId)) return;
+    _write({...state}..remove(chatId));
+  }
+
+  /// A form for [chatId] arrived (or arrived again): nothing waits for it
+  /// any more.
+  void formArrived(String chatId) => _resendWaits.remove(chatId)?.cancel();
+
+  void _bind(SocketService? socket, Iterable<String> chats) {
+    if (identical(socket, _socket)) return;
+    _unbind();
+    _socket = socket;
+    if (socket == null) return;
+    socket
+      ..chatJoinedHandler = _joined
+      ..unownedFormHandler = _unownedForm;
+    for (final chat in chats) {
+      socket.joinChat(chat);
+    }
+  }
+
+  void _unbind() {
+    final socket = _socket;
+    _socket = null;
+    if (socket == null) return;
+    if (socket.chatJoinedHandler == _joined) socket.chatJoinedHandler = null;
+    if (socket.unownedFormHandler == _unownedForm) {
+      socket.unownedFormHandler = null;
+    }
+  }
+
+  void _joined(String chatId, bool joined) {
+    if (!ref.mounted || !state.containsKey(chatId)) return;
+    if (!joined) {
+      // Open WebUI refused it (no access any more, or not a saved chat):
+      // nothing will be sent again.
+      _gaveUp(chatId);
+      return;
+    }
+    _resendWaits.remove(chatId)?.cancel();
+    if (_live()?.holdsAnswerableForm(chatId) ?? false) return;
+    _resendWaits[chatId] = Timer(kOpenWebUiFormResendWait, () {
+      _resendWaits.remove(chatId);
+      if (ref.mounted) _gaveUp(chatId);
+    });
+  }
+
+  bool _unownedForm(Map<String, dynamic> event, void Function(dynamic) ack) {
+    final chatId = event['chat_id'];
+    final data = event['data'];
+    final socket = _socket;
+    if (!ref.mounted ||
+        chatId is! String ||
+        deadlineFor(chatId) == null ||
+        data is! Map ||
+        data['data'] is! Map) {
+      return false;
+    }
+    final live = _live();
+    if (live == null) return false;
+    live.handleSocketRequest(
+      conversationId: chatId,
+      type: data['type'] as String,
+      data: Map<String, dynamic>.from(data['data'] as Map),
+      acknowledge: ack,
+      socket: socket,
+    );
+    return true;
+  }
+
+  /// Nothing came back for [chatId]: its form ends, and it is forgotten.
+  void _gaveUp(String chatId) {
+    _live()?.gaveUp(chatId);
+    forget(chatId);
+  }
+
+  OpenWebUiLivePromptNotifier? _live() {
+    try {
+      return ref.read(openWebUiLivePromptProvider.notifier);
+    } on Object {
+      return null;
+    }
+  }
+
+  void _forgetAll() {
+    for (final chat in state.keys.toList()) {
+      _live()?.gaveUp(chat);
+      forget(chat);
+    }
+  }
+
+  Map<String, DateTime> _read() {
+    final raw = PreferencesStore.getString(PreferenceKeys.openWebUiWaitingForms);
+    if (raw == null) return const <String, DateTime>{};
+    final now = clock.now();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const <String, DateTime>{};
+      return <String, DateTime>{
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is int)
+            if (DateTime.fromMillisecondsSinceEpoch(entry.value as int)
+                case final deadline when deadline.isAfter(now))
+              entry.key as String: deadline,
+      };
+    } on FormatException {
+      return const <String, DateTime>{};
+    }
+  }
+
+  void _write(Map<String, DateTime> next) {
+    state = Map<String, DateTime>.unmodifiable(next);
+    _schedulePrune(next);
+    // Best effort: a write refused while signing out loses nothing, as the
+    // account's records are cleared then anyway.
+    unawaited(
+      PreferencesStore.put(
+        PreferenceKeys.openWebUiWaitingForms,
+        next.isEmpty
+            ? null
+            : jsonEncode(<String, int>{
+                for (final entry in next.entries)
+                  entry.key: entry.value.millisecondsSinceEpoch,
+              }),
+      ).catchError((Object _) {}),
+    );
+  }
+
+  /// A chat is let go once its time passes, whatever else happens.
+  void _schedulePrune(Map<String, DateTime> kept) {
+    _prune?.cancel();
+    if (kept.isEmpty) return;
+    final next = kept.values.reduce((a, b) => a.isBefore(b) ? a : b);
+    _prune = Timer(next.difference(clock.now()), () {
+      if (!ref.mounted) return;
+      final now = clock.now();
+      for (final entry in state.entries.toList()) {
+        if (!entry.value.isAfter(now)) _gaveUp(entry.key);
+      }
+    });
+  }
+}

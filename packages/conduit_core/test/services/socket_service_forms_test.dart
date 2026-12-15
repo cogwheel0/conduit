@@ -38,13 +38,16 @@ void main() {
       addTearDown(service.dispose);
       await service.connect();
       final ended = <String>[];
-      service.onInteractionDone('i-1', () => ended.add('i-1'));
-      final stop = service.onInteractionDone('i-2', () => ended.add('i-2'));
+      service.onInteractionDone('i-1', (why) => ended.add('i-1 ${why.name}'));
+      final stop = service.onInteractionDone(
+        'i-2',
+        (why) => ended.add('i-2 ${why.name}'),
+      );
       stop();
 
       end(service, sockets.single);
 
-      check(ended).deepEquals(['i-1']);
+      check(ended).deepEquals(['i-1 connection']);
     });
   }
 
@@ -188,5 +191,125 @@ void main() {
       'chat:completion shared by user-bo',
       'chat:messages shared by user-ada',
     ]);
+  });
+
+  group('joining a chat while a form waits there', () {
+    late SocketService service;
+    late List<io.Socket> sockets;
+
+    setUp(() async {
+      sockets = <io.Socket>[];
+      service = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-ada',
+        socketFactory: (base, builder, serverConfig) {
+          final socket = io.io('http://localhost:19000', <String, dynamic>{
+            'autoConnect': false,
+            'forceNew': true,
+            'reconnection': false,
+          });
+          sockets.add(socket);
+          return socket;
+        },
+      );
+      addTearDown(service.dispose);
+      await service.connect();
+    });
+
+    /// What the socket sent on `events:chat`, in order, as `type chat`.
+    List<String> chatMessages() => <String>[
+      for (final packet in sockets.single.sendBuffer)
+        if (((packet as Map)['data'] as List).first == 'events:chat')
+          '${((packet['data'] as List)[1] as Map)['data']['type']} '
+              '${((packet['data'] as List)[1] as Map)['chat_id']}',
+    ];
+
+    /// Open WebUI answers the last request the socket asked an answer to.
+    void answer(Object? reply) => sockets.single.onack(<String, dynamic>{
+      'id': sockets.single.acks.keys.last,
+      'data': <Object?>[reply],
+    });
+
+    void connects() => sockets.single
+      ..id = 'session-${sockets.single.acks.length}'
+      ..emitReserved('connect');
+
+    test('only after the connection is signed in, and again after each '
+        'reconnect; a chat Open WebUI refuses is let go', () {
+      final joined = <String>[];
+      service.chatJoinedHandler = (chat, accepted) =>
+          joined.add('$chat $accepted');
+      service.joinChat('chat-1');
+      connects();
+      check(chatMessages()).isEmpty();
+
+      answer(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+      check(chatMessages()).deepEquals(['join chat-1']);
+      answer(true);
+      check(joined).deepEquals(['chat-1 true']);
+
+      sockets.single
+        ..connected = false
+        ..emitReserved('disconnect', 'transport close');
+      service.joinChat('chat-2');
+      connects();
+      answer(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+      check(chatMessages()).deepEquals([
+        'join chat-1',
+        'join chat-1',
+        'join chat-2',
+      ]);
+      answer(false);
+      check(joined).deepEquals(['chat-1 true', 'chat-2 false']);
+
+      service.leaveChat('chat-1');
+      service.leaveChat('chat-2');
+      check(chatMessages().last).equals('leave chat-1');
+      check(chatMessages().where((m) => m == 'leave chat-2')).isEmpty();
+    });
+
+    test('a form no stream takes goes to who holds that chat\'s waiting form, '
+        'not cancelled', () {
+      final handed = <String>[];
+      service.unownedFormHandler = (event, ack) {
+        if (event['chat_id'] != 'chat-1') return false;
+        handed.add((event['data'] as Map)['type'] as String);
+        return true;
+      };
+      final replies = <Object?>[];
+      for (final chat in ['chat-1', 'chat-2']) {
+        service.debugHandleChatEvent(<String, dynamic>{
+          'chat_id': chat,
+          'message_id': 'answer-1',
+          'data': <String, dynamic>{
+            'type': 'request:elicitation',
+            'data': <String, dynamic>{'mode': 'form', 'interaction_id': 'i-1'},
+          },
+        }, replies.add);
+      }
+
+      check(handed).deepEquals(['request:elicitation']);
+      check(replies).deepEquals([
+        {'action': 'cancel'},
+      ]);
+    });
+
+    test('the server ending a request is told apart from the connection '
+        'going', () {
+      final ended = <String>[];
+      service.onInteractionDone('i-1', (why) => ended.add(why.name));
+      service.debugHandleChatEvent(<String, dynamic>{
+        'chat_id': 'chat-1',
+        'data': <String, dynamic>{
+          'type': 'request:interaction:done',
+          'data': <String, dynamic>{'interaction_id': 'i-1'},
+        },
+      });
+      check(ended).deepEquals(['server']);
+    });
   });
 }
