@@ -62,7 +62,9 @@ typedef ScopeRelease = void Function(String chatId);
 ///   as a `ui.request` (docked above the composer), and is answered with
 ///   `hermes.decisions.answer` through the core's [answerHermesDecision],
 ///   which waits for Hermes to take it. A question that goes away (answered
-///   elsewhere, expired) settles its card.
+///   elsewhere, expired) settles its card. One in the chat the phone app has
+///   open is asked by the turns that follow it ([askAppChat]), and waits
+///   for a person as the app's own card does.
 /// * **Queue** (`hermes.work.editQueued`, `hermes.work.removeQueued`): the
 ///   turns waiting behind the running one come with the work, as the
 ///   gateway lists them ([HermesDesktopQueue]); nothing is kept here in
@@ -884,17 +886,73 @@ final class HermesCardsService {
     _offer(chatId, container, ownerConversationId, decision, key);
   }
 
-  void _offer(
+  /// Asks the windows [decision], waiting in [chatId], the chat the phone
+  /// app has open over the root [container], until [until] completes: no
+  /// default answers it, and its answer goes only while [holds] does (the
+  /// app still shows that chat to the account that was asked). Completes
+  /// once its request ends: true when Hermes took an answer or had already
+  /// settled the question, or nothing was asked; false when it ended
+  /// otherwise (a window dismissed it, Hermes's connection changed), so the
+  /// caller may ask it again.
+  Future<bool> askAppChat(
+    String chatId,
+    ProviderContainer container,
+    String ownerConversationId,
+    HermesPendingDecision decision, {
+    required Future<void> until,
+    required bool Function() holds,
+  }) async {
+    if (_disposed) return true;
+    final offer = _offer(
+      chatId,
+      container,
+      ownerConversationId,
+      decision,
+      _key(chatId, decision),
+      appChat: (until: until, holds: holds),
+    );
+    if (offer == null) return true;
+    await offer.ended.future;
+    return offer.took || _disposed;
+  }
+
+  /// [decision], the question the app's chat waits on now, for the request
+  /// [askAppChat] put until [until]: the same question asked again under
+  /// new ids by the connection that asked keeps its card, as [project]
+  /// keeps a window's. False when it is another question, whose request
+  /// the caller takes back and puts anew.
+  bool followAppChat(Future<void> until, HermesPendingDecision decision) {
+    final offer = _offers.values
+        .where((offer) => identical(offer.until, until))
+        .firstOrNull;
+    if (offer == null) return true;
+    if (offer.decision.requestId == decision.requestId &&
+        offer.decision.runtimeId == decision.runtimeId) {
+      return true;
+    }
+    if (hermesDecisionsAskTheSame(offer.decision, decision) &&
+        identical(
+          offer.container.read(hermesApiServiceProvider),
+          offer.service,
+        )) {
+      _renew(offer, offer.chatId, decision);
+      return true;
+    }
+    return false;
+  }
+
+  _Offer? _offer(
     String chatId,
     ProviderContainer container,
     String ownerConversationId,
     HermesPendingDecision decision,
-    String key,
-  ) {
+    String key, {
+    ({Future<void> until, bool Function() holds})? appChat,
+  }) {
     final ask = _uiRequests;
-    if (ask == null) return;
+    if (ask == null) return null;
     final timeout = decision.expiresAt.difference(DateTime.now().toUtc());
-    if (timeout <= Duration.zero) return;
+    if (timeout <= Duration.zero) return null;
     final prompt = decision.prompt?.trim() ?? '';
     final (kind, code, args) = switch (decision.kind) {
       HermesDecisionKind.sudo => (
@@ -932,6 +990,10 @@ final class HermesCardsService {
       args: args,
       detail: detail,
       timeout: timeout,
+      // Nothing is answered in a person's place.
+      defaultChoice: appChat == null ? 'deny' : 'none',
+      until: appChat?.until,
+      held: appChat != null,
     );
     final offer = _Offer(
       chatId: chatId,
@@ -941,23 +1003,29 @@ final class HermesCardsService {
       container: container,
       owner: ownerConversationId,
       service: container.read(hermesApiServiceProvider),
+      until: appChat?.until,
+      holds: appChat?.holds,
     );
     _offers[offer.requestId] = offer;
     _offered[key] = offer.requestId;
     // Held while it waits: the answer goes through the chat's scope, even
-    // once its turn has ended.
-    unawaited(
-      _hold(chatId).then((_) {
-        if (offer.done) {
-          _release(chatId);
-        } else {
-          offer.held = true;
-        }
-      }, onError: (Object _) {}),
-    );
+    // once its turn has ended. The app's chat is the root's, which no
+    // window holds.
+    if (appChat == null) {
+      unawaited(
+        _hold(chatId).then((_) {
+          if (offer.done) {
+            _release(chatId);
+          } else {
+            offer.held = true;
+          }
+        }, onError: (Object _) {}),
+      );
+    }
     unawaited(
       opened.answer.then((_) => _forget(offer), onError: (Object _) {}),
     );
+    return offer;
   }
 
   /// The questions a `hermesClarify` card asks: a form's, or the one a
@@ -1021,7 +1089,8 @@ final class HermesCardsService {
     // The question as asked now: a replay meanwhile ([_renew]) makes this
     // answer one to the question as it was, which settles nothing.
     final turn = offer.turn;
-    bool current() => !offer.done && offer.turn == turn;
+    bool current() =>
+        !offer.done && offer.turn == turn && (offer.holds?.call() ?? true);
     final answers = <String, String?>{
       for (final answer in request.answers) answer.questionId: answer.answer,
     };
@@ -1060,11 +1129,13 @@ final class HermesCardsService {
     }
     switch (outcome) {
       case HermesDecisionAnswerOutcome.answered:
+        offer.took = true;
         _settle(offer, choice: 'allow');
         return const HermesDecisionResult(
           status: HermesDecisionStatus.answered,
         );
       case HermesDecisionAnswerOutcome.settled:
+        offer.took = true;
         _settle(offer, choice: 'deny');
         return const HermesDecisionResult(status: HermesDecisionStatus.settled);
       case HermesDecisionAnswerOutcome.failed:
@@ -1083,6 +1154,14 @@ final class HermesCardsService {
       data: <String, Object?>{'kind': decision.kind.name},
     );
     if (_offered[offer.key] == offer.requestId) _offered.remove(offer.key);
+    // Asked again with more time: its card waits until then, under the same
+    // request, and never less than it had.
+    if (decision.expiresAt.isAfter(offer.decision.expiresAt)) {
+      _uiRequests?.extend(
+        offer.requestId,
+        decision.expiresAt.difference(DateTime.now().toUtc()),
+      );
+    }
     offer.key = _key(chatId, decision);
     offer.decision = decision;
     offer.turn++;
@@ -1098,6 +1177,7 @@ final class HermesCardsService {
   void _forget(_Offer offer) {
     if (offer.done) return;
     offer.done = true;
+    offer.ended.complete();
     _offers.remove(offer.requestId);
     if (_offered[offer.key] == offer.requestId) _offered.remove(offer.key);
     if (offer.held) {
@@ -1106,8 +1186,11 @@ final class HermesCardsService {
     }
   }
 
+  bool _disposed = false;
+
   /// Everything a closing daemon still holds.
   void dispose() {
+    _disposed = true;
     for (final offer in _offers.values.toList()) {
       _forget(offer);
     }
@@ -1181,6 +1264,8 @@ final class _Offer {
     required this.container,
     required this.owner,
     required this.service,
+    this.until,
+    this.holds,
   });
 
   final String chatId;
@@ -1198,6 +1283,16 @@ final class _Offer {
   /// The Hermes connection that asked: only it is answered, and only its
   /// replays renew the card.
   final HermesBackendService? service;
+
+  /// The app's open chat's question ([HermesCardsService.askAppChat]):
+  /// what takes it back, and whether the app still shows it to the account
+  /// that was asked. Null for a window's chat.
+  final Future<void>? until;
+  final bool Function()? holds;
+
+  /// Hermes took an answer, or had already settled the question.
+  bool took = false;
+  final Completer<void> ended = Completer<void>();
 
   /// Bumped by each replay ([HermesCardsService._renew]): an answer sent
   /// under an older one settles nothing.

@@ -1,14 +1,16 @@
 part of 'turns_service.dart';
 
 // ---------------------------------------------------------------------------
-// Hermes and Direct MCP approvals in the app's open chat, as `ui.request`s
+// Hermes and Direct MCP approvals, and Hermes questions, in the app's open
+// chat, as `ui.request`s
 // ---------------------------------------------------------------------------
 
-/// The Hermes and Direct MCP approvals in the chat the app has open
-/// (`followsAppChat`), put to the windows as `ui.request`s naming the chat,
-/// found where the app's card finds them: the root's transcript. The app's
-/// card asks them too, so nothing here answers one by default: a request
-/// goes, unanswered, once the app no longer holds its approval (answered on
+/// The Hermes and Direct MCP approvals, and the Hermes question (a clarify
+/// form, a sudo password, a secret, an MCP set-up), in the chat the app has
+/// open (`followsAppChat`), put to the windows as `ui.request`s naming the
+/// chat, found where the app's card finds them: the root's transcript. The
+/// app's card asks them too, so nothing here answers one by default: a
+/// request goes, unanswered, once the app no longer holds it (answered on
 /// that card, the run stopped or timed out, the chat left, another account
 /// in charge). A window's answer runs what the app's card runs, on the root,
 /// only while the root still has that chat open for the account that was
@@ -99,6 +101,20 @@ extension OpenChatApprovals on TurnsService {
               _askAppHermesApproval(session, ask, until, chatId, hermes);
         }
       }
+      final cards = hermesCards;
+      final question = _appHermesQuestion(session);
+      if (cards != null && question != null) {
+        // One card per answer, as the app's: the same question asked again
+        // under new ids keeps its request, and another one replaces it.
+        final key = '$chatId hermes-question:${question.messageId}';
+        final waiting = session.appApprovals[key];
+        if (waiting != null && !cards.followAppChat(waiting.future, question)) {
+          session.appApprovals.remove(key);
+          waiting.complete();
+        }
+        found[key] = (until) =>
+            _askAppHermesQuestion(session, cards, until, key, chatId, question);
+      }
     }
     final asked = session.appApprovals;
     for (final key in asked.keys.toList()) {
@@ -134,6 +150,43 @@ extension OpenChatApprovals on TurnsService {
         .asData
         ?.value;
     return capabilities == null || capabilities.runApproval;
+  }
+
+  /// The Hermes question the app's card shows in [session]'s chat: the
+  /// newest answer's that waits on one, unless the card shows that answer's
+  /// approval first.
+  HermesPendingDecision? _appHermesQuestion(_ChatSession session) {
+    final message = findPendingHermesComposerPrompt(session.scope.messages);
+    if (message == null) return null;
+    final approval = pendingHermesApprovalOf(
+      _container,
+      message,
+      includeResolving: true,
+    );
+    if (approval != null && _appShowsHermesApproval(approval)) return null;
+    return pendingHermesDecisionOf(message);
+  }
+
+  Future<void> _askAppHermesQuestion(
+    _ChatSession session,
+    HermesCardsService cards,
+    Future<void> until,
+    String key,
+    String chatId,
+    HermesPendingDecision question,
+  ) async {
+    final owner = _container.read(activeConversationProvider)?.id;
+    if (owner == null) return;
+    final account = AccountScope.capture(_container);
+    final took = await cards.askAppChat(
+      chatId,
+      _container,
+      owner,
+      question,
+      until: until,
+      holds: () => _appHolds(session, account),
+    );
+    if (!took) _askAgain(session, key, until);
   }
 
   Future<void> _askAppMcpApproval(
