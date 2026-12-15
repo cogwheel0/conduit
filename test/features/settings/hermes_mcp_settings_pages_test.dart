@@ -117,6 +117,9 @@ final class _Hermes implements HttpClientAdapter {
   /// Holds the next dashboard install until completed, when set.
   Completer<void>? installGate;
 
+  /// Holds the next dashboard catalog read until completed, when set.
+  Completer<void>? catalogGate;
+
   final List<Map<String, Object?>>? dashboardCatalog;
   final List<Map<String, Object?>> gatewayCatalog;
   final channel = _MockWebSocketChannel();
@@ -183,6 +186,11 @@ final class _Hermes implements HttpClientAdapter {
     if (options.uri.path == '/api/mcp/catalog/install') {
       final gate = installGate;
       installGate = null;
+      await gate?.future;
+    }
+    if (options.uri.path == '/api/mcp/catalog') {
+      final gate = catalogGate;
+      catalogGate = null;
       await gate?.future;
     }
     final (status, body) = switch ('${options.method} ${options.uri.path}') {
@@ -317,9 +325,11 @@ void main() {
 
   // Hermes 1.0 removed its catalog: the page showed an empty catalog whose
   // install Hermes refuses. Adding a server by hand stays.
-  testWidgets('a Hermes without a catalog offers no Add from Catalog', (
-    tester,
-  ) async {
+  // Hermes 1.0 removed its catalog: the page showed an empty catalog whose
+  // install Hermes refuses. Adding a server by hand stays. The catalog is
+  // read beside the servers, and a slow read never holds their list.
+  testWidgets('a Hermes without a catalog offers no Add from Catalog, and '
+      'its servers show while the catalog is still read', (tester) async {
     for (final (dashboard, offered) in [
       (<Map<String, Object?>>[], false),
       (
@@ -329,7 +339,10 @@ void main() {
         true,
       ),
     ]) {
-      final hermes = _Hermes(dashboardCatalog: dashboard);
+      final held = Completer<void>();
+      final hermes = _Hermes(dashboardCatalog: dashboard)
+        ..servers.add({'name': 'tides', 'transport': 'http', 'enabled': true})
+        ..catalogGate = held;
       addTearDown(hermes.dispose);
       final container = ProviderContainer(
         retry: (_, _) => null,
@@ -337,15 +350,76 @@ void main() {
       );
       addTearDown(container.dispose);
       final rig = _Rig(tester, container);
-      await rig.open(hermesMcpPageId);
+      container.read(settingsPagesProvider.notifier).register([
+        NativeSheetDetailConfig(id: hermesMcpPageId, title: ''),
+      ]);
+      final opened = rig.module.hydrate(hermesMcpPageId, _l10n);
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
 
-      final ids = rig.rows(hermesMcpPageId).map((row) => row.id);
+      // The catalog read is held: the servers show, and the catalog is
+      // offered until the read says there is none.
+      var ids = rig.rows(hermesMcpPageId).map((row) => row.id);
+      check(ids).contains(hermesMcpServerPageId('tides'));
+      check(ids).contains(hermesMcpCatalogPageId);
+
+      held.complete();
+      await rig.settle(opened);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      ids = rig.rows(hermesMcpPageId).map((row) => row.id);
       check(ids).contains(hermesMcpAddPageId);
+      check(ids).contains(hermesMcpServerPageId('tides'));
       check(
         because: '$dashboard',
         ids.contains(hermesMcpCatalogPageId),
       ).equals(offered);
     }
+  });
+
+  testWidgets('a catalog read the list started changes nothing once a newer '
+      'read answered, or once Settings is gone', (tester) async {
+    final dashboard = <Map<String, Object?>>[];
+    final held = Completer<void>();
+    final hermes = _Hermes(dashboardCatalog: dashboard)..catalogGate = held;
+    addTearDown(hermes.dispose);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
+    );
+    final rig = _Rig(tester, container);
+    await rig.open(hermesMcpPageId);
+
+    // Opening the catalog reads it again, and that read finds an entry.
+    dashboard.add({'name': 'tide-tables'});
+    await rig.open(hermesMcpCatalogPageId);
+    // The list's read, older, then says there is no catalog.
+    dashboard.clear();
+    held.complete();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    check(rig.rows(hermesMcpPageId).map((row) => row.id))
+        .contains(hermesMcpCatalogPageId);
+
+    // A read still out when the module goes ends with nothing to apply.
+    final late = Completer<void>();
+    final second = _Hermes(dashboardCatalog: const [])..catalogGate = late;
+    addTearDown(second.dispose);
+    final gone = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [hermesApiServiceProvider.overrideWithValue(second.service)],
+    );
+    await _Rig(tester, gone).open(hermesMcpPageId);
+    gone.dispose();
+    late.complete();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    check(tester.takeException()).isNull();
+    container.dispose();
   });
 
   // A catalog server was added with its name only, so one that needs keys

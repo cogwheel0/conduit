@@ -681,6 +681,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     _catalog = null;
     _catalogFailed = false;
     _catalogRemoved = false;
+    _catalogProbe = null;
     // The last connection's actions mark its servers, not this one's by
     // the same names.
     _testing.clear();
@@ -834,7 +835,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     try {
       // A read a newer one overtook says nothing of how loading went.
       if (!await _readServers(service)) return false;
-      if (_catalog == null && !_catalogRemoved) await _readCatalog(service);
+      _probeCatalog(service, l10n);
       _failed = false;
       // Read again: the word that it could not be is no longer true.
       if (_notice == l10n.hermesMcpLoadFailed) _notice = null;
@@ -872,18 +873,45 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   /// Counts catalog reads; only the latest one's answer is the page's.
   int _catalogRead = 0;
 
-  /// Reads the catalog with the list, to learn whether this Hermes has one;
-  /// a read that fails leaves the catalog offered, read again when opened.
-  Future<void> _readCatalog(HermesDesktopApiService service) async {
+  /// The catalog read the list started, while it runs.
+  Future<void>? _catalogProbe;
+
+  /// Reads the catalog beside the list, to learn whether this Hermes has
+  /// one. The list never waits for it: Add from Catalog stays offered until
+  /// the read says there is no catalog, and then the list is drawn again.
+  void _probeCatalog(HermesDesktopApiService service, AppLocalizations l10n) {
+    if (_catalog != null || _catalogRemoved || _catalogProbe != null) return;
+    final probe = _catalogProbe = _readCatalog(service, l10n);
+    unawaited(
+      probe.whenComplete(() {
+        if (identical(_catalogProbe, probe)) _catalogProbe = null;
+      }),
+    );
+  }
+
+  /// A read that fails leaves the catalog offered, read again when opened.
+  /// One that finishes after another connection, a newer catalog read, or
+  /// the module's end changes nothing.
+  Future<void> _readCatalog(
+    HermesDesktopApiService service,
+    AppLocalizations l10n,
+  ) async {
     final connection = _ref.read(hermesActiveConnectionIdProvider);
+    final read = _catalogRead;
     try {
       final catalog = await service.mcpCatalog();
-      if (_ref.read(hermesActiveConnectionIdProvider) != connection ||
-          !identical(service, _service)) {
+      if (!_ref.mounted ||
+          _ref.read(hermesActiveConnectionIdProvider) != connection ||
+          !identical(service, _service) ||
+          read != _catalogRead) {
         return;
       }
       _catalog = catalog ?? const [];
       _catalogRemoved = catalog == null;
+      if (_catalogRemoved &&
+          _ref.read(settingsPagesProvider).contains(hermesMcpPageId)) {
+        await _applyList(l10n);
+      }
     } catch (error) {
       DebugLogger.warning(
         'mcp-catalog-probe-failed',
