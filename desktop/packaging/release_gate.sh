@@ -16,7 +16,8 @@
 #       Windows  Conduit-V-windows-x64-setup.exe, appcast-windows.xml,
 #                THIRD_PARTY_NOTICES-windows.md, SHA256SUMS-windows.txt
 #       Linux    conduit-desktop_V-1_amd64.deb, conduit-desktop-V-1.x86_64.rpm,
-#                appcast-linux.xml, THIRD_PARTY_NOTICES-linux.md, SHA256SUMS-linux.txt
+#                Conduit-V-x86_64.AppImage, appcast-linux.xml,
+#                THIRD_PARTY_NOTICES-linux.md, SHA256SUMS-linux.txt
 #   - each OS's checksum file lists exactly that OS's other files, once
 #     each, and each matches;
 #   - appcast.xml is signed with SPARKLE_PUBLIC_ED_KEY (lib.sh verify_feed),
@@ -60,6 +61,7 @@ assets_of() {
       ;;
     linux)
       printf '%s\n' "conduit-desktop_$2-1_amd64.deb" "conduit-desktop-$2-1.x86_64.rpm" \
+        "Conduit-$2-x86_64.AppImage" \
         appcast-linux.xml THIRD_PARTY_NOTICES-linux.md SHA256SUMS-linux.txt
       ;;
     *) cannot "--os mac, windows or linux (got '$1')" ;;

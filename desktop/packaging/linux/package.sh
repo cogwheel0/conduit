@@ -4,7 +4,7 @@
 #
 #   desktop/packaging/linux/package.sh [--version V] [--out DIR] [--notices FILE]
 #                                      [--update-public-key K [--update-feed-url U]]
-#                                      [--skip-rust] [--skip-daemon]
+#                                      [--skip-rust] [--skip-daemon] [--appimage]
 #
 # 1. The app: cargo build --release, without the test harness (no
 #    `harness` feature), CONDUIT_VERSION set; with --update-public-key, its
@@ -27,6 +27,8 @@
 #    rpm-requires), which Fedora, openSUSE and others resolve alike.
 # 5. nfpm writes <out>/conduit-desktop_<version>-1_amd64.deb and
 #    <out>/conduit-desktop-<version>-1.x86_64.rpm.
+# 6. --appimage also writes <out>/Conduit-<version>-x86_64.AppImage
+#    (appimage.sh, run after the packages from the same staged tree).
 #
 # The packages install /usr/lib/conduit/, the link /usr/bin/conduit-desktop,
 # /usr/share/applications/conduit-desktop.desktop (conduit:// links, the
@@ -52,7 +54,8 @@
 # --version: X.Y.Z (default 0.0.0), checked as the Mac's (macos/lib.sh).
 # --out: default desktop/target/linux/Conduit-<version>; an earlier one is
 # moved aside, never deleted. --skip-rust, --skip-daemon: reuse what an
-# earlier build left.
+# earlier build left. --appimage: also build the AppImage (appimage.sh;
+# linuxdeploy and appimagetool, pinned in tools.env).
 #
 # Needs Linux x86_64, Rust, Flutter/Dart with `flutter pub get` done at the
 # repository root, python3, readelf (binutils), dpkg-shlibdeps (dpkg-dev)
@@ -74,6 +77,7 @@ out=""
 notices=""
 skip_rust=0
 skip_daemon=0
+appimage=0
 update_key=""
 update_feed=""
 while [ $# -gt 0 ]; do
@@ -85,6 +89,7 @@ while [ $# -gt 0 ]; do
     --notices) notices="$2"; shift ;;
     --skip-rust) skip_rust=1 ;;
     --skip-daemon) skip_daemon=1 ;;
+    --appimage) appimage=1 ;;
     -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
@@ -354,8 +359,12 @@ if command -v rpm >/dev/null; then
 else
   warn "no rpm: the .rpm's modes and requirements are not checked"
 fi
+if [ "$appimage" = 1 ]; then
+  "$here/appimage.sh" --version "$version" --out "$out" --stage "$stage"
+fi
 log "packages in $out:"
-for f in "$out"/*.deb "$out"/*.rpm; do
+for f in "$out"/*.deb "$out"/*.rpm $([ "$appimage" = 1 ] && printf '%s' "$out/Conduit-$version-x86_64.AppImage"); do
+  [ -e "$f" ] || continue
   printf '  %s (%s, SHA-256 %s; unsigned)\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)" \
     "$(sha256sum "$f" | awk '{print $1}')" >&2
 done

@@ -382,7 +382,8 @@ Mac that built it, and Gatekeeper (`spctl`) rejects it anywhere else.
 ## Build the Windows and Linux packages locally
 
 Windows gets a per-user installer (Inno Setup) and Linux a `.deb` and an
-`.rpm` (nfpm), all x64 and unsigned for now. CI builds them as a rehearsal
+`.rpm` (nfpm) and an AppImage (linuxdeploy and appimagetool, pinned in
+`packaging/linux/tools.env`), all x64 and unsigned for now. CI builds them as a rehearsal
 on the same paths as the Mac bundle (`Windows installer (rehearsal)`,
 `Linux packages (rehearsal)`), keeps them as workflow artifacts (never a
 release), and installs them on fresh runners (`Windows install smoke`,
@@ -401,8 +402,10 @@ desktop\packaging\windows\smoke.ps1 -Installer desktop\target\windows\Conduit-1.
 desktop/packaging/linux/package.sh                   # version 0.0.0
 desktop/packaging/linux/package.sh --version 1.2.0
 desktop/packaging/linux/package.sh --version 1.2.0 --update-public-key <LINUX_PUBLIC_ED_KEY>
+desktop/packaging/linux/package.sh --version 1.2.0 --appimage   # also Conduit-1.2.0-x86_64.AppImage
 desktop/packaging/notices/notices.sh --target x86_64-pc-windows-msvc --out <file>   # build.ps1's -Notices
 desktop/packaging/linux/smoke.sh desktop/target/linux/Conduit-1.2.0/conduit-desktop_1.2.0-1_amd64.deb
+desktop/packaging/linux/smoke.sh --appimage desktop/target/linux/Conduit-1.2.0/Conduit-1.2.0-x86_64.AppImage
 ```
 
 Each builds the app in release mode without the test harness
