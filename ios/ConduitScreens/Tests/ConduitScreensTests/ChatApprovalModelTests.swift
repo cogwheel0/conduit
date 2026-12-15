@@ -338,6 +338,29 @@ final class ChatApprovalModelTests: XCTestCase {
       ])
   }
 
+  func testAnMcpRequestForAnActionConduitDoesNotNameOffersOnlyTheDecline() async {
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .failed))
+    // The core names authorize, connect, enable, install and reconnect; any
+    // other (a removal, from Hermes 1.0.1) reaches the page with no action.
+    question("q-remove", .hermesDecision, code: "hermes.mcpSetup", args: ["server": "demo_notes", "action": ""])
+    for press in ["approve", "remove", "maybe", ""] {
+      let refused = await model.answer("q-remove", value: press)
+      XCTAssertEqual(refused, .ignored, "\(press) sends nothing")
+    }
+    XCTAssertEqual(host.count(Methods.HermesDecisionsAnswer.self), 0)
+    _ = await model.answer("q-remove", value: "decline")
+    XCTAssertEqual(
+      host.params(Methods.HermesDecisionsAnswer.self),
+      [HermesDecisionAnswer(requestId: "q-remove", answers: [], value: "decline")])
+
+    // One it names may be set up.
+    question("q-connect", .hermesDecision, code: "hermes.mcpSetup", args: ["server": "demo_notes", "action": "connect"])
+    _ = await model.answer("q-connect", value: "approve")
+    XCTAssertEqual(
+      host.params(Methods.HermesDecisionsAnswer.self).last,
+      HermesDecisionAnswer(requestId: "q-connect", answers: [], value: "approve"))
+  }
+
   func testWhatAnAnswerCameToIsShown() async {
     secret("q-1")
     host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .failed))

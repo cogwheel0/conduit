@@ -73,6 +73,14 @@ public final class ChatApprovalModel {
 
     /// Answered with a value typed into a secure field.
     public var sensitive: Bool { kind == .sudo || kind == .secret }
+
+    /// May be approved: anything but an MCP request for an action the core
+    /// does not name (it sends no action for one, such as a removal), which
+    /// only the decline answers, as on Flutter's card.
+    public var canApprove: Bool {
+      if case .mcpSetup(_, let action) = kind { return !action.isEmpty }
+      return true
+    }
   }
 
   /// One question of a clarify form.
@@ -284,7 +292,7 @@ public final class ChatApprovalModel {
       switch question.kind {
       case .clarify: value == nil && !answers.isEmpty
       case .sudo, .secret: value != nil && answers.isEmpty
-      case .mcpSetup: answers.isEmpty && (value == "approve" || value == "decline")
+      case .mcpSetup: answers.isEmpty && (value == "decline" || (value == "approve" && question.canApprove))
       }
     guard fits, !sentFor.contains(owned), out.insert(owned).inserted else { return .ignored }
     if failedFor == owned { failedFor = nil }

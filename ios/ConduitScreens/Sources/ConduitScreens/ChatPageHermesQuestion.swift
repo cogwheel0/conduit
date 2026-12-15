@@ -419,7 +419,7 @@
       skip.isHidden = !shown.question.sensitive
       send.isHidden = kind.isSetUp
       notNow.isHidden = !kind.isSetUp
-      setUp.isHidden = !kind.isSetUp
+      setUp.isHidden = !kind.isSetUp || !shown.question.canApprove
       for button in [skip, notNow, setUp] { button.isEnabled = !busy }
       send.isEnabled = ready && !busy
       send.configuration?.showsActivityIndicator = shown.deciding && !kind.isSetUp
