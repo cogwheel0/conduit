@@ -335,6 +335,41 @@ void main() {
     check(adapter.requests.where((r) => r.method != 'GET')).isEmpty();
   });
 
+  // Hermes 1.0 removed its MCP catalog: the dashboard's read answers no
+  // entries at all, where an older one listed every server it bundles.
+  test('a Hermes without an MCP catalog says so; one whose catalog is all '
+      'added lists nothing to add', () async {
+    final adapter = _RoutesAdapter({
+      'GET /api/mcp/catalog': (200, {'entries': [], 'diagnostics': []}),
+    });
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+      ),
+      dio: Dio()..httpClientAdapter = adapter,
+      rpc: HermesDesktopRpcClient(
+        channelFactory: (_, _, {httpClient}) =>
+            throw StateError('No gateway in this test.'),
+      ),
+    );
+    addTearDown(service.close);
+
+    check(await service.mcpCatalog()).isNull();
+
+    adapter.routes['GET /api/mcp/catalog'] = (
+      200,
+      {
+        'entries': [
+          {'name': 'tide_charts', 'installed': true},
+        ],
+      },
+    );
+    check(await service.mcpCatalog()).isNotNull().isEmpty();
+  });
+
   test('an install Hermes accepted is made even when the reload after it '
       'fails; a refused one is not', () async {
     final adapter = _RoutesAdapter({

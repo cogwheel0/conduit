@@ -1208,7 +1208,7 @@ final class HermesDesktopApiService
 
   Future<List<HermesMcpServer>> mcpServers() => _administration.mcpServers();
 
-  Future<List<HermesMcpCatalogEntry>> mcpCatalog() =>
+  Future<List<HermesMcpCatalogEntry>?> mcpCatalog() =>
       _administration.mcpCatalog();
 
   Future<void> addMcpServer({
