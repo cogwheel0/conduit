@@ -505,14 +505,15 @@ enum PromptFormTiers {
       let gap = column.spacing
       let unbounded = CGSize(width: width, height: .greatestFiniteMagnitude)
       let messageShown = !(message.text ?? "").isEmpty
-      // What the window must hold whole: the field typed in, else the first.
-      let activeBlock = blocks.first { $0.name == activeName }?.view
+      // What the window must hold whole: the text field typed in (not its
+      // title, which may scroll away first), else the first field.
+      let typedIn = activeField.flatMap { $0.isHidden ? nil : $0 }
       let first = body.arrangedSubviews.first { $0 !== heading && $0 !== message }
       let wanted = PromptFormTiers.tier(
         room: scroll.frame.maxY,
         heading: heading.sizeThatFits(unbounded).height,
         message: messageShown ? message.sizeThatFits(unbounded).height : 0,
-        must: min(fits, (activeBlock ?? first)?.bounds.height ?? fits),
+        must: min(fits, (typedIn ?? first)?.bounds.height ?? fits),
         gap: gap)
       if let wanted, wanted != tier, !tierChangedThisCycle {
         tierChangedThisCycle = true
@@ -527,7 +528,7 @@ enum PromptFormTiers {
       else { return }
       startedFor = now
       var start: CGFloat = 0
-      if let target = activeBlock ?? (tier != .fields ? first : nil) {
+      if let target = typedIn ?? (tier != .fields ? first : nil) {
         let frame = target.convert(target.bounds, to: body)
         if frame.maxY > window { start = min(frame.minY, frame.maxY - window) }
       }
