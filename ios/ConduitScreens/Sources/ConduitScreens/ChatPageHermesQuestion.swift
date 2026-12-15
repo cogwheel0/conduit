@@ -646,8 +646,10 @@
         return
       }
       // The window starts with the first part whole, from its top when even
-      // it does not fit; set when the window's height, the tier or the
-      // request changes, so a person's own scrolling otherwise stays.
+      // it does not fit, but never below the title's first line when the
+      // title is in it: a card that arrives says what it is. Set when the
+      // window's height, the tier or the request changes, so a person's own
+      // scrolling otherwise stays.
       guard let requestId = shown?.question.requestId else { return }
       let now = (inWindow: inWindow, height: window, requestId: requestId)
       guard
@@ -655,7 +657,8 @@
           ?? true
       else { return }
       startedFor = now
-      let start = must.maxY > window ? min(must.minY, must.maxY - window) : 0
+      var start = must.maxY > window ? min(must.minY, must.maxY - window) : 0
+      if inWindow { start = min(start, headerRow.convert(headerRow.bounds, to: body).minY) }
       scrollWindow.contentOffset.y = min(max(0, start), max(0, fits - window))
     }
 
