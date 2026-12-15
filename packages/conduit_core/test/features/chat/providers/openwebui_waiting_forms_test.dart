@@ -429,6 +429,61 @@ void main() {
     });
   });
 
+  test('a kept chat no live prompt holds is let go a minute after its '
+      'first drop, a relaunch counting as one, however many follow', () {
+    fakeAsync((time) {
+      final deadline = DateTime.fromMillisecondsSinceEpoch(
+        clock.now().add(const Duration(seconds: 100)).millisecondsSinceEpoch,
+      );
+      prefs.setString(
+        PreferenceKeys.openWebUiWaitingForms,
+        jsonEncode({'chat-1': deadline.millisecondsSinceEpoch}),
+      );
+      final socket = _socketService();
+      addTearDown(socket.service.dispose);
+      final c = container(socket: socket.service);
+      c.read(openWebUiWaitingFormsProvider);
+      socket.service.connect();
+      time.flushMicrotasks();
+      final io = socket.sockets.single;
+      void answerLast(Object? reply) => io.onack(<String, dynamic>{
+        'id': io.acks.keys.last,
+        'data': <Object?>[reply],
+      });
+      void connects() {
+        io.emitReserved('connect');
+        answerLast(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+        // The kept chat joined again, and Open WebUI takes it.
+        answerLast(true);
+      }
+
+      void drops() {
+        io
+          ..connected = false
+          ..emitReserved('disconnect', 'transport close');
+        time.flushMicrotasks();
+      }
+
+      // Joined after the relaunch, and gone before Open WebUI sends the
+      // form; again half a minute later.
+      connects();
+      time.elapse(const Duration(seconds: 2));
+      drops();
+      time.elapse(const Duration(seconds: 28));
+      connects();
+      time.elapse(const Duration(seconds: 2));
+      drops();
+      time.elapse(const Duration(seconds: 27));
+      check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
+      check(c.read(awaitingApprovalChatIdsProvider)).contains('chat-1');
+
+      time.elapse(const Duration(seconds: 1));
+      check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+      check(c.read(awaitingApprovalChatIdsProvider))
+          .not((it) => it.contains('chat-1'));
+    });
+  });
+
   group('one live prompt at a time', () {
     /// A socket service, connected and signed in, whose answers to the
     /// joins it sends Open WebUI takes as they come.

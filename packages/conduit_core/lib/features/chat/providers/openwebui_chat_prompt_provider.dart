@@ -318,6 +318,15 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         !held.reconnecting;
   }
 
+  /// Whether the live prompt is a form for [chatId], answerable or waiting
+  /// to be sent again.
+  bool holdsFormIn(String chatId) {
+    final held = state;
+    return held != null &&
+        held.conversationId == chatId &&
+        held.prompt.kind == OpenWebUiComposerPromptKind.elicitation;
+  }
+
   /// Whether the one live prompt is anything but the form [interactionId]
   /// names: a form sent again for another chat then waits behind it
   /// ([OpenWebUiWaitingForms.park]).

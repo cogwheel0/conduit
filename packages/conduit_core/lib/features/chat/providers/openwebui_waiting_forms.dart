@@ -38,6 +38,14 @@ final openWebUiWaitingFormsProvider =
 class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   SocketService? _socket;
   final Map<String, Timer> _resendWaits = <String, Timer>{};
+
+  /// The minute Open WebUI waits for a joined session after a connection
+  /// goes, for kept chats whose form no live prompt holds (restored after a
+  /// relaunch, which counts as the drop, or waiting behind another chat's
+  /// prompt): from the first drop seen, kept through later ones, until the
+  /// form arrives or the chat is let go. A held form keeps its own
+  /// ([kOpenWebUiFormReconnectWait] in the live prompt).
+  final Map<String, Timer> _recoveryLimits = <String, Timer>{};
   Timer? _prune;
 
   /// Forms Open WebUI waits on in kept chats while another chat's prompt
@@ -47,8 +55,11 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   @override
   Map<String, DateTime> build() {
     ref.onDispose(() {
-      _unbind();
+      _unbind(lost: false);
       _prune?.cancel();
+      for (final limit in _recoveryLimits.values) {
+        limit.cancel();
+      }
       for (final chat in _parked.keys.toList()) {
         _letParkedGo(chat, answer: true);
       }
@@ -75,6 +86,10 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       (_, next) => _bind(next, state.keys),
     );
     _bind(ref.read(socketServiceProvider), kept.keys);
+    // The app went away with these forms waiting: that was their drop.
+    for (final chat in kept.keys) {
+      _startRecoveryLimit(chat);
+    }
     _schedulePrune(kept);
     return kept;
   }
@@ -167,6 +182,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   void forget(String chatId) {
     _letParkedGo(chatId, answer: true);
     _resendWaits.remove(chatId)?.cancel();
+    _recoveryLimits.remove(chatId)?.cancel();
     _socket?.leaveChat(chatId);
     if (!state.containsKey(chatId)) return;
     _write({...state}..remove(chatId));
@@ -174,7 +190,19 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// A form for [chatId] arrived (or arrived again): nothing waits for it
   /// any more.
-  void formArrived(String chatId) => _resendWaits.remove(chatId)?.cancel();
+  void formArrived(String chatId) {
+    _resendWaits.remove(chatId)?.cancel();
+    _recoveryLimits.remove(chatId)?.cancel();
+  }
+
+  void _startRecoveryLimit(String chatId) {
+    if (_recoveryLimits.containsKey(chatId)) return;
+    _recoveryLimits[chatId] = Timer(kOpenWebUiFormReconnectWait, () {
+      _recoveryLimits.remove(chatId);
+      if (!ref.mounted || (_live()?.holdsFormIn(chatId) ?? false)) return;
+      _gaveUp(chatId);
+    });
+  }
 
   void _bind(SocketService? socket, Iterable<String> chats) {
     if (identical(socket, _socket)) return;
@@ -183,20 +211,24 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (socket == null) return;
     socket
       ..chatJoinedHandler = _joined
-      ..chatJoinsLostHandler = _joinsLost
+      ..chatJoinsLostHandler = _connectionLost
       ..unownedFormHandler = _unownedForm;
     for (final chat in chats) {
       socket.joinChat(chat);
     }
   }
 
-  void _unbind() {
-    _joinsLost();
+  void _unbind({bool lost = true}) {
     final socket = _socket;
     _socket = null;
     if (socket == null) return;
+    if (lost) {
+      _connectionLost();
+    } else {
+      _joinsLost();
+    }
     if (socket.chatJoinedHandler == _joined) socket.chatJoinedHandler = null;
-    if (socket.chatJoinsLostHandler == _joinsLost) {
+    if (socket.chatJoinsLostHandler == _connectionLost) {
       socket.chatJoinsLostHandler = null;
     }
     if (socket.unownedFormHandler == _unownedForm) {
@@ -226,6 +258,15 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   /// The connection a join was answered on went: what waits for the form
   /// to be sent again starts over with the next one's join (the form's own
   /// limits still hold: its deadline, and the minute from the first drop).
+  /// The connection went: what waited on a join starts over with the next
+  /// one, and each kept chat's minute starts if it has not.
+  void _connectionLost() {
+    _joinsLost();
+    for (final chat in state.keys) {
+      _startRecoveryLimit(chat);
+    }
+  }
+
   void _joinsLost() {
     for (final wait in _resendWaits.values) {
       wait.cancel();
