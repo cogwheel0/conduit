@@ -294,8 +294,8 @@ final class HermesPendingDecisionStore {
       // update can never silently drop a bot chat back to the connection.
       profile: profile ?? previous?.profile,
       connectionId: connectionId,
-      // A folder's or site's name is kept exactly (hermesApprovalSummary
-      // made it safe to show); the sanitizer would fold its spaces.
+      // A folder's or site's name is kept exactly (its text was made safe
+      // to show already); the sanitizer would fold its spaces.
       prompt:
           approval != null && kind == HermesPendingDesktopDecisionKind.approval
           ? _exactPrompt(prompt, sensitiveValues)
@@ -592,7 +592,7 @@ String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
   return safe.isEmpty ? null : safe;
 }
 
-/// A sandbox approval's text, as [hermesApprovalSummary] shows it, with the
+/// A sandbox approval's text, as `hermesSandboxApprovalSummary` made it, with the
 /// connection's secrets redacted and the stored bound kept; never folded.
 String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
   if (value == null || value.trim().isEmpty) return null;
@@ -603,8 +603,13 @@ String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
     ),
     maxVisibleScalars: 512,
   );
-  return String.fromCharCodes([
-    for (final rune in safe.runes)
-      rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
-  ]);
+  // Replacement markers can outgrow what they replaced: the stored bound is
+  // kept after them, as it is read back.
+  return hermesApprovalBound(
+    String.fromCharCodes([
+      for (final rune in safe.runes)
+        rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
+    ]),
+    512,
+  );
 }

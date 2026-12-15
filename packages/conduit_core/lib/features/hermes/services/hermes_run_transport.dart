@@ -2038,7 +2038,7 @@ void _handleEvent(
       // final (a sanitizer would fold its spaces), and holds no price.
       final target = hermesApprovalTarget(raw);
       final safeSummary = target != null
-          ? hermesApprovalSummary(raw, sensitiveValues: sensitiveValues)
+          ? hermesSandboxApprovalSummary(raw, sensitiveValues: sensitiveValues)
           : summary == null
           ? null
           : _sanitizeHermesApprovalSummary(

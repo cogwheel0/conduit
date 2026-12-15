@@ -257,3 +257,31 @@ bool _projectHermesTurnEvent(
   }
   return true;
 }
+
+extension _HermesApprovalText on HermesDesktopApiService {
+  /// An approval's text for its card and its saved record: a folder or site
+  /// approval's final text, with the connection's secrets redacted before it
+  /// is cut; a command approval's command, which the run sanitizes.
+  String _approvalSummary(Map<Object?, Object?> payload) =>
+      hermesSandboxApprovalSummary(
+        payload,
+        sensitiveValues: config.sensitiveValues,
+      ) ??
+      hermesApprovalSummary(payload);
+}
+
+/// Writes a pending decision down without waiting for it. The store refuses
+/// writes while the app signs out, and a write can fail outright; started
+/// from an event handler, nothing would catch either. Only the error's type
+/// is logged: a decision's prompt may hold what the user typed.
+void _persistPendingQuietly(Future<void> write) {
+  unawaited(
+    write.catchError((Object error) {
+      DebugLogger.warning(
+        'pending-decision-write-failed',
+        scope: 'hermes/desktop',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }),
+  );
+}

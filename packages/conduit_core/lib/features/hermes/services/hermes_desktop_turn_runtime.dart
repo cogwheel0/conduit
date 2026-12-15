@@ -346,7 +346,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
                 binding,
                 requestId: requestId,
                 kind: HermesPendingDesktopDecisionKind.approval,
-                prompt: hermesApprovalSummary(payload),
+                prompt: _approvalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
                 approval: hermesApprovalTarget(payload),
               ),
@@ -354,7 +354,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             controller.add(
               HermesApprovalRequested(
                 approvalId: requestId,
-                summary: hermesApprovalSummary(payload),
+                summary: _approvalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
                 raw: payload,
               ),
@@ -1089,7 +1089,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     };
     if (kind == null) return false;
     final prompt = switch (event.type) {
-      'approval.request' => hermesApprovalSummary(event.payload),
+      'approval.request' => _approvalSummary(event.payload),
       'clarify.request' => event.payload['question'],
       'secret.request' => event.payload['prompt'] ?? event.payload['env_var'],
       'mcp.setup.request' => event.payload['reason'] ?? event.payload['server'],

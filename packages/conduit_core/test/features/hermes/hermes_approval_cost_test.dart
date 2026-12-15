@@ -277,7 +277,8 @@ void main() {
       ]) {
         check(
           because: '$payload',
-          hermesApprovalSummary(payload),
+          hermesSandboxApprovalSummary(payload, sensitiveValues: const []) ??
+              hermesApprovalSummary(payload),
         ).equals(summary);
         final found = hermesApprovalTarget(payload);
         check(
@@ -355,7 +356,12 @@ void main() {
           runtimeId: 'runtime-1',
           requestId: 'srq-$kind',
           kind: HermesPendingDesktopDecisionKind.approval,
-          prompt: hermesApprovalSummary(payload),
+          prompt:
+              hermesSandboxApprovalSummary(
+                payload,
+                sensitiveValues: const [],
+              ) ??
+              hermesApprovalSummary(payload),
           choices: payload['choices'] as List,
           approval: hermesApprovalTarget(payload),
         );
@@ -437,6 +443,138 @@ void main() {
       )!;
       check(pending.summary).equals('$name\n\nHermes could read these files.');
       check(pending.cost).isNull();
+    });
+
+    // What the summary no longer folds, it must still redact.
+    Map<Object?, Object?> cardOf(
+      Map<String, Object?> payload, {
+      List<String> secrets = const [],
+    }) =>
+        applyHermesRunEventForTest(
+              ChatMessage(
+                id: 'assistant-1',
+                role: 'assistant',
+                content: '',
+                timestamp: DateTime.utc(2030),
+              ),
+              HermesApprovalRequested(
+                approvalId: 'srq-folder',
+                summary: hermesApprovalSummary(payload),
+                raw: payload,
+              ),
+              runId: 'runtime-1',
+              sensitiveValues: secrets,
+            ).metadata![kHermesApprovalMeta]
+            as Map;
+
+    test("redacts a credential in a folder approval's risk line", () {
+      final card = cardOf({
+        'kind': 'access',
+        'path': '/srv/demo-notes',
+        'risk': 'Reads password=synthetic-unknown-credential from the folder.',
+      });
+      check(card['summary'] as String)
+        ..startsWith('/srv/demo-notes')
+        ..not((it) => it.contains('synthetic-unknown-credential'));
+    });
+
+    // The contract's `kind` selects the card (server_requests.py), as
+    // Hermes Desktop's card does: a folder approval it stays. Its command is
+    // neither dropped nor shown as sent.
+    test('shows a command a folder approval also carries, sanitized', () {
+      final card = cardOf(
+        {
+          'kind': 'access',
+          'path': '/srv/demo-notes',
+          'command': 'echo tok-SYNTHETIC1234',
+          'risk': 'Hermes could change these files.',
+        },
+        secrets: const ['tok-SYNTHETIC1234'],
+      );
+      check(card['approvalKind']).equals('access');
+      check(card['summary'] as String)
+        ..startsWith('/srv/demo-notes\n\n')
+        ..contains('echo [REDACTED]')
+        ..not((it) => it.contains('tok-SYNTHETIC1234'));
+    });
+
+    // Every Cc, Cf, Cs, Zl, Zp and Zs other than a space is made visible:
+    // a sample of each, the bidi overrides and isolates first.
+    test('makes every invisible, bidi and control character in a name '
+        'visible, and bounds it after redaction and expansion', () {
+      String shown(String name, [List<String> secrets = const []]) =>
+          hermesApprovalSubjectText(name, sensitiveValues: secrets);
+      for (final (rune, visible) in [
+        (0x202A, '\u27E8U+202A\u27E9'), // LRE
+        (0x202E, '\u27E8U+202E\u27E9'), // RLO
+        (0x2066, '\u27E8U+2066\u27E9'), // LRI
+        (0x2069, '\u27E8U+2069\u27E9'), // PDI
+        (0x061C, '\u27E8U+061C\u27E9'), // Arabic letter mark (Cf)
+        (0x200B, '\u27E8U+200B\u27E9'), // zero width space (Cf)
+        (0x00AD, '\u27E8U+00AD\u27E9'), // soft hyphen (Cf)
+        (0xE0041, '\u27E8U+E0041\u27E9'), // tag letter (Cf)
+        (0x0085, '\u27E8U+0085\u27E9'), // next line (Cc, C1)
+        (0x0009, '\u2409'), // tab (Cc, C0)
+        (0x007F, '\u2421'), // delete (Cc)
+        (0x00A0, '\u27E8U+00A0\u27E9'), // no-break space (Zs)
+        (0x3000, '\u27E8U+3000\u27E9'), // ideographic space (Zs)
+        (0x2028, '\u27E8U+2028\u27E9'), // line separator (Zl)
+        (0x2029, '\u27E8U+2029\u27E9'), // paragraph separator (Zp)
+      ]) {
+        check(
+          because: rune.toRadixString(16),
+          shown('/srv/a${String.fromCharCode(rune)}b'),
+        ).equals('/srv/a${visible}b');
+      }
+
+      // Expanded past the bound: cut on a whole character, never inside a
+      // marker, and marked.
+      final wide = shown('/srv/${'\u2003' * 70}notes');
+      check(wide.runes.length).isLessOrEqual(241);
+      check(wide).endsWith('\u27E9…');
+      // A secret is redacted whole before the name is cut.
+      final long = shown('/srv/${'a' * 245}tok-SYNTHETIC1234', const [
+        'tok-SYNTHETIC1234',
+      ]);
+      check(long).not((it) => it.contains('tok-SY'));
+      check(long).endsWith('…');
+    });
+
+    test('saves for a restart the text it shows live, within the stored '
+        'bound', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      for (final (path, secrets) in [
+        ('/srv/${'\u2003' * 70}notes', const <String>[]),
+        ('/srv/${'abcx' * 60}', const ['abc']),
+      ]) {
+        final payload = {
+          'kind': 'access',
+          'path': path,
+          'access': 'read',
+          'risk': 'Hermes could read these files.',
+        };
+        final live = hermesSandboxApprovalSummary(
+          payload,
+          sensitiveValues: secrets,
+        )!;
+        check(live.runes.length).isLessOrEqual(512);
+        await HermesPendingDecisionStore.upsert(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+          runtimeId: 'runtime-1',
+          requestId: 'srq-bound',
+          kind: HermesPendingDesktopDecisionKind.approval,
+          prompt: live,
+          sensitiveValues: secrets,
+          approval: hermesApprovalTarget(payload),
+        );
+        final saved = await HermesPendingDecisionStore.forSession(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+        );
+        check(because: path, saved.single.prompt).equals(live);
+      }
     });
   });
 }
