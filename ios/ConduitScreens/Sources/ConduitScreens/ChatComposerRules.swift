@@ -708,9 +708,12 @@ public enum ChipSize {
   }
 }
 
-/// The notices the page says in alerts, each once and only once it can be
-/// seen: one that arrives while a picker or an alert is still going away
-/// waits for it, so none is lost.
+/// The notices the page says, each once. The page's own wait for an alert,
+/// shown only once it can be seen: one that arrives while a picker or an
+/// alert is still going away waits for it, so none is lost. The composer's
+/// pass over the message box instead ([passing]), with their action, as
+/// Flutter's page shows them in a snack bar: nothing takes the keyboard
+/// from someone typing.
 public struct PageNotices: Equatable, Sendable {
   public struct Notice: Equatable, Sendable {
     public var text: String
@@ -732,9 +735,13 @@ public struct PageNotices: Equatable, Sendable {
   /// The last of the composer's notices taken to be said.
   private var said = 0
   private var waiting: [Notice] = []
+  /// The composer's latest notice, passing over the message box until its
+  /// time is up, its action is pressed, or a newer one takes its place.
+  public private(set) var passing: Notice?
 
   public init() {}
 
+  /// No alert waits.
   public var isEmpty: Bool { waiting.isEmpty }
 
   /// The composer's notice `revision`, said once.
@@ -742,7 +749,19 @@ public struct PageNotices: Equatable, Sendable {
     guard revision > said else { return }
     said = revision
     guard let text else { return }
-    waiting.append(Notice(text: text, action: action, revision: revision))
+    passing = Notice(text: text, action: action, revision: revision)
+  }
+
+  /// The passing notice's action pressed: the revision to hand back, once.
+  public mutating func act() -> Int? {
+    guard let notice = passing, notice.action != nil else { return nil }
+    passing = nil
+    return notice.revision
+  }
+
+  /// The passing notice `revision`'s time is up; a newer one stays.
+  public mutating func dismiss(revision: Int?) {
+    if passing?.revision == revision { passing = nil }
   }
 
   /// One of the page's own, about `conversation` when it is one's only.

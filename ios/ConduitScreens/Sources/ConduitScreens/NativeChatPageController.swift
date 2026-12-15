@@ -457,8 +457,13 @@
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
     let transcript: ChatTranscriptController?
-    private let notice = UILabel()
-    private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    let notice = UILabel()
+    let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    /// The composer's passing notice's action (Retry), beside its words.
+    let noticeAction = UIButton(configuration: .plain())
+    /// When the passing notice goes, and the words VoiceOver last heard.
+    var noticeTimer: Timer?
+    var noticeHeard: String?
     /// Stops a reading of an answer the page does not show (another chat's,
     /// or one deleted): the answer's own Stop is out of reach.
     private let stopReading = UIButton(configuration: .gray())
@@ -501,7 +506,7 @@
     /// The dictation's state VoiceOver last heard of.
     private var announced: DictationFace.Status?
     /// The notices to say here, each once it can be seen.
-    private var notices = PageNotices()
+    var notices = PageNotices()
     /// The messages queued behind the answer, their line and their sheet.
     lazy var queue: ChatQueueModel? = client.map { client in
       ChatQueueModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
@@ -581,14 +586,7 @@
       noticeBar.layer.cornerRadius = 14
       noticeBar.layer.cornerCurve = .continuous
       noticeBar.clipsToBounds = true
-      notice.translatesAutoresizingMaskIntoConstraints = false
-      noticeBar.contentView.addSubview(notice)
-      NSLayoutConstraint.activate([
-        notice.topAnchor.constraint(equalTo: noticeBar.contentView.topAnchor, constant: 6),
-        notice.bottomAnchor.constraint(equalTo: noticeBar.contentView.bottomAnchor, constant: -6),
-        notice.leadingAnchor.constraint(equalTo: noticeBar.contentView.leadingAnchor, constant: 12),
-        notice.trailingAnchor.constraint(equalTo: noticeBar.contentView.trailingAnchor, constant: -12),
-      ])
+      wireNoticeBar()
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
@@ -1042,8 +1040,9 @@
       showStatus()
     }
 
-    /// The capsule: the dictation's state while it runs, else the chat's.
-    private func showStatus() {
+    /// The capsule: the dictation's state while it runs, else the
+    /// composer's passing notice, else the chat's state.
+    func showStatus() {
       let said: String?
       switch DictationFace(facts.dictation).status {
       case .recording:
@@ -1052,8 +1051,9 @@
       case .transcribing:
         said = strings.transcribingAudio
       case nil:
-        said = status
+        said = notices.passing?.text ?? status
       }
+      showNoticeAction(dictating: DictationFace(facts.dictation).status != nil)
       notice.text = said
       let hidden = said == nil
       if noticeBar.isHidden != hidden {
@@ -1075,7 +1075,7 @@
         facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision)
       guard notices != before else { return }
       PageLog.log.notice("composer-notice")
-      sayWaiting()
+      sayPassing()
     }
 
     /// What the app says about acting on the messages, for the model's
