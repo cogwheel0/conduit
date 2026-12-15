@@ -878,6 +878,11 @@ final class HermesCardsService {
       }
       if (decision == null || renewed) {
         _settle(offer, choice: 'deny');
+      } else {
+        // The same request shown again, as it stands now: a reconnect replay
+        // brings the answers another surface locked, which [answer] leaves
+        // out. Its deadline and turn stay.
+        offer.decision = decision;
       }
     }
     if (decision == null) return;
@@ -928,6 +933,9 @@ final class HermesCardsService {
     if (offer == null) return true;
     if (offer.decision.requestId == decision.requestId &&
         offer.decision.runtimeId == decision.runtimeId) {
+      // As it stands now: what another surface locked meanwhile is left out
+      // of the answer ([answer]). Its deadline and turn stay.
+      offer.decision = decision;
       return true;
     }
     if (hermesDecisionsAskTheSame(offer.decision, decision) &&
