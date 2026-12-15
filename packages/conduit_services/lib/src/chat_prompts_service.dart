@@ -74,7 +74,9 @@ final class ChatPromptsService {
   /// [by] is the session that offers it ([release]). While a saved prompt
   /// is held for [chatId] it waits behind it. [expiresAt] is when the server
   /// stops waiting, kept from the prompt's arrival when it is offered again;
-  /// by default its timeout from now.
+  /// by default its timeout from now. [reconnecting]: a form whose
+  /// connection went, shown but not answerable until Open WebUI sends it
+  /// again.
   void offerLive(
     String chatId,
     OpenWebUiComposerPrompt prompt, {
@@ -83,6 +85,7 @@ final class ChatPromptsService {
     void Function(Map<String, dynamic> response)? onElicit,
     Object? by,
     DateTime? expiresAt,
+    bool reconnecting = false,
   }) {
     final held = _Held(
       prompt: prompt,
@@ -90,6 +93,7 @@ final class ChatPromptsService {
         chatId,
         prompt,
         expiresAt: expiresAt ?? DateTime.now().add(prompt.timeout),
+        reconnecting: reconnecting,
       ),
       onAnswer: onAnswer,
       onDecide: onDecide,
@@ -343,7 +347,8 @@ final class ChatPromptsService {
 
   /// `chatPrompts.elicit`: an MCP server's request answered. An accept
   /// whose values do not pass names the first field that fails and keeps
-  /// the request waiting.
+  /// the request waiting. Nothing is taken while the form waits for its
+  /// connection: it stays offered.
   ChatPromptElicitResult elicit(ChatPromptElicitation request) {
     final held = _held[request.chatId];
     final form = held?.prompt.elicitation;
@@ -351,7 +356,8 @@ final class ChatPromptsService {
         held.stored != null ||
         form == null ||
         held.prompt.identity != request.promptId ||
-        held.prompt.kind != OpenWebUiComposerPromptKind.elicitation) {
+        held.prompt.kind != OpenWebUiComposerPromptKind.elicitation ||
+        held.dto.reconnecting) {
       return const ChatPromptElicitResult(accepted: false);
     }
     final Map<String, dynamic> response;
@@ -454,6 +460,7 @@ final class ChatPromptsService {
     String chatId,
     OpenWebUiComposerPrompt prompt, {
     DateTime? expiresAt,
+    bool reconnecting = false,
   }) => ChatPromptDto(
     id: prompt.identity,
     chatId: chatId,
@@ -486,6 +493,7 @@ final class ChatPromptsService {
       final form? => _elicitationDto(form),
       null => null,
     },
+    reconnecting: reconnecting,
   );
 
   static ChatElicitationDto _elicitationDto(

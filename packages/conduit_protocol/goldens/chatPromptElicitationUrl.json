@@ -9,5 +9,6 @@
     "url": "https://desk.example.test/sign-in",
     "supported": true,
     "fields": []
-  }
+  },
+  "reconnecting": false
 }

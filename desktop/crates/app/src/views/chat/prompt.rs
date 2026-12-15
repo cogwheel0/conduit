@@ -704,6 +704,7 @@ mod tests {
             questions: vec![question("when", true), question("crew", false)],
             expires_at_ms: None,
             elicitation: None,
+            reconnecting: false,
         }
     }
 

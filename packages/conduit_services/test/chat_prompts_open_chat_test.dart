@@ -391,6 +391,72 @@ void main() {
     check(answers).length.equals(1);
   });
 
+  test('an MCP server\'s form whose connection goes is offered paused, '
+      'answered by nothing, and live again once Open WebUI sends it '
+      'again', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    await openInApp(chatId);
+    SocketService socket() {
+      final socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-lab',
+          name: 'Lab',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-lab',
+        allowWebsocketUpgrade: false,
+      );
+      addTearDown(socket.dispose);
+      return socket;
+    }
+
+    final first = socket();
+    final overFirst = <Object?>[];
+    formIn(chatId, overFirst, socket: first);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    check(offered.reconnecting).isFalse();
+
+    first.dispose();
+    final paused = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p?.reconnecting ?? false))).payload,
+    ).prompt!;
+    check(paused.id).equals(offered.id);
+    check(paused.expiresAtMs).equals(offered.expiresAtMs);
+    for (final action in ChatElicitationAction.values) {
+      check(
+        elicit(chatId, paused.id, action, [
+          const ChatElicitationValueDto(name: 'berth', choices: [0]),
+        ]).accepted,
+      ).isFalse();
+    }
+    // Still offered, and still waiting in the app.
+    check(prompts.current(chatId)?.id).equals(offered.id);
+    check(
+      runtime.container.read(openWebUiLivePromptProvider)?.reconnecting,
+    ).equals(true);
+
+    final overSecond = <Object?>[];
+    formIn(chatId, overSecond, socket: socket());
+    final back = prompts.current(chatId)!;
+    check(back.id).equals(offered.id);
+    check(back.reconnecting).isFalse();
+    check(
+      elicit(chatId, back.id, ChatElicitationAction.accept, [
+        const ChatElicitationValueDto(name: 'berth', choices: [0]),
+      ]).accepted,
+    ).isTrue();
+    check(overFirst).isEmpty();
+    check(overSecond).deepEquals(<Object?>[
+      {
+        'action': 'accept',
+        'content': {'berth': 'n'},
+      },
+    ]);
+  });
+
   test('an MCP server\'s form waits while the app shows another chat, and '
       'is offered again when it comes back', () async {
     const chatId = 'chat-berth';

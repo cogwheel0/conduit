@@ -132,6 +132,7 @@ extension OpenChatPrompts on TurnsService {
       onElicit: (response) => live()?.respondElicitation(identity, response),
       by: session,
       expiresAt: next.expiresAt,
+      reconnecting: next.reconnecting,
     );
   }
 }

@@ -6,6 +6,7 @@
     "kind": "confirmation",
     "title": "Overwrite the plan?",
     "message": "The agent wants to replace plan.md.",
-    "questions": []
+    "questions": [],
+    "reconnecting": false
   }
 }

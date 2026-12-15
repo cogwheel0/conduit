@@ -173,6 +173,11 @@ abstract class ChatPromptDto with _$ChatPromptDto {
 
     /// [ChatPromptKind.elicitation]: the form.
     ChatElicitationDto? elicitation,
+
+    /// A live form whose connection went, waiting for Open WebUI to send it
+    /// again: shown as it was, but nothing can be answered
+    /// (`chatPrompts.elicit` is refused) until this is false again.
+    @Default(false) bool reconnecting,
   }) = _ChatPromptDto;
 
   factory ChatPromptDto.fromJson(Map<String, dynamic> json) =>
