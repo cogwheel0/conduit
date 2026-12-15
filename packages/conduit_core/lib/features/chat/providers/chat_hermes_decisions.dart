@@ -54,6 +54,12 @@ final class HermesPendingDecision {
   bool get isForm =>
       kind == HermesDecisionKind.clarification && questions.isNotEmpty;
 
+  /// Whether the question may be approved here: an MCP request only when
+  /// its card names the action, which approving runs.
+  bool get canApprove =>
+      kind != HermesDecisionKind.mcpSetup ||
+      kHermesNamedMcpActions.contains(mcpAction);
+
   /// Whether the answer must never be shown or kept: a password or a secret.
   bool get sensitive =>
       kind == HermesDecisionKind.sudo || kind == HermesDecisionKind.secret;
@@ -281,6 +287,11 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     return HermesDecisionAnswerOutcome.failed;
   }
   if (admission == null || !ownsDesktop(service)) {
+    return HermesDecisionAnswerOutcome.failed;
+  }
+  // A window or page that still offers Set Up for an action no card names
+  // (a removal, say) cannot approve it.
+  if (value == 'approve' && !decision.canApprove) {
     return HermesDecisionAnswerOutcome.failed;
   }
   try {

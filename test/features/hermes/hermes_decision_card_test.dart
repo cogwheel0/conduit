@@ -383,6 +383,33 @@ void main() {
     expect(answers, ['approve']);
   });
 
+  testWidgets('an MCP request whose action the card does not name can only '
+      'be declined', (tester) async {
+    final answers = <String>[];
+    await tester.pumpWidget(
+      CupertinoApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Theme(
+          data: AppTheme.light(TweakcnThemes.t3Chat),
+          child: HermesDecisionCard(
+            kind: HermesDecisionKind.mcpSetup,
+            mcpServer: 'github',
+            onSubmit: (answer) async {
+              answers.add(answer);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Set Up'), findsNothing);
+    await tester.tap(find.text('Not Now'));
+    await tester.pump();
+    expect(answers, ['decline']);
+  });
+
   testWidgets('keeps the answer when submission fails', (tester) async {
     await tester.pumpWidget(
       CupertinoApp(
