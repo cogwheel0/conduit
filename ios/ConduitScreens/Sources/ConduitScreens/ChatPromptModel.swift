@@ -51,9 +51,10 @@ public final class ChatPromptModel {
   /// when the prompt comes back after the page showed another chat. A
   /// prompt offered again in place (paused, live again) is no new arrival.
   public private(set) var arrival = 0
-  /// The form whose last accept the services refused, and the field they
-  /// named: its card says so until it is pressed again or goes.
-  private var invalid: (owned: Owned, field: String)?
+  /// The form whose last accept the services refused, the arrival it was
+  /// pressed on, and the field they named: its card says so until it is
+  /// pressed again, goes, or comes back as a fresh draft.
+  private var invalid: (owned: Owned, arrival: Int, field: String)?
   /// Something shown changed.
   public var onChange: (() -> Void)?
 
@@ -96,7 +97,7 @@ public final class ChatPromptModel {
 
   /// The field the last accept of the form shown did not pass, by name.
   public var invalidField: String? {
-    guard let invalid, invalid.owned == owned else { return nil }
+    guard let invalid, invalid.owned == owned, invalid.arrival == arrival else { return nil }
     return invalid.field
   }
 
@@ -161,6 +162,7 @@ public final class ChatPromptModel {
     _ id: String, _ action: ChatElicitationAction, _ values: [ChatElicitationValueDto] = []
   ) async -> Bool {
     guard let pressed = owned, pressed.promptId == id, prompt?.reconnecting != true else { return false }
+    let pressedOn = arrival
     if invalid?.owned == pressed { invalid = nil }
     var named: String?
     let taken = await send(id) { chatId in
@@ -170,8 +172,8 @@ public final class ChatPromptModel {
       named = result.invalidField
       return AcceptedResult(accepted: result.accepted)
     }
-    if let named, owned == pressed {
-      invalid = (pressed, named)
+    if let named, owned == pressed, arrival == pressedOn {
+      invalid = (pressed, pressedOn, named)
       onChange?()
     }
     return taken

@@ -359,4 +359,38 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.takeArrival(), .card(form()))
     XCTAssertNotEqual(model.arrival, first)
   }
+
+  func testTheFieldAFormDidNotPassBelongsToTheArrivalThatSentIt() async {
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: false, invalidField: "bed"))
+    await model.elicit(form().id, .accept)
+    XCTAssertEqual(model.invalidField, "bed")
+    // Paused and live again in place: the same arrival keeps it.
+    changed(form(reconnecting: true))
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .none)
+    XCTAssertEqual(model.invalidField, "bed")
+
+    // The page shows another chat and comes back: a fresh draft, no line.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    XCTAssertNil(model.invalidField)
+
+    // A reply still out while the page went away and came back says nothing
+    // on the new arrival.
+    host.hold(Methods.ChatPromptsElicit.self)
+    let pressed = Task { await model.elicit(form().id, .accept) }
+    let held = await host.untilHeld(Methods.ChatPromptsElicit.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    host.release(Methods.ChatPromptsElicit.self)
+    _ = await pressed.value
+    XCTAssertNil(model.invalidField)
+  }
 }
