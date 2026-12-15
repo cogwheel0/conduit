@@ -42,6 +42,12 @@ struct HermesClarifyDraft: Equatable {
     return rows.contains(row) ? [] : [row]
   }
 
+  /// Whether typing `text` replaces a single-select question's choice, as
+  /// Flutter's form has it: only words Dart's `trim()` leaves do.
+  static func typingReplacesChoice(_ text: String, multiSelect: Bool) -> Bool {
+    !multiSelect && !text.trimmingCharacters(in: whitespace).isEmpty
+  }
+
   /// What Dart's `String.trim()` takes off, exactly: Unicode's White_Space
   /// and the byte-order mark. Foundation's `.whitespacesAndNewlines` lacks
   /// U+FEFF and adds U+200B.

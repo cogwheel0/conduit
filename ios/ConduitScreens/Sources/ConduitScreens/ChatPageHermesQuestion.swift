@@ -457,7 +457,7 @@
           questions.first { $0.id == questionId }?.multiSelect ?? false
         } else { false }
       // Typing replaces a single-select question's choice.
-      if !multi && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      if HermesClarifyDraft.typingReplacesChoice(text, multiSelect: multi) {
         draft.choices = []
         picked[questionId] = []
       }

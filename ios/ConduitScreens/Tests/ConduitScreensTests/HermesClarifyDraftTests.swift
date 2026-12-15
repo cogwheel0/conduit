@@ -95,4 +95,15 @@ final class HermesClarifyDraftTests: XCTestCase {
     XCTAssertEqual(HermesClarifyDraft.picking([0], 1, multiSelect: false), [1])
     XCTAssertEqual(HermesClarifyDraft.picking([1], 1, multiSelect: false), [])
   }
+
+  /// Typing replaces a single-select question's choice only with words
+  /// Dart's `trim()` leaves, as Flutter's form has it: a pasted byte-order
+  /// mark keeps the choice, a zero-width space replaces it.
+  func testTypingReplacesAChoiceOnlyWithWordsTheTrimLeaves() {
+    XCTAssertTrue(HermesClarifyDraft.typingReplacesChoice("Violet", multiSelect: false))
+    XCTAssertTrue(HermesClarifyDraft.typingReplacesChoice("\u{200B}", multiSelect: false))
+    XCTAssertFalse(HermesClarifyDraft.typingReplacesChoice("\u{FEFF}", multiSelect: false))
+    XCTAssertFalse(HermesClarifyDraft.typingReplacesChoice(" \u{3000}", multiSelect: false))
+    XCTAssertFalse(HermesClarifyDraft.typingReplacesChoice("Violet", multiSelect: true))
+  }
 }
