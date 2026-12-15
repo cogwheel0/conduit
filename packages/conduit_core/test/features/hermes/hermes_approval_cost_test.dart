@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show pendingHermesApprovalOf;
@@ -447,6 +450,8 @@ void main() {
         ('/srv/${'\u2003' * 70}notes', '/srv/${marked(0x2003) * 29}…'),
         // A secret is redacted whole before the name is cut.
         ('/srv/${'a' * 245}tok-SYNTHETIC1234', '/srv/${'a' * 234}…'),
+        // A secret holding a label's word hides that word too.
+        ('/srv/synth-password=value/notes', '/srv/[REDACTED]: [REDACTED]'),
         // A label's redaction, longer than its value, cuts nothing after it.
         ('password=a /srv/docs', 'password: [REDACTED] /srv/docs'),
         ('/srv/password=x', '/srv/password: [REDACTED]'),
@@ -465,6 +470,7 @@ void main() {
               'tok-7f3',
               'tok-SYNTHETIC1234',
               'synthetic-first-part,synthetic-tail',
+              'synth-password',
             ],
           ),
         ).equals(shown);
@@ -738,6 +744,190 @@ void main() {
           check(because: because, question?.text).equals(ours);
         }
       }
+    });
+
+    // Generated, seeded: secrets made of label words, separators, quotes,
+    // brackets and the marker itself, and sets past each budget. Text
+    // outside every secret is upper case (a label matches either case, a
+    // secret only its own), so a secret's character shows exactly when the
+    // output holds more of it than the text outside the secrets does.
+    test('shows no character of a configured secret, and nothing where main '
+        'showed nothing', () {
+      final random = Random(1757);
+      const secretParts = [
+        'password', 'token', 'secret', 'api_key', 'authorization', 'bearer',
+        'access_token', 'cookie', 'redacted', 'syn', 'q7', '=', ':', ',',
+        ';', ' ', '\n', '\n\n', '-', '_', '"', "'", '[', ']', '⟨',
+        '⟩', '[REDACTED]', //
+      ];
+      const plainParts = ['RUN', 'NOTES', '/SRV/DEMO', 'MOVE', 'X'];
+      const labels = [
+        'PASSWORD: ', 'API KEY : ', 'SECRET:', 'AUTHORIZATION: ', 'BEARER ',
+        'COOKIE: ', 'ACCESSTOKEN :', 'PASSWORD: "', //
+      ];
+      String pick(List<String> from) => from[random.nextInt(from.length)];
+      String labelled(String value) {
+        final label = pick(labels);
+        return label.endsWith('"') ? '$label$value X"' : '$label$value';
+      }
+
+      final failures = <String, List<String>>{};
+      for (var run = 0; run < 3000; run++) {
+        final secrets = [
+          for (var i = 0, n = 1 + random.nextInt(3); i < n; i++)
+            [
+              for (var j = 0, m = 1 + random.nextInt(4); j < m; j++)
+                pick(secretParts),
+            ].join(),
+        ];
+        // One case in ten is past a budget: the secret count, one secret's
+        // length (the transport then passes that secret alone, its
+        // fail-closed sentinel), or their total length.
+        final budget = run % 10 == 0 ? run ~/ 10 % 3 : null;
+        final configured = [
+          ...secrets,
+          ...switch (budget) {
+            0 => [for (var i = 0; i < kMaxProviderErrorSecrets; i++) 'n$i'],
+            1 => ['k' * (kMaxProviderErrorSecretCharacters + 1)],
+            2 => [for (var i = 0; i < 9; i++) '$i' * 8000],
+            _ => const <String>[],
+          },
+        ];
+        // The run is given what the transport passes: each secret and its
+        // trimmed form (the command is trimmed), an oversized one alone.
+        final given = budget == 1
+            ? [configured.last]
+            : [
+                for (final secret in configured) ...{secret, secret.trim()},
+              ].where((secret) => secret.isNotEmpty).toList();
+        final text = [
+          for (var i = 0, n = 3 + random.nextInt(6); i < n; i++)
+            switch (random.nextInt(6)) {
+              0 => pick(plainParts),
+              1 => pick(secrets),
+              2 => labelled(pick(secrets)),
+              3 => labelled(pick(plainParts)),
+              4 => '${pick(secrets)}${labelled(pick(plainParts))}',
+              _ => '${pick(plainParts)}${pick(secrets)}',
+            },
+        ].join(pick(const [' ', ' \n\n ', '\n']));
+
+        // A secret's character [shown] shows, if any, with [secrets] the
+        // ones the redaction was given.
+        String? leaked(String? shown, Iterable<String> secrets) {
+          if (shown == null) return null;
+          final covered = List<bool>.filled(text.length, false);
+          for (final secret in secrets.toSet()) {
+            if (secret.isEmpty) continue;
+            for (
+              var at = text.indexOf(secret);
+              at >= 0;
+              at = text.indexOf(secret, at + 1)
+            ) {
+              covered.fillRange(at, at + secret.length, true);
+            }
+          }
+          final outside = <int, int>{};
+          for (var index = 0; index < text.length; index++) {
+            if (covered[index]) continue;
+            outside.update(
+              text.codeUnitAt(index),
+              (n) => n + 1,
+              ifAbsent: () => 1,
+            );
+          }
+          // `Bearer` is written for each Bearer label outside the secrets.
+          final bearers = RegExp('bearer', caseSensitive: false)
+              .allMatches(text)
+              .where((m) => !covered.sublist(m.start, m.end).contains(true))
+              .length;
+          var rest = shown
+              .replaceAll('[REDACTED]', ' ')
+              .replaceAll(RegExp('\u27E8U\\+[0-9A-F]+\u27E9'), ' ');
+          for (var i = 0; i < bearers; i++) {
+            rest = rest.replaceFirst('Bearer', ' ');
+          }
+          if (bearers > 0) rest = rest.replaceFirst(RegExp(r'B[a-z]*…$'), '');
+          final counts = <int, int>{};
+          for (final unit in rest.codeUnits) {
+            counts.update(unit, (n) => n + 1, ifAbsent: () => 1);
+          }
+          for (final MapEntry(key: unit, value: n) in counts.entries) {
+            // Written by the redaction, never a secret's: a label's colon,
+            // whitespace (folded), the cut mark, a made-visible control.
+            if (' :\n…'.codeUnits.contains(unit)) continue;
+            if (unit >= 0x2400 && unit <= 0x2421) continue;
+            if (n > (outside[unit] ?? 0)) return String.fromCharCode(unit);
+          }
+          return null;
+        }
+
+        bool blank(String? shown) =>
+            shown == null ||
+            shown.replaceAll(RegExp(r'\[REDACTED\]|[\s:…]'), '').isEmpty;
+        final because =
+            '${jsonEncode(text)} | ${jsonEncode(secrets)} '
+            '| budget $budget';
+        // A command approval, through the run (ids clear of every secret:
+        // an id holding one refuses the whole approval, which shows nothing).
+        final payload = {'command': text};
+        final main = _mainApprovalSanitizer(text, sensitiveValues: given);
+        final ours =
+            (applyHermesRunEventForTest(
+                      ChatMessage(
+                        id: 'assistant-1',
+                        role: 'assistant',
+                        content: '',
+                        timestamp: DateTime.utc(2030),
+                      ),
+                      HermesApprovalRequested(
+                        approvalId: 'SRQ',
+                        summary: hermesApprovalSummary(payload),
+                        raw: payload,
+                      ),
+                      runId: 'RT',
+                      sensitiveValues: given,
+                    ).metadata?[kHermesApprovalMeta]
+                    as Map?)?['summary']
+                as String?;
+        if (leaked(ours, given) case final unit?) {
+          (failures['summary shows a secret'] ??= []).add('$unit: $because');
+        }
+        if (blank(main) && !blank(ours)) {
+          (failures['summary shows what main did not'] ??= []).add(because);
+        }
+        // A folder approval as the desktop makes it, with the connection's
+        // secrets as configured: the text is its name and its risk.
+        final folder = hermesSandboxApprovalSummary({
+          'kind': 'access',
+          'path': text,
+          'risk': text,
+        }, sensitiveValues: configured)!;
+        final split = folder.indexOf('\n\n');
+        var name = folder.substring(0, split);
+        if (name.length > 1 && name.startsWith('"') && name.endsWith('"')) {
+          name = name.substring(1, name.length - 1);
+        }
+        if (leaked(name, configured) ??
+                leaked(folder.substring(split), configured)
+            case final unit?) {
+          (failures['folder approval shows a secret'] ??= []).add(
+            '$unit: $because',
+          );
+        }
+        if (budget != null && !blank(folder)) {
+          (failures['folder approval shows text past a budget'] ??= []).add(
+            because,
+          );
+        }
+      }
+      check(
+        because: [
+          for (final MapEntry(key: kind, value: cases) in failures.entries)
+            '$kind: ${cases.length}, first ${cases.first}',
+        ].join('\n'),
+        failures,
+      ).isEmpty();
     });
 
     // The contract's `kind` selects the card (server_requests.py), as

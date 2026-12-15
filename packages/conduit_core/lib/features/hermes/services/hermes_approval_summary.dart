@@ -7,9 +7,11 @@ String? _sanitizeHermesApprovalSummary(
   // Folds and bounds what is already redacted: no secret is matched again
   // (one could match inside a marker), and the cut is the marked one.
   String? sanitize(String text, int maxCharacters) {
+    // Its label pass may match again beside a marker, which makes the text
+    // longer (under three times): the only cut is the marked one below.
     final safe = sanitizeHermesProviderErrorMessage(
       text,
-      maxCharacters: text.runes.length + 1,
+      maxCharacters: 3 * text.runes.length + 1,
     );
     return safe == 'Hermes run failed.' || safe == '[REDACTED]'
         ? null

@@ -95,15 +95,16 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
 ///
 /// The labels are redacted exactly as [redactCredentialLabels] does (the
 /// same passes, on the original text), and where a secret's characters
-/// survive that, each run of them becomes one `[REDACTED]`. So a secret is
-/// found whole even when a label's value (which ends at a comma), a blank
-/// line or a quote would part it; a label's quoted value goes whole even
-/// when a secret begins inside it; and no marker is ever matched as a
-/// secret, one already in [text] included, so redacting the result again
-/// changes nothing. With no secret in a label's value, this is
-/// `redactCredentialLabels` with each secret then redacted, character for
-/// character. Nothing is cut. Null when [sensitiveValues] exceed their
-/// budgets ([sensitiveValuesExceedBudgets]): the caller fails closed.
+/// survive that (a label's word, which a label keeps, included), each run
+/// of them becomes one `[REDACTED]`. So a secret is found whole even when a
+/// label's value (which ends at a comma), a blank line or a quote would
+/// part it; a label's quoted value goes whole even when a secret begins
+/// inside it; and no marker is ever matched as a secret, one already in
+/// [text] included, so redacting the result again changes nothing. With no
+/// secret in a label, this is `redactCredentialLabels` with each secret
+/// then redacted, character for character. Nothing is cut. Null when
+/// [sensitiveValues] exceed their budgets ([sensitiveValuesExceedBudgets]):
+/// the caller fails closed.
 String? redactSecretsAndCredentialLabels(
   String text, {
   required Iterable<String> sensitiveValues,
@@ -112,7 +113,10 @@ String? redactSecretsAndCredentialLabels(
 }) {
   if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
   // Where in [text] each character of the working text came from; -1 for a
-  // character a label pass wrote.
+  // character a label pass wrote. A replacement starts with its label as
+  // matched (`Bearer` in any case), then its value's marker: the label's
+  // characters keep where they came from, so a secret holding a label's
+  // word hides it.
   var working = text;
   var origin = List<int>.generate(text.length, (index) => index);
   for (final (pattern, replace) in _credentialLabelPasses(
@@ -127,7 +131,19 @@ String? redactSecretsAndCredentialLabels(
       from.addAll(origin.sublist(last, match.start));
       final written = replace(match);
       out.write(written);
-      from.addAll(List<int>.filled(written.length, -1));
+      // The label, up to the marker its value became.
+      final label = written.indexOf(_redacted);
+      var kept = 0;
+      while (kept < label &&
+          kept < match.end - match.start &&
+          _sameLetter(
+            written.codeUnitAt(kept),
+            working.codeUnitAt(match.start + kept),
+          )) {
+        kept++;
+      }
+      from.addAll(origin.sublist(match.start, match.start + kept));
+      from.addAll(List<int>.filled(written.length - kept, -1));
       last = match.end;
     }
     out.write(working.substring(last));
@@ -172,6 +188,12 @@ String? redactSecretsAndCredentialLabels(
   // A secret ending where a label's marker begins, or the reverse, shows
   // one marker.
   return out.toString().replaceAll('$_redacted$_redacted', _redacted);
+}
+
+bool _sameLetter(int a, int b) {
+  if (a == b) return true;
+  final lower = a | 0x20;
+  return lower == (b | 0x20) && lower >= 0x61 && lower <= 0x7A;
 }
 
 /// Whether [sensitiveValues] exceed the budgets above. A redaction given
