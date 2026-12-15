@@ -102,13 +102,15 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
 /// secret, one already in [text] included, so redacting the result again
 /// changes nothing. With no secret in a label's value, this is
 /// `redactCredentialLabels` with each secret then redacted, character for
-/// character. Nothing is cut.
-String redactSecretsAndCredentialLabels(
+/// character. Nothing is cut. Null when [sensitiveValues] exceed their
+/// budgets ([sensitiveValuesExceedBudgets]): the caller fails closed.
+String? redactSecretsAndCredentialLabels(
   String text, {
   required Iterable<String> sensitiveValues,
   bool keepLines = false,
   bool keepParagraphs = false,
 }) {
+  if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
   // Where in [text] each character of the working text came from; -1 for a
   // character a label pass wrote.
   var working = text;
@@ -172,6 +174,26 @@ String redactSecretsAndCredentialLabels(
   return out.toString().replaceAll('$_redacted$_redacted', _redacted);
 }
 
+/// Whether [sensitiveValues] exceed the budgets above. A redaction given
+/// them must fail closed rather than drop any: a secret left out is shown.
+bool sensitiveValuesExceedBudgets(Iterable<String> sensitiveValues) {
+  final secrets = <String>{};
+  var secretCharacters = 0;
+  for (final value in sensitiveValues) {
+    if (value.isEmpty) continue;
+    if (value.length > kMaxProviderErrorSecretCharacters) return true;
+    if (!secrets.add(value)) continue;
+    secretCharacters += value.length;
+    // A pathological profile must not turn an untrusted provider error into
+    // either an amplification attack or a partially redacted log.
+    if (secrets.length > kMaxProviderErrorSecrets ||
+        secretCharacters > kMaxProviderErrorSecretTotalCharacters) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Makes an error reported by a model provider safe to show and persist in a
 /// chat: configured secrets and common credential values are redacted,
 /// control characters are removed, and the result is capped at
@@ -187,22 +209,11 @@ String sanitizeProviderErrorMessage(
     throw RangeError.value(maxCharacters, 'maxCharacters');
   }
 
-  final secrets = <String>{};
-  var secretCharacters = 0;
-  for (final value in sensitiveValues) {
-    if (value.isEmpty) continue;
-    if (value.length > kMaxProviderErrorSecretCharacters) return fallback;
-    if (!secrets.add(value)) continue;
-    secretCharacters += value.length;
-    if (secrets.length > kMaxProviderErrorSecrets ||
-        secretCharacters > kMaxProviderErrorSecretTotalCharacters) {
-      // A pathological profile must not turn an untrusted provider error into
-      // either an amplification attack or a partially redacted log.
-      return fallback;
-    }
-  }
-  final orderedSecrets = secrets.toList(growable: false)
-    ..sort((a, b) => b.length.compareTo(a.length));
+  if (sensitiveValuesExceedBudgets(sensitiveValues)) return fallback;
+  final orderedSecrets = {
+    for (final value in sensitiveValues)
+      if (value.isNotEmpty) value,
+  }.toList(growable: false)..sort((a, b) => b.length.compareTo(a.length));
   // Bound by Unicode scalar rather than UTF-16 code unit. Otherwise preceding
   // supplementary characters can make this prefix end inside a configured
   // secret, leaving a fragment that the exact-secret pass cannot recognize.

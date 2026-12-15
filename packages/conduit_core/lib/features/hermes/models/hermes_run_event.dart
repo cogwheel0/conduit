@@ -157,11 +157,13 @@ String hermesApprovalSubjectText(
   // Secrets and labels found on the name itself and replaced as one, so
   // neither parts the other; neither cuts it: the only cut is the marked
   // one below.
-  final redacted = redactSecretsAndCredentialLabels(
-    name,
-    sensitiveValues: sensitiveValues,
-    keepLines: true,
-  );
+  final redacted =
+      redactSecretsAndCredentialLabels(
+        name,
+        sensitiveValues: sensitiveValues,
+        keepLines: true,
+      ) ??
+      '[REDACTED]';
   final shown = StringBuffer();
   for (final rune in redacted.runes) {
     if (!_hiddenInApprovalName.hasMatch(String.fromCharCode(rune))) {

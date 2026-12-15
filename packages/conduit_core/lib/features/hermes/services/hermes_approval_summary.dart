@@ -21,13 +21,13 @@ String? _sanitizeHermesApprovalSummary(
   // ends at a comma) nor a secret starting inside a quoted value parts the
   // other. A label and its value can sit on either side of that split,
   // which stays.
-  raw = redactSecretsAndCredentialLabels(
+  final redacted = redactSecretsAndCredentialLabels(
     raw,
-    sensitiveValues: sensitiveValues.where(
-      (secret) => secret.isNotEmpty && secret.length <= 8192,
-    ),
+    sensitiveValues: sensitiveValues,
     keepParagraphs: true,
   );
+  if (redacted == null) return null;
+  raw = redacted;
   // Sanitizing folds whitespace: the opening paragraph (where Hermes states
   // a price) stays apart from the tool's input after it, which must never
   // read as a price.
