@@ -429,6 +429,191 @@ void main() {
     });
   });
 
+  group('one live prompt at a time', () {
+    /// A socket service, connected and signed in, whose answers to the
+    /// joins it sends Open WebUI takes as they come.
+    ({SocketService service, void Function(Object? reply) answerLast}) signedIn(
+      FakeAsync time,
+    ) {
+      final socket = _socketService();
+      addTearDown(socket.service.dispose);
+      socket.service.connect();
+      time.flushMicrotasks();
+      final io = socket.sockets.single..emitReserved('connect');
+      void answerLast(Object? reply) => io.onack(<String, dynamic>{
+        'id': io.acks.keys.last,
+        'data': <Object?>[reply],
+      });
+      answerLast(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+      return (service: socket.service, answerLast: answerLast);
+    }
+
+    /// Open WebUI sends [chatId]'s waiting form [interaction] again; no
+    /// answer's stream follows that chat.
+    List<Object?> resend(
+      SocketService socket,
+      String chatId,
+      String interaction,
+    ) {
+      final replies = <Object?>[];
+      socket.debugHandleChatEvent(<String, dynamic>{
+        'chat_id': chatId,
+        'message_id': 'answer-$chatId',
+        'data': <String, dynamic>{
+          'type': 'request:elicitation',
+          'data': _form(interaction),
+        },
+      }, replies.add);
+      return replies;
+    }
+
+    test('a form sent again for a chat while another chat\'s prompt is '
+        'live waits behind it, unanswered and marked, and is offered once '
+        'that prompt ends, the nearest deadline first', () {
+      fakeAsync((time) {
+        final soon = DateTime.fromMillisecondsSinceEpoch(
+          clock.now().add(const Duration(seconds: 80)).millisecondsSinceEpoch,
+        );
+        final later = soon.add(const Duration(seconds: 30));
+        prefs.setString(
+          PreferenceKeys.openWebUiWaitingForms,
+          jsonEncode({
+            'chat-a': later.millisecondsSinceEpoch,
+            'chat-c': soon.millisecondsSinceEpoch,
+          }),
+        );
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        c.read(openWebUiWaitingFormsProvider);
+        // Both chats joined, and Open WebUI takes them.
+        socket.answerLast(true);
+        socket.answerLast(true);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        final overB = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'confirmation',
+          data: const {'title': 'Empty the bin?'},
+          acknowledge: overB.add,
+          socket: socket.service,
+        );
+
+        final overA = resend(socket.service, 'chat-a', 'i-a');
+        final overC = resend(socket.service, 'chat-c', 'i-c');
+        time.elapse(const Duration(seconds: 10));
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+        check(overB).isEmpty();
+        check(overA).isEmpty();
+        check(overC).isEmpty();
+        check(c.read(awaitingApprovalChatIdsProvider))
+          ..contains('chat-a')
+          ..contains('chat-c');
+
+        notifier.decide(
+          c.read(openWebUiLivePromptProvider)!.prompt.identity,
+          true,
+        );
+        time.flushMicrotasks();
+        check(overB).deepEquals([true]);
+        final first = c.read(openWebUiLivePromptProvider)!;
+        check(first.conversationId).equals('chat-c');
+        check(first.expiresAt).equals(soon);
+
+        notifier.respondElicitation(first.prompt.identity, const {
+          'action': 'decline',
+        });
+        time.flushMicrotasks();
+        check(overC).deepEquals([
+          {'action': 'decline'},
+        ]);
+        final second = c.read(openWebUiLivePromptProvider)!;
+        check(second.conversationId).equals('chat-a');
+        check(second.expiresAt).equals(later);
+        check(overA).isEmpty();
+      });
+    });
+
+    test('a prompt for another chat while a kept form is live takes the '
+        'slot without cancelling the form, which comes back once it ends; '
+        'a form the server ends meanwhile is let go unanswered', () {
+      fakeAsync((time) {
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        void Function() promptIn(String chatId, List<Object?> answers) {
+          notifier.handleSocketRequest(
+            conversationId: chatId,
+            type: 'confirmation',
+            data: const {'title': 'Empty the bin?'},
+            acknowledge: answers.add,
+            socket: socket.service,
+          );
+          return () => notifier.decide(
+            c.read(openWebUiLivePromptProvider)!.prompt.identity,
+            true,
+          );
+        }
+
+        final overA = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: overA.add,
+          socket: socket.service,
+        );
+        socket.answerLast(true);
+        final arrived = c.read(openWebUiLivePromptProvider)!;
+
+        final overB = <Object?>[];
+        final answerB = promptIn('chat-b', overB);
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+        check(overA).isEmpty();
+        check(c.read(openWebUiWaitingFormsProvider).keys)
+            .deepEquals(['chat-a']);
+
+        answerB();
+        time.flushMicrotasks();
+        final back = c.read(openWebUiLivePromptProvider)!;
+        check(back.conversationId).equals('chat-a');
+        check(back.expiresAt).equals(arrived.expiresAt);
+        notifier.respondElicitation(back.prompt.identity, const {
+          'action': 'cancel',
+        });
+        check(overA).deepEquals([
+          {'action': 'cancel'},
+        ]);
+
+        // Again, and this time Open WebUI stops waiting while it waits.
+        final overA2 = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a2'),
+          acknowledge: overA2.add,
+          socket: socket.service,
+        );
+        final answerB2 = promptIn('chat-b', <Object?>[]);
+        socket.service.debugHandleChatEvent(<String, dynamic>{
+          'chat_id': 'chat-a',
+          'message_id': 'answer-a',
+          'data': <String, dynamic>{
+            'type': 'request:interaction:done',
+            'data': <String, dynamic>{'interaction_id': 'i-a2'},
+          },
+        });
+        time.flushMicrotasks();
+        check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+        answerB2();
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)).isNull();
+        check(overA2).isEmpty();
+      });
+    });
+  });
+
   test('another account lets every waiting form go', () {
     fakeAsync((time) {
       final c = container();
