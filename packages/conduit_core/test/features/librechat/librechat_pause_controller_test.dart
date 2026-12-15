@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -179,15 +181,25 @@ void main() {
       check(sent).isEmpty();
     });
 
-    test('an edit is a JSON object, never a list, a string or broken JSON', () {
+    test('an edit is a JSON object, never a list, a string or broken JSON, '
+        'by the cases the native page runs too', () {
       check(
         LibreChatPauseController.editedArguments('{"path": "notes.txt"}'),
       ).isNotNull().deepEquals({'path': 'notes.txt'});
-      for (final text in ['[1, 2]', '"notes.txt"', '{"path":', '']) {
+      final file =
+          jsonDecode(
+                File(
+                  'test/fixtures/librechat_edited_arguments.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>;
+      for (final entry in file['cases'] as List) {
+        final row = entry as Map<String, dynamic>;
         check(
-          because: text,
-          LibreChatPauseController.editedArguments(text),
-        ).isNull();
+          because: row['name'] as String,
+          LibreChatPauseController.editedArguments(row['text'] as String) !=
+              null,
+        ).equals(row['object'] as bool);
       }
     });
 

@@ -4779,20 +4779,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   static bool _callShown(ChatVoiceModeSnapshot voice) => voice.showsCall;
 
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a voice call's screen, a prompt or approval the composer shows,
-  /// or a draft with a model or a skill picked into it. Files and context
-  /// in the tray show on the page. Open WebUI's prompts reach the native
-  /// page over `chatPrompts.*`: it draws an approval or a confirmation, and
-  /// steps aside itself for the kinds it does not draw.
+  /// show: a voice call's screen, or a draft with a model or a skill picked
+  /// into it. Files and context in the tray show on the page. Open WebUI's
+  /// prompts reach the native page over `chatPrompts.*`: it draws an
+  /// approval or a confirmation, and steps aside itself for the kinds it
+  /// does not draw. A Hermes approval or question, a Direct MCP approval and
+  /// a LibreChat pause reach it over `ui.request`, which draws them.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
     if (watchRef.watch(chatVoiceModeControllerProvider.select(_callShown))) {
       return true;
     }
-    if (_nativePage?.composer?.holdsMentions ?? false) return true;
-    final prompts = _watchComposerPrompts(watchRef);
-    // A Hermes approval or question, and a Direct MCP approval, reach the
-    // native page over `ui.request`, which draws them.
-    return prompts.libreChatAction != null;
+    return _nativePage?.composer?.holdsMentions ?? false;
   }
 
   Widget _buildComposerSection(BuildContext context) {
