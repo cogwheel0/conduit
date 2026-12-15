@@ -30,7 +30,7 @@ final class ConduitStringsTests: XCTestCase {
       "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
       "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
       "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine", "embedLoadFailedWithStatus",
-      "chatSettingErrorRange", "chatSettingErrorMinimum",
+      "chatSettingErrorRange", "chatSettingErrorMinimum", "hermesClarifyProgress",
       "hermesContextUsed", "hermesContextPercentFull", "hermesContextRequestEstimate", "hermesContextUsedPercent",
       "hermesContextResets", "hermesContextLeftOf", "hermesContextRenews", "hermesContextRateLimitedUntil",
       "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",

@@ -549,6 +549,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Využito asi %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Toto volání překročí limit útraty tohoto chatu. Můžete ho povolit jen jednou."),
+        "hermesClarificationTitle": .text("Hermes potřebuje upřesnění"),
+        "hermesClarifyProgress": .format("Vyřízeno %1$ld z %2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("Odpovězte na každou otázku, nebo ji přeskočte."),
+        "hermesSendResponse": .text("Odeslat odpověď"),
+        "hermesClarifySkip": .text("Přeskočit"),
+        "hermesClarifyOtherAnswer": .text("Nebo napište vlastní odpověď"),
+        "hermesResponse": .text("Odpověď"),
+        "hermesClarifyRecommended": .text("Doporučeno"),
+        "hermesClarifySkipped": .text("Přeskočeno"),
+        "hermesClarifyAlreadySettled": .text("Na tuto otázku už bylo odpovězeno jinde nebo vypršela, takže vaše odpověď nebyla odeslána."),
+        "hermesClarifySendFailed": .text("Odpovědi se nepodařilo odeslat. Zkuste to znovu."),
+        "hermesResponseSent": .text("Odpověď odeslána"),
+        "hermesSudoTitle": .text("Hermes potřebuje přístup sudo"),
+        "hermesSecretTitle": .text("Hermes potřebuje tajný klíč"),
+        "hermesSensitiveResponse": .text("Citlivá odpověď"),
+        "hermesMcpSetupTitle": .text("Hermes potřebuje nastavení MCP"),
+        "hermesNotNow": .text("Teď ne"),
+        "hermesSetUp": .text("Nastavit"),
       ])
     case "de":
       return (.oneOther, [
@@ -1088,6 +1106,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Etwa %1$@ verbraucht"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Dieser Aufruf überschreitet das Ausgabenlimit dieses Chats. Du kannst ihn nur einmal erlauben."),
+        "hermesClarificationTitle": .text("Hermes benötigt eine Klärung"),
+        "hermesClarifyProgress": .format("%1$ld von %2$ld erledigt"),
+        "hermesClarifyAnswerOrSkip": .text("Beantworte oder überspringe jede Frage."),
+        "hermesSendResponse": .text("Antwort senden"),
+        "hermesClarifySkip": .text("Überspringen"),
+        "hermesClarifyOtherAnswer": .text("Oder eigene Antwort eingeben"),
+        "hermesResponse": .text("Antwort"),
+        "hermesClarifyRecommended": .text("Empfohlen"),
+        "hermesClarifySkipped": .text("Übersprungen"),
+        "hermesClarifyAlreadySettled": .text("Diese Frage wurde bereits anderswo beantwortet oder ist abgelaufen, daher wurde deine Antwort nicht gesendet."),
+        "hermesClarifySendFailed": .text("Deine Antworten konnten nicht gesendet werden. Versuche es erneut."),
+        "hermesResponseSent": .text("Antwort gesendet"),
+        "hermesSudoTitle": .text("Hermes benötigt sudo-Zugriff"),
+        "hermesSecretTitle": .text("Hermes benötigt ein Geheimnis"),
+        "hermesSensitiveResponse": .text("Sensible Antwort"),
+        "hermesMcpSetupTitle": .text("Hermes benötigt eine MCP-Einrichtung"),
+        "hermesNotNow": .text("Jetzt nicht"),
+        "hermesSetUp": .text("Einrichten"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1627,6 +1663,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Usado: aprox. %1$@"),
         "hermesApprovalSpendLimit": .format("Límite: %1$@"),
         "hermesApprovalOverLimit": .text("Esta llamada supera el límite de gasto de este chat. Solo puedes permitirla una vez."),
+        "hermesClarificationTitle": .text("Hermes necesita una aclaración"),
+        "hermesClarifyProgress": .format("%1$ld de %2$ld resueltas"),
+        "hermesClarifyAnswerOrSkip": .text("Responde u omite cada pregunta."),
+        "hermesSendResponse": .text("Enviar respuesta"),
+        "hermesClarifySkip": .text("Omitir"),
+        "hermesClarifyOtherAnswer": .text("O escribe tu propia respuesta"),
+        "hermesResponse": .text("Respuesta"),
+        "hermesClarifyRecommended": .text("Recomendada"),
+        "hermesClarifySkipped": .text("Omitida"),
+        "hermesClarifyAlreadySettled": .text("Esta pregunta ya se respondió en otro lugar o caducó, así que tu respuesta no se envió."),
+        "hermesClarifySendFailed": .text("No se pudieron enviar tus respuestas. Inténtalo de nuevo."),
+        "hermesResponseSent": .text("Respuesta enviada"),
+        "hermesSudoTitle": .text("Hermes necesita acceso sudo"),
+        "hermesSecretTitle": .text("Hermes necesita un secreto"),
+        "hermesSensitiveResponse": .text("Respuesta sensible"),
+        "hermesMcpSetupTitle": .text("Hermes necesita configurar MCP"),
+        "hermesNotNow": .text("Ahora no"),
+        "hermesSetUp": .text("Configurar"),
       ])
     case "fr":
       return (.french, [
@@ -2166,6 +2220,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Utilisé : environ %1$@"),
         "hermesApprovalSpendLimit": .format("Limite : %1$@"),
         "hermesApprovalOverLimit": .text("Cet appel dépasse la limite de dépenses de ce chat. Vous ne pouvez l'autoriser qu'une fois."),
+        "hermesClarificationTitle": .text("Hermes a besoin d'une clarification"),
+        "hermesClarifyProgress": .format("%1$ld sur %2$ld traitées"),
+        "hermesClarifyAnswerOrSkip": .text("Répondez à chaque question ou passez-la."),
+        "hermesSendResponse": .text("Envoyer la réponse"),
+        "hermesClarifySkip": .text("Passer"),
+        "hermesClarifyOtherAnswer": .text("Ou saisissez votre propre réponse"),
+        "hermesResponse": .text("Réponse"),
+        "hermesClarifyRecommended": .text("Recommandé"),
+        "hermesClarifySkipped": .text("Passée"),
+        "hermesClarifyAlreadySettled": .text("Cette question a déjà reçu une réponse ailleurs ou a expiré : votre réponse n'a pas été envoyée."),
+        "hermesClarifySendFailed": .text("Impossible d'envoyer vos réponses. Réessayez."),
+        "hermesResponseSent": .text("Réponse envoyée"),
+        "hermesSudoTitle": .text("Hermes a besoin d'un accès sudo"),
+        "hermesSecretTitle": .text("Hermes a besoin d'un secret"),
+        "hermesSensitiveResponse": .text("Réponse sensible"),
+        "hermesMcpSetupTitle": .text("Hermes a besoin d'une configuration MCP"),
+        "hermesNotNow": .text("Pas maintenant"),
+        "hermesSetUp": .text("Configurer"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2705,6 +2777,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Usati circa %1$@"),
         "hermesApprovalSpendLimit": .format("Limite %1$@"),
         "hermesApprovalOverLimit": .text("Questa chiamata supera il limite di spesa di questa chat. Puoi consentirla solo una volta."),
+        "hermesClarificationTitle": .text("Hermes ha bisogno di un chiarimento"),
+        "hermesClarifyProgress": .format("%1$ld di %2$ld completate"),
+        "hermesClarifyAnswerOrSkip": .text("Rispondi o salta ogni domanda."),
+        "hermesSendResponse": .text("Invia risposta"),
+        "hermesClarifySkip": .text("Salta"),
+        "hermesClarifyOtherAnswer": .text("Oppure scrivi la tua risposta"),
+        "hermesResponse": .text("Risposta"),
+        "hermesClarifyRecommended": .text("Consigliata"),
+        "hermesClarifySkipped": .text("Saltata"),
+        "hermesClarifyAlreadySettled": .text("A questa domanda è già stata data risposta altrove oppure è scaduta, quindi la tua risposta non è stata inviata."),
+        "hermesClarifySendFailed": .text("Impossibile inviare le risposte. Riprova."),
+        "hermesResponseSent": .text("Risposta inviata"),
+        "hermesSudoTitle": .text("Hermes ha bisogno dell'accesso sudo"),
+        "hermesSecretTitle": .text("Hermes ha bisogno di un segreto"),
+        "hermesSensitiveResponse": .text("Risposta sensibile"),
+        "hermesMcpSetupTitle": .text("Hermes ha bisogno della configurazione MCP"),
+        "hermesNotNow": .text("Non ora"),
+        "hermesSetUp": .text("Configura"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3244,6 +3334,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("約 %1$@ 使用済み"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("この呼び出しはこのチャットの利用上限を超えます。許可できるのは今回のみです。"),
+        "hermesClarificationTitle": .text("Hermes が確認を求めています"),
+        "hermesClarifyProgress": .format("%2$ld 件中 %1$ld 件完了"),
+        "hermesClarifyAnswerOrSkip": .text("各質問に回答するか、スキップしてください。"),
+        "hermesSendResponse": .text("応答を送信"),
+        "hermesClarifySkip": .text("スキップ"),
+        "hermesClarifyOtherAnswer": .text("または自分で回答を入力"),
+        "hermesResponse": .text("応答"),
+        "hermesClarifyRecommended": .text("おすすめ"),
+        "hermesClarifySkipped": .text("スキップ済み"),
+        "hermesClarifyAlreadySettled": .text("この質問は別の場所で回答済みか期限切れのため、回答は送信されませんでした。"),
+        "hermesClarifySendFailed": .text("回答を送信できませんでした。もう一度お試しください。"),
+        "hermesResponseSent": .text("応答を送信しました"),
+        "hermesSudoTitle": .text("Hermes が sudo アクセスを必要としています"),
+        "hermesSecretTitle": .text("Hermes がシークレットを必要としています"),
+        "hermesSensitiveResponse": .text("機密の応答"),
+        "hermesMcpSetupTitle": .text("Hermes が MCP のセットアップを必要としています"),
+        "hermesNotNow": .text("後で"),
+        "hermesSetUp": .text("セットアップ"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3783,6 +3891,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("약 %1$@ 사용"),
         "hermesApprovalSpendLimit": .format("한도 %1$@"),
         "hermesApprovalOverLimit": .text("이 호출은 이 채팅의 지출 한도를 넘습니다. 이번 한 번만 허용할 수 있습니다."),
+        "hermesClarificationTitle": .text("Hermes에 설명이 필요합니다"),
+        "hermesClarifyProgress": .format("%2$ld개 중 %1$ld개 완료"),
+        "hermesClarifyAnswerOrSkip": .text("각 질문에 답하거나 건너뛰세요."),
+        "hermesSendResponse": .text("응답 보내기"),
+        "hermesClarifySkip": .text("건너뛰기"),
+        "hermesClarifyOtherAnswer": .text("또는 직접 답변 입력"),
+        "hermesResponse": .text("응답"),
+        "hermesClarifyRecommended": .text("추천"),
+        "hermesClarifySkipped": .text("건너뜀"),
+        "hermesClarifyAlreadySettled": .text("이 질문은 이미 다른 곳에서 답변되었거나 만료되어 답변을 보내지 않았습니다."),
+        "hermesClarifySendFailed": .text("답변을 보내지 못했습니다. 다시 시도하세요."),
+        "hermesResponseSent": .text("응답을 보냈습니다"),
+        "hermesSudoTitle": .text("Hermes에 sudo 액세스가 필요합니다"),
+        "hermesSecretTitle": .text("Hermes에 시크릿이 필요합니다"),
+        "hermesSensitiveResponse": .text("민감한 응답"),
+        "hermesMcpSetupTitle": .text("Hermes에 MCP 설정이 필요합니다"),
+        "hermesNotNow": .text("나중에"),
+        "hermesSetUp": .text("설정"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4322,6 +4448,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Ongeveer %1$@ gebruikt"),
         "hermesApprovalSpendLimit": .format("Limiet %1$@"),
         "hermesApprovalOverLimit": .text("Deze aanroep gaat over de bestedingslimiet van deze chat. Je kunt hem maar één keer toestaan."),
+        "hermesClarificationTitle": .text("Hermes heeft verduidelijking nodig"),
+        "hermesClarifyProgress": .format("%1$ld van %2$ld afgehandeld"),
+        "hermesClarifyAnswerOrSkip": .text("Beantwoord of sla elke vraag over."),
+        "hermesSendResponse": .text("Antwoord verzenden"),
+        "hermesClarifySkip": .text("Overslaan"),
+        "hermesClarifyOtherAnswer": .text("Of typ je eigen antwoord"),
+        "hermesResponse": .text("Antwoord"),
+        "hermesClarifyRecommended": .text("Aanbevolen"),
+        "hermesClarifySkipped": .text("Overgeslagen"),
+        "hermesClarifyAlreadySettled": .text("Deze vraag is elders al beantwoord of verlopen, dus je antwoord is niet verzonden."),
+        "hermesClarifySendFailed": .text("Je antwoorden konden niet worden verzonden. Probeer het opnieuw."),
+        "hermesResponseSent": .text("Antwoord verzonden"),
+        "hermesSudoTitle": .text("Hermes heeft sudo-toegang nodig"),
+        "hermesSecretTitle": .text("Hermes heeft een geheim nodig"),
+        "hermesSensitiveResponse": .text("Gevoelig antwoord"),
+        "hermesMcpSetupTitle": .text("Hermes heeft MCP-configuratie nodig"),
+        "hermesNotNow": .text("Niet nu"),
+        "hermesSetUp": .text("Instellen"),
       ])
     case "pl":
       return (.polish, [
@@ -4861,6 +5005,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Wykorzystano około %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("To wywołanie przekracza limit wydatków tego czatu. Możesz zezwolić na nie tylko raz."),
+        "hermesClarificationTitle": .text("Hermes potrzebuje doprecyzowania"),
+        "hermesClarifyProgress": .format("Gotowe: %1$ld z %2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("Odpowiedz na każde pytanie lub je pomiń."),
+        "hermesSendResponse": .text("Wyślij odpowiedź"),
+        "hermesClarifySkip": .text("Pomiń"),
+        "hermesClarifyOtherAnswer": .text("Lub wpisz własną odpowiedź"),
+        "hermesResponse": .text("Odpowiedź"),
+        "hermesClarifyRecommended": .text("Zalecane"),
+        "hermesClarifySkipped": .text("Pominięto"),
+        "hermesClarifyAlreadySettled": .text("Na to pytanie już odpowiedziano gdzie indziej lub wygasło, więc Twoja odpowiedź nie została wysłana."),
+        "hermesClarifySendFailed": .text("Nie udało się wysłać odpowiedzi. Spróbuj ponownie."),
+        "hermesResponseSent": .text("Wysłano odpowiedź"),
+        "hermesSudoTitle": .text("Hermes potrzebuje dostępu sudo"),
+        "hermesSecretTitle": .text("Hermes potrzebuje sekretu"),
+        "hermesSensitiveResponse": .text("Wrażliwa odpowiedź"),
+        "hermesMcpSetupTitle": .text("Hermes potrzebuje konfiguracji MCP"),
+        "hermesNotNow": .text("Nie teraz"),
+        "hermesSetUp": .text("Skonfiguruj"),
       ])
     case "ru":
       return (.russian, [
@@ -5400,6 +5562,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Использовано около %1$@"),
         "hermesApprovalSpendLimit": .format("Лимит %1$@"),
         "hermesApprovalOverLimit": .text("Этот вызов превышает лимит расходов чата. Его можно разрешить только один раз."),
+        "hermesClarificationTitle": .text("Hermes требуется уточнение"),
+        "hermesClarifyProgress": .format("Готово: %1$ld из %2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("Ответьте на каждый вопрос или пропустите его."),
+        "hermesSendResponse": .text("Отправить ответ"),
+        "hermesClarifySkip": .text("Пропустить"),
+        "hermesClarifyOtherAnswer": .text("Или введите свой ответ"),
+        "hermesResponse": .text("Ответ"),
+        "hermesClarifyRecommended": .text("Рекомендуется"),
+        "hermesClarifySkipped": .text("Пропущено"),
+        "hermesClarifyAlreadySettled": .text("На этот вопрос уже ответили в другом месте, или его срок истёк, поэтому ваш ответ не отправлен."),
+        "hermesClarifySendFailed": .text("Не удалось отправить ответы. Попробуйте ещё раз."),
+        "hermesResponseSent": .text("Ответ отправлен"),
+        "hermesSudoTitle": .text("Hermes требуется доступ sudo"),
+        "hermesSecretTitle": .text("Hermes требуется секрет"),
+        "hermesSensitiveResponse": .text("Конфиденциальный ответ"),
+        "hermesMcpSetupTitle": .text("Hermes требуется настройка MCP"),
+        "hermesNotNow": .text("Не сейчас"),
+        "hermesSetUp": .text("Настроить"),
       ])
     case "sk":
       return (.czech, [
@@ -5939,6 +6119,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Využité približne %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Toto volanie prekročí limit výdavkov tohto chatu. Môžete ho povoliť iba raz."),
+        "hermesClarificationTitle": .text("Hermes potrebuje spresnenie"),
+        "hermesClarifyProgress": .format("Vybavené %1$ld z %2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("Odpovedzte na každú otázku alebo ju preskočte."),
+        "hermesSendResponse": .text("Odoslať odpoveď"),
+        "hermesClarifySkip": .text("Preskočiť"),
+        "hermesClarifyOtherAnswer": .text("Alebo napíšte vlastnú odpoveď"),
+        "hermesResponse": .text("Odpoveď"),
+        "hermesClarifyRecommended": .text("Odporúčané"),
+        "hermesClarifySkipped": .text("Preskočené"),
+        "hermesClarifyAlreadySettled": .text("Na túto otázku už bolo odpovedané inde alebo jej platnosť vypršala, takže vaša odpoveď nebola odoslaná."),
+        "hermesClarifySendFailed": .text("Odpovede sa nepodarilo odoslať. Skúste to znova."),
+        "hermesResponseSent": .text("Odpoveď odoslaná"),
+        "hermesSudoTitle": .text("Hermes potrebuje prístup sudo"),
+        "hermesSecretTitle": .text("Hermes potrebuje tajný kľúč"),
+        "hermesSensitiveResponse": .text("Citlivá odpoveď"),
+        "hermesMcpSetupTitle": .text("Hermes potrebuje nastavenie MCP"),
+        "hermesNotNow": .text("Teraz nie"),
+        "hermesSetUp": .text("Nastaviť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6478,6 +6676,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("已用约 %1$@"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("此调用会超出本聊天的花费上限，只能允许这一次。"),
+        "hermesClarificationTitle": .text("Hermes 需要澄清"),
+        "hermesClarifyProgress": .format("已完成 %1$ld/%2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("请回答或跳过每个问题。"),
+        "hermesSendResponse": .text("发送回复"),
+        "hermesClarifySkip": .text("跳过"),
+        "hermesClarifyOtherAnswer": .text("或输入你自己的回答"),
+        "hermesResponse": .text("回复"),
+        "hermesClarifyRecommended": .text("推荐"),
+        "hermesClarifySkipped": .text("已跳过"),
+        "hermesClarifyAlreadySettled": .text("此问题已在别处回答或已过期，因此你的回答未发送。"),
+        "hermesClarifySendFailed": .text("无法发送你的回答。请重试。"),
+        "hermesResponseSent": .text("已发送回复"),
+        "hermesSudoTitle": .text("Hermes 需要 sudo 权限"),
+        "hermesSecretTitle": .text("Hermes 需要一个密钥"),
+        "hermesSensitiveResponse": .text("敏感回复"),
+        "hermesMcpSetupTitle": .text("Hermes 需要设置 MCP"),
+        "hermesNotNow": .text("暂不"),
+        "hermesSetUp": .text("设置"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7017,6 +7233,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("已用約 %1$@"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("此呼叫會超出本聊天的花費上限，只能允許這一次。"),
+        "hermesClarificationTitle": .text("Hermes 需要釐清"),
+        "hermesClarifyProgress": .format("已完成 %1$ld/%2$ld"),
+        "hermesClarifyAnswerOrSkip": .text("請回答或略過每個問題。"),
+        "hermesSendResponse": .text("傳送回覆"),
+        "hermesClarifySkip": .text("略過"),
+        "hermesClarifyOtherAnswer": .text("或輸入你自己的回答"),
+        "hermesResponse": .text("回覆"),
+        "hermesClarifyRecommended": .text("推薦"),
+        "hermesClarifySkipped": .text("已略過"),
+        "hermesClarifyAlreadySettled": .text("此問題已在別處回答或已過期，因此你的回答未傳送。"),
+        "hermesClarifySendFailed": .text("無法傳送你的回答。請再試一次。"),
+        "hermesResponseSent": .text("已傳送回覆"),
+        "hermesSudoTitle": .text("Hermes 需要 sudo 權限"),
+        "hermesSecretTitle": .text("Hermes 需要一組密鑰"),
+        "hermesSensitiveResponse": .text("敏感回覆"),
+        "hermesMcpSetupTitle": .text("Hermes 需要設定 MCP"),
+        "hermesNotNow": .text("暫不"),
+        "hermesSetUp": .text("設定"),
       ])
     default:
       return (.oneOther, [
@@ -7556,6 +7790,24 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Used about %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("This call goes past this chat's spend limit. You can only allow it once."),
+        "hermesClarificationTitle": .text("Hermes Needs Clarification"),
+        "hermesClarifyProgress": .format("%1$ld of %2$ld done"),
+        "hermesClarifyAnswerOrSkip": .text("Answer or skip each question."),
+        "hermesSendResponse": .text("Send Response"),
+        "hermesClarifySkip": .text("Skip"),
+        "hermesClarifyOtherAnswer": .text("Or type your own answer"),
+        "hermesResponse": .text("Response"),
+        "hermesClarifyRecommended": .text("Recommended"),
+        "hermesClarifySkipped": .text("Skipped"),
+        "hermesClarifyAlreadySettled": .text("This question was already answered elsewhere or has expired, so your answer wasn't sent."),
+        "hermesClarifySendFailed": .text("Couldn't send your answers. Try again."),
+        "hermesResponseSent": .text("Response sent"),
+        "hermesSudoTitle": .text("Hermes Needs Sudo Access"),
+        "hermesSecretTitle": .text("Hermes Needs a Secret"),
+        "hermesSensitiveResponse": .text("Sensitive Response"),
+        "hermesMcpSetupTitle": .text("Hermes Needs MCP Setup"),
+        "hermesNotNow": .text("Not Now"),
+        "hermesSetUp": .text("Set Up"),
       ])
     }
   }
@@ -8046,6 +8298,23 @@ extension ConduitStrings {
     ("hermesApprovalAllowSession", \.hermesApprovalAllowSession),
     ("hermesApprovalAlwaysAllow", \.hermesApprovalAlwaysAllow),
     ("hermesApprovalOverLimit", \.hermesApprovalOverLimit),
+    ("hermesClarificationTitle", \.hermesClarificationTitle),
+    ("hermesClarifyAnswerOrSkip", \.hermesClarifyAnswerOrSkip),
+    ("hermesSendResponse", \.hermesSendResponse),
+    ("hermesClarifySkip", \.hermesClarifySkip),
+    ("hermesClarifyOtherAnswer", \.hermesClarifyOtherAnswer),
+    ("hermesResponse", \.hermesResponse),
+    ("hermesClarifyRecommended", \.hermesClarifyRecommended),
+    ("hermesClarifySkipped", \.hermesClarifySkipped),
+    ("hermesClarifyAlreadySettled", \.hermesClarifyAlreadySettled),
+    ("hermesClarifySendFailed", \.hermesClarifySendFailed),
+    ("hermesResponseSent", \.hermesResponseSent),
+    ("hermesSudoTitle", \.hermesSudoTitle),
+    ("hermesSecretTitle", \.hermesSecretTitle),
+    ("hermesSensitiveResponse", \.hermesSensitiveResponse),
+    ("hermesMcpSetupTitle", \.hermesMcpSetupTitle),
+    ("hermesNotNow", \.hermesNotNow),
+    ("hermesSetUp", \.hermesSetUp),
   ]
 
   /// Archived
@@ -10831,4 +11100,96 @@ extension ConduitStrings {
   ///
   /// Warning on a Hermes approval whose paid tool call would take the chat past its spend limit.
   public var hermesApprovalOverLimit: String { self.table.text("hermesApprovalOverLimit") }
+
+  /// Hermes Needs Clarification
+  ///
+  /// Title of a Hermes card asking the user to clarify a request.
+  public var hermesClarificationTitle: String { self.table.text("hermesClarificationTitle") }
+
+  /// {answered} of {total} done
+  ///
+  /// Counter on a Hermes question form: how many of its questions have an answer or were skipped, out of all of them.
+  public func hermesClarifyProgress(answered a1: Int, total a2: Int) -> String {
+    self.table.format("hermesClarifyProgress", [a1, a2])
+  }
+
+  /// Answer or skip each question.
+  ///
+  /// Hint next to the disabled send button of a Hermes question form until every question has an answer or is skipped.
+  public var hermesClarifyAnswerOrSkip: String { self.table.text("hermesClarifyAnswerOrSkip") }
+
+  /// Send Response
+  ///
+  /// Button that sends a reply from a Hermes decision card.
+  public var hermesSendResponse: String { self.table.text("hermesSendResponse") }
+
+  /// Skip
+  ///
+  /// Toggle on one question of a Hermes question form that sends no answer for it.
+  public var hermesClarifySkip: String { self.table.text("hermesClarifySkip") }
+
+  /// Or type your own answer
+  ///
+  /// Placeholder of the text field under a Hermes question's choices, for an answer that is not one of them.
+  public var hermesClarifyOtherAnswer: String { self.table.text("hermesClarifyOtherAnswer") }
+
+  /// Response
+  ///
+  /// Label for the reply field on a Hermes decision card.
+  public var hermesResponse: String { self.table.text("hermesResponse") }
+
+  /// Recommended
+  ///
+  /// Badge on the choice Hermes recommends in a question form.
+  public var hermesClarifyRecommended: String { self.table.text("hermesClarifyRecommended") }
+
+  /// Skipped
+  ///
+  /// Shown for a Hermes question that was skipped on another device.
+  public var hermesClarifySkipped: String { self.table.text("hermesClarifySkipped") }
+
+  /// This question was already answered elsewhere or has expired, so your answer wasn't sent.
+  ///
+  /// Shown when a Hermes question form is answered after Hermes stopped listing it (answered on another surface, or expired); the form closes and the answer was not sent.
+  public var hermesClarifyAlreadySettled: String { self.table.text("hermesClarifyAlreadySettled") }
+
+  /// Couldn't send your answers. Try again.
+  ///
+  /// Error on a Hermes question form when its answers could not be sent.
+  public var hermesClarifySendFailed: String { self.table.text("hermesClarifySendFailed") }
+
+  /// Response sent
+  ///
+  /// Status shown after sending a reply to a Hermes decision card.
+  public var hermesResponseSent: String { self.table.text("hermesResponseSent") }
+
+  /// Hermes Needs Sudo Access
+  ///
+  /// Title of a Hermes card requesting sudo access.
+  public var hermesSudoTitle: String { self.table.text("hermesSudoTitle") }
+
+  /// Hermes Needs a Secret
+  ///
+  /// Title of a Hermes card requesting a secret.
+  public var hermesSecretTitle: String { self.table.text("hermesSecretTitle") }
+
+  /// Sensitive Response
+  ///
+  /// Label for a sensitive reply field on a Hermes decision card.
+  public var hermesSensitiveResponse: String { self.table.text("hermesSensitiveResponse") }
+
+  /// Hermes Needs MCP Setup
+  ///
+  /// Title of a Hermes card requesting MCP setup.
+  public var hermesMcpSetupTitle: String { self.table.text("hermesMcpSetupTitle") }
+
+  /// Not Now
+  ///
+  /// Button that dismisses a Hermes setup request for now.
+  public var hermesNotNow: String { self.table.text("hermesNotNow") }
+
+  /// Set Up
+  ///
+  /// Button that starts setup from a Hermes decision card.
+  public var hermesSetUp: String { self.table.text("hermesSetUp") }
 }

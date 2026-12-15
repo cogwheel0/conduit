@@ -842,7 +842,9 @@ final class HermesAdminService {
     _Scope scope,
     HermesDesktopApiService service,
   ) async {
-    final entries = await service.mcpCatalog();
+    // A Hermes without a catalog (1.0 removed it) has nothing to add from
+    // one: the window says so as it says every server is added.
+    final entries = await service.mcpCatalog() ?? const [];
     if (_current(scope)) _catalog = (service: service, entries: entries);
     return entries;
   }

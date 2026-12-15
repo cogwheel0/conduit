@@ -10,8 +10,9 @@
   /// monospace (or the server's words), what went wrong if the last answer
   /// failed, and Deny and Approve (Cancel and Confirm); for questions,
   /// `ChatPromptQuestionsView`; for an MCP server's form,
-  /// `ChatPromptFormView`; for a Hermes approval, `ChatHermesApprovalView`.
-  /// Plain, on the page's own background.
+  /// `ChatPromptFormView`; for a Hermes approval, `ChatHermesApprovalView`;
+  /// for a Hermes question, `ChatHermesQuestionView`. Plain, on the page's
+  /// own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
@@ -19,11 +20,15 @@
       get { hermes.onChoice }
       set { hermes.onChoice = newValue }
     }
+    var onHermesAnswer: ((String, [HermesClarifyAnswer], String?) -> Void)? {
+      get { hermesQuestion.onAnswer }
+      set { hermesQuestion.onAnswer = newValue }
+    }
     var onTyping: ((Bool) -> Void)? {
-      get { questions.onTyping }
-      set {
-        questions.onTyping = newValue
-        form.onTyping = newValue
+      didSet {
+        questions.onTyping = onTyping
+        form.onTyping = onTyping
+        hermesQuestion.onTyping = onTyping
       }
     }
     var onElicit: ((String, ChatElicitationAction, [ChatElicitationValueDto]) -> Void)? {
@@ -35,12 +40,20 @@
       set { form.onOpenLink = newValue }
     }
 
-    /// A field of the questions or the form has the keyboard.
-    var typing: Bool { questions.typing || form.typing }
+    /// A field of the card has the keyboard.
+    var typing: Bool { questions.typing || form.typing || hermesQuestion.typing }
 
     func endTyping() {
       questions.endTyping()
       form.endTyping()
+      hermesQuestion.endTyping()
+    }
+
+    /// The card goes: the keyboard with it, and a typed password or secret.
+    func forget() {
+      questions.endTyping()
+      form.endTyping()
+      hermesQuestion.forget()
     }
 
     private let title = UILabel()
@@ -58,6 +71,7 @@
     private let questions = ChatPromptQuestionsView()
     private let form = ChatPromptFormView()
     private let hermes = ChatHermesApprovalView()
+    private let hermesQuestion = ChatHermesQuestionView()
     private var scrollHeight: NSLayoutConstraint!
     private var scrollAtLeast: NSLayoutConstraint!
     private var shownId: String?
@@ -96,7 +110,8 @@
       questions.onAnswer = { [weak self] id, answers in self?.onAnswer?(id, answers) }
       questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
       form.isHidden = true
-      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes])
+      hermesQuestion.isHidden = true
+      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes, hermesQuestion])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
       backing.translatesAutoresizingMaskIntoConstraints = false
@@ -132,6 +147,8 @@
     ) {
       last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
+      hermesQuestion.forget()
+      hermesQuestion.isHidden = true
       let fills = prompt.kind == .elicitation
       form.isHidden = !fills
       if !fills { form.endTyping() }
@@ -177,8 +194,25 @@
       decision.isHidden = true
       questions.isHidden = true
       form.isHidden = true
+      hermesQuestion.forget()
+      hermesQuestion.isHidden = true
       hermes.isHidden = false
       hermes.show(approval, deciding: deciding, failed: failed, strings: strings)
+    }
+
+    /// A Hermes question in place of an Open WebUI prompt.
+    func show(
+      _ question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, sent: Bool, strings: ConduitStrings
+    ) {
+      last = nil
+      questions.endTyping()
+      form.endTyping()
+      decision.isHidden = true
+      questions.isHidden = true
+      form.isHidden = true
+      hermes.isHidden = true
+      hermesQuestion.isHidden = false
+      hermesQuestion.show(question, deciding: deciding, failed: failed, sent: sent, strings: strings)
     }
 
     override func layoutSubviews() {
@@ -256,6 +290,14 @@
         guard let approval = self?.approval else { return }
         Task { await approval.choose(requestId, choice) }
       }
+      // The value is only passed on: the answer call is the last to hold it.
+      promptCard.onHermesAnswer = { [weak self] requestId, answers, value in
+        guard let approval = self?.approval else { return }
+        Task { [weak self] in
+          let answered = await approval.answer(requestId, answers: answers, value: value)
+          if answered == .settledElsewhere { self?.sayAlreadyAnswered() }
+        }
+      }
       prompt?.onChange = { [weak self] in self?.showPrompt() }
       approval?.onChange = { [weak self] in self?.showPrompt() }
     }
@@ -290,9 +332,7 @@
         break
       }
       if case .none = prompt.shown, let arrived = approval?.takeArrival() {
-        UIAccessibility.post(
-          notification: .announcement,
-          argument: "\(strings.hermesApprovalRequired), \(arrived.summary.isEmpty ? strings.hermesApprovalFallback : arrived.summary)")
+        UIAccessibility.post(notification: .announcement, argument: announcement(arrived))
       }
       promptCard.backing.backgroundColor = view.backgroundColor
       var shown = false
@@ -304,10 +344,14 @@
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
         promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
         shown = true
+      } else if let approval, let waiting = approval.question, !facts.readOnly {
+        promptCard.show(
+          waiting, deciding: approval.deciding != nil, failed: approval.failed, sent: approval.sent, strings: strings)
+        shown = true
       }
-      // The card going takes the keyboard its field had, and the message box
-      // comes back.
-      if !shown { promptCard.endTyping() }
+      // The card going takes the keyboard its field had (the message box
+      // comes back), and any password or secret typed into it.
+      if !shown { promptCard.forget() }
       guard promptCard.isHidden == shown else { return }
       let change = {
         self.promptCard.isHidden = !shown
@@ -330,6 +374,34 @@
       let safari = SFSafariViewController(url: url)
       safari.modalPresentationStyle = .overFullScreen
       present(safari, animated: true) { done(true) }
+    }
+  
+    /// What VoiceOver says as a Hermes approval or question arrives.
+    private func announcement(_ arrived: ChatApprovalModel.Shown) -> String {
+      switch arrived {
+      case .approval(let approval):
+        return "\(strings.hermesApprovalRequired), \(approval.summary.isEmpty ? strings.hermesApprovalFallback : approval.summary)"
+      case .question(let question):
+        let title =
+          switch question.kind {
+          case .clarify: strings.hermesClarificationTitle
+          case .sudo: strings.hermesSudoTitle
+          case .secret: strings.hermesSecretTitle
+          case .mcpSetup: strings.hermesMcpSetupTitle
+          }
+        var words = question.prompt
+        if words.isEmpty, case .clarify(let questions) = question.kind { words = questions.first?.text ?? "" }
+        return words.isEmpty ? title : "\(title), \(words)"
+      }
+    }
+
+    /// The question was answered elsewhere, or expired, before this answer
+    /// reached Hermes: it was not sent, and its card has gone.
+    private func sayAlreadyAnswered() {
+      let alert = UIAlertController(title: nil, message: strings.hermesClarifyAlreadySettled, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.ok, style: .default))
+      chatOpened.add(alert)
+      presentOnTop(alert)
     }
   }
 #endif

@@ -205,9 +205,20 @@ enum PromptButtonRows {
       else { return }
       measured = (bounds.width, titles, size)
       let font = Self.titleFont(scale: 1)
+      // The room a button takes around its title as this system lays it out,
+      // its own padding included, which can be more than the insets it was
+      // given: a title measured to fit with less would be cut, not shrunk.
+      var insets = Double(Self.insets.leading + Self.insets.trailing)
+      for (place, index) in shown.enumerated() {
+        let button = buttons[index]
+        let drawn = Self.titleFont(scale: scales[ObjectIdentifier(button)] ?? 1)
+        let title = Double((titles[place] as NSString).size(withAttributes: [.font: drawn]).width)
+        let whole = button.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        insets = max(insets, (Double(whole.width) - title).rounded(.up))
+      }
       let layout = PromptButtonRows.layout(
         textWidths: titles.map { Double(($0 as NSString).size(withAttributes: [.font: font]).width) },
-        width: Double(bounds.width), insets: Double(Self.insets.leading + Self.insets.trailing), spacing: 8)
+        width: Double(bounds.width), insets: insets, spacing: 8)
       for (place, index) in shown.enumerated() {
         let id = ObjectIdentifier(buttons[index])
         scales[id] = layout.scales[place]
