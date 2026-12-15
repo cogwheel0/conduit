@@ -643,6 +643,18 @@ void main() {
           'Reads [REDACTED] files.',
           '[[REDACTED]]',
         ),
+        // A secret running into a site label's host suffix: the label is
+        // redacted whole before that suffix is looked for.
+        (
+          {
+            'kind': 'network',
+            'host': 'tides.example',
+            'label': 'synthetic-private (tides.example)',
+          },
+          const ['synthetic-private (tides.example)'],
+          'tides.example ([REDACTED])',
+          'synthetic-private',
+        ),
         // The contract's `kind` selects the card (server_requests.py), as
         // Hermes Desktop's card does: a folder approval it stays. Its
         // command is neither dropped nor shown as sent.
@@ -842,6 +854,10 @@ void main() {
             ? secretParts[run ~/ 10 % secretParts.length]
             : null;
         if (repeated != null) secrets.add(repeated * 2);
+        // One case in ten is also a site's label ending in its host, with a
+        // secret that runs into that host.
+        final site = run % 10 == 7;
+        if (site) secrets.add('zz (TIDES');
         // One case in ten is past a budget: the secret count, one secret's
         // length (the transport then passes that secret alone, its
         // fail-closed sentinel), or their total length.
@@ -862,7 +878,7 @@ void main() {
             : [
                 for (final secret in configured) ...{secret, secret.trim()},
               ].where((secret) => secret.isNotEmpty).toList();
-        final text = [
+        final body = [
           for (var i = 0, n = 3 + random.nextInt(6); i < n; i++)
             switch (random.nextInt(6)) {
               0 => pick(plainParts),
@@ -874,6 +890,7 @@ void main() {
             },
           if (repeated != null) repeated * 7,
         ].join(pick(const [' ', ' \n\n ', '\n']));
+        final text = site ? '$body zz (TIDES.EXAMPLE)' : body;
 
         // A secret's character [shown] shows, if any, with [secrets] the
         // ones the redaction was given.
@@ -982,6 +999,27 @@ void main() {
           (failures['folder approval shows text past a budget'] ??= []).add(
             because,
           );
+        }
+        if (site) {
+          // The host is the request's own; the label follows it.
+          final named = hermesSandboxApprovalSummary({
+            'kind': 'network',
+            'host': 'TIDES.EXAMPLE',
+            'label': text,
+          }, sensitiveValues: configured)!;
+          var label = named.startsWith('TIDES.EXAMPLE (') && named.endsWith(')')
+              ? named.substring(15, named.length - 1)
+              : named;
+          if (label.length > 1 &&
+              label.startsWith('"') &&
+              label.endsWith('"')) {
+            label = label.substring(1, label.length - 1);
+          }
+          if (leaked(label, configured) case final unit?) {
+            (failures['site approval shows a secret'] ??= []).add(
+              '$unit: $because',
+            );
+          }
         }
       }
       check(

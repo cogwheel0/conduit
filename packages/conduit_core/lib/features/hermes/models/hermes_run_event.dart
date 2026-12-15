@@ -147,6 +147,8 @@ String hermesApprovalSummary(Map<Object?, Object?> payload) {
 ///   controls, the bidi overrides, isolates and marks, the zero-width and
 ///   other spaces) is made visible: a C0 control or DEL by its Control
 ///   Pictures symbol (a line break ␊, a tab ␉), any other as `⟨U+2066⟩`;
+/// - [dropSuffix], if the redacted name ends with it, is dropped (empty
+///   when nothing but blanks would be left);
 /// - past [maxCharacters] it is cut on a whole character and marked `…`
 ///   ([hermesApprovalBound]);
 /// - with a space at either end, it is quoted.
@@ -154,17 +156,23 @@ String hermesApprovalSubjectText(
   String name, {
   Iterable<String> sensitiveValues = const [],
   int maxCharacters = kMaxHermesApprovalNameCharacters,
+  String? dropSuffix,
 }) {
   // Secrets and labels found on the name itself and replaced as one, so
   // neither parts the other; neither cuts it: the only cut is the marked
-  // one below.
-  final redacted =
+  // one below. A suffix is dropped after, so a secret running into it is
+  // matched whole first.
+  var redacted =
       redactSecretsAndCredentialLabels(
         name,
         sensitiveValues: sensitiveValues,
         keepLines: true,
       ) ??
       '[REDACTED]';
+  if (dropSuffix != null && redacted.endsWith(dropSuffix)) {
+    redacted = redacted.substring(0, redacted.length - dropSuffix.length);
+    if (redacted.trim().isEmpty) return '';
+  }
   final shown = StringBuffer();
   for (final rune in redacted.runes) {
     if (!_hiddenInApprovalName.hasMatch(String.fromCharCode(rune))) {

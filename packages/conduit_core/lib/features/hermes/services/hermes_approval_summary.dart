@@ -60,7 +60,8 @@ const int kMaxHermesApprovalLabelCharacters = 120;
 /// - the name, by [hermesApprovalSubjectText]: a folder's path, or a site's
 ///   host (what gets the access) with the sandbox's label after it in
 ///   parentheses, cut first to [kMaxHermesApprovalLabelCharacters], unless
-///   it is the host; a label ending in ` (<host>)` drops that host;
+///   it is the host; a label ending in ` (<host>)` once redacted drops that
+///   host;
 /// - the command, if any, through the command approval's sanitizer (each
 ///   credential label and connection secret redacted, whitespace folded),
 ///   cut to 120 characters;
@@ -75,21 +76,21 @@ String? hermesSandboxApprovalSummary(
   if (target == null) return null;
   final host = target.subject;
   final label = switch (payload['label']) {
-    final String label when target.kind == 'network' =>
-      label.endsWith(' ($host)')
-          ? label.substring(0, label.length - host.length - 3)
-          : label,
-    _ => null,
+    final String label
+        when target.kind == 'network' &&
+            label.trim().isNotEmpty &&
+            label.trim() != host.trim() =>
+      hermesApprovalSubjectText(
+        label,
+        sensitiveValues: sensitiveValues,
+        maxCharacters: kMaxHermesApprovalLabelCharacters,
+        dropSuffix: ' ($host)',
+      ),
+    _ => '',
   };
-  String shown(String text, int limit) => hermesApprovalSubjectText(
-    text,
-    sensitiveValues: sensitiveValues,
-    maxCharacters: limit,
-  );
   final name = [
-    shown(host, kMaxHermesApprovalNameCharacters),
-    if (label != null && label.trim().isNotEmpty && label.trim() != host.trim())
-      '(${shown(label, kMaxHermesApprovalLabelCharacters)})',
+    hermesApprovalSubjectText(host, sensitiveValues: sensitiveValues),
+    if (label.isNotEmpty) '($label)',
   ].join(' ');
   String? prose(Object? value, int limit) {
     if (value is! String || value.trim().isEmpty) return null;
