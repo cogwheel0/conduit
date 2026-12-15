@@ -24,6 +24,8 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -514,12 +516,72 @@ void main() {
         HermesDecisionAnswer(requestId: put.requestId, value: secret),
       );
       check(failed.status).equals(HermesDecisionStatus.failed);
-      // A page subscribing meanwhile is sent the request again.
-      subscribeWindow(events, turns, 'window', <String>[chat.id]);
-      await pumpEventQueue();
+
+      // A page connecting meanwhile, over the protocol, is sent the request
+      // again as it subscribes; it answers that one. Everything the host
+      // writes to it is kept.
+      final pipe = StreamChannelController<String>(sync: true);
+      final page = RpcSession(
+        sessionId: 'page',
+        channel: pipe.local,
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'ios',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) => fail('nothing here stops the host'),
+        ),
+        events: events,
+        services: () =>
+            CoreServices(turns: turns, uiRequests: ui, hermesCards: cards),
+      );
+      unawaited(page.listen());
+      final written = <String>[];
+      final client = json_rpc.Peer(
+        pipe.foreign.changeStream(
+          (frames) => frames.map((frame) => (written..add(frame)).last),
+        ),
+      );
+      final replayed = <UiRequest>[];
+      registerEventSink(
+        client,
+        onEvent: (envelope) {
+          if (envelope.event == ConduitEvents.uiRequest) {
+            replayed.add(UiRequest.fromJson(envelope.payload));
+          }
+        },
+      );
+      unawaited(client.listen());
+      addTearDown(() async {
+        await client.close();
+        await page.close();
+      });
+      await client.sendRequest(
+        ConduitMethods.systemHandshake,
+        const HandshakeRequest(
+          protocolVersion: kConduitProtocolVersion,
+          clientName: 'test',
+          clientVersion: '0.0.0',
+          windowKind: WindowKind.headless,
+          locale: 'en',
+        ).toJson(),
+      );
+      await client.sendRequest(
+        ConduitMethods.eventsSubscribe,
+        EventSubscription(scopes: <String>[chat.id]).toJson(),
+      );
+      check(replayed.map((r) => r.requestId))
+          .deepEquals(<String>[put.requestId]);
+      check(replayed.single.kind).equals(UiRequestKind.hermesSecret);
+
       gateway.answers.remove('request.answer');
-      final took = await cards.answer(
-        HermesDecisionAnswer(requestId: put.requestId, value: secret),
+      final took = HermesDecisionResult.fromJson(
+        ((await client.sendRequest(
+          ConduitMethods.hermesDecisionsAnswer,
+          HermesDecisionAnswer(
+            requestId: replayed.single.requestId,
+            value: secret,
+          ).toJson(),
+        )) as Map).cast<String, dynamic>(),
       );
       check(took.status).equals(HermesDecisionStatus.answered);
       await settled(put.requestId);
@@ -532,6 +594,8 @@ void main() {
             .map((e) => jsonEncode(e.payload))
             .where((p) => p.contains(secret)),
       ).isEmpty();
+      check(written).isNotEmpty();
+      check(written.where((frame) => frame.contains(secret))).isEmpty();
       check(jsonEncode(runtime.container.read(chatMessagesProvider)))
           .not((it) => it.contains(secret));
       await runtime.dispose();
