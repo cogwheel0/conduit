@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show pendingHermesApprovalOf;
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
+import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
@@ -709,6 +710,33 @@ void main() {
           ..not((it) => it.contains('REDACTED]]'));
         // Where no secret is in a label's value, it is main's text.
         if (sameAsMain) check(because: because, ours).equals(main);
+        // A clarify question's text goes through the same sanitizer.
+        final asked = applyHermesRunEventForTest(
+          ChatMessage(
+            id: 'assistant-1',
+            role: 'assistant',
+            content: '',
+            timestamp: DateTime.utc(2030),
+          ),
+          HermesDecisionRequested(
+            kind: HermesDecisionKind.clarification,
+            requestId: 'prm_c1',
+            prompt: text,
+            raw: {
+              'prompt_id': 'prm_c1',
+              'execution_generation': 1,
+              'question': text,
+            },
+          ),
+          runId: 'runtime-1',
+          sensitiveValues: secrets,
+        );
+        final question = hermesClarifyQuestionsFromPayload(
+          asked.metadata![kHermesDecisionMeta] as Map,
+        ).singleOrNull;
+        if (ours != null) {
+          check(because: because, question?.text).equals(ours);
+        }
       }
     });
 

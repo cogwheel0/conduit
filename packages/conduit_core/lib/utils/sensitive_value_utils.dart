@@ -99,7 +99,8 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
 /// found whole even when a label's value (which ends at a comma), a blank
 /// line or a quote would part it; a label's quoted value goes whole even
 /// when a secret begins inside it; and no marker is ever matched as a
-/// secret. With no secret in a label's value, this is
+/// secret, one already in [text] included, so redacting the result again
+/// changes nothing. With no secret in a label's value, this is
 /// `redactCredentialLabels` with each secret then redacted, character for
 /// character. Nothing is cut.
 String redactSecretsAndCredentialLabels(
@@ -144,6 +145,14 @@ String redactSecretsAndCredentialLabels(
     ) {
       secret.fillRange(at, at + value.length, true);
     }
+  }
+  // A marker already in [text] (a pass before this one) stays as it is.
+  for (
+    var at = text.indexOf(_redacted);
+    at >= 0;
+    at = text.indexOf(_redacted, at + 1)
+  ) {
+    secret.fillRange(at, at + _redacted.length, false);
   }
 
   final out = StringBuffer();
