@@ -346,6 +346,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Otázka %1$ld z %2$ld"),
         "libreChatAnswerFailed": .text("Odpověď se nepodařilo odeslat. Zkuste to znovu."),
         "workspaceModelInvalidJson": .text("Zadejte platný objekt JSON."),
+        "validationMissingRequired": .text("Vyplňte všechna povinná pole."),
         "tools": .text("Nástroje"),
         "directMcpContentLoading": .text("Načítání obsahu MCP…"),
         "requiredFieldHelper": .text("Povinné pole"),
@@ -918,6 +919,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Frage %1$ld von %2$ld"),
         "libreChatAnswerFailed": .text("Deine Antwort konnte nicht gesendet werden. Versuche es erneut."),
         "workspaceModelInvalidJson": .text("Gib ein gültiges JSON-Objekt ein."),
+        "validationMissingRequired": .text("Bitte fülle alle Pflichtfelder aus."),
         "tools": .text("Werkzeuge"),
         "directMcpContentLoading": .text("MCP-Inhalt wird geladen…"),
         "requiredFieldHelper": .text("Pflichtfeld"),
@@ -1490,6 +1492,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Pregunta %1$ld de %2$ld"),
         "libreChatAnswerFailed": .text("No se pudo enviar tu respuesta. Inténtalo de nuevo."),
         "workspaceModelInvalidJson": .text("Introduce un objeto JSON válido."),
+        "validationMissingRequired": .text("Completa todos los campos obligatorios."),
         "tools": .text("Herramientas"),
         "directMcpContentLoading": .text("Cargando contenido MCP…"),
         "requiredFieldHelper": .text("Campo obligatorio"),
@@ -2062,6 +2065,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Question %1$ld sur %2$ld"),
         "libreChatAnswerFailed": .text("Impossible d’envoyer ta réponse. Réessaie."),
         "workspaceModelInvalidJson": .text("Saisissez un objet JSON valide."),
+        "validationMissingRequired": .text("Veuillez remplir tous les champs obligatoires."),
         "tools": .text("Outils"),
         "directMcpContentLoading": .text("Chargement du contenu MCP…"),
         "requiredFieldHelper": .text("Champ obligatoire"),
@@ -2634,6 +2638,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Domanda %1$ld di %2$ld"),
         "libreChatAnswerFailed": .text("Impossibile inviare la risposta. Riprova."),
         "workspaceModelInvalidJson": .text("Inserisci un oggetto JSON valido."),
+        "validationMissingRequired": .text("Compila tutti i campi obbligatori."),
         "tools": .text("Strumenti"),
         "directMcpContentLoading": .text("Caricamento dei contenuti MCP…"),
         "requiredFieldHelper": .text("Campo obbligatorio"),
@@ -3206,6 +3211,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("質問 %1$ld / %2$ld"),
         "libreChatAnswerFailed": .text("回答を送信できませんでした。もう一度お試しください。"),
         "workspaceModelInvalidJson": .text("有効な JSON オブジェクトを入力してください。"),
+        "validationMissingRequired": .text("必須項目をすべて入力してください。"),
         "tools": .text("ツール"),
         "directMcpContentLoading": .text("MCP コンテンツを読み込んでいます…"),
         "requiredFieldHelper": .text("必須項目"),
@@ -3778,6 +3784,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("질문 %1$ld/%2$ld"),
         "libreChatAnswerFailed": .text("답변을 보내지 못했습니다. 다시 시도하세요."),
         "workspaceModelInvalidJson": .text("올바른 JSON 객체를 입력하세요."),
+        "validationMissingRequired": .text("모든 필수 필드를 채워주세요."),
         "tools": .text("도구"),
         "directMcpContentLoading": .text("MCP 콘텐츠를 불러오는 중…"),
         "requiredFieldHelper": .text("필수 필드"),
@@ -4350,6 +4357,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Vraag %1$ld van %2$ld"),
         "libreChatAnswerFailed": .text("Je antwoord kon niet worden verstuurd. Probeer het opnieuw."),
         "workspaceModelInvalidJson": .text("Voer een geldig JSON-object in."),
+        "validationMissingRequired": .text("Vul alle verplichte velden in."),
         "tools": .text("Hulpmiddelen"),
         "directMcpContentLoading": .text("MCP-inhoud laden…"),
         "requiredFieldHelper": .text("Verplicht veld"),
@@ -4922,6 +4930,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Pytanie %1$ld z %2$ld"),
         "libreChatAnswerFailed": .text("Nie udało się wysłać odpowiedzi. Spróbuj ponownie."),
         "workspaceModelInvalidJson": .text("Wpisz prawidłowy obiekt JSON."),
+        "validationMissingRequired": .text("Uzupełnij wszystkie wymagane pola."),
         "tools": .text("Narzędzia"),
         "directMcpContentLoading": .text("Wczytywanie zawartości MCP…"),
         "requiredFieldHelper": .text("Pole wymagane"),
@@ -5494,6 +5503,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Вопрос %1$ld из %2$ld"),
         "libreChatAnswerFailed": .text("Не удалось отправить ответ. Попробуйте ещё раз."),
         "workspaceModelInvalidJson": .text("Введите корректный JSON-объект."),
+        "validationMissingRequired": .text("Заполните все обязательные поля."),
         "tools": .text("Инструменты"),
         "directMcpContentLoading": .text("Загрузка контента MCP…"),
         "requiredFieldHelper": .text("Обязательное поле"),
@@ -6066,6 +6076,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Otázka %1$ld z %2$ld"),
         "libreChatAnswerFailed": .text("Odpoveď sa nepodarilo odoslať. Skúste to znova."),
         "workspaceModelInvalidJson": .text("Zadajte platný objekt JSON."),
+        "validationMissingRequired": .text("Vyplňte všetky povinné polia."),
         "tools": .text("Nástroje"),
         "directMcpContentLoading": .text("Načítava sa obsah MCP…"),
         "requiredFieldHelper": .text("Povinné pole"),
@@ -6638,6 +6649,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("第 %1$ld 个问题，共 %2$ld 个"),
         "libreChatAnswerFailed": .text("无法发送你的回答，请重试。"),
         "workspaceModelInvalidJson": .text("请输入有效的 JSON 对象。"),
+        "validationMissingRequired": .text("请填写所有必填项。"),
         "tools": .text("工具"),
         "directMcpContentLoading": .text("正在加载 MCP 内容…"),
         "requiredFieldHelper": .text("必填项"),
@@ -7210,6 +7222,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("第 %1$ld 個問題，共 %2$ld 個"),
         "libreChatAnswerFailed": .text("無法傳送你的回答，請再試一次。"),
         "workspaceModelInvalidJson": .text("請輸入有效的 JSON 物件。"),
+        "validationMissingRequired": .text("請填寫所有必填項。"),
         "tools": .text("工具"),
         "directMcpContentLoading": .text("正在載入 MCP 內容…"),
         "requiredFieldHelper": .text("必填項"),
@@ -7782,6 +7795,7 @@ extension ConduitStrings {
         "libreChatQuestionProgress": .format("Question %1$ld of %2$ld"),
         "libreChatAnswerFailed": .text("Couldn't send your answer. Try again."),
         "workspaceModelInvalidJson": .text("Enter a valid JSON object."),
+        "validationMissingRequired": .text("Please fill in all required fields."),
         "tools": .text("Tools"),
         "directMcpContentLoading": .text("Loading MCP content…"),
         "requiredFieldHelper": .text("Required field"),
@@ -8322,6 +8336,7 @@ extension ConduitStrings {
     ("libreChatApprovalArguments", \.libreChatApprovalArguments),
     ("libreChatAnswerFailed", \.libreChatAnswerFailed),
     ("workspaceModelInvalidJson", \.workspaceModelInvalidJson),
+    ("validationMissingRequired", \.validationMissingRequired),
     ("tools", \.tools),
     ("directMcpContentLoading", \.directMcpContentLoading),
     ("requiredFieldHelper", \.requiredFieldHelper),
@@ -10273,6 +10288,11 @@ extension ConduitStrings {
   ///
   /// Validation error for a malformed JSON field.
   public var workspaceModelInvalidJson: String { self.table.text("workspaceModelInvalidJson") }
+
+  /// Please fill in all required fields.
+  ///
+  /// Validation message when required fields are missing.
+  public var validationMissingRequired: String { self.table.text("validationMissingRequired") }
 
   /// Tools
   ///

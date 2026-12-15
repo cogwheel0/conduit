@@ -182,6 +182,7 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     settled("q-2")
     question("q-3", marks: ["refusal": .string("empty"), "typed": .string("[0]")])
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "options", text: "[0]"))
+    XCTAssertEqual(model.question?.libreChat?.refusal, "empty", "the card says why")
     settled("q-3")
     question("q-4", marks: ["refusal": .string("empty"), "typed": .string("Fern Cove")])
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
@@ -285,6 +286,46 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
   }
 
+  /// The session ends while the answer is out: the new session's card comes
+  /// before the failed call returns. What was typed still comes back, onto
+  /// the card already shown and onto that card again later.
+  func testAnAnswerThatFailsAfterTheNewSessionCameIsStillKept() async {
+    host.fail(Methods.UiRespond.self, .daemonUnavailable)
+    host.hold(Methods.UiRespond.self)
+    tool("t-1")
+    let first = Task { await model.decide("t-1", "edit", text: #"{"harbour":"Gull Haven"}"#) }
+    guard await host.untilHeld(Methods.UiRespond.self) else {
+      host.unhold(Methods.UiRespond.self)
+      return XCTFail("the answer was never held")
+    }
+    host.unhold(Methods.UiRespond.self)
+    newSession()
+    tool("t-1b")
+    host.release(Methods.UiRespond.self)
+    let took = await first.value
+    XCTAssertFalse(took)
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+    newSession()
+    tool("t-1c")
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+  }
+
+  /// What was last sent comes back only on the card the services put again
+  /// at once with `failed`: once another card of that chat came, its pause
+  /// moved on, and an identical card later starts clean.
+  func testTheLastSentAnswerGoesOnceThePauseMovedOn() async {
+    tool("t-1", progress: "1/2")
+    _ = await model.decide("t-1", "respond", text: "Low tide at noon")
+    settled("t-1")
+    tool("t-2", name: "lookup_ferry", progress: "2/2")
+    settled("t-2")
+    tool("t-3", progress: "1/2", marks: ["failed": .bool(true)])
+    XCTAssertNil(model.libreChatTool?.again)
+  }
+
+  /// One answer is out at a time across the page, whichever request: while
+  /// a tool call's answer is held, its card settles and a question shows,
+  /// and answering the question starts no call until the first returns.
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)
@@ -294,12 +335,18 @@ final class ChatApprovalLibreChatTests: XCTestCase {
       return XCTFail("the answer was never held")
     }
     host.unhold(Methods.UiRespond.self)
+    settled("t-1")
+    question("q-1")
+    XCTAssertEqual(model.question?.requestId, "q-1")
     XCTAssertTrue(model.busy)
-    let second = await model.decide("t-1", "reject")
+    let second = await model.answerLibreChat("q-1", places: [0], words: "")
     XCTAssertFalse(second)
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "t-1", choice: "approve")])
     host.release(Methods.UiRespond.self)
     _ = await first.value
-    XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "t-1", choice: "approve")])
+    let third = await model.answerLibreChat("q-1", places: [0], words: "")
+    XCTAssertTrue(third, "once the first is back")
+    XCTAssertEqual(host.params(Methods.UiRespond.self).count, 2)
   }
 
   /// Whether an edit is a JSON object, by the core's own cases

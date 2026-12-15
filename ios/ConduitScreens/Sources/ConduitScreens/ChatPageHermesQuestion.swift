@@ -218,12 +218,17 @@
       if case .clarify = question.kind, question.libreChat == nil { words = "" }
       prompt.text = words
       prompt.isHidden = words.isEmpty
+      // A LibreChat answer the services refused (a picked choice that gives
+      // no answer) says so, apart from one that could not be sent; the
+      // choice stays picked, to change.
+      let refused = question.libreChat?.refusal != nil && shown?.failed != true && question.libreChat?.failed != true
       problem.text = {
+        if refused { return strings.validationMissingRequired }
         if question.libreChat != nil { return strings.libreChatAnswerFailed }
         if case .clarify = question.kind { return strings.hermesClarifySendFailed }
         return strings.errorMessage
       }()
-      problem.isHidden = shown?.failed != true && question.libreChat?.failed != true
+      problem.isHidden = shown?.failed != true && question.libreChat?.failed != true && !refused
       sentLine.text = strings.hermesResponseSent
       sentLine.isHidden = !sent
       secure.placeholder = strings.hermesSensitiveResponse

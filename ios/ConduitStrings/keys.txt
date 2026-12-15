@@ -414,6 +414,7 @@ libreChatApprovalArguments
 libreChatQuestionProgress
 libreChatAnswerFailed
 workspaceModelInvalidJson
+validationMissingRequired
 tools
 directMcpContentLoading
 requiredFieldHelper

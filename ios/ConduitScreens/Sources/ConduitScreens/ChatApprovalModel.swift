@@ -245,7 +245,9 @@ public final class ChatApprovalModel {
   /// charge.
   private var tried: [String: LibreChatAgain] = [:]
 
-  private func triedKey(_ chatId: String, _ card: String) -> String { "\(accounts)\u{0}\(chatId)\u{0}\(card)" }
+  private func triedKey(_ chatId: String, _ card: String, accounts: Int? = nil) -> String {
+    "\(accounts ?? self.accounts)\u{0}\(chatId)\u{0}\(card)"
+  }
   /// Something shown changed.
   public var onChange: (() -> Void)?
 
@@ -451,7 +453,7 @@ public final class ChatApprovalModel {
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
       if self.owned == owned { failedFor = owned }
-      keepTried(requestId, card: card, LibreChatAgain(choice: choice, text: text ?? ""))
+      keepTried(owned, card: card, LibreChatAgain(choice: choice, text: text ?? ""))
       return false
     }
   }
@@ -459,20 +461,26 @@ public final class ChatApprovalModel {
   /// A LibreChat answer that did not reach the services (the host's session
   /// down): kept on its card, which stays, so what was typed (an edit's
   /// JSON, a response, a question's words or picks) is there to send again.
-  private func keepTried(_ requestId: String, card: String?, _ tried: LibreChatAgain) {
-    guard !tried.text.isEmpty, let place = waiting.firstIndex(where: { $0.request.requestId == requestId }) else {
-      return
+  /// Kept for its card even when its request is gone: a new session can
+  /// clear the cards before the failed call returns, and its card may be
+  /// shown again already, under a new id.
+  private func keepTried(_ owned: Owned, card: String?, _ tried: LibreChatAgain) {
+    guard !tried.text.isEmpty, let card else { return }
+    self.tried[triedKey(owned.chatId, card, accounts: owned.accounts)] = tried
+    for place in waiting.indices
+    where waiting[place].accounts == owned.accounts && waiting[place].request.chatId == owned.chatId
+      && cards[waiting[place].request.requestId] == card
+    {
+      switch waiting[place].request {
+      case .libreChatTool(var tool):
+        tool.again = tried
+        waiting[place].request = .libreChatTool(tool)
+      case .question(var question) where question.libreChat != nil:
+        question.libreChat?.again = tried
+        waiting[place].request = .question(question)
+      default: break
+      }
     }
-    switch waiting[place].request {
-    case .libreChatTool(var tool):
-      tool.again = tried
-      waiting[place].request = .libreChatTool(tool)
-    case .question(var question) where question.libreChat != nil:
-      question.libreChat?.again = tried
-      waiting[place].request = .question(question)
-    default: return
-    }
-    if let card { self.tried[triedKey(waiting[place].request.chatId, card)] = tried }
   }
 
   /// Answers the question `requestId` shown when pressed: a form with
@@ -609,6 +617,10 @@ public final class ChatApprovalModel {
     {
       again = last.again
     } else {
+      // A card of this chat that is not put again after a failed send: the
+      // pause that was answered moved on (the services put its card again
+      // at once when its send fails), so what was sent to it goes.
+      if request.detail["failed"] != .bool(true), lastSent?.chatId == shown.chatId { lastSent = nil }
       return shown
     }
     switch shown {
