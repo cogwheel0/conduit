@@ -368,7 +368,6 @@ printf 'login' >"$keyring_data/keyrings/default"
 status=0
 env -u CONDUITD_PATH XDG_RUNTIME_DIR="$work/runtime" \
   CONDUIT_USER_DATA="$work/smoke/user-data" CONDUIT_LOGS="$work/smoke/logs" \
-  LD_LIBRARY_PATH="${ldd_path:+$ldd_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}" \
   xvfb-run -a -s '-screen 0 1440x900x24' \
   dbus-run-session -- sh -c '
     XDG_DATA_HOME="$2" gnome-keyring-daemon --components=secrets >/dev/null || exit 70
