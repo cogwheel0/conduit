@@ -692,6 +692,7 @@
       transcript?.stop()
       recordingClock?.invalidate()
       recordingClock = nil
+      stopNoticeClock()
     }
 
     func dictationLevel(_ level: Int) {
@@ -1067,7 +1068,7 @@
       let before = notices
       notices.composer(
         facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision,
-        conversation: model?.conversation)
+        chat: facts.chatId, conversation: model?.conversation)
       guard notices != before else { return }
       PageLog.log.notice("composer-notice")
       sayPassing()

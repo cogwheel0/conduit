@@ -741,6 +741,12 @@ public struct PageNotices: Equatable, Sendable {
   /// How much longer it passes, counting only time it can be seen: 4 seconds,
   /// as Flutter's snack bar, or 8 with an action, to reach it.
   public private(set) var passingLeft: TimeInterval = 0
+  /// The app's chat and the page's conversation it came in.
+  private struct From: Equatable, Sendable {
+    var chat: String?
+    var conversation: Int?
+  }
+  private var passingFrom: From?
 
   public init() {}
 
@@ -748,13 +754,16 @@ public struct PageNotices: Equatable, Sendable {
   public var isEmpty: Bool { waiting.isEmpty }
 
   /// The composer's notice `revision`, said once.
-  /// The composer's notice `revision`, said once, for the page's
-  /// `conversation` it came in.
-  public mutating func composer(_ text: String?, action: String?, revision: Int, conversation: Int? = nil) {
+  /// The composer's notice `revision`, said once, for the app's `chat` (nil
+  /// on a new chat) and the page's `conversation` it came in.
+  public mutating func composer(
+    _ text: String?, action: String?, revision: Int, chat: String? = nil, conversation: Int? = nil
+  ) {
     guard revision > said else { return }
     said = revision
     guard let text else { return }
-    passing = Notice(text: text, action: action, revision: revision, conversation: conversation)
+    passing = Notice(text: text, action: action, revision: revision)
+    passingFrom = From(chat: chat, conversation: conversation)
     passingLeft = action == nil ? 4 : 8
   }
 
@@ -768,11 +777,15 @@ public struct PageNotices: Equatable, Sendable {
   /// `elapsed` seconds went by: they count only if the notice could be
   /// `seen` (no sheet, picker or alert over the page, the page and the app in
   /// front); VoiceOver on it (`held`) keeps it at least two seconds more;
-  /// and it goes when the page shows another `conversation` than its own.
-  /// True when it went.
-  public mutating func passed(_ elapsed: TimeInterval, seen: Bool, held: Bool, conversation: Int?) -> Bool {
-    guard let notice = passing else { return false }
-    if let own = notice.conversation, let conversation, own != conversation {
+  /// and it goes when the page shows another chat: the app's `chat` and the
+  /// page's `conversation` both changed. Neither alone says so: the counter
+  /// moves as the chat shown first opens, and a new chat gets its id on its
+  /// first send. True when it went.
+  public mutating func passed(
+    _ elapsed: TimeInterval, seen: Bool, held: Bool, chat: String? = nil, conversation: Int?
+  ) -> Bool {
+    guard passing != nil else { return false }
+    if let from = passingFrom, let was = from.conversation, let conversation, was != conversation, chat != from.chat {
       passing = nil
       return true
     }

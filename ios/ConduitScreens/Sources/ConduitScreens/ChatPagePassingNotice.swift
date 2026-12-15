@@ -27,8 +27,12 @@
         UIAccessibility.post(notification: .announcement, argument: passing.text)
       }
       guard noticeTimer == nil else { return }
-      let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.noticeTicked() }
+      // It cannot outlive the page: gone, the next tick ends it.
+      let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] timer in
+        MainActor.assumeIsolated {
+          guard let self else { return timer.invalidate() }
+          self.noticeTicked()
+        }
       }
       RunLoop.main.add(timer, forMode: .common)
       noticeTimer = timer
@@ -48,13 +52,15 @@
 
     private func noticeTicked() {
       let held = noticeBar.action.accessibilityElementIsFocused() || noticeBar.label.accessibilityElementIsFocused()
-      guard notices.passed(Self.tick, seen: noticeSeen, held: held, conversation: model?.conversation) else { return }
+      guard notices.passed(Self.tick, seen: noticeSeen, held: held, chat: facts.chatId, conversation: model?.conversation)
+      else { return }
       noticeHeard = nil
       stopNoticeClock()
       showStatus()
     }
 
-    private func stopNoticeClock() {
+    /// No tick while no notice passes; the page's `stop()` ends it too.
+    func stopNoticeClock() {
       noticeTimer?.invalidate()
       noticeTimer = nil
     }

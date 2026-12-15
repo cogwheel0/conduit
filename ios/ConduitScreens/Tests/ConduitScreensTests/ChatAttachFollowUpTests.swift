@@ -53,9 +53,28 @@ final class PageNoticesTests: XCTestCase {
     XCTAssertFalse(notices.passed(1.9, seen: true, held: false, conversation: 3), "two seconds more once it leaves")
     XCTAssertTrue(notices.passed(0.2, seen: true, held: false, conversation: 3))
 
-    notices.composer("The draft could not be saved", action: "Retry", revision: 3, conversation: 3)
-    XCTAssertTrue(notices.passed(0, seen: false, held: false, conversation: 4), "another chat: it goes")
+    notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: "chat-a", conversation: 3)
+    XCTAssertTrue(notices.passed(0, seen: false, held: false, chat: "chat-b", conversation: 4), "another chat: it goes")
     XCTAssertNil(notices.passing)
+  }
+
+  /// A notice belongs to the app's chat it came in, not to the page's
+  /// counter alone: the counter moves as the chat shown first opens (and
+  /// stays when a new chat gets its id on its first send). It goes only
+  /// when the page shows another chat, where both change.
+  func testANoticeStaysWithItsChatThroughTheFirstOpenAndANewChatsId() {
+    var notices = PageNotices()
+    // Came while the first open was out: the counter moves, the chat does not.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 1, chat: "chat-a", conversation: 0)
+    XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-a", conversation: 1))
+    XCTAssertNotNil(notices.passing, "the same chat")
+    // A new chat gets its id: the chat changes, the counter does not.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 2, chat: nil, conversation: 2)
+    XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-b", conversation: 2))
+    XCTAssertNotNil(notices.passing, "the same new chat, now stored")
+    // From a new chat to a stored one: both change.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: nil, conversation: 3)
+    XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: "chat-c", conversation: 4))
   }
 
   func testThePagesOwnNoticesStillWaitForAnAlert() {
