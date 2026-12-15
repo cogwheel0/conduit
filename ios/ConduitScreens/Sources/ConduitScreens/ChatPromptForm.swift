@@ -397,7 +397,8 @@ enum PromptFormTiers {
           field?.kind == .boolean
           ? draft.boolean(row.name) == (row.index == 0) : draft.choices(row.name).contains(row.index)
         row.button.configuration?.image = UIImage(
-          systemName: selected ? (row.check ? "checkmark.circle.fill" : "largecircle.fill.circle") : "circle")
+          systemName: row.check
+            ? (selected ? "checkmark.square.fill" : "square") : (selected ? "largecircle.fill.circle" : "circle"))
         row.button.isEnabled = !quiet
         if row.check, #available(iOS 17.0, *) {
           row.button.accessibilityTraits = selected ? [.toggleButton, .selected] : .toggleButton
