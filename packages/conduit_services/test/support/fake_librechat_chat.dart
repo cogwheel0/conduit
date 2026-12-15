@@ -70,6 +70,17 @@ final class FakeLibreChatChat {
       })
       ..on('POST', '/api/agents/chat/resume', (request, match) {
         resumes.add(request.data);
+        _resumeWaiters.removeWhere((waiter) {
+          if (resumes.length < waiter.$1) return false;
+          waiter.$2.complete();
+          return true;
+        });
+        if (failResumes > 0) {
+          failResumes--;
+          return FakeLibreChatResponse.json({
+            'error': 'resume failed',
+          }, statusCode: 500);
+        }
         return FakeLibreChatResponse.json({
           'streamId': 'conv-ridge',
           'conversationId': 'conv-ridge',
@@ -108,6 +119,22 @@ final class FakeLibreChatChat {
   /// The bodies `POST /api/agents/chat/resume` took: the answers to a
   /// paused run ([paused]).
   final List<Object?> resumes = <Object?>[];
+
+  /// How many resumes from now are refused (500), as a server that cannot
+  /// take the answers; each is still kept in [resumes].
+  int failResumes = 0;
+
+  final List<(int, Completer<void>)> _resumeWaiters =
+      <(int, Completer<void>)>[];
+
+  /// Completes once [count] resumes have come.
+  Future<void> resumesReach(int count) {
+    if (resumes.length >= count) return Future<void>.value();
+    final reached = Completer<void>();
+    _resumeWaiters.add((count, reached));
+    return reached.future;
+  }
+
   String? _responseId;
 
   /// The model the picker lists for the Ollama model.

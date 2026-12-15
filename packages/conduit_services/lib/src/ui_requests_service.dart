@@ -260,6 +260,7 @@ final class UiRequestsService implements UiRequestPort {
           'allowedDecisions': [
             for (final decision in card.allowed) decision.name,
           ],
+          'chatId': chatId,
           ...marks,
         },
         defaultChoice: 'none',
@@ -281,6 +282,7 @@ final class UiRequestsService implements UiRequestPort {
               <String, String>{'label': choice.label, 'value': choice.value},
           ],
           'multiSelect': card.multiSelect,
+          'chatId': chatId,
           ...marks,
         },
         defaultChoice: 'none',
