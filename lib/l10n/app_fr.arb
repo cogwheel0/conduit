@@ -4755,6 +4755,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "Consommation de ce modèle : {level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "Par requête, ce modèle consomme environ {multiplier} ce que consomme {model} sur le forfait.",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "gratuit",
   "hermesContextLevelLow": "faible",
   "hermesContextLevelMedium": "moyen",

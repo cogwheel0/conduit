@@ -4755,6 +4755,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "此模型的消耗：{level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "此模型每次請求消耗的方案用量約為 {model} 的 {multiplier}。",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "免費",
   "hermesContextLevelLow": "低",
   "hermesContextLevelMedium": "中",

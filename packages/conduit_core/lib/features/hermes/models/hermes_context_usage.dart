@@ -136,6 +136,8 @@ final class HermesProviderPlan {
     this.rateLimited = false,
     this.rateLimitedUntil,
     this.usageLevel,
+    this.usageMultiplier,
+    this.usageBasis,
   });
 
   final String? provider;
@@ -147,11 +149,23 @@ final class HermesProviderPlan {
   final DateTime? rateLimitedUntil;
 
   /// How much the chat's model draws on the plan: `free`, `low`, `medium`
-  /// or `top_tier`.
+  /// or `top_tier`. Hermes 0.23.6 and later name only `free`, and give
+  /// [usageMultiplier] instead of the others.
   final String? usageLevel;
 
+  /// How many times as much of the plan a request on the chat's model draws
+  /// as one on [usageBasis], as Hermes rounds it.
+  final double? usageMultiplier;
+
+  /// Hermes's name for the model [usageMultiplier] is against.
+  final String? usageBasis;
+
   bool get isEmpty =>
-      planName == null && gauges.isEmpty && !rateLimited && usageLevel == null;
+      planName == null &&
+      gauges.isEmpty &&
+      !rateLimited &&
+      usageLevel == null &&
+      usageMultiplier == null;
 }
 
 /// A chat's context window, token totals, plan allowances, and whether it
@@ -484,6 +498,9 @@ HermesProviderPlan? _providerPlan(Map<String, dynamic> options) {
       limitedModels is Map && model != null && limitedModels[model] != null;
   final levels = row['usage_levels'];
   final level = levels is Map && model != null ? levels[model] : null;
+  final cost = level == null && model != null
+      ? _windowPlanCost(row, plan, model)
+      : null;
   final result = HermesProviderPlan(
     provider:
         _text(row['name'], 80) ?? validateHermesOpaqueIdentifier(row['slug']),
@@ -501,10 +518,42 @@ HermesProviderPlan? _providerPlan(Map<String, dynamic> options) {
         : null,
     usageLevel: switch (level) {
       'free' || 'low' || 'medium' || 'top_tier' => level as String,
-      _ => null,
+      _ => cost?.free == true ? 'free' : null,
     },
+    usageMultiplier: cost?.multiplier,
+    usageBasis: cost?.multiplier == null ? null : cost?.basis,
   );
   return result.isEmpty ? null : result;
+}
+
+/// What [model] draws on a usage-window plan, as Hermes 0.23.6 and later
+/// say it: free (its `:free` id, or listed free), or its cost multiplier
+/// against a base model. A model billed to a subscription the account holds
+/// is neither. Upstream's twin: `apps/shared/src/plan-usage.ts`.
+({bool free, double? multiplier, String? basis})? _windowPlanCost(
+  Map row,
+  Map plan,
+  String model,
+) {
+  if (plan['kind'] != 'usage_window') return null;
+  final subscribed = plan['subscription_model_ids'];
+  if (subscribed is List && subscribed.contains(model)) return null;
+  final free = row['usage_free_models'];
+  if (model.endsWith(':free') || (free is List && free.contains(model))) {
+    return (free: true, multiplier: null, basis: null);
+  }
+  final multipliers = row['usage_multipliers'];
+  final value = multipliers is Map ? multipliers[model] : null;
+  // Above this, upstream reads it as no real price ratio.
+  if (value is! num || !value.isFinite || value <= 0 || value > 100000) {
+    return null;
+  }
+  final basis =
+      _text(row['usage_basis_name'], 80) ??
+      validateHermesOpaqueIdentifier(row['usage_basis']);
+  return basis == null
+      ? null
+      : (free: false, multiplier: value.toDouble(), basis: basis);
 }
 
 HermesPlanGauge? _providerGauge(Object? value) {

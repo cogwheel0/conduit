@@ -9187,6 +9187,19 @@
       }
     }
   },
+  "hermesContextUsageMultiplier": "Ten model zużywa z planu na jedno żądanie około {multiplier} tyle co {model}.",
+  "@hermesContextUsageMultiplier": {
+    "placeholders": {
+      "multiplier": {
+        "type": "String",
+        "example": "3×"
+      },
+      "model": {
+        "type": "String",
+        "example": "Synthetic Small"
+      }
+    }
+  },
   "hermesContextLevelFree": "bezpłatne",
   "hermesContextLevelLow": "niskie",
   "hermesContextLevelMedium": "średnie",

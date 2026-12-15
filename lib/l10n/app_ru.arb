@@ -4792,6 +4792,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "Расход этой модели: {level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "Эта модель расходует по тарифу за запрос примерно {multiplier} от расхода {model}.",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "бесплатно",
   "hermesContextLevelLow": "низкий",
   "hermesContextLevelMedium": "средний",

@@ -4527,6 +4527,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "이 모델의 사용량: {level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "이 모델은 요청당 {model} 대비 약 {multiplier}의 요금제 사용량을 소비합니다.",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "무료",
   "hermesContextLevelLow": "낮음",
   "hermesContextLevelMedium": "보통",
