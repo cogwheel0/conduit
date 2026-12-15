@@ -4913,6 +4913,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           notifier.cancel();
                         }
                       },
+                      reconnecting: matchingLivePrompt.reconnecting,
                       onElicit: (response) => composerRef
                           .read(openWebUiLivePromptProvider.notifier)
                           .respondElicitation(

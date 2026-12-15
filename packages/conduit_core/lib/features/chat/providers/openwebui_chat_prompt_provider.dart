@@ -4,6 +4,9 @@ import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -17,6 +20,7 @@ class OpenWebUiLivePromptState {
     required this.conversationId,
     required this.prompt,
     required this.expiresAt,
+    this.reconnecting = false,
   });
 
   final String conversationId;
@@ -25,7 +29,32 @@ class OpenWebUiLivePromptState {
   /// When the server stops waiting, fixed when the prompt arrived: the same
   /// on every offer of it, however late the person comes back.
   final DateTime expiresAt;
+
+  /// The connection it came over went, and the form waits for Open WebUI to
+  /// send it again over the next one: nothing can answer it until then.
+  final bool reconnecting;
+
+  OpenWebUiLivePromptState _reconnecting(bool reconnecting) =>
+      OpenWebUiLivePromptState(
+        conversationId: conversationId,
+        prompt: prompt,
+        expiresAt: expiresAt,
+        reconnecting: reconnecting,
+      );
 }
+
+/// What a live request is known by on the socket it came over
+/// ([SocketService.onInteractionDone]): Open WebUI's `interaction_id`, or,
+/// from a server that sends none, a key of our own made from [fallback],
+/// which only that socket going ends.
+String openWebUiInteractionKey(Map<String, dynamic> data, String fallback) {
+  final named = data['interaction_id'];
+  return named is String ? named : 'conduit:$fallback';
+}
+
+/// How long after the connection goes a form waits to be sent again: Open
+/// WebUI waits that long for a joined session once it notices.
+const Duration kOpenWebUiFormReconnectWait = Duration(seconds: 60);
 
 final openWebUiLivePromptProvider =
     NotifierProvider<OpenWebUiLivePromptNotifier, OpenWebUiLivePromptState?>(
@@ -53,29 +82,74 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// which goes when the person leaves the chat.
   void Function()? _stopWatchingEnd;
 
+  /// The form held joins its chat, and so outlives its connection: Open
+  /// WebUI sends it again over the next one ([OpenWebUiWaitingForms]).
+  bool _rejoins = false;
+
+  /// Who was signed in when the form held arrived.
+  String? _heldUserId;
+
+  /// Gives up on a form whose connection went and that was not sent again.
+  Timer? _reconnectWait;
+
+  /// The form held as Open WebUI sent it, and the socket it came over: what
+  /// it waits behind another chat's prompt with ([_stepAsideFor]).
+  Map<String, dynamic>? _heldData;
+  SocketService? _heldSocket;
+
   @override
   OpenWebUiLivePromptState? build() {
     ref.onDispose(() {
       _timeout?.cancel();
+      _reconnectWait?.cancel();
       _unwatchEnd();
       _respondToAbandonedPrompt();
     });
+    // A form that waited behind the prompt held takes its place once it has
+    // gone (the app's own chat only: a window's chat keeps no forms).
+    if (ref.read(openWebUiFormsRejoinProvider)) {
+      listenSelf((_, next) {
+        if (next != null) return;
+        scheduleMicrotask(() {
+          if (ref.mounted) _waitingForms()?.offerWaiting();
+        });
+      });
+    }
     return null;
   }
 
+  /// [open]: it came through the answer of the chat the person has open,
+  /// which then takes the live place.
   void handleSocketRequest({
     required String conversationId,
     required String type,
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
     SocketService? socket,
+    bool open = false,
   }) {
     if (type == 'request:interaction:done') {
       final id = data['interaction_id'];
       if (id is String) _ended(id);
       return;
     }
-    cancel();
+    // Open WebUI sends a waiting form again, with its id, to the next
+    // session that joins its chat: the same form, answered over the new
+    // connection.
+    final resentId = data['interaction_id'];
+    if (type == 'request:elicitation' &&
+        resentId is String &&
+        state?.prompt.kind == OpenWebUiComposerPromptKind.elicitation &&
+        _interaction == resentId) {
+      _resent(acknowledge, socket);
+      return;
+    }
+    if (type == 'request:elicitation' &&
+        !open &&
+        _waitBehind(conversationId, data, acknowledge, socket)) {
+      return;
+    }
+    if (!_stepAsideFor(conversationId)) cancel();
     if (type == 'request:elicitation') {
       final elicitation = parseOpenWebUiElicitation(data);
       if (elicitation == null) {
@@ -134,13 +208,18 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
 
   void answer(String promptIdentity, Map<String, dynamic> answers) {
     final current = state;
-    if (current == null || current.prompt.identity != promptIdentity) return;
+    if (current == null ||
+        current.reconnecting ||
+        current.prompt.identity != promptIdentity) {
+      return;
+    }
     _settle(<String, dynamic>{'status': 'answered', 'answers': answers});
   }
 
   void decide(String promptIdentity, bool approved) {
     final current = state;
     if (current == null ||
+        current.reconnecting ||
         current.prompt.identity != promptIdentity ||
         current.prompt.kind != OpenWebUiComposerPromptKind.confirmation) {
       return;
@@ -156,6 +235,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   ) {
     final current = state;
     if (current == null ||
+        current.reconnecting ||
         current.prompt.identity != promptIdentity ||
         current.prompt.kind != OpenWebUiComposerPromptKind.elicitation) {
       return;
@@ -185,7 +265,29 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       );
       return;
     }
-    if (!owned || conversationId == null || conversationId.isEmpty) {
+    final held = state;
+    if (!owned &&
+        held != null &&
+        type == 'request:elicitation' &&
+        data['interaction_id'] == _interaction) {
+      // The waiting form sent again, through a stream of a chat no longer
+      // open: still the form the person left waiting.
+      handleSocketRequest(
+        conversationId: held.conversationId,
+        type: type,
+        data: data,
+        acknowledge: acknowledge,
+        socket: socket,
+      );
+      return;
+    }
+    // A form for a chat a form is kept in goes where any form for that chat
+    // goes, whichever chat is open (handleSocketRequest decides).
+    final kept =
+        type == 'request:elicitation' &&
+        conversationId != null &&
+        _keeps(conversationId);
+    if (!kept && (!owned || conversationId == null || conversationId.isEmpty)) {
       _safeAcknowledge(acknowledge, switch (type) {
         'confirmation' => false,
         'request:elicitation' => OpenWebUiElicitation.cancelled,
@@ -199,6 +301,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       data: data,
       acknowledge: acknowledge,
       socket: socket,
+      open: owned,
     );
   }
 
@@ -229,6 +332,94 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _settle(_cancelledAnswer(state?.prompt.kind));
   }
 
+  /// Whether a form waits in [chatId] that can be answered now (not waiting
+  /// to be sent again).
+  bool holdsAnswerableForm(String chatId) {
+    final held = state;
+    return held != null &&
+        held.conversationId == chatId &&
+        held.prompt.kind == OpenWebUiComposerPromptKind.elicitation &&
+        !held.reconnecting;
+  }
+
+  /// Whether the live prompt is a form for [chatId], answerable or waiting
+  /// to be sent again.
+  bool holdsFormIn(String chatId) {
+    final held = state;
+    return held != null &&
+        held.conversationId == chatId &&
+        held.prompt.kind == OpenWebUiComposerPromptKind.elicitation;
+  }
+
+  /// Whether a form is kept in [chatId] ([OpenWebUiWaitingForms]): one Open
+  /// WebUI may send again, by whichever route.
+  bool _keeps(String chatId) =>
+      ref.read(openWebUiFormsRejoinProvider) &&
+      _waitingForms()?.deadlineFor(chatId) != null;
+
+  /// A form for a chat a form is kept in, while another chat's prompt holds
+  /// the one live place: it waits behind it ([OpenWebUiWaitingForms.park])
+  /// rather than replacing it, whether it came through the socket alone or
+  /// through a stream of a chat not open. Every route to the live place
+  /// passes here. (Through the open chat's own answer it takes the place,
+  /// and a kept form there steps aside: [_stepAsideFor].)
+  bool _waitBehind(
+    String conversationId,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+    SocketService? socket,
+  ) {
+    final held = state;
+    if (held == null ||
+        held.conversationId == conversationId ||
+        !_keeps(conversationId)) {
+      return false;
+    }
+    _waitingForms()!.park(conversationId, data, acknowledge, socket);
+    return true;
+  }
+
+  /// A form kept in another chat than [conversationId], whose prompt takes
+  /// the one live place: it waits behind it, unanswered, instead of being
+  /// cancelled, as Open WebUI still waits on it. Nothing answers it on its
+  /// way out, and its chat stays kept and joined.
+  bool _stepAsideFor(String conversationId) {
+    final held = state;
+    if (held == null || !_rejoins || held.conversationId == conversationId) {
+      return false;
+    }
+    final waiting = _waitingForms();
+    if (waiting == null) return false;
+    final acknowledge = _acknowledge;
+    final data = _heldData;
+    // One waiting to be sent again has nothing to wait with: its chat's
+    // join brings it back.
+    if (!held.reconnecting && acknowledge != null && data != null) {
+      waiting.park(held.conversationId, data, acknowledge, _heldSocket);
+    }
+    _rejoins = false;
+    _reconnectWait?.cancel();
+    _reconnectWait = null;
+    _acknowledge = null;
+    _pendingKind = null;
+    _timeout?.cancel();
+    _timeout = null;
+    _heldData = null;
+    _heldSocket = null;
+    _unwatchEnd();
+    state = null;
+    return true;
+  }
+
+  /// Open WebUI did not send the form in [chatId] again (or refused the
+  /// join, or the account changed): it goes, with nothing to answer through.
+  void gaveUp(String chatId) {
+    final held = state;
+    if (held == null || held.conversationId != chatId || !_rejoins) return;
+    final id = _interaction;
+    if (id != null) _ended(id);
+  }
+
   void _hold(
     String conversationId,
     OpenWebUiComposerPrompt prompt,
@@ -236,27 +427,127 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     Map<String, dynamic> data,
     SocketService? socket,
   ) {
-    final wait = debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout;
+    final form = prompt.kind == OpenWebUiComposerPromptKind.elicitation;
+    // A form in a saved chat of the app's own chat joins it, so that Open
+    // WebUI can send it again after a reconnect (a temporary chat cannot be
+    // joined: Open WebUI's `is_saved_chat_id`).
+    _rejoins =
+        form &&
+        !conversationId.startsWith('local:') &&
+        !conversationId.startsWith('temporary:') &&
+        ref.read(openWebUiFormsRejoinProvider);
+    final waiting = _rejoins ? _waitingForms() : null;
+    // A form sent again after a relaunch keeps the deadline Open WebUI
+    // counts from its first send.
+    final expiresAt =
+        waiting?.deadlineFor(conversationId) ??
+        clock.now().add(debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout);
     _acknowledge = acknowledge;
     _pendingKind = prompt.kind;
+    _heldData = data;
+    _heldSocket = socket;
+    _heldUserId = _signedInUserId();
     state = OpenWebUiLivePromptState(
       conversationId: conversationId,
       prompt: prompt,
-      expiresAt: clock.now().add(wait),
+      expiresAt: expiresAt,
     );
-    _timeout = Timer(wait, cancel);
-    final named = data['interaction_id'];
-    final id = named is String ? named : 'conduit:${prompt.identity}';
-    _interaction = id;
-    if (socket == null) return;
+    _timeout = Timer(expiresAt.difference(clock.now()), cancel);
+    _interaction = openWebUiInteractionKey(data, prompt.identity);
+    _watchEnd(socket);
+    if (waiting != null) {
+      waiting
+        ..remember(conversationId, expiresAt)
+        ..formArrived(conversationId);
+    }
+  }
+
+  /// Every prompt's answer goes over the socket it came over, so it ends
+  /// with that socket. A form that joins its chat outlives it: Open WebUI
+  /// sends it again over the next connection ([_connectionWent]).
+  void _watchEnd(SocketService? socket) {
+    final id = _interaction;
+    if (socket == null || id == null) return;
     // A socket being replaced ends it from inside the build that replaces
     // it, where no other provider may change: it goes just after.
     _stopWatchingEnd = socket.onInteractionDone(
       id,
-      () => scheduleMicrotask(() {
-        if (ref.mounted) _ended(id);
+      (why) => scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        if (why == SocketInteractionEnd.server) {
+          _ended(id);
+        } else {
+          _connectionWent(id);
+        }
       }),
     );
+  }
+
+  /// The connection the prompt [interactionId] came over went: its answer
+  /// can reach nothing. A form that joins its chat, for the same person,
+  /// waits to be sent again over the next connection; anything else ends.
+  void _connectionWent(String interactionId) {
+    final held = state;
+    if (held == null || _interaction != interactionId) return;
+    if (!_rejoins || _signedInUserId() != _heldUserId) {
+      _ended(interactionId);
+      return;
+    }
+    _acknowledge = null;
+    _stopWatchingEnd = null;
+    state = held._reconnecting(true);
+    _reconnectWait?.cancel();
+    _reconnectWait = Timer(kOpenWebUiFormReconnectWait, () {
+      if (ref.mounted) gaveUp(held.conversationId);
+    });
+  }
+
+  /// The form held, sent again: answered over the connection it came over
+  /// now, and as it was (what was typed stays).
+  void _resent(
+    void Function(dynamic response) acknowledge,
+    SocketService? socket,
+  ) {
+    final held = state!;
+    _reconnectWait?.cancel();
+    _reconnectWait = null;
+    _stopWatchingEnd?.call();
+    _stopWatchingEnd = null;
+    final stale = _acknowledge;
+    _acknowledge = acknowledge;
+    // Two deliveries of one request: the first is answered as nobody
+    // answering, the form keeps the newer.
+    if (stale != null && !identical(stale, acknowledge)) {
+      _safeAcknowledge(stale, OpenWebUiElicitation.cancelled);
+    }
+    _heldSocket = socket;
+    _watchEnd(socket);
+    if (held.reconnecting) state = held._reconnecting(false);
+    if (_rejoins) _waitingForms()?.formArrived(held.conversationId);
+  }
+
+  OpenWebUiWaitingForms? _waitingForms() {
+    try {
+      return ref.read(openWebUiWaitingFormsProvider.notifier);
+    } on Object {
+      return null;
+    }
+  }
+
+  String? _signedInUserId() {
+    try {
+      return ref.read(currentUserProvider2)?.id;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The form held is over for good: its chat is let go.
+  void _forgetHeld() {
+    final held = state;
+    if (held == null || !_rejoins) return;
+    _rejoins = false;
+    _waitingForms()?.forget(held.conversationId);
   }
 
   /// The server stopped waiting on the request [interactionId] (answered,
@@ -264,10 +555,15 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// nobody would read.
   void _ended(String interactionId) {
     if (state == null || _interaction != interactionId) return;
+    _forgetHeld();
+    _reconnectWait?.cancel();
+    _reconnectWait = null;
     _acknowledge = null;
     _pendingKind = null;
     _timeout?.cancel();
     _timeout = null;
+    _heldData = null;
+    _heldSocket = null;
     _unwatchEnd();
     state = null;
   }
@@ -280,12 +576,17 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   }
 
   void _settle(dynamic response) {
+    _forgetHeld();
+    _reconnectWait?.cancel();
+    _reconnectWait = null;
     _unwatchEnd();
     final acknowledge = _acknowledge;
     _acknowledge = null;
     _pendingKind = null;
     _timeout?.cancel();
     _timeout = null;
+    _heldData = null;
+    _heldSocket = null;
     state = null;
     if (acknowledge != null) _safeAcknowledge(acknowledge, response);
   }

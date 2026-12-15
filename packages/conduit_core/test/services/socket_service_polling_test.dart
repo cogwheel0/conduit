@@ -33,7 +33,8 @@ void main() {
       );
       addTearDown(service.dispose);
       final joined = server.nextReceived(
-        (packet) => packet.startsWith('42["user-join"'),
+        // Sent asking for an answer, so with an acknowledgement id.
+        (packet) => RegExp(r'^42\d*\["user-join"').hasMatch(packet),
       );
 
       check(await service.ensureConnected(timeout: const Duration(seconds: 5)))
