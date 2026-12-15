@@ -289,8 +289,12 @@ final class ChatApprovalModelTests: XCTestCase {
     host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .answered))
     host.hold(Methods.HermesDecisionsAnswer.self)
     let first = Task { await model.answer("q-1", value: "demo-secret-7f") }
-    let held = await host.untilHeld(Methods.HermesDecisionsAnswer.self)
-    XCTAssertTrue(held)
+    // A miss fails here: going on would release nothing, and an answer that
+    // came later would wait on the hold for ever.
+    guard await host.untilHeld(Methods.HermesDecisionsAnswer.self) else {
+      host.unhold(Methods.HermesDecisionsAnswer.self)
+      return XCTFail("the answer was never held")
+    }
     XCTAssertEqual(model.deciding, "q-1")
     host.unhold(Methods.HermesDecisionsAnswer.self)
     let second = await model.answer("q-1", value: "")
@@ -390,8 +394,12 @@ final class ChatApprovalModelTests: XCTestCase {
     host.fail(Methods.HermesDecisionsAnswer.self, .serverError)
     host.hold(Methods.HermesDecisionsAnswer.self)
     let pressed = Task { await model.answer("q-1", value: "demo-secret-7f") }
-    let held = await host.untilHeld(Methods.HermesDecisionsAnswer.self)
-    XCTAssertTrue(held)
+    // A miss fails here: going on would release nothing, and an answer that
+    // came later would wait on the hold for ever.
+    guard await host.untilHeld(Methods.HermesDecisionsAnswer.self) else {
+      host.unhold(Methods.HermesDecisionsAnswer.self)
+      return XCTFail("the answer was never held")
+    }
     chatId = "chat-shed"
     host.release(Methods.HermesDecisionsAnswer.self)
     let reply = await pressed.value
