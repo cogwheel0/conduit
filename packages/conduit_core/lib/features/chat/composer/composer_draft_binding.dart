@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/utils/debug_logger.dart';
+
 import 'composer_draft_context.dart';
 
 /// An editor owns the rendering and serialization of mentions. The binding
@@ -182,7 +184,8 @@ class ComposerDraftBinding {
           _memory[composerDraftKey(next)] = _observed;
           _queued = saved ?? '';
         }
-      } catch (_) {
+      } catch (error) {
+        _logFailure('draft-move-failed', error);
         if (_current(next, version)) {
           _loadFailed = true;
           _report(next, loading: true);
@@ -272,7 +275,8 @@ class ComposerDraftBinding {
         }
         _queued = cached == null ? saved ?? '' : null;
       }
-    } catch (_) {
+    } catch (error) {
+      _logFailure('draft-read-failed', error);
       if (_current(next, version) && revision == _revision) {
         _loadFailed = true;
         _report(next, loading: true);
@@ -308,13 +312,22 @@ class ComposerDraftBinding {
       await context.store?.save(context.scope, context.chatId, snapshot);
       if (context == _context) _failureShown = false;
       _clearMovedFrom(context, write);
-    } catch (_) {
+    } catch (error) {
+      _logFailure('draft-save-failed', error);
       if (!_disposed && context == _context && context == _requested) {
         _queued = null;
         _report(context, loading: false);
       }
     }
   }
+
+  /// Logs a draft that could not be read or kept, by the error's type only:
+  /// its message can quote the chat or what was typed.
+  static void _logFailure(String event, Object error) => DebugLogger.warning(
+    event,
+    scope: 'chat/composer-draft',
+    data: {'errorType': error.runtimeType.toString()},
+  );
 
   /// Clears the drafts a prefill moved out of into [savedTo], now that
   /// [write] saved it. A write issued before the move proves nothing, and a
