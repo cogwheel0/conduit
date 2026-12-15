@@ -209,7 +209,11 @@ extension OpenChatApprovals on TurnsService {
     );
     if (choice == null || !_appHolds(session, account)) return;
     try {
-      await _decideMcpApproval(id, choice);
+      // Refused (another Always for it still saving): asked again, so the
+      // window can answer if that save then fails.
+      if (!await _decideMcpApproval(id, choice)) {
+        _askAgain(session, '$chatId mcp:$id', until);
+      }
     } on Object catch (error, stackTrace) {
       // As the app's card: a remembered approval that could not be saved
       // leaves the approval waiting.
@@ -237,29 +241,33 @@ extension OpenChatApprovals on TurnsService {
 
   /// Answers Direct MCP approval [id] with [choice] as the app's card does:
   /// `allow`, `allowSession`, `allowAlways` (remembered on the server's
-  /// settings), anything else denies.
-  Future<void> _decideMcpApproval(String id, String choice) async {
+  /// settings), anything else denies. False when the registry did not take
+  /// the answer.
+  Future<bool> _decideMcpApproval(String id, String choice) async {
     final registry = _container.read(directRunRegistryProvider);
     switch (choice) {
       case 'allow':
-        registry.resolveMcpApprovalById(
+        return registry.resolveMcpApprovalById(
           id,
           DirectToolApprovalDecision.allowOnce,
         );
       case 'allowSession':
-        registry.resolveMcpApprovalById(
+        return registry.resolveMcpApprovalById(
           id,
           DirectToolApprovalDecision.allowSession,
         );
       case 'allowAlways':
         final servers = _container.read(directMcpServersProvider.notifier);
-        await registry.resolveMcpApprovalAlwaysById(
+        return registry.resolveMcpApprovalAlwaysById(
           id,
           servers.rememberApproval,
           servers.revokeRememberedApproval,
         );
       default:
-        registry.resolveMcpApprovalById(id, DirectToolApprovalDecision.deny);
+        return registry.resolveMcpApprovalById(
+          id,
+          DirectToolApprovalDecision.deny,
+        );
     }
   }
 

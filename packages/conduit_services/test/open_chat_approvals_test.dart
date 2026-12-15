@@ -17,6 +17,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
     show DirectToolApprovalDecision;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider, directRunRegistryProvider;
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart'
+    show directMcpServersProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectMcpApprovalMetadataKey;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -353,6 +355,42 @@ void main() {
       );
       check(at(ConduitEvents.uiSettled, request.requestId))
           .isLessThan(at(ConduitEvents.uiRequest, again.requestId));
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
+      await send;
+      check(mcpServer.calls).length.equals(1);
+    });
+
+    test('a window\'s "always" refused while the app\'s card\'s "always" '
+        'saves is asked again, and answered once that save fails', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final id = appApproval()!;
+      final save = store.failNextServersWrite = Completer<void>();
+      // The app's card answers Always first: its save is held.
+      final servers = runtime.container.read(directMcpServersProvider.notifier);
+      final card = runtime.container
+          .read(directRunRegistryProvider)
+          .resolveMcpApprovalAlwaysById(
+            id,
+            servers.rememberApproval,
+            servers.revokeRememberedApproval,
+          );
+      await store.serversWriteAsked.future;
+
+      ui.respond(
+        UiResponse(requestId: request.requestId, choice: 'allowAlways'),
+      );
+
+      // Refused while the card's save runs: the window is asked again.
+      final again = await asked(besides: request.requestId);
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[again.requestId]);
+      save.complete();
+      await check(card).throws<FileSystemException>();
+      check(
+        runtime.container
+            .read(directRunRegistryProvider)
+            .hasLiveMcpApproval(id),
+      ).isTrue();
       ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
       await send;
       check(mcpServer.calls).length.equals(1);
