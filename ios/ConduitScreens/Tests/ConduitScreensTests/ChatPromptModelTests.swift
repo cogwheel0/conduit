@@ -44,7 +44,7 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.shown, .none)
   }
 
-  func testQuestionsAreDrawnHereAndAFormIsLeftToTheStandardPageOnceEach() async {
+  func testQuestionsAndFormsAreDrawnHereAndAnUnknownKindIsLeftToTheStandardPageOnceEach() async {
     let questions = ChatPromptDto(
       id: "live:3", chatId: "chat-greenhouse", kind: .askUser,
       questions: [ChatPromptQuestionDto(id: "when", header: "Watering", question: "When?")])
@@ -53,9 +53,30 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.takeArrival(), .card(questions))
     XCTAssertEqual(model.takeArrival(), .none)
 
-    // An MCP server's form, which the phone does not take today.
-    let form = ChatPromptDto(id: "live:4", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log")
-    changed(form)
+    // An MCP server's form in each of its shapes, and one waiting for its
+    // connection: drawn here, each arriving once.
+    let fields = [ChatElicitationFieldDto(name: "bed", title: "Bed", kind: .text)]
+    for (index, elicitation) in [
+      ChatElicitationDto(fields: fields),
+      ChatElicitationDto(url: "https://garden.example/log"),
+      ChatElicitationDto(supported: false),
+    ].enumerated() {
+      let form = ChatPromptDto(
+        id: "live:form-\(index)", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log",
+        elicitation: elicitation)
+      changed(form)
+      XCTAssertEqual(model.takeArrival(), .card(form))
+      XCTAssertEqual(model.takeArrival(), .none)
+    }
+    let paused = ChatPromptDto(
+      id: "live:form-0", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log",
+      elicitation: ChatElicitationDto(fields: fields), reconnecting: true)
+    changed(paused)
+    XCTAssertEqual(model.shown, .card(paused))
+
+    // A kind this build does not know.
+    let unknown = ChatPromptDto(id: "live:9", chatId: "chat-greenhouse", kind: .unknown("survey"))
+    changed(unknown)
     XCTAssertEqual(model.takeArrival(), .standardPage)
     XCTAssertEqual(model.takeArrival(), .none)
   }
@@ -245,5 +266,131 @@ final class ChatPromptModelTests: XCTestCase {
     host.release(Methods.ChatPromptsGet.self)
     await reading.value
     XCTAssertNil(model.prompt)
+  }
+
+  private func form(_ id: String = "live:5", reconnecting: Bool = false) -> ChatPromptDto {
+    ChatPromptDto(
+      id: id, chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log", message: "Which bed?",
+      elicitation: ChatElicitationDto(fields: [ChatElicitationFieldDto(name: "bed", title: "Bed", required: true, kind: .text)]),
+      reconnecting: reconnecting)
+  }
+
+  func testAFormIsAnsweredOnceAndTheFieldItDidNotPassIsSaidUntilPressedAgain() async {
+    changed(form())
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: false, invalidField: "bed"))
+    let refused = await model.elicit(form().id, .accept)
+    XCTAssertFalse(refused)
+    XCTAssertEqual(model.invalidField, "bed")
+    XCTAssertFalse(model.failed)
+
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: true))
+    host.hold(Methods.ChatPromptsElicit.self)
+    let values = [ChatElicitationValueDto(name: "bed", text: "North")]
+    let first = Task { await model.elicit(form().id, .accept, values) }
+    let held = await host.untilHeld(Methods.ChatPromptsElicit.self)
+    XCTAssertTrue(held)
+    XCTAssertNil(model.invalidField, "pressed again, the line goes")
+    XCTAssertEqual(model.deciding, form().id)
+    host.unhold(Methods.ChatPromptsElicit.self)
+    let second = await model.elicit(form().id, .decline)
+    XCTAssertFalse(second, "a second press while one is out sends nothing")
+    host.release(Methods.ChatPromptsElicit.self)
+    let took = await first.value
+    XCTAssertTrue(took)
+    XCTAssertEqual(
+      host.params(Methods.ChatPromptsElicit.self),
+      [
+        ChatPromptElicitation(chatId: "chat-greenhouse", promptId: "live:5", action: .accept),
+        ChatPromptElicitation(chatId: "chat-greenhouse", promptId: "live:5", action: .accept, values: values),
+      ])
+  }
+
+  func testTheFieldAFormDidNotPassIsNotSaidForAnotherForm() async {
+    changed(form())
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: false, invalidField: "bed"))
+    await model.elicit(form().id, .accept)
+    XCTAssertEqual(model.invalidField, "bed")
+    changed(form("live:6"))
+    XCTAssertNil(model.invalidField)
+  }
+
+  func testAFormWaitingForItsConnectionSendsNothing() async {
+    changed(form(reconnecting: true))
+    let took = await model.elicit(form().id, .decline)
+    XCTAssertFalse(took)
+    XCTAssertEqual(host.count(Methods.ChatPromptsElicit.self), 0)
+  }
+
+  func testAFormsReplyOnceThePageShowsAnotherChatChangesNothingAndAFailureIsSaid() async {
+    changed(form())
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: false, invalidField: "bed"))
+    host.hold(Methods.ChatPromptsElicit.self)
+    let pressed = Task { await model.elicit(form().id, .accept) }
+    let held = await host.untilHeld(Methods.ChatPromptsElicit.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    host.release(Methods.ChatPromptsElicit.self)
+    _ = await pressed.value
+    chatId = "chat-greenhouse"
+    XCTAssertNil(model.invalidField, "a reply for the chat left is not said here")
+
+    host.fail(Methods.ChatPromptsElicit.self, .serverError)
+    let failed = await model.elicit(form().id, .cancel)
+    XCTAssertFalse(failed)
+    XCTAssertTrue(model.failed)
+  }
+
+  func testAFormThatComesBackIsANewArrivalAndOneOfferedAgainInPlaceIsNot() async {
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    let first = model.arrival
+    // Paused and live again in place: the same arrival, what was typed stays.
+    changed(form(reconnecting: true))
+    XCTAssertEqual(model.takeArrival(), .none)
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .none)
+    XCTAssertEqual(model.arrival, first)
+
+    // The page shows another chat, then this one again: a new arrival, and
+    // the card starts from the server's defaults.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    XCTAssertNotEqual(model.arrival, first)
+  }
+
+  func testTheFieldAFormDidNotPassBelongsToTheArrivalThatSentIt() async {
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    host.answer(Methods.ChatPromptsElicit.self, ChatPromptElicitResult(accepted: false, invalidField: "bed"))
+    await model.elicit(form().id, .accept)
+    XCTAssertEqual(model.invalidField, "bed")
+    // Paused and live again in place: the same arrival keeps it.
+    changed(form(reconnecting: true))
+    changed(form())
+    XCTAssertEqual(model.takeArrival(), .none)
+    XCTAssertEqual(model.invalidField, "bed")
+
+    // The page shows another chat and comes back: a fresh draft, no line.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    XCTAssertNil(model.invalidField)
+
+    // A reply still out while the page went away and came back says nothing
+    // on the new arrival.
+    host.hold(Methods.ChatPromptsElicit.self)
+    let pressed = Task { await model.elicit(form().id, .accept) }
+    let held = await host.untilHeld(Methods.ChatPromptsElicit.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(form()))
+    host.release(Methods.ChatPromptsElicit.self)
+    _ = await pressed.value
+    XCTAssertNil(model.invalidField)
   }
 }

@@ -52,5 +52,6 @@
         "defaultChoices": []
       }
     ]
-  }
+  },
+  "reconnecting": false
 }

@@ -4,5 +4,6 @@
   "kind": "toolApproval",
   "title": "tide_table",
   "message": "{}",
-  "questions": []
+  "questions": [],
+  "reconnecting": false
 }

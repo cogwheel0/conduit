@@ -1,6 +1,7 @@
 #if os(iOS)
   import ConduitProtocol
   import ConduitStrings
+  import SafariServices
   import UIKit
 
   /// A tool's approval, a confirmation or questions Open WebUI waits on,
@@ -8,9 +9,10 @@
   /// approval, the tool's name (or the server's title), its arguments in
   /// monospace (or the server's words), what went wrong if the last answer
   /// failed, and Deny and Approve (Cancel and Confirm); for questions,
-  /// `ChatPromptQuestionsView`; for a Hermes approval,
-  /// `ChatHermesApprovalView`; for a Hermes question,
-  /// `ChatHermesQuestionView`. Plain, on the page's own background.
+  /// `ChatPromptQuestionsView`; for an MCP server's form,
+  /// `ChatPromptFormView`; for a Hermes approval, `ChatHermesApprovalView`;
+  /// for a Hermes question, `ChatHermesQuestionView`. Plain, on the page's
+  /// own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
@@ -25,21 +27,32 @@
     var onTyping: ((Bool) -> Void)? {
       didSet {
         questions.onTyping = onTyping
+        form.onTyping = onTyping
         hermesQuestion.onTyping = onTyping
       }
     }
+    var onElicit: ((String, ChatElicitationAction, [ChatElicitationValueDto]) -> Void)? {
+      get { form.onElicit }
+      set { form.onElicit = newValue }
+    }
+    var onOpenLink: ((URL, @escaping (Bool) -> Void) -> Void)? {
+      get { form.onOpenLink }
+      set { form.onOpenLink = newValue }
+    }
 
     /// A field of the card has the keyboard.
-    var typing: Bool { questions.typing || hermesQuestion.typing }
+    var typing: Bool { questions.typing || form.typing || hermesQuestion.typing }
 
     func endTyping() {
       questions.endTyping()
+      form.endTyping()
       hermesQuestion.endTyping()
     }
 
     /// The card goes: the keyboard with it, and a typed password or secret.
     func forget() {
       questions.endTyping()
+      form.endTyping()
       hermesQuestion.forget()
     }
 
@@ -56,6 +69,7 @@
     /// the card's (`wirePrompt` sets its edges and colour).
     let backing = UIView()
     private let questions = ChatPromptQuestionsView()
+    private let form = ChatPromptFormView()
     private let hermes = ChatHermesApprovalView()
     private let hermesQuestion = ChatHermesQuestionView()
     private var scrollHeight: NSLayoutConstraint!
@@ -63,7 +77,11 @@
     private var shownId: String?
     /// What was shown last, drawn again when the text size changes (the
     /// monospace font and the buttons' arrangement do not follow it).
-    private var last: (prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings)?
+    private var last:
+      (
+        prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, invalidField: String?,
+        strings: ConduitStrings
+      )?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -91,8 +109,9 @@
       decision.spacing = 4
       questions.onAnswer = { [weak self] id, answers in self?.onAnswer?(id, answers) }
       questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
+      form.isHidden = true
       hermesQuestion.isHidden = true
-      let column = UIStackView(arrangedSubviews: [decision, questions, hermes, hermesQuestion])
+      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes, hermesQuestion])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
       backing.translatesAutoresizingMaskIntoConstraints = false
@@ -122,11 +141,25 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings) {
-      last = (prompt, deciding, failed, strings)
+    func show(
+      _ prompt: ChatPromptDto, arrival: Int = 0, deciding: Bool, failed: Bool, invalidField: String? = nil,
+      strings: ConduitStrings
+    ) {
+      last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
+      let fills = prompt.kind == .elicitation
+      form.isHidden = !fills
+      if !fills { form.endTyping() }
+      if fills {
+        decision.isHidden = true
+        questions.endTyping()
+        questions.isHidden = true
+        form.show(
+          prompt, arrival: arrival, deciding: deciding, failed: failed, invalidField: invalidField, strings: strings)
+        return
+      }
       let asks = prompt.kind == .askUser
       decision.isHidden = asks
       if !asks { questions.endTyping() }
@@ -157,9 +190,10 @@
     /// A Hermes approval in place of an Open WebUI prompt.
     func show(_ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       last = nil
-      questions.endTyping()
+      endTyping()
       decision.isHidden = true
       questions.isHidden = true
+      form.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
       hermes.isHidden = false
@@ -172,8 +206,10 @@
     ) {
       last = nil
       questions.endTyping()
+      form.endTyping()
       decision.isHidden = true
       questions.isHidden = true
+      form.isHidden = true
       hermes.isHidden = true
       hermesQuestion.isHidden = false
       hermesQuestion.show(question, deciding: deciding, failed: failed, sent: sent, strings: strings)
@@ -198,7 +234,9 @@
       super.traitCollectionDidChange(previous)
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let last
       else { return }
-      show(last.prompt, deciding: last.deciding, failed: last.failed, strings: last.strings)
+      show(
+        last.prompt, arrival: last.arrival, deciding: last.deciding, failed: last.failed,
+        invalidField: last.invalidField, strings: last.strings)
     }
 
     private func decide(_ approved: Bool) {
@@ -243,6 +281,11 @@
         self.composer.isHidden = self.facts.readOnly || typing
         self.view.setNeedsLayout()
       }
+      promptCard.onElicit = { [weak self] id, action, values in
+        guard let prompt = self?.prompt else { return }
+        Task { await prompt.elicit(id, action, values) }
+      }
+      promptCard.onOpenLink = { [weak self] url, done in self?.openFormLink(url, done) ?? done(false) }
       promptCard.onChoice = { [weak self] requestId, choice in
         guard let approval = self?.approval else { return }
         Task { await approval.choose(requestId, choice) }
@@ -273,6 +316,10 @@
         let words =
           if let first = arrived.questions.first, arrived.kind == .askUser {
             "\(first.header), \(first.question)"
+          } else if arrived.kind == .elicitation {
+            [arrived.title.isEmpty ? strings.openWebUiElicitationTitle : arrived.title,
+             arrived.message.split(separator: "\n").first.map(String.init) ?? ""]
+              .filter { !$0.isEmpty }.joined(separator: ", ")
           } else if arrived.title.isEmpty {
             approval ? strings.hermesApprovalRequired : strings.confirm
           } else {
@@ -290,7 +337,9 @@
       promptCard.backing.backgroundColor = view.backgroundColor
       var shown = false
       if case .card(let waiting) = prompt.shown, !facts.readOnly {
-        promptCard.show(waiting, deciding: prompt.deciding != nil, failed: prompt.failed, strings: strings)
+        promptCard.show(
+          waiting, arrival: prompt.arrival, deciding: prompt.deciding != nil, failed: prompt.failed,
+          invalidField: prompt.invalidField, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
         promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
@@ -315,6 +364,16 @@
         UIView.animate(
           withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: change)
       }
+    }
+
+    /// A link-mode form's page, in a Safari view over the page, only on its
+    /// card's Open in Browser: told whether it showed.
+    func openFormLink(_ url: URL, _ done: @escaping (Bool) -> Void) {
+      guard view.window != nil, presentedViewController == nil else { return done(false) }
+      promptCard.endTyping()
+      let safari = SFSafariViewController(url: url)
+      safari.modalPresentationStyle = .overFullScreen
+      present(safari, animated: true) { done(true) }
     }
   
     /// What VoiceOver says as a Hermes approval or question arrives.

@@ -9158,7 +9158,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "allowOther": true
     }
   ],
-  "expiresAtMs": 1758412920000
+  "expiresAtMs": 1758412920000,
+  "reconnecting": false
 }''',
 
   'chatPromptToolApproval': r'''
@@ -9168,7 +9169,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "toolApproval",
   "title": "tide_table",
   "message": "{}",
-  "questions": []
+  "questions": [],
+  "reconnecting": false
 }''',
 
   'chatPromptRef': r'''
@@ -9185,7 +9187,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "kind": "confirmation",
     "title": "Overwrite the plan?",
     "message": "The agent wants to replace plan.md.",
-    "questions": []
+    "questions": [],
+    "reconnecting": false
   }
 }''',
 
@@ -9275,7 +9278,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "defaultChoices": []
       }
     ]
-  }
+  },
+  "reconnecting": false
 }''',
 
   'chatPromptElicitationUrl': r'''
@@ -9290,7 +9294,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "url": "https://desk.example.test/sign-in",
     "supported": true,
     "fields": []
-  }
+  },
+  "reconnecting": false
 }''',
 
   'compactChat': r'''

@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-6de9df22c246"
+public let protocolVersion = "wire-8fa63724340c"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -11967,6 +11967,10 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
   public var expiresAtMs: Int?
   /// [ChatPromptKind.elicitation]: the form.
   public var elicitation: ChatElicitationDto?
+  /// A live form whose connection went, waiting for Open WebUI to send it
+  /// again: shown as it was, but nothing can be answered
+  /// (`chatPrompts.elicit` is refused) until this is false again.
+  public var reconnecting: Bool
 
   public init(
     id: String,
@@ -11976,7 +11980,8 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     message: String = "",
     questions: [ChatPromptQuestionDto] = [],
     expiresAtMs: Int? = nil,
-    elicitation: ChatElicitationDto? = nil
+    elicitation: ChatElicitationDto? = nil,
+    reconnecting: Bool = false
   ) {
     self.id = id
     self.chatId = chatId
@@ -11986,6 +11991,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.questions = questions
     self.expiresAtMs = expiresAtMs
     self.elicitation = elicitation
+    self.reconnecting = reconnecting
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -11997,6 +12003,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     case questions
     case expiresAtMs
     case elicitation
+    case reconnecting
   }
 
   public init(from decoder: Decoder) throws {
@@ -12009,6 +12016,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.questions = try container.decodeIfPresent([ChatPromptQuestionDto].self, forKey: .questions) ?? []
     self.expiresAtMs = try container.decodeIfPresent(Int.self, forKey: .expiresAtMs)
     self.elicitation = try container.decodeIfPresent(ChatElicitationDto.self, forKey: .elicitation)
+    self.reconnecting = try container.decodeIfPresent(Bool.self, forKey: .reconnecting) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -12021,6 +12029,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     try container.encode(self.questions, forKey: .questions)
     try container.encodeIfPresent(self.expiresAtMs, forKey: .expiresAtMs)
     try container.encodeIfPresent(self.elicitation, forKey: .elicitation)
+    try container.encode(self.reconnecting, forKey: .reconnecting)
   }
 }
 

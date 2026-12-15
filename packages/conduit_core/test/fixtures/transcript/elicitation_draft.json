@@ -1,0 +1,143 @@
+{
+  "about": "Shared cases for an MCP server's form as the person fills it in (the core's OpenWebUiElicitationDraft; Open WebUI only). The native iPhone card copies the rule (ElicitationDraft.swift) and its tests read this file too. drafts: fields in the protocol's ChatElicitationFieldDto shape (name, kind, format, options, defaultText, defaultBoolean, defaultChoices), steps taken in order (type: text typed or written by the date picker; clear: the field let go as if never set; pickBoolean: Yes or No picked, picked again unset; pick: an option by index, picked again let go, or toggled for several), and values: what Submit sends, in field order, as ChatElicitationValueDto. dates: what the date picker writes for a date (YYYY-MM-DD) or a date-time (RFC 3339 with seconds and the device's offset, Z when it is zero, seconds always 00), from what it shows (shown, a wall-clock time) in a zone offsetMinutes from UTC; the core's check must accept each. defaults: a server's default for a date or date-time field and what the picker shows for it in a zone offsetMinutes from UTC (YYYY-MM-DD, or YYYY-MM-DDTHH:MM), or null when it can't show it, which is exactly when the core's check refuses it: the card then shows the default as written. Every name and word is invented.",
+  "drafts": [
+    {
+      "name": "nothing touched: the server's defaults go, a field never set is left out",
+      "fields": [
+        { "name": "vessel", "kind": "text" },
+        { "name": "note", "kind": "text", "defaultText": "Late arrival" },
+        { "name": "crew", "kind": "number", "defaultText": "2" },
+        { "name": "pilot", "kind": "boolean", "defaultBoolean": false },
+        { "name": "berth", "kind": "choice", "options": ["North Mole", "South Quay"], "defaultChoices": [1] },
+        { "name": "extras", "kind": "choices", "options": ["Fuel", "Water", "Power"] },
+        { "name": "arrival", "kind": "text", "format": "date" }
+      ],
+      "steps": [],
+      "values": [
+        { "name": "note", "text": "Late arrival" },
+        { "name": "crew", "text": "2" },
+        { "name": "pilot", "boolean": false },
+        { "name": "berth", "choices": [1] }
+      ]
+    },
+    {
+      "name": "words typed or emptied go as they read, an emptied number is left out, a list let go goes empty",
+      "fields": [
+        { "name": "vessel", "kind": "text" },
+        { "name": "note", "kind": "text", "defaultText": "Late arrival" },
+        { "name": "crew", "kind": "number", "defaultText": "2" },
+        { "name": "extras", "kind": "choices", "options": ["Fuel", "Water", "Power"] }
+      ],
+      "steps": [
+        { "do": "type", "field": "vessel", "text": "Kite" },
+        { "do": "type", "field": "note", "text": "" },
+        { "do": "type", "field": "crew", "text": "" },
+        { "do": "pick", "field": "extras", "index": 1 },
+        { "do": "pick", "field": "extras", "index": 1 }
+      ],
+      "values": [
+        { "name": "vessel", "text": "Kite" },
+        { "name": "note", "text": "" },
+        { "name": "extras", "choices": [] }
+      ]
+    },
+    {
+      "name": "picking again lets a choice or a Yes go, and several choices toggle each, in order",
+      "fields": [
+        { "name": "pilot", "kind": "boolean", "defaultBoolean": false },
+        { "name": "berth", "kind": "choice", "options": ["North Mole", "South Quay"], "defaultChoices": [1] },
+        { "name": "extras", "kind": "choices", "options": ["Fuel", "Water", "Power"] }
+      ],
+      "steps": [
+        { "do": "pickBoolean", "field": "pilot", "value": true },
+        { "do": "pick", "field": "berth", "index": 0 },
+        { "do": "pick", "field": "extras", "index": 2 },
+        { "do": "pick", "field": "extras", "index": 0 },
+        { "do": "pickBoolean", "field": "pilot", "value": true },
+        { "do": "pick", "field": "berth", "index": 0 },
+        { "do": "pick", "field": "extras", "index": 0 }
+      ],
+      "values": [
+        { "name": "extras", "choices": [2] }
+      ]
+    },
+    {
+      "name": "a picked option out of range changes nothing",
+      "fields": [
+        { "name": "berth", "kind": "choice", "options": ["North Mole", "South Quay"] }
+      ],
+      "steps": [
+        { "do": "pick", "field": "berth", "index": 2 }
+      ],
+      "values": []
+    },
+    {
+      "name": "a date the picker wrote goes as written",
+      "fields": [
+        { "name": "arrival", "kind": "text", "format": "date" },
+        { "name": "sail", "kind": "text", "format": "dateTime" }
+      ],
+      "steps": [
+        { "do": "type", "field": "arrival", "text": "2026-12-24" },
+        { "do": "type", "field": "sail", "text": "2026-12-24T18:30:00+01:00" }
+      ],
+      "values": [
+        { "name": "arrival", "text": "2026-12-24" },
+        { "name": "sail", "text": "2026-12-24T18:30:00+01:00" }
+      ]
+    },
+    {
+      "name": "a date cleared is as if never set, a server's default cleared too",
+      "fields": [
+        { "name": "arrival", "kind": "text", "format": "date" },
+        { "name": "sail", "kind": "text", "format": "dateTime", "defaultText": "2026-12-24T18:30:00Z" }
+      ],
+      "steps": [
+        { "do": "type", "field": "arrival", "text": "2026-12-24" },
+        { "do": "clear", "field": "arrival" },
+        { "do": "clear", "field": "sail" }
+      ],
+      "values": []
+    },
+    {
+      "name": "a server's default the picker can't show goes as written unless changed or cleared",
+      "fields": [
+        { "name": "arrival", "kind": "text", "format": "date", "defaultText": "24/12/2026" },
+        { "name": "sail", "kind": "text", "format": "dateTime", "defaultText": "soon" }
+      ],
+      "steps": [
+        { "do": "type", "field": "sail", "text": "2026-12-24T18:30:00Z" }
+      ],
+      "values": [
+        { "name": "arrival", "text": "24/12/2026" },
+        { "name": "sail", "text": "2026-12-24T18:30:00Z" }
+      ]
+    }
+  ],
+  "dates": [
+    { "name": "a date", "format": "date", "shown": "2026-12-24T09:15:42", "offsetMinutes": 60, "sent": "2026-12-24" },
+    { "name": "a date just after midnight east of UTC keeps its own day", "format": "date", "shown": "2026-12-24T00:30:00", "offsetMinutes": 330, "sent": "2026-12-24" },
+    { "name": "a date just before midnight west of UTC keeps its own day", "format": "date", "shown": "2026-12-24T23:30:00", "offsetMinutes": -300, "sent": "2026-12-24" },
+    { "name": "a date-time east of UTC, seconds dropped", "format": "dateTime", "shown": "2026-12-24T18:30:42", "offsetMinutes": 60, "sent": "2026-12-24T18:30:00+01:00" },
+    { "name": "a date-time at UTC", "format": "dateTime", "shown": "2026-12-24T18:30:00", "offsetMinutes": 0, "sent": "2026-12-24T18:30:00Z" },
+    { "name": "a date-time half an hour west", "format": "dateTime", "shown": "2026-12-24T18:30:00", "offsetMinutes": -210, "sent": "2026-12-24T18:30:00-03:30" },
+    { "name": "a date-time on a leap day, far east", "format": "dateTime", "shown": "2028-02-29T23:59:00", "offsetMinutes": 840, "sent": "2028-02-29T23:59:00+14:00" },
+    { "name": "an early year keeps four digits", "format": "date", "shown": "0987-03-04T12:00:00", "offsetMinutes": 0, "sent": "0987-03-04" }
+  ],
+  "defaults": [
+    { "name": "a date", "format": "date", "text": "2026-12-24", "offsetMinutes": 60, "shows": "2026-12-24" },
+    { "name": "a day that does not exist", "format": "date", "text": "2026-02-30", "offsetMinutes": 0, "shows": null },
+    { "name": "a date in another order", "format": "date", "text": "24/12/2026", "offsetMinutes": 0, "shows": null },
+    { "name": "a date with a time", "format": "date", "text": "2026-12-24T10:00:00Z", "offsetMinutes": 0, "shows": null },
+    { "name": "a date in other digits", "format": "date", "text": "２０２６-12-24", "offsetMinutes": 0, "shows": null },
+    { "name": "a date-time at UTC, shown an hour east", "format": "dateTime", "text": "2026-12-24T18:30:00Z", "offsetMinutes": 60, "shows": "2026-12-24T19:30" },
+    { "name": "a date-time in lower case with a fraction, shown at UTC", "format": "dateTime", "text": "2026-12-24t18:30:00.250+01:00", "offsetMinutes": 0, "shows": "2026-12-24T17:30" },
+    { "name": "a date-time crossing the day", "format": "dateTime", "text": "2026-12-24T23:30:00-02:00", "offsetMinutes": 60, "shows": "2026-12-25T02:30" },
+    { "name": "a date-time without seconds", "format": "dateTime", "text": "2026-12-24T18:30Z", "offsetMinutes": 0, "shows": null },
+    { "name": "a date-time without a zone", "format": "dateTime", "text": "2026-12-24T18:30:00", "offsetMinutes": 0, "shows": null },
+    { "name": "a date-time at hour 24", "format": "dateTime", "text": "2026-12-24T24:00:00Z", "offsetMinutes": 0, "shows": null },
+    { "name": "a date-time with a space", "format": "dateTime", "text": "2026-12-24 18:30:00Z", "offsetMinutes": 0, "shows": null },
+    { "name": "a date-time on a day that does not exist", "format": "dateTime", "text": "2026-02-30T10:00:00Z", "offsetMinutes": 0, "shows": null },
+    { "name": "words", "format": "dateTime", "text": "soon", "offsetMinutes": 0, "shows": null }
+  ]
+}
