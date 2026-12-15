@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/message_blocks.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -199,6 +201,60 @@ void main() {
         }
       },
     );
+
+    // A replay stamps the question with Hermes's deadline as it stands
+    // now: a later one keeps the card, under the same request, until then.
+    test('a replay that gives a question longer keeps its card until then; '
+        'one that does not keeps the first deadline', () {
+      fakeAsync((async) {
+        final start = clock.now().toUtc();
+        ChatMessage asked(String requestId, Duration left) =>
+            answer(<String, dynamic>{
+              'kind': 'secret',
+              'prompt': 'Enter your Demo Weather API key',
+              'requestId': requestId,
+              'runtimeId': 'runtime-$requestId',
+              'expiresAt': clock.now().toUtc().add(left).toIso8601String(),
+            });
+        cards.project(
+          'local:hermes_session-1',
+          container,
+          'c1',
+          asked('srq-1', const Duration(minutes: 1)),
+        );
+        async.flushMicrotasks();
+        final request = requests().single;
+
+        cards.project(
+          'local:hermes_session-1',
+          container,
+          'c1',
+          asked('srq-2', const Duration(minutes: 10)),
+        );
+        async.elapse(const Duration(minutes: 2));
+        expect(settled(), isEmpty);
+        expect(broker.pending.map((r) => r.requestId), <String>[
+          request.requestId,
+        ]);
+
+        // Asked again with less time than it has: nothing changes.
+        cards.project(
+          'local:hermes_session-1',
+          container,
+          'c1',
+          asked('srq-3', const Duration(minutes: 1)),
+        );
+        async.elapse(const Duration(minutes: 7));
+        expect(settled(), isEmpty);
+        async.elapse(
+          start
+              .add(const Duration(minutes: 10, seconds: 1))
+              .difference(clock.now().toUtc()),
+        );
+        expect(settled(), <String>[request.requestId]);
+        expect(requests(), hasLength(1));
+      });
+    });
 
     test('a question answered elsewhere settles its card', () async {
       final waiting = answer(<String, dynamic>{'kind': 'sudo'});
