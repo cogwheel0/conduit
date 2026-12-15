@@ -62,9 +62,7 @@ final class FakeHermesGateway {
   }
 
   Future<void> close() async {
-    for (final socket in _sockets) {
-      await socket.close();
-    }
+    await dropSockets();
     await _server.close(force: true);
   }
 
