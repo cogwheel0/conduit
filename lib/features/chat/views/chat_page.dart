@@ -4790,9 +4790,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     if (_nativePage?.composer?.holdsMentions ?? false) return true;
     final prompts = _watchComposerPrompts(watchRef);
-    // A Hermes approval or question reaches the native page over
-    // `ui.request`, which draws it.
-    return prompts.directMcp != null || prompts.libreChatAction != null;
+    // A Hermes approval or question, and a Direct MCP approval, reach the
+    // native page over `ui.request`, which draws them.
+    return prompts.libreChatAction != null;
   }
 
   Widget _buildComposerSection(BuildContext context) {

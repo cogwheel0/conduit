@@ -58,6 +58,9 @@
     private var windowAtLeast: NSLayoutConstraint!
 
     private var shown: (question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, sent: Bool)?
+    /// The request last answered here, whose button shows it working while
+    /// an answer is out (one out for another request only holds this one).
+    private var pressed: String?
     private var strings: ConduitStrings?
     /// The rows picked in each question, in the order picked: what the
     /// drafts' choices are the values of.
@@ -426,8 +429,9 @@
       setUp.isHidden = !kind.isSetUp || !shown.question.canApprove
       for button in [skip, notNow, setUp] { button.isEnabled = !busy }
       send.isEnabled = ready && !busy
-      send.configuration?.showsActivityIndicator = shown.deciding && !kind.isSetUp
-      setUp.configuration?.showsActivityIndicator = shown.deciding && kind.isSetUp
+      let working = shown.deciding && pressed == shown.question.requestId
+      send.configuration?.showsActivityIndicator = working && !kind.isSetUp
+      setUp.configuration?.showsActivityIndicator = working && kind.isSetUp
       buttons.refresh()
       setNeedsLayout()
     }
@@ -482,11 +486,13 @@
       case .clarify(let questions):
         guard HermesClarifyDraft.ready(questions, drafts) else { return }
         endTyping()
+        pressed = shown.question.requestId
         onAnswer?(shown.question.requestId, HermesClarifyDraft.answers(questions, drafts), nil)
       case .sudo, .secret:
         let value = secure.text ?? ""
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         endTyping()
+        pressed = shown.question.requestId
         onAnswer?(shown.question.requestId, [], value)
       case .mcpSetup:
         break
@@ -497,11 +503,13 @@
     private func skipped() {
       guard let shown, shown.question.sensitive, !shown.deciding, !shown.sent else { return }
       forget()
+      pressed = shown.question.requestId
       onAnswer?(shown.question.requestId, [], "")
     }
 
     private func setUp(_ approved: Bool) {
       guard let shown, shown.question.kind.isSetUp, !shown.deciding, !shown.sent else { return }
+      pressed = shown.question.requestId
       onAnswer?(shown.question.requestId, [], approved ? "approve" : "decline")
     }
 

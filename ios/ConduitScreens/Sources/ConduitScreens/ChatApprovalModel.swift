@@ -103,14 +103,44 @@ public final class ChatApprovalModel {
     public var recommended: Bool
   }
 
+  /// A Direct connection's MCP tool waiting to run, as the request puts it
+  /// (`mcpApproval`): answered `allow`, `allowSession`, `allowAlways` (only
+  /// once confirmed, [askAlways]) or `deny`.
+  public struct McpApproval: Equatable, Sendable {
+    public var requestId: String
+    public var chatId: String
+    public var serverName: String
+    public var toolName: String
+    /// The tool's arguments, as the model wrote them: untrusted text.
+    public var arguments: String
+    /// Asked again because an Always Allow for it could not be remembered,
+    /// as the services say (`detail.askedAgain: saveFailed`); asked again
+    /// for any other reason, it is simply shown again.
+    public var saveFailed = false
+
+    /// The most of the arguments the card shows.
+    public static let argumentsLimit = 4_000
+
+    /// The arguments as the card shows them: text only, cut past
+    /// [argumentsLimit] characters.
+    public var shownArguments: String {
+      arguments.count > Self.argumentsLimit ? String(arguments.prefix(Self.argumentsLimit)) + "…" : arguments
+    }
+
+    /// What its buttons send straight away; Always Allow is confirmed first.
+    static let pressed: Set<String> = ["allow", "allowSession", "deny"]
+  }
+
   /// What is waiting: an approval or a question.
   public enum Shown: Equatable, Sendable {
     case approval(Approval)
+    case mcp(McpApproval)
     case question(Question)
 
     public var requestId: String {
       switch self {
       case .approval(let approval): approval.requestId
+      case .mcp(let mcp): mcp.requestId
       case .question(let question): question.requestId
       }
     }
@@ -118,6 +148,7 @@ public final class ChatApprovalModel {
     public var chatId: String {
       switch self {
       case .approval(let approval): approval.chatId
+      case .mcp(let mcp): mcp.chatId
       case .question(let question): question.chatId
       }
     }
@@ -207,9 +238,19 @@ public final class ChatApprovalModel {
     return nil
   }
 
+  /// The newest Direct MCP approval waiting in the chat shown, while no
+  /// Hermes approval does (a chat is a Direct one or a Hermes session).
+  public var mcp: McpApproval? {
+    guard approval == nil else { return nil }
+    for case (.mcp(let mcp), let asked) in waiting.reversed() where asked == accounts && mcp.chatId == current() {
+      return mcp
+    }
+    return nil
+  }
+
   /// The newest question waiting in the chat shown, while no approval does.
   public var question: Question? {
-    guard approval == nil else { return nil }
+    guard approval == nil, mcp == nil else { return nil }
     for case (.question(let question), let asked) in waiting.reversed()
     where asked == accounts && question.chatId == current() {
       return question
@@ -217,8 +258,19 @@ public final class ChatApprovalModel {
     return nil
   }
 
-  /// What the card shows: the approval, or else the question.
-  public var shown: Shown? { approval.map(Shown.approval) ?? question.map(Shown.question) }
+  /// What the card shows: an approval, or else the question.
+  public var shown: Shown? {
+    approval.map(Shown.approval) ?? mcp.map(Shown.mcp) ?? question.map(Shown.question)
+  }
+
+  /// The Direct MCP approval whose Always Allow the page is asking about,
+  /// while it is still the one shown: the question goes with it (settled,
+  /// another chat, another account).
+  public var confirming: String? {
+    guard case .mcp(let mcp) = shown, mcp.requestId == alwaysAsked else { return nil }
+    return alwaysAsked
+  }
+  private var alwaysAsked: String?
 
   private var owned: Owned? {
     guard let shown else { return nil }
@@ -238,6 +290,10 @@ public final class ChatApprovalModel {
     return owned.requestId
   }
 
+  /// A choice or an answer is out, for whichever request: nothing shown can
+  /// be answered until it is back, so the card's controls wait.
+  public var busy: Bool { !out.isEmpty }
+
   /// The last choice on the approval shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
 
@@ -256,9 +312,42 @@ public final class ChatApprovalModel {
   /// once the services took it.
   @discardableResult
   public func choose(_ requestId: String, _ choice: String) async -> Bool {
-    guard let owned, owned.requestId == requestId, approval?.answers.contains(choice) == true,
-      out.insert(owned).inserted
-    else { return false }
+    let offered =
+      switch shown {
+      case .approval(let approval): approval.answers.contains(choice)
+      case .mcp: McpApproval.pressed.contains(choice)
+      default: false
+      }
+    guard offered else { return false }
+    return await respond(requestId, choice)
+  }
+
+  /// The Direct MCP approval `requestId` shown, to ask whether to always
+  /// allow its tool; nil when it may not be asked now (another request
+  /// shown, or an answer out). Nothing is sent until [confirmAlways].
+  public func askAlways(_ requestId: String) -> McpApproval? {
+    guard case .mcp(let mcp) = shown, mcp.requestId == requestId, !busy else { return nil }
+    alwaysAsked = requestId
+    return mcp
+  }
+
+  /// The person did not confirm Always Allow.
+  public func cancelAlways() { alwaysAsked = nil }
+
+  /// Sends Always Allow for `requestId`, once confirmed: true once the
+  /// services took it.
+  @discardableResult
+  public func confirmAlways(_ requestId: String) async -> Bool {
+    guard confirming == requestId else { return false }
+    alwaysAsked = nil
+    guard case .mcp(let mcp) = shown, mcp.requestId == requestId else { return false }
+    return await respond(requestId, "allowAlways")
+  }
+
+  /// Sends `choice` for the request shown, once: one answer is out at a
+  /// time, whichever request it is for.
+  private func respond(_ requestId: String, _ choice: String) async -> Bool {
+    guard let owned, owned.requestId == requestId, !busy, out.insert(owned).inserted else { return false }
     if failedFor == owned { failedFor = nil }
     onChange?()
     defer {
@@ -294,7 +383,7 @@ public final class ChatApprovalModel {
       case .sudo, .secret: value != nil && answers.isEmpty
       case .mcpSetup: answers.isEmpty && (value == "decline" || (value == "approve" && question.canApprove))
       }
-    guard fits, !sentFor.contains(owned), out.insert(owned).inserted else { return .ignored }
+    guard fits, !sentFor.contains(owned), !busy, out.insert(owned).inserted else { return .ignored }
     if failedFor == owned { failedFor = nil }
     onChange?()
     defer {
@@ -357,7 +446,9 @@ public final class ChatApprovalModel {
       failedFor = nil
       onChange?()
     case .event(_, .success(.uiRequest(let request))):
-      guard let shown = Self.approval(request).map(Shown.approval) ?? Self.question(request).map(Shown.question)
+      guard
+        let shown = Self.approval(request).map(Shown.approval) ?? Self.mcp(request).map(Shown.mcp)
+          ?? Self.question(request).map(Shown.question)
       else { return }
       waiting.removeAll { $0.request.requestId == shown.requestId }
       waiting.append((shown, accounts))
@@ -367,6 +458,19 @@ public final class ChatApprovalModel {
     default:
       break
     }
+  }
+
+  /// A Direct MCP approval for the app's open chat, as the request puts it.
+  static func mcp(_ request: UiRequest) -> McpApproval? {
+    guard request.kind == .mcpApproval, case .string(let chatId) = request.detail["chatId"],
+      let server = request.messageArgs["serverName"], !server.isEmpty,
+      let tool = request.messageArgs["toolName"], !tool.isEmpty
+    else { return nil }
+    var arguments = ""
+    if case .string(let text) = request.detail["arguments"] { arguments = text }
+    return McpApproval(
+      requestId: request.requestId, chatId: chatId, serverName: server, toolName: tool, arguments: arguments,
+      saveFailed: request.detail["askedAgain"] == .string("saveFailed"))
   }
 
   /// A Hermes approval for the app's open chat, as the request puts it.

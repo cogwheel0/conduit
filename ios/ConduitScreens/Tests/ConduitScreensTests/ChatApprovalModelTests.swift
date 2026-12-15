@@ -430,4 +430,143 @@ final class ChatApprovalModelTests: XCTestCase {
     guard depth < 8 else { return false }
     return Mirror(reflecting: value).children.contains { holds($0.value, text, depth: depth + 1) }
   }
+
+  // MARK: Direct MCP approvals
+
+  private func mcp(
+    _ id: String, in chat: String = "chat-orchard", server: String = "Demo Notes", tool: String = "save_note",
+    arguments: String = #"{"title":"Shed plan"}"#, askedAgain: String? = nil
+  ) {
+    var detail: [String: JSONValue] = ["chatId": .string(chat), "arguments": .string(arguments)]
+    if let askedAgain { detail["askedAgain"] = .string(askedAgain) }
+    host.send(
+      .uiRequest(
+        UiRequest(
+          requestId: id, kind: .mcpApproval, messageCode: "mcp.approval",
+          messageArgs: ["serverName": server, "toolName": tool], detail: detail, defaultChoice: "none")),
+      named: "ui.request")
+  }
+
+  func testOnlyTheOpenChatsDirectMcpApprovalShows() {
+    mcp("m-shed", in: "chat-shed")
+    XCTAssertNil(model.mcp)
+    mcp("m-1")
+    XCTAssertEqual(
+      model.mcp,
+      ChatApprovalModel.McpApproval(
+        requestId: "m-1", chatId: "chat-orchard", serverName: "Demo Notes", toolName: "save_note",
+        arguments: #"{"title":"Shed plan"}"#))
+    XCTAssertEqual(model.takeArrival()?.requestId, "m-1")
+    XCTAssertNil(model.takeArrival(), "announced once")
+    settled("m-1")
+    XCTAssertNil(model.mcp, "settled: the card goes")
+    chatId = "chat-shed"
+    XCTAssertEqual(model.mcp?.requestId, "m-shed")
+  }
+
+  func testEachChoiceIsSentAsItsUiRespondValueAndAlwaysOnlyAfterTheConfirm() async {
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    for (id, choice) in [("m-allow", "allow"), ("m-session", "allowSession"), ("m-deny", "deny")] {
+      mcp(id)
+      let took = await model.choose(id, choice)
+      XCTAssertTrue(took, choice)
+      settled(id)
+    }
+    mcp("m-always")
+    // Always Allow is never sent straight from its button.
+    let straight = await model.choose("m-always", "allowAlways")
+    XCTAssertFalse(straight)
+    let unasked = await model.confirmAlways("m-always")
+    XCTAssertFalse(unasked, "no confirm was asked for")
+    XCTAssertEqual(model.askAlways("m-always")?.toolName, "save_note")
+    model.cancelAlways()
+    let cancelled = await model.confirmAlways("m-always")
+    XCTAssertFalse(cancelled)
+    XCTAssertNotNil(model.askAlways("m-always"))
+    let confirmed = await model.confirmAlways("m-always")
+    XCTAssertTrue(confirmed)
+    XCTAssertEqual(
+      host.params(Methods.UiRespond.self),
+      [
+        UiResponse(requestId: "m-allow", choice: "allow"),
+        UiResponse(requestId: "m-session", choice: "allowSession"),
+        UiResponse(requestId: "m-deny", choice: "deny"),
+        UiResponse(requestId: "m-always", choice: "allowAlways"),
+      ])
+  }
+
+  func testTheAlwaysQuestionGoesWithItsApproval() async {
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    // The 5-minute limit, Stop or an answer elsewhere settles it while the
+    // question is up.
+    mcp("m-1")
+    _ = model.askAlways("m-1")
+    settled("m-1")
+    XCTAssertNil(model.confirming)
+    let late = await model.confirmAlways("m-1")
+    XCTAssertFalse(late)
+    // A notification, a widget, a quick action, a shortcut or a share opens
+    // another chat.
+    mcp("m-2")
+    _ = model.askAlways("m-2")
+    chatId = "chat-shed"
+    XCTAssertNil(model.confirming)
+    chatId = "chat-orchard"
+    // Another account takes charge.
+    _ = model.askAlways("m-2")
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    XCTAssertNil(model.confirming)
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [], "no Always went out")
+  }
+
+  func testOneAnswerIsOutAtATime() async {
+    mcp("m-1")
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    host.hold(Methods.UiRespond.self)
+    let first = Task { await model.choose("m-1", "allow") }
+    guard await host.untilHeld(Methods.UiRespond.self) else {
+      host.unhold(Methods.UiRespond.self)
+      return XCTFail("the answer was never held")
+    }
+    host.unhold(Methods.UiRespond.self)
+    let second = await model.choose("m-1", "deny")
+    XCTAssertFalse(second)
+    XCTAssertNil(model.askAlways("m-1"), "no Always while an answer is out")
+    // A newer approval meanwhile waits too: two answers are never out
+    // together, so two Always answers never overlap.
+    mcp("m-2", tool: "delete_note")
+    let other = await model.choose("m-2", "allow")
+    XCTAssertFalse(other)
+    // Its card says so: it is not the one being answered, and it waits.
+    XCTAssertNil(model.deciding)
+    XCTAssertTrue(model.busy)
+    host.release(Methods.UiRespond.self)
+    _ = await first.value
+    XCTAssertFalse(model.busy)
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "m-1", choice: "allow")])
+  }
+
+  func testOnlyAnApprovalAskedAgainForAFailedSaveSaysSo() async {
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    mcp("m-1")
+    _ = model.askAlways("m-1")
+    _ = await model.confirmAlways("m-1")
+    settled("m-1")
+    // Put again because another Always for it was still saving: nothing
+    // failed, so nothing is said; its buttons are live again.
+    mcp("m-2")
+    XCTAssertEqual(model.mcp?.saveFailed, false)
+    settled("m-2")
+    // Put again because this Always could not be saved: the services say so.
+    mcp("m-3", askedAgain: "saveFailed")
+    XCTAssertEqual(model.mcp?.saveFailed, true)
+  }
+
+  func testLongArgumentsAreShownBounded() {
+    mcp("m-1", arguments: String(repeating: "x", count: 50_000))
+    let shown = model.mcp?.shownArguments ?? ""
+    XCTAssertLessThanOrEqual(shown.count, ChatApprovalModel.McpApproval.argumentsLimit + 1)
+    XCTAssertTrue(shown.hasSuffix("…"))
+  }
 }
