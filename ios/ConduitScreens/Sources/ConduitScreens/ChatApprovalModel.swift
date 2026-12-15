@@ -113,8 +113,9 @@ public final class ChatApprovalModel {
     public var toolName: String
     /// The tool's arguments, as the model wrote them: untrusted text.
     public var arguments: String
-    /// The Always Allow taken for this approval could not be remembered: the
-    /// services put it again, as Flutter's card stays with its buttons live.
+    /// Asked again because an Always Allow for it could not be remembered,
+    /// as the services say (`detail.askedAgain: saveFailed`); asked again
+    /// for any other reason, it is simply shown again.
     public var saveFailed = false
 
     /// The most of the arguments the card shows.
@@ -264,9 +265,6 @@ public final class ChatApprovalModel {
 
   /// The Direct MCP approval whose Always Allow the page is asking about.
   public private(set) var confirming: String?
-  /// The last Always Allow the services took, for the approval it answered:
-  /// the same approval put again right after is one it could not save.
-  private var alwaysTaken: (accounts: Int, chatId: String, server: String, tool: String, arguments: String)?
 
   private var owned: Owned? {
     guard let shown else { return nil }
@@ -333,11 +331,7 @@ public final class ChatApprovalModel {
     guard confirming == requestId else { return false }
     confirming = nil
     guard case .mcp(let mcp) = shown, mcp.requestId == requestId else { return false }
-    let took = await respond(requestId, "allowAlways")
-    if took {
-      alwaysTaken = (accounts, mcp.chatId, mcp.serverName, mcp.toolName, mcp.arguments)
-    }
-    return took
+    return await respond(requestId, "allowAlways")
   }
 
   /// Sends `choice` for the request shown, once: one answer is out at a
@@ -443,18 +437,9 @@ public final class ChatApprovalModel {
       onChange?()
     case .event(_, .success(.uiRequest(let request))):
       guard
-        var shown = Self.approval(request).map(Shown.approval) ?? Self.mcp(request).map(Shown.mcp)
+        let shown = Self.approval(request).map(Shown.approval) ?? Self.mcp(request).map(Shown.mcp)
           ?? Self.question(request).map(Shown.question)
       else { return }
-      if case .mcp(var mcp) = shown {
-        // The services ask again only for an answer they could not apply:
-        // after an Always Allow they took, that is a save that failed.
-        if let taken = alwaysTaken, taken == (accounts, mcp.chatId, mcp.serverName, mcp.toolName, mcp.arguments) {
-          mcp.saveFailed = true
-          shown = .mcp(mcp)
-        }
-        alwaysTaken = nil
-      }
       waiting.removeAll { $0.request.requestId == shown.requestId }
       waiting.append((shown, accounts))
       onChange?()
@@ -474,7 +459,8 @@ public final class ChatApprovalModel {
     var arguments = ""
     if case .string(let text) = request.detail["arguments"] { arguments = text }
     return McpApproval(
-      requestId: request.requestId, chatId: chatId, serverName: server, toolName: tool, arguments: arguments)
+      requestId: request.requestId, chatId: chatId, serverName: server, toolName: tool, arguments: arguments,
+      saveFailed: request.detail["askedAgain"] == .string("saveFailed"))
   }
 
   /// A Hermes approval for the app's open chat, as the request puts it.

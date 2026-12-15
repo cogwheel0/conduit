@@ -435,14 +435,15 @@ final class ChatApprovalModelTests: XCTestCase {
 
   private func mcp(
     _ id: String, in chat: String = "chat-orchard", server: String = "Demo Notes", tool: String = "save_note",
-    arguments: String = #"{"title":"Shed plan"}"#
+    arguments: String = #"{"title":"Shed plan"}"#, askedAgain: String? = nil
   ) {
+    var detail: [String: JSONValue] = ["chatId": .string(chat), "arguments": .string(arguments)]
+    if let askedAgain { detail["askedAgain"] = .string(askedAgain) }
     host.send(
       .uiRequest(
         UiRequest(
           requestId: id, kind: .mcpApproval, messageCode: "mcp.approval",
-          messageArgs: ["serverName": server, "toolName": tool],
-          detail: ["chatId": .string(chat), "arguments": .string(arguments)], defaultChoice: "none")),
+          messageArgs: ["serverName": server, "toolName": tool], detail: detail, defaultChoice: "none")),
       named: "ui.request")
   }
 
@@ -517,19 +518,20 @@ final class ChatApprovalModelTests: XCTestCase {
     XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "m-1", choice: "allow")])
   }
 
-  func testAnAlwaysThatCouldNotBeRememberedComesBackSayingSo() async {
+  func testOnlyAnApprovalAskedAgainForAFailedSaveSaysSo() async {
     host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
     mcp("m-1")
     _ = model.askAlways("m-1")
     _ = await model.confirmAlways("m-1")
     settled("m-1")
-    // The services put the same approval again when its Always could not be
-    // saved: the only answer they ask again after taking it.
+    // Put again because another Always for it was still saving: nothing
+    // failed, so nothing is said; its buttons are live again.
     mcp("m-2")
-    XCTAssertEqual(model.mcp?.saveFailed, true)
+    XCTAssertEqual(model.mcp?.saveFailed, false)
     settled("m-2")
-    mcp("m-3", tool: "delete_note")
-    XCTAssertEqual(model.mcp?.saveFailed, false, "another approval is not that one")
+    // Put again because this Always could not be saved: the services say so.
+    mcp("m-3", askedAgain: "saveFailed")
+    XCTAssertEqual(model.mcp?.saveFailed, true)
   }
 
   func testLongArgumentsAreShownBounded() {
