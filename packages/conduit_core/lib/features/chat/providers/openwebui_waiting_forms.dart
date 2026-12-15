@@ -100,6 +100,11 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     return deadline != null && deadline.isAfter(clock.now()) ? deadline : null;
   }
 
+  /// Whether [chatId] is kept but its deadline has passed (its timer not
+  /// run yet): Open WebUI has stopped waiting on its form.
+  bool expired(String chatId) =>
+      state.containsKey(chatId) && deadlineFor(chatId) == null;
+
   /// A form waits in [chatId] until [deadline]: kept, and the chat joined.
   void remember(String chatId, DateTime deadline) {
     if (!deadline.isAfter(clock.now())) return;
@@ -381,6 +386,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       for (final entry in state.entries.toList()) {
         if (!entry.value.isAfter(now)) _gaveUp(entry.key);
       }
+      // The timer runs on elapsed time and the check on the device clock:
+      // one set back meanwhile releases nothing, so look again.
+      _schedulePrune(state);
     });
   }
 }

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-6de9df22c246";
+pub const PROTOCOL_VERSION: &str = "wire-8fa63724340c";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5171,6 +5171,11 @@ pub struct ChatPromptDto {
     /// `ChatPromptKind.elicitation`: the form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elicitation: Option<ChatElicitationDto>,
+    /// A live form whose connection went, waiting for Open WebUI to send it
+    /// again: shown as it was, but nothing can be answered
+    /// (`chatPrompts.elicit` is refused) until this is false again.
+    #[serde(default)]
+    pub reconnecting: bool,
 }
 
 /// Params for `chatPrompts.get`.

@@ -622,6 +622,18 @@ hermesApprovalApproveAction
 openWebUiPromptOther
 openWebUiPromptAnswerHint
 openWebUiPromptSubmit
+openWebUiElicitationTitle
+openWebUiElicitationDecline
+openWebUiElicitationYes
+openWebUiElicitationNo
+openWebUiElicitationUnsupported
+openWebUiElicitationInvalidValue
+openWebUiElicitationOpenLinkHint
+openWebUiElicitationOpenLinkFailed
+terminalOpenInBrowserAction
+computerReconnecting
+clear
+settingsAddAction
 
 # Chat page: a Hermes approval above the message box
 # (lib/features/hermes/widgets/hermes_approval_card.dart,

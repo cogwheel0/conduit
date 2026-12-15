@@ -38,6 +38,7 @@ final class ConduitStringsTests: XCTestCase {
       "chatCompareErrorTerminal", "chatCompareErrorInterpreter", "chatCompareErrorEffortOverride",
       "chatCompareModelPair",
       "hermesApprovalCost", "hermesApprovalSpentOfLimit", "hermesApprovalSpent", "hermesApprovalSpendLimit",
+      "openWebUiElicitationInvalidValue",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

@@ -4,8 +4,8 @@ import Foundation
 /// The question or approval Open WebUI waits on in the chat the page shows
 /// (`chatPrompts.*`): read once the page's subscription names the chat, then
 /// taken from `chatPrompts.changed`. The page draws a tool's approval, a
-/// confirmation and questions; for an MCP server's form, which the phone does
-/// not take today, it steps aside to Flutter's page.
+/// confirmation, questions and an MCP server's form; for a kind it does not
+/// know, it steps aside to Flutter's page.
 ///
 /// A prompt belongs to its chat and account. A decision or an answer is sent
 /// for the prompt shown when it was pressed, once: a second press while one
@@ -46,6 +46,15 @@ public final class ChatPromptModel {
   private var failedFor: Owned?
   /// The prompt the page last said had arrived, while it is shown.
   private var arrived: Owned?
+  /// Counts the arrivals `takeArrival` reported: a card keeps what was
+  /// typed for one arrival, and starts again from the server's defaults
+  /// when the prompt comes back after the page showed another chat. A
+  /// prompt offered again in place (paused, live again) is no new arrival.
+  public private(set) var arrival = 0
+  /// The form whose last accept the services refused, the arrival it was
+  /// pressed on, and the field they named: its card says so until it is
+  /// pressed again, goes, or comes back as a fresh draft.
+  private var invalid: (owned: Owned, arrival: Int, field: String)?
   /// Something shown changed.
   public var onChange: (() -> Void)?
 
@@ -66,7 +75,8 @@ public final class ChatPromptModel {
     switch prompt.kind {
     case .toolApproval, .confirmation: return .card(prompt)
     case .askUser: return prompt.questions.isEmpty ? .standardPage : .card(prompt)
-    case .elicitation, .unknown: return .standardPage
+    case .elicitation: return prompt.elicitation == nil ? .standardPage : .card(prompt)
+    case .unknown: return .standardPage
     }
   }
 
@@ -85,6 +95,12 @@ public final class ChatPromptModel {
   /// The last decision on the prompt shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
 
+  /// The field the last accept of the form shown did not pass, by name.
+  public var invalidField: String? {
+    guard let invalid, invalid.owned == owned, invalid.arrival == arrival else { return nil }
+    return invalid.field
+  }
+
   /// The prompt shown, once each time it comes: what the page announces or
   /// steps aside for when it arrives. One that leaves and comes back (the
   /// page showed another chat meanwhile) arrives again.
@@ -95,6 +111,7 @@ public final class ChatPromptModel {
     }
     guard owned != arrived else { return .none }
     arrived = owned
+    arrival += 1
     return shown
   }
 
@@ -136,6 +153,32 @@ public final class ChatPromptModel {
     }
   }
 
+  /// Answers the form `id` shown when pressed: an accept with `values`, or
+  /// Decline or Cancel. Nothing is sent while it waits for its connection.
+  /// True once the services took it; an accept they refuse names the field
+  /// that failed (`invalidField`) and the form keeps waiting.
+  @discardableResult
+  public func elicit(
+    _ id: String, _ action: ChatElicitationAction, _ values: [ChatElicitationValueDto] = []
+  ) async -> Bool {
+    guard let pressed = owned, pressed.promptId == id, prompt?.reconnecting != true else { return false }
+    let pressedOn = arrival
+    if invalid?.owned == pressed { invalid = nil }
+    var named: String?
+    let taken = await send(id) { chatId in
+      let result = try await self.client.call(
+        Methods.ChatPromptsElicit.self,
+        ChatPromptElicitation(chatId: chatId, promptId: id, action: action, values: values))
+      named = result.invalidField
+      return AcceptedResult(accepted: result.accepted)
+    }
+    if let named, owned == pressed, arrival == pressedOn {
+      invalid = (pressed, pressedOn, named)
+      onChange?()
+    }
+    return taken
+  }
+
   /// Sends `call` for the prompt `id`, once, for the prompt as it belongs
   /// when pressed.
   private func send(_ id: String, _ call: (String) async throws -> AcceptedResult) async -> Bool {
@@ -160,6 +203,9 @@ public final class ChatPromptModel {
     if let failed = failedFor, failed.chatId == state.chatId, failed.promptId != state.prompt?.id {
       failedFor = nil
     }
+    if let named = invalid, named.owned.chatId == state.chatId, named.owned.promptId != state.prompt?.id {
+      invalid = nil
+    }
     onChange?()
   }
 
@@ -173,6 +219,7 @@ public final class ChatPromptModel {
       accounts += 1
       held = nil
       failedFor = nil
+      invalid = nil
       onChange?()
       // The event also comes when an account that is not the open one goes:
       // the chat shown is then the same and nothing subscribes again.

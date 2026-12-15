@@ -22,5 +22,6 @@
       "allowOther": true
     }
   ],
-  "expiresAtMs": 1758412920000
+  "expiresAtMs": 1758412920000,
+  "reconnecting": false
 }
