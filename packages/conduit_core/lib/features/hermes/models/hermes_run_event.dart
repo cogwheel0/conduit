@@ -199,14 +199,17 @@ String hermesApprovalBound(String text, int limit) {
   final runes = text.runes;
   if (runes.length <= limit) return text;
   var head = String.fromCharCodes(runes.take(limit - 1));
-  for (final (open, close) in const [('[', ']'), ('\u27E8', '\u27E9')]) {
+  for (final open in const ['[', '\u27E8']) {
     final at = head.lastIndexOf(open);
-    if (at >= 0 && !head.substring(at).contains(close)) {
+    final marker = at < 0 ? null : _approvalMarker.matchAsPrefix(text, at);
+    if (marker != null && marker.end > head.length) {
       head = head.substring(0, at);
     }
   }
   return '$head…';
 }
+
+final _approvalMarker = RegExp(r'\[REDACTED\]|\u27E8U\+[0-9A-F]{4,6}\u27E9');
 
 /// An approval or clarify prompt was answered, timed out, or was withdrawn.
 ///
