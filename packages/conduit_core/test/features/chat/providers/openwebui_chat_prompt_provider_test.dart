@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -262,32 +263,61 @@ void main() {
     }
 
     // A sign-out, another account, a renewed token or another route to the
-    // server replaces the socket: whatever waits on it ends, a form kept
-    // after its chat was left as much as a question in the chat still open.
-    for (final (label, type, data, leaves)
-        in <(String, String, Map<String, dynamic>, bool)>[
+    // server replaces the socket: whatever waits on it ends, unless it is a
+    // form that joins its chat (a saved chat of the app's own), which waits
+    // for Open WebUI to send it again over the next connection.
+    for (final (label, type, chat, data, leaves, rejoins, waits)
+        in <(String, String, String, Map<String, dynamic>, bool, bool, bool)>[
           (
-            'a form kept after its chat is left',
+            'a form kept after its saved chat is left waits to be sent again',
             'request:elicitation',
+            'chat-1',
             request('i-1'),
+            true,
+            true,
             true,
           ),
           (
-            'a question in the chat still open',
+            'a form in a temporary chat ends',
+            'request:elicitation',
+            'local:chat-1',
+            request('i-1'),
+            false,
+            true,
+            false,
+          ),
+          (
+            // A chat scope (a window's chat on the Mac) joins nothing.
+            'a form in a window\'s chat ends',
+            'request:elicitation',
+            'chat-1',
+            request('i-1'),
+            false,
+            false,
+            false,
+          ),
+          (
+            'a question in the chat still open ends',
             'request:user_input',
+            'chat-1',
             {..._questionData(), 'interaction_id': 'i-1'},
+            false,
+            true,
             false,
           ),
           (
             // As an Open WebUI older than its interaction ids sends it.
-            'a legacy confirmation with no id',
+            'a legacy confirmation with no id ends',
             'confirmation',
+            'chat-1',
             {'title': 'Continue?', 'message': 'Run the tool?'},
+            false,
+            true,
             false,
           ),
         ]) {
-      test('$label ends without an answer when its socket is replaced, as '
-          'nothing could carry one any more', () async {
+      test('when its socket is replaced, $label, with no answer sent over the '
+          'old one', () async {
         final socket = SocketService(
           serverConfig: const ServerConfig(
             id: 'server-1',
@@ -303,24 +333,36 @@ void main() {
           socket.dispose();
           return 0;
         });
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            if (!rejoins) openWebUiFormsRejoinProvider.overrideWithValue(false),
+          ],
+        );
         addTearDown(container.dispose);
         final responses = <dynamic>[];
         final notifier = container.read(openWebUiLivePromptProvider.notifier);
         notifier.takeFromStream(
           owned: true,
-          conversationId: 'chat-1',
+          conversationId: chat,
           type: type,
           data: data,
           acknowledge: responses.add,
           socket: socket,
         );
-        if (leaves) notifier.leftConversation('chat-1');
+        if (leaves) notifier.leftConversation(chat);
 
         container.read(replacing);
         await Future<void>.value();
 
-        check(container.read(openWebUiLivePromptProvider)).isNull();
+        final held = container.read(openWebUiLivePromptProvider);
+        if (waits) {
+          check(held)
+              .isNotNull()
+              .has((s) => s.reconnecting, 'reconnecting')
+              .isTrue();
+        } else {
+          check(held).isNull();
+        }
         check(responses).isEmpty();
       });
     }
