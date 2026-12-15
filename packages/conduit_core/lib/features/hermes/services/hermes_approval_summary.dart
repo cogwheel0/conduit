@@ -47,6 +47,9 @@ String? _sanitizeHermesApprovalSummary(
 /// store keeps a prompt of up to 512 characters).
 const int kMaxHermesSandboxApprovalCharacters = 512;
 
+/// The longest site label an approval shows after its host.
+const int kMaxHermesApprovalLabelCharacters = 120;
+
 /// A folder or site approval's text for its card (null for a command
 /// approval), the same live and saved, final: nothing may fold it later.
 ///
@@ -54,7 +57,10 @@ const int kMaxHermesSandboxApprovalCharacters = 512;
 /// means command"), as Hermes Desktop's card does, so a request with a
 /// folder or site is a folder or site approval even when it also carries a
 /// command. That command is shown too, never dropped and never as sent:
-/// - the name, by [hermesApprovalSubjectText];
+/// - the name, by [hermesApprovalSubjectText]: a folder's path, or a site's
+///   host (what gets the access) with the sandbox's label after it in
+///   parentheses, cut first to [kMaxHermesApprovalLabelCharacters], unless
+///   it is the host; a label ending in ` (<host>)` drops that host;
 /// - the command, if any, through the command approval's sanitizer (each
 ///   credential label and connection secret redacted, whitespace folded),
 ///   cut to 120 characters;
@@ -67,11 +73,24 @@ String? hermesSandboxApprovalSummary(
 }) {
   final target = hermesApprovalTarget(payload);
   if (target == null) return null;
-  final label = payload['label'];
-  final name =
-      target.kind == 'network' && label is String && label.trim().isNotEmpty
-      ? label
-      : target.subject;
+  final host = target.subject;
+  final label = switch (payload['label']) {
+    final String label when target.kind == 'network' =>
+      label.endsWith(' ($host)')
+          ? label.substring(0, label.length - host.length - 3)
+          : label,
+    _ => null,
+  };
+  String shown(String text, int limit) => hermesApprovalSubjectText(
+    text,
+    sensitiveValues: sensitiveValues,
+    maxCharacters: limit,
+  );
+  final name = [
+    shown(host, kMaxHermesApprovalNameCharacters),
+    if (label != null && label.trim().isNotEmpty && label.trim() != host.trim())
+      '(${shown(label, kMaxHermesApprovalLabelCharacters)})',
+  ].join(' ');
   String? prose(Object? value, int limit) {
     if (value is! String || value.trim().isEmpty) return null;
     final safe = _sanitizeHermesApprovalSummary(
@@ -83,7 +102,7 @@ String? hermesSandboxApprovalSummary(
 
   return hermesApprovalBound(
     [
-      hermesApprovalSubjectText(name, sensitiveValues: sensitiveValues),
+      name,
       ?prose(payload['command'], 120),
       ?prose(payload['risk'], 140),
     ].join('\n\n'),

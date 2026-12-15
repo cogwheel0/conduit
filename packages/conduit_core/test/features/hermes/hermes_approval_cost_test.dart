@@ -262,14 +262,41 @@ void main() {
           '/srv/demo-notes\n\nHermes could change these files.',
           ('access', '/srv/demo-notes', 'read_write'),
         ),
+        // A site is named by its host, which gets the access; the sandbox's
+        // label follows it, never replaces it.
         (
-          // Upstream's labels name the host themselves.
+          {'kind': 'network', 'host': 'updates.example', 'label': 'Updates'},
+          'updates.example (Updates)',
+          ('network', 'updates.example', null),
+        ),
+        (
+          {'kind': 'network', 'host': 'tides.example', 'label': 'tides.example'},
+          'tides.example',
+          ('network', 'tides.example', null),
+        ),
+        // A label ending in its own host in parentheses drops that host.
+        (
           {
             'kind': 'network',
             'host': 'tides.example',
             'label': 'Demo Tides (tides.example)',
           },
-          'Demo Tides (tides.example)',
+          'tides.example (Demo Tides)',
+          ('network', 'tides.example', null),
+        ),
+        (
+          {
+            'kind': 'network',
+            'host': 'other.example',
+            'label': 'Demo Tides (tides.example)',
+          },
+          'other.example (Demo Tides (tides.example))',
+          ('network', 'other.example', null),
+        ),
+        // A long label is cut first: the host always shows whole.
+        (
+          {'kind': 'network', 'host': 'tides.example', 'label': 'L' * 300},
+          'tides.example (${'L' * 119}…)',
           ('network', 'tides.example', null),
         ),
         (

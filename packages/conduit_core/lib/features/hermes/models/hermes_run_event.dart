@@ -147,12 +147,13 @@ String hermesApprovalSummary(Map<Object?, Object?> payload) {
 ///   controls, the bidi overrides, isolates and marks, the zero-width and
 ///   other spaces) is made visible: a C0 control or DEL by its Control
 ///   Pictures symbol (a line break ␊, a tab ␉), any other as `⟨U+2066⟩`;
-/// - past [kMaxHermesApprovalNameCharacters] it is cut on a whole character
-///   and marked `…` ([hermesApprovalBound]);
+/// - past [maxCharacters] it is cut on a whole character and marked `…`
+///   ([hermesApprovalBound]);
 /// - with a space at either end, it is quoted.
 String hermesApprovalSubjectText(
   String name, {
   Iterable<String> sensitiveValues = const [],
+  int maxCharacters = kMaxHermesApprovalNameCharacters,
 }) {
   // Secrets and labels found on the name itself and replaced as one, so
   // neither parts the other; neither cuts it: the only cut is the marked
@@ -177,10 +178,7 @@ String hermesApprovalSubjectText(
       shown.write('\u27E8U+$code\u27E9');
     }
   }
-  final text = hermesApprovalBound(
-    shown.toString(),
-    kMaxHermesApprovalNameCharacters,
-  );
+  final text = hermesApprovalBound(shown.toString(), maxCharacters);
   return text.startsWith(' ') || text.endsWith(' ') ? '"$text"' : text;
 }
 
