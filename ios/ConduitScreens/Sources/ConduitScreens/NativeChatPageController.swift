@@ -457,10 +457,7 @@
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
     let transcript: ChatTranscriptController?
-    let notice = UILabel()
-    let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-    /// The composer's passing notice's action (Retry), beside its words.
-    let noticeAction = UIButton(configuration: .plain())
+    let noticeBar = ChatNoticeCapsule()
     /// When the passing notice goes, and the words VoiceOver last heard.
     var noticeTimer: Timer?
     var noticeHeard: String?
@@ -579,14 +576,7 @@
       }
       model?.onMergeFailed = { [weak self] in self?.mergeFailed($0) }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
-      notice.numberOfLines = 0
-      notice.textAlignment = .center
-      notice.font = .preferredFont(forTextStyle: .footnote)
-      notice.adjustsFontForContentSizeCategory = true
-      noticeBar.layer.cornerRadius = 14
-      noticeBar.layer.cornerCurve = .continuous
-      noticeBar.clipsToBounds = true
-      wireNoticeBar()
+      noticeBar.onAction = { [weak self] in self?.noticeActed() }
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
@@ -731,7 +721,7 @@
       ink = text
       paper = page
       fade.color = page
-      notice.textColor = text.withAlphaComponent(0.7)
+      noticeBar.label.textColor = text.withAlphaComponent(0.7)
       status = content.status
       // A chat shared by another user, or another app's Hermes session:
       // nothing can be sent, as Flutter's composer becomes a notice.
@@ -1053,8 +1043,11 @@
       case nil:
         said = notices.passing?.text ?? status
       }
-      showNoticeAction(dictating: DictationFace(facts.dictation).status != nil)
-      notice.text = said
+      // The composer's sentence across the page, at most a third of its
+      // height, so the message box and its words stay in sight.
+      let passing = DictationFace(facts.dictation).status == nil ? notices.passing : nil
+      noticeBar.maximumHeight = max(88, view.bounds.height / 3)
+      noticeBar.show(said, action: passing?.action, wide: passing != nil)
       let hidden = said == nil
       if noticeBar.isHidden != hidden {
         noticeBar.isHidden = hidden
