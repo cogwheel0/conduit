@@ -6867,6 +6867,10 @@ final class _ChatSession {
   /// takes its request back ([OpenChatApprovals]).
   final Map<String, Completer<void>> appApprovals = <String, Completer<void>>{};
 
+  /// Those of [appApprovals]' keys asked again because a window's Always
+  /// could not be saved: the next request says so ([OpenChatApprovals]).
+  final Set<String> appApprovalsSaveFailed = <String>{};
+
   /// The LibreChat pause a card waits on: the answer it paused, and how to
   /// take its card back, at once, once that answer no longer waits on it.
   ({String messageId, String? actionId, void Function() withdraw})?
