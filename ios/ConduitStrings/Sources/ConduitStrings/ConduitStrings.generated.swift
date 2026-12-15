@@ -528,6 +528,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Jiné"),
         "openWebUiPromptAnswerHint": .text("Napište svou odpověď"),
         "openWebUiPromptSubmit": .text("Odeslat"),
+        "openWebUiElicitationTitle": .text("Žádost o údaje"),
+        "openWebUiElicitationDecline": .text("Odmítnout"),
+        "openWebUiElicitationYes": .text("Ano"),
+        "openWebUiElicitationNo": .text("Ne"),
+        "openWebUiElicitationUnsupported": .text("Conduit tento formulář nedokáže zobrazit. Odmítněte ho nebo ho zrušte."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: Neplatná hodnota"),
+        "openWebUiElicitationOpenLinkHint": .text("Pokračujte otevřením tohoto odkazu:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Odkaz se nepodařilo otevřít."),
+        "terminalOpenInBrowserAction": .text("Otevřít v prohlížeči"),
+        "computerReconnecting": .text("Obnovování připojení…"),
+        "clear": .text("Vymazat"),
+        "settingsAddAction": .text("Přidat"),
         "hermesApprovalFallback": .text("Agent žádá o povolení pokračovat."),
         "hermesApprovalAllowOnce": .text("Povolit jednou"),
         "hermesApprovalAllowSession": .text("Povolit pro relaci"),
@@ -1055,6 +1067,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Sonstiges"),
         "openWebUiPromptAnswerHint": .text("Antwort eingeben"),
         "openWebUiPromptSubmit": .text("Absenden"),
+        "openWebUiElicitationTitle": .text("Eingabe angefordert"),
+        "openWebUiElicitationDecline": .text("Ablehnen"),
+        "openWebUiElicitationYes": .text("Ja"),
+        "openWebUiElicitationNo": .text("Nein"),
+        "openWebUiElicitationUnsupported": .text("Conduit kann dieses Formular nicht anzeigen. Lehne es ab oder brich es ab."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: Ungültiger Wert"),
+        "openWebUiElicitationOpenLinkHint": .text("Öffne diesen Link, um fortzufahren:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Der Link konnte nicht geöffnet werden."),
+        "terminalOpenInBrowserAction": .text("Im Browser öffnen"),
+        "computerReconnecting": .text("Verbindung wird wiederhergestellt…"),
+        "clear": .text("Leeren"),
+        "settingsAddAction": .text("Hinzufügen"),
         "hermesApprovalFallback": .text("Der Agent bittet um Erlaubnis, fortzufahren."),
         "hermesApprovalAllowOnce": .text("Einmal erlauben"),
         "hermesApprovalAllowSession": .text("Für Sitzung erlauben"),
@@ -1582,6 +1606,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Otro"),
         "openWebUiPromptAnswerHint": .text("Escribe tu respuesta"),
         "openWebUiPromptSubmit": .text("Enviar"),
+        "openWebUiElicitationTitle": .text("Solicitud de datos"),
+        "openWebUiElicitationDecline": .text("Rechazar"),
+        "openWebUiElicitationYes": .text("Sí"),
+        "openWebUiElicitationNo": .text("No"),
+        "openWebUiElicitationUnsupported": .text("Conduit no puede mostrar este formulario. Recházalo o cancélalo."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: Valor no válido"),
+        "openWebUiElicitationOpenLinkHint": .text("Abre este enlace para continuar:"),
+        "openWebUiElicitationOpenLinkFailed": .text("No se pudo abrir el enlace."),
+        "terminalOpenInBrowserAction": .text("Abrir en el navegador"),
+        "computerReconnecting": .text("Reconectando…"),
+        "clear": .text("Limpiar"),
+        "settingsAddAction": .text("Añadir"),
         "hermesApprovalFallback": .text("El agente solicita permiso para continuar."),
         "hermesApprovalAllowOnce": .text("Permitir una vez"),
         "hermesApprovalAllowSession": .text("Permitir durante la sesión"),
@@ -2109,6 +2145,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Autre"),
         "openWebUiPromptAnswerHint": .text("Saisissez votre réponse"),
         "openWebUiPromptSubmit": .text("Envoyer"),
+        "openWebUiElicitationTitle": .text("Demande de saisie"),
+        "openWebUiElicitationDecline": .text("Refuser"),
+        "openWebUiElicitationYes": .text("Oui"),
+        "openWebUiElicitationNo": .text("Non"),
+        "openWebUiElicitationUnsupported": .text("Conduit ne peut pas afficher ce formulaire. Refusez-le ou annulez-le."),
+        "openWebUiElicitationInvalidValue": .format("%1$@ : valeur non valide"),
+        "openWebUiElicitationOpenLinkHint": .text("Ouvrez ce lien pour continuer :"),
+        "openWebUiElicitationOpenLinkFailed": .text("Impossible d'ouvrir le lien."),
+        "terminalOpenInBrowserAction": .text("Ouvrir dans le navigateur"),
+        "computerReconnecting": .text("Reconnexion…"),
+        "clear": .text("Effacer"),
+        "settingsAddAction": .text("Ajouter"),
         "hermesApprovalFallback": .text("L’agent demande l’autorisation de continuer."),
         "hermesApprovalAllowOnce": .text("Autoriser une fois"),
         "hermesApprovalAllowSession": .text("Autoriser pour la session"),
@@ -2636,6 +2684,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Altro"),
         "openWebUiPromptAnswerHint": .text("Digita la risposta"),
         "openWebUiPromptSubmit": .text("Invia"),
+        "openWebUiElicitationTitle": .text("Richiesta di dati"),
+        "openWebUiElicitationDecline": .text("Rifiuta"),
+        "openWebUiElicitationYes": .text("Sì"),
+        "openWebUiElicitationNo": .text("No"),
+        "openWebUiElicitationUnsupported": .text("Conduit non può mostrare questo modulo. Rifiutalo o annullalo."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: valore non valido"),
+        "openWebUiElicitationOpenLinkHint": .text("Apri questo link per continuare:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Impossibile aprire il link."),
+        "terminalOpenInBrowserAction": .text("Apri nel browser"),
+        "computerReconnecting": .text("Riconnessione…"),
+        "clear": .text("Pulisci"),
+        "settingsAddAction": .text("Aggiungi"),
         "hermesApprovalFallback": .text("L'agente chiede il permesso di continuare."),
         "hermesApprovalAllowOnce": .text("Consenti una volta"),
         "hermesApprovalAllowSession": .text("Consenti per la sessione"),
@@ -3163,6 +3223,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("その他"),
         "openWebUiPromptAnswerHint": .text("回答を入力"),
         "openWebUiPromptSubmit": .text("送信"),
+        "openWebUiElicitationTitle": .text("入力のリクエスト"),
+        "openWebUiElicitationDecline": .text("拒否"),
+        "openWebUiElicitationYes": .text("はい"),
+        "openWebUiElicitationNo": .text("いいえ"),
+        "openWebUiElicitationUnsupported": .text("Conduit ではこのフォームを表示できません。拒否するかキャンセルしてください。"),
+        "openWebUiElicitationInvalidValue": .format("%1$@: 無効な値です"),
+        "openWebUiElicitationOpenLinkHint": .text("続行するには、このリンクを開いてください:"),
+        "openWebUiElicitationOpenLinkFailed": .text("リンクを開けませんでした。"),
+        "terminalOpenInBrowserAction": .text("ブラウザーで開く"),
+        "computerReconnecting": .text("再接続中…"),
+        "clear": .text("クリア"),
+        "settingsAddAction": .text("追加"),
         "hermesApprovalFallback": .text("エージェントが続行の許可を求めています。"),
         "hermesApprovalAllowOnce": .text("1 回だけ許可"),
         "hermesApprovalAllowSession": .text("セッション中は許可"),
@@ -3690,6 +3762,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("기타"),
         "openWebUiPromptAnswerHint": .text("답변 입력"),
         "openWebUiPromptSubmit": .text("제출"),
+        "openWebUiElicitationTitle": .text("입력 요청"),
+        "openWebUiElicitationDecline": .text("거절"),
+        "openWebUiElicitationYes": .text("예"),
+        "openWebUiElicitationNo": .text("아니요"),
+        "openWebUiElicitationUnsupported": .text("Conduit에서 이 양식을 표시할 수 없습니다. 거절하거나 취소하세요."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: 잘못된 값"),
+        "openWebUiElicitationOpenLinkHint": .text("계속하려면 이 링크를 여세요:"),
+        "openWebUiElicitationOpenLinkFailed": .text("링크를 열 수 없습니다."),
+        "terminalOpenInBrowserAction": .text("브라우저에서 열기"),
+        "computerReconnecting": .text("다시 연결 중…"),
+        "clear": .text("지우기"),
+        "settingsAddAction": .text("추가"),
         "hermesApprovalFallback": .text("에이전트가 계속 진행할 권한을 요청하고 있습니다."),
         "hermesApprovalAllowOnce": .text("한 번만 허용"),
         "hermesApprovalAllowSession": .text("세션 동안 허용"),
@@ -4217,6 +4301,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Anders"),
         "openWebUiPromptAnswerHint": .text("Typ je antwoord"),
         "openWebUiPromptSubmit": .text("Indienen"),
+        "openWebUiElicitationTitle": .text("Verzoek om invoer"),
+        "openWebUiElicitationDecline": .text("Weigeren"),
+        "openWebUiElicitationYes": .text("Ja"),
+        "openWebUiElicitationNo": .text("Nee"),
+        "openWebUiElicitationUnsupported": .text("Conduit kan dit formulier niet tonen. Weiger of annuleer het."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: ongeldige waarde"),
+        "openWebUiElicitationOpenLinkHint": .text("Open deze link om verder te gaan:"),
+        "openWebUiElicitationOpenLinkFailed": .text("De link kon niet worden geopend."),
+        "terminalOpenInBrowserAction": .text("Openen in browser"),
+        "computerReconnecting": .text("Opnieuw verbinden…"),
+        "clear": .text("Wissen"),
+        "settingsAddAction": .text("Toevoegen"),
         "hermesApprovalFallback": .text("De agent vraagt toestemming om door te gaan."),
         "hermesApprovalAllowOnce": .text("Eenmaal toestaan"),
         "hermesApprovalAllowSession": .text("Toestaan voor sessie"),
@@ -4744,6 +4840,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Inne"),
         "openWebUiPromptAnswerHint": .text("Wpisz odpowiedź"),
         "openWebUiPromptSubmit": .text("Prześlij"),
+        "openWebUiElicitationTitle": .text("Prośba o dane"),
+        "openWebUiElicitationDecline": .text("Odrzuć"),
+        "openWebUiElicitationYes": .text("Tak"),
+        "openWebUiElicitationNo": .text("Nie"),
+        "openWebUiElicitationUnsupported": .text("Conduit nie może wyświetlić tego formularza. Odrzuć go lub anuluj."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: nieprawidłowa wartość"),
+        "openWebUiElicitationOpenLinkHint": .text("Otwórz ten link, aby kontynuować:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Nie udało się otworzyć linku."),
+        "terminalOpenInBrowserAction": .text("Otwórz w przeglądarce"),
+        "computerReconnecting": .text("Ponowne łączenie…"),
+        "clear": .text("Wyczyść"),
+        "settingsAddAction": .text("Dodaj"),
         "hermesApprovalFallback": .text("Agent prosi o pozwolenie na kontynuowanie."),
         "hermesApprovalAllowOnce": .text("Zezwól raz"),
         "hermesApprovalAllowSession": .text("Zezwól w sesji"),
@@ -5271,6 +5379,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Другое"),
         "openWebUiPromptAnswerHint": .text("Введите ответ"),
         "openWebUiPromptSubmit": .text("Отправить"),
+        "openWebUiElicitationTitle": .text("Запрос данных"),
+        "openWebUiElicitationDecline": .text("Отклонить"),
+        "openWebUiElicitationYes": .text("Да"),
+        "openWebUiElicitationNo": .text("Нет"),
+        "openWebUiElicitationUnsupported": .text("Conduit не может показать эту форму. Отклоните или отмените её."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: недопустимое значение"),
+        "openWebUiElicitationOpenLinkHint": .text("Чтобы продолжить, откройте эту ссылку:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Не удалось открыть ссылку."),
+        "terminalOpenInBrowserAction": .text("Открыть в браузере"),
+        "computerReconnecting": .text("Повторное подключение…"),
+        "clear": .text("Очистить"),
+        "settingsAddAction": .text("Добавить"),
         "hermesApprovalFallback": .text("Агент запрашивает разрешение на продолжение."),
         "hermesApprovalAllowOnce": .text("Разрешить один раз"),
         "hermesApprovalAllowSession": .text("Разрешить на сеанс"),
@@ -5798,6 +5918,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Iné"),
         "openWebUiPromptAnswerHint": .text("Napíšte svoju odpoveď"),
         "openWebUiPromptSubmit": .text("Odoslať"),
+        "openWebUiElicitationTitle": .text("Žiadosť o údaje"),
+        "openWebUiElicitationDecline": .text("Odmietnuť"),
+        "openWebUiElicitationYes": .text("Áno"),
+        "openWebUiElicitationNo": .text("Nie"),
+        "openWebUiElicitationUnsupported": .text("Conduit tento formulár nedokáže zobraziť. Odmietnite ho alebo ho zrušte."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: Neplatná hodnota"),
+        "openWebUiElicitationOpenLinkHint": .text("Pokračujte otvorením tohto odkazu:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Odkaz sa nepodarilo otvoriť."),
+        "terminalOpenInBrowserAction": .text("Otvoriť v prehliadači"),
+        "computerReconnecting": .text("Obnovovanie pripojenia…"),
+        "clear": .text("Vymazať"),
+        "settingsAddAction": .text("Pridať"),
         "hermesApprovalFallback": .text("Agent žiada o povolenie pokračovať."),
         "hermesApprovalAllowOnce": .text("Povoliť raz"),
         "hermesApprovalAllowSession": .text("Povoliť pre reláciu"),
@@ -6325,6 +6457,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("其他"),
         "openWebUiPromptAnswerHint": .text("输入你的回答"),
         "openWebUiPromptSubmit": .text("提交"),
+        "openWebUiElicitationTitle": .text("请求输入"),
+        "openWebUiElicitationDecline": .text("拒绝"),
+        "openWebUiElicitationYes": .text("是"),
+        "openWebUiElicitationNo": .text("否"),
+        "openWebUiElicitationUnsupported": .text("Conduit 无法显示此表单。请拒绝或取消。"),
+        "openWebUiElicitationInvalidValue": .format("%1$@：值无效"),
+        "openWebUiElicitationOpenLinkHint": .text("打开此链接以继续："),
+        "openWebUiElicitationOpenLinkFailed": .text("无法打开链接。"),
+        "terminalOpenInBrowserAction": .text("在浏览器中打开"),
+        "computerReconnecting": .text("正在重新连接…"),
+        "clear": .text("清除"),
+        "settingsAddAction": .text("添加"),
         "hermesApprovalFallback": .text("智能体正在请求继续操作的许可。"),
         "hermesApprovalAllowOnce": .text("允许一次"),
         "hermesApprovalAllowSession": .text("本次会话允许"),
@@ -6852,6 +6996,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("其他"),
         "openWebUiPromptAnswerHint": .text("輸入你的回答"),
         "openWebUiPromptSubmit": .text("提交"),
+        "openWebUiElicitationTitle": .text("請求輸入"),
+        "openWebUiElicitationDecline": .text("拒絕"),
+        "openWebUiElicitationYes": .text("是"),
+        "openWebUiElicitationNo": .text("否"),
+        "openWebUiElicitationUnsupported": .text("Conduit 無法顯示此表單。請拒絕或取消。"),
+        "openWebUiElicitationInvalidValue": .format("%1$@：值無效"),
+        "openWebUiElicitationOpenLinkHint": .text("開啟此連結以繼續："),
+        "openWebUiElicitationOpenLinkFailed": .text("無法開啟連結。"),
+        "terminalOpenInBrowserAction": .text("在瀏覽器中開啟"),
+        "computerReconnecting": .text("正在重新連線…"),
+        "clear": .text("清除"),
+        "settingsAddAction": .text("新增"),
         "hermesApprovalFallback": .text("代理程式正在請求繼續執行的權限。"),
         "hermesApprovalAllowOnce": .text("允許一次"),
         "hermesApprovalAllowSession": .text("本次工作階段允許"),
@@ -7379,6 +7535,18 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Other"),
         "openWebUiPromptAnswerHint": .text("Type your answer"),
         "openWebUiPromptSubmit": .text("Submit"),
+        "openWebUiElicitationTitle": .text("Request for input"),
+        "openWebUiElicitationDecline": .text("Decline"),
+        "openWebUiElicitationYes": .text("Yes"),
+        "openWebUiElicitationNo": .text("No"),
+        "openWebUiElicitationUnsupported": .text("Conduit can't show this form. Decline or cancel it."),
+        "openWebUiElicitationInvalidValue": .format("%1$@: Invalid value"),
+        "openWebUiElicitationOpenLinkHint": .text("Open this link to continue:"),
+        "openWebUiElicitationOpenLinkFailed": .text("Couldn't open the link."),
+        "terminalOpenInBrowserAction": .text("Open in Browser"),
+        "computerReconnecting": .text("Reconnecting…"),
+        "clear": .text("Clear"),
+        "settingsAddAction": .text("Add"),
         "hermesApprovalFallback": .text("The agent is requesting permission to continue."),
         "hermesApprovalAllowOnce": .text("Allow Once"),
         "hermesApprovalAllowSession": .text("Allow for Session"),
@@ -7862,6 +8030,17 @@ extension ConduitStrings {
     ("openWebUiPromptOther", \.openWebUiPromptOther),
     ("openWebUiPromptAnswerHint", \.openWebUiPromptAnswerHint),
     ("openWebUiPromptSubmit", \.openWebUiPromptSubmit),
+    ("openWebUiElicitationTitle", \.openWebUiElicitationTitle),
+    ("openWebUiElicitationDecline", \.openWebUiElicitationDecline),
+    ("openWebUiElicitationYes", \.openWebUiElicitationYes),
+    ("openWebUiElicitationNo", \.openWebUiElicitationNo),
+    ("openWebUiElicitationUnsupported", \.openWebUiElicitationUnsupported),
+    ("openWebUiElicitationOpenLinkHint", \.openWebUiElicitationOpenLinkHint),
+    ("openWebUiElicitationOpenLinkFailed", \.openWebUiElicitationOpenLinkFailed),
+    ("terminalOpenInBrowserAction", \.terminalOpenInBrowserAction),
+    ("computerReconnecting", \.computerReconnecting),
+    ("clear", \.clear),
+    ("settingsAddAction", \.settingsAddAction),
     ("hermesApprovalFallback", \.hermesApprovalFallback),
     ("hermesApprovalAllowOnce", \.hermesApprovalAllowOnce),
     ("hermesApprovalAllowSession", \.hermesApprovalAllowSession),
@@ -10537,6 +10716,68 @@ extension ConduitStrings {
   ///
   /// Action that submits all answers to an Open WebUI ask-user prompt.
   public var openWebUiPromptSubmit: String { self.table.text("openWebUiPromptSubmit") }
+
+  /// Request for input
+  ///
+  /// Heading of the card for an MCP server's request for input (a form the server asks the user to fill in during an answer), shown when the server gave no name of its own.
+  public var openWebUiElicitationTitle: String { self.table.text("openWebUiElicitationTitle") }
+
+  /// Decline
+  ///
+  /// Button on the card of an MCP server's request for input (a form the server asks the user to fill in during an answer): says no to the request, telling the server the user declines to give the input. Cancel, beside it, dismisses the request without an answer.
+  public var openWebUiElicitationDecline: String { self.table.text("openWebUiElicitationDecline") }
+
+  /// Yes
+  ///
+  /// Choice for a yes-or-no field of an MCP server's form, on its request card above the composer.
+  public var openWebUiElicitationYes: String { self.table.text("openWebUiElicitationYes") }
+
+  /// No
+  ///
+  /// Choice for a yes-or-no field of an MCP server's form, on its request card above the composer.
+  public var openWebUiElicitationNo: String { self.table.text("openWebUiElicitationNo") }
+
+  /// Conduit can't show this form. Decline or cancel it.
+  ///
+  /// Shown on the card of an MCP server's request for input when the form uses a kind of field Conduit can't show. Decline and Cancel are the card's two buttons.
+  public var openWebUiElicitationUnsupported: String { self.table.text("openWebUiElicitationUnsupported") }
+
+  /// {field}: Invalid value
+  ///
+  /// Under an MCP server's form when Submit finds a field whose value doesn't fit (too long, out of range, not an email address, not a date, too many choices). {field} is the field's title as the server wrote it.
+  public func openWebUiElicitationInvalidValue(field a1: String) -> String {
+    self.table.format("openWebUiElicitationInvalidValue", [a1 as NSString])
+  }
+
+  /// Open this link to continue:
+  ///
+  /// On the card of an MCP server's request that asks the user to open a web page instead of filling in a form; the page's full address follows on the next line, and Open in Browser opens it.
+  public var openWebUiElicitationOpenLinkHint: String { self.table.text("openWebUiElicitationOpenLinkHint") }
+
+  /// Couldn't open the link.
+  ///
+  /// Under an MCP server's request to open a web page, when the page could not be opened; the request keeps waiting.
+  public var openWebUiElicitationOpenLinkFailed: String { self.table.text("openWebUiElicitationOpenLinkFailed") }
+
+  /// Open in Browser
+  ///
+  /// Action label for opening a forwarded port in the browser.
+  public var terminalOpenInBrowserAction: String { self.table.text("terminalOpenInBrowserAction") }
+
+  /// Reconnecting…
+  ///
+  /// Computer viewer: Reconnecting.
+  public var computerReconnecting: String { self.table.text("computerReconnecting") }
+
+  /// Clear
+  ///
+  /// Action to clear input or selection.
+  public var clear: String { self.table.text("clear") }
+
+  /// Add
+  ///
+  /// Read aloud for the plus button in a Settings page's bar that adds an item, such as a calendar event.
+  public var settingsAddAction: String { self.table.text("settingsAddAction") }
 
   /// The agent is requesting permission to continue.
   ///
