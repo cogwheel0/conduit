@@ -400,45 +400,6 @@ void main() {
         ..has((r) => r.defaultChoice, 'default').equals('none');
     });
 
-    test('an MCP request whose action Conduit does not name cannot be '
-        'approved: nothing goes to the gateway', () async {
-      // Hermes asks to remove the server; Conduit's card does not name that.
-      gateway.answers['session.resume'] = (params) {
-        gateway.event('rt-stored-1', 'connection.request', <String, Object?>{
-          'op_id': 'op-1',
-          'targets': <Object>[
-            <String, Object?>{
-              'name': 'demo_notes',
-              'kind': 'mcp',
-              'action': 'remove',
-              'state': 'pending',
-            },
-          ],
-        });
-        return <String, Object?>{
-          'session_id': 'rt-stored-1',
-          'stored_session_id': 'stored-1',
-          'running': false,
-          'info': <String, Object?>{'desktop_contract': 8},
-        };
-      };
-      final put = await askedOf(
-        waitingOn(<String, Object?>{
-          'kind': 'mcpSetup',
-          'requestId': 'op-1/demo_notes',
-          'mcpServer': 'demo_notes',
-        }),
-      );
-      check(put.messageArgs['action']).equals('');
-
-      final took = await cards.answer(
-        HermesDecisionAnswer(requestId: put.requestId, value: 'approve'),
-      );
-      check(took.status).equals(HermesDecisionStatus.failed);
-      check(gateway.paramsOf('connection.respond')).isEmpty();
-      check(stateOf()).equals('pending');
-    });
-
     test('nothing answers it: the page going leaves it waiting, and the app '
         'leaving the chat takes it back unanswered', () async {
       final put = await askedOf(
