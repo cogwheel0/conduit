@@ -12,7 +12,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatMessagesProvider,
         durableSend,
         pendingHermesApprovalOf,
-        resolveHermesApproval;
+        resolveHermesApproval,
+        resolveLibreChatPendingAction;
+import 'package:conduit_core/features/librechat/models/librechat_tools.dart'
+    show LibreChatToolDecision, LibreChatToolDecisionInput;
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart'
     show DirectToolApprovalDecision;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -24,6 +27,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
+    show libreChatModelCatalogProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         ActiveConversationRemapNamespace,
@@ -41,6 +46,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_server.dart';
+import 'support/fake_librechat_chat.dart';
 import 'support/fake_openai.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/mcp_fixture.dart';
@@ -660,6 +666,377 @@ void main() {
       check(ui.pending.map((r) => r.requestId)).contains(request.requestId);
       check(hermesServer.approvals).isEmpty();
       send.ignore();
+    });
+  });
+
+  group('LibreChat', () {
+    late FakeLibreChatChat libreChat;
+
+    setUp(() async {
+      libreChat = await FakeLibreChatChat.start();
+      addTearDown(libreChat.close);
+      libreChat.fake.addUser(email: 'avery@example.com', password: 'pw-avery');
+      final accounts = AccountsService(
+        runtime.container,
+        events: events,
+        turns: turns,
+      );
+      addTearDown(accounts.dispose);
+      final signedIn =
+          await LibreChatService(
+            runtime.container,
+            events: events,
+            accounts: accounts,
+          ).signIn(
+            LibreChatSignIn(
+              url: libreChat.url,
+              email: 'avery@example.com',
+              password: 'pw-avery',
+            ),
+          );
+      check(signedIn.outcome).equals(LibreChatSignInOutcome.signedIn);
+      await readSettled(
+        runtime.container,
+        libreChatModelCatalogProvider.future,
+      );
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == FakeLibreChatChat.model));
+    });
+
+    /// A run paused on one tool call allowing [allowed].
+    Map<String, dynamic> toolCall(List<String> allowed) => <String, dynamic>{
+      'actionId': 'act-tide',
+      'conversationId': 'conv-ridge',
+      'payload': <String, dynamic>{
+        'type': 'tool_approval',
+        'action_requests': <Object>[
+          <String, dynamic>{
+            'tool_call_id': 'call-tide',
+            'name': 'lookup_tide',
+            'arguments': <String, dynamic>{'harbour': 'Port Wren'},
+          },
+        ],
+        'review_configs': <Object>[
+          <String, dynamic>{
+            'tool_call_id': 'call-tide',
+            'allowed_decisions': allowed,
+          },
+        ],
+      },
+    };
+
+    /// A run paused on one question, its options valued unlike their labels.
+    Map<String, dynamic> question({bool multi = false}) => <String, dynamic>{
+      'actionId': 'act-pier',
+      'conversationId': 'conv-ridge',
+      'payload': <String, dynamic>{
+        'type': 'ask_user_question',
+        'tool_call_id': 'call-pier',
+        'question': <String, dynamic>{
+          'question': 'Which pier?',
+          'multiSelect': multi,
+          'options': <Object>[
+            <String, dynamic>{'label': 'North pier', 'value': 'north'},
+            <String, dynamic>{'label': 'South pier', 'value': 'south'},
+          ],
+        },
+      },
+    };
+
+    /// The app's own new LibreChat chat, shown in a window, its reply paused
+    /// on [action]: the card the window is asked, and the chat.
+    Future<({String chatId, UiRequest request})> pausedInApp(
+      Map<String, dynamic> action, {
+      bool restored = false,
+    }) async {
+      final opened = Completer<String>();
+      final watch = runtime.container.listen(activeConversationProvider, (
+        _,
+        next,
+      ) {
+        if (next?.id == 'conv-ridge' && !opened.isCompleted) {
+          opened.complete(next!.id);
+        }
+      }, fireImmediately: true);
+      addTearDown(watch.close);
+      durableSend(runtime.container, 'Check the tide', null).ignore();
+      await libreChat.streamOpened;
+      libreChat
+        ..created('question-tide', 'Check the tide')
+        ..text('answer-tide', 'Looking');
+      final chatId = await opened.future;
+      subscribeWindow(events, turns, 'window', <String>[chatId]);
+      if (restored) {
+        // As a reply followed again after a relaunch: the resumable
+        // stream's snapshot holds the pause.
+        libreChat.resumed(pause: action);
+      } else {
+        libreChat.paused(action);
+      }
+      return (chatId: chatId, request: await asked());
+    }
+
+    for (final (decision, text, sent) in <(String, String?, Object)>[
+      (
+        'approve',
+        null,
+        <String, dynamic>{'tool_call_id': 'call-tide', 'decision': 'approve'},
+      ),
+      (
+        'reject',
+        null,
+        <String, dynamic>{'tool_call_id': 'call-tide', 'decision': 'reject'},
+      ),
+      (
+        'edit',
+        '{"harbour": "Port Ash"}',
+        <String, dynamic>{
+          'tool_call_id': 'call-tide',
+          'decision': 'edit',
+          'editedArguments': <String, dynamic>{'harbour': 'Port Ash'},
+        },
+      ),
+      (
+        'respond',
+        'High tide at nine',
+        <String, dynamic>{
+          'tool_call_id': 'call-tide',
+          'decision': 'respond',
+          'responseText': 'High tide at nine',
+        },
+      ),
+    ]) {
+      test('a tool call is offered naming the chat, and "$decision" resumes '
+          'the run with it, once', () async {
+        final (:chatId, :request) = await pausedInApp(
+          toolCall(const ['approve', 'reject', 'edit', 'respond']),
+        );
+        check(request)
+          ..has((r) => r.kind, 'kind').equals(UiRequestKind.libreChatToolCall)
+          ..has((r) => r.messageArgs['chatId'], 'chatId').equals(chatId)
+          ..has((r) => r.detail['chatId'], 'detail.chatId').equals(chatId)
+          ..has((r) => r.messageArgs['title'], 'title').equals('lookup_tide')
+          ..has((r) => r.timeoutMs, 'timeoutMs').isNull();
+        check(request.detail['allowedDecisions'] as List)
+            .deepEquals(<String>['approve', 'reject', 'edit', 'respond']);
+        check(
+          ui.respond(
+            UiResponse(
+              requestId: request.requestId,
+              choice: decision,
+              text: text,
+            ),
+          ),
+        ).isTrue();
+        await settled(request.requestId);
+        await libreChat.resumesReach(1);
+        final body = libreChat.resumes.single as Map;
+        check(body['actionId']).equals('act-tide');
+        check(body['decisions'] as List).deepEquals(<Object>[sent]);
+        check(
+          ui.respond(
+            UiResponse(requestId: request.requestId, choice: decision),
+          ),
+        ).isFalse();
+      });
+    }
+
+    /// The app's reply the pause waits on, as the app's card finds it.
+    String pausedAnswer() => runtime.container
+        .read(chatMessagesProvider)
+        .lastWhere(
+          (m) => m.metadata?.containsKey('libreChatPendingAction') ?? false,
+        )
+        .id;
+
+    test("a question answered with one option resumes the run with the "
+        "option's value", () async {
+      final (:chatId, :request) = await pausedInApp(question(multi: false));
+      check(request)
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.libreChatQuestion)
+        ..has((r) => r.detail['chatId'], 'detail.chatId').equals(chatId)
+        ..has((r) => r.detail['multiSelect'], 'multiSelect').equals(false);
+      check(request.detail['options'] as List).deepEquals(<Object>[
+        <String, dynamic>{'label': 'North pier', 'value': 'north'},
+        <String, dynamic>{'label': 'South pier', 'value': 'south'},
+      ]);
+      ui.respond(
+        UiResponse(
+          requestId: request.requestId,
+          choice: 'options',
+          text: '[0]',
+        ),
+      );
+      await libreChat.resumesReach(1);
+      final body = libreChat.resumes.single as Map;
+      check(body['actionId']).equals('act-pier');
+      check(body['answer']).equals('north');
+    });
+
+    test('several questions come one at a time, numbered, and are sent '
+        'together', () async {
+      final (:chatId, :request) = await pausedInApp(<String, dynamic>{
+        'actionId': 'act-trip',
+        'conversationId': 'conv-ridge',
+        'payload': <String, dynamic>{
+          'type': 'ask_user_question',
+          'questions': <Object>[
+            <String, dynamic>{
+              'id': 'q-pier',
+              'question': 'Which pier?',
+              'options': <Object>[
+                <String, dynamic>{'label': 'North pier', 'value': 'north'},
+              ],
+            },
+            <String, dynamic>{
+              'id': 'q-time',
+              'question': 'What time?',
+              'options': <Object>[],
+            },
+          ],
+        },
+      });
+      check(request.messageArgs['progress']).equals('1/2');
+      ui.respond(
+        UiResponse(
+          requestId: request.requestId,
+          choice: 'options',
+          text: '[0]',
+        ),
+      );
+      final second = await asked(besides: request.requestId);
+      check(second.messageArgs['progress']).equals('2/2');
+      check(second.detail['chatId']).equals(chatId);
+      check(libreChat.resumes).isEmpty();
+      ui.respond(
+        UiResponse(requestId: second.requestId, choice: 'answer', text: 'Nine'),
+      );
+      await libreChat.resumesReach(1);
+      check((libreChat.resumes.single as Map)['answers'] as Map)
+          .deepEquals(<String, String>{'q-pier': 'north', 'q-time': 'Nine'});
+    });
+
+    test('nothing is sent when the window goes, and the card comes back '
+        'when it returns', () async {
+      final (:chatId, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+
+      events.detach('window');
+      ui.onWindowsChanged();
+      check(libreChat.resumes).isEmpty();
+
+      events.attach('window', (envelope) {
+        heard.add(envelope);
+        waiting.removeWhere((waiter) {
+          final (test, done) = waiter;
+          if (!test(envelope)) return false;
+          done.complete(envelope);
+          return true;
+        });
+      });
+      subscribeWindow(events, turns, 'window', <String>[chatId]);
+      final again = await asked(besides: request.requestId);
+      check(again.messageArgs['title']).equals('lookup_tide');
+      check(libreChat.resumes).isEmpty();
+    });
+
+    test('answered on the app\'s own card, its request goes', () async {
+      final (chatId: _, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+
+      await resolveLibreChatPendingAction(
+        runtime.container,
+        pausedAnswer(),
+        decisions: const {
+          'call-tide': LibreChatToolDecisionInput(LibreChatToolDecision.reject),
+        },
+      );
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'approve')),
+      ).isFalse();
+      check(libreChat.resumes).length.equals(1);
+    });
+
+    test('Stop takes its request away at the press, unanswered', () async {
+      final (:chatId, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+      libreChat.abortHold = Completer<void>();
+
+      final stopping = turns.stop(chatId);
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'approve')),
+      ).isFalse();
+      libreChat.abortHold!.complete();
+      await stopping;
+      check(libreChat.resumes).isEmpty();
+    });
+
+    test('leaving the chat takes its request away, unanswered', () async {
+      final (chatId: _, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+
+      runtime.container.read(activeConversationProvider.notifier).set(null);
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'approve')),
+      ).isFalse();
+      check(libreChat.resumes).isEmpty();
+    });
+
+    test('an answer that could not be sent comes back, marked failed, and '
+        'is sent once answered again', () async {
+      final (:chatId, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+      libreChat.failResumes = 1;
+
+      ui.respond(UiResponse(requestId: request.requestId, choice: 'approve'));
+      final again = await asked(besides: request.requestId);
+      check(again)
+        ..has((r) => r.messageArgs['title'], 'title').equals('lookup_tide')
+        ..has((r) => r.detail['failed'], 'failed').equals(true)
+        ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'approve'));
+      await libreChat.resumesReach(2);
+    });
+
+    test('a pause the app follows again (its stream resumed with the pause) '
+        'is offered too', () async {
+      final (:chatId, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+        restored: true,
+      );
+      check(request.detail['chatId']).equals(chatId);
+      ui.respond(UiResponse(requestId: request.requestId, choice: 'approve'));
+      await libreChat.resumesReach(1);
+    });
+
+    test('another account taking charge takes its request away, and a late '
+        'answer sends nothing', () async {
+      final (chatId: _, :request) = await pausedInApp(
+        toolCall(const ['approve', 'reject']),
+      );
+
+      await signInToOpenWebUi();
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'approve')),
+      ).isFalse();
+      check(libreChat.resumes).isEmpty();
     });
   });
 }
