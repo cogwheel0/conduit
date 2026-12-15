@@ -263,8 +263,14 @@ public final class ChatApprovalModel {
     approval.map(Shown.approval) ?? mcp.map(Shown.mcp) ?? question.map(Shown.question)
   }
 
-  /// The Direct MCP approval whose Always Allow the page is asking about.
-  public private(set) var confirming: String?
+  /// The Direct MCP approval whose Always Allow the page is asking about,
+  /// while it is still the one shown: the question goes with it (settled,
+  /// another chat, another account).
+  public var confirming: String? {
+    guard case .mcp(let mcp) = shown, mcp.requestId == alwaysAsked else { return nil }
+    return alwaysAsked
+  }
+  private var alwaysAsked: String?
 
   private var owned: Owned? {
     guard let shown else { return nil }
@@ -317,19 +323,19 @@ public final class ChatApprovalModel {
   /// shown, or an answer out). Nothing is sent until [confirmAlways].
   public func askAlways(_ requestId: String) -> McpApproval? {
     guard case .mcp(let mcp) = shown, mcp.requestId == requestId, out.isEmpty else { return nil }
-    confirming = requestId
+    alwaysAsked = requestId
     return mcp
   }
 
   /// The person did not confirm Always Allow.
-  public func cancelAlways() { confirming = nil }
+  public func cancelAlways() { alwaysAsked = nil }
 
   /// Sends Always Allow for `requestId`, once confirmed: true once the
   /// services took it.
   @discardableResult
   public func confirmAlways(_ requestId: String) async -> Bool {
     guard confirming == requestId else { return false }
-    confirming = nil
+    alwaysAsked = nil
     guard case .mcp(let mcp) = shown, mcp.requestId == requestId else { return false }
     return await respond(requestId, "allowAlways")
   }

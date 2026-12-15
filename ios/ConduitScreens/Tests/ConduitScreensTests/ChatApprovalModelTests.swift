@@ -495,6 +495,31 @@ final class ChatApprovalModelTests: XCTestCase {
       ])
   }
 
+  func testTheAlwaysQuestionGoesWithItsApproval() async {
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    // The 5-minute limit, Stop or an answer elsewhere settles it while the
+    // question is up.
+    mcp("m-1")
+    _ = model.askAlways("m-1")
+    settled("m-1")
+    XCTAssertNil(model.confirming)
+    let late = await model.confirmAlways("m-1")
+    XCTAssertFalse(late)
+    // A notification, a widget, a quick action, a shortcut or a share opens
+    // another chat.
+    mcp("m-2")
+    _ = model.askAlways("m-2")
+    chatId = "chat-shed"
+    XCTAssertNil(model.confirming)
+    chatId = "chat-orchard"
+    // Another account takes charge.
+    _ = model.askAlways("m-2")
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    XCTAssertNil(model.confirming)
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [], "no Always went out")
+  }
+
   func testOneAnswerIsOutAtATime() async {
     mcp("m-1")
     host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))

@@ -389,7 +389,7 @@
       if !shown { promptCard.forget() }
       // An Always Allow asked about for an approval no longer shown (Stop,
       // its time limit, answered elsewhere, another chat): the question goes.
-      if let alert = promptCard.confirming, approval?.confirming == nil || approval?.mcp?.requestId != approval?.confirming {
+      if let alert = promptCard.confirming, approval?.confirming == nil {
         approval?.cancelAlways()
         alert.dismiss(animated: true)
       }

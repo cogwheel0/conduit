@@ -10,7 +10,7 @@
   /// Session, Always Allow and Deny. What it holds scrolls in a window when
   /// the room is short. The buttons stay below it unless the room cannot show
   /// the title and the server line whole above them; then they scroll with
-  /// it, below the arguments, as an MCP form's do.
+  /// it, below the arguments and what went wrong, as an MCP form's do.
   final class ChatMcpApprovalView: UIView {
     /// The request and the choice pressed: `allow`, `allowSession`, `deny`.
     var onChoice: ((String, String) -> Void)?
@@ -150,14 +150,14 @@
         scrollWindow.layoutIfNeeded()
         body.layoutIfNeeded()
       }
-      // The buttons join the window when the room above them cannot show the
-      // title and the server line whole: decided from sizes that do not
-      // depend on where the buttons are now (the room the column has, less
-      // what stays below; the height each needs at this width).
+      // The buttons, with what went wrong, join the window when the room
+      // above them cannot show the title and the server line whole: decided
+      // from sizes that do not depend on where they are now (the room the
+      // column has; the height each needs at this width).
       guard !isHidden, shown != nil else { return }
       let width = column.bounds.width
       let unbounded = CGSize(width: width, height: .greatestFiniteMagnitude)
-      let below = problem.isHidden ? 0 : problem.sizeThatFits(unbounded).height + column.spacing
+      let problemHeight = problem.isHidden ? 0 : problem.sizeThatFits(unbounded).height + column.spacing
       let firstRow = title.sizeThatFits(unbounded).height + body.spacing + line.sizeThatFits(unbounded).height
       // The rows the buttons need at this width, packed now, never as the
       // column squeezes them.
@@ -167,17 +167,23 @@
         verticalFittingPriority: .fittingSizeLevel
       ).height
       if rows > 0, let wanted = HermesQuestionLayout.inWindow(
-        room: Double(column.bounds.height - below), outside: Double(rows + column.spacing), must: Double(firstRow)),
+        room: Double(column.bounds.height), outside: Double(problemHeight + rows + column.spacing),
+        must: Double(firstRow)),
         wanted != buttonsInWindow
       {
         buttonsInWindow = wanted
+        // What went wrong goes with the buttons, just above them: at the
+        // largest sizes it alone can be taller than the room.
+        problem.removeFromSuperview()
         buttons.removeFromSuperview()
         if wanted {
+          body.addArrangedSubview(problem)
           body.addArrangedSubview(buttons)
           body.setCustomSpacing(8, after: arguments)
           // The buttons are below, out of sight: the window says it scrolls.
           DispatchQueue.main.async { [weak self] in self?.scrollWindow.flashScrollIndicators() }
         } else {
+          column.addArrangedSubview(problem)
           column.addArrangedSubview(buttons)
         }
         setNeedsLayout()
