@@ -45,8 +45,26 @@ extension _SocketForms on SocketService {
   /// The connection went (it dropped, or this service was replaced): every
   /// request the server waits on here has ended. Open WebUI waits for this
   /// session only, and gives up once it goes; an answer sent later, over a
-  /// new connection, reaches nothing.
+  /// new connection, reaches nothing. That includes a request a send still
+  /// buffers for its stream (one asked with an acknowledgement), which is
+  /// dropped; the rest of the buffer stays for the stream to replay.
   void _endAllInteractions() {
+    for (final scope in _bufferScopes) {
+      scope.events.removeWhere((event) {
+        if (event.$2 == null) return false;
+        // Its room back: an event admitted is within the per-event bound,
+        // so this is what it was counted as.
+        scope.estimatedBytes = math.max(
+          0,
+          scope.estimatedBytes -
+              _estimateRetainedPayloadBytes(
+                event.$1,
+                stopAfter: SocketService.maxBufferedEventBytes,
+              ),
+        );
+        return true;
+      });
+    }
     final waiting = [for (final ends in _interactionEnds.values) ...ends];
     _interactionEnds.clear();
     for (final ended in waiting) {

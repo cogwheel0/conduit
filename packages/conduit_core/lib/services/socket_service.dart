@@ -655,12 +655,6 @@ class SocketService {
 
   SocketChatHandoffHandler? _chatHandoffHandler;
 
-  /// Whether MCP elicitation requests (`request:elicitation`) go to the
-  /// chat's stream, whose host draws a form for them. Off, they are
-  /// cancelled on arrival. Set by the owner that ties the service to an
-  /// account.
-  bool answersElicitation = false;
-
   static const String _takenKey = 'conduit:interaction_taken';
 
   /// Who waits for the server's end of an interactive request, by its id
@@ -1720,11 +1714,6 @@ class SocketService {
       // read, and no user terminal open for the shell tools.
       'request:terminal' => const <String, dynamic>{},
       'request:terminal:state' => const <String, dynamic>{'connected': false},
-      // MCP elicitation, where the host has no form for it: cancelling
-      // lets the tool go on.
-      'request:elicitation' when !answersElicitation => const <String, dynamic>{
-        'action': 'cancel',
-      },
       // Conduit shows no voice avatar, so a gesture has nothing to play.
       'voice:play_animation' => const <String, dynamic>{
         'status': 'unavailable',
@@ -1738,10 +1727,6 @@ class SocketService {
       return;
     }
     if (type == 'request:interaction:done') _endInteraction(event);
-    // Says an interactive request was answered or timed out on the server.
-    // Conduit's prompts keep their own deadline; only an MCP form, which a
-    // host that draws them holds, is taken down by it.
-    if (type == 'request:interaction:done' && !answersElicitation) return;
 
     // Open WebUI 0.13.5 names it `machines:changed`.
     if (type == 'terminals:changed' || type == 'machines:changed') {

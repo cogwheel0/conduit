@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import 'openwebui_elicitation_card.dart';
 
 class OpenWebUiPromptOverlay extends StatefulWidget {
   const OpenWebUiPromptOverlay({
@@ -18,11 +19,15 @@ class OpenWebUiPromptOverlay extends StatefulWidget {
     required this.prompt,
     this.onAnswer,
     this.onDecision,
+    this.onElicit,
   });
 
   final OpenWebUiComposerPrompt prompt;
   final FutureOr<void> Function(Map<String, dynamic> answers)? onAnswer;
   final FutureOr<void> Function(bool approved)? onDecision;
+
+  /// An MCP server's form answered, in Open WebUI's shape.
+  final FutureOr<void> Function(Map<String, dynamic> response)? onElicit;
 
   @override
   State<OpenWebUiPromptOverlay> createState() => _OpenWebUiPromptOverlayState();
@@ -100,6 +105,13 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.prompt.kind == OpenWebUiComposerPromptKind.elicitation &&
+        widget.prompt.elicitation != null) {
+      return OpenWebUiElicitationCard(
+        prompt: widget.prompt,
+        onRespond: (response) => widget.onElicit?.call(response),
+      );
+    }
     final l10n = AppLocalizations.of(context)!;
     final semanticsLabel =
         widget.prompt.kind == OpenWebUiComposerPromptKind.askUser
@@ -118,8 +130,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
           context,
           approval: false,
         ),
-        // Never held here: the phone's socket cancels an MCP server's
-        // request on arrival (`SocketService.answersElicitation` is off).
+        // Drawn by OpenWebUiElicitationCard, above.
         OpenWebUiComposerPromptKind.elicitation => const SizedBox.shrink(),
       },
     );
