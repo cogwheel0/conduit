@@ -738,6 +738,9 @@ public struct PageNotices: Equatable, Sendable {
   /// The composer's latest notice, passing over the message box until its
   /// time is up, its action is pressed, or a newer one takes its place.
   public private(set) var passing: Notice?
+  /// How much longer it passes, counting only time it can be seen: 4 seconds,
+  /// as Flutter's snack bar, or 8 with an action, to reach it.
+  public private(set) var passingLeft: TimeInterval = 0
 
   public init() {}
 
@@ -745,11 +748,14 @@ public struct PageNotices: Equatable, Sendable {
   public var isEmpty: Bool { waiting.isEmpty }
 
   /// The composer's notice `revision`, said once.
-  public mutating func composer(_ text: String?, action: String?, revision: Int) {
+  /// The composer's notice `revision`, said once, for the page's
+  /// `conversation` it came in.
+  public mutating func composer(_ text: String?, action: String?, revision: Int, conversation: Int? = nil) {
     guard revision > said else { return }
     said = revision
     guard let text else { return }
-    passing = Notice(text: text, action: action, revision: revision)
+    passing = Notice(text: text, action: action, revision: revision, conversation: conversation)
+    passingLeft = action == nil ? 4 : 8
   }
 
   /// The passing notice's action pressed: the revision to hand back, once.
@@ -759,9 +765,26 @@ public struct PageNotices: Equatable, Sendable {
     return notice.revision
   }
 
-  /// The passing notice `revision`'s time is up; a newer one stays.
-  public mutating func dismiss(revision: Int?) {
-    if passing?.revision == revision { passing = nil }
+  /// `elapsed` seconds went by: they count only if the notice could be
+  /// `seen` (no sheet, picker or alert over the page, the page and the app in
+  /// front); VoiceOver on it (`held`) keeps it at least two seconds more;
+  /// and it goes when the page shows another `conversation` than its own.
+  /// True when it went.
+  public mutating func passed(_ elapsed: TimeInterval, seen: Bool, held: Bool, conversation: Int?) -> Bool {
+    guard let notice = passing else { return false }
+    if let own = notice.conversation, let conversation, own != conversation {
+      passing = nil
+      return true
+    }
+    if held {
+      passingLeft = max(passingLeft, 2)
+      return false
+    }
+    guard seen else { return false }
+    passingLeft -= elapsed
+    guard passingLeft <= 0 else { return false }
+    passing = nil
+    return true
   }
 
   /// What the capsule over the message box says.

@@ -13,7 +13,7 @@ final class PageNoticesTests: XCTestCase {
     XCTAssertEqual(notices.passing, PageNotices.Notice(text: "Voice input is not available", revision: 1))
     XCTAssertNil(notices.next(canPresent: true), "no alert")
     XCTAssertTrue(notices.isEmpty)
-    notices.dismiss(revision: 1)
+    XCTAssertTrue(notices.passed(4, seen: true, held: false, conversation: nil))
     XCTAssertNil(notices.passing)
     notices.composer("Voice input is not available", action: nil, revision: 1)
     XCTAssertNil(notices.passing, "said once")
@@ -24,9 +24,6 @@ final class PageNoticesTests: XCTestCase {
     notices.composer("The draft could not be saved", action: "Retry", revision: 4)
     notices.composer("The draft could not be saved", action: "Retry", revision: 5)
     XCTAssertEqual(notices.passing?.revision, 5)
-    // The older one's time running out leaves the newer.
-    notices.dismiss(revision: 4)
-    XCTAssertEqual(notices.passing?.revision, 5)
     XCTAssertEqual(notices.act(), 5)
     XCTAssertNil(notices.act(), "once")
     XCTAssertNil(notices.passing)
@@ -36,6 +33,29 @@ final class PageNoticesTests: XCTestCase {
     // Gone with the page (no words): what passes stays until its time is up.
     notices.composer(nil, action: nil, revision: 7)
     XCTAssertEqual(notices.passing?.revision, 6)
+  }
+
+  /// A notice's time runs only while it can be seen: not under a sheet, a
+  /// picker or an alert, not while the page has stepped aside or the app is
+  /// in the background. VoiceOver on it holds it at least two seconds more,
+  /// and it goes when the page shows another chat than the one it came in.
+  func testANoticesTimeRunsOnlyWhileItCanBeSeen() {
+    var notices = PageNotices()
+    notices.composer("The draft could not be saved", action: "Retry", revision: 1, conversation: 3)
+    XCTAssertFalse(notices.passed(100, seen: false, held: false, conversation: 3), "covered: its time waits")
+    XCTAssertFalse(notices.passed(7.9, seen: true, held: false, conversation: 3))
+    XCTAssertTrue(notices.passed(0.2, seen: true, held: false, conversation: 3), "8 seconds seen, with an action")
+    XCTAssertNil(notices.passing)
+
+    notices.composer("Voice input is not available", action: nil, revision: 2, conversation: 3)
+    XCTAssertFalse(notices.passed(3.9, seen: true, held: false, conversation: 3))
+    XCTAssertFalse(notices.passed(5, seen: true, held: true, conversation: 3), "VoiceOver on it")
+    XCTAssertFalse(notices.passed(1.9, seen: true, held: false, conversation: 3), "two seconds more once it leaves")
+    XCTAssertTrue(notices.passed(0.2, seen: true, held: false, conversation: 3))
+
+    notices.composer("The draft could not be saved", action: "Retry", revision: 3, conversation: 3)
+    XCTAssertTrue(notices.passed(0, seen: false, held: false, conversation: 4), "another chat: it goes")
+    XCTAssertNil(notices.passing)
   }
 
   func testThePagesOwnNoticesStillWaitForAnAlert() {
@@ -57,7 +77,7 @@ final class PageNoticesTests: XCTestCase {
     XCTAssertEqual(
       notices.capsule(dictation: "Recording 0:05", status: "Responding"),
       PageNotices.Capsule(text: "Your recording could not be saved", action: nil, wide: true))
-    notices.dismiss(revision: 1)
+    _ = notices.passed(4, seen: true, held: false, conversation: nil)
     XCTAssertEqual(
       notices.capsule(dictation: "Recording 0:09", status: "Responding"),
       PageNotices.Capsule(text: "Recording 0:09", action: nil, wide: false))

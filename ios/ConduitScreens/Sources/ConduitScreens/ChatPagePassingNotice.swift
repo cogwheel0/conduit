@@ -8,55 +8,62 @@
   /// typing goes on. VoiceOver hears the words once without its focus
   /// moving, and the action is a button in the capsule while it shows.
   extension ChatPageContentController {
-    /// How long a notice passes, as Flutter's snack bar; one with an action
-    /// longer, to reach it.
-    private static let passes: TimeInterval = 4
-    private static let passesWithAction: TimeInterval = 8
+    /// How often the notice's time is counted.
+    private static let tick: TimeInterval = 0.25
 
     /// A newer notice from the composer: shown in the capsule, heard once
     /// (not again for the same words, as a failure on every keystroke
-    /// would), and gone when its time is up.
+    /// would), and gone when its time is up, which runs only while it can be
+    /// seen ([noticeSeen]).
     func sayPassing() {
-      noticeTimer?.invalidate()
-      noticeTimer = nil
       showStatus()
       guard let passing = notices.passing else {
         noticeHeard = nil
+        stopNoticeClock()
         return
       }
       if passing.text != noticeHeard {
         noticeHeard = passing.text
         UIAccessibility.post(notification: .announcement, argument: passing.text)
       }
-      schedulePassing(passing.revision, after: passing.action == nil ? Self.passes : Self.passesWithAction)
-    }
-
-    private func schedulePassing(_ revision: Int?, after delay: TimeInterval) {
-      let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-        MainActor.assumeIsolated { self?.passingEnded(revision) }
+      guard noticeTimer == nil else { return }
+      let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated { self?.noticeTicked() }
       }
       RunLoop.main.add(timer, forMode: .common)
       noticeTimer = timer
     }
 
-    /// Its time is up, unless VoiceOver is on it: it stays while it is.
-    private func passingEnded(_ revision: Int?) {
-      if noticeBar.action.accessibilityElementIsFocused() || noticeBar.label.accessibilityElementIsFocused() {
-        schedulePassing(revision, after: 2)
-        return
-      }
-      noticeTimer = nil
-      notices.dismiss(revision: revision)
-      if notices.passing == nil { noticeHeard = nil }
+    /// Whether the capsule can be seen now: the page in its window and the
+    /// app in front (not stepped aside to Flutter's page, not in the
+    /// background), and nothing presented over it (a sheet, a picker or an
+    /// alert covers the capsule).
+    var noticeSeen: Bool {
+      guard let window = view.window, window.windowScene?.activationState == .foregroundActive,
+        !noticeBar.isHidden
+      else { return false }
+      guard let over = presentedViewController else { return true }
+      return over.isBeingDismissed
+    }
+
+    private func noticeTicked() {
+      let held = noticeBar.action.accessibilityElementIsFocused() || noticeBar.label.accessibilityElementIsFocused()
+      guard notices.passed(Self.tick, seen: noticeSeen, held: held, conversation: model?.conversation) else { return }
+      noticeHeard = nil
+      stopNoticeClock()
       showStatus()
+    }
+
+    private func stopNoticeClock() {
+      noticeTimer?.invalidate()
+      noticeTimer = nil
     }
 
     /// The action pressed: handed to the app once, and the notice goes. The
     /// message box keeps the keyboard.
     func noticeActed() {
       guard let revision = notices.act() else { return }
-      noticeTimer?.invalidate()
-      noticeTimer = nil
+      stopNoticeClock()
       noticeHeard = nil
       handOff?(.composerNoticeAction(revision))
       showStatus()
@@ -67,20 +74,16 @@
   /// hugging its few words in the middle, or the composer's passing notice,
   /// a sentence across the page's width with its action (Retry) beside it,
   /// or under it (wrapping, if it must) when beside would leave the words
-  /// too narrow. It is never taller than [maximumHeight]: past that the
-  /// words scroll inside it, and it flashes its scroll bar to say so.
+  /// too narrow. When it is held shorter than its words (the page caps it
+  /// at a third of its height), the words scroll inside it, and it flashes
+  /// its scroll bar to say so.
   final class ChatNoticeCapsule: UIVisualEffectView {
     let label = UILabel()
     let action = UIButton(configuration: .plain())
     var onAction: (() -> Void)?
-    /// A finite default: Auto Layout misreads an infinite constant.
-    var maximumHeight: CGFloat = 10_000 {
-      didSet { if cap.constant != maximumHeight { cap.constant = maximumHeight } }
-    }
     /// The words, scrolling when the capsule is at its cap.
     let words = UIScrollView()
     private let row = UIStackView()
-    private var cap: NSLayoutConstraint!
     private var flashedFor: String?
     private var across: NSLayoutConstraint?
     private var wide = false
@@ -128,9 +131,7 @@
       row.spacing = 4
       row.translatesAutoresizingMaskIntoConstraints = false
       contentView.addSubview(row)
-      cap = heightAnchor.constraint(lessThanOrEqualToConstant: maximumHeight)
       NSLayoutConstraint.activate([
-        cap,
         row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
         row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
         row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),

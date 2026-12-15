@@ -674,6 +674,9 @@
         queueRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         recordingsRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+        // At most a third of the page's height, whatever it becomes (a turn
+        // to landscape, Split View), so the message box stays in sight.
+        noticeBar.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 1.0 / 3),
         stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
       wirePrompt()
@@ -1045,9 +1048,6 @@
       }
       let says = notices.capsule(dictation: dictating, status: status)
       let said = says.text
-      // The composer's sentence across the page, at most a third of its
-      // height, so the message box and its words stay in sight.
-      noticeBar.maximumHeight = max(88, view.bounds.height / 3)
       noticeBar.show(said, action: says.action, wide: says.wide)
       let hidden = said == nil
       if noticeBar.isHidden != hidden {
@@ -1066,7 +1066,8 @@
     private func sayNotice() {
       let before = notices
       notices.composer(
-        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision)
+        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision,
+        conversation: model?.conversation)
       guard notices != before else { return }
       PageLog.log.notice("composer-notice")
       sayPassing()
