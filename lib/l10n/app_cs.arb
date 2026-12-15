@@ -6881,6 +6881,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "Náročnost tohoto modelu: {level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "Tento model čerpá z tarifu na jeden požadavek přibližně {multiplier} oproti modelu {model}.",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "zdarma",
   "hermesContextLevelLow": "nízká",
   "hermesContextLevelMedium": "střední",

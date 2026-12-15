@@ -234,6 +234,51 @@ void main() {
     }
   });
 
+  // Hermes 0.23.6 replaced the usage level with a cost multiplier against a
+  // base model, on usage-window plans.
+  test("a window plan's cost multiplier stands where the level was", () {
+    HermesProviderPlan? plan(String model, {String kind = 'usage_window'}) =>
+        hermesDesktopContextReport(
+          usage: Map.of(_legacyUsage),
+          modelOptions: {
+            'model': model,
+            'provider': 'nous',
+            'providers': [
+              {
+                'slug': 'nous',
+                'name': 'Synthetic Portal',
+                'is_current': true,
+                'plan_usage': {
+                  'kind': kind,
+                  'plan': 'Synthetic Plus',
+                  'subscription_model_ids': ['synthetic-sub'],
+                },
+                'usage_multipliers': {
+                  'synthetic-large': 3.0,
+                  'synthetic-sub': 2.0,
+                  'synthetic-wild': 1e9,
+                },
+                'usage_basis': 'synthetic-small',
+                'usage_basis_name': 'Synthetic Small',
+                'usage_free_models': ['synthetic-free', 'synthetic-sub'],
+              },
+            ],
+          },
+        ).providerPlan;
+
+    check(plan('synthetic-large')!)
+      ..has((it) => it.usageMultiplier, 'multiplier').equals(3.0)
+      ..has((it) => it.usageBasis, 'basis').equals('Synthetic Small')
+      ..has((it) => it.usageLevel, 'level').isNull();
+    check(plan('synthetic-free')!.usageLevel).equals('free');
+    // Billed to the account's subscription: neither Free nor a multiplier.
+    check(plan('synthetic-sub')!)
+      ..has((it) => it.usageLevel, 'level').isNull()
+      ..has((it) => it.usageMultiplier, 'multiplier').isNull();
+    check(plan('synthetic-wild')!.usageMultiplier).isNull();
+    check(plan('synthetic-large', kind: 'credits')?.usageMultiplier).isNull();
+  });
+
   test('unavailable bars and a plain provider add nothing', () {
     final report = hermesDesktopContextReport(
       usage: Map.of(_legacyUsage),
