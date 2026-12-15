@@ -16,7 +16,7 @@ struct HermesClarifyDraft: Equatable {
   /// when skipped or empty.
   func answer(multiSelect: Bool) -> String? {
     if skipped { return nil }
-    let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let typed = text.trimmingCharacters(in: Self.whitespace)
     if multiSelect {
       let values = choices.map(Self.bare) + (typed.isEmpty ? [] : [typed])
       guard !values.isEmpty else { return nil }
@@ -33,11 +33,21 @@ struct HermesClarifyDraft: Equatable {
 
   /// `choice` without the "(Recommended)" label Hermes adds to one.
   static func bare(_ choice: String) -> String {
-    let trimmed = choice.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = choice.trimmingCharacters(in: Self.whitespace)
     let label = "(Recommended)"
     guard trimmed.lowercased().hasSuffix(label.lowercased()) else { return trimmed }
-    return String(trimmed.dropLast(label.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    return String(trimmed.dropLast(label.count)).trimmingCharacters(in: Self.whitespace)
   }
+
+  /// What Dart's `String.trim()` takes off, exactly: Unicode's White_Space
+  /// and the byte-order mark. Foundation's `.whitespacesAndNewlines` lacks
+  /// U+FEFF and adds U+200B.
+  static let whitespace: CharacterSet = {
+    var set = CharacterSet(charactersIn: "\u{9}\u{A}\u{B}\u{C}\u{D}\u{20}\u{85}\u{A0}\u{1680}")
+    set.insert(charactersIn: Unicode.Scalar(0x2000)!...Unicode.Scalar(0x200A)!)
+    set.insert(charactersIn: "\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}")
+    return set
+  }()
 
   /// What the form sends: one answer per question still open, in order (nil
   /// for a skipped or empty one). Locked questions are left out, so their

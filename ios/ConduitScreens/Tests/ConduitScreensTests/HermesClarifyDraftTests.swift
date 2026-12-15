@@ -18,35 +18,57 @@ final class HermesClarifyDraftTests: XCTestCase {
     .deletingLastPathComponent()
     .appendingPathComponent("packages/conduit_core/test/fixtures/hermes_clarify_answers.json")
 
+  /// The file's shape. Read with `JSONDecoder`: `JSONSerialization` drops a
+  /// byte-order mark at the start of a string, which one case is about.
+  private struct File: Decodable {
+    struct Question: Decodable {
+      let id: String
+      let choices: [String]
+      let multiSelect: Bool
+      let locked: Bool
+    }
+    struct Draft: Decodable {
+      let choices: [String]
+      let text: String
+      let skipped: Bool
+    }
+    struct Expected: Decodable {
+      let answers: [String: String?]
+      let settles: [String: Bool]
+      let ready: Bool
+    }
+    struct Case: Decodable {
+      let name: String
+      let questions: [Question]
+      let drafts: [String: Draft]
+      let expected: Expected
+    }
+    let cases: [Case]
+  }
+
   func testTheCoresCasesHold() throws {
-    let file = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as? [String: Any])
-    let cases = try XCTUnwrap(file["cases"] as? [[String: Any]])
-    XCTAssertEqual(cases.count, 16)
+    let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: Self.fixture)).cases
+    XCTAssertEqual(cases.count, 19)
     for testCase in cases {
-      let name = try XCTUnwrap(testCase["name"] as? String)
-      let questions = try XCTUnwrap(testCase["questions"] as? [[String: Any]]).map { raw in
+      let name = testCase.name
+      let questions = testCase.questions.map {
         ChatApprovalModel.ClarifyQuestion(
-          id: raw["id"] as! String, text: raw["id"] as! String,
-          choices: (raw["choices"] as! [String]).map { .init(value: $0, label: $0, recommended: false) },
-          multiSelect: raw["multiSelect"] as! Bool, locked: raw["locked"] as! Bool, lockedAnswer: nil)
+          id: $0.id, text: $0.id, choices: $0.choices.map { .init(value: $0, label: $0, recommended: false) },
+          multiSelect: $0.multiSelect, locked: $0.locked, lockedAnswer: nil)
       }
-      let drafts = try XCTUnwrap(testCase["drafts"] as? [String: [String: Any]]).mapValues { raw in
-        HermesClarifyDraft(
-          choices: raw["choices"] as! [String], text: raw["text"] as! String, skipped: raw["skipped"] as! Bool)
+      let drafts = testCase.drafts.mapValues {
+        HermesClarifyDraft(choices: $0.choices, text: $0.text, skipped: $0.skipped)
       }
-      let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
       let answers = HermesClarifyDraft.answers(questions, drafts)
       let sent = Dictionary(uniqueKeysWithValues: answers.map { ($0.questionId, $0.answer) })
-      let wanted = try XCTUnwrap(expected["answers"] as? [String: Any]).mapValues { $0 as? String }
-      XCTAssertEqual(sent, wanted, name)
+      XCTAssertEqual(sent, testCase.expected.answers, name)
       XCTAssertEqual(answers.map(\.questionId), questions.filter { !$0.locked }.map(\.id), "\(name): in order")
       let settles = Dictionary(
         uniqueKeysWithValues: questions.filter { !$0.locked }.map {
           ($0.id, (drafts[$0.id] ?? HermesClarifyDraft()).settles(multiSelect: $0.multiSelect))
         })
-      XCTAssertEqual(settles, try XCTUnwrap(expected["settles"] as? [String: Bool]), name)
-      XCTAssertEqual(HermesClarifyDraft.ready(questions, drafts), expected["ready"] as? Bool, name)
+      XCTAssertEqual(settles, testCase.expected.settles, name)
+      XCTAssertEqual(HermesClarifyDraft.ready(questions, drafts), testCase.expected.ready, name)
     }
   }
 }

@@ -500,6 +500,91 @@
         "settles": {},
         "ready": false
       }
+    },
+    {
+      "name": "only a byte-order mark typed is nothing (Dart's trim removes U+FEFF)",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "﻿",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": null
+        },
+        "settles": {
+          "q0": false
+        },
+        "ready": false
+      }
+    },
+    {
+      "name": "a zero-width space is kept (Dart's trim does not remove U+200B)",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "​",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "​"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "a recommended choice wrapped in byte-order marks is sent bare",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "﻿Teal (Recommended)﻿"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "﻿Teal (Recommended)﻿"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
     }
   ]
 }
