@@ -556,17 +556,28 @@
         body.layoutIfNeeded()
       }
       // The question's first part must show whole: the secure field, or a
-      // form's first question with its first choice (or its field). When
-      // the window cannot hold it below the title, prompt and hint, those
-      // scroll in the window with it; back above it once there is room.
+      // form's first question with its first choice (or its field); an MCP
+      // set-up has none. When the room above the buttons cannot hold it and
+      // the title, prompt and hint, those scroll in the window with it, so
+      // all of it can be read; back above it once there is room. Every size
+      // is one that does not depend on where they are now: what the column
+      // has, less what stays below, and what each needs at this width.
       let window = scrollWindow.bounds.height
       let must = mustShow()
-      let outside = [headerRow, prompt, hint].filter { !$0.isHidden }
-        .reduce(CGFloat(0)) { $0 + $1.bounds.height + column.spacing }
-      let wanted = inWindow ? window + 0.5 < outside + must.height : window + 0.5 < must.height
-      if wanted != inWindow {
-        hold(inWindow: wanted)
-        return
+      if !isHidden, shown != nil {
+        let tiers: [UIView] = [headerRow, prompt, scrollWindow, hint]
+        let below = column.arrangedSubviews.filter { !$0.isHidden && !tiers.contains($0) }
+          .reduce(CGFloat(0)) { $0 + $1.bounds.height + column.spacing }
+        let outside = [headerRow, prompt, hint].filter { !$0.isHidden }.reduce(CGFloat(0)) {
+          $0 + needed($1, width: width) + column.spacing
+        }
+        if let wanted = HermesQuestionLayout.inWindow(
+          room: Double(column.bounds.height - below), outside: Double(outside), must: Double(must.height)),
+          wanted != inWindow
+        {
+          hold(inWindow: wanted)
+          return
+        }
       }
       // The field being typed in stays in view as the window shrinks.
       if let editing, editing.isDescendant(of: body) {
@@ -589,6 +600,17 @@
       startedFor = now
       let start = must.maxY > window ? min(must.minY, must.maxY - window) : 0
       scrollWindow.contentOffset.y = min(max(0, start), max(0, fits - window))
+    }
+
+    /// The height `view` needs at `width`, wherever it is now.
+    private func needed(_ view: UIView, width: CGFloat) -> CGFloat {
+      if let label = view as? UILabel {
+        return label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+      }
+      return view.systemLayoutSizeFitting(
+        CGSize(width: width, height: 0), withHorizontalFittingPriority: .required,
+        verticalFittingPriority: .fittingSizeLevel
+      ).height
     }
 
     /// Where the question's first part is in the window's body: the secure
