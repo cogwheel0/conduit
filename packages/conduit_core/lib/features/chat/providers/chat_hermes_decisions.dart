@@ -54,6 +54,12 @@ final class HermesPendingDecision {
   bool get isForm =>
       kind == HermesDecisionKind.clarification && questions.isNotEmpty;
 
+  /// Whether the question may be approved here: an MCP request only when
+  /// its card names the action, which approving runs.
+  bool get canApprove =>
+      kind != HermesDecisionKind.mcpSetup ||
+      kHermesNamedMcpActions.contains(mcpAction);
+
   /// Whether the answer must never be shown or kept: a password or a secret.
   bool get sensitive =>
       kind == HermesDecisionKind.sudo || kind == HermesDecisionKind.secret;
@@ -283,6 +289,11 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   if (admission == null || !ownsDesktop(service)) {
     return HermesDecisionAnswerOutcome.failed;
   }
+  // A window or page that still offers Set Up for an action no card names
+  // (a removal, say) cannot approve it.
+  if (value == 'approve' && !decision.canApprove) {
+    return HermesDecisionAnswerOutcome.failed;
+  }
   try {
     await service.respondToDecision(
       runtimeId: decision.runtimeId,
@@ -305,19 +316,76 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
 }
 
 /// Marks the question [requestId] on message [messageId] resolved, which
-/// closes its card.
+/// closes its card: on every row of the chat that asks it in the same
+/// session. A chat reopened while its turn waits holds it twice, as saved
+/// and as the running turn's row the resume replays it onto.
 void closeHermesDecision(dynamic ref, String messageId, String requestId) {
-  (ref.read(
-    chatMessagesProvider.notifier,
-  ) as ChatMessagesNotifier).updateMessageById(messageId, (message) {
-    final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
-    final current = metadata[kHermesDecisionMeta];
-    if (current is Map && current['requestId'] == requestId) {
-      metadata[kHermesDecisionMeta] = {
-        ...current.cast<String, dynamic>(),
-        'state': 'resolved',
-      };
+  final notifier =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final asked = messages
+      .where((message) => message.id == messageId)
+      .firstOrNull;
+  final session = asked == null ? null : _decisionSession(asked);
+  for (final message in messages) {
+    final decision = message.metadata?[kHermesDecisionMeta];
+    if (decision is! Map ||
+        decision['requestId'] != requestId ||
+        (message.id != messageId &&
+            (decision['state'] != 'pending' ||
+                session == null ||
+                _decisionSession(message) != session))) {
+      continue;
     }
-    return message.copyWith(metadata: metadata);
-  });
+    notifier.updateMessageById(message.id, (message) {
+      final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
+      final current = metadata[kHermesDecisionMeta];
+      if (current is Map && current['requestId'] == requestId) {
+        metadata[kHermesDecisionMeta] = {
+          ...current.cast<String, dynamic>(),
+          'state': 'resolved',
+        };
+      }
+      return message.copyWith(metadata: metadata);
+    });
+  }
+}
+
+/// Applies a Hermes turn's [updater] to its row [messageId]. A question the
+/// update closes (Hermes settled it: answered elsewhere, expired or
+/// withdrawn) closes on the chat's other rows that ask it too.
+void updateHermesTurnRow(
+  dynamic ref,
+  String messageId,
+  ChatMessage Function(ChatMessage) updater,
+) {
+  String? open(ChatMessage? message) =>
+      switch (message?.metadata?[kHermesDecisionMeta]) {
+        {'state': 'pending', 'requestId': final String id} => id,
+        _ => null,
+      };
+  // From the end, where the turn's row is: this runs on every update.
+  ChatMessage? row() {
+    final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    for (var i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].id == messageId) return messages[i];
+    }
+    return null;
+  }
+
+  final before = open(row());
+  (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+      .updateMessageById(messageId, updater);
+  if (before != null && open(row()) == null) {
+    closeHermesDecision(ref, messageId, before);
+  }
+}
+
+/// The gateway session a row's question was asked in.
+String? _decisionSession(ChatMessage message) {
+  final decision = message.metadata?[kHermesDecisionMeta];
+  return _nonEmptyDecisionString(
+        decision is Map ? decision['storedSessionId'] : null,
+      ) ??
+      _nonEmptyDecisionString(message.metadata?['hermesSessionId']);
 }

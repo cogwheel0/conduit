@@ -111,6 +111,17 @@ final class HermesPromptSettled extends HermesRunEvent {
 
 enum HermesDecisionKind { clarification, sudo, secret, mcpSetup }
 
+/// The MCP connection actions Conduit's cards name, and so the only ones it
+/// may approve. Hermes adds actions (1.0.1 added `disable` and `remove`); a
+/// card for one not listed here can only be declined.
+const kHermesNamedMcpActions = <String>{
+  'authorize',
+  'connect',
+  'enable',
+  'install',
+  'reconnect',
+};
+
 /// A Desktop Gateway request that needs a structured user response.
 final class HermesDecisionRequested extends HermesRunEvent {
   const HermesDecisionRequested({

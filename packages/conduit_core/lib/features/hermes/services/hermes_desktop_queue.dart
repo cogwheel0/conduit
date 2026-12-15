@@ -60,7 +60,11 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       });
     final turns = <HermesQueuedTurn>[
       for (final row in rows)
-        if (row['status'] == 'queued' && row['steering'] != true)
+        if (row['status'] == 'queued' &&
+            row['steering'] != true &&
+            // Model-facing input (a widget intent, a goal control) that no
+            // client shows as a prompt.
+            row['display_kind'] != 'hidden')
           if (validateHermesOpaqueIdentifier(row['admission_id'])
               case final id?)
             HermesQueuedTurn(
