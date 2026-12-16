@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -73,6 +74,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_database.dart';
 
 part 'chat_page_compare_context.dart';
+part 'chat_page_compare_fakes.dart';
 
 /// "Compare models" through the page that really admits the turn: a refusal
 /// is explained and the composer keeps what the user wrote.
@@ -141,6 +143,7 @@ void main() {
     DirectConnectionProfile? directProfile,
     List<ChatMessage> transcript = const <ChatMessage>[],
     String? followUp,
+    String? visualizationMessage,
     List<Override> overrides = const <Override>[],
     void Function(ProviderContainer container)? whileSending,
   }) async {
@@ -239,6 +242,15 @@ void main() {
 
     if (followUp != null) {
       await tester.tap(find.text(followUp));
+      await settle(tester);
+      return container;
+    }
+    if (visualizationMessage != null) {
+      // As a chart's `sendMessage` does once the user agrees.
+      final scope = tester.widget<VisualizationMessageScope>(
+        find.byType(VisualizationMessageScope),
+      );
+      unawaited(scope.send!(visualizationMessage));
       await settle(tester);
       return container;
     }
@@ -500,6 +512,51 @@ void main() {
     ];
     expect(completions, hasLength(1));
     expect(completions.single['toolIds'], ['kettle-tools']);
+  });
+
+  // The user agreed to the chart's words alone: what they attached is for
+  // their own next message.
+  testPage('a message a chart asks to send leaves the context tray alone', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(
+      () => db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'stored-chat',
+              title: 'A chat',
+              createdAt: 1,
+              updatedAt: 1,
+              bodySynced: const Value(true),
+            ),
+          ),
+    );
+    final container = await compareOnPage(
+      tester,
+      db: db,
+      visualizationMessage: 'Show June',
+      transcript: [
+        ChatMessage(
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'Rainfall by month.',
+          timestamp: DateTime.utc(2026, 11, 3),
+          model: 'alpha',
+        ),
+      ],
+      overrides: [contextAttachmentsProvider.overrideWith(_PondNote.new)],
+    );
+
+    final ops = await tester.runAsync(() => db.select(db.outboxOps).get());
+    expect([for (final op in ops!) op.kind], contains('requestCompletion'));
+    final sent = container
+        .read(chatMessagesProvider)
+        .lastWhere((message) => message.role == 'user');
+    expect(sent.content, 'Show June');
+    expect(sent.files, isNull);
+    expect(container.read(contextAttachmentsProvider), hasLength(1));
   });
 
   // A sent prompt is pinned to the top with room below it. When its turn
@@ -1144,74 +1201,6 @@ class _NoNewSessionDesktopApi extends HermesApiService
     turns++;
     return const HermesResponseStream(events: Stream.empty());
   }
-}
-
-class _Active extends ActiveConversationNotifier {
-  _Active(this.initial);
-
-  final Conversation? initial;
-
-  @override
-  Conversation? build() => initial;
-}
-
-class _Messages extends ChatMessagesNotifier {
-  _Messages([this.initial = const <ChatMessage>[]]);
-
-  final List<ChatMessage> initial;
-
-  @override
-  List<ChatMessage> build() => initial;
-}
-
-class _PickedTools extends SelectedToolIds {
-  _PickedTools(this.ids);
-
-  final List<String> ids;
-
-  @override
-  List<String> build() => ids;
-}
-
-class _Storage extends Fake implements OptimizedStorageService {
-  @override
-  Future<void> saveLocalDefaultModel(Model? model) async {}
-}
-
-class _Advanced extends AppSettingsNotifier {
-  @override
-  AppSettings build() =>
-      const AppSettings(sendOnEnter: true, advancedFeaturesEnabled: true);
-}
-
-class _Personalization extends PersonalizationSettings {
-  @override
-  Future<ServerUserSettings> build() async => const ServerUserSettings();
-}
-
-class _IdleDirectDiscovery extends DirectModelDiscoveryController {
-  @override
-  Future<DirectModelDiscoveryState> build() async =>
-      DirectModelDiscoveryState();
-}
-
-class _NoProfiles extends DirectConnectionProfilesController {
-  @override
-  Future<List<DirectConnectionProfile>> build() async => const [];
-}
-
-class _FixedDirectProfiles extends DirectConnectionProfilesController {
-  _FixedDirectProfiles(this.profile);
-
-  final DirectConnectionProfile profile;
-
-  @override
-  Future<List<DirectConnectionProfile>> build() async => [profile];
-}
-
-class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
-  @override
-  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
 class _WaitingDirectAdapter implements DirectProviderAdapter {
