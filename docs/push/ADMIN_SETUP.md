@@ -50,8 +50,8 @@ away.
 - **What it logs.** Only error categories and counts. It never logs endpoints,
   keys, titles, previews or message text.
 - **No new dependencies.** It uses what Open WebUI already ships (`aiohttp`,
-  `cryptography`, `pydantic`) and has no `requirements:` line, so installing it
-  never runs `pip`.
+  `cryptography`, `pydantic`, `sqlalchemy`) and has no `requirements:` line, so
+  installing it never runs `pip`.
 
 ## Requirements
 
