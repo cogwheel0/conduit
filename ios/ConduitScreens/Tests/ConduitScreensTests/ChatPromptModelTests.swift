@@ -225,7 +225,7 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.ChatPromptsDecide.self), 0)
   }
 
-  func testAReplyOnceThePageShowsAnotherChatOrAccountChangesNothing() async {
+  func testAReplyOnceThePageShowsAnotherChatChangesNothing() async {
     changed(approval())
     host.fail(Methods.ChatPromptsDecide.self, .serverError)
     host.hold(Methods.ChatPromptsDecide.self)
@@ -237,10 +237,28 @@ final class ChatPromptModelTests: XCTestCase {
     _ = await pressed.value
     chatId = "chat-greenhouse"
     XCTAssertFalse(model.failed, "a failure for the chat left is not said here")
+  }
 
+  func testAnAccountsChangeThatKeepsTheAccountInChargeKeepsThePrompt() async {
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    changed(approval())
+    host.fail(Methods.ChatPromptsDecide.self, .serverError)
+    host.hold(Methods.ChatPromptsDecide.self)
+    let pressed = Task { await model.decide(approval().id, approved: true) }
+    let held = await host.untilHeld(Methods.ChatPromptsDecide.self)
+    XCTAssertTrue(held)
+    // Another account removed or signed in: the one in charge is the same,
+    // and the services still hold the prompt.
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    XCTAssertEqual(model.prompt, approval())
+    host.release(Methods.ChatPromptsDecide.self)
+    _ = await pressed.value
+    XCTAssertTrue(model.failed, "its reply is still taken")
+
+    // Another account in charge: its prompt goes at once.
     waiting(nil)
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
-    XCTAssertNil(model.prompt, "another account's prompt goes at once")
+    XCTAssertNil(model.prompt)
   }
 
   func testAFailedDecisionSaysSoAndPressingAgainTriesAgain() async {
