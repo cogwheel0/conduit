@@ -1982,8 +1982,8 @@ void main() {
       await appIdle('${stored.payload['toId']}');
     });
 
-    test('a save of the app\'s temporary chat is refused once the app has '
-        'opened another, which stays as it was', () async {
+    /// [at]: the save's start, its read of the models, or the server's make.
+    Future<void> refused(String at) async {
       await pickInApp();
       final other = await chatOpenInApp('another chat');
       final otherChat = openInApp()!;
@@ -1991,39 +1991,39 @@ void main() {
       runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
       final chatId = await chatOpenInApp('A passing thought');
       final stored = owui.chats.stored.keys.toSet();
-      // The model list read again and held: the save waits on it once it has
-      // taken the app's chat.
       final models = owui.holdModels = Completer<void>();
       owui.modelsAsked = Completer<void>();
-      addTearDown(() {
-        if (!models.isCompleted) models.complete();
-      });
+      final made = owui.chats.holdNewChats = Completer<void>();
       await runtime.container
           .read(optimizedStorageServiceProvider)
           .saveLocalModels(const []);
       runtime.container.invalidate(modelsProvider);
-
       final saving = turns.saveTemporary(chatId);
-      await owui.modelsAsked.future;
+      if (at != 'start') await owui.modelsAsked.future;
+      if (at == 'create') models.complete();
+      if (at == 'create') await owui.chats.newChatAsked.future;
       runtime.container
           .read(activeConversationProvider.notifier)
           .set(otherChat);
-      models.complete();
+      if (!models.isCompleted) models.complete();
+      made.complete();
 
-      await expectLater(
-        saving,
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.sessionExpired,
-          ),
-        ),
+      final refusal = await saving.then<Object?>(
+        (forked) => forked,
+        onError: (Object error) => error,
       );
+      expect((refusal as RpcError).code, ConduitErrorCodes.sessionExpired);
       expect(openInApp()!.id, other);
-      expect(owui.chats.stored.keys.toSet(), stored);
+      if (at != 'create') expect(owui.chats.stored.keys.toSet(), stored);
       expect(heard.where((e) => e.event == ConduitEvents.routeRemap), isEmpty);
+    }
+
+    test('a save of the app\'s temporary chat is refused once the app has '
+        'opened another, which stays as it was', () async {
+      await refused('start');
     });
+    test('so is one left while it reads the models', () => refused('models'));
+    test('or while the server makes its chat', () => refused('create'));
 
     test('an answer a window started in a chat the app then opens is told '
         'once', () async {
