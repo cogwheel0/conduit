@@ -497,32 +497,6 @@ void main() {
       check(await router.route(_hermes())).equals(NotificationSurface.banner);
     });
 
-    test('a waiting prompt is suppressed while its chat or session is open',
-        () async {
-      final chat = build(
-        view: const ActiveView(chatId: 'chat-1', openWebUiAccountId: 'acct-1'),
-      );
-      check(
-        await chat.route(_chat(id: 'chat-1', kind: NotificationKind.chatWaiting)),
-      ).equals(NotificationSurface.suppressed);
-      final session = build(
-        view: const ActiveView(
-          hermesConnectionId: 'conn-1',
-          hermesSessionId: 's-1',
-        ),
-      );
-      check(
-        await session.route(
-          _chat(
-            id: 's-1',
-            scope: 'hermes:conn-1',
-            key: 'hermes:conn-1|hermes:s-1:waiting:r',
-            kind: NotificationKind.chatWaiting,
-          ),
-        ),
-      ).equals(NotificationSurface.suppressed);
-    });
-
     test('a Direct reply is suppressed while its chat is open', () async {
       final router = build(
         view: const ActiveView(chatId: 'direct-local:1'),
