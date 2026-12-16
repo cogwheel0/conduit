@@ -20,6 +20,9 @@ const _hermes = HermesPushTarget(
 // Harness
 // ---------------------------------------------------------------------------
 
+/// A scheduled task's kinds, finished and failed, which come and go together.
+const _tasks = ['cron', 'cron_failed'];
+
 final _sessionProvider = NotifierProvider<_Session, String?>(_Session.new);
 
 final class _Session extends Notifier<String?> {
