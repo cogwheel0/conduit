@@ -22,6 +22,7 @@ class AdaptiveTextField extends StatelessWidget {
     this.maxLines = 1,
     this.minLines,
     this.maxLength,
+    this.maxLengthEnforcement,
     this.obscureText = false,
     this.autocorrect = true,
     this.enableSuggestions = true,
@@ -55,6 +56,11 @@ class AdaptiveTextField extends StatelessWidget {
   final int? maxLines;
   final int? minLines;
   final int? maxLength;
+
+  /// How [maxLength] limits what is typed; the platform's default when null.
+  /// [MaxLengthEnforcement.none] keeps Android's counter for a field whose
+  /// own formatter is its limit.
+  final MaxLengthEnforcement? maxLengthEnforcement;
   final bool obscureText;
   final bool autocorrect;
   final bool enableSuggestions;
@@ -108,6 +114,7 @@ class AdaptiveTextField extends StatelessWidget {
         maxLines: maxLines,
         minLines: minLines,
         maxLength: maxLength,
+        maxLengthEnforcement: maxLengthEnforcement,
         obscureText: obscureText,
         autocorrect: autocorrect,
         enableSuggestions: enableSuggestions,
@@ -139,6 +146,7 @@ class AdaptiveTextField extends StatelessWidget {
       maxLines: maxLines,
       minLines: minLines,
       maxLength: maxLength,
+      maxLengthEnforcement: maxLengthEnforcement,
       obscureText: obscureText,
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
