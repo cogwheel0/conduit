@@ -139,10 +139,19 @@ final class _HermesRunProjectionStore {
     return projection;
   }
 
-  /// The prompt watches of the runs answering in message [messageId].
-  Iterable<HermesPromptWatch> promptsOf(String messageId) => [
+  /// The prompt watches of the runs whose answer asks question [requestId],
+  /// in [session] when it is known.
+  Iterable<HermesPromptWatch> promptsAsking(
+    String requestId,
+    String? session,
+  ) => [
     for (final projection in _byKey.values)
-      if (projection.message.id == messageId) ?projection.prompts,
+      if (projection.message.metadata?[kHermesDecisionMeta]
+          case {'requestId': final String id}
+          when id == requestId &&
+              (session == null ||
+                  _decisionSession(projection.message) == session))
+        ?projection.prompts,
   ];
 
   bool isCurrent(_HermesRunProjection projection) =>
