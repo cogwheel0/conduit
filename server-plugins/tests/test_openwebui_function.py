@@ -664,6 +664,26 @@ def test_a_thread_reply_keeps_the_channel_rules(world, fn):
     assert [post.url for post in world.posts] == [devices["b"].endpoint]
 
 
+def test_a_thread_replys_delivery_keeps_devices_added_or_removed_meanwhile(world, fn):
+    # Carol's devices change while the push to her is out: the app adds one,
+    # then removes another. Delivery status is written to what is stored then.
+    devices = channel_world(world, members=("a", "c"))
+    thread_reply(world)
+    old, newcomer = Device(), Device()
+    world.subscribe("c", devices["c"], old)
+    world.responses[old.endpoint] = 201
+
+    def app_subscribes_and_removes():
+        world.subscribe("c", devices["c"], newcomer)
+
+    # A channel finds its recipients in one batch read; the commit's first
+    # look is the first single read, and the app writes right after it.
+    world.after_read[1] = app_subscribes_and_removes
+    dispatch(fn, **posted(world))
+    assert sorted(post.url for post in world.posts) == sorted([devices["c"].endpoint, old.endpoint])
+    assert [entry["sid"] for entry in world.stored("c")] == [devices["c"].sid, newcomer.sid]
+
+
 def test_a_models_reply_notifies_no_one(world, fn):
     # Alice asks a model while replying in the thread under Bob's message. Open
     # WebUI inserts the model's reply as an empty thread message by Alice,
