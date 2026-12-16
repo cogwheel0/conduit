@@ -174,6 +174,9 @@ class AudioRecordingService {
 
     _isRecording = true;
     _startTime = DateTime.now();
+    // A cancellation that came during the native start: the recording is on,
+    // so the cancellation's stop ends it, and no start is reported.
+    _checkStart();
 
     // Start duration timer for UI updates
     _durationTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
