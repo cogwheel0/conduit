@@ -445,49 +445,8 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     return name.isEmpty ? l10n.markdownDetailsGroupUnnamedTool : name;
   }
 
-  String _headerTitle(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    if (_isToolCall) {
-      final safeName = _toolName(l10n);
-      if (_toolCallData.hasEmbeds) {
-        return safeName;
-      }
-      final label = _toolCallLabel;
-      if (label != null) return label;
-      final status = _detailsData.status;
-      if (status == 'pending') return l10n.toolCallApprovalNeeded(safeName);
-      if (status == 'rejected') return l10n.toolCallDenied(safeName);
-      if (!_isPending) return l10n.toolCallViewResult(safeName);
-      return status != null && status != 'completed'
-          ? l10n.toolCallPreparing(safeName)
-          : l10n.toolCallExecuting(safeName);
-    }
-
-    if (_isReasoning) {
-      return _reasoningHeaderText(context);
-    }
-
-    final summary = _detailsData.summaryText.trim();
-    return summary.isEmpty ? l10n.markdownDetailsUntitled : summary;
-  }
-
-  /// Mirrors ToolCallDisplay.svelte's `displayLabel`: the model's label for
-  /// what the call is doing or did, only while it runs or once it succeeded.
-  String? get _toolCallLabel {
-    final data = _toolCallData;
-    if (data.isError ||
-        const {
-          'pending',
-          'queued',
-          'requires_approval',
-          'incomplete',
-          'rejected',
-        }.contains(_detailsData.status)) {
-      return null;
-    }
-    final label = _isPending ? data.runningLabel : data.completedLabel;
-    return label.isEmpty ? null : label;
-  }
+  String _headerTitle(BuildContext context) =>
+      detailsHeaderTitle(AppLocalizations.of(context)!, _detailsData);
 
   String _modalTitle(BuildContext context) {
     if (_isToolCall) {
@@ -508,21 +467,6 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
 
     return _headerTitle(context);
-  }
-
-  String _reasoningHeaderText(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    if (_isCodeInterpreter) {
-      return _detailsData.isDone ? l10n.analyzed : l10n.analyzing;
-    }
-    return switch (resolveReasoningHeader(_detailsData)) {
-      ReasoningHeaderThinking() => l10n.thinking,
-      ReasoningHeaderThoughtFor(:final seconds) => l10n.thoughtForDuration(
-        ReasoningParser.formatDuration(seconds),
-      ),
-      ReasoningHeaderSummary(:final summary) => summary,
-      ReasoningHeaderThoughts() => l10n.thoughts,
-    };
   }
 
   Widget? _buildToolCallBody(
@@ -794,6 +738,64 @@ final class ReasoningHeaderSummary extends ReasoningHeader {
 
 final class ReasoningHeaderThoughts extends ReasoningHeader {
   const ReasoningHeaderThoughts();
+}
+
+/// What a details row's header reads. A group's header reads the same for
+/// the section still running in it.
+String detailsHeaderTitle(
+  AppLocalizations l10n,
+  CompiledMarkdownDetailsData data,
+) {
+  switch (data.kind) {
+    case CompiledMarkdownDetailsKind.toolCall:
+      final name = data.name.trim();
+      final safeName = name.isEmpty
+          ? l10n.markdownDetailsGroupUnnamedTool
+          : name;
+      if (data.toolCallData?.hasEmbeds ?? false) return safeName;
+      final label = _toolCallLabel(data);
+      if (label != null) return label;
+      final status = data.status;
+      if (status == 'pending') return l10n.toolCallApprovalNeeded(safeName);
+      if (status == 'rejected') return l10n.toolCallDenied(safeName);
+      if (!data.isPending) return l10n.toolCallViewResult(safeName);
+      return status != null && status != 'completed'
+          ? l10n.toolCallPreparing(safeName)
+          : l10n.toolCallExecuting(safeName);
+    case CompiledMarkdownDetailsKind.codeInterpreter:
+      return data.isDone ? l10n.analyzed : l10n.analyzing;
+    case CompiledMarkdownDetailsKind.reasoning:
+      return switch (resolveReasoningHeader(data)) {
+        ReasoningHeaderThinking() => l10n.thinking,
+        ReasoningHeaderThoughtFor(:final seconds) => l10n.thoughtForDuration(
+          ReasoningParser.formatDuration(seconds),
+        ),
+        ReasoningHeaderSummary(:final summary) => summary,
+        ReasoningHeaderThoughts() => l10n.thoughts,
+      };
+    case CompiledMarkdownDetailsKind.generic:
+      final summary = data.summaryText.trim();
+      return summary.isEmpty ? l10n.markdownDetailsUntitled : summary;
+  }
+}
+
+/// Mirrors ToolCallDisplay.svelte's `displayLabel`: the model's label for
+/// what the call is doing or did, only while it runs or once it succeeded.
+String? _toolCallLabel(CompiledMarkdownDetailsData data) {
+  final tool = data.toolCallData;
+  if (tool == null ||
+      tool.isError ||
+      const {
+        'pending',
+        'queued',
+        'requires_approval',
+        'incomplete',
+        'rejected',
+      }.contains(data.status)) {
+    return null;
+  }
+  final label = data.isPending ? tool.runningLabel : tool.completedLabel;
+  return label.isEmpty ? null : label;
 }
 
 /// Whether [data] is a finished reasoning block with no text to show: some
