@@ -372,6 +372,7 @@ void main() {
           check(put.detail['questions']).isA<List<Object?>>().isNotEmpty();
         }
 
+        gateway.answers['request.answer'] = (_) => {'status': 'ok'};
         final took = await cards.answer(
           answer.copyWith(requestId: put.requestId),
         );
@@ -383,6 +384,23 @@ void main() {
             .isA<Map<Object?, Object?>>()
             .deepEquals(result);
         // The app's own card goes with it.
+        check(stateOf()).equals('resolved');
+      });
+
+      // Answered elsewhere first, or expired: Hermes took nothing, which
+      // read as "Response sent".
+      test('a $name Hermes had already settled closes as settled, not '
+          'answered', () async {
+        final put = await askedOf(waitingOn(decision));
+        gateway.answers['request.answer'] = (_) => {'status': 'expired'};
+
+        final took = await cards.answer(
+          answer.copyWith(requestId: put.requestId),
+        );
+
+        check(took.status).equals(HermesDecisionStatus.settled);
+        await settled(put.requestId);
+        check(answersSent()).length.equals(1);
         check(stateOf()).equals('resolved');
       });
     }
@@ -503,7 +521,7 @@ void main() {
           }),
         );
 
-        // The same card, the same request.
+        // The same card, the same request, put again with the lock.
         show(
           waitingOn(<String, Object?>{
             'kind': 'clarification',
@@ -513,9 +531,17 @@ void main() {
           }),
         );
         await pumpEventQueue();
-        check(asked()).length.equals(1);
+        check(asked().map((r) => r.requestId))
+            .deepEquals(<String>[put.requestId, put.requestId]);
+        check(
+          ((asked().last.detail['questions'] as List).first as Map)['locked'],
+        ).equals(true);
+        check(
+          ((ui.pending.single.detail['questions'] as List).first
+              as Map)['locked'],
+        ).equals(true);
 
-        // The page still shows the question as it was asked, and answers it.
+        // A page that has not drawn the lock yet still answers it.
         final took = await cards.answer(
           HermesDecisionAnswer(
             requestId: put.requestId,

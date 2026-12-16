@@ -5,10 +5,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:test/test.dart';
 
 /// Runs the shared cases in `test/fixtures/sidebar_sections.json`, which a
-/// Swift list is held to as well.
+/// Swift list is held to as well, and in `sidebar_date_sections.json`.
 void main() {
   final file = jsonDecode(
     File('test/fixtures/sidebar_sections.json').readAsStringSync(),
@@ -45,7 +46,45 @@ void main() {
 
     check(sections.folders.map((node) => node.folder.id)).deepEquals(['f1']);
   });
+
+  group('date sections', () {
+    final dated = jsonDecode(
+      File('test/fixtures/sidebar_date_sections.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+
+    for (final raw in dated['cases'] as List<dynamic>) {
+      final testCase = raw as Map<String, dynamic>;
+      test(testCase['name'] as String, () {
+        final groups = sidebarDateSections([
+          for (final chat in testCase['chats'] as List<dynamic>)
+            _datedChat(chat as Map<String, dynamic>),
+        ], now: DateTime.parse(testCase['now'] as String));
+
+        check([
+          for (final group in groups)
+            {
+              'section': _sectionKey(group.section),
+              'chats': [for (final chat in group.items) chat.id],
+            },
+        ]).deepEquals(testCase['expected'] as List<dynamic>);
+      });
+    }
+  });
 }
+
+Conversation _datedChat(Map<String, dynamic> json) {
+  return Conversation(
+    id: json['id'] as String,
+    title: json['id'] as String,
+    // Far from every case's updatedAt, so dating by createdAt fails.
+    createdAt: DateTime(2000),
+    updatedAt: DateTime.parse(json['updatedAt'] as String),
+  );
+}
+
+String _sectionKey(RecencySection section) => section.isMonth
+    ? '${section.year}-${section.month.toString().padLeft(2, '0')}'
+    : section.kind.name;
 
 Conversation _chat(Map<String, dynamic> json) {
   final updatedAt = DateTime.fromMillisecondsSinceEpoch(

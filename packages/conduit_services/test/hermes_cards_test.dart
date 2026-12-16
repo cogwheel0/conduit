@@ -256,6 +256,72 @@ void main() {
       });
     });
 
+    // Hermes keeps a form's request while another surface locks its
+    // questions, or replays it under new ids with the locks it has now.
+    for (final (name, requestId, runtimeId) in [
+      ('the same ids', 'srq-1', 'runtime-1'),
+      ('new ids', 'srq-2', 'runtime-2'),
+    ]) {
+      test('a question locked elsewhere under $name is put again as the same '
+          'request, read only, until its first deadline', () {
+        fakeAsync((async) {
+          final start = clock.now().toUtc();
+          ChatMessage form({required bool locked, String id = 'srq-1'}) =>
+              answer(<String, dynamic>{
+                'kind': 'clarification',
+                'requestId': id,
+                'runtimeId': id == 'srq-1' ? 'runtime-1' : runtimeId,
+                'expiresAt': start
+                    .add(const Duration(minutes: 5))
+                    .toIso8601String(),
+                'questions': <Object>[
+                  <String, Object>{
+                    'qid': 'q1',
+                    'question': 'Which pots?',
+                    'choices': <String>['Clay', 'Plastic'],
+                    if (locked) 'locked': true,
+                    if (locked) 'answer': 'Clay',
+                  },
+                  <String, Object>{'qid': 'q2', 'question': 'Which paint?'},
+                ],
+              });
+          cards.project(
+            'local:hermes_session-1',
+            container,
+            'c1',
+            form(locked: false),
+          );
+          async.flushMicrotasks();
+          final first = requests().single;
+
+          final lockedForm = form(locked: true, id: requestId);
+          cards.project('local:hermes_session-1', container, 'c1', lockedForm);
+          // Shown again as it stands: nothing new to say.
+          cards.project('local:hermes_session-1', container, 'c1', lockedForm);
+          async.flushMicrotasks();
+
+          expect(settled(), isEmpty);
+          expect(requests().map((r) => r.requestId), <String>[
+            first.requestId,
+            first.requestId,
+          ]);
+          Map<dynamic, dynamic> q1(UiRequest request) =>
+              ((request.detail['questions'] as List).first as Map);
+          expect(q1(requests().last)['locked'], isTrue);
+          expect(q1(requests().last)['lockedAnswer'], 'Clay');
+          // A window that subscribes now is sent it with the lock.
+          expect(q1(broker.pending.single)['locked'], isTrue);
+
+          async.elapse(
+            start
+                .add(const Duration(minutes: 5, seconds: 1))
+                .difference(clock.now().toUtc()),
+          );
+          expect(settled(), <String>[first.requestId]);
+        });
+      });
+    }
+
     test('a question answered elsewhere settles its card', () async {
       final waiting = answer(<String, dynamic>{'kind': 'sudo'});
       cards.project('local:hermes_session-1', container, 'c1', waiting);
