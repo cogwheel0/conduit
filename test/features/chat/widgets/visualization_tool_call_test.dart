@@ -283,16 +283,24 @@ void main() {
     });
 
     testWidgets('runs an accepted visualization once, with the server\'s '
-        'Chart.js', (tester) async {
+        'Chart.js and the appearance it has by then', (tester) async {
       final webViews = _installWebViews();
       final fetched = <String>[];
+      final reduceMotion = ValueNotifier(false);
+      addTearDown(reduceMotion.dispose);
       await tester.pumpWidget(
         _harness(
           fetched: fetched,
-          child: _visualization(
-            arguments: _arguments('<canvas></canvas>', chartjs: true),
-            result: _accepted,
-            status: 'completed',
+          child: ValueListenableBuilder<bool>(
+            valueListenable: reduceMotion,
+            builder: (context, value, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: value),
+              child: _visualization(
+                arguments: _arguments('<canvas></canvas>', chartjs: true),
+                result: _accepted,
+                status: 'completed',
+              ),
+            ),
           ),
         ),
       );
@@ -307,10 +315,21 @@ void main() {
         '/* /visualizations/purify.min.js */',
       );
 
-      frame.post({'type': 'ready'});
+      reduceMotion.value = true;
       await tester.pump();
       frame.post({'type': 'ready'});
       await tester.pump();
+      frame.post({'type': 'ready'});
+      await tester.pump();
+      expect(frame.page.delivered.map((message) => message['type']), [
+        'init',
+        'context',
+        'finalize',
+      ]);
+      expect(
+        (frame.page.delivered[1]['context']! as Map)['reducedMotion'],
+        isTrue,
+      );
       final finalized = frame.page.delivered
           .where((message) => message['type'] == 'finalize')
           .toList();

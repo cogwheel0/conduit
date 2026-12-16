@@ -256,6 +256,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   bool _opening = false;
   VisualizationContext? _context;
 
+  /// What the page was last given. It takes a change only once `ready`:
+  /// one made after `init` is sent then, ahead of the first draw.
+  VisualizationContext? _pageContext;
+
   _Page? _page;
   InAppWebViewController? _controller;
   String? _purifier;
@@ -305,7 +309,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     final next = _contextOf(context);
     if (next != _context) {
       _context = next;
-      if (_ready) _deliver(VisualizationHostMessage.context(next));
+      if (_ready) _sendContext(next);
     }
   }
 
@@ -507,6 +511,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         final context = _context;
         if (_connected || purifier == null || context == null) return;
         _connected = true;
+        _pageContext = context;
         _deliver(
           VisualizationHostMessage.init(
             purifierSource: purifier,
@@ -517,6 +522,9 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         _startTimer?.cancel();
         _ready = true;
         if (_didNotStart) setState(() => _didNotStart = false);
+        if (_context case final context? when context != _pageContext) {
+          _sendContext(context);
+        }
         _push();
       case VisualizationInitialized():
         if (!_everInitialized) setState(() => _everInitialized = true);
@@ -527,6 +535,11 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       case VisualizationSendMessage():
         unawaited(_requestSend(message));
     }
+  }
+
+  void _sendContext(VisualizationContext context) {
+    _pageContext = context;
+    _deliver(VisualizationHostMessage.context(context));
   }
 
   String _finalKey(VisualizationCall call) => '${call.chartjs}:${call.html}';
