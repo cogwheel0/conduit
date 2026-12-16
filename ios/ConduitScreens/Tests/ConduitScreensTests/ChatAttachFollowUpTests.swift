@@ -687,7 +687,7 @@ final class FollowUpSendTests: XCTestCase {
     try await sendFollowUp(model, "And tomorrow?")
     let sent = host.params(Methods.TurnsSend.self)
     XCTAssertEqual(sent.map(\.followUp), [true])
-    XCTAssertEqual(sent.map(\.shownTray), [nil], "the services take its context; its files stay in the tray")
+    XCTAssertEqual(sent.map(\.shownTray), [nil], "it takes nothing: the tray keeps its files and context")
     XCTAssertEqual(model.rows.map(\.parts), [[.plain("And tomorrow?")]])
     XCTAssertEqual(model.rows.first?.files, [], "drawn with none of the tray's files")
   }

@@ -1694,12 +1694,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  /// Whether the chat took [text]: true as soon as its question is in the
-  /// chat, since a Hermes or Direct send returns only when its turn ends.
-  Future<bool> _handleFollowUpSend(
-    String text, {
-    List<ChatContextAttachment>? contextAttachments,
-  }) {
+  /// Sends [text], a tapped follow-up or a visualization's words, alone:
+  /// what the user attached stays for their own next message. Whether the
+  /// chat took it: true as soon as its question is in the chat, since a
+  /// Hermes or Direct send returns only when its turn ends.
+  Future<bool> _handleFollowUpSend(String text) {
     final taken = Completer<bool>();
     void settle(bool value) {
       if (!taken.isCompleted) taken.complete(value);
@@ -1707,7 +1706,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     _sendMessage(
       text,
-      contextAttachments: contextAttachments,
+      contextAttachments: const [],
       onSendPrepared: (_) => settle(true),
     ).then(
       (outcome) => settle(outcome.dispatched),
@@ -1724,10 +1723,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return taken.future;
   }
 
-  /// The user agreed to a visualization's words alone: what they attached
-  /// stays for their own next message.
   Future<bool> _handleVisualizationMessage(String text) =>
-      _handleFollowUpSend(text.trim(), contextAttachments: const []);
+      _handleFollowUpSend(text.trim());
 
   void _scheduleScreenContextSubmission() {
     if (!_initialModelChosen ||

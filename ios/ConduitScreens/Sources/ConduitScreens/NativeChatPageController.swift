@@ -1279,7 +1279,7 @@
       }
       // What the send takes of the tray, as the person saw it at the tap:
       // the files drawn with its question, and what it names; a follow-up
-      // takes its context and leaves its files (`followUp`).
+      // takes nothing and leaves the tray as it is (`followUp`).
       let taken = ComposerRules.sendTakes(facts.tray, draft: typed != nil)
       let files = taken.files.map { ChatFileDto(name: $0.name, image: $0.image) }
       let shown = taken.shown

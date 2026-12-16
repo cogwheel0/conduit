@@ -599,7 +599,7 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(draft.shown, ["file:/tmp/a", "context:w1"])
     let followUp = ComposerRules.sendTakes(tray, draft: false)
     XCTAssertEqual(followUp.files.map(\.key), [], "a suggestion is not the draft: its files stay")
-    XCTAssertNil(followUp.shown, "and it names no tray: as a follow-up, the services take its context")
+    XCTAssertNil(followUp.shown, "and it names no tray: as a follow-up, it takes none of it")
     XCTAssertNil(ComposerRules.sendTakes([], draft: false).shown)
     XCTAssertEqual(ComposerRules.sendTakes([], draft: true).shown, [])
   }
