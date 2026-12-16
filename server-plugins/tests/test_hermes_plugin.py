@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.0", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.1", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -1131,6 +1131,49 @@ def test_waiting_is_never_sent_to_a_subscription_that_did_not_ask_for_it(env, la
     assert sorted(stored.values()) == [["reply", "reply_failed", "cron"]] * 2
 
 
+# -- sessions Conduit watches, whatever their platform -----------------------------
+
+@pytest.mark.parametrize("platform", ["local", "cli", "gui"])
+def test_a_session_conduit_watches_notifies_whatever_its_platform(env, later, platform):
+    # A desktop-mode chat on a session authority runs as `local`: Conduit's
+    # watch is what says it is Conduit's.
+    device = Device("a", events=["reply", "reply_failed", "waiting"])
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _turn(env, platform=platform, session="desk-1", turn="desk-1:t1")
+    _turn(env, platform=platform, session="desk-1", turn="desk-1:t2", failed=True)
+    _ask(env, platform=platform, session="desk-1")
+    later.run_due(env)
+    kinds = [device.open(r)["k"] for r in env.pushes_for(device)]
+    assert kinds == ["reply", "reply_failed", "waiting"]
+
+
+@pytest.mark.parametrize("platform", ["local", "cli", "gui"])
+def test_a_session_conduit_does_not_watch_never_notifies(env, later, platform):
+    # Hermes Desktop's or the web app's own chat, with or without other
+    # sessions watched.
+    env.subscribe(Device("a", events=["reply", "reply_failed", "waiting"]))
+    _turn(env, platform=platform, session="desk-other")
+    _ask(env, platform=platform, session="desk-other")
+    later.run_due(env)
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _turn(env, platform=platform, session="desk-other", turn="desk-other:t2")
+    _ask(env, platform=platform, session="desk-other", request="req-2")
+    later.run_due(env)
+    assert env.relay.requests == []
+
+
+def test_a_watched_desktop_mode_chat_hermes_compressed_pushes_as_itself(env, later):
+    device = Device("a", events=["reply", "waiting"])
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="local", session="api-2", turn="api-2:t1")
+    _ask(env, platform="local", session="api-2")
+    later.run_due(env)
+    assert [device.open(r)["ids"]["session"] for r in env.pushes_for(device)] == ["api-0", "api-0"]
+
+
 def test_reply_no_device_wants_is_logged(env, caplog):
     env.subscribe(Device("cron-only", events=["cron"]))
     caplog.set_level(logging.INFO)
@@ -1140,9 +1183,9 @@ def test_reply_no_device_wants_is_logged(env, caplog):
 
 
 @pytest.mark.parametrize("platform", ["cron", "telegram", "cli", "tui", "desktop", "", None])
-def test_other_platforms_never_push_replies(env, platform):
+def test_other_platforms_never_push_replies_conduit_does_not_watch(env, platform):
     env.subscribe(Device("a"))
-    env.op({"op": "watch", "session_id": "sess-1", "ttl": 600})
+    env.op({"op": "watch", "session_id": "another-session", "ttl": 600})
     _turn(env, platform=platform)
     _turn(env, platform=platform, failed=True)
     assert env.relay.requests == []
@@ -1524,7 +1567,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.1.0")
+    assert (status, body["version"]) == (200, "1.1.1")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})

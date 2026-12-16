@@ -695,6 +695,7 @@ void main() {
       bool optedOut = false,
       bool enabled = true,
       PushOrigin origin = PushOrigin.conduit,
+      String pluginVersion = '1.1.1',
     }) => PushState(
       enabled: enabled,
       targets: {
@@ -703,6 +704,7 @@ void main() {
           status: status,
           optedOut: optedOut,
           origin: origin,
+          pluginVersion: pluginVersion,
         ),
       },
     );
@@ -725,33 +727,23 @@ void main() {
       sharesPushDedupKey: false,
     );
 
-    test('an API server session pushes only while its watch lasts', () {
-      final push = pushWith(hermes(HermesBackendMode.responsesApi));
-      check(pushCoversNotification(push, turn, watches: watches)).isFalse();
-
+    // The rule is the core's `hermesPushCovers`: this checks that the watch,
+    // the plugin's version and the dashboard's wire reach it.
+    test('a Hermes reply is decided by its watch, plugin and wire', () {
+      final target = hermes(HermesBackendMode.desktopGateway);
+      bool covers({String plugin = '1.1.1', bool? authority, String? id}) =>
+          pushCoversNotification(
+            pushWith(target, pluginVersion: plugin),
+            id == null ? turn : turn.copyWith(sourceId: id),
+            watches: watches,
+            sessionAuthority: (_) => authority,
+          );
+      check(covers(authority: false)).isTrue();
+      check(covers(authority: true)).isFalse();
       watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
-      check(pushCoversNotification(push, turn, watches: watches)).isTrue();
-      // Another session of the connection was never watched.
-      check(
-        pushCoversNotification(
-          push,
-          turn.copyWith(sourceId: 's-2'),
-          watches: watches,
-        ),
-      ).isFalse();
-
-      now = now.add(const Duration(hours: 6));
-      check(pushCoversNotification(push, turn, watches: watches)).isFalse();
-    });
-
-    test('a desktop session pushes without a watch', () {
-      check(
-        pushCoversNotification(
-          pushWith(hermes(HermesBackendMode.desktopGateway)),
-          turn,
-          watches: watches,
-        ),
-      ).isTrue();
+      check(covers(authority: true)).isTrue();
+      check(covers(authority: true, id: 's-2')).isFalse();
+      check(covers(authority: true, plugin: '1.1.0')).isFalse();
     });
 
     test('nothing pushes unless push is on for the scope', () {

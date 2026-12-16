@@ -14,12 +14,16 @@ Replies to chats started anywhere else (Telegram, Open WebUI, the CLI, other API
 clients) never trigger a push, and cron runs only reach your phone through
 `deliver: conduit`.
 
-A chat counts as started from Conduit when Conduit runs it through the
-gateway's API server (while it watches that session), or when Conduit created
-it over a dashboard without a session authority (`hermes serve` on its own),
-which names it a `mobile` session. On a dashboard that runs inside
-`hermes gateway run`, Conduit's chats are created like Hermes Desktop's own and
-can't be told apart yet, so they notify for neither replies nor prompts.
+A chat counts as started from Conduit while Conduit watches its session: each
+turn Conduit starts, through the gateway's API server or a dashboard, tells the
+plugin the session's id (a `watch`, at most six hours). A chat Conduit created
+over a dashboard without a session authority (`hermes serve` on its own) is a
+`mobile` session and notifies even without one. Hermes Desktop's and the web
+app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat
+on a dashboard that runs inside `hermes gateway run` runs as a `local` session,
+like Hermes Desktop's own, and only the watch tells it apart: it notifies with
+version 1.1.1 or newer of this plugin and a Conduit app that watches
+desktop-mode chats.
 
 This repository is a read-only mirror of `server-plugins/hermes/conduit/` in the
 Conduit repository. Changes and issues belong there.
@@ -37,7 +41,8 @@ Conduit repository. Changes and issues belong there.
 - Your Hermes server stores, per profile, in `conduit_push/` inside the Hermes
   home: each device's push endpoint, its public key and auth secret, a device
   label, and which notification kinds it wants (`subscriptions.json`), plus the
-  API sessions Conduit is currently waiting on (`watches.json`). Both files are
+  sessions Conduit is currently waiting on (`watches.json`: session ids your
+  server already has, each with an expiry). Both files are
   readable only by your user. A device that has not checked in for 30 days is
   dropped, and so is any device whose endpoint reports it is gone.
 - Logs record only counts and error categories, never endpoints, keys or text.
@@ -117,8 +122,17 @@ Conduit manages its subscription with small JSON requests
 - **Through the dashboard (desktop mode):** `POST /api/plugins/conduit/v1/events`
   and `GET /api/plugins/conduit/v1/hello`, behind the dashboard's own sign-in.
 
-A reply, or a prompt waiting for an answer, in an API server session is pushed
-only while Conduit holds a `watch` on that session (at most six hours), or on
-one Hermes compressed it from (the plugin reads the session's lineage from
-`state.db`, read-only), so other apps using the same API server stay quiet.
-Such a push names the watched session, the chat Conduit knows.
+A reply, or a prompt waiting for an answer, in any session but a `mobile` one
+is pushed only while Conduit holds a `watch` on that session (at most six
+hours), or on one Hermes compressed it from (the plugin reads the session's
+lineage from `state.db`, read-only), so other apps using the same server stay
+quiet. Such a push names the watched session, the chat Conduit knows.
+
+The watch is what makes a session notify, not proof that Conduit started it.
+Whoever holds this profile's API server key, or is signed in to its dashboard,
+can watch any of this profile's sessions; that session's replies (with their
+preview) and waiting prompts (title only) then reach the devices subscribed to
+this profile. The same key already reads every session of the profile in full
+over the API server, and a watch never reaches another profile's sessions or
+devices: each profile keeps its own watches and subscriptions, and its turns
+read only its own.
