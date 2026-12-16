@@ -67,21 +67,27 @@ final class RecordedVisualization {
   /// of it; the content is shown on a cadence of its own, so it can also
   /// fall behind. Without a result nothing reads as accepted, so arguments
   /// from the content are only ever previewed, never run.
-  String argumentsFor(String shownArguments) =>
-      result.isEmpty &&
+  ///
+  /// [shared] says another row of the answer carries the same id. One of
+  /// them may be a row the model wrote into its text, and the content does
+  /// not say which is the server's, so only the recorded arguments are read.
+  String argumentsFor(String shownArguments, {bool shared = false}) =>
+      !shared &&
+          result.isEmpty &&
           !_argumentsComplete &&
           visualizationArgumentsText(shownArguments).startsWith(arguments)
       ? shownArguments
       : arguments;
 
   /// The visualization the call whose content carries [shownArguments]
-  /// draws.
+  /// draws ([argumentsFor]).
   VisualizationCall read(
     String shownArguments, {
+    bool shared = false,
     VisualizationArgumentDecoder? decoder,
   }) => visualizationCallOf(
     toolId: kRenderVisualizationToolId,
-    arguments: argumentsFor(shownArguments),
+    arguments: argumentsFor(shownArguments, shared: shared),
     result: result,
     resultStatus: resultStatus,
     status: status,
