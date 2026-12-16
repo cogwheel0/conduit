@@ -579,7 +579,8 @@ void main() {
       },
     );
 
-    test('a visualization stands apart from the tool calls around it', () {
+    test('a visualization stands apart from the tool calls around it, '
+        'which still group', () {
       String call(String name, [String toolId = '']) => [
         '<details type="tool_calls" done="true" name="$name" '
             '${toolId.isEmpty ? '' : 'tool_id="$toolId" '}'
@@ -591,18 +592,37 @@ void main() {
         'render_visualization',
         'builtin:render_visualization',
       );
+      List<Object> shape(CompiledMarkdownDocument document) => [
+        for (final block in document.blocks)
+          switch (block) {
+            CompiledMarkdownDetailsGroup(:final items) => [
+              for (final item in items) item.name,
+            ],
+            CompiledMarkdownDetailsBlock(:final name) => name,
+            _ => block.runtimeType,
+          },
+      ];
+
       final document = compilePreparedMarkdownSync(
-        [call('search'), chart, call('browser')].join('\n'),
+        [
+          call('search'),
+          call('browser'),
+          chart,
+          call('fetch'),
+          call('read'),
+        ].join('\n'),
       );
-      expect(document.blocks.map((block) => block.runtimeType), [
-        CompiledMarkdownDetailsBlock,
-        CompiledMarkdownDetailsBlock,
-        CompiledMarkdownDetailsBlock,
+      expect(shape(document), [
+        ['search', 'browser'],
+        'render_visualization',
+        ['fetch', 'read'],
       ]);
       final visualization = document.blocks[1] as CompiledMarkdownDetailsBlock;
       expect(visualization.detailsData.isVisualization, isTrue);
 
-      final frozen = compilePreparedMarkdownSync(call('search'));
+      final frozen = compilePreparedMarkdownSync(
+        [call('search'), call('browser')].join('\n'),
+      );
       final composed = CompiledMarkdownDocument.compose(
         normalizedContent: '${frozen.normalizedContent}\n$chart',
         segments: [
@@ -611,11 +631,10 @@ void main() {
               .rebaseRootIds(rootNodeOffset: frozen.rootNodeCount),
         ],
       );
-      expect(composed.blocks, hasLength(2));
-      expect(
-        composed.blocks.whereType<CompiledMarkdownDetailsGroup>(),
-        isEmpty,
-      );
+      expect(shape(composed), [
+        ['search', 'browser'],
+        'render_visualization',
+      ]);
     });
 
     test('records whether a reasoning block carried a duration', () {
