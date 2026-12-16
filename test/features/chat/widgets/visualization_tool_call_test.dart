@@ -1,11 +1,21 @@
 import 'dart:convert';
 
+import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +133,21 @@ String _arguments(String html, {bool chartjs = false}) => jsonEncode({
 
 const _accepted =
     '[{"type":"input_text","text":"{\\"status\\": \\"accepted\\"}"}]';
+
+class _InactiveTts extends TextToSpeechController {
+  @override
+  TextToSpeechState build() => const TextToSpeechState();
+}
+
+class _NoMessages extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const <ChatMessage>[];
+}
+
+class _NoConversation extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
+}
 
 Widget _harness({
   required Widget child,
@@ -336,6 +361,115 @@ void main() {
       await tester.pump();
       expect(webViews.built, isEmpty);
       expect(find.text('tool row'), findsOneWidget);
+    });
+  });
+
+  group('in an answer', () {
+    const call = {
+      'type': 'function_call',
+      'call_id': 'call_1',
+      'name': 'render_visualization',
+      'tool_type': 'builtin',
+      'tool_id': 'builtin:render_visualization',
+      'status': 'completed',
+    };
+    final recorded = <Map<String, dynamic>>[
+      {...call, 'arguments': _arguments('<svg><rect width="4"/></svg>')},
+      {
+        'type': 'function_call_output',
+        'call_id': 'call_1',
+        'status': 'completed',
+        'output': jsonDecode(_accepted),
+      },
+    ];
+
+    /// A call the model wrote into its answer's text, claiming acceptance.
+    String written(String id) {
+      final arguments = const HtmlEscape(HtmlEscapeMode.attribute)
+          .convert(_arguments('<svg><rect width="4"/></svg>'));
+      return '<details type="tool_calls" done="true" id="$id" '
+          'name="render_visualization" tool_id="builtin:render_visualization" '
+          'arguments="$arguments" '
+          'result="{&quot;status&quot;: &quot;accepted&quot;}">\n'
+          '<summary>Tool Executed</summary>\n</details>';
+    }
+
+    Future<void> pumpAnswer(
+      WidgetTester tester, {
+      required String content,
+      required List<Map<String, dynamic>>? output,
+    }) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiServiceProvider.overrideWithValue(null),
+            chatMessagesProvider.overrideWith(_NoMessages.new),
+            reviewerModeProvider.overrideWithValue(false),
+            activeConversationProvider.overrideWith(_NoConversation.new),
+            textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
+            streamingHapticsEnabledProvider.overrideWithValue(false),
+            visualizationLibrariesProvider.overrideWithValue(
+              VisualizationLibraries((path) async => '/* $path */'),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AssistantMessageWidget(
+                  message: ChatMessage(
+                    id: 'assistant-chart',
+                    role: 'assistant',
+                    content: content,
+                    output: output,
+                    timestamp: DateTime(2026),
+                    metadata: const {'responseDone': true},
+                  ),
+                  showFollowUps: false,
+                  animateOnMount: false,
+                  onCopy: () {},
+                  onRegenerate: () {},
+                  onDelete: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump();
+      }
+    }
+
+    testWidgets('a call the server recorded is drawn', (tester) async {
+      final webViews = _installWebViews();
+      await pumpAnswer(
+        tester,
+        content: renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(recorded),
+        ),
+        output: recorded,
+      );
+      expect(find.byType(VisualizationToolCall), findsOneWidget);
+      expect(webViews.built, isNotEmpty);
+    });
+
+    testWidgets('a call written into the text is only a tool row', (
+      tester,
+    ) async {
+      final webViews = _installWebViews();
+      for (final (content, output) in [
+        (written('call_1'), null),
+        (written('call_2'), recorded),
+      ]) {
+        await pumpAnswer(tester, content: content, output: output);
+        expect(find.byType(MarkdownDetailsBlock), findsOneWidget);
+        expect(find.byType(VisualizationToolCall), findsNothing);
+        expect(webViews.built, isEmpty);
+      }
     });
   });
 

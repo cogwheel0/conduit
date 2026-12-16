@@ -137,7 +137,8 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   @override
   Widget build(BuildContext context) {
-    if (_detailsData.isVisualization) {
+    if (_detailsData.isVisualization &&
+        VisualizationMessageScope.records(context, _toolCallData.callId)) {
       return VisualizationToolCall(
         arguments: _toolCallData.argumentsText,
         result: _toolCallData.resultText,

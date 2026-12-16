@@ -52,6 +52,7 @@ class CompiledMarkdownToolCallData {
     this.runningLabel = '',
     this.completedLabel = '',
     this.toolId = '',
+    this.callId = '',
   }) : argumentEntries =
            List<CompiledMarkdownToolCallArgumentEntry>.unmodifiable(
              argumentEntries,
@@ -81,6 +82,9 @@ class CompiledMarkdownToolCallData {
   /// The server's id for one of its own tools (`tool_id`), or empty.
   final String toolId;
 
+  /// The call's own id (`id`), or empty.
+  final String callId;
+
   /// [mcpApps] encoded once, for equality and weight: an app carries its whole
   /// tool result.
   late final String _mcpAppsSignature = mcpApps.isEmpty
@@ -108,7 +112,8 @@ class CompiledMarkdownToolCallData {
       _mcpAppsSignature.length +
       runningLabel.length +
       completedLabel.length +
-      toolId.length;
+      toolId.length +
+      callId.length;
 
   Map<String, Object?> toMap() => <String, Object?>{
     'argumentsText': argumentsText,
@@ -126,6 +131,7 @@ class CompiledMarkdownToolCallData {
     'runningLabel': runningLabel,
     'completedLabel': completedLabel,
     'toolId': toolId,
+    'callId': callId,
   };
 
   factory CompiledMarkdownToolCallData.fromMap(Map<String, Object?> map) {
@@ -160,6 +166,7 @@ class CompiledMarkdownToolCallData {
       runningLabel: (map['runningLabel'] ?? '') as String,
       completedLabel: (map['completedLabel'] ?? '') as String,
       toolId: (map['toolId'] ?? '') as String,
+      callId: (map['callId'] ?? '') as String,
     );
   }
 
@@ -178,7 +185,8 @@ class CompiledMarkdownToolCallData {
         other._mcpAppsSignature == _mcpAppsSignature &&
         other.runningLabel == runningLabel &&
         other.completedLabel == completedLabel &&
-        other.toolId == toolId;
+        other.toolId == toolId &&
+        other.callId == callId;
   }
 
   @override
@@ -196,5 +204,6 @@ class CompiledMarkdownToolCallData {
     runningLabel,
     completedLabel,
     toolId,
+    callId,
   );
 }

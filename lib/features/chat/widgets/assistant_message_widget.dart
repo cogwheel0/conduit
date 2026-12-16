@@ -944,6 +944,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         displayedContent,
         responseBuilder: responseBuilder,
         activeSources: activeSources,
+        output: _resolveActiveOutput(),
       );
       children.add(RepaintBoundary(child: markdownWidget));
     }
@@ -1558,6 +1559,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                       merged.content,
                       responseBuilder: null,
                       activeSources: const <ChatSourceReference>[],
+                      output: null,
                     ),
                   ),
                 ],
@@ -1999,6 +2001,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     String content, {
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> activeSources,
+    required List<Map<String, dynamic>>? output,
   }) {
     if (content.trim().isEmpty) {
       return const SizedBox.shrink();
@@ -2027,6 +2030,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       final canSend =
           !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
       return VisualizationMessageScope(
+        output: output,
         send: canSend ? _handleFollowUpTap : null,
         child: markdown,
       );
@@ -2077,6 +2081,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
     return embeds;
   }
+
+  List<Map<String, dynamic>>? _resolveActiveOutput() =>
+      _activeVersionIndex >= 0 &&
+          _activeVersionIndex < widget.message.versions.length
+      ? widget.message.versions[_activeVersionIndex].output
+      : widget.message.output;
 
   List<ChatSourceReference> _resolveActiveSources() {
     if (_activeVersionIndex >= 0 &&

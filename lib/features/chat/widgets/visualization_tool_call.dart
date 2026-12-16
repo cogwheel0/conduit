@@ -20,6 +20,7 @@ import 'package:conduit_core/features/visualizations/visualization_arguments.dar
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -62,24 +63,41 @@ bool visualizationFrameNearViewport({
   return bottom >= -margin && top <= viewportHeight + margin;
 }
 
-/// How the answer around a visualization sends the user's next message, as
-/// its suggested follow-ups do: null where none may be sent (a read-only
-/// chat, or while the answer is still being written).
+/// The answer around a visualization: which visualizations it may run, and
+/// how it sends the user's next message.
 class VisualizationMessageScope extends InheritedWidget {
-  const VisualizationMessageScope({
+  VisualizationMessageScope({
     super.key,
+    required this.output,
     required this.send,
     required super.child,
   });
 
+  /// The shown answer's Open WebUI `output`.
+  final List<Map<String, dynamic>>? output;
+
+  /// Sends as the answer's suggested follow-ups do: null where none may be
+  /// sent (a read-only chat, or while the answer is still being written).
   final Future<void> Function(String text)? send;
+
+  late final Set<String> _recorded = recordedVisualizationCallIds(output);
 
   static Future<void> Function(String text)? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<VisualizationMessageScope>()?.send;
 
+  /// Whether the answer around [context] recorded the visualization call
+  /// [id] in its `output`. Only such a call runs; outside an answer, none
+  /// does.
+  static bool records(BuildContext context, String id) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
+          ?._recorded
+          .contains(id) ??
+      false;
+
   @override
   bool updateShouldNotify(VisualizationMessageScope oldWidget) =>
-      oldWidget.send != send;
+      oldWidget.send != send || !identical(oldWidget.output, output);
 }
 
 /// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),
