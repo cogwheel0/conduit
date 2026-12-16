@@ -183,4 +183,32 @@ void main() {
       check(plan.single.allDay).isTrue();
     });
   });
+
+  group('one alert per event start', () {
+    test('a reminder is known by the key Open WebUI alerts the start by', () {
+      final plan = _plan([_event('a', startInMinutes: 60)]);
+
+      check(
+        plan.single.dedupKey,
+      ).equals('calendar:a:${_nowNs + 60 * _minuteNs}');
+      check(calendarAlertDedupKey('a', 5)).equals('calendar:a:5');
+    });
+
+    test('a pushed alert shows unless this device\'s own reminder for it '
+        'has gone off', () {
+      final handedOver = {
+        'calendar:fired:1': _now.subtract(const Duration(minutes: 1)),
+        'calendar:pending:2': _now.add(const Duration(minutes: 1)),
+      };
+      CalendarPushAlert arrival(String key) =>
+          calendarPushAlert(key, handedOver: handedOver, now: _now);
+
+      check(arrival('calendar:fired:1')).equals(CalendarPushAlert.quiet);
+      // The push is first: shown, and the reminder waiting for it taken back.
+      check(
+        arrival('calendar:pending:2'),
+      ).equals(CalendarPushAlert.showAndCancelReminder);
+      check(arrival('calendar:other:3')).equals(CalendarPushAlert.show);
+    });
+  });
 }

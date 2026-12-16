@@ -344,6 +344,8 @@ class LocalNotificationService
         payload: ScheduledCalendarReminder.encode(
           key: reminder.key,
           scope: scope,
+          eventId: reminder.eventId,
+          startAtNs: reminder.startAtNs,
           fireAt: reminder.fireAt,
           fingerprint: calendarReminderFingerprint(
             reminder,
@@ -389,6 +391,8 @@ class LocalNotificationService
         payload: ScheduledCalendarReminder.encode(
           key: reminder.key,
           scope: scope,
+          eventId: reminder.eventId,
+          startAtNs: reminder.startAtNs,
           fireAt: reminder.fireAt,
           fingerprint: '',
         ),

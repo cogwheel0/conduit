@@ -594,6 +594,8 @@ void main() {
       final payload = ScheduledCalendarReminder.encode(
         key: 'a|a_1',
         scope: _scope,
+        eventId: 'a',
+        startAtNs: _nowNs,
         fireAt: _now,
         fingerprint: 'f',
       );
@@ -604,6 +606,9 @@ void main() {
         ..has((r) => r.id, 'id').equals(7)
         ..has((r) => r.key, 'key').equals('a|a_1')
         ..has((r) => r.scope, 'scope').equals(_scope)
+        ..has((r) => r.eventId, 'eventId').equals('a')
+        ..has((r) => r.startAtNs, 'startAtNs').equals(_nowNs)
+        ..has((r) => r.dedupKey, 'dedupKey').equals('calendar:a:$_nowNs')
         ..has((r) => r.fireAt, 'fireAt').equals(_now)
         ..has((r) => r.fingerprint, 'fingerprint').equals('f');
     });

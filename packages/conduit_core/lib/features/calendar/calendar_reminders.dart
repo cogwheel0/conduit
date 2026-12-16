@@ -42,6 +42,10 @@ final class CalendarReminder {
   /// yet; such a reminder is due right away.
   final DateTime fireAt;
 
+  /// The key its alert is known by, however it reaches the device
+  /// ([calendarAlertDedupKey]).
+  String get dedupKey => calendarAlertDedupKey(eventId, startAtNs);
+
   @override
   bool operator ==(Object other) =>
       other is CalendarReminder &&
@@ -60,6 +64,41 @@ final class CalendarReminder {
   @override
   String toString() => 'CalendarReminder($key at $fireAt)';
 }
+
+/// The key an alert for event [eventId] starting at [startAtNs] is known by,
+/// whether a local reminder or a push brings it: the id Open WebUI gives the
+/// alert of that start (`calendar:<eventId>:<startAtNs>`), so one alert per
+/// start reaches the person.
+String calendarAlertDedupKey(String eventId, int startAtNs) =>
+    'calendar:$eventId:$startAtNs';
+
+/// What a device does with a pushed calendar alert.
+enum CalendarPushAlert {
+  /// Nothing of this device's has alerted it: shown.
+  show,
+
+  /// This device's own reminder for it is still waiting: the push is shown,
+  /// and the reminder taken back.
+  showAndCancelReminder,
+
+  /// This device's own reminder already alerted it: not shown again (posted
+  /// quietly where a push cannot be dropped).
+  quiet,
+}
+
+/// What to do with a pushed alert known by [dedupKey], given the reminders
+/// this device handed over for the same account, by dedup key with when each
+/// fires ([handedOver]).
+CalendarPushAlert calendarPushAlert(
+  String dedupKey, {
+  required Map<String, DateTime> handedOver,
+  required DateTime now,
+}) => switch (handedOver[dedupKey]) {
+  null => CalendarPushAlert.show,
+  final fireAt when fireAt.isAfter(now) =>
+    CalendarPushAlert.showAndCancelReminder,
+  _ => CalendarPushAlert.quiet,
+};
 
 /// How many minutes before [event] it should be alerted, or null for no alert.
 ///

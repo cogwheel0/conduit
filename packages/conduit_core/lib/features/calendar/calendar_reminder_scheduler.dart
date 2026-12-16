@@ -34,7 +34,8 @@ typedef CalendarReminderAccount = ({
 /// A calendar reminder the device has scheduled, read back from its payload.
 ///
 /// The payload is JSON with the occurrence's agenda key under
-/// `calendarReminder`, its account under `scope`, when it fires under
+/// `calendarReminder`, its account under `scope`, its event and start under
+/// `event` and `start` (nanoseconds since the epoch), when it fires under
 /// `fireAt` (milliseconds since the epoch) and what it was scheduled as under
 /// `fingerprint`. It carries no `kind`, so the app's notification-tap decoder
 /// ignores it and a tap just opens the app.
@@ -45,6 +46,8 @@ class ScheduledCalendarReminder {
     required this.key,
     required this.scope,
     required this.fingerprint,
+    this.eventId,
+    this.startAtNs,
     this.fireAt,
   });
 
@@ -57,6 +60,21 @@ class ScheduledCalendarReminder {
   /// The account it was scheduled for ([NotificationScope] string).
   final String scope;
 
+  /// The event and the start it alerts; null in a payload from before they
+  /// were written.
+  final String? eventId;
+  final int? startAtNs;
+
+  /// The key its alert is known by ([calendarAlertDedupKey]); null when the
+  /// payload did not say which event and start.
+  String? get dedupKey => switch ((eventId, startAtNs)) {
+    (final String eventId, final int startAtNs) => calendarAlertDedupKey(
+      eventId,
+      startAtNs,
+    ),
+    _ => null,
+  };
+
   /// When it fires, in UTC; null when the payload did not say.
   final DateTime? fireAt;
 
@@ -67,11 +85,15 @@ class ScheduledCalendarReminder {
   static String encode({
     required String key,
     required String scope,
+    required String eventId,
+    required int startAtNs,
     required DateTime fireAt,
     required String fingerprint,
   }) => jsonEncode({
     'calendarReminder': key,
     'scope': scope,
+    'event': eventId,
+    'start': startAtNs,
     'fireAt': fireAt.millisecondsSinceEpoch,
     'fingerprint': fingerprint,
   });
@@ -87,6 +109,8 @@ class ScheduledCalendarReminder {
       final scope = map['scope'];
       final fingerprint = map['fingerprint'];
       final fireAt = map['fireAt'];
+      final eventId = map['event'];
+      final startAtNs = map['start'];
       if (key is! String || key.isEmpty) return null;
       if (scope is! String || NotificationScope.tryParse(scope) == null) {
         return null;
@@ -95,6 +119,8 @@ class ScheduledCalendarReminder {
         id: id,
         key: key,
         scope: scope,
+        eventId: eventId is String && eventId.isNotEmpty ? eventId : null,
+        startAtNs: startAtNs is int ? startAtNs : null,
         fireAt: fireAt is int
             ? DateTime.fromMillisecondsSinceEpoch(fireAt, isUtc: true)
             : null,
