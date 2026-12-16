@@ -67,14 +67,18 @@ class NotificationTapListener extends _$NotificationTapListener {
 
 /// Whether a cold-launch tap into [scope] opens before the active Open
 /// WebUI account's session is up: it is for another saved account, and the
-/// active one turned out to be signed out, so that session is not coming.
+/// active one turned out to be signed out or stuck in an error, so that
+/// session is not coming soon.
 /// The tap router switches to the tapped account, or opens its sign-in.
 ///
 /// A tap with no account, or for the active one, still waits: it opens in
 /// that account once it is signed in to.
 bool launchTapOpensWhileSignedOut(Ref ref, NotificationScope? scope) {
   if (scope is! OpenWebUiNotificationScope) return false;
-  if (ref.read(authNavigationStateProvider) != AuthNavigationState.needsLogin) {
+  if (!const {
+    AuthNavigationState.needsLogin,
+    AuthNavigationState.error,
+  }.contains(ref.read(authNavigationStateProvider))) {
     return false;
   }
   return scope.accountId != ref.read(settledActiveAccountIdProvider);
