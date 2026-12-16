@@ -60,7 +60,9 @@
 # * hdiutil_retry: an attach hdiutil refuses is tried again after 2, 4, 8,
 #   16 and 30 s (a stub sleep records the waits, none taken), one that
 #   keeps failing stops the release after six tries with hdiutil's message,
-#   and a volume still busy at detach does not stop the release.
+#   a call that hangs is killed at its time limit and tried again, and a
+#   volume still busy at detach, or whose detach hangs, does not stop the
+#   release.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/conduit-release-test.XXXXXX")"
@@ -888,9 +890,12 @@ if [ -n "$sparkle" ]; then
 # dmg_with made IMAGE from) into M. STUB_FAILS=N: the first N attaches or
 # creates fail, as on a busy runner (calls counted in $STUB_CALLS); a
 # failed create leaves a partial image, and a create refuses to write over
-# a file. Each call is logged in $STUB_STEPS.
+# a file. STUB_HANG=N: the first N creates hang until killed (calls
+# counted as above), saying so to the stub sleep, twice: an earlier call's
+# sleep, stopped but not gone yet, may take one. Each call is logged in
+# $STUB_STEPS.
 # STUB_DETACH=busy: a detach without -force fails, the volume busy;
-# STUB_DETACH=stuck: every detach fails.
+# STUB_DETACH=stuck: every detach fails; STUB_DETACH=hang: it hangs.
 refuse() { echo "$1" >&2; exit "$2"; }
 echo "$1" >>"$STUB_STEPS"
 case "$1" in
@@ -899,6 +904,10 @@ case "$1" in
     { [ ! -e "$image" ] && [ ! -L "$image" ]; } || refuse "hdiutil: create failed - File exists" 1
     n=$(($(cat "$STUB_CALLS" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$STUB_CALLS"
+    if [ "$n" -le "${STUB_HANG:-0}" ]; then
+      printf 'hung\nhung\n' >"$STUB_STEPS.hang"
+      exec /bin/sleep 3600
+    fi
     if [ "$n" -le "${STUB_FAILS:-0}" ]; then
       printf 'partial\n' >"$image"
       refuse "hdiutil: create failed - Resource temporarily unavailable" 1
@@ -922,12 +931,29 @@ case "$1" in
     case "${STUB_DETACH:-}" in
       stuck) refuse 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' 16 ;;
       busy) [[ " $* " == *" -force "* ]] || refuse 'hdiutil: couldn'\''t unmount "disk9" - Resource busy' 16 ;;
+      hang)
+        printf 'hung\nhung\n' >"$STUB_STEPS.hang"
+        exec /bin/sleep 3600
+        ;;
     esac
     ;;
   *) refuse "stub hdiutil: unexpected $*" 2 ;;
 esac
 STUB
-  printf '#!/bin/bash\necho "sleep $*" >>"$STUB_STEPS"\n' >"$tmp/disk-bin/sleep"
+  cat >"$tmp/disk-bin/sleep" <<'STUB'
+#!/bin/bash
+# A pause between tries (30 s at most) takes no time. A longer sleep is
+# hdiutil_within's limit on one call: it runs out at once when the stub
+# hdiutil hangs, which says so through the FIFO $STUB_STEPS.hang, and
+# otherwise lasts until the call ends and the watchdog stops it.
+if [ "$1" -le 30 ]; then
+  echo "sleep $*" >>"$STUB_STEPS"
+  exit 0
+fi
+[ -p "$STUB_STEPS.hang" ] || exec /bin/sleep "$1"
+read -r _ <"$STUB_STEPS.hang"
+echo "limit $*" >>"$STUB_STEPS"
+STUB
   chmod +x "$tmp/disk-bin/hdiutil" "$tmp/disk-bin/sleep"
   stub() { # [VAR=value...] -- appcast's arguments: appcast with the stub hdiutil and sleep
     (
@@ -1040,6 +1066,17 @@ STUB
   fi
   expect 0 "and that release's feed passes verify_feed" \
     feed_check "$tmp/feed-detach-stuck/appcast.xml" "$key_a"
+  # A detach that hangs is killed at its time limit too, and only warns.
+  mkfifo "$tmp/feed-detach-hangs.steps.hang"
+  expect 0 "a volume whose detach hangs is left at the time limit, with a warning" \
+    stub STUB_DETACH=hang -- "$tmp/key-a.der" "$key_a" "$tmp/feed-detach-hangs" "$tmp/release/Conduit-1.3.0.dmg" 1.3.0 --fresh
+  if grep -q 'could not detach .*: hdiutil: no answer in 300 s, stopped' "$tmp/out.txt" &&
+    [ "$(steps "$tmp/feed-detach-hangs")" = "attach detach limit 300 " ]; then
+    pass "after a limit of 300 s, saying it stopped the call"
+  else
+    fail "a detach that hung went: $(steps "$tmp/feed-detach-hangs")"
+    sed 's/^/      /' "$tmp/out.txt"
+  fi
 
   # bundle.sh's DMG: a create hdiutil refuses is tried again, the partial
   # image it left moved aside (lib.sh's move_aside, as bundle.sh does)
@@ -1064,6 +1101,27 @@ STUB
   expect 1 "a create that keeps failing stops after six tries" create_fails 99 "$tmp/create-fails/Conduit.dmg"
   grep -q 'could not create Conduit.dmg (6 tries): hdiutil: create failed - Resource temporarily unavailable' "$tmp/out.txt" &&
     pass "and says what hdiutil said" || { fail "a create that keeps failing said:"; sed 's/^/      /' "$tmp/out.txt"; }
+
+  # On a hosted runner a create once hung for an hour. A call that hangs is
+  # killed at its time limit, which the stub sleep lets run out at once.
+  create_hangs() { # hangs dmg
+    (
+      export PATH="$tmp/disk-bin:$PATH" STUB_HANG="$1" STUB_CALLS="$2.calls" STUB_STEPS="$2.steps"
+      mkdir -p "$(dirname "$2")"
+      mkfifo "$2.steps.hang"
+      bash -c ". '$here/lib.sh'; hdiutil_retry \"create \$(basename \"\$1\")\" create -srcfolder stage \"\$1\"" _ "$2"
+    )
+  }
+  expect 0 "a create that hangs is killed at its time limit and made on the next try" \
+    create_hangs 1 "$tmp/create-hangs/Conduit.dmg"
+  if [ "$(cat "$tmp/create-hangs/Conduit.dmg")" = image ] &&
+    [ "$(steps "$tmp/create-hangs/Conduit.dmg")" = "create limit 300 sleep 2 create " ] &&
+    grep -q 'could not create Conduit.dmg (try 1 of 6), trying again in 2 s: hdiutil: no answer in 300 s, stopped' "$tmp/out.txt"; then
+    pass "after a limit of 300 s and a wait of 2 s, saying it stopped the call"
+  else
+    fail "a create that hung: image '$(cat "$tmp/create-hangs/Conduit.dmg" 2>/dev/null)', steps: $(steps "$tmp/create-hangs/Conduit.dmg")"
+    sed 's/^/      /' "$tmp/out.txt"
+  fi
 fi
 
 echo
