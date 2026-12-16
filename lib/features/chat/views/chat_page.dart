@@ -1693,8 +1693,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Future<void> _handleFollowUpSend(String text) async {
-    await _sendMessage(text);
+  /// Whether the chat took [text]: true as soon as its question is in the
+  /// chat, since a Hermes or Direct send returns only when its turn ends.
+  Future<bool> _handleFollowUpSend(String text) {
+    final taken = Completer<bool>();
+    void settle(bool value) {
+      if (!taken.isCompleted) taken.complete(value);
+    }
+
+    _sendMessage(text, onSendPrepared: (_) => settle(true)).then(
+      (outcome) => settle(outcome.dispatched),
+      onError: (Object error, StackTrace stackTrace) {
+        DebugLogger.error(
+          'follow-up-send-failed',
+          scope: 'chat/page',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        settle(false);
+      },
+    );
+    return taken.future;
   }
 
   void _scheduleScreenContextSubmission() {

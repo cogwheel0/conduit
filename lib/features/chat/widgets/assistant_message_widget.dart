@@ -181,7 +181,9 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onLike;
   final VoidCallback? onDislike;
-  final FutureOr<void> Function(String suggestion)? onFollowUpSelected;
+
+  /// Sends a suggested follow-up, and says whether the chat took it.
+  final FutureOr<bool> Function(String suggestion)? onFollowUpSelected;
 
   /// The chat's citation numbering, which finds the sources of earlier turns
   /// this answer cites; without it, the answer shows only its own.
@@ -344,28 +346,30 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   // press state handled by shared ChatActionButton
 
-  Future<void> _handleFollowUpTap(String suggestion) async {
+  /// Whether the chat took [suggestion].
+  Future<bool> _handleFollowUpTap(String suggestion) async {
     final trimmed = suggestion.trim();
     if (trimmed.isEmpty ||
         widget.readOnly ||
         _uiTreatsAsStreaming ||
         !_responseCompleted) {
-      return;
+      return false;
     }
     try {
       final onFollowUpSelected = widget.onFollowUpSelected;
       if (onFollowUpSelected != null) {
-        await onFollowUpSelected(trimmed);
-        return;
+        return await onFollowUpSelected(trimmed);
       }
       final container = ProviderScope.containerOf(context, listen: false);
       await sendMessageWithContainer(container, trimmed, null);
+      return true;
     } catch (err, stack) {
       DebugLogger.log(
         'Failed to send follow-up: $err',
         scope: 'chat/assistant',
       );
       debugPrintStack(stackTrace: stack);
+      return false;
     }
   }
 

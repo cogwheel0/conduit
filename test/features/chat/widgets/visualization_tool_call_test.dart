@@ -602,14 +602,20 @@ void main() {
       bool agree = true,
       String? chatAfter = 'chat-1',
       bool canSend = true,
+      bool chatTakesIt = true,
     }) async {
       final sent = <String>[];
       var asked = 0;
       var chat = 'chat-1';
+      Future<bool> send(String text) async {
+        sent.add(text);
+        return chatTakesIt;
+      }
+
       final result = await sendVisualizationMessage(
         text: text,
         currentChat: () => chat,
-        sender: () => canSend ? (text) async => sent.add(text) : null,
+        sender: () => canSend ? send : null,
         confirm: (_) async {
           asked++;
           chat = chatAfter ?? chat;
@@ -625,6 +631,10 @@ void main() {
 
     test('is not sent when the user declines', () async {
       expect(await ask(agree: false), 'false [] asked 1');
+    });
+
+    test('is said not sent when the chat refuses it', () async {
+      expect(await ask(chatTakesIt: false), 'false [Show June] asked 1');
     });
 
     test('is not sent into another chat opened meanwhile', () async {

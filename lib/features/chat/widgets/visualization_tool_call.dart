@@ -77,14 +77,15 @@ class VisualizationMessageScope extends InheritedWidget {
   /// The shown answer's Open WebUI `output`.
   final List<Map<String, dynamic>>? output;
 
-  /// Sends as the answer's suggested follow-ups do: null where none may be
-  /// sent (a read-only chat, or while the answer is still being written).
-  final Future<void> Function(String text)? send;
+  /// Sends as the answer's suggested follow-ups do, and says whether the
+  /// chat took it: null where none may be sent (a read-only chat, or while
+  /// the answer is still being written).
+  final Future<bool> Function(String text)? send;
 
   late final Map<String, RecordedVisualization> _recorded =
       recordedVisualizations(output);
 
-  static Future<void> Function(String text)? of(BuildContext context) =>
+  static Future<bool> Function(String text)? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<VisualizationMessageScope>()?.send;
 
   /// What the answer around [context] recorded in its `output` for the
@@ -142,12 +143,12 @@ class VisualizationSlot extends InheritedWidget {
 /// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),
 /// as the user's next message, only once [confirm] says the user agreed, and
 /// only into the chat that was open when it asked ([currentChat]) while it
-/// may take one ([sender]). Whether it was sent.
+/// may take one ([sender]). Whether the chat took it.
 @visibleForTesting
 Future<bool> sendVisualizationMessage({
   required String? text,
   required String? Function() currentChat,
-  required Future<void> Function(String text)? Function() sender,
+  required Future<bool> Function(String text)? Function() sender,
   required Future<bool> Function(String text) confirm,
 }) async {
   if (text == null) return false;
@@ -156,8 +157,7 @@ Future<bool> sendVisualizationMessage({
   if (!await confirm(text)) return false;
   final send = sender();
   if (currentChat() != chat || send == null) return false;
-  unawaited(send(text));
-  return true;
+  return send(text);
 }
 
 /// The host page's bridge to Conduit: hands each message to the handler
