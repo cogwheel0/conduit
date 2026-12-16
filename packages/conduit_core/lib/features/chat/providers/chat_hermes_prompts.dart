@@ -49,13 +49,14 @@ void _watchHermesSessionForPush(
 
 /// The ids of the prompts [metadata]'s answer waits on the user for: a
 /// pending approval and a pending decision (a question, a password, a
-/// form). One whose answer is being sent no longer waits.
+/// form). An approval whose answer is being sent still waits until Hermes
+/// takes it: a send that fails puts it back.
 Set<String> _hermesOpenPromptIds(Map<String, dynamic>? metadata) {
   final approval = metadata?[kHermesApprovalMeta];
   final decision = metadata?[kHermesDecisionMeta];
   return {
     if (approval is Map &&
-        const {null, 'pending'}.contains(approval['state']) &&
+        const {null, 'pending', 'resolving'}.contains(approval['state']) &&
         approval['approvalId'] is String)
       approval['approvalId'] as String,
     if (decision is Map &&

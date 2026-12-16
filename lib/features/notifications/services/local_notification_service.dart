@@ -458,11 +458,16 @@ class LocalNotificationService
     ];
   }
 
+  @override
+  Future<void> cancel(int id, {required String tag}) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!_initialized) await initialize();
+    // [show] posts under the dedup key as Android's tag; iOS has none.
+    await _plugin.cancel(id: id, tag: tag);
+  }
+
   /// Unschedules the reminder scheduled under [id].
   @override
-  @override
-  Future<void> cancel(int id) => cancelScheduled(id);
-
   Future<void> cancelScheduled(int id) async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!_initialized) await initialize();

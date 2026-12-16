@@ -161,7 +161,7 @@ final class _Delivery implements NotificationDeliveryPort {
   }) async {}
 
   @override
-  Future<void> cancel(int id) async {}
+  Future<void> cancel(int id, {required String tag}) async {}
 }
 
 final class _Sound implements NotificationSoundPort {

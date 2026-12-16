@@ -19,8 +19,9 @@ abstract interface class NotificationDeliveryPort {
     required int id,
   });
 
-  /// Removes the notification [show] posted under [id].
-  Future<void> cancel(int id);
+  /// Removes the notification [show] posted under [id] for [tag], its
+  /// dedup key: Android tells a posted notification by both.
+  Future<void> cancel(int id, {required String tag});
 }
 
 abstract interface class NotificationSoundPort {
@@ -163,7 +164,7 @@ class NotificationRouter {
       }
       return;
     }
-    await _localNotifications.cancel(id);
+    await _localNotifications.cancel(id, tag: dedupKey);
   }
 
   /// Sign-outs so far, of everything and by scope.

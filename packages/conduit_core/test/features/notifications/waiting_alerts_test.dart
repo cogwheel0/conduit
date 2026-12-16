@@ -164,18 +164,20 @@ void main() {
     });
 
     test('in the background posts a notification that its prompt\'s answer '
-        'takes back, and one taken back on its way never posts', () async {
+        'takes back by the id and tag it posted under, and one taken back on '
+        'its way never posts', () async {
       final background = router(foreground: false);
       final first = alert();
       check(await background.route(first)).equals(NotificationSurface.system);
       await background.withdrawWaiting(first.dedupKey);
-      check(effects).deepEquals(['post:1', 'cancel:1']);
+      final taken = ['post:1', 'cancel:1:${first.dedupKey}'];
+      check(effects).deepEquals(taken);
 
       final second = appNotificationForWaitingPrompt(_session, 2);
       await background.withdrawWaiting(second.dedupKey);
       check(await background.route(second))
           .equals(NotificationSurface.suppressed);
-      check(effects).deepEquals(['post:1', 'cancel:1']);
+      check(effects).deepEquals(taken);
     });
   });
 
@@ -252,31 +254,48 @@ void main() {
       metadata: metadata,
     );
 
-    test('a pending approval opens a prompt in its session; once it is being '
-        'answered it settles', () {
-      watch.observe(
-        answer({
-          kHermesApprovalMeta: {'state': 'pending', 'approvalId': 'approval-7'},
-        }),
-      );
-      final opened = changes.single as WaitingPromptOpened;
-      check(opened.scope).equals(const NotificationScope.hermes('conn-1'));
-      check(opened.chatId).equals('session-9');
-      check(opened.group).equals('hermes:session-9');
-      check(opened.title).equals('Garden irrigation');
+    test('a pending approval opens a prompt in its session, still open while '
+        'its answer is sent: a send that fails alerts after the grace, and '
+        'one Hermes takes settles it', () {
+      fakeAsync((async) {
+        final raised = <AppNotification>[];
+        final withdrawn = <String>[];
+        final alerts = WaitingAlerts(
+          raise: raised.add,
+          withdraw: withdrawn.add,
+        );
+        final feeding = container
+            .read(waitingPromptChangesProvider)
+            .stream
+            .listen(alerts.onChange);
+        addTearDown(feeding.cancel);
+        void approval(String state) => watch.observe(
+          answer({
+            kHermesApprovalMeta: {'state': state, 'approvalId': 'approval-7'},
+          }),
+        );
 
-      watch.observe(
-        answer({
-          kHermesApprovalMeta: {
-            'state': 'resolving',
-            'approvalId': 'approval-7',
-          },
-        }),
-      );
-      check(changes.last)
-          .isA<WaitingPromptSettled>()
-          .has((it) => it.key, 'key')
-          .equals(opened.key);
+        approval('pending');
+        final opened = changes.single as WaitingPromptOpened;
+        check(opened.scope).equals(const NotificationScope.hermes('conn-1'));
+        check(opened.chatId).equals('session-9');
+        check(opened.group).equals('hermes:session-9');
+        check(opened.title).equals('Garden irrigation');
+
+        async.elapse(const Duration(seconds: 3));
+        approval('resolving');
+        approval('pending');
+        async.elapse(const Duration(seconds: 7));
+        check(raised).length.equals(1);
+
+        approval('resolving');
+        approval('approved');
+        check(changes.last)
+            .isA<WaitingPromptSettled>()
+            .has((it) => it.key, 'key')
+            .equals(opened.key);
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
     });
 
     test('a pending question opens a prompt that the turn\'s end settles, and '
@@ -311,7 +330,8 @@ final class _Delivery implements NotificationDeliveryPort {
   }) async => effects.add('post:$id');
 
   @override
-  Future<void> cancel(int id) async => effects.add('cancel:$id');
+  Future<void> cancel(int id, {required String tag}) async =>
+      effects.add('cancel:$id:$tag');
 }
 
 final class _Sound implements NotificationSoundPort {

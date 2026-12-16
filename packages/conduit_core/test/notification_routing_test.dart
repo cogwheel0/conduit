@@ -174,5 +174,6 @@ class _Delivery implements NotificationDeliveryPort, NotificationSoundPort {
   }
 
   @override
-  Future<void> cancel(int id) async => effects.add('cancel:$id');
+  Future<void> cancel(int id, {required String tag}) async =>
+      effects.add('cancel:$id');
 }
