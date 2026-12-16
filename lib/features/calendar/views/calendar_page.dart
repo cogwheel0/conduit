@@ -56,22 +56,29 @@ class CalendarGate extends ConsumerWidget {
 /// The account's Open WebUI calendar as a compact agenda over a bounded stretch
 /// of days. The server owns every event and expands recurring ones; this page
 /// only reads them and sends the user's changes.
-class CalendarPage extends StatelessWidget {
-  const CalendarPage({super.key, this.openEventId});
+/// The occurrence a tapped reminder is for: event [eventId] starting at
+/// [startAtNs], in Open WebUI account [accountId].
+typedef CalendarEventRequest = ({
+  String eventId,
+  int startAtNs,
+  String accountId,
+});
 
-  /// An event to open once the agenda holds it: the one a tapped reminder
-  /// is for.
-  final String? openEventId;
+class CalendarPage extends StatelessWidget {
+  const CalendarPage({super.key, this.openEvent});
+
+  /// The occurrence to open on arrival: the one a tapped reminder is for.
+  final CalendarEventRequest? openEvent;
 
   @override
   Widget build(BuildContext context) =>
-      CalendarGate(child: _CalendarAgenda(openEventId: openEventId));
+      CalendarGate(child: _CalendarAgenda(openEvent: openEvent));
 }
 
 class _CalendarAgenda extends ConsumerStatefulWidget {
-  const _CalendarAgenda({this.openEventId});
+  const _CalendarAgenda({this.openEvent});
 
-  final String? openEventId;
+  final CalendarEventRequest? openEvent;
 
   @override
   ConsumerState<_CalendarAgenda> createState() => _CalendarAgendaState();
@@ -222,22 +229,40 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     }
   }
 
-  /// Whether [_CalendarAgenda.openEventId] was looked for in an agenda.
+  /// Whether [_CalendarAgenda.openEvent] was resolved: opened, gone from the
+  /// server, or refused because another account is in use.
   bool _openedEvent = false;
+  bool _openingEvent = false;
 
-  /// Opens [_CalendarAgenda.openEventId] once, from the first agenda that
-  /// holds its next occurrence, or not at all when the first one does not.
-  void _openEventIn(CalendarAgendaData data) {
-    final eventId = widget.openEventId;
-    if (eventId == null || _openedEvent) return;
-    _openedEvent = true;
-    final event = data.items.whereType<CalendarEventModel>().firstWhereOrNull(
-      (item) => item.id == eventId,
-    );
-    if (event == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_open(event, data));
-    });
+  /// Opens [_CalendarAgenda.openEvent], read from the server for its own
+  /// account whatever range or calendars the agenda shows. A read that
+  /// fails is tried again with the next agenda.
+  Future<void> _openRequestedEvent() async {
+    final request = widget.openEvent;
+    if (request == null || _openedEvent || _openingEvent) return;
+    final owner = _notifier.captureOwner();
+    if (owner == null) return;
+    if (owner.accountId != request.accountId) {
+      _openedEvent = true;
+      return;
+    }
+    _openingEvent = true;
+    try {
+      final event = await _notifier.findOccurrence(
+        request.eventId,
+        startAtNs: request.startAtNs,
+        owner: owner,
+      );
+      _openedEvent = true;
+      if (event == null || !mounted) return;
+      await showCalendarEventSheet(context, event: event, owner: owner);
+    } on CalendarOwnerChangedException {
+      _openedEvent = true;
+    } catch (_) {
+      // Tried again with the next agenda.
+    } finally {
+      _openingEvent = false;
+    }
   }
 
   @override
@@ -247,7 +272,11 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     ref.watch(calendarClockProvider);
     final state = ref.watch(calendarAgendaProvider);
     final data = state.asData?.value;
-    if (data != null) _openEventIn(data);
+    if (data != null && widget.openEvent != null && !_openedEvent) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_openRequestedEvent()),
+      );
+    }
     final range = data?.range ?? _requested;
     final today = _todayIn(zone);
 

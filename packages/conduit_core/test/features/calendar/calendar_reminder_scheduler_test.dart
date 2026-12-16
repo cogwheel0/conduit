@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/features/calendar/calendar_reminder_accounts.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show OpenWebUiAccountEntry;
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 const _scope = 'owui:acct-1';
@@ -391,27 +397,6 @@ void main() {
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
     });
 
-    test('one account\'s failed read leaves its reminders and still syncs '
-        'the others', () async {
-      final h = _Harness()
-        ..signedIn = [
-          (scope: _scope, userId: _me),
-          (scope: _otherScope, userId: _them),
-        ]
-        ..agenda = [_event('a')];
-      await h.sync();
-
-      h.otherAgenda = [_event('b', userId: _them)];
-      h.onFetch = () {
-        final first = h.fetchedScopes.last == _scope;
-        h.fetchError = first ? StateError('offline') : null;
-      };
-      await h.sync();
-
-      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
-      check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
-    });
-
     test('shares the limit with other accounts\' reminders, soonest first, '
         'counting those about to fire', () async {
       // Alerts at 12:01, and after 13:00.
@@ -448,6 +433,34 @@ void main() {
       await h.sync();
 
       check(h.notifications.scheduled).length.equals(calendarReminderLimit);
+    });
+
+    test('places freed by a later account go to an earlier one\'s reminders in '
+        'the same sync', () async {
+      // The first account listed has later alerts; the second's earlier ones
+      // fill the limit, until its events are deleted.
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..otherAgenda = [
+          for (var i = 0; i < calendarReminderLimit; i++)
+            _event('theirs$i', startInMinutes: 30, userId: _them),
+        ];
+      await h.sync();
+      check(h.notifications.keysIn(_otherScope))
+          .length.equals(calendarReminderLimit);
+
+      h
+        ..agenda = [
+          for (var i = 0; i < 3; i++) _event('mine$i', startInMinutes: 120),
+        ]
+        ..otherAgenda = const [];
+      await h.sync();
+
+      check(h.notifications.keysIn(_otherScope)).isEmpty();
+      check(h.notifications.keysIn(_scope)).length.equals(3);
     });
 
     test('turned off, it unschedules every reminder', () async {
@@ -509,14 +522,42 @@ void main() {
       check(h.notifications.keysIn(_scope)).isEmpty();
     });
 
-    test('a failed read keeps what is scheduled', () async {
-      final h = _Harness()..agenda = [_event('a')];
+    test('a failed read keeps what is scheduled, and the other accounts still '
+        'sync; a refused one takes them back', () async {
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..agenda = [_event('a')];
       await h.sync();
 
-      h.fetchError = StateError('offline');
-      await h.sync();
+      Object? onFirst;
+      h
+        ..otherAgenda = [_event('b', userId: _them)]
+        ..onFetch = () =>
+            h.fetchError = h.fetchedScopes.last == _scope ? onFirst : null;
+      // Offline, or the server failing, says nothing about access.
+      for (final error in [StateError('offline'), _refusal(503)]) {
+        onFirst = error;
+        await h.sync();
 
-      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+        check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+        check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
+      }
+
+      // Signed out on the server, or the calendar taken away: what it
+      // allowed goes, though the account is not the one in use.
+      for (final status in [401, 403]) {
+        h.agenda = [_event('a')];
+        onFirst = null;
+        await h.sync();
+        onFirst = _refusal(status);
+        await h.sync();
+
+        check(h.notifications.keysIn(_scope)).isEmpty();
+        check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
+      }
     });
 
     test('does nothing while the signed-in accounts are not known', () async {
@@ -590,6 +631,55 @@ void main() {
     });
   });
 
+  test('every signed-in account gets reminders, with its own switch and '
+      'sound', () {
+    final server = OpenWebUiServer(
+      id: 'server-1',
+      name: 'Garden',
+      endpoints: [OpenWebUiEndpoint(id: 'e1', url: 'https://garden.invalid')],
+    );
+    OpenWebUiAccountEntry entry(String id, {String? userId, bool? session}) =>
+        OpenWebUiAccountEntry(
+          account: OpenWebUiAccount(
+            id: id,
+            serverId: server.id,
+            userId: userId,
+          ),
+          server: server,
+          summary: const OpenWebUiAccountSummary(),
+          isActive: id == 'active',
+          hasSession: session ?? true,
+        );
+
+    final accounts = calendarReminderAccounts(
+      [
+        entry('active'),
+        entry('other', userId: 'user-other'),
+        entry('signed-out', userId: 'user-out', session: false),
+        entry('never-used'),
+      ],
+      activeId: 'active',
+      activeUserId: 'user-active',
+      enabled: (scope) => scope != 'owui:other',
+      playSound: (accountId) => accountId == 'active',
+    );
+
+    check(accounts).deepEquals([
+      (
+        scope: 'owui:active',
+        userId: 'user-active',
+        enabled: true,
+        playSound: true,
+      ),
+      (
+        scope: 'owui:other',
+        userId: 'user-other',
+        enabled: false,
+        playSound: false,
+      ),
+    ]);
+  });
+
   group('ScheduledCalendarReminder', () {
     test('round-trips through its payload', () {
       final payload = ScheduledCalendarReminder.encode(
@@ -612,26 +702,14 @@ void main() {
         ..has((r) => r.dedupKey, 'dedupKey').equals('calendar:a:$_nowNs')
         ..has((r) => r.fireAt, 'fireAt').equals(_now)
         ..has((r) => r.fingerprint, 'fingerprint').equals('f');
-    });
-
-    test('a tap on one opens its event in its account', () {
-      final reminder = ScheduledCalendarReminder.tryDecode(
-        7,
-        ScheduledCalendarReminder.encode(
-          key: 'a|',
-          scope: _scope,
-          eventId: 'a',
-          startAtNs: _nowNs,
-          fireAt: _now,
-          fingerprint: 'f',
-        ),
-      )!;
-
-      check(reminder.tap).isNotNull()
+      // A tap opens that occurrence, in its account.
+      check(decoded!.tap).isNotNull()
         ..has((t) => t.kind, 'kind').equals(NotificationKind.calendarAlert)
-        ..has((t) => t.sourceId, 'sourceId').equals('a')
+        ..has((t) => t.sourceId, 'sourceId').equals('calendar:a:$_nowNs')
         ..has((t) => t.scope, 'scope').equals(_scope);
-      // One from before it named its event opens the app only.
+      check(calendarAlertOf('calendar:a:$_nowNs'))
+          .equals((eventId: 'a', startAtNs: _nowNs));
+      // One from before it named its occurrence opens the app only.
       check(
         ScheduledCalendarReminder.tryDecode(
           7,
@@ -656,4 +734,12 @@ void main() {
       ).isNull();
     });
   });
+}
+
+DioException _refusal(int status) {
+  final request = RequestOptions(path: '/api/v1/calendars/events');
+  return DioException(
+    requestOptions: request,
+    response: Response(requestOptions: request, statusCode: status),
+  );
 }

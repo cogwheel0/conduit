@@ -290,6 +290,46 @@ void main() {
       ).deepEquals(['series|series_0', 'series|series_1', 'series|series_2']);
     });
 
+    test('a reminder\'s occurrence is read whatever range and calendars the '
+        'agenda shows', () async {
+      const start = 1791777600000000000;
+      final session = await _Session.start(
+        configure: (s) => s.server.events = [
+          for (final day in [0, 1, 2])
+            _event(
+              'series',
+              'cal-ro',
+              instanceId: 'series_$day',
+              startAt: start + day * 86400000000000,
+              rrule: 'FREQ=DAILY;COUNT=3',
+            ),
+        ],
+      );
+      addTearDown(session.dispose);
+      final calendar = session.container.read(calendarAgendaProvider.notifier);
+      await session.container.read(calendarAgendaProvider.future);
+      final owner = calendar.captureOwner()!;
+      // Filtered to another calendar, as the person left it.
+      await calendar.refresh(owner: owner, filter: {'cal-mine'});
+
+      final found = await calendar.findOccurrence(
+        'series',
+        startAtNs: start + 2 * 86400000000000,
+        owner: owner,
+      );
+
+      check(found).isNotNull().has((e) => e.key, 'key').equals(
+        'series|series_2',
+      );
+      final read = session.server.requests.lastWhere(
+        (r) => r.uri.path.endsWith('/calendars/events'),
+      );
+      check(read.uri.queryParameters.containsKey('calendar_ids')).isFalse();
+      check(
+        await calendar.findOccurrence('series', startAtNs: 1, owner: owner),
+      ).isNull();
+    });
+
     test('shows scheduled-task entries only to an account that may use '
         'scheduled tasks', () async {
       for (final (automations, shown) in [(true, true), (false, false)]) {

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -11,6 +10,7 @@ import '../../../l10n/app_localizations.dart';
 import 'local_notification_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/calendar/calendar_reminder_accounts.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
@@ -21,9 +21,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/push/services/push_coordinator.dart'
     show notificationsEnabledForScope;
-import 'package:conduit_core/persistence/account_scoped_preferences.dart';
-import 'package:conduit_core/persistence/persistence_keys.dart';
-import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_account_client.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -60,30 +57,6 @@ part 'calendar_reminder_scheduler.g.dart';
 /// notifications and Calendar Reminders switches.
 bool _remindersEnabled(AppSettings app) => app.notificationSystem;
 
-/// Every signed-in Open WebUI account of [entries], each with its own
-/// notifications switch ([enabled]) and sound ([playSound]). An account whose
-/// user is not known (one saved before the app kept it, and not the active
-/// one, whose user is [activeUserId]) gets no reminders until it is used.
-@visibleForTesting
-List<CalendarReminderAccount> calendarReminderAccounts(
-  List<OpenWebUiAccountEntry> entries, {
-  required String? activeId,
-  required String? activeUserId,
-  required bool Function(String scope) enabled,
-  required bool Function(String accountId) playSound,
-}) => [
-  for (final entry in entries)
-    if (entry.hasSession)
-      if ((entry.id == activeId ? activeUserId : null) ?? entry.account.userId
-          case final userId? when userId.isNotEmpty)
-        (
-          scope: NotificationScope.openWebUi(entry.id).value,
-          userId: userId,
-          enabled: enabled(NotificationScope.openWebUi(entry.id).value),
-          playSound: playSound(entry.id),
-        ),
-];
-
 /// [calendarReminderAccounts] as the app has them now; null while the
 /// accounts are not known yet.
 List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
@@ -110,13 +83,7 @@ List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
         },
     playSound: (accountId) => accountId == activeId
         ? app.notificationSound
-        : PreferencesStore.getBool(
-                accountScopedPreferenceKey(
-                  PreferenceKeys.notificationSound,
-                  accountId,
-                ),
-              ) ??
-              app.notificationSound,
+        : SettingsService.notificationSoundFor(accountId),
   );
 }
 

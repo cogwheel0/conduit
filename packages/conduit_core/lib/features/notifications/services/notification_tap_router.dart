@@ -4,6 +4,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
+import 'package:conduit_core/features/calendar/calendar_reminders.dart'
+    show calendarAlertOf;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
@@ -123,8 +125,14 @@ abstract interface class NotificationTapNavigator {
   /// Opens channel [channelId] of the active Open WebUI account.
   void openChannel(String channelId);
 
-  /// Opens calendar event [eventId] of the active Open WebUI account.
-  void openCalendarEvent(String eventId);
+  /// Opens the occurrence of calendar event [eventId] starting at
+  /// [startAtNs] in Open WebUI account [accountId], which was just made the
+  /// active one; the calendar refuses it once another account is.
+  void openCalendarEvent(
+    String eventId, {
+    required int startAtNs,
+    required String accountId,
+  });
 
   /// Opens session [sessionId] of the Hermes connection [connectionId], which
   /// was just put in use; nothing, when another connection took its place
@@ -218,7 +226,17 @@ class NotificationTapRouter {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId);
         case NotificationDestination.calendarEvent:
-          _navigator.openCalendarEvent(sourceId);
+          final alert = calendarAlertOf(sourceId);
+          final accountId = switch (target.scope) {
+            OpenWebUiNotificationScope(:final accountId) => accountId,
+            _ => null,
+          };
+          if (alert == null || accountId == null) return;
+          _navigator.openCalendarEvent(
+            alert.eventId,
+            startAtNs: alert.startAtNs,
+            accountId: accountId,
+          );
         case NotificationDestination.chat:
           await _navigator.openOpenWebUiChat(sourceId);
         case NotificationDestination.jobs:

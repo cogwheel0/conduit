@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -67,12 +68,12 @@ class ScheduledCalendarReminder {
   final String? eventId;
   final int? startAtNs;
 
-  /// What a tap on it opens: its event, in its account. Null when the
-  /// payload did not say which event, which opens the app only.
-  NotificationTap? get tap => switch (eventId) {
-    final String eventId => NotificationTap(
+  /// What a tap on it opens: its occurrence ([dedupKey]), in its account.
+  /// Null when the payload did not say which, which opens the app only.
+  NotificationTap? get tap => switch (dedupKey) {
+    final String key => NotificationTap(
       kind: NotificationKind.calendarAlert,
-      sourceId: eventId,
+      sourceId: key,
       scope: scope,
     ),
     null => null,
@@ -162,6 +163,13 @@ String calendarReminderFingerprint(
   exact ? 'exact' : 'inexact',
   playSound ? 'sound' : 'silent',
 ].join('|');
+
+/// Whether [error] is the server refusing a calendar read (401, or 403 for a
+/// calendar it no longer lets the account use, or one turned off), rather
+/// than a read that failed and says nothing about access.
+bool calendarReadRefused(Object error) =>
+    error is DioException &&
+    const {401, 403}.contains(error.response?.statusCode);
 
 /// The device's local notifications, as calendar reminders use them. The app
 /// implements it on flutter_local_notifications.
@@ -287,10 +295,24 @@ class CalendarReminderScheduler {
   }
 
   Future<void> _runUntilSettled() async {
+    // The limit is shared, and each account is synced against the others'
+    // reminders as they stand when its turn comes: a later account may free
+    // places (its events deleted, or a replacement the OS refused) after an
+    // earlier one was cut. So one pass that cut anything at the limit and
+    // left places free is followed by another, once.
+    var limitPasses = 1;
     do {
       _again = false;
+      _cutAtLimit = false;
       try {
         await _syncOnce();
+        if (_cutAtLimit &&
+            limitPasses-- > 0 &&
+            !_disposed &&
+            (await _notifications.scheduledCalendarReminders()).length <
+                calendarReminderLimit) {
+          _again = true;
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'calendar-reminder-sync-failed',
@@ -301,6 +323,10 @@ class CalendarReminderScheduler {
       }
     } while (_again && !_disposed);
   }
+
+  /// Whether the current pass left out or took back a reminder because of
+  /// [calendarReminderLimit].
+  bool _cutAtLimit = false;
 
   Future<void> _syncOnce() async {
     _signedOut.clear();
@@ -321,8 +347,14 @@ class CalendarReminderScheduler {
       try {
         await _syncAccount(account);
       } catch (error, stackTrace) {
-        // One account's failed read leaves its reminders in place and the
-        // other accounts still sync.
+        // The server refused the read: the account is signed out there, or
+        // may no longer use the calendar. What it allowed goes too.
+        if (calendarReadRefused(error)) {
+          await _cancelScheduled(account.scope);
+          continue;
+        }
+        // Any other failed read leaves the account's reminders in place, and
+        // the other accounts still sync.
         DebugLogger.error(
           'calendar-reminder-account-sync-failed',
           scope: 'notifications/calendar',
@@ -411,6 +443,7 @@ class CalendarReminderScheduler {
           (fireAt: other.fireAt, key: other.key, other: other),
     ]..sort((a, b) => _compareFireAt(a.fireAt, b.fireAt));
     for (final left in queued.skip(calendarReminderLimit)) {
+      _cutAtLimit = true;
       final other = left.other;
       if (other == null) {
         wanted.remove(left.key);

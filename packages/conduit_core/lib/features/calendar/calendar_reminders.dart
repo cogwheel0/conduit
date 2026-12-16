@@ -72,6 +72,17 @@ final class CalendarReminder {
 String calendarAlertDedupKey(String eventId, int startAtNs) =>
     'calendar:$eventId:$startAtNs';
 
+/// The event and start a [calendarAlertDedupKey] names; null for any other
+/// text. A tap on an alert carries this key, so it opens that occurrence.
+({String eventId, int startAtNs})? calendarAlertOf(String key) {
+  if (!key.startsWith('calendar:')) return null;
+  final split = key.lastIndexOf(':');
+  final eventId = key.substring('calendar:'.length, split);
+  final startAtNs = int.tryParse(key.substring(split + 1));
+  if (eventId.isEmpty || startAtNs == null) return null;
+  return (eventId: eventId, startAtNs: startAtNs);
+}
+
 /// What a device does with a pushed calendar alert.
 enum CalendarPushAlert {
   /// Nothing of this device's has alerted it: shown.
