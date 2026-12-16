@@ -1982,8 +1982,8 @@ void main() {
       await appIdle('${stored.payload['toId']}');
     });
 
-    /// [early]: the app opens another chat before the save reads the models.
-    Future<void> refused({required bool early}) async {
+    /// [at]: the save's start, its read of the models, or the server's make.
+    Future<void> refused(String at) async {
       await pickInApp();
       final other = await chatOpenInApp('another chat');
       final otherChat = openInApp()!;
@@ -1993,17 +1993,20 @@ void main() {
       final stored = owui.chats.stored.keys.toSet();
       final models = owui.holdModels = Completer<void>();
       owui.modelsAsked = Completer<void>();
+      final made = owui.chats.holdNewChats = Completer<void>();
       await runtime.container
           .read(optimizedStorageServiceProvider)
           .saveLocalModels(const []);
       runtime.container.invalidate(modelsProvider);
-
       final saving = turns.saveTemporary(chatId);
-      if (!early) await owui.modelsAsked.future;
+      if (at != 'start') await owui.modelsAsked.future;
+      if (at == 'create') models.complete();
+      if (at == 'create') await owui.chats.newChatAsked.future;
       runtime.container
           .read(activeConversationProvider.notifier)
           .set(otherChat);
-      models.complete();
+      if (!models.isCompleted) models.complete();
+      made.complete();
 
       final refusal = await saving.then<Object?>(
         (forked) => forked,
@@ -2011,17 +2014,16 @@ void main() {
       );
       expect((refusal as RpcError).code, ConduitErrorCodes.sessionExpired);
       expect(openInApp()!.id, other);
-      expect(owui.chats.stored.keys.toSet(), stored);
+      if (at != 'create') expect(owui.chats.stored.keys.toSet(), stored);
       expect(heard.where((e) => e.event == ConduitEvents.routeRemap), isEmpty);
     }
 
     test('a save of the app\'s temporary chat is refused once the app has '
         'opened another, which stays as it was', () async {
-      await refused(early: true);
+      await refused('start');
     });
-    test('so is one the app leaves while it reads the models', () async {
-      await refused(early: false);
-    });
+    test('so is one left while it reads the models', () => refused('models'));
+    test('or while the server makes its chat', () => refused('create'));
 
     test('an answer a window started in a chat the app then opens is told '
         'once', () async {

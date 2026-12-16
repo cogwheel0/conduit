@@ -2798,11 +2798,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.saving = true;
     var closing = false;
     _Claim? claim;
-    try {
-      claim = await _requireIdle(session, saving: true);
-      account.require('the temporary chat was read');
-      // The app's temporary chat is gone once the app opens another, which
-      // it may have done during any wait above.
+    // The app's temporary chat is gone once the app opens another, which it
+    // may do during any of the save's waits, the server's too.
+    void refuseIfLeft() {
       if (appChat && chatId != _appChatId()) {
         throw const RpcError(
           code: ConduitErrorCodes.sessionExpired,
@@ -2810,6 +2808,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the chat closed before this could be done',
         );
       }
+    }
+
+    try {
+      claim = await _requireIdle(session, saving: true);
+      account.require('the temporary chat was read');
+      refuseIfLeft();
       final messages = session.scope.messages;
       if (messages.isEmpty) {
         throw const RpcError(
@@ -2830,6 +2834,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
       final outcome = await saveTemporaryChat(scope);
+      if (outcome == TemporaryChatSaveOutcome.skipped) refuseIfLeft();
       final saved = session.scope.conversation;
       if (outcome != TemporaryChatSaveOutcome.saved ||
           saved == null ||
