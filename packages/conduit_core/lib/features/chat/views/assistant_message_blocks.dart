@@ -11,6 +11,9 @@ import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
 import '../../mcp_apps/openwebui_mcp_app.dart';
+import '../../visualizations/visualization_call.dart'
+    show VisualizationCall, kRenderVisualizationToolId;
+import '../../visualizations/visualization_recorded.dart';
 import '../../web_embed/web_embed_document.dart'
     show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
 import '../../../services/structured_output.dart'
@@ -251,13 +254,22 @@ final class AssistantStatusBlock extends AssistantBlock {
 /// A piece of the content: text, reasoning, tool calls, a code-interpreter
 /// run or another section, normalised for a plain markdown renderer.
 final class AssistantMarkdownBlock extends AssistantBlock {
-  const AssistantMarkdownBlock(this.block, {this.group});
+  const AssistantMarkdownBlock(
+    this.block, {
+    this.group,
+    this.visualizations = const <String, VisualizationCall>{},
+  });
 
   final MessageBlock block;
 
   /// The group the block shows in, under one header with the blocks next to
   /// it; null when it shows on its own.
   final AssistantSectionGroup? group;
+
+  /// The visualization a call in [block] draws, by the call's id, for each
+  /// call whose `toolId` is [kRenderVisualizationToolId]: read from what the
+  /// answer's `output` recorded for it ([recordedVisualizations]).
+  final Map<String, VisualizationCall> visualizations;
 }
 
 /// Reasoning, tool calls and code-interpreter runs with nothing between
@@ -579,6 +591,7 @@ List<AssistantBlock> _assemble({
       blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
     }
   }
+  _keepOnlyRecordedVisualizations(blocks, output);
 
   if (error != null) {
     blocks.add(
@@ -610,8 +623,12 @@ List<AssistantBlock> _assemble({
 /// [blocks], with each content block of a run of sections that shows as one
 /// group carrying that group.
 List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
+  // A block that draws a visualization stands alone, as Open WebUI draws
+  // one outside any group.
   List<GroupSection>? sectionsAt(int index) => switch (blocks[index]) {
-    AssistantMarkdownBlock(:final block) => groupSectionsOf(block),
+    AssistantMarkdownBlock(:final block, :final visualizations)
+        when visualizations.isEmpty =>
+      groupSectionsOf(block),
     _ => null,
   };
   final result = <AssistantBlock>[];
@@ -645,6 +662,7 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
           AssistantMarkdownBlock(
             (block as AssistantMarkdownBlock).block,
             group: group,
+            visualizations: block.visualizations,
           ),
         );
       }
@@ -655,6 +673,66 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
     index = end;
   }
   return result;
+}
+
+/// Reads the visualization calls in [blocks] from what [output] records
+/// ([recordedVisualizations]): the first call with a recorded id and the
+/// arguments recorded for it ([RecordedVisualization.matches]) draws what
+/// was recorded, in a block of its own, so the calls before and after it
+/// can still group as Open WebUI groups them around one (`flushDetails`);
+/// any other is an ordinary tool call.
+void _keepOnlyRecordedVisualizations(
+  List<AssistantBlock> blocks,
+  List<Map<String, dynamic>>? output,
+) {
+  Map<String, RecordedVisualization>? recorded;
+  final drawn = <String>{};
+  for (var index = 0; index < blocks.length; index++) {
+    if (blocks[index]
+        case AssistantMarkdownBlock(
+          block: ToolCallsMessageBlock(:final calls, :final standalone),
+        )
+        when calls.any((call) => call.toolId == kRenderVisualizationToolId)) {
+      recorded ??= recordedVisualizations(output);
+      final pieces = <AssistantMarkdownBlock>[];
+      var ordinary = <MessageToolCall>[];
+      void endOrdinary() {
+        if (ordinary.isEmpty) return;
+        pieces.add(
+          AssistantMarkdownBlock(
+            ToolCallsMessageBlock(ordinary, standalone: standalone),
+          ),
+        );
+        ordinary = <MessageToolCall>[];
+      }
+
+      for (final call in calls) {
+        final record = call.toolId == kRenderVisualizationToolId
+            ? recorded[call.id]
+            : null;
+        if (record != null &&
+            record.matches(call.arguments) &&
+            drawn.add(call.id)) {
+          endOrdinary();
+          pieces.add(
+            AssistantMarkdownBlock(
+              ToolCallsMessageBlock([call], standalone: standalone),
+              visualizations: {call.id: record.read(call.arguments)},
+            ),
+          );
+        } else {
+          ordinary.add(
+            call.toolId == kRenderVisualizationToolId
+                ? call.withToolId('')
+                : call,
+          );
+        }
+      }
+      endOrdinary();
+      blocks.replaceRange(index, index + 1, pieces);
+      index += pieces.length - 1;
+    }
+  }
 }
 
 /// An answer's [output] cut at its compactions, rendered once for that
