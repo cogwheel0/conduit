@@ -808,23 +808,29 @@ void main() {
     // A send refused as busy found the other generating, and both checks
     // cannot see the other's choice: one send always goes.
     check(outcomes.nonNulls).isNotEmpty();
-    final here = jsonEncode(provider.requests.skip(heardHere).toList());
-    final there = jsonEncode(other.requests.skip(heardThere).toList());
+    final toHere = provider.requests.skip(heardHere).toList();
+    final toThere = other.requests.skip(heardThere).toList();
+    final here = jsonEncode(toHere);
+    final there = jsonEncode(toThere);
     check(here)
       ..not((it) => it.contains('Look at the egret'))
       ..not((it) => it.contains(base64Encode(second)));
     check(there)
       ..not((it) => it.contains('Look at the heron'))
       ..not((it) => it.contains(base64Encode(first)));
+    // Each endpoint hears only its own send: once if it went, never if it
+    // was refused.
     for (final (sent, file, heard, text, data) in [
-      (outcomes[0], mine, here, 'Look at the heron', first),
-      (outcomes[1], theirs, there, 'Look at the egret', second),
+      (outcomes[0], mine, toHere, 'Look at the heron', first),
+      (outcomes[1], theirs, toThere, 'Look at the egret', second),
     ]) {
       if (sent != null) {
-        check(heard)
+        check(heard).length.equals(1);
+        check(jsonEncode(heard.single))
           ..contains(text)
           ..contains(base64Encode(data));
       } else {
+        check(heard).isEmpty();
         // Still held for its own message, to send again.
         check(
           (await files.forTurn(
