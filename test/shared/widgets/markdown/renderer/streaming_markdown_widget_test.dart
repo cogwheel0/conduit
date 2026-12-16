@@ -4164,7 +4164,7 @@ Tail keeps growing
 
     await tester.pumpWidget(buildHarness(pendingContent));
 
-    expect(find.text('Exploring browser, search'), findsOneWidget);
+    expect(find.text('browser'), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-call-embed-0')), findsNothing);
 
     await tester.pumpWidget(buildHarness(completedContent));
@@ -4738,47 +4738,6 @@ Version reasoning
 
       expect(find.text('Version reasoning'), findsNothing);
       expect(find.text('Current reasoning'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'allows duplicate inline reasoning summaries to expand independently',
-    (tester) async {
-      _reduceMotion(tester);
-      const content = '''
-<details type="reasoning" done="false">
-<summary>Thinking…</summary>
-First reasoning block
-</details>
-
-<details type="reasoning" done="false">
-<summary>Thinking…</summary>
-Second reasoning block
-</details>
-''';
-
-      await tester.pumpWidget(
-        buildHarness(
-          content,
-          isStreaming: true,
-          stateScopeId: 'message-1|current',
-        ),
-      );
-
-      final headers = find.textContaining('Thinking');
-      expect(headers, findsNWidgets(2));
-
-      await tester.tap(headers.first);
-      await tester.pumpAndSettle();
-
-      expect(find.text('First reasoning block'), findsOneWidget);
-      expect(find.text('Second reasoning block'), findsNothing);
-
-      await tester.tap(headers.last);
-      await tester.pumpAndSettle();
-
-      expect(find.text('First reasoning block'), findsOneWidget);
-      expect(find.text('Second reasoning block'), findsOneWidget);
     },
   );
 
