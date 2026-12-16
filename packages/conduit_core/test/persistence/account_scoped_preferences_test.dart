@@ -104,16 +104,16 @@ void main() {
     check(await SettingsService.getNotificationCalendarEnabled()).isFalse();
     check((await SettingsService.loadSettings()).notificationCalendarEnabled)
         .isFalse();
-    check(SettingsService.notificationCalendarEnabledFor('a')).isTrue();
-    check(SettingsService.notificationCalendarEnabledFor('b')).isFalse();
-    check(SettingsService.notificationCalendarEnabledFor('new')).isFalse();
+    check(openWebUiAccountCalendarRemindersEnabled('a')).isTrue();
+    check(openWebUiAccountCalendarRemindersEnabled('b')).isFalse();
+    check(openWebUiAccountCalendarRemindersEnabled('new')).isFalse();
 
     // Sound is each account's own too, with its own default, whatever the
     // account in use has.
     await activate('a');
     await SettingsService.setNotificationSound(false);
-    check(SettingsService.notificationSoundFor('a')).isFalse();
-    check(SettingsService.notificationSoundFor('b')).isTrue();
+    check(openWebUiAccountNotificationSound('a')).isFalse();
+    check(openWebUiAccountNotificationSound('b')).isTrue();
   });
 
   test('look-and-feel settings stay device-wide', () async {

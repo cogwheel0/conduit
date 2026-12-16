@@ -19,6 +19,7 @@ import 'package:conduit_core/features/calendar/providers/calendar_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/features/push/services/push_coordinator.dart'
     show notificationsEnabledForScope;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -76,14 +77,14 @@ List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
         switch (_accountIdOf(scope)) {
           final accountId? when accountId == activeId =>
             app.notificationCalendarEnabled,
-          final accountId? => SettingsService.notificationCalendarEnabledFor(
+          final accountId? => openWebUiAccountCalendarRemindersEnabled(
             accountId,
           ),
           null => false,
         },
     playSound: (accountId) => accountId == activeId
         ? app.notificationSound
-        : SettingsService.notificationSoundFor(accountId),
+        : openWebUiAccountNotificationSound(accountId),
   );
 }
 

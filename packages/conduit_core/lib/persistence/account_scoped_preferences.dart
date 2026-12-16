@@ -67,7 +67,7 @@ const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.notificationSound,
   PreferenceKeys.notificationSoundAlways,
   // Calendar Reminders, which an account without its own choice takes from
-  // the device-wide one it replaced (notificationCalendarEnabledFor).
+  // the device-wide one it replaced (openWebUiAccountCalendarRemindersEnabled).
   PreferenceKeys.notificationCalendarEnabled,
   PreferenceKeys.sidebarActiveTab,
   PreferenceKeys.temporaryChatByDefault,
@@ -331,4 +331,33 @@ Future<void> clearOpenWebUiAccountPreferences(String accountId) async {
   if (firstError != null) {
     Error.throwWithStackTrace(firstError!, firstStackTrace!);
   }
+}
+
+/// Whether the calendar events of the Open WebUI account [accountId] are
+/// reminded of: its own choice, or else the device-wide one it replaced.
+bool openWebUiAccountCalendarRemindersEnabled(String accountId) =>
+    PreferencesStore.getBool(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationCalendarEnabled,
+        accountId,
+      ),
+    ) ??
+    PreferencesStore.getBool(PreferenceKeys.notificationCalendarEnabled) ??
+    true;
+
+/// Whether notifications of the Open WebUI account [accountId] play a sound:
+/// its own choice, read as the settings read the active account's (the
+/// device-wide value until the one-time copy has run), and on by default.
+bool openWebUiAccountNotificationSound(String accountId) {
+  final stored = PreferencesStore.getBool(
+    accountScopedPreferenceKey(PreferenceKeys.notificationSound, accountId),
+  );
+  if (stored != null) return stored;
+  final copied =
+      PreferencesStore.getBool(PreferenceKeys.accountScopedSettingsMigrated) ==
+      true;
+  return (copied
+          ? null
+          : PreferencesStore.getBool(PreferenceKeys.notificationSound)) ??
+      true;
 }

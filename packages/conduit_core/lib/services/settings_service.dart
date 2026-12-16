@@ -256,38 +256,13 @@ class SettingsService {
     return _putPreference(_notificationChannelMentionsOnlyKey, value);
   }
 
-  /// Whether the active account's calendar events are reminded of
-  /// ([notificationCalendarEnabledFor]).
+  /// Whether the active account's calendar events are reminded of (another
+  /// account's: [openWebUiAccountCalendarRemindersEnabled]).
   static Future<bool> getNotificationCalendarEnabled() => Future.value(
     _getPreference<bool>(_notificationCalendarEnabledKey) ??
         PreferencesStore.getBool(_notificationCalendarEnabledKey) ??
         true,
   );
-
-  /// Whether the calendar events of the Open WebUI account [accountId] are
-  /// reminded of: its own choice, or else the device-wide one it replaced.
-  static bool notificationCalendarEnabledFor(String accountId) =>
-      PreferencesStore.getBool(
-        accountScopedPreferenceKey(_notificationCalendarEnabledKey, accountId),
-      ) ??
-      PreferencesStore.getBool(_notificationCalendarEnabledKey) ??
-      true;
-
-  /// Whether notifications of the Open WebUI account [accountId] play a
-  /// sound: its own choice, read as [getNotificationSound] reads the active
-  /// account's (the device-wide value until the one-time copy has run), and on
-  /// by default.
-  static bool notificationSoundFor(String accountId) {
-    final stored = PreferencesStore.getBool(
-      accountScopedPreferenceKey(_notificationSoundKey, accountId),
-    );
-    if (stored != null) return stored;
-    final copied =
-        PreferencesStore.getBool(PreferenceKeys.accountScopedSettingsMigrated) ==
-        true;
-    return (copied ? null : PreferencesStore.getBool(_notificationSoundKey)) ??
-        true;
-  }
 
   static Future<void> setNotificationCalendarEnabled(bool value) {
     return _putPreference(_notificationCalendarEnabledKey, value);

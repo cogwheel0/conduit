@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
-    show currentPreferenceAccountId;
+    show currentPreferenceAccountId, openWebUiAccountCalendarRemindersEnabled;
 import 'package:conduit_core/services/settings_service.dart';
 
 /// The visible surface a notification was routed to (or why it was dropped).
@@ -83,7 +83,7 @@ bool notificationKindEnabled(
   NotificationKind.calendarAlert => switch (NotificationScope.tryParse(scope)) {
     OpenWebUiNotificationScope(:final accountId)
         when accountId != currentPreferenceAccountId() =>
-      SettingsService.notificationCalendarEnabledFor(accountId),
+      openWebUiAccountCalendarRemindersEnabled(accountId),
     _ => settings.notificationCalendarEnabled,
   },
   NotificationKind.pushTest => false,
