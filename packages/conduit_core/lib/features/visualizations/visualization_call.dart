@@ -141,7 +141,8 @@ VisualizationCall? visualizationCallOf({
     },
     chartjs: complete?.chartjs ?? false,
     state: state,
-    showsToolRow: _toolRowStatuses.contains(status),
+    // Open WebUI's `needsToolDetails`: the call's status, or a failed result.
+    showsToolRow: _toolRowStatuses.contains(status) || resultStatus == 'failed',
   );
 }
 

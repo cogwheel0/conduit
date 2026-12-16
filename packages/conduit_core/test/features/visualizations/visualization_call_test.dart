@@ -429,11 +429,12 @@ void main() {
       String arguments = '',
       String result = '',
       String? status = 'completed',
+      String resultStatus = 'completed',
     }) => visualizationCallOf(
       toolId: kRenderVisualizationToolId,
       arguments: arguments.isEmpty ? _arguments : arguments,
       result: result,
-      resultStatus: 'completed',
+      resultStatus: resultStatus,
       status: status,
     )!;
 
@@ -474,6 +475,12 @@ void main() {
         expect(visualization.showsToolRow, isTrue, reason: status);
       }
       expect(read(status: 'in_progress').showsToolRow, isFalse);
+      final failedResult = read(
+        result: '{"status": "accepted"}',
+        resultStatus: 'failed',
+      );
+      expect(failedResult.state, VisualizationState.streaming);
+      expect(failedResult.showsToolRow, isTrue);
     });
 
     test('accepted arguments it cannot read do not run', () {
