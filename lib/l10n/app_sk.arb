@@ -7218,6 +7218,7 @@
   "pushReplyFailedBody": "Odpoveď sa nepodarilo dokončiť.",
   "pushChannelTitle": "Nová správa",
   "pushCronTitle": "Naplánovaná úloha",
+  "pushCronFailedBody": "Naplánovaná úloha zlyhala.",
   "pushTestTitle": "Push upozornenia fungujú",
   "pushTestBody": "Toto testovacie upozornenie prišlo z vášho servera.",
   "pushWaitingTitle": "Chat čaká",

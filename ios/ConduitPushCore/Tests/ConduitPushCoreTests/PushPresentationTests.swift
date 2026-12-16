@@ -68,6 +68,23 @@ final class PushPresentationTests: XCTestCase {
     XCTAssertEqual(shown.threadIdentifier, "hermes:x|cron:a1b2c3d4e5f6")
   }
 
+  func testAFailedScheduledTaskNamesItAndSaysItFailed() throws {
+    var config = PushConfig.default
+    config.strings = [PushStrings.cronFailedBody: "Tâche échouée"]
+    let shown = PushPresentation.make(
+      payload: try payload("owui_cron_failed"), scope: "owui:acct-1", config: config)
+
+    XCTAssertEqual(shown.title, "Weekly report")
+    XCTAssertEqual(shown.body, "Tâche échouée")
+    XCTAssertEqual(shown.threadIdentifier, "owui:acct-1|cron:7c4e2b9a")
+
+    // Never a server's text, and a generic title for an unnamed task.
+    let unnamed = try payload(json: #"{"v":1,"k":"cron_failed","dk":"c","b":"secret"}"#)
+    let plain = PushPresentation.make(payload: unnamed, scope: "s", config: .default)
+    XCTAssertEqual(plain.title, "Conduit")
+    XCTAssertEqual(plain.body, "The scheduled task failed.")
+  }
+
   func testThreadsAreKeptApartPerAccount() throws {
     let reply = try payload("owui_reply")
 

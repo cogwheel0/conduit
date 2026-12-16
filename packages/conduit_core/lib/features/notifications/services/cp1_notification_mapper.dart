@@ -74,8 +74,10 @@ AppNotification? appNotificationFromCp1(
       if (!fromOpenWebUi) return null;
       kind = NotificationKind.channelMessage;
       sourceId = id('channel');
-    case 'cron':
-      kind = NotificationKind.scheduledTask;
+    case 'cron' || 'cron_failed':
+      kind = payload['k'] == 'cron'
+          ? NotificationKind.scheduledTask
+          : NotificationKind.scheduledTaskFailed;
       // A Hermes delivery from no job (the agent sending text to the phone)
       // names none. A tap opens the scheduled tasks either way, so the dedup
       // key stands in for the id. An Open WebUI one opens its task.
@@ -97,8 +99,13 @@ AppNotification? appNotificationFromCp1(
     title: kind == NotificationKind.channelMessage
         ? _channelTitle(author ?? '', title ?? '')
         : title ?? '',
-    // A waiting prompt's text stays on the server: the device writes its line.
-    body: kind == NotificationKind.chatWaiting ? '' : body ?? '',
+    // A waiting prompt's text and a failed task's error stay on the server:
+    // the device writes its line.
+    body:
+        kind == NotificationKind.chatWaiting ||
+            kind == NotificationKind.scheduledTaskFailed
+        ? ''
+        : body ?? '',
     sourceId: sourceId,
     dedupKey: parsedScope.dedupKey(dedupKey),
     group: group == null || group.isEmpty ? null : group,

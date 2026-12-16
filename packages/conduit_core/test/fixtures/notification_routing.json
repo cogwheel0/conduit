@@ -26,6 +26,8 @@
     {"scope":null,"kind":"scheduledTask","target":null},
     {"scope":"hermes:h","kind":"chatCompletion","target":"session"},
     {"scope":"hermes:h","kind":"scheduledTask","target":"jobs"},
+    {"scope":"owui:a","kind":"scheduledTaskFailed","target":"task"},
+    {"scope":"hermes:h","kind":"scheduledTaskFailed","target":"jobs"},
     {"scope":"owui:a","kind":"calendarAlert","target":"calendarEvent"},
     {"scope":"hermes:h","kind":"calendarAlert","target":null},
     {"scope":"hermes:h","kind":"channelMessage","target":null},

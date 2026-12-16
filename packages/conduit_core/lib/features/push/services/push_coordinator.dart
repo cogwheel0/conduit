@@ -2130,7 +2130,10 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
+        if (targets.any((t) => _eventsFor(t).contains('cron'))) ...[
+          'cron',
+          'cron_failed',
+        ],
         'test',
         'waiting',
       ],
@@ -2156,8 +2159,7 @@ class PushCoordinator extends _$PushCoordinator {
         NotificationKind.scheduledTask,
         app,
         scope: target.scope,
-      ))
-        'cron',
+      )) ...['cron', 'cron_failed'],
     ];
   }
 

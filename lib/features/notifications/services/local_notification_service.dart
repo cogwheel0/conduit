@@ -557,6 +557,7 @@ String notificationDisplayBody(
   AppLocalizations l10n,
 ) => switch (notification.kind) {
   NotificationKind.chatWaiting => l10n.notificationWaitingBody,
+  NotificationKind.scheduledTaskFailed => l10n.pushCronFailedBody,
   NotificationKind.replyFailed when notification.body.isEmpty =>
     l10n.notificationReplyFailedBody,
   _ => notification.body,

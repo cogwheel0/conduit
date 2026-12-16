@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.2.0
+version: 1.4.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -228,7 +228,10 @@ def topic(auth: bytes, dedup_key: str) -> str:
     return b64u_encode(digest)[:22]
 
 
-TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300, "waiting": 86400}
+TTL = {
+    "reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "cron_failed": 259200,
+    "test": 300, "waiting": 86400,
+}
 
 
 def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
@@ -236,7 +239,7 @@ def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         "TTL": str(TTL.get(kind, 86400)),
-        "Urgency": "normal" if kind == "cron" else "high",
+        "Urgency": "normal" if kind in ("cron", "cron_failed") else "high",
         "Topic": topic(auth, dedup_key),
     }
 ''',
@@ -255,8 +258,9 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
+KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
 SOURCES = ("owui", "hermes")
+_NO_BODY = ("waiting", "cron_failed")
 ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
@@ -380,9 +384,10 @@ def build(
         "src": src,
         "ids": {key: str(value) for key, value in ids.items() if key in ID_KEYS and value is not None},
         "t": clip(title, TITLE_LIMIT),
-        # A waiting prompt's text never leaves the server (PROTOCOL section 2):
-        # whatever a sender passes, the body is empty, and the push still goes.
-        "b": "" if kind == "waiting" else clip(clean_text(body) if clean else body, BODY_LIMIT),
+        # A waiting prompt's text, and a failed task's error, never leave the
+        # server (PROTOCOL section 2): whatever a sender passes, the body is
+        # empty, and the push still goes.
+        "b": "" if kind in _NO_BODY else clip(clean_text(body) if clean else body, BODY_LIMIT),
         "ts": int(ts if ts is not None else time.time()),
         "dk": dedup_key,
     }
@@ -454,9 +459,10 @@ DEFAULT_EVENTS = ("reply", "reply_failed", "channel")
 # Open WebUI 0.14.0 renamed the reply events, and hands a function the new names.
 _REPLY_FINISHED = ("chat.finished", "chat.response_completed")
 _REPLY_FAILED = ("chat.failed", "chat.response_failed")
-# A scheduled task's run (an Open WebUI automation). A failed run doesn't
-# notify: a cron push can't say it failed, and its error stays here.
+# A scheduled task's run (an Open WebUI automation). A failed run's push
+# carries the task's name only; its error stays here.
 _TASK_FINISHED = "automation.run_completed"
+_TASK_FAILED = "automation.run_failed"
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
@@ -1086,7 +1092,9 @@ class Event:
         if not isinstance(event, dict):
             return
         name = name or event.get("event")
-        if name not in (*_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, "message.created", "function.valves_updated"):
+        if name not in (
+            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, _TASK_FAILED, "message.created", "function.valves_updated"
+        ):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -1097,10 +1105,11 @@ class Event:
 
         if name in (*_REPLY_FINISHED, *_REPLY_FAILED):
             self._spawn("reply", self._on_chat(function_id, name, data, _from_conduit(request), valves))
-        elif name == _TASK_FINISHED:
+        elif name in (_TASK_FINISHED, _TASK_FAILED):
+            kind = "cron" if name == _TASK_FINISHED else "cron_failed"
             run_id = _text(data.get("run_id")) or _text(event.get("id"))
             if _text(subject.get("id")) and run_id:
-                self._spawn("task", self._on_task(function_id, data, subject["id"], run_id, valves))
+                self._spawn("task", self._on_task(function_id, kind, data, subject["id"], run_id, valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
                 self._spawn("channel", self._on_channel(function_id, data, actor, subject["id"], valves))
@@ -1189,7 +1198,7 @@ class Event:
         await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
 
     async def _on_task(
-        self, function_id: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
+        self, function_id: str, kind: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
     ) -> None:
         from open_webui.models.automations import Automations
 
@@ -1199,11 +1208,11 @@ class Event:
         if not user_id:
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [sub for sub in self._usable(stored, valves) if "cron" in sub.events]
+        targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
         if not targets:
             return
         note = cp.build(
-            "cron",
+            kind,
             SOURCE,
             ids={"job": automation_id, "run": run_id},
             title=_text(data.get("name")) or _text(_attr(automation, "name")),

@@ -10,6 +10,7 @@ public enum PushStrings {
   public static let replyFailedBody = "replyFailedBody"
   public static let channelTitle = "channelTitle"
   public static let cronTitle = "cronTitle"
+  public static let cronFailedBody = "cronFailedBody"
   public static let testTitle = "testTitle"
   public static let testBody = "testBody"
   public static let waitingTitle = "waitingTitle"
@@ -23,6 +24,7 @@ public enum PushStrings {
     replyFailedBody: "The reply couldn't be completed.",
     channelTitle: "New message",
     cronTitle: "Scheduled task finished",
+    cronFailedBody: "The scheduled task failed.",
     testTitle: "Push notifications work",
     testBody: "This test notification was decrypted on your device.",
     waitingTitle: "A chat is waiting",
@@ -100,6 +102,10 @@ public struct PushPresentation: Equatable {
     case .cron:
       title = payload.title.isEmpty ? text(PushStrings.cronTitle) : payload.title
       body = payload.body
+    case .cronFailed:
+      // Never the server's text: the error stays on the server.
+      title = payload.title.isEmpty ? text(PushStrings.fallbackTitle) : payload.title
+      body = text(PushStrings.cronFailedBody)
     case .waiting:
       // Never the server's text: the prompt itself stays on the server.
       title = payload.title.isEmpty ? text(PushStrings.waitingTitle) : payload.title

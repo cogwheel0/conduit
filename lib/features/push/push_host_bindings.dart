@@ -32,6 +32,7 @@ Map<String, String> pushDisplayStrings(AppLocalizations l10n) => {
   'replyFailedBody': l10n.pushReplyFailedBody,
   'channelTitle': l10n.pushChannelTitle,
   'cronTitle': l10n.pushCronTitle,
+  'cronFailedBody': l10n.pushCronFailedBody,
   'testTitle': l10n.pushTestTitle,
   'testBody': l10n.pushTestBody,
   'waitingTitle': l10n.pushWaitingTitle,

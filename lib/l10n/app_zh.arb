@@ -5087,6 +5087,7 @@
   "pushReplyFailedBody": "回复未能完成。",
   "pushChannelTitle": "新消息",
   "pushCronTitle": "计划任务",
+  "pushCronFailedBody": "计划任务失败。",
   "pushTestTitle": "推送通知已可用",
   "pushTestBody": "这条测试通知来自你的服务器。",
   "pushWaitingTitle": "有对话在等待",

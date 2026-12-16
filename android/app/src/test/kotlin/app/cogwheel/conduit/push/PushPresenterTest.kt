@@ -15,6 +15,7 @@ class PushPresenterTest {
         PushDisplayConfig.REPLY_FAILED_BODY to "La réponse a échoué.",
         PushDisplayConfig.CHANNEL_TITLE to "Canal",
         PushDisplayConfig.CRON_TITLE to "Tâche planifiée",
+        PushDisplayConfig.CRON_FAILED_BODY to "Tâche échouée",
         PushDisplayConfig.TEST_TITLE to "Test réussi",
         PushDisplayConfig.TEST_BODY to "Chiffré de bout en bout.",
         PushDisplayConfig.WAITING_TITLE to "Une discussion attend",
@@ -102,6 +103,21 @@ class PushPresenterTest {
         assertEquals("Échec", titleOf("reply_failed"))
         assertEquals("Canal", titleOf("channel"))
         assertEquals("Tâche planifiée", titleOf("cron"))
+    }
+
+    @Test
+    fun aFailedScheduledTaskNamesItAndSaysItFailed() {
+        val content = show("owui_cron_failed")
+        assertEquals("Weekly report", content.title)
+        assertEquals("Tâche échouée", content.body)
+        assertEquals("owui:acct-1|cron:7c4e2b9a", content.group)
+        // Never a server's text, and a generic title for an unnamed task.
+        val unnamed = PushPayload.parse("""{"v":1,"k":"cron_failed","dk":"c","b":"secret"}""".toByteArray())!!
+        val decision = PushPresenter.decide("s", unnamed, PushDisplayConfig.DEFAULT) as PushDecision.Show
+        assertEquals("Conduit", decision.content.title)
+        assertEquals("The scheduled task failed.", decision.content.body)
+        // Gated with the scheduled tasks it belongs to.
+        drop("owui_cron_failed", config.copy(enabledKinds = PushPayload.KINDS - PushPayload.KIND_CRON_FAILED))
     }
 
     @Test

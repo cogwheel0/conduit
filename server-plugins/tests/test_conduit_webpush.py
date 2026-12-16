@@ -103,6 +103,9 @@ def test_headers():
     waiting = wp.headers("waiting", b"\x00" * 16, "hermes:s:waiting:r")
     assert (waiting["TTL"], waiting["Urgency"]) == (reply["TTL"], reply["Urgency"])
     assert wp.TTL["waiting"] == wp.TTL["reply"]
+    # A failed scheduled task travels as a finished one does.
+    failed = wp.headers("cron_failed", b"\x00" * 16, "cron:j:r")
+    assert (failed["TTL"], failed["Urgency"]) == ("259200", "normal")
 
 
 @pytest.mark.parametrize("case", _load("preview_cases.json")["cases"], ids=lambda c: c["name"])
@@ -198,6 +201,10 @@ def test_build_validates_and_caps():
     leaky = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="rm -rf ~/work",
                      dedup_key="hermes:s:waiting:r", group="hermes:s")
     assert leaky["b"] == ""
+    # Nor does a failed task's error text.
+    failed = cp.build("cron_failed", "owui", ids={"job": "j", "run": "r"}, title="Digest",
+                      body="Upstream said 500", dedup_key="cron:j:r", group="cron:j")
+    assert (failed["k"], failed["t"], failed["b"]) == ("cron_failed", "Digest", "")
     with pytest.raises(ValueError):
         cp.build("reply", "telegram", ids={}, title="", body="", dedup_key="x")
     for dedup_key in ("", None, 7):

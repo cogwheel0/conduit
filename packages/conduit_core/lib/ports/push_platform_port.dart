@@ -115,7 +115,8 @@ class PushDisplayConfig {
   final bool enabled;
   final bool sound;
 
-  /// `cp/1` kinds to show: `reply`, `reply_failed`, `channel`, `cron`, `test`.
+  /// `cp/1` kinds to show: `reply`, `reply_failed`, `channel`, `cron`,
+  /// `cron_failed`, `test`, `waiting`.
   final List<String> enabledKinds;
 
   /// Scopes the user opted out of on this device.
@@ -127,7 +128,7 @@ class PushDisplayConfig {
 
   /// Localized strings keyed `fallbackTitle`, `fallbackBody`, `replyTitle`,
   /// `replyFailedTitle`, `replyFailedBody`, `channelTitle`, `cronTitle`,
-  /// `testTitle`, `testBody`.
+  /// `cronFailedBody`, `testTitle`, `testBody`, `waitingTitle`, `waitingBody`.
   final Map<String, String> strings;
 
   @override

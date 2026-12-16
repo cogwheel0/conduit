@@ -5087,6 +5087,7 @@
   "pushReplyFailedBody": "Die Antwort konnte nicht abgeschlossen werden.",
   "pushChannelTitle": "Neue Nachricht",
   "pushCronTitle": "Geplante Aufgabe",
+  "pushCronFailedBody": "Die geplante Aufgabe ist fehlgeschlagen.",
   "pushTestTitle": "Push-Benachrichtigungen funktionieren",
   "pushTestBody": "Diese Testbenachrichtigung kam von deinem Server.",
   "pushWaitingTitle": "Ein Chat wartet",

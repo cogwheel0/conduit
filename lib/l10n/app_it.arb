@@ -5087,6 +5087,7 @@
   "pushReplyFailedBody": "Non è stato possibile completare la risposta.",
   "pushChannelTitle": "Nuovo messaggio",
   "pushCronTitle": "Attività pianificata",
+  "pushCronFailedBody": "L'attività pianificata non è riuscita.",
   "pushTestTitle": "Le notifiche push funzionano",
   "pushTestBody": "Questa notifica di prova arriva dal tuo server.",
   "pushWaitingTitle": "Una chat è in attesa",

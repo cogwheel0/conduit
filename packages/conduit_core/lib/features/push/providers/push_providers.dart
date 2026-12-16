@@ -134,6 +134,7 @@ const Map<String, String> kPushDefaultStrings = {
   'replyFailedBody': "The reply couldn't be finished.",
   'channelTitle': 'New message',
   'cronTitle': 'Scheduled task',
+  'cronFailedBody': 'The scheduled task failed.',
   'testTitle': 'Push notifications work',
   'testBody': 'This test notification came from your server.',
   'waitingTitle': 'A chat is waiting',

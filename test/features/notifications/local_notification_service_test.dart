@@ -118,6 +118,15 @@ void main() {
       ).equals(l10n.notificationReplyFailedBody);
     });
 
+    test('a failed scheduled task says only that it failed', () {
+      check(
+        notificationDisplayBody(
+          notification(NotificationKind.scheduledTaskFailed, 'Upstream 500'),
+          l10n,
+        ),
+      ).equals(l10n.pushCronFailedBody);
+    });
+
     test('a waiting chat says only that it waits, whatever its body', () {
       check(
         notificationDisplayBody(

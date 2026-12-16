@@ -5124,6 +5124,7 @@
   "pushReplyFailedBody": "Не удалось завершить ответ.",
   "pushChannelTitle": "Новое сообщение",
   "pushCronTitle": "Запланированная задача",
+  "pushCronFailedBody": "Запланированная задача завершилась с ошибкой.",
   "pushTestTitle": "Push-уведомления работают",
   "pushTestBody": "Это тестовое уведомление пришло с вашего сервера.",
   "pushWaitingTitle": "Чат ждёт",

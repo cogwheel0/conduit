@@ -89,8 +89,10 @@ object PushPresenter {
     }
 
     private fun body(payload: PushPayload, config: PushDisplayConfig): String {
-        // Never the server's text for a waiting prompt: the prompt stays on the server.
+        // Never the server's text for a waiting prompt or a failed task: the
+        // prompt and the error stay on the server.
         if (payload.kind == PushPayload.KIND_WAITING) return config.string(PushDisplayConfig.WAITING_BODY)
+        if (payload.kind == PushPayload.KIND_CRON_FAILED) return config.string(PushDisplayConfig.CRON_FAILED_BODY)
         val body = payload.body.trim()
         if (body.isNotEmpty()) return body
         return if (payload.kind == PushPayload.KIND_REPLY_FAILED) {

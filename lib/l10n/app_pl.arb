@@ -9713,6 +9713,7 @@
   "pushReplyFailedBody": "Nie udało się dokończyć odpowiedzi.",
   "pushChannelTitle": "Nowa wiadomość",
   "pushCronTitle": "Zadanie zaplanowane",
+  "pushCronFailedBody": "Zaplanowane zadanie nie powiodło się.",
   "pushTestTitle": "Powiadomienia push działają",
   "pushTestBody": "To powiadomienie testowe przyszło z Twojego serwera.",
   "pushWaitingTitle": "Czat czeka",

@@ -155,6 +155,35 @@
       "topic": "CRBw_DszvcjpaPkmAQRZn4"
     },
     {
+      "name": "owui_cron_failed",
+      "sid": "0YaGplwNbfV2q_0QEdrmMw",
+      "scope": "owui:acct-1",
+      "ua_private": "syAMI9YGHFe8rSdPY6hfb2HEN828pCcLFGZLcg29_9Y",
+      "ua_public": "BA-O-Qb620G-mRfGvV3LOddKQAbo5nrnyoy7NMTZZccPqL1AVLCOf7eFtdMCTPFZ5f0wdMVdpUIBTSwXtBOZRCg",
+      "auth": "MotcJWCdrlVRspnSuDPotw",
+      "as_private": "37rmTbh_AoLkmxAuCfjX4HjlTRtp61C6ccIGdU0oq5U",
+      "salt": "a2ihcep_iKHCtR2pWAfUCQ",
+      "payload": {
+        "v": 1,
+        "k": "cron_failed",
+        "src": "owui",
+        "ids": {
+          "job": "7c4e2b9a",
+          "run": "d1f0a3b6"
+        },
+        "t": "Weekly report",
+        "b": "",
+        "ts": 1760000000,
+        "dk": "cron:7c4e2b9a:d1f0a3b6",
+        "g": "cron:7c4e2b9a"
+      },
+      "plaintext": "eyJ2IjoxLCJrIjoiY3Jvbl9mYWlsZWQiLCJzcmMiOiJvd3VpIiwiaWRzIjp7ImpvYiI6IjdjNGUyYjlhIiwicnVuIjoiZDFmMGEzYjYifSwidCI6IldlZWtseSByZXBvcnQiLCJiIjoiIiwidHMiOjE3NjAwMDAwMDAsImRrIjoiY3Jvbjo3YzRlMmI5YTpkMWYwYTNiNiIsImciOiJjcm9uOjdjNGUyYjlhIn0",
+      "body": "a2ihcep_iKHCtR2pWAfUCQAAEABBBEJc8GGyKox820jBJsO8Mf_TaD4XQI26M7IxXCOx0gmNYS1m8Cwtjh5NJtQRDHOlI4HkbGDeBSkZePtIPeONh0BpQjmu7JBoBDbMvUtvr1SrnEp3pMv-LgkxZynLfyvS7Hts7i1tQot_SJ8Cdi-ZxZtqfsioVOj8apYl9328M2ZzRjoaweiRNRn4xUdG7l5ch9v1VjFmyVkgomavVhyswFWR19jJsrDv51MB73qa5szis-N1ZHvtMNphFaLVnhhOXQcdhMjCvFkovlzi-uD-mki-jU0f8-1VYHO6Ho1Uz7ocveltJ5tQLffpsgnxFNcCk-Mn42l2FaP6YHehNrnenbc1_S8VMlg7jrTqOUe73dO2rSgX3XvbaivXB2UXAHDICSiG9efi73-JBqaGcmNQTxlTb5NHXv8CJYPcl5uP1EzPh9eybPMlgRc2yX0cTB2ySWZf-3AYk1DaLUPKTfCKPFG7UL7gwRtx9b9-P_Xk2fVgb_jF6vBKa7l4ofUvwY5y9JqVkqW55DhpnbqfJ53X12XkXqBW60_3JE72Ltw7TCPqHDMICdQPUnAxgU3Sq1cnSvX8Lnkmhepd8nMluaED_EdDYzOW1GWYQLc5R9pv6XIBT5dwc7DWZIOllXUEuKHSFXdXA8SFUTGu8GsiMpIVwB775-JJKRAAM81-iLpEsOkNOqV0FQOE7-4YdIZ8EYBSvRpnpnGCeiFzaoG4E8oDMW1z5ivKMKuhUxZlHCbhPzGA_ueMkvOyxrXHHq3jI4gQag",
+      "bucket": 512,
+      "app_dedup_key": "owui:acct-1|cron:7c4e2b9a:d1f0a3b6",
+      "topic": "Pipk7Tq3UoNddb-K82RTqY"
+    },
+    {
       "name": "hermes_waiting",
       "sid": "Y29uZHVpdC1kZWJ1Zy12MQ",
       "scope": "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",

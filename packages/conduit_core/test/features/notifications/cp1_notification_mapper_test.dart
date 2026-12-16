@@ -149,6 +149,24 @@ void main() {
       check(n.sourceId).equals('a1b2c3d4e5f6');
     });
 
+    test('a failed scheduled task opens that task, with none of its text', () {
+      final n = mapCase('owui_cron_failed');
+      check(n.kind).equals(NotificationKind.scheduledTaskFailed);
+      check(n.sourceId).equals('7c4e2b9a');
+      check(n.title).equals('Weekly report');
+      check(n.dedupKey).equals('owui:acct-1|cron:7c4e2b9a:d1f0a3b6');
+      final hermes = appNotificationFromCp1({
+        ..._reply(src: 'hermes', ids: const {'job': 'j-1', 'run': 'r-1'}),
+        'k': 'cron_failed',
+        't': 'Backup',
+        'b': 'Upstream said 500',
+        'dk': 'cron:j-1:r-1',
+      }, scope: 'hermes:h')!;
+      check(hermes.kind).equals(NotificationKind.scheduledTaskFailed);
+      check(hermes.sourceId).equals('j-1');
+      check(hermes.body).equals('');
+    });
+
     test('an Open WebUI scheduled task opens that task', () {
       final n = appNotificationFromCp1({
         ..._reply(ids: const {'job': 'auto-1', 'run': 'r-1'}),

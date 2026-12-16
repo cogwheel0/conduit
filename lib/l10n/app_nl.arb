@@ -5086,6 +5086,7 @@
   "pushReplyFailedBody": "Het antwoord kon niet worden voltooid.",
   "pushChannelTitle": "Nieuw bericht",
   "pushCronTitle": "Geplande taak",
+  "pushCronFailedBody": "De geplande taak is mislukt.",
   "pushTestTitle": "Pushmeldingen werken",
   "pushTestBody": "Deze testmelding kwam van je server.",
   "pushWaitingTitle": "Een chat wacht",

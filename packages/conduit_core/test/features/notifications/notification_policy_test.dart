@@ -97,12 +97,14 @@ void main() {
     // connection's follow the device-wide switch.
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
-    bool scheduled(AppSettings settings, String scope) =>
-        notificationAlertsEnabled(
-          settings,
-          NotificationKind.scheduledTask,
-          scope: scope,
-        );
+    // A failed task follows the same choice as a finished one.
+    bool scheduled(AppSettings settings, String scope) {
+      bool on(NotificationKind kind) =>
+          notificationAlertsEnabled(settings, kind, scope: scope);
+      final finished = on(NotificationKind.scheduledTask);
+      expect(on(NotificationKind.scheduledTaskFailed), finished, reason: scope);
+      return finished;
+    }
     String key(String accountId) => accountScopedPreferenceKey(
       PreferenceKeys.notificationOpenWebUiScheduledEnabled,
       accountId,

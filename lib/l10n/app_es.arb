@@ -5087,6 +5087,7 @@
   "pushReplyFailedBody": "No se pudo completar la respuesta.",
   "pushChannelTitle": "Nuevo mensaje",
   "pushCronTitle": "Tarea programada",
+  "pushCronFailedBody": "La tarea programada ha fallado.",
   "pushTestTitle": "Las notificaciones push funcionan",
   "pushTestBody": "Esta notificación de prueba llegó desde tu servidor.",
   "pushWaitingTitle": "Una conversación está esperando",

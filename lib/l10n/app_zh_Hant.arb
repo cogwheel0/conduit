@@ -5087,6 +5087,7 @@
   "pushReplyFailedBody": "回覆未能完成。",
   "pushChannelTitle": "新訊息",
   "pushCronTitle": "排程工作",
+  "pushCronFailedBody": "排程工作失敗。",
   "pushTestTitle": "推播通知已可使用",
   "pushTestBody": "這則測試通知來自你的伺服器。",
   "pushWaitingTitle": "有對話在等待",

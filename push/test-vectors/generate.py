@@ -159,6 +159,18 @@ def cp1() -> dict:
                 dedup_key="cron:a1b2c3d4e5f6:1760000000", group="cron:a1b2c3d4e5f6", ts=TS,
             ),
         ),
+        # A failed run carries the task's name only: the builder drops any body.
+        _case(
+            "owui_cron_failed",
+            "owui_cron_failed",
+            "owui:acct-1",
+            cp.build(
+                "cron_failed", "owui",
+                ids={"job": "7c4e2b9a", "run": "d1f0a3b6"},
+                title="Weekly report", body="",
+                dedup_key="cron:7c4e2b9a:d1f0a3b6", group="cron:7c4e2b9a", ts=TS,
+            ),
+        ),
         # Encrypted to the debug subscription (the `test` case's keys), so a Debug build decrypts it
         # where the notification service extension runs: a device, not the simulator.
         _case(

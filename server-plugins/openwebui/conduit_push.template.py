@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.2.0
+version: 1.4.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -82,9 +82,10 @@ DEFAULT_EVENTS = ("reply", "reply_failed", "channel")
 # Open WebUI 0.14.0 renamed the reply events, and hands a function the new names.
 _REPLY_FINISHED = ("chat.finished", "chat.response_completed")
 _REPLY_FAILED = ("chat.failed", "chat.response_failed")
-# A scheduled task's run (an Open WebUI automation). A failed run doesn't
-# notify: a cron push can't say it failed, and its error stays here.
+# A scheduled task's run (an Open WebUI automation). A failed run's push
+# carries the task's name only; its error stays here.
 _TASK_FINISHED = "automation.run_completed"
+_TASK_FAILED = "automation.run_failed"
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
@@ -714,7 +715,9 @@ class Event:
         if not isinstance(event, dict):
             return
         name = name or event.get("event")
-        if name not in (*_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, "message.created", "function.valves_updated"):
+        if name not in (
+            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, _TASK_FAILED, "message.created", "function.valves_updated"
+        ):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -725,10 +728,11 @@ class Event:
 
         if name in (*_REPLY_FINISHED, *_REPLY_FAILED):
             self._spawn("reply", self._on_chat(function_id, name, data, _from_conduit(request), valves))
-        elif name == _TASK_FINISHED:
+        elif name in (_TASK_FINISHED, _TASK_FAILED):
+            kind = "cron" if name == _TASK_FINISHED else "cron_failed"
             run_id = _text(data.get("run_id")) or _text(event.get("id"))
             if _text(subject.get("id")) and run_id:
-                self._spawn("task", self._on_task(function_id, data, subject["id"], run_id, valves))
+                self._spawn("task", self._on_task(function_id, kind, data, subject["id"], run_id, valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
                 self._spawn("channel", self._on_channel(function_id, data, actor, subject["id"], valves))
@@ -817,7 +821,7 @@ class Event:
         await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
 
     async def _on_task(
-        self, function_id: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
+        self, function_id: str, kind: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
     ) -> None:
         from open_webui.models.automations import Automations
 
@@ -827,11 +831,11 @@ class Event:
         if not user_id:
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [sub for sub in self._usable(stored, valves) if "cron" in sub.events]
+        targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
         if not targets:
             return
         note = cp.build(
-            "cron",
+            kind,
             SOURCE,
             ids={"job": automation_id, "run": run_id},
             title=_text(data.get("name")) or _text(_attr(automation, "name")),

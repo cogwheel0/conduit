@@ -6912,6 +6912,7 @@
   "pushReplyFailedBody": "返信を完了できませんでした。",
   "pushChannelTitle": "新しいメッセージ",
   "pushCronTitle": "スケジュールされたタスク",
+  "pushCronFailedBody": "スケジュールされたタスクが失敗しました。",
   "pushTestTitle": "プッシュ通知は正常に動作しています",
   "pushTestBody": "このテスト通知はあなたのサーバーから届きました。",
   "pushWaitingTitle": "チャットが待っています",

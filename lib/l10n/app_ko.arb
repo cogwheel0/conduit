@@ -4859,6 +4859,7 @@
   "pushReplyFailedBody": "응답을 완료하지 못했습니다.",
   "pushChannelTitle": "새 메시지",
   "pushCronTitle": "예약된 작업",
+  "pushCronFailedBody": "예약된 작업이 실패했습니다.",
   "pushTestTitle": "푸시 알림이 작동합니다",
   "pushTestBody": "이 테스트 알림은 사용자의 서버에서 보냈습니다.",
   "pushWaitingTitle": "채팅이 기다리고 있습니다",

@@ -11665,6 +11665,10 @@
   "@pushCronTitle": {
     "description": "Title of a push notification for a scheduled task (Open WebUI or Hermes) when the task has no name."
   },
+  "pushCronFailedBody": "The scheduled task failed.",
+  "@pushCronFailedBody": {
+    "description": "Text of a push notification for a scheduled task (Open WebUI or Hermes) whose run failed, under the task's name. The error itself stays on the server."
+  },
   "pushTestTitle": "Push notifications work",
   "@pushTestTitle": {
     "description": "Title of the test push notification Conduit asks the user's server to send while setting up push."
