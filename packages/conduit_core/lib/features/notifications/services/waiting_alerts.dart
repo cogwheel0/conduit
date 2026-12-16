@@ -3,6 +3,8 @@ import 'dart:collection';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -170,10 +172,17 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     ?ref.read(openWebUiLivePromptProvider)?.conversationId,
   };
 
+  // Only a chat of the account names the alert: the list also holds chats
+  // kept on this device alone, which may share an id. None, the generic
+  // title.
   String? titleOf(String chatId) {
     final chats = ref.read(conversationsProvider).value ?? <Conversation>[];
     for (final chat in chats) {
-      if (chat.id == chatId) return chat.title;
+      final storage = chatStorageKindOf(chat);
+      if (chat.id == chatId &&
+          (storage == null || storage == ChatStorageKind.openWebUi)) {
+        return chat.title;
+      }
     }
     return null;
   }

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show HermesPromptWatch;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
@@ -250,6 +252,16 @@ void main() {
           .not((it) => it.equals(opened.key));
     });
 
+    test('a chat is named only by a chat of the account: one on this device '
+        'alone with the same id lends it nothing', () async {
+      await container.read(conversationsProvider.future);
+      final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+      pending.set('chat-1', pending: true);
+      pending.set('chat-4', pending: true);
+      check([for (final c in changes.cast<WaitingPromptOpened>()) c.title])
+          .deepEquals(['Tide tables', null]);
+    });
+
     test('the first list the server gives is what already waited: a chat it '
         'names is not announced, and one that comes to wait after is', () {
       final pending = container.read(pendingApprovalChatIdsProvider.notifier);
@@ -430,6 +442,17 @@ final class _NoLivePrompt extends OpenWebUiLivePromptNotifier {
 final class _Chats extends Conversations {
   @override
   Future<List<Conversation>> build() async => [
+    // A chat on this device only, sharing the id of a chat of the account.
+    for (final id in ['chat-1', 'chat-4'])
+      Conversation(
+        id: id,
+        title: 'Seed order',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        metadata: {
+          kChatStorageKindMetadataKey: ChatStorageKind.directLocal.name,
+        },
+      ),
     Conversation(
       id: 'chat-1',
       title: 'Tide tables',
