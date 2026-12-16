@@ -74,6 +74,8 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
+    show clearHermesSessionThread;
 
 part 'hermes_session_lists.dart';
 
@@ -3133,6 +3135,7 @@ class HermesSessionsController
     final service = _service;
     if (service == null) return;
     await service.setSessionFlags(session.id, unread: unread);
+    if (!unread) clearHermesSessionThread(ref, service, session.id);
     // Another connection since: its list is not this one's.
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(ref.read(hermesApiServiceProvider), service)) {

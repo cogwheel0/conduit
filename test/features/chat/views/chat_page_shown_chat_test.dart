@@ -186,6 +186,10 @@ class _Rig {
   /// The chats the core holds on screen.
   Iterable<String> get shown => container.read(shownChatsProvider).values;
 
+  /// The Hermes sessions the core holds on screen.
+  Iterable<String> get sessions =>
+      container.read(shownHermesSessionsProvider).values;
+
   Future<void> open(Conversation chat) async {
     container.read(activeConversationProvider.notifier).set(chat);
     await tester.pumpAndSettle();
@@ -363,6 +367,39 @@ void main() {
     rig.navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(rig.shown, [id]);
+  });
+
+  testWidgets('a Hermes session on screen shows as a session, never as a '
+      'chat to read, and a native screen or a page over it hides it', (
+    tester,
+  ) async {
+    final rig = await mount(tester);
+    await rig.open(_chat('local:hermes_tides'));
+    expect(rig.shown, isEmpty);
+    expect(rig.sessions, ['tides']);
+
+    rig.pushed.value = true;
+    await tester.pumpAndSettle();
+    expect(rig.sessions, isEmpty);
+    rig.pushed.value = false;
+    await tester.pumpAndSettle();
+    expect(rig.sessions, ['tides']);
+
+    unawaited(
+      rig.navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Settings')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(rig.sessions, isEmpty);
+    rig.navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(rig.sessions, ['tides']);
+
+    await rig.goTo(AppLifecyclePhase.paused);
+    expect(rig.sessions, isEmpty);
   });
 
   testWidgets('a new chat, a temporary chat or a page gone shows no chat', (
