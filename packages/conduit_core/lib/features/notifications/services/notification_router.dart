@@ -307,7 +307,11 @@ class NotificationRouter {
     if (!alert || !alerts) return NotificationSurface.suppressed;
     if (settings.notificationSound && settings.notificationSoundAlways) {
       await _sound.play();
-      if (signedOutSince()) return NotificationSurface.suppressed;
+    }
+    // A waiting prompt answered meanwhile, while the sound played or before
+    // this was routed, alerts nowhere.
+    if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
+      return NotificationSurface.suppressed;
     }
 
     // 7. Exactly one primary surface, chosen by lifecycle as it stands after

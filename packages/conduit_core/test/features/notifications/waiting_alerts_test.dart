@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show HermesPromptWatch;
@@ -126,6 +128,7 @@ void main() {
       AppSettings settings = _settings,
       ActiveView view = const ActiveView(),
       bool foreground = true,
+      Future<void>? sound,
     }) {
       effects = [];
       return NotificationRouter(
@@ -133,7 +136,7 @@ void main() {
         readActiveView: () => view,
         isAppForeground: () => foreground,
         localNotifications: _Delivery(effects),
-        sound: _Sound(),
+        sound: _Sound(sound),
         showInAppBanner: (n) => effects.add('banner:${n.sourceId}'),
         onChannelUnread: (_) {},
         scopeNotificationsEnabled: (_) => true,
@@ -153,6 +156,26 @@ void main() {
       check(effects).isEmpty();
 
       check(await router().route(alert())).equals(NotificationSurface.banner);
+    });
+
+    test('one whose prompt is answered while its sound plays shows nothing, '
+        'in the foreground or the background', () async {
+      for (final foreground in [true, false]) {
+        final playing = Completer<void>();
+        final held = router(
+          settings: _settings.copyWith(
+            notificationSound: true,
+            notificationSoundAlways: true,
+          ),
+          foreground: foreground,
+          sound: playing.future,
+        );
+        final routing = held.route(alert());
+        await held.withdrawWaiting(alert().dedupKey);
+        playing.complete();
+        check(await routing).equals(NotificationSurface.suppressed);
+        check(effects).isEmpty();
+      }
     });
 
     test('shows nothing with Waiting for You off', () async {
@@ -368,8 +391,12 @@ final class _Delivery implements NotificationDeliveryPort {
 }
 
 final class _Sound implements NotificationSoundPort {
+  _Sound([this.playing]);
+
+  final Future<void>? playing;
+
   @override
-  Future<void> play() async {}
+  Future<void> play() async => playing;
 }
 
 final class _Account extends SettledActiveAccountId {
