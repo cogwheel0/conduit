@@ -101,6 +101,7 @@ AppNotification? appNotificationFromCp1(
     body: kind == NotificationKind.chatWaiting ? '' : body ?? '',
     sourceId: sourceId,
     dedupKey: parsedScope.dedupKey(dedupKey),
+    threadId: kind == NotificationKind.channelMessage ? id('thread') : null,
     group: group == null || group.isEmpty ? null : group,
   );
 }

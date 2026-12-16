@@ -124,8 +124,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }
 
   @override
-  void openChannel(String channelId) =>
-      NavigationService.navigateToChannel(channelId);
+  void openChannel(String channelId, {String? threadId}) =>
+      NavigationService.navigateToChannel(channelId, threadId: threadId);
 
   @override
   Future<void> openHermesSession(

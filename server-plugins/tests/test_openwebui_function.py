@@ -435,7 +435,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.2.0"
+    assert manifest["version"] == "1.3.0"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -713,7 +713,8 @@ def test_a_thread_reply_reaches_the_author_it_replies_under_and_those_it_mention
     # Carol wrote the message the thread is under; Bob is mentioned; Dan is neither.
     assert sorted(post.url for post in world.posts) == sorted([devices["b"].endpoint, devices["c"].endpoint])
     payload = assert_push(devices["c"], world.posts_to(devices["c"])[0], "channel", "channel:ch1:msg1", 86400)
-    assert payload["ids"] == {"channel": "ch1", "msg": "msg1"}
+    # The thread it is in, so a tap opens it there.
+    assert payload["ids"] == {"channel": "ch1", "msg": "msg1", "thread": "root"}
     assert payload["t"] == "#design" and payload["a"] == "Alice"
     assert payload["b"] == "Count me in, @Bob"
 

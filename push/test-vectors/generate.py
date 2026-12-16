@@ -137,6 +137,17 @@ def cp1() -> dict:
             ),
         ),
         _case(
+            "owui_channel_thread",
+            "owui_channel",
+            "owui:acct-2",
+            cp.build(
+                "channel", "owui",
+                ids={"channel": "ch-9", "msg": "m-43", "thread": "m-40"},
+                title="#général", body="Count me in",
+                author="Zoë 🦊", dedup_key="channel:ch-9:m-43", group="channel:ch-9", ts=TS,
+            ),
+        ),
+        _case(
             "hermes_reply",
             "hermes",
             "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",
