@@ -186,9 +186,24 @@ void main() {
         '<p>x</p><script>let a = 1;</script>',
       ),
       ('<p>```html</p>', '<p>```html</p>'),
+      (
+        '<script>```js\na()\n```</script>${'<script>' * 32000}',
+        '<script>a()</script>${'<script>' * 32000}',
+      ),
+      (
+        '<script>```js\na()\n```</script>${'<script ' * 32000}"',
+        '<script>a()</script>${'<script ' * 32000}"',
+      ),
+      (
+        '<script a="x><script>\n```js\nb()\n```\n</script>',
+        '<script a="x><script>\n```js\nb()\n```\n</script>',
+      ),
     ];
     for (final (input, expected) in cases) {
-      test(input, () => expect(repairVisualizationHtml(input), expected));
+      test(
+        input.length > 60 ? '${input.substring(0, 60)}…' : input,
+        () => expect(repairVisualizationHtml(input), expected),
+      );
     }
   });
 
