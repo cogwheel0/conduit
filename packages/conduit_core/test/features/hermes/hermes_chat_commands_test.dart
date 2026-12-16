@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -90,6 +92,9 @@ final class _Gateway {
   final incoming = StreamController<dynamic>.broadcast();
   final sent = <(String, Map<String, dynamic>)>[];
   Object? Function(String method, Map<String, dynamic> params)? handler;
+
+  Object? defaults(String method, Map<String, dynamic> params) =>
+      _answer(method, params);
 
   Object? _answer(String method, Map<String, dynamic> params) {
     switch (method) {
@@ -612,6 +617,114 @@ void main() {
       check(await offered(_Gateway(contract: 3))).isFalse();
       check(await offered(_Gateway())).isTrue();
       check(await offered(_Gateway(authority: true))).isTrue();
+    });
+  });
+
+  // An answer was checked against its chat only before and after the
+  // service's waits; the check is read again just before each send.
+  group('an answer whose chat goes while the session resumes', () {
+    /// A session authority that lists [prompts], and a check that fails
+    /// once the session has been resumed.
+    (_Gateway, bool Function()) leaving({
+      List<Map<String, Object?>> prompts = const [],
+      bool authority = true,
+    }) {
+      var resumed = false;
+      final gateway = _Gateway(authority: authority);
+      gateway.handler = (method, params) {
+        if (method != 'session.resume') return null;
+        resumed = true;
+        return {
+          ...gateway.defaults(method, params) as Map<String, Object?>,
+          'prompts': prompts,
+        };
+      };
+      return (gateway, () => !resumed);
+    }
+
+    /// Every frame the service wrote to the socket.
+    List<String> written(_Gateway gateway) => [
+      for (final frame in verify(() => gateway.sink.add(captureAny())).captured)
+        '$frame',
+    ];
+
+    test('a secret on a session authority sends no response', () async {
+      final (gateway, stillValid) = leaving();
+      final service = _service(gateway);
+
+      await check(
+        service.respondToDecision(
+          runtimeId: 'rt-1',
+          storedSessionId: 'stored-1',
+          requestId: 'srq-s1',
+          kind: HermesDecisionKind.secret,
+          value: 'demo-secret-7f',
+          stillValid: stillValid,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(written(gateway).where((f) => f.contains('demo-secret-7f')))
+          .isEmpty();
+    });
+
+    test('a lone question a snapshot lists sends no clarify.respond',
+        () async {
+      final (gateway, stillValid) = leaving(
+        prompts: [
+          {
+            'kind': 'clarify',
+            'prompt_id': 'prompt-q',
+            'execution_generation': 2,
+            'question': 'Which tide?',
+          },
+        ],
+      );
+      final service = _service(gateway);
+
+      await check(
+        service.respondToDecision(
+          runtimeId: 'rt-1',
+          storedSessionId: 'stored-1',
+          requestId: 'prompt-q',
+          kind: HermesDecisionKind.clarification,
+          value: 'Neap',
+          stillValid: stillValid,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(gateway.calls('clarify.respond')).isEmpty();
+    });
+
+    test('a form on a session authority sends no response', () async {
+      final (gateway, stillValid) = leaving();
+      final service = _service(gateway);
+
+      await check(
+        service.respondToClarifyForm(
+          runtimeId: 'rt-1',
+          storedSessionId: 'stored-1',
+          requestId: 'srq-f1',
+          answers: const {'q0': 'Spring tide'},
+          stillValid: stillValid,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(written(gateway).where((f) => f.contains('Spring tide')))
+          .isEmpty();
+    });
+
+    test('an MCP set-up sends no connection.respond', () async {
+      final (gateway, stillValid) = leaving(authority: false);
+      final service = _service(gateway);
+
+      await check(
+        service.respondToDecision(
+          runtimeId: 'rt-1',
+          storedSessionId: 'stored-1',
+          requestId: 'op-1/docs',
+          kind: HermesDecisionKind.mcpSetup,
+          value: 'approve',
+          stillValid: stillValid,
+        ),
+      ).throws<HermesDecisionAnswerWithdrawn>();
+      check(gateway.calls('connection.respond')).isEmpty();
     });
   });
 }

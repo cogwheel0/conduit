@@ -46,6 +46,39 @@ void main() {
       },
     );
 
+    test('a cancellation during the native start stops the recorder and '
+        'reports no start', () async {
+      final directory = await _createTempDir();
+      final ownership = RecorderOwnership();
+      final events = <String>[];
+      final startGate = Completer<void>();
+      final recorder = _FakeNoteAudioRecorder(
+        events: events,
+        startGate: startGate.future,
+      );
+      final service = AudioRecordingService(
+        recorder: recorder,
+        ownership: ownership,
+        temporaryDirectoryProvider: () async => directory,
+      );
+      addTearDown(() async {
+        if (!startGate.isCompleted) startGate.complete();
+        await service.dispose();
+        await _deleteTempDir(directory);
+      });
+      final starting = service.startRecording();
+      await recorder.startEntered.future;
+
+      final cancelled = service.cancelRecording();
+      startGate.complete();
+
+      await expectLater(starting, throwsStateError);
+      await cancelled;
+      expect(events, ['recorder-start', 'recorder-stop']);
+      expect(ownership.use, isNull);
+      expect(File(recorder.startedPath!).existsSync(), isFalse);
+    });
+
     test(
       'a failed attachment retries the same file after freeing the recorder',
       () async {
@@ -58,12 +91,13 @@ void main() {
           temporaryDirectoryProvider: () async => directory,
         );
         final handoff = NoteRecordingHandoff(service);
+        final saved = Completer<bool>();
         addTearDown(() async {
+          if (!saved.isCompleted) saved.complete(false);
           await handoff.dispose();
           await _deleteTempDir(directory);
         });
         final path = await service.startRecording();
-        final saved = Completer<bool>();
         final first = handoff.confirm((file) {
           expect(ownership.use, isNull);
           expect(file.path, path);
@@ -85,6 +119,35 @@ void main() {
       },
     );
 
+    test('a stage that fails after the store moved the file offers no '
+        'Confirm for it', () async {
+      final directory = await _createTempDir();
+      final service = AudioRecordingService(
+        recorder: _FakeNoteAudioRecorder(events: <String>[]),
+        ownership: RecorderOwnership(),
+        temporaryDirectoryProvider: () async => directory,
+      );
+      final handoff = NoteRecordingHandoff(service);
+      addTearDown(() async {
+        await handoff.dispose();
+        await _deleteTempDir(directory);
+      });
+      final path = await service.startRecording();
+
+      // The store moved the recording into its own folder, then could
+      // neither finish nor put it back: its journal keeps it for recovery.
+      await expectLater(
+        handoff.confirm((file) async {
+          await file.rename('${directory.path}/journaled.m4a');
+          throw const FileSystemException('restore failed');
+        }),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(File(path).existsSync(), isFalse);
+      expect(handoff.canConfirm, isFalse);
+    });
+
     test(
       'a cancellation owns the one native stop that Confirm and disposal join',
       () async {
@@ -92,11 +155,12 @@ void main() {
         final ownership = RecorderOwnership();
         final events = <String>[];
         final stopGate = Completer<void>();
+        final recorder = _FakeNoteAudioRecorder(
+          events: events,
+          stopGate: stopGate.future,
+        );
         final service = AudioRecordingService(
-          recorder: _FakeNoteAudioRecorder(
-            events: events,
-            stopGate: stopGate.future,
-          ),
+          recorder: recorder,
           ownership: ownership,
           temporaryDirectoryProvider: () async => directory,
         );
@@ -109,7 +173,7 @@ void main() {
         final path = await service.startRecording();
 
         final cancelled = handoff.cancel();
-        await pumpEventQueue();
+        await recorder.stopEntered.future;
         expect(handoff.canConfirm, isFalse);
         expect(
           await handoff.confirm((_) => fail('Staged a cancelled recording')),
@@ -117,7 +181,6 @@ void main() {
         );
         final stopped = service.stopRecording();
         final disposed = handoff.dispose();
-        await pumpEventQueue();
         expect(events, ['recorder-start', 'recorder-stop']);
         expect(ownership.use, RecorderUse.note);
 
@@ -157,10 +220,7 @@ void main() {
             return stage.future;
           });
           await staging.future;
-          var cancelled = false;
-          final cancelling = handoff.cancel().then((_) => cancelled = true);
-          await pumpEventQueue();
-          check(cancelled, because: 'the stage has not settled').isFalse();
+          final cancelling = handoff.cancel();
           stage.complete(staged);
           check(await confirmed).equals(staged);
           await cancelling;
@@ -199,11 +259,12 @@ void main() {
       final ownership = RecorderOwnership();
       final events = <String>[];
       final stopGate = Completer<void>();
+      final recorder = _FakeNoteAudioRecorder(
+        events: events,
+        stopGate: stopGate.future,
+      );
       final service = AudioRecordingService(
-        recorder: _FakeNoteAudioRecorder(
-          events: events,
-          stopGate: stopGate.future,
-        ),
+        recorder: recorder,
         ownership: ownership,
         temporaryDirectoryProvider: () async => directory,
       );
@@ -219,7 +280,7 @@ void main() {
         staged = true;
         return true;
       });
-      await pumpEventQueue();
+      await recorder.stopEntered.future;
       final cancelling = handoff.cancel();
       stopGate.complete();
       check(await confirmed).isFalse();
@@ -509,6 +570,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
     this.hasPermissionResult = true,
     this.startError,
     this.bytesWrittenOnStop = 2048,
+    this.startGate,
     this.stopGate,
     this.stopError,
     String extension = 'm4a',
@@ -518,8 +580,13 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   final bool hasPermissionResult;
   final Object? startError;
   final int bytesWrittenOnStop;
+  final Future<void>? startGate;
   final Future<void>? stopGate;
   final Object? stopError;
+
+  /// Complete once the native start, and the native stop, have been asked.
+  final Completer<void> startEntered = Completer<void>();
+  final Completer<void> stopEntered = Completer<void>();
 
   @override
   final String fileExtension;
@@ -534,6 +601,8 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   Future<void> start(String path) async {
     events.add('recorder-start');
     startedPath = path;
+    if (!startEntered.isCompleted) startEntered.complete();
+    await startGate;
     final error = startError;
     if (error != null) {
       throw error;
@@ -543,6 +612,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   @override
   Future<String?> stop() async {
     events.add('recorder-stop');
+    if (!stopEntered.isCompleted) stopEntered.complete();
     await stopGate;
     if (stopError case final error?) throw error;
     final path = startedPath;

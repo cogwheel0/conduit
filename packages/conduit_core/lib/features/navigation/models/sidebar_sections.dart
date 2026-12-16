@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/utils/recency_sections.dart';
 
 /// A folder in the sidebar's tree, with its subfolders and the listed chats
 /// filed in it.
@@ -90,6 +91,20 @@ SidebarChatSections sidebarChatSections({
     archived: archived,
   );
 }
+
+/// [recent] ([SidebarChatSections.recent]) split into date sections, as Open
+/// WebUI's sidebar dates its chats: Today, Yesterday, Previous 7 Days,
+/// Previous 30 Days, then each earlier calendar month, newest first, leaving
+/// out sections without chats ([groupByRecency]).
+///
+/// A chat is dated by its [Conversation.updatedAt], the time the list is
+/// sorted by, so on a sorted list each section is one unbroken run of it. A
+/// list out of that order still shows each section once, its chats in the
+/// list's order.
+List<RecencyGroup<Conversation>> sidebarDateSections(
+  List<Conversation> recent, {
+  required DateTime now,
+}) => groupByRecency(recent, timestampOf: (chat) => chat.updatedAt, now: now);
 
 List<SidebarFolderNode> _folderTree(
   List<Folder> folders,
