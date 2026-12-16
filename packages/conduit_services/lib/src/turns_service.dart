@@ -1346,8 +1346,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             (request.model != null || request.compareModels.isNotEmpty),
       );
       // The context shown beside the files, as [_takeShownTray] found it, or
-      // named with the message: refused now if the model takes none. A
-      // follow-up's is the tray's as the core takes it, refused then.
+      // named with the message: refused now if the model takes none.
       final namedContext = tray == null
           ? null
           : request.shownTray!.toSet().difference(<String>{
@@ -1510,13 +1509,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (onPlaceholder) {
           final taken = tray;
           if (taken == null) {
-            final sent = durableSend(
+            return durableSend(
               scope,
               text,
               fileIds.isEmpty ? null : fileIds,
               toolIds: tools.isEmpty ? null : tools,
-              // A follow-up takes the tray's context, as the app's does.
-              contextAttachments: request.followUp ? null : knowledge,
+              // A follow-up names none, so takes none from the tray.
+              contextAttachments: knowledge,
               attachmentStates: heldFiles?.states ?? directFiles?.states,
               // Files held here, or read from the server, go to the model
               // they were judged for, or nowhere: a model chosen meanwhile by
@@ -1528,14 +1527,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,
             );
-            // A follow-up's context is the tray's as the core takes it.
-            return request.followUp
-                ? sent.onError<ChatContextNotTakenException>((_, _) {
-                    // Refused before anything was written.
-                    undoNewChat?.call();
-                    throw TurnsService._contextNotOffered;
-                  })
-                : sent;
           }
           trayHandedOver = true;
           return _sendShownTray(

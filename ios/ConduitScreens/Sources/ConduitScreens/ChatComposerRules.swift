@@ -28,8 +28,8 @@ public enum ComposerRules {
   /// `shown` is what it names (`SendTurn.shownTray`). The composer's own
   /// Send (`draft`) takes what the page showed. A suggestion tapped under an
   /// answer is not the draft: it draws no files and names no tray; it goes
-  /// as a follow-up (`SendTurn.followUp`), which takes the tray's context
-  /// and leaves its files for the next message, as the standard page's.
+  /// as a follow-up (`SendTurn.followUp`), which takes nothing from the
+  /// tray and leaves it for the next message, as the standard page's.
   public static func sendTakes(_ tray: [ChatPageFacts.TrayItem], draft: Bool)
     -> (files: [ChatPageFacts.TrayItem], shown: [String]?)
   {

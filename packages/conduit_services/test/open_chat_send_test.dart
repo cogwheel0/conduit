@@ -416,8 +416,8 @@ void main() {
   });
 
   group('a follow-up', () {
-    test('sent while the tray holds a file goes with the tray\'s context and '
-        'leaves the file for the next message', () async {
+    test('sent while the tray holds a file and a note takes neither, and '
+        'leaves both for the next message', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
       attachUploaded('kiln-log.pdf', 'file-kiln-log');
@@ -442,10 +442,11 @@ void main() {
 
       final sent = jsonEncode(owui.chats.completions.last);
       check(sent).contains('How thick should it be?');
-      check(sent).contains('note-glaze');
+      check(sent).not((it) => it.contains('note-glaze'));
       check(sent).not((it) => it.contains('file-kiln-log'));
       check(trayNames()).deepEquals(<String>['kiln-log.pdf']);
-      check(app.read(contextAttachmentsProvider)).isEmpty();
+      check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
+          .deepEquals(<String>['Glaze notes']);
       check(trayLog).isEmpty();
     });
 
@@ -482,8 +483,8 @@ void main() {
       check(runtime.container.read(chatMessagesProvider)).length.equals(before);
     });
 
-    test('context the model takes none of is refused as such when the core '
-        'takes it, keeping the tray', () async {
+    test('goes to a model that takes no context, and the tray keeps the '
+        'context it holds', () async {
       final app = runtime.container;
       final provider = await ScriptedOpenAi.start();
       addTearDown(provider.close);
@@ -513,23 +514,18 @@ void main() {
           .read(contextAttachmentsProvider.notifier)
           .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
 
-      await refused(
-        turns.send(
-          const SendTurn(
-            text: 'And then?',
-            openChat: true,
-            followUp: true,
-            folderId: 'folder-kiln',
-          ),
-        ),
-        ConduitErrorCodes.unsupported,
-        'contextNotOffered',
+      final accepted = await turns.send(
+        const SendTurn(text: 'And then?', openChat: true, followUp: true),
       );
-      check(app.read(contextAttachmentsProvider)).length.equals(1);
-      check(app.read(chatMessagesProvider)).isEmpty();
-      // Refused before anything was written: its folder is not left for the
-      // next new chat.
-      check(app.read(pendingFolderIdProvider)).isNull();
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      check(app.read(chatMessagesProvider).map((m) => m.content))
+          .contains('And then?');
+      check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
+          .deepEquals(<String>['Glaze notes']);
     });
   });
 
@@ -887,8 +883,8 @@ void main() {
     },
   );
 
-  test('a follow-up retires the context it stored, not context added while '
-      'it was being stored', () async {
+  test('a send naming the tray retires the context it stored, not context '
+      'added while it was being stored', () async {
     final chatId = await glazeChatOpenInApp();
     final app = runtime.container;
     final context = app.read(contextAttachmentsProvider.notifier)
@@ -910,7 +906,9 @@ void main() {
         chatId: chatId,
         text: 'How thick should it be?',
         openChat: true,
-        followUp: true,
+        shownTray: <String>[
+          composerTrayContextKey(app.read(contextAttachmentsProvider).single),
+        ],
       ),
     );
     await hears(
