@@ -171,3 +171,11 @@ final appLanguageTagProvider = Provider<String?>((ref) {
   if (code == null || code.isEmpty) return null;
   return code.replaceAll('_', '-');
 });
+
+/// Called once every notification of one scope is gone with its account: a
+/// LibreChat account signed out of and removed (`librechat:<accountId>`).
+/// The host drops those posted and any still being routed, as it does for
+/// an Open WebUI account (`hostSignedOutProvider`).
+final hostNotificationScopeEndedProvider = Provider<void Function(String)>(
+  (ref) => (_) {},
+);

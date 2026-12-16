@@ -5,6 +5,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../channels/providers/channel_providers.dart';
 import '../../hermes/providers/hermes_providers.dart';
+import '../../librechat/providers/librechat_providers.dart';
 import '../models/app_notification.dart';
 import '../models/notification_scope.dart';
 
@@ -25,6 +26,7 @@ class ActiveView {
     this.openWebUiAccountId,
     this.hermesConnectionId,
     this.hermesSessionId,
+    this.libreChatAccountId,
   });
 
   /// The open conversation's id.
@@ -42,6 +44,10 @@ class ActiveView {
 
   /// The Hermes session of the open conversation, when it is a Hermes chat.
   final String? hermesSessionId;
+
+  /// The LibreChat account in use, when the open conversation is its chat
+  /// and shows on screen.
+  final String? libreChatAccountId;
 
   bool isViewingChat(String id) => chatId != null && chatId == id;
 
@@ -69,6 +75,10 @@ class ActiveView {
             hermesSessionId == notification.sourceId;
       case DirectNotificationScope():
         return isReply && isViewingChat(notification.sourceId);
+      case LibreChatNotificationScope(:final accountId):
+        return libreChatAccountId == accountId &&
+            isReply &&
+            isViewingChat(notification.sourceId);
       case null:
         return false;
     }
@@ -85,6 +95,16 @@ ActiveView activeView(Ref ref) {
     openWebUiAccountId: ref.watch(settledActiveAccountIdProvider),
     hermesConnectionId: ref.watch(hermesActiveConnectionIdProvider),
     hermesSessionId: _hermesSessionId(conversation),
+    // Only while its page shows it ([ShownChats]): a LibreChat chat left
+    // selected under another page is off screen. The other backends still
+    // go by the selection (#1814).
+    libreChatAccountId:
+        isLibreChatConversation(conversation) &&
+            ref
+                .watch(shownChatsProvider)
+                .containsValue(conversationScopedId(conversation!))
+        ? ref.watch(activeLibreChatAccountProvider)?.id
+        : null,
   );
 }
 

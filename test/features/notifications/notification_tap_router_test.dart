@@ -1,18 +1,27 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +70,52 @@ final class _PrimaryKind extends Notifier<PrimaryAccountKind> {
 
   void set(PrimaryAccountKind kind) => state = kind;
 }
+
+/// The LibreChat account in use, which a fake switch moves.
+final _libreChatAccount = NotifierProvider<_LibreChatInUse, LibreChatAccount?>(
+  () => _LibreChatInUse(null),
+);
+
+final class _LibreChatInUse extends Notifier<LibreChatAccount?> {
+  _LibreChatInUse(this.initial);
+
+  final String? initial;
+
+  @override
+  LibreChatAccount? build() => initial == null ? null : _libreChat(initial!);
+
+  void use(String id) => state = _libreChat(id);
+}
+
+/// The chats database of the LibreChat account in use, which a test opens.
+final _libreChatDb = NotifierProvider<_LibreChatDb, AppDatabase?>(
+  _LibreChatDb.new,
+);
+
+final class _LibreChatDb extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => null;
+
+  void open(AppDatabase db) => state = db;
+}
+
+/// A LibreChat session that stays loading, unless it is [state].
+final class _LibreChatSession extends LibreChatSessionController {
+  _LibreChatSession(this.state0);
+
+  final LibreChatSessionState? state0;
+
+  @override
+  Future<LibreChatSessionState> build() => state0 == null
+      ? Completer<LibreChatSessionState>().future
+      : Future.value(state0!);
+}
+
+LibreChatAccount _libreChat(String id) => LibreChatAccount(
+  id: id,
+  server: const LibreChatServer(baseUrl: 'https://chat.example'),
+  userId: 'u-$id',
+);
 
 /// The active account's auth status, which a test can change.
 final _authStatus = NotifierProvider<_AuthStatus, AuthStatus>(
@@ -134,6 +189,34 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void Function(String accountId) onPrimaryDone = (_) {};
   final List<(String, bool)> primarySwitches = [];
 
+  /// What handing the Chats tab to LibreChat answers, in order.
+  List<PrimarySwitchResult> libreChatResults = [];
+  void Function(String accountId) onLibreChatDone = (_) {};
+  final List<(String, bool)> libreChatSwitches = [];
+
+  @override
+  Future<PrimarySwitchResult> useLibreChatForChats(
+    String accountId, {
+    required bool force,
+    bool Function()? stillFrom,
+  }) async {
+    libreChatSwitches.add((accountId, force));
+    // As the switcher does: a switch waits its turn behind the ones queued
+    // before it, then asks whether the account it was asked over is still
+    // in charge.
+    if (force) await forcedTurn?.future;
+    if (!(stillFrom?.call() ?? true)) throw const AccountChangeSuperseded();
+    final result = libreChatResults.removeAt(0);
+    if (result == PrimarySwitchResult.done) onLibreChatDone(accountId);
+    return result;
+  }
+
+  @override
+  Future<void> openLibreChatConversation(
+    String conversationId, {
+    required String title,
+  }) async => calls.add('librechat:$conversationId');
+
   @override
   Future<PrimarySwitchResult> useOpenWebUiForChats(
     String accountId, {
@@ -145,10 +228,18 @@ class _RecordingNavigator implements NotificationTapNavigator {
     return result;
   }
 
+  /// When set, the confirmation waits for it, as the dialog waits for the
+  /// person.
+  Completer<bool>? confirmGate;
+
+  /// When set, a forced switch's turn waits for it, as one queued behind
+  /// another switch does.
+  Completer<void>? forcedTurn;
+
   @override
   Future<bool> confirmSwitchStopsReply() async {
     calls.add('confirm');
-    return confirmAnswer;
+    return confirmGate?.future ?? confirmAnswer;
   }
 
   @override
@@ -198,6 +289,12 @@ void main() {
 
   String? settledAccount() => container.read(settledActiveAccountIdProvider);
 
+  void openLibreChatChats() {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    container.read(_libreChatDb.notifier).open(db);
+  }
+
   NotificationTapRouter build({
     String activeAccountId = 'acct-1',
     List<OpenWebUiAccountChangeResult> results = const [],
@@ -205,7 +302,11 @@ void main() {
     String? activeHermesId = 'conn-home',
     bool hermesEnabled = true,
     bool libreChat = false,
+    String? activeLibreChatId,
+    bool libreChatChatsOpen = true,
+    LibreChatSessionState? libreChatSession,
     List<PrimarySwitchResult> primaryResults = const [],
+    List<PrimarySwitchResult> libreChatResults = const [],
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
   }) {
@@ -217,6 +318,13 @@ void main() {
     );
     navigator
       ..primaryResults = List.of(primaryResults)
+      ..libreChatResults = List.of(libreChatResults)
+      // As the switcher does: LibreChat owns the Chats tab, with the account
+      // in use.
+      ..onLibreChatDone = (id) {
+        container.read(_primaryKind.notifier).set(PrimaryAccountKind.libreChat);
+        container.read(_libreChatAccount.notifier).use(id);
+      }
       // As the switcher does: Open WebUI owns the Chats tab again, with the
       // account in use.
       ..onPrimaryDone = (id) {
@@ -254,6 +362,26 @@ void main() {
         primaryAccountKindProvider.overrideWith(
           (ref) => ref.watch(_primaryKind),
         ),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => ref.watch(_libreChatAccount),
+        ),
+        primaryAccountProvider.overrideWith(
+          (ref) => PrimaryAccountRef(
+            ref.watch(_primaryKind),
+            ref.watch(_primaryKind) == PrimaryAccountKind.libreChat
+                ? ref.watch(_libreChatAccount)?.id
+                : ref.watch(settledActiveAccountIdProvider),
+          ),
+        ),
+        _libreChatAccount.overrideWith(
+          () => _LibreChatInUse(activeLibreChatId),
+        ),
+        libreChatDatabaseProvider.overrideWith(
+          (ref) => ref.watch(_libreChatDb),
+        ),
+        libreChatSessionProvider.overrideWith(
+          () => _LibreChatSession(libreChatSession),
+        ),
         _primaryKind.overrideWith(
           () => _PrimaryKind(
             libreChat
@@ -266,6 +394,7 @@ void main() {
     addTearDown(container.dispose);
     // Built before a fake switch moves it.
     container.read(settledActiveAccountIdProvider);
+    if (libreChatChatsOpen) openLibreChatChats();
     return container.read(routerProvider);
   }
 
@@ -607,6 +736,157 @@ void main() {
       final router = build();
       await router.openTap(
         tap(NotificationKind.chatCompletion, 's-1', scope: 'hermes:gone'),
+      );
+      check(navigator.calls).deepEquals(['unavailable']);
+    });
+  });
+
+  group('LibreChat', () {
+    test('a reply in the account in use opens without switching', () async {
+      final router = build(libreChat: true, activeLibreChatId: 'lc-1');
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.libreChatSwitches).isEmpty();
+      check(navigator.calls).deepEquals(['librechat:conv-1']);
+    });
+
+    test('with Open WebUI in charge, the tab goes to that account, then the '
+        'chat opens', () async {
+      final router = build(libreChatResults: [PrimarySwitchResult.done]);
+      await router.openTap(
+        tap(NotificationKind.replyFailed, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      check(navigator.libreChatSwitches).deepEquals([('lc-2', false)]);
+      check(navigator.calls).deepEquals(['librechat:conv-2']);
+    });
+
+    test('a reply in the way asks first; keeping it stays put', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [PrimarySwitchResult.blockedByActiveReply],
+      );
+      navigator.confirmAnswer = false;
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      check(navigator.libreChatSwitches).deepEquals([('lc-2', false)]);
+      check(navigator.calls).deepEquals(['confirm']);
+    });
+
+    fakeTimeTest(
+      'a tap whose chats are still opening waits for them',
+      () async {
+        final router = build(
+          libreChat: true,
+          activeLibreChatId: 'lc-1',
+          libreChatChatsOpen: false,
+        );
+        final opening = router.openTap(
+          tap(
+            NotificationKind.chatCompletion,
+            'conv-1',
+            scope: 'librechat:lc-1',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        check(navigator.calls).isEmpty();
+
+        openLibreChatChats();
+        await opening;
+        check(navigator.calls).deepEquals(['librechat:conv-1']);
+      },
+    );
+
+    fakeTimeTest('an account that needs a sign-in, or chats that never open, '
+        'open nothing', () async {
+      final signedOut = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatChatsOpen: false,
+        libreChatSession: LibreChatNeedsSignIn(_libreChat('lc-1')),
+      );
+      await signedOut.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.calls).isEmpty();
+
+      final stuck = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatChatsOpen: false,
+      );
+      await stuck.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.calls).isEmpty();
+    });
+
+    test('a confirmation given after another tap changed the account in '
+        'charge switches nothing', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [
+          PrimarySwitchResult.blockedByActiveReply,
+          PrimarySwitchResult.done,
+          PrimarySwitchResult.done,
+        ],
+      );
+      navigator.confirmGate = Completer<bool>();
+      final first = router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      await pumpEventQueue();
+      // A second tap takes the tab to another account while the first one
+      // asks whether to stop the reply.
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-3', scope: 'librechat:lc-3'),
+      );
+      navigator.confirmGate!.complete(true);
+      await first;
+
+      check(navigator.libreChatSwitches)
+          .deepEquals([('lc-2', false), ('lc-3', false)]);
+      check(navigator.calls).deepEquals(['confirm', 'librechat:conv-3']);
+    });
+
+    test('a forced switch queued behind another tap\'s switch stops at its '
+        'turn when the account in charge changed', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [
+          PrimarySwitchResult.blockedByActiveReply,
+          PrimarySwitchResult.done,
+        ],
+      );
+      navigator
+        ..confirmAnswer = true
+        ..forcedTurn = Completer<void>();
+      final first = router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      await pumpEventQueue();
+      // Confirmed, and queued: another tap's switch takes the tab first.
+      container.read(_libreChatAccount.notifier).use('lc-3');
+      navigator.forcedTurn!.complete();
+      await first;
+
+      check(navigator.libreChatSwitches)
+          .deepEquals([('lc-2', false), ('lc-2', true)]);
+      // It stopped quietly: no chat opened, no error shown.
+      check(navigator.calls).deepEquals(['confirm']);
+      check(container.read(_libreChatAccount)?.id).equals('lc-3');
+    });
+
+    test('an account no longer here says so', () async {
+      final router = build(
+        libreChatResults: [PrimarySwitchResult.unknownAccount],
+      );
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-9'),
       );
       check(navigator.calls).deepEquals(['unavailable']);
     });
