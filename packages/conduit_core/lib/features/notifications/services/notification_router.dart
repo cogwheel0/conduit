@@ -99,6 +99,11 @@ class NotificationRouter {
   /// (docs/push/PROTOCOL.md §2).
   static const Duration hermesGroupWindow = Duration(seconds: 120);
 
+  /// How long a waiting push shown in the foreground holds back the app's
+  /// own alert for a prompt in the same chat: both come about ten seconds
+  /// after the prompt opens.
+  static const Duration waitingPushWindow = Duration(seconds: 60);
+
   /// How long a channel message counted as unread by one of its two
   /// notifications, a frame that named no message and left its alert to
   /// push, or its push, stands in for the other's count.
@@ -156,10 +161,44 @@ class NotificationRouter {
   /// taken it, and one that failed is tried again with the next.
   final Set<String> _waitingToCancel = <String>{};
 
+  /// A chat's push and the app's own alert for one waiting prompt have keys
+  /// of their own, so in the foreground whichever comes second shows
+  /// nothing: by `<scope>|<group>`, when a waiting push last showed, and the
+  /// app's alert showing for a prompt not yet answered. Only that way round:
+  /// one of the app's alerts never holds back the next, whose push may not
+  /// come.
+  final Map<String, DateTime> _waitingPushShown = <String, DateTime>{};
+  final Map<String, String> _waitingAlertShown = <String, String>{};
+
+  bool _waitingShownByOther(AppNotification notification, bool pushed) {
+    final group = _waitingGroupKey(notification);
+    if (group == null) return false;
+    if (pushed) return _waitingAlertShown.containsKey(group);
+    final shownAt = _waitingPushShown[group];
+    return shownAt != null && _now().difference(shownAt) < waitingPushWindow;
+  }
+
+  void _recordWaitingShown(AppNotification notification, bool pushed) {
+    final group = _waitingGroupKey(notification);
+    if (group == null) return;
+    if (pushed) {
+      _waitingPushShown[group] = _now();
+    } else {
+      _waitingAlertShown[group] = notification.dedupKey;
+    }
+  }
+
+  static String? _waitingGroupKey(AppNotification notification) =>
+      notification.kind == NotificationKind.chatWaiting &&
+          notification.group != null
+      ? '${notification.scope}|${notification.group}'
+      : null;
+
   /// Takes back the alert [dedupKey] raised for a prompt that is answered:
   /// its system notification, or the one still on its way. A banner is
   /// left to go by itself. A reply's notification in the same chat stays.
   Future<void> withdrawWaiting(String dedupKey) async {
+    _waitingAlertShown.removeWhere((_, shown) => shown == dedupKey);
     if (_waitingPosted.containsKey(dedupKey)) {
       _waitingToCancel.add(dedupKey);
     } else {
@@ -274,8 +313,10 @@ class NotificationRouter {
 
     // 4. De-duplication (also guards replayed terminal frames after re-bind),
     // and a Hermes reply already shown for the same session.
+    final pushed = alreadyClaimed || notification.sharesPushDedupKey;
     if (!_markFresh(notification.dedupKey) ||
-        _hermesGroupShownRecently(notification)) {
+        _hermesGroupShownRecently(notification) ||
+        (foreground && _waitingShownByOther(notification, pushed))) {
       return NotificationSurface.suppressed;
     }
 
@@ -313,6 +354,7 @@ class NotificationRouter {
     // session: one hidden because its session was on screen was never seen
     // as an alert, so a later reply there must still notify.
     _recordHermesGroup(notification);
+    if (foreground) _recordWaitingShown(notification, pushed);
 
     // 6. Side effects for everything that passed gating. A muted channel
     // still counts the message as unread.

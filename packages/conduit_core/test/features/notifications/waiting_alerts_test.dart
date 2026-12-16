@@ -199,6 +199,39 @@ void main() {
       }
     });
 
+    // The push and the app's own alert for one prompt have keys of their
+    // own (Hermes names the push by an id only its plugin sees): in the
+    // foreground, whichever comes second for the chat shows nothing.
+    test('in the foreground, one prompt\'s push and its alert show once, '
+        'in either order', () async {
+      final push = alert().copyWith(
+        dedupKey: 'hermes:conn-1|hermes:session-9:waiting:req-1',
+        sharesPushDedupKey: true,
+      );
+      final pushFirst = router();
+      check(
+        await pushFirst.route(push, alreadyClaimed: true),
+      ).equals(NotificationSurface.banner);
+      check(await pushFirst.route(alert())).equals(NotificationSurface.suppressed);
+      check(effects).deepEquals(['banner:session-9']);
+
+      final alertFirst = router();
+      check(await alertFirst.route(alert())).equals(NotificationSurface.banner);
+      check(
+        await alertFirst.route(push, alreadyClaimed: true),
+      ).equals(NotificationSurface.suppressed);
+      check(effects).deepEquals(['banner:session-9']);
+
+      // Once that prompt is answered, the chat's next prompt pushes again.
+      await alertFirst.withdrawWaiting(alert().dedupKey);
+      final next = push.copyWith(
+        dedupKey: 'hermes:conn-1|hermes:session-9:waiting:req-2',
+      );
+      check(
+        await alertFirst.route(next, alreadyClaimed: true),
+      ).equals(NotificationSurface.banner);
+    });
+
     test('shows nothing with Waiting for You off', () async {
       final off = router(
         settings: _settings.copyWith(notificationWaitingEnabled: false),
