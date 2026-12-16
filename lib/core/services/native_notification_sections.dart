@@ -103,16 +103,18 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
           kind: NativeSheetItemKind.toggle,
           value: s.notificationChannelEnabled,
         ),
-      NativeSheetItemConfig(
-        id: 'notification-scheduled',
-        title: l10n.notificationScheduledTitle,
-        subtitle: l10n.notificationScheduledDescription,
-        sfSymbol: 'clock',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
-        value: s.notificationScheduledEnabled,
-      ),
+      // Hermes's scheduled tasks; without a connection there are none.
+      if (_ref.read(hermesConnectionsProvider).isNotEmpty)
+        NativeSheetItemConfig(
+          id: 'notification-scheduled',
+          title: l10n.notificationScheduledTitle,
+          subtitle: l10n.notificationScheduledDescription,
+          sfSymbol: 'clock',
+          kind: s.notificationsEnabled
+              ? NativeSheetItemKind.toggle
+              : NativeSheetItemKind.info,
+          value: s.notificationScheduledEnabled,
+        ),
       // The account's own choice, off until turned on here.
       if (_ref.read(openWebUiAccountAvailableProvider))
         NativeSheetItemConfig(

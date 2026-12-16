@@ -30,6 +30,9 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/ports/push_platform_port.dart' show PushTransport;
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConnectionsProvider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -238,6 +241,15 @@ Future<_NativeSettings> _pumpApp(
       openWebUiAccountsProvider.overrideWith(
         (ref) async => const <OpenWebUiAccountEntry>[],
       ),
+      // A Hermes connection, whose scheduled tasks have the switch.
+      hermesConnectionsProvider.overrideWithValue(const [
+        HermesConnectionProfile(
+          id: 'hermes-home',
+          name: 'Home agent',
+          documentTrustPrincipalId: 'p-home',
+          baseUrl: 'http://10.0.0.5:8642',
+        ),
+      ]),
     ],
   );
   addTearDown(container.dispose);

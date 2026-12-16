@@ -7,6 +7,9 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
@@ -1061,11 +1064,19 @@ void main() {
   // per-account switches), but the gating it shares with other hosts must
   // answer as decideNotification does.
   test('routes as the shared gating chain decides', () async {
+    // The account in use, whose own Scheduled Tasks choice the settings hold.
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
     final variants = <String, AppSettings>{
       'all on': allOn,
       'master off': allOn.copyWith(notificationsEnabled: false),
       'chats off': allOn.copyWith(notificationChatEnabled: false),
       'channels off': allOn.copyWith(notificationChannelEnabled: false),
+      'account tasks on': allOn.copyWith(
+        notificationOpenWebUiScheduledEnabled: true,
+      ),
+      'Hermes tasks off': allOn.copyWith(notificationScheduledEnabled: false),
       'no banner': allOn.copyWith(notificationInAppBanner: false),
       'no system': allOn.copyWith(notificationSystem: false),
       'no sound': allOn.copyWith(notificationSound: false),
@@ -1073,17 +1084,25 @@ void main() {
     };
     var n = 0;
     for (final MapEntry(key: name, value: settings) in variants.entries) {
-      for (final kind in [
-        NotificationKind.chatCompletion,
-        NotificationKind.channelMessage,
+      // A scheduled task, of an account or of Hermes, has no view to be on.
+      for (final (kind, scope, views) in [
+        (NotificationKind.chatCompletion, 'owui:acct-1', [true, false]),
+        (NotificationKind.channelMessage, 'owui:acct-1', [true, false]),
+        (NotificationKind.scheduledTask, 'owui:acct-1', [false]),
+        (NotificationKind.scheduledTask, 'hermes:conn-1', [false]),
       ]) {
         for (final foreground in [true, false]) {
-          for (final viewing in [true, false]) {
+          for (final viewing in views) {
             for (final alert in [true, false]) {
               final key = 'pin-${n++}';
-              final notification = kind == NotificationKind.channelMessage
-                  ? _channel(key: key)
-                  : _chat(key: key);
+              final notification = switch (kind) {
+                NotificationKind.channelMessage => _channel(key: key),
+                _ when scope.startsWith('hermes:') => _hermes(
+                  kind: kind,
+                  key: key,
+                ),
+                _ => _chat(kind: kind, key: key),
+              };
               final view = !viewing
                   ? home
                   : kind == NotificationKind.channelMessage
@@ -1105,12 +1124,13 @@ void main() {
               final decided = decideNotification(
                 settings: settings,
                 kind: kind,
+                scope: scope,
                 foreground: foreground,
                 viewing: viewing,
                 alert: alert,
               );
               final row =
-                  '$name, ${kind.name}, foreground $foreground, '
+                  '$name, ${kind.name} in $scope, foreground $foreground, '
                   'viewing $viewing, alert $alert';
               check(because: row, routed).equals(decided.surface);
               check(because: row, unreads.isNotEmpty)

@@ -125,7 +125,8 @@ NotificationSurface notificationSurface(
 /// there.
 ///
 /// In order:
-/// 1. the master toggle, then the toggle for [kind]: off, nothing alerts,
+/// 1. the master toggle, then the toggle for [kind] (a scheduled task's by
+///    its [scope], see [notificationKindEnabled]): off, nothing alerts,
 ///    though a channel message goes on to be counted (Open WebUI counts
 ///    before it reads any notification setting);
 /// 2. content the user is looking at, but only in the foreground (in the
@@ -144,6 +145,7 @@ NotificationSurface notificationSurface(
 NotificationDecision decideNotification({
   required AppSettings settings,
   required NotificationKind kind,
+  String? scope,
   required bool foreground,
   required bool viewing,
   bool alert = true,
@@ -151,7 +153,7 @@ NotificationDecision decideNotification({
   bool direct = false,
 }) {
   final countsUnread = kind == NotificationKind.channelMessage;
-  final alerts = notificationAlertsEnabled(settings, kind);
+  final alerts = notificationAlertsEnabled(settings, kind, scope: scope);
   if (!alerts && !countsUnread) return NotificationDecision.suppressed;
   if (foreground && viewing) return NotificationDecision.suppressed;
 
