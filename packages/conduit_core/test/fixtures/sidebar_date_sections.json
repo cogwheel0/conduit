@@ -1,0 +1,133 @@
+{
+  "about": "Shared cases for the date sections of the sidebar's Recent chats (the core's sidebarDateSections): Today, Yesterday, Previous 7 Days (two to seven calendar days ago), Previous 30 Days (eight to thirty), then each earlier calendar month as yyyy-MM, newest first, and only the sections that have chats. Days are calendar days, not 24-hour spans, so a clock change moves no chat; a time later than now, from clock skew, is Today. Each case gives now and the Recent chats in the list's order, each with its updatedAt (the protocol's updatedAtMs), as local wall-clock times. Expected lists the sections with their chats' ids, in the list's order. Every id is invented.",
+  "cases": [
+    {
+      "name": "an empty Recent has no sections",
+      "now": "2026-11-08T12:00:00",
+      "chats": [],
+      "expected": []
+    },
+    {
+      "name": "a chat from 23:50 last night is Yesterday at 00:10",
+      "now": "2026-11-08T00:10:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-11-08T00:05:00" },
+        { "id": "c2", "updatedAt": "2026-11-07T23:50:00" }
+      ],
+      "expected": [
+        { "section": "today", "chats": ["c1"] },
+        { "section": "yesterday", "chats": ["c2"] }
+      ]
+    },
+    {
+      "name": "a time later than now, from clock skew, is Today",
+      "now": "2026-11-08T12:00:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-11-09T00:30:00" },
+        { "id": "c2", "updatedAt": "2026-11-08T12:05:00" },
+        { "id": "c3", "updatedAt": "2026-11-08T00:00:00" }
+      ],
+      "expected": [{ "section": "today", "chats": ["c1", "c2", "c3"] }]
+    },
+    {
+      "name": "Previous 7 Days runs from two to seven calendar days ago",
+      "now": "2026-11-08T00:10:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-11-07T00:00:00" },
+        { "id": "c2", "updatedAt": "2026-11-06T23:59:00" },
+        { "id": "c3", "updatedAt": "2026-11-01T00:00:00" },
+        { "id": "c4", "updatedAt": "2026-10-31T23:59:00" }
+      ],
+      "expected": [
+        { "section": "yesterday", "chats": ["c1"] },
+        { "section": "previous7Days", "chats": ["c2", "c3"] },
+        { "section": "previous30Days", "chats": ["c4"] }
+      ]
+    },
+    {
+      "name": "Previous 30 Days ends thirty calendar days ago",
+      "now": "2026-11-08T12:00:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-10-09T00:00:00" },
+        { "id": "c2", "updatedAt": "2026-10-08T23:59:00" }
+      ],
+      "expected": [
+        { "section": "previous30Days", "chats": ["c1"] },
+        { "section": "2026-10", "chats": ["c2"] }
+      ]
+    },
+    {
+      "name": "Previous 30 Days reaches back across a month boundary",
+      "now": "2026-03-02T09:00:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-02-27T10:00:00" },
+        { "id": "c2", "updatedAt": "2026-02-10T08:00:00" },
+        { "id": "c3", "updatedAt": "2026-01-31T23:59:00" },
+        { "id": "c4", "updatedAt": "2026-01-30T23:59:00" }
+      ],
+      "expected": [
+        { "section": "previous7Days", "chats": ["c1"] },
+        { "section": "previous30Days", "chats": ["c2", "c3"] },
+        { "section": "2026-01", "chats": ["c4"] }
+      ]
+    },
+    {
+      "name": "older chats fall in their calendar month, newest first, across a year",
+      "now": "2026-02-15T12:00:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-01-10T08:00:00" },
+        { "id": "c2", "updatedAt": "2025-12-31T23:59:00" },
+        { "id": "c3", "updatedAt": "2025-12-01T00:00:00" },
+        { "id": "c4", "updatedAt": "2025-11-30T23:59:00" },
+        { "id": "c5", "updatedAt": "2024-11-20T08:00:00" }
+      ],
+      "expected": [
+        { "section": "2026-01", "chats": ["c1"] },
+        { "section": "2025-12", "chats": ["c2", "c3"] },
+        { "section": "2025-11", "chats": ["c4"] },
+        { "section": "2024-11", "chats": ["c5"] }
+      ]
+    },
+    {
+      "name": "the night the clocks go forward, a day is a date, not 24 hours",
+      "now": "2026-03-30T00:10:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-03-29T12:00:00" },
+        { "id": "c2", "updatedAt": "2026-03-28T23:55:00" }
+      ],
+      "expected": [
+        { "section": "yesterday", "chats": ["c1"] },
+        { "section": "previous7Days", "chats": ["c2"] }
+      ]
+    },
+    {
+      "name": "the night the clocks go back, a day is a date, not 24 hours",
+      "now": "2026-10-26T23:50:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-10-25T23:55:00" },
+        { "id": "c2", "updatedAt": "2026-10-25T00:30:00" },
+        { "id": "c3", "updatedAt": "2026-10-24T23:55:00" }
+      ],
+      "expected": [
+        { "section": "yesterday", "chats": ["c1", "c2"] },
+        { "section": "previous7Days", "chats": ["c3"] }
+      ]
+    },
+    {
+      "name": "a list out of date order still shows each section once",
+      "now": "2026-11-08T12:00:00",
+      "chats": [
+        { "id": "c1", "updatedAt": "2026-11-08T10:00:00" },
+        { "id": "c2", "updatedAt": "2026-09-10T08:00:00" },
+        { "id": "c3", "updatedAt": "2026-11-08T09:00:00" },
+        { "id": "c4", "updatedAt": "2026-11-07T18:00:00" },
+        { "id": "c5", "updatedAt": "2026-09-20T08:00:00" }
+      ],
+      "expected": [
+        { "section": "today", "chats": ["c1", "c3"] },
+        { "section": "yesterday", "chats": ["c4"] },
+        { "section": "2026-09", "chats": ["c2", "c5"] }
+      ]
+    }
+  ]
+}
