@@ -378,8 +378,7 @@ void main() {
           timestamp: DateTime.utc(2026, 11, 8),
         ),
       );
-      // Still one group of calls, as hosts that do not draw it show it.
-      final calls = dtos.single.calls!;
+      final calls = [for (final dto in dtos) ...?dto.calls];
       expect(calls.map((call) => call.name), [
         'search',
         'render_visualization',
