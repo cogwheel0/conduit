@@ -5,6 +5,8 @@ import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
@@ -54,7 +56,7 @@ NotificationAdmission notificationAdmission(
   };
 }
 
-enum NotificationDestination { chat, channel, session, jobs, direct }
+enum NotificationDestination { chat, channel, session, jobs, direct, libreChat }
 
 /// Validate the kind before switching account. Only legacy taps omit scope.
 ({NotificationScope? scope, NotificationDestination destination})?
@@ -74,6 +76,8 @@ notificationDestination(NotificationKind kind, String? rawScope) {
     HermesNotificationScope() when kind == NotificationKind.scheduledTask =>
       NotificationDestination.jobs,
     DirectNotificationScope() when reply => NotificationDestination.direct,
+    LibreChatNotificationScope() when reply =>
+      NotificationDestination.libreChat,
     _ => null,
   };
   return destination == null ? null : (scope: scope, destination: destination);
@@ -129,6 +133,19 @@ abstract interface class NotificationTapNavigator {
 
   /// Opens the on-device conversation [conversationId], or says it is gone.
   Future<void> openDirectConversation(
+    String conversationId, {
+    required String title,
+  });
+
+  /// Gives the Chats tab to LibreChat with [accountId] in use, as the
+  /// Accounts page does. [force] stops a reply still being written.
+  Future<PrimarySwitchResult> useLibreChatForChats(
+    String accountId, {
+    required bool force,
+  });
+
+  /// Opens chat [conversationId] of the LibreChat account in use.
+  Future<void> openLibreChatConversation(
     String conversationId, {
     required String title,
   });
@@ -198,6 +215,8 @@ class NotificationTapRouter {
           }
         case HermesNotificationScope(:final connectionId):
           if (!await _enterHermesConnection(connectionId)) return;
+        case LibreChatNotificationScope(:final accountId):
+          if (!await _enterLibreChatAccount(accountId)) return;
         case DirectNotificationScope() || null:
           break;
       }
@@ -226,6 +245,8 @@ class NotificationTapRouter {
           );
         case NotificationDestination.direct:
           await _navigator.openDirectConversation(sourceId, title: title);
+        case NotificationDestination.libreChat:
+          await _navigator.openLibreChatConversation(sourceId, title: title);
       }
     } catch (e, st) {
       DebugLogger.error(
@@ -381,6 +402,44 @@ class NotificationTapRouter {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     return true;
+  }
+
+  bool _libreChatInUse(String accountId) =>
+      _ref.mounted &&
+      _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
+      _ref.read(activeLibreChatAccountProvider)?.id == accountId;
+
+  /// Gives the Chats tab to LibreChat with [accountId] in use, asking first
+  /// when that stops a reply, as the Accounts page does. Returns whether
+  /// that account is in use.
+  Future<bool> _enterLibreChatAccount(String accountId) async {
+    if (_libreChatInUse(accountId)) return true;
+    PrimarySwitchResult result;
+    try {
+      result = await _navigator.useLibreChatForChats(accountId, force: false);
+      if (result == PrimarySwitchResult.blockedByActiveReply) {
+        if (!await _navigator.confirmSwitchStopsReply()) return false;
+        result = await _navigator.useLibreChatForChats(accountId, force: true);
+      }
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'primary-switch-failed',
+        scope: 'notifications/center',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _navigator.showError();
+      return false;
+    }
+    switch (result) {
+      case PrimarySwitchResult.unknownAccount:
+        _navigator.showTargetUnavailable();
+        return false;
+      case PrimarySwitchResult.blockedByActiveReply:
+        return false;
+      case PrimarySwitchResult.done:
+        return _libreChatInUse(accountId);
+    }
   }
 
   /// Makes [connectionId] the Hermes connection in use, with Hermes on.

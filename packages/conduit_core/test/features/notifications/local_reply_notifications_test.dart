@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show LibreChatTurnCompletion;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
@@ -167,6 +169,40 @@ void main() {
       final reservation = registry.reserve(key, 'profile');
       registry.dispose();
       registry.announceCompletion(reservation, _completion());
+    });
+  });
+
+  group('appNotificationForLibreChatTurn', () {
+    test('a reply is a chat completion of its LibreChat account, grouped '
+        'with its chat', () {
+      final n = appNotificationForLibreChatTurn(
+        LibreChatTurnCompletion(
+          accountId: 'lc-1',
+          conversationId: 'conv-1',
+          message: _reply('**Sunny** all week'),
+          title: 'Weather',
+        ),
+      );
+      check(n.kind).equals(NotificationKind.chatCompletion);
+      check(n.scope).equals('librechat:lc-1');
+      check(n.sourceId).equals('conv-1');
+      check(n.title).equals('Weather');
+      check(n.body).equals('Sunny all week');
+      check(n.dedupKey).equals('librechat:lc-1|librechat:conv-1:assistant-1');
+      check(n.group).equals('chat:conv-1');
+    });
+
+    test('a failure says nothing of its own text', () {
+      final n = appNotificationForLibreChatTurn(
+        LibreChatTurnCompletion(
+          accountId: 'lc-1',
+          conversationId: 'conv-1',
+          message: _reply('partial', error: 'upstream refused'),
+        ),
+      );
+      check(n.kind).equals(NotificationKind.replyFailed);
+      check(n.body).isEmpty();
+      check(n.title).isEmpty();
     });
   });
 }

@@ -1,5 +1,7 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show LibreChatTurnCompletion;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show HermesTurnCompletion;
@@ -76,5 +78,32 @@ AppNotification? appNotificationForHermesTurn(
     dedupKey: scope.dedupKey('hermes:$sessionId:${completion.turnKey}'),
     group: 'hermes:$sessionId',
     sharesPushDedupKey: false,
+  );
+}
+
+/// The notification for a LibreChat reply this app followed that ended.
+///
+/// No server pushes about LibreChat, so this is the only notification for
+/// it, and only while the app runs. The dedup key is
+/// `librechat:<accountId>|librechat:<conversationId>:<messageId>`; the group
+/// is the chat's, as for every other backend.
+AppNotification appNotificationForLibreChatTurn(
+  LibreChatTurnCompletion completion,
+) {
+  final scope = NotificationScope.libreChat(completion.accountId);
+  final conversationId = completion.conversationId;
+  final failed = completion.failed;
+  return AppNotification(
+    kind: failed
+        ? NotificationKind.replyFailed
+        : NotificationKind.chatCompletion,
+    scope: scope.value,
+    title: clipNotificationText(completion.title, notificationTitleLimit),
+    body: failed ? '' : notificationPreviewText(completion.message.content),
+    sourceId: conversationId,
+    dedupKey: scope.dedupKey(
+      'librechat:$conversationId:${completion.message.id}',
+    ),
+    group: 'chat:$conversationId',
   );
 }

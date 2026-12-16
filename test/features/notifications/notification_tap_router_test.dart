@@ -7,6 +7,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -61,6 +64,28 @@ final class _PrimaryKind extends Notifier<PrimaryAccountKind> {
 
   void set(PrimaryAccountKind kind) => state = kind;
 }
+
+/// The LibreChat account in use, which a fake switch moves.
+final _libreChatAccount = NotifierProvider<_LibreChatInUse, LibreChatAccount?>(
+  () => _LibreChatInUse(null),
+);
+
+final class _LibreChatInUse extends Notifier<LibreChatAccount?> {
+  _LibreChatInUse(this.initial);
+
+  final String? initial;
+
+  @override
+  LibreChatAccount? build() => initial == null ? null : _libreChat(initial!);
+
+  void use(String id) => state = _libreChat(id);
+}
+
+LibreChatAccount _libreChat(String id) => LibreChatAccount(
+  id: id,
+  server: const LibreChatServer(baseUrl: 'https://chat.example'),
+  userId: 'u-$id',
+);
 
 /// The active account's auth status, which a test can change.
 final _authStatus = NotifierProvider<_AuthStatus, AuthStatus>(
@@ -134,6 +159,28 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void Function(String accountId) onPrimaryDone = (_) {};
   final List<(String, bool)> primarySwitches = [];
 
+  /// What handing the Chats tab to LibreChat answers, in order.
+  List<PrimarySwitchResult> libreChatResults = [];
+  void Function(String accountId) onLibreChatDone = (_) {};
+  final List<(String, bool)> libreChatSwitches = [];
+
+  @override
+  Future<PrimarySwitchResult> useLibreChatForChats(
+    String accountId, {
+    required bool force,
+  }) async {
+    libreChatSwitches.add((accountId, force));
+    final result = libreChatResults.removeAt(0);
+    if (result == PrimarySwitchResult.done) onLibreChatDone(accountId);
+    return result;
+  }
+
+  @override
+  Future<void> openLibreChatConversation(
+    String conversationId, {
+    required String title,
+  }) async => calls.add('librechat:$conversationId');
+
   @override
   Future<PrimarySwitchResult> useOpenWebUiForChats(
     String accountId, {
@@ -205,7 +252,9 @@ void main() {
     String? activeHermesId = 'conn-home',
     bool hermesEnabled = true,
     bool libreChat = false,
+    String? activeLibreChatId,
     List<PrimarySwitchResult> primaryResults = const [],
+    List<PrimarySwitchResult> libreChatResults = const [],
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
   }) {
@@ -217,6 +266,13 @@ void main() {
     );
     navigator
       ..primaryResults = List.of(primaryResults)
+      ..libreChatResults = List.of(libreChatResults)
+      // As the switcher does: LibreChat owns the Chats tab, with the account
+      // in use.
+      ..onLibreChatDone = (id) {
+        container.read(_primaryKind.notifier).set(PrimaryAccountKind.libreChat);
+        container.read(_libreChatAccount.notifier).use(id);
+      }
       // As the switcher does: Open WebUI owns the Chats tab again, with the
       // account in use.
       ..onPrimaryDone = (id) {
@@ -253,6 +309,12 @@ void main() {
         _authStatus.overrideWith(() => _AuthStatus(authStatus)),
         primaryAccountKindProvider.overrideWith(
           (ref) => ref.watch(_primaryKind),
+        ),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => ref.watch(_libreChatAccount),
+        ),
+        _libreChatAccount.overrideWith(
+          () => _LibreChatInUse(activeLibreChatId),
         ),
         _primaryKind.overrideWith(
           () => _PrimaryKind(
@@ -607,6 +669,51 @@ void main() {
       final router = build();
       await router.openTap(
         tap(NotificationKind.chatCompletion, 's-1', scope: 'hermes:gone'),
+      );
+      check(navigator.calls).deepEquals(['unavailable']);
+    });
+  });
+
+  group('LibreChat', () {
+    test('a reply in the account in use opens without switching', () async {
+      final router = build(libreChat: true, activeLibreChatId: 'lc-1');
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.libreChatSwitches).isEmpty();
+      check(navigator.calls).deepEquals(['librechat:conv-1']);
+    });
+
+    test('with Open WebUI in charge, the tab goes to that account, then the '
+        'chat opens', () async {
+      final router = build(libreChatResults: [PrimarySwitchResult.done]);
+      await router.openTap(
+        tap(NotificationKind.replyFailed, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      check(navigator.libreChatSwitches).deepEquals([('lc-2', false)]);
+      check(navigator.calls).deepEquals(['librechat:conv-2']);
+    });
+
+    test('a reply in the way asks first; keeping it stays put', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [PrimarySwitchResult.blockedByActiveReply],
+      );
+      navigator.confirmAnswer = false;
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      check(navigator.libreChatSwitches).deepEquals([('lc-2', false)]);
+      check(navigator.calls).deepEquals(['confirm']);
+    });
+
+    test('an account no longer here says so', () async {
+      final router = build(
+        libreChatResults: [PrimarySwitchResult.unknownAccount],
+      );
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-9'),
       );
       check(navigator.calls).deepEquals(['unavailable']);
     });
