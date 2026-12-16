@@ -190,6 +190,7 @@ class NotificationRouter {
       settings,
       notification.kind,
       scopeEnabled: _scopeNotificationsEnabled?.call(notification.scope),
+      scope: notification.scope,
     );
     if (!alerts && notification.kind != NotificationKind.channelMessage) {
       return NotificationSurface.suppressed;
