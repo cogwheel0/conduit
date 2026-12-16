@@ -13,6 +13,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesDesktopModel;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/features/visualizations/visualization_recorded.dart'
+    show recordedVisualizations;
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError, isMessageNotSentError;
@@ -479,8 +481,9 @@ int _structuredHash(Object? value) =>
 
 /// A hash of everything besides the content that [message]'s blocks are
 /// made from: whether it is still streaming, its files, status timeline,
-/// error, code executions, sources and follow-ups. Two messages with the
-/// same content and the same hash have the same blocks.
+/// error, code executions, sources, follow-ups and the visualizations its
+/// output records. Two messages with the same content and the same hash
+/// have the same blocks.
 int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   message.isStreaming,
   message.metadata?['responseDone'],
@@ -489,6 +492,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
   _compactionInputsHash(message.output),
+  _deep.hash(recordedVisualizations(message.output)),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -511,6 +515,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
   _compactionInputsHash(version.output),
+  _deep.hash(recordedVisualizations(version.output)),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),
