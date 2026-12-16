@@ -111,8 +111,14 @@ Future<List<CalendarAgendaItem>> _agendaOf(
       );
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) return read(live);
+  // The active account's token lives in the live client, never the vault, so
+  // without one (a token being renewed) nothing says its session is gone.
+  final active = accountId == ref.read(settledActiveAccountIdProvider);
   final api = await openWebUiClientForAccount(ref, accountId);
-  if (api == null) throw const CalendarSessionUnusable();
+  if (api == null) {
+    if (active) throw StateError('No Open WebUI session');
+    throw const CalendarSessionUnusable();
+  }
   try {
     return await read(api);
   } finally {
