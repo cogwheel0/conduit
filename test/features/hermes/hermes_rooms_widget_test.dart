@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
-import 'package:conduit/features/hermes/widgets/hermes_room_create_sheet.dart'
-    show HermesCodePointLengthFormatter;
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -359,27 +357,15 @@ void main() {
       check(entered.runes.length).equals(kMaxHermesRoomNameInput);
       check(submit().onPressed).isNotNull();
 
-      // An active IME composition past the limit is preserved until committed.
-      const formatter = HermesCodePointLengthFormatter(kMaxHermesRoomNameInput);
-      final base = 'a' * (kMaxHermesRoomNameInput - 1);
-      final composing = TextEditingValue(
-        text: '${base}ni',
-        selection: TextSelection.collapsed(offset: base.length + 2),
-        composing: TextRange(start: base.length, end: base.length + 2),
-      );
-      final kept = formatter.formatEditUpdate(
-        TextEditingValue(text: base),
-        composing,
-      );
-      check(kept).equals(composing);
-      final committed = formatter.formatEditUpdate(
-        kept,
-        TextEditingValue(
-          text: '${base}ni',
-          selection: TextSelection.collapsed(offset: base.length + 2),
-        ),
-      );
-      check(committed.text).equals('${base}n');
+      // Android's counter comes with maxLength, whose own limit, enforced by
+      // default there, would cut a composition the code-point limit keeps.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await _composePastLimit(
+          tester,
+          find.byKey(const ValueKey('hermes-room-create-name')),
+          kMaxHermesRoomNameInput,
+        );
+      }
     });
 
     testWidgets('a picked bot the roster drops is not seated', (tester) async {
@@ -926,6 +912,13 @@ void main() {
       check(enteredPurpose.runes.length)
           .equals(kMaxHermesRoomPurposeCharacters);
       check(save().onPressed).isNotNull();
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await _composePastLimit(
+          tester,
+          purposeField,
+          kMaxHermesRoomPurposeCharacters,
+        );
+      }
       await tester.enterText(purposeField, 'Plan the week');
       await tester.pump();
 
@@ -1040,4 +1033,37 @@ Future<void> _scrollTo(WidgetTester tester, String key) async {
     scrollable: find.byType(Scrollable).last,
   );
   await tester.pump();
+}
+
+/// Types into [field] as an IME does: one letter short of [limit], then a
+/// two-letter composition past it, committed as one character. The
+/// composition stays whole while composing, and the counter shows.
+Future<void> _composePastLimit(
+  WidgetTester tester,
+  Finder field,
+  int limit,
+) async {
+  final base = 'a' * (limit - 1);
+  await tester.enterText(field, base);
+  await tester.pump();
+  final controller = tester.widget<AdaptiveTextField>(field).controller!;
+  final composing = TextEditingValue(
+    text: '${base}ni',
+    selection: TextSelection.collapsed(offset: base.length + 2),
+    composing: TextRange(start: base.length, end: base.length + 2),
+  );
+
+  tester.testTextInput.updateEditingValue(composing);
+  await tester.pump();
+  check(controller.value).equals(composing);
+
+  tester.testTextInput.updateEditingValue(
+    TextEditingValue(
+      text: '$base\u4f60',
+      selection: TextSelection.collapsed(offset: base.length + 1),
+    ),
+  );
+  await tester.pump();
+  check(controller.text).equals('$base\u4f60');
+  expect(find.text('$limit/$limit'), findsOneWidget);
 }
