@@ -733,6 +733,8 @@ def test_lineage_lookup_stops_after_its_hop_bound(env):
 
 @pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
 def test_lineage_lookup_follows_compression_continuations_only(env, marker):
+    # A marker naming its parent makes a fork, not a continuation (Hermes's
+    # `_non_continuation_child_sql`).
     env.subscribe(Device("a"))
     _make_lineage_db(env.home, [
         ("api-0", None, "compression", None),
@@ -740,6 +742,62 @@ def test_lineage_lookup_follows_compression_continuations_only(env, marker):
     ])
     assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
     _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
+def test_lineage_lookup_follows_a_continuation_that_inherited_an_older_marker(env, marker):
+    # Compression copies `model_config` onto the continuation, so a chat once
+    # branched from `elsewhere` keeps that marker in every later segment.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", json.dumps({marker: "elsewhere"})),
+        ("api-1", "api-0", None, json.dumps({marker: "elsewhere"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_lineage_lookup_reaches_a_watched_fork_from_its_compression_child(env):
+    # Conduit watches B, a branch of A. Hermes compresses B into C, which
+    # keeps B's `_branched_from: A`: C still continues B.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-a", None, None, None),
+        ("api-b", "api-a", "compression", json.dumps({"_branched_from": "api-a"})),
+        ("api-c", "api-b", None, json.dumps({"_branched_from": "api-a"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-b", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-b"
+
+
+def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env):
+    # An app that watches the chat's first session, in a chat Hermes compressed
+    # some 180 times.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(200))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-199")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_lineage_lookup_stops_on_a_cycle(env):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-a", "api-b", "compression", None),
+        ("api-b", "api-a", "compression", None),
+        ("api-c", "api-b", None, None),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
     assert env.relay.requests == []
 
 

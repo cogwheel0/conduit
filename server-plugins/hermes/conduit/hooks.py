@@ -23,7 +23,6 @@ never holds up a turn and nothing here can raise into Hermes.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import queue
@@ -43,10 +42,22 @@ WATCHED_ONLY = ("api_server",)
 _PENDING_MAX = 256
 _PENDING_TTL = 900.0
 _MISSING: Any = object()
-# How far up a compressed chat's lineage a reply's session is matched to a watch.
-MAX_LINEAGE_HOPS = 8
-# A child carrying one of these was branched, delegated or reset from its parent, not compressed.
-_NOT_A_CONTINUATION = ("_branched_from", "_delegate_from", "_reset_from")
+# How far up a compressed chat's lineage a reply's session is matched to a watch: Hermes's own
+# bound for the same walks (real lineages run some 180 deep).
+MAX_LINEAGE_HOPS = 1000
+# The session a child continues after a compression, as every Hermes lineage walk reads the edge
+# (`_non_continuation_child_sql`): the parent ended by compression, the child is no tool session,
+# and none of its fork markers names that parent. Compression copies `model_config` onto the
+# continuation, so a marker naming another session is inherited, not a fork.
+_COMPRESSION_PARENT_SQL = (
+    "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+    " WHERE c.id = ? AND p.end_reason = 'compression' AND COALESCE(c.source, '') != 'tool'"
+    + "".join(
+        " AND COALESCE(json_extract(CASE WHEN json_valid(c.model_config) THEN c.model_config"
+        f" ELSE json_object() END, '$.{marker}'), '') != p.id"
+        for marker in ("_branched_from", "_delegate_from", "_reset_from")
+    )
+)
 
 
 def _hermes_home() -> Path:
@@ -137,47 +148,30 @@ def session_title(home: Path, session_id: str) -> str:
     return str(row[0]) if row and row[0] else ""
 
 
-def _compression_parent(conn: sqlite3.Connection, session_id: str) -> Optional[str]:
-    """The session ``session_id`` continues after a compression, else None (as Hermes's chain step reads it)."""
-    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    if row is None:
-        return None
-    child = dict(row)
-    parent = child.get("parent_session_id")
-    if not parent or child.get("source") == "tool":
-        return None
-    try:
-        config = json.loads(child.get("model_config") or "{}")
-    except ValueError:
-        config = {}
-    if isinstance(config, dict) and any(config.get(key) for key in _NOT_A_CONTINUATION):
-        return None
-    ended = conn.execute("SELECT * FROM sessions WHERE id = ?", (parent,)).fetchone()
-    return str(parent) if ended is not None and dict(ended).get("end_reason") == "compression" else None
-
-
 def watched_session(home: Path, session_id: str, store: Store, now: float) -> Optional[str]:
     """``session_id``, or the nearest compression ancestor of it Conduit watches, else None.
 
     Reads ``state.db`` read-only; a missing file, an older schema or any error reads as no lineage.
     """
-    if store.is_watched(session_id, now):
+    watched = store.watched(now)
+    if session_id in watched:
         return session_id
     path = Path(home) / "state.db"
     if not path.is_file():
         return None
     try:
         conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=0.5)
-        conn.row_factory = sqlite3.Row
         try:
-            current = session_id
+            # One indexed lookup per hop, stopping at the first watched ancestor; `seen` guards a cycle.
+            current, seen = session_id, {session_id}
             for _ in range(MAX_LINEAGE_HOPS):
-                parent = _compression_parent(conn, current)
-                if parent is None:
+                row = conn.execute(_COMPRESSION_PARENT_SQL, (current,)).fetchone()
+                if row is None or row[0] in seen:
                     return None
-                if store.is_watched(parent, now):
-                    return parent
-                current = parent
+                current = str(row[0])
+                if current in watched:
+                    return current
+                seen.add(current)
         finally:
             conn.close()
     except Exception:
