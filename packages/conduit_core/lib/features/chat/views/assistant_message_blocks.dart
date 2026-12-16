@@ -280,7 +280,8 @@ final class AssistantSectionGroup {
   const AssistantSectionGroup({required this.id, required this.summary});
 
   /// The same on every block of the group and while the answer grows: the
-  /// place of its first block among the answer's content.
+  /// place of its first section among the answer's content, as it was
+  /// before a call that draws a visualization took a block of its own.
   final String id;
 
   final SectionGroupSummary summary;
@@ -591,7 +592,7 @@ List<AssistantBlock> _assemble({
       blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
     }
   }
-  _keepOnlyRecordedVisualizations(blocks, output);
+  final pieces = _keepOnlyRecordedVisualizations(blocks, output);
 
   if (error != null) {
     blocks.add(
@@ -617,12 +618,20 @@ List<AssistantBlock> _assemble({
     if (offered.isNotEmpty) blocks.add(AssistantFollowUpsBlock(offered));
   }
 
-  return List<AssistantBlock>.unmodifiable(_withSectionGroups(blocks));
+  return List<AssistantBlock>.unmodifiable(_withSectionGroups(blocks, pieces));
 }
 
 /// [blocks], with each content block of a run of sections that shows as one
 /// group carrying that group.
-List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
+///
+/// [pieces] are the blocks [_keepOnlyRecordedVisualizations] cut from a
+/// later part of a tool-call block, with the place of their first call in
+/// it. A group is named by where its first section was before that cut, so
+/// a call that starts drawing a visualization renames no group after it.
+List<AssistantBlock> _withSectionGroups(
+  List<AssistantBlock> blocks,
+  Map<AssistantBlock, int> pieces,
+) {
   // A block that draws a visualization stands alone, as Open WebUI draws
   // one outside any group.
   List<GroupSection>? sectionsAt(int index) => switch (blocks[index]) {
@@ -631,18 +640,23 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
       groupSectionsOf(block),
     _ => null,
   };
+  var content = -1;
+  final places = [
+    for (final block in blocks)
+      if (pieces[block] case final place?)
+        '$content.$place'
+      else if (block is AssistantMarkdownBlock ||
+          block is AssistantCompactionBlock)
+        '${++content}'
+      else
+        '',
+  ];
   final result = <AssistantBlock>[];
-  var content = 0;
   var index = 0;
   while (index < blocks.length) {
     final first = sectionsAt(index);
     if (first == null) {
-      final block = blocks[index++];
-      if (block is AssistantMarkdownBlock ||
-          block is AssistantCompactionBlock) {
-        content++;
-      }
-      result.add(block);
+      result.add(blocks[index++]);
       continue;
     }
     final sections = [...first];
@@ -654,7 +668,7 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
     }
     if (sectionsFormGroup(sections)) {
       final group = AssistantSectionGroup(
-        id: '$content',
+        id: places[index],
         summary: SectionGroupSummary.of(sections),
       );
       for (final block in blocks.sublist(index, end)) {
@@ -669,7 +683,6 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
     } else {
       result.addAll(blocks.sublist(index, end));
     }
-    content += end - index;
     index = end;
   }
   return result;
@@ -681,11 +694,19 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
 /// was recorded, in a block of its own, so the calls before and after it
 /// can still group as Open WebUI groups them around one (`flushDetails`);
 /// any other is an ordinary tool call.
-void _keepOnlyRecordedVisualizations(
+///
+/// While two rows carry one id, only the recorded arguments are read
+/// (`shared` in [RecordedVisualization.argumentsFor]).
+///
+/// Returns each block cut from a later part of a tool-call block, with the
+/// place of its first call there.
+Map<AssistantBlock, int> _keepOnlyRecordedVisualizations(
   List<AssistantBlock> blocks,
   List<Map<String, dynamic>>? output,
 ) {
+  final pieces = Map<AssistantBlock, int>.identity();
   Map<String, RecordedVisualization>? recorded;
+  Map<String, int>? rows;
   final drawn = <String>{};
   for (var index = 0; index < blocks.length; index++) {
     if (blocks[index]
@@ -694,19 +715,27 @@ void _keepOnlyRecordedVisualizations(
         )
         when calls.any((call) => call.toolId == kRenderVisualizationToolId)) {
       recorded ??= recordedVisualizations(output);
-      final pieces = <AssistantMarkdownBlock>[];
+      rows ??= _visualizationRows(blocks.skip(index));
+      final cut = <AssistantMarkdownBlock>[];
+      void add(AssistantMarkdownBlock piece, int place) {
+        if (place > 0) pieces[piece] = place;
+        cut.add(piece);
+      }
+
       var ordinary = <MessageToolCall>[];
+      var ordinaryFrom = 0;
       void endOrdinary() {
         if (ordinary.isEmpty) return;
-        pieces.add(
+        add(
           AssistantMarkdownBlock(
             ToolCallsMessageBlock(ordinary, standalone: standalone),
           ),
+          ordinaryFrom,
         );
         ordinary = <MessageToolCall>[];
       }
 
-      for (final call in calls) {
+      for (final (place, call) in calls.indexed) {
         final record = call.toolId == kRenderVisualizationToolId
             ? recorded[call.id]
             : null;
@@ -714,13 +743,20 @@ void _keepOnlyRecordedVisualizations(
             record.matches(call.arguments) &&
             drawn.add(call.id)) {
           endOrdinary();
-          pieces.add(
+          add(
             AssistantMarkdownBlock(
               ToolCallsMessageBlock([call], standalone: standalone),
-              visualizations: {call.id: record.read(call.arguments)},
+              visualizations: {
+                call.id: record.read(
+                  call.arguments,
+                  shared: rows[call.id]! > 1,
+                ),
+              },
             ),
+            place,
           );
         } else {
+          if (ordinary.isEmpty) ordinaryFrom = place;
           ordinary.add(
             call.toolId == kRenderVisualizationToolId
                 ? call.withToolId('')
@@ -729,10 +765,29 @@ void _keepOnlyRecordedVisualizations(
         }
       }
       endOrdinary();
-      blocks.replaceRange(index, index + 1, pieces);
-      index += pieces.length - 1;
+      blocks.replaceRange(index, index + 1, cut);
+      index += cut.length - 1;
     }
   }
+  return pieces;
+}
+
+/// How many rows in [blocks] carry each id of a
+/// [kRenderVisualizationToolId] call.
+Map<String, int> _visualizationRows(Iterable<AssistantBlock> blocks) {
+  final rows = <String, int>{};
+  for (final block in blocks) {
+    if (block case AssistantMarkdownBlock(
+      block: ToolCallsMessageBlock(:final calls),
+    )) {
+      for (final call in calls) {
+        if (call.toolId == kRenderVisualizationToolId) {
+          rows.update(call.id, (count) => count + 1, ifAbsent: () => 1);
+        }
+      }
+    }
+  }
+  return rows;
 }
 
 /// An answer's [output] cut at its compactions, rendered once for that

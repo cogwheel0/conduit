@@ -171,6 +171,12 @@ void main() {
       ('<scriptx>no</scriptx>tail', '<scriptx>no</scriptx>tail'),
       ('plain text &', 'plain text '),
       ('plain text & more', 'plain text & more'),
+      ('x < y <style>p{color:red}', 'x < y '),
+      ("1 <'2 is less", "1 <'2 is less"),
+      ('3<4 and 5 <', '3<4 and 5 '),
+      ('<!-->a<!---', '<!-->a'),
+      ('<!--->b', '<!--->b'),
+      ('<!-- a --!>b<!-- c --', '<!-- a --!>b'),
     ];
     for (final (input, expected) in cases) {
       test(input, () => expect(visualizationPreviewHtml(input), expected));
@@ -197,6 +203,27 @@ void main() {
       (
         '<script a="x><script>\n```js\nb()\n```\n</script>',
         '<script a="x><script>\n```js\nb()\n```\n</script>',
+      ),
+      (
+        '<!-- <script a=" --><script>\n```js\nb()\n```\n</script>',
+        '<!-- <script a=" --><script>b()</script>',
+      ),
+      (
+        '<!-- open <script>\n```js\nb()\n```\n</script>',
+        '<!-- open <script>\n```js\nb()\n```\n</script>',
+      ),
+      (
+        '<div data-marker="<!--"></div><script>\n```js\nb()\n```\n</script>',
+        '<div data-marker="<!--"></div><script>b()</script>',
+      ),
+      (
+        '<!-- note --!><script>\n```js\nb()\n```\n</script>',
+        '<!-- note --!><script>b()</script>',
+      ),
+      (
+        '<style>p::after{content:"<script>"}</style>'
+            '<script>\n```js\nb()\n```\n</script>',
+        '<style>p::after{content:"<script>"}</style><script>b()</script>',
       ),
     ];
     for (final (input, expected) in cases) {

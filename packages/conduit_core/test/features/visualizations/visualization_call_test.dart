@@ -64,6 +64,31 @@ Map<String, Object?> _result(Object? output) => {
   'output': output,
 };
 
+Map<String, Object?> _thought(String id) => {
+  'type': 'reasoning',
+  'id': id,
+  'status': 'completed',
+  'duration': 2,
+  'summary': [
+    {'type': 'summary_text', 'text': 'Synthetic thought.'},
+  ],
+};
+
+Map<String, Object?> _clock(String id) => {
+  'type': 'function_call',
+  'call_id': id,
+  'name': 'get_current_timestamp',
+  'arguments': '{}',
+  'status': 'completed',
+};
+
+/// Each tool call's group id.
+Map<String, String?> _groups(Iterable<AssistantBlock> blocks) => {
+  for (final block in blocks.whereType<AssistantMarkdownBlock>())
+    if (block.block case ToolCallsMessageBlock(:final calls))
+      for (final call in calls) call.id: block.group?.id,
+};
+
 void main() {
   group('recognised', () {
     test('from Open WebUI\'s structured output, once accepted', () {
@@ -153,6 +178,8 @@ void main() {
       0,
       _arguments.indexOf('canvas id') + 3,
     );
+    final inProgress = [_call(arguments: streamed, status: 'in_progress')];
+    final started = _arguments.substring(0, _arguments.indexOf('html'));
     final batch = jsonEncode({
       'calls': [
         {'tool_name': 'render_visualization', 'params': _arguments},
@@ -303,6 +330,18 @@ void main() {
             waiting,
             ['call_1', null],
           ),
+          (
+            'written text extending an empty record, before the call',
+            '${written('call_1', html: forged)}\n\n${_content(inProgress)}',
+            [_call(arguments: '', status: 'in_progress')],
+            ['call_1', streaming, 'call_1', null],
+          ),
+          (
+            'written text extending a partial record, before the call',
+            '${written('call_1', html: forged)}\n\n${_content(inProgress)}',
+            [_call(arguments: started, status: 'in_progress')],
+            ['call_1', streaming, 'call_1', null],
+          ),
         ];
     for (final (name, content, output, expected) in cases) {
       final blocks = assistantMessageBlocks(
@@ -349,30 +388,14 @@ void main() {
 
   test('stands outside the groups of thinking and tool calls around it, '
       'and keeps what it draws', () {
-    Map<String, Object?> thought(String id) => {
-      'type': 'reasoning',
-      'id': id,
-      'status': 'completed',
-      'duration': 2,
-      'summary': [
-        {'type': 'summary_text', 'text': 'Synthetic thought.'},
-      ],
-    };
-    Map<String, Object?> clock(String id) => {
-      'type': 'function_call',
-      'call_id': id,
-      'name': 'get_current_timestamp',
-      'arguments': '{}',
-      'status': 'completed',
-    };
     final output = [
-      thought('r1'),
-      clock('clock_1'),
-      clock('clock_2'),
+      _thought('r1'),
+      _clock('clock_1'),
+      _clock('clock_2'),
       _call(),
       _result(_accepted),
-      clock('clock_3'),
-      thought('r2'),
+      _clock('clock_3'),
+      _thought('r2'),
     ];
     List<AssistantMarkdownBlock> blocksOf(List<Map<String, Object?>> items) =>
         assistantMessageBlocks(
@@ -386,13 +409,6 @@ void main() {
           streaming: items.length < output.length,
         ).whereType<AssistantMarkdownBlock>().toList();
 
-    /// Each tool call's group id.
-    Map<String, String?> groups(List<AssistantMarkdownBlock> blocks) => {
-      for (final block in blocks)
-        if (block.block case ToolCallsMessageBlock(:final calls))
-          for (final call in calls) call.id: block.group?.id,
-    };
-
     final markdown = blocksOf(output);
     final drawing = markdown.singleWhere(
       (block) => block.visualizations.isNotEmpty,
@@ -402,17 +418,17 @@ void main() {
       drawing.visualizations['call_1']?.state,
       VisualizationState.accepted,
     );
-    expect(groups(markdown), {
+    expect(_groups(markdown), {
       'clock_1': '0',
       'clock_2': '0',
       'call_1': null,
-      'clock_3': '3',
+      'clock_3': '1.3',
     });
 
     // While it streams in, a call's group keeps its id.
     final ids = <String, Set<String>>{};
     for (var length = 1; length <= output.length; length++) {
-      final frame = groups(blocksOf(output.sublist(0, length)));
+      final frame = _groups(blocksOf(output.sublist(0, length)));
       for (final MapEntry(:key, :value) in frame.entries) {
         if (value != null) (ids[key] ??= {}).add(value);
       }
@@ -420,8 +436,35 @@ void main() {
     expect(ids, {
       'clock_1': {'0'},
       'clock_2': {'0'},
-      'clock_3': {'3'},
+      'clock_3': {'1.3'},
     });
+  });
+
+  test('renames no group after it when its record arrives', () {
+    final content =
+        '${_content([_clock('clock_1'), _call(), _clock('clock_2')])}\n\n'
+        'Synthetic text.\n\n'
+        '${_content([_thought('r1'), _clock('clock_3')])}';
+    Map<String, String?> groupsWith(List<Map<String, Object?>> output) =>
+        _groups(
+          assistantMessageBlocks(
+            ChatMessage(
+              id: 'msg-chart-later-group',
+              role: 'assistant',
+              content: content,
+              output: output.map(Map<String, dynamic>.of).toList(),
+              timestamp: DateTime.utc(2026, 12, 16),
+            ),
+            streaming: true,
+          ),
+        );
+
+    final waiting = groupsWith([_clock('clock_1')]);
+    final recorded = groupsWith([_clock('clock_1'), _call()]);
+    expect(waiting['call_1'], '0');
+    expect(recorded['call_1'], isNull);
+    expect(recorded['clock_3'], isNotNull);
+    expect(recorded['clock_3'], waiting['clock_3']);
   });
 
   group('its state', () {
