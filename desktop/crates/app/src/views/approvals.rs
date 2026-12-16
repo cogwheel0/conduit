@@ -1079,14 +1079,9 @@ impl ApprovalsView {
                 summary,
                 choices,
                 cost,
+                target,
             } => {
-                let label = |c: &str| match c {
-                    "once" => l10n.desktop_allow_once(),
-                    "session" => l10n.desktop_allow_for_session(),
-                    "always" => l10n.desktop_always_allow(),
-                    "deny" => l10n.hermes_approval_deny_action(),
-                    other => other.to_string(),
-                };
+                let label = |c: &str| hermes_cards::approval_label(c, target.is_some(), l10n);
                 // Deny first, the others, then "once" (primary) last.
                 let mut ordered: Vec<&String> = choices.iter().filter(|c| *c == "deny").collect();
                 ordered.extend(choices.iter().filter(|c| *c != "deny" && *c != "once"));
@@ -1105,14 +1100,16 @@ impl ApprovalsView {
                 if choices.iter().any(|c| c == "once") {
                     actions.push(primary(label("once")));
                 }
+                let (detail, note) = hermes_cards::sandbox_wording(summary, target, &choices, l10n);
                 let card = ApprovalCard::new(
                     id.clone(),
                     l10n.desktop_approval_required(),
-                    or(summary, l10n.hermes_approval_fallback()),
+                    detail,
                     l10n.desktop_hermes_agent(),
                     ApprovalKind::Message,
                 )
                 .tile(IconName::Bot);
+                let card = note.into_iter().fold(card, ApprovalCard::note);
                 // A paid tool: what it costs, and what the chat has spent.
                 let card = match cost {
                     Some(cost) => card.body(hermes_cards::cost_chips(&cost, l10n, cx)),
