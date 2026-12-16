@@ -206,6 +206,26 @@ void main() {
     await pumpEventQueue();
     check(delivered.shown.keys).deepEquals(['late']);
   });
+
+  test(
+    'a session another app started can be marked unread, then read',
+    () async {
+      await connect();
+      final id = hermesServer.seedForeign(title: 'Tide tables');
+      bool? dot(HermesSessions listed) =>
+          listed.sessions.firstWhere((s) => s.id == id).unread;
+
+      var changed = await hermes.update(
+        HermesSessionUpdate(id: id, unread: true),
+      );
+      check(dot(changed)).equals(true);
+      check(dot(await hermes.sessions())).equals(true);
+
+      changed = await hermes.update(HermesSessionUpdate(id: id, unread: false));
+      check(dot(changed)).equals(false);
+      check(dot(await hermes.sessions())).equals(false);
+    },
+  );
 }
 
 final class _Delivered extends NoDeliveredNotifications {
