@@ -47,15 +47,16 @@ final class DataService {
 
   /// No file selection, preview or delete confirmation crosses windows.
   final _shown = Map<Object, _Shown>.identity();
+
+  /// Callers whose summary an account switch took away, until they are
+  /// shown another: what they ask is refused as the account's change.
+  final _switchedAway = Set<Object>.identity();
   ProviderSubscription<int>? _switches;
 
   /// The key for a caller that names no window (one window, or a test).
   static final Object _anyCaller = Object();
 
   static const Uuid _uuid = Uuid();
-
-  /// How many of a caller's latest summaries a Delete All may still name.
-  static const int _keptConfirmations = 4;
 
   void _follow(SocketService? service) {
     unawaited(_health?.cancel());
@@ -70,12 +71,16 @@ final class DataService {
   Future<void> dispose() async {
     _switches?.close();
     _shown.clear();
+    _switchedAway.clear();
     _socket?.close();
     _socket = null;
     await _health?.cancel();
   }
 
-  void forgetWindow(Object caller) => _shown.remove(caller);
+  void forgetWindow(Object caller) {
+    _shown.remove(caller);
+    _switchedAway.remove(caller);
+  }
 
   Future<ChatDataSummary> summary({Object? caller}) =>
       _load(caller ?? _anyCaller);
@@ -97,10 +102,10 @@ final class DataService {
 
   Future<ChatDataSummary> _load(Object key, {bool sync = false}) async {
     // Release even an abandoned preview as soon as its account leaves.
-    _switches ??= _container.listen(
-      accountSwitchCountProvider,
-      (_, _) => _shown.clear(),
-    );
+    _switches ??= _container.listen(accountSwitchCountProvider, (_, _) {
+      _switchedAway.addAll(_shown.keys);
+      _shown.clear();
+    });
     // A refresh for the same account only updates the counts: an action in
     // flight and a preview not yet restored stay this caller's.
     final kept = _shown[key];
@@ -116,10 +121,7 @@ final class DataService {
       session.requireCurrent();
       shown.scope = scope;
       final confirmationId = _uuid.v4();
-      shown.confirmations[confirmationId] = scope;
-      while (shown.confirmations.length > _keptConfirmations) {
-        shown.confirmations.remove(shown.confirmations.keys.first);
-      }
+      shown.confirmationId = confirmationId;
       return ChatDataSummary(
         available: true,
         serverChats: scope.serverChats,
@@ -149,19 +151,24 @@ final class DataService {
         stillCurrent: () => identical(_shown[key], shown) && account.isCurrent,
       ),
     );
+    _switchedAway.remove(key);
     return _shown[key] = shown;
   }
 
   Future<DataActionResult> _act(
     Object? caller,
-    Future<DataActionResult> Function(_Shown shown) action, {
-    bool deleting = false,
-  }) async {
-    final shown = _shown[caller ?? _anyCaller];
-    if (shown == null || shown.scope == null || !shown.session.current) {
-      return DataActionResult(
-        failure: deleting ? 'localWorkChanged' : 'ownerChanged',
-      );
+    Future<DataActionResult> Function(_Shown shown) action,
+  ) async {
+    final key = caller ?? _anyCaller;
+    final shown = _shown[key];
+    // The account changed since this caller's summary: say so. Shown no
+    // summary at all: a plain failure; nothing changed that it could name.
+    if (_switchedAway.contains(key) ||
+        shown != null && !shown.session.current) {
+      return const DataActionResult(failure: 'ownerChanged');
+    }
+    if (shown == null || shown.scope == null) {
+      return const DataActionResult(failure: 'failed');
     }
     if (shown.busy) return const DataActionResult(failure: 'failed');
     shown.busy = true;
@@ -241,15 +248,18 @@ final class DataService {
   Future<DataActionResult> unshareAll({Object? caller}) =>
       _bulk(caller, ChatBulkChange.unshare);
 
-  /// Discards only the unsent work the summary [DataDeleteAll.confirmationId]
-  /// names counted, and only while this caller still holds it: none, or
-  /// one no longer held, refuses, so the person is asked again. Work that
-  /// changed since refuses too, in core, before anything is sent.
+  /// Acts only on this caller's latest summary, the one
+  /// [DataDeleteAll.confirmationId] must name: any other id, or none with a
+  /// discard, refuses (`failed`), so the person is asked again with what
+  /// holds now. An older summary is never used: it would discard work a
+  /// newer one did not show, or drop a device-only chat a newer one showed
+  /// kept. Work that changed since refuses too (`pendingWork`), in core,
+  /// before anything is sent.
   Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
       _act(caller, (shown) async {
         final id = request.confirmationId;
-        final confirmed = id == null ? null : shown.confirmations[id];
-        if (confirmed == null && (id != null || request.discardUnsent)) {
+        final confirmed = id != null && id == shown.confirmationId;
+        if (!confirmed && (id != null || request.discardUnsent)) {
           // Nothing moved: the summary is gone or another window's. Said
           // as a plain failure, not as a chat that changed.
           return const DataActionResult(failure: 'failed');
@@ -257,11 +267,11 @@ final class DataService {
         return DataActionResult(
           count: await shown.session.change(
             ChatBulkChange.delete,
-            shown: confirmed ?? shown.scope!,
+            shown: shown.scope!,
             discardUnsent: request.discardUnsent,
           ),
         );
-      }, deleting: true);
+      });
 
   Future<DataActionResult> _bulk(Object? caller, ChatBulkChange change) => _act(
     caller,
@@ -320,8 +330,9 @@ final class _Shown {
   final ChatDataSession session;
   ServerChatBulkScope? scope;
 
-  /// The latest summaries shown, oldest first, by `confirmationId`.
-  final confirmations = <String, ServerChatBulkScope>{};
+  /// Names [scope], the latest summary shown: the only one a Delete All
+  /// may act on.
+  String? confirmationId;
   ({String path, ChatImportPreview file})? preview;
   bool busy = false;
 }

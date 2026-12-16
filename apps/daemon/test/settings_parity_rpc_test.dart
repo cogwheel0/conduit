@@ -1617,12 +1617,12 @@ void _withAnAccount() {
       expect((await data.summary(caller: windowA)).available, isTrue);
       // Window B was shown no summary: what it confirmed is unknown.
       var result = await data.deleteAll(const DataDeleteAll(), caller: windowB);
-      expect(result.failure, 'localWorkChanged');
+      expect(result.failure, 'failed');
       expect(api.deletedAll, 0);
       // Window A's summary was the last account's.
       switchAccount(container);
       result = await data.deleteAll(const DataDeleteAll(), caller: windowA);
-      expect(result.failure, 'localWorkChanged');
+      expect(result.failure, 'ownerChanged');
       expect(api.deletedAll, 0);
     });
 
@@ -1632,7 +1632,7 @@ void _withAnAccount() {
       expect((await data.summary()).available, isTrue);
       switchAccount(container);
       final result = await data.deleteAll(const DataDeleteAll());
-      expect(result.failure, 'localWorkChanged');
+      expect(result.failure, 'ownerChanged');
       expect(api.deletedAll, 0);
     });
   });

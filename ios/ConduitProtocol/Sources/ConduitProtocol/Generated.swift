@@ -19019,8 +19019,8 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
   public var canImport: Bool
   public var canDelete: Bool
   /// Names this summary for `data.deleteAll`: the unsent work it counted
-  /// is what a confirmation built from it may discard. Held for a few
-  /// summaries of the same window, and only while its account stays.
+  /// is what a confirmation built from it may discard. Only the window's
+  /// latest summary is held, and only while its account stays.
   public var confirmationId: String?
 
   public init(
@@ -19141,10 +19141,14 @@ public struct DataDeleteAll: Codable, Equatable, Sendable {
   /// Discard edits and replies the server does not have yet; without it
   /// their presence refuses the action (failure `pendingWork`).
   public var discardUnsent: Bool
-  /// The `confirmationId` of the summary the confirmation showed. With
-  /// [discardUnsent], only the work that summary counted may go: one this
-  /// window no longer holds, or none, refuses the action (failure
-  /// `failed`), as does work that changed since (`pendingWork`).
+  /// The `confirmationId` of the summary the confirmation showed, which
+  /// must be this window's latest: only the unsent work it counted may be
+  /// discarded. The action is refused with `ownerChanged` when the account
+  /// changed since this window's latest summary; with `failed` when this
+  /// window holds no summary, when the id names another (an older one, an
+  /// unknown one, or another window's), or when no id comes with
+  /// [discardUnsent]; and with `pendingWork` when the work that summary
+  /// counted changed since.
   public var confirmationId: String?
 
   public init(

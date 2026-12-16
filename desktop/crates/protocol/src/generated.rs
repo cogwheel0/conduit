@@ -8039,8 +8039,8 @@ pub struct ChatDataSummary {
     #[serde(default)]
     pub can_delete: bool,
     /// Names this summary for `data.deleteAll`: the unsent work it counted
-    /// is what a confirmation built from it may discard. Held for a few
-    /// summaries of the same window, and only while its account stays.
+    /// is what a confirmation built from it may discard. Only the window's
+    /// latest summary is held, and only while its account stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmation_id: Option<String>,
 }
@@ -8069,10 +8069,14 @@ pub struct DataDeleteAll {
     /// their presence refuses the action (failure `pendingWork`).
     #[serde(default)]
     pub discard_unsent: bool,
-    /// The `confirmationId` of the summary the confirmation showed. With
-    /// `discardUnsent`, only the work that summary counted may go: one this
-    /// window no longer holds, or none, refuses the action (failure
-    /// `failed`), as does work that changed since (`pendingWork`).
+    /// The `confirmationId` of the summary the confirmation showed, which
+    /// must be this window's latest: only the unsent work it counted may be
+    /// discarded. The action is refused with `ownerChanged` when the account
+    /// changed since this window's latest summary; with `failed` when this
+    /// window holds no summary, when the id names another (an older one, an
+    /// unknown one, or another window's), or when no id comes with
+    /// `discardUnsent`; and with `pendingWork` when the work that summary
+    /// counted changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmation_id: Option<String>,
 }
