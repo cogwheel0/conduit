@@ -10,12 +10,16 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// another thread, another tap ([ChannelPage.openThreadTap]), or another
   /// channel. The router keeps a channel page up across those (its key is the
   /// route's path pattern), so they arrive here rather than in initState.
+  /// A target taken away leaves a read still under way for it to open nothing.
   void _openNewThreadTarget(ChannelPage oldWidget) {
     final parentId = widget.openThreadId;
-    if (parentId == null ||
-        (parentId == oldWidget.openThreadId &&
-            widget.openThreadTap == oldWidget.openThreadTap &&
-            widget.channelId == oldWidget.channelId)) {
+    if (parentId == null) {
+      if (oldWidget.openThreadId != null) _threadTargetGeneration += 1;
+      return;
+    }
+    if (parentId == oldWidget.openThreadId &&
+        widget.openThreadTap == oldWidget.openThreadTap &&
+        widget.channelId == oldWidget.channelId) {
       return;
     }
     unawaited(_openThreadOnArrival(parentId));

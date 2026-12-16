@@ -134,8 +134,10 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('a thread read that returns after the channel changed opens '
-      'nothing', (tester) async {
+  testWidgets('a thread read that returns after the channel changed, or '
+      'after its channel was opened without a thread, opens nothing', (
+    tester,
+  ) async {
     final held = api.hold('root-1');
     await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '1'));
     await settle(tester);
@@ -143,6 +145,16 @@ void main() {
     await settle(tester);
 
     held.complete(_message('root-1', 'channel-1'));
+    await settle(tester);
+    check(shown(tester)).isNull();
+
+    final withdrawn = api.hold('root-3');
+    await tester.pumpWidget(page('channel-2', thread: 'root-3', tap: '2'));
+    await settle(tester);
+    await tester.pumpWidget(page('channel-2'));
+    await settle(tester);
+
+    withdrawn.complete(_message('root-3', 'channel-2'));
     await settle(tester);
     check(shown(tester)).isNull();
 
