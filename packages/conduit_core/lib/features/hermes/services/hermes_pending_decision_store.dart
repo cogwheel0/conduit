@@ -273,6 +273,11 @@ final class HermesPendingDecisionStore {
       if (candidate.identity == legacyIdentity) legacy = candidate;
     }
     previous ??= legacy;
+    // Past a budget the text sanitizes to nothing: the earlier text, saved
+    // under the secrets of its time, is not kept in its place either.
+    final kept = sensitiveValuesExceedBudgets(sensitiveValues)
+        ? null
+        : previous;
     // Bounded again after redaction, which can lengthen a choice: what is
     // saved is what reads back, so a replay compares equal.
     final sanitizedChoices = _sanitizeChoices([
@@ -315,7 +320,7 @@ final class HermesPendingDecisionStore {
           ? mcpAction
           : null,
       choices: sanitizedChoices.isEmpty
-          ? previous?.choices ?? const <String>[]
+          ? kept?.choices ?? const <String>[]
           : sanitizedChoices,
       multiSelect:
           kind == HermesPendingDesktopDecisionKind.clarification &&
@@ -323,7 +328,7 @@ final class HermesPendingDecisionStore {
               ? previous?.multiSelect ?? multiSelect
               : multiSelect),
       questions: sanitizedQuestions.isEmpty
-          ? previous?.questions ?? const <HermesClarifyQuestion>[]
+          ? kept?.questions ?? const <HermesClarifyQuestion>[]
           : sanitizedQuestions,
     );
     final changed =

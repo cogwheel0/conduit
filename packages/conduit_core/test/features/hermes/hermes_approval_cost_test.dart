@@ -270,6 +270,49 @@ void main() {
     ).equals('Use the key [REDACTED]?');
   });
 
+  // A refresh whose text came out empty kept the earlier record's, so a
+  // profile past a budget still had its questions and choices saved.
+  test('a saved decision refreshed past a secret budget keeps none of its '
+      'earlier text', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    Future<void> save(List<String> secrets) =>
+        HermesPendingDecisionStore.upsert(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+          runtimeId: 'runtime-1',
+          requestId: 'srq-1',
+          kind: HermesPendingDesktopDecisionKind.clarification,
+          prompt: 'Which tide table?',
+          choices: const ['Spring', 'Neap'],
+          questions: const [
+            HermesClarifyQuestion(
+              id: 'q1',
+              text: 'Which harbour?',
+              choices: ['North', 'South'],
+            ),
+          ],
+          sensitiveValues: secrets,
+        );
+    Future<HermesPendingDesktopDecision> saved() async =>
+        (await HermesPendingDecisionStore.forSession(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+        )).single;
+
+    await save(const ['ab12cd34']);
+    check((await saved()).questions).length.equals(1);
+    // More secrets than the count budget allows, none in the request id.
+    await save([
+      for (var i = 0; i <= kMaxProviderErrorSecrets; i++) 'synthetic-$i',
+    ]);
+
+    final record = await saved();
+    check(record.prompt).isNull();
+    check(record.choices).isEmpty();
+    check(record.questions).isEmpty();
+  });
+
   group('a folder or site approval', () {
     test('is named by its path or host, with its risk under it', () {
       for (final (payload, summary, target) in [
