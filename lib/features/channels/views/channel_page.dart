@@ -181,29 +181,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     setState(() => _replyToMessage = null);
   }
 
-  void _openThread(ChannelMessage message) {
-    ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
-    if (usesPersistentTabletSidebar(context)) {
+  void _showThreadParent(ChannelMessage message) =>
       setState(() => _threadParent = message);
-    } else {
-      ThemedSheets.showCustom<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (ctx) => SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.85,
-          child: ThreadPanel(
-            channelId: widget.channelId,
-            parentMessage: message,
-            onClose: () => Navigator.pop(ctx),
-            onReactionTap: _toggleReaction,
-            overflowButtonBuilder: (size) =>
-                _buildAttachmentButton(size, parentMessageId: message.id),
-          ),
-        ),
-      );
-    }
-  }
 
   void _clearTransientChannelState(
     String channelId, {
@@ -211,6 +190,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     bool invalidateThread = true,
   }) {
     _operationGeneration += 1;
+    // A thread read for the channel or owner being left opens nothing.
+    _threadTargetGeneration += 1;
     final threadParent = _threadParent;
     if (invalidateThread && threadParent != null) {
       ref.invalidate(threadMessagesProvider(channelId, threadParent.id));

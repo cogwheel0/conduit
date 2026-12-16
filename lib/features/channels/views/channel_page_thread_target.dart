@@ -17,6 +17,34 @@ extension _ChannelThreadTarget on _ChannelPageState {
     unawaited(_openThreadOnArrival(parentId));
   }
 
+  /// Opens [message]'s thread: a sheet on a phone, the side panel on a
+  /// tablet. The newest choice wins: a thread read still under way for an
+  /// earlier target opens nothing after this.
+  void _openThread(ChannelMessage message) {
+    _threadTargetGeneration += 1;
+    ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
+    if (usesPersistentTabletSidebar(context)) {
+      _showThreadParent(message);
+    } else {
+      ThemedSheets.showCustom<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (ctx) => SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.85,
+          child: ThreadPanel(
+            channelId: widget.channelId,
+            parentMessage: message,
+            onClose: () => Navigator.pop(ctx),
+            onReactionTap: _toggleReaction,
+            overflowButtonBuilder: (size) =>
+                _buildAttachmentButton(size, parentMessageId: message.id),
+          ),
+        ),
+      );
+    }
+  }
+
   /// Opens the thread under message [parentId], read from the server, as a
   /// tap on its "Thread" row would; nothing when it can't be read, or when
   /// the page moved to another channel, account or target meanwhile.

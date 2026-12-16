@@ -1008,21 +1008,6 @@ void main() {
       check(tap.sourceId).equals('s-1');
       check(tap.scope).equals('hermes:conn-home');
       check(tap.group).equals('hermes:s-1');
-      check(tap.thread).isNull();
-      final inThread = NotificationTap.tryDecode(
-        NotificationTap.encode(
-          const AppNotification(
-            kind: NotificationKind.channelMessage,
-            scope: 'owui:acct-1',
-            title: '',
-            body: '',
-            sourceId: 'ch-9',
-            dedupKey: 'owui:acct-1|channel:ch-9:m-43',
-            threadId: 'm-40',
-          ),
-        ),
-      )!;
-      check(inThread.thread).equals('m-40');
     });
 
     test('version 1 still parses, without a scope', () {

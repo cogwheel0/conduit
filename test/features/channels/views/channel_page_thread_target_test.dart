@@ -16,9 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+final _apiOwner = NotifierProvider<_ApiOwner, ApiService?>(_ApiOwner.new);
+final _authEpoch = NotifierProvider<_AuthEpoch, Object>(_AuthEpoch.new);
+
 // A tapped thread notification while a channel page is already up: the
 // router keeps that page (its key is the route's path pattern), so the new
-// target arrives through didUpdateWidget, not initState.
+// target arrives through didUpdateWidget, not initState. Whichever target
+// came last wins, and a read for a channel or session left opens nothing.
 void main() {
   late _ThreadApi api;
   late ProviderContainer container;
@@ -27,11 +31,15 @@ void main() {
     api = _ThreadApi();
     container = ProviderContainer(
       overrides: [
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWith((ref) => ref.watch(_apiOwner)),
+        openWebUiAuthSessionEpochProvider.overrideWith(
+          (ref) => ref.watch(_authEpoch),
+        ),
         socketServiceProvider.overrideWithValue(null),
       ],
     );
     addTearDown(container.dispose);
+    container.read(_apiOwner.notifier).set(api);
   });
 
   Widget page(String channelId, {String? thread, String? tap}) =>
@@ -114,6 +122,68 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
   });
+
+  testWidgets('a thread opened by hand while a tapped one is still being read '
+      'stays open', (tester) async {
+    api.messages = [
+      {..._message('root-2', 'channel-1'), 'reply_count': 1},
+    ];
+    final held = api.hold('root-1');
+    await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '1'));
+    await settle(tester);
+
+    await tester.tap(find.text('1 reply'));
+    await settle(tester);
+    check(shown(tester))
+        .isNotNull()
+        .has((p) => p.parentMessage.id, 'parent')
+        .equals('root-2');
+
+    held.complete(_message('root-1', 'channel-1'));
+    await settle(tester);
+    check(shown(tester))
+        .isNotNull()
+        .has((p) => p.parentMessage.id, 'parent')
+        .equals('root-2');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a thread read that returns after the session or account '
+      'changed opens nothing', (tester) async {
+    for (final change in <void Function()>[
+      () => container.read(_authEpoch.notifier).rotate(),
+      () => container.read(_apiOwner.notifier).set(api = _ThreadApi()),
+    ]) {
+      final held = api.hold('root-1');
+      await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '1'));
+      await settle(tester);
+      change();
+      await settle(tester);
+
+      held.complete(_message('root-1', 'channel-1'));
+      await settle(tester);
+      check(shown(tester)).isNull();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+    }
+  });
+}
+
+class _ApiOwner extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+
+  void set(ApiService? value) => state = value;
+}
+
+class _AuthEpoch extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void rotate() => state = Object();
 }
 
 Map<String, dynamic> _message(String id, String channelId) => {
@@ -136,6 +206,7 @@ class _ThreadApi extends ApiService {
       );
 
   final _held = <String, Completer<Map<String, dynamic>?>>{};
+  List<Map<String, dynamic>> messages = const [];
 
   /// Holds the read of message [id] until completed.
   Completer<Map<String, dynamic>?> hold(String id) =>
@@ -152,7 +223,7 @@ class _ThreadApi extends ApiService {
     String channelId, {
     int skip = 0,
     int limit = 50,
-  }) async => const [];
+  }) async => messages;
 
   @override
   Future<Map<String, dynamic>?> getChannelMessage(
