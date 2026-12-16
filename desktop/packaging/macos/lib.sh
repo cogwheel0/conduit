@@ -37,25 +37,55 @@ move_aside() {
   fi
 }
 
+# hdiutil_within LIMIT ARGS...: `hdiutil ARGS...`, killed once it has run
+# LIMIT seconds, which then fails saying so. macOS ships no `timeout`: a
+# watchdog in the background sleeps the limit, and is stopped when the call
+# ends first. The watchdog writes nowhere, or a caller's $(...) would wait
+# for its sleep to end.
+hdiutil_within() {
+  local limit="$1" call watchdog rc=0
+  shift
+  hdiutil "$@" &
+  call=$!
+  (
+    timer=""
+    trap '[ -z "$timer" ] || kill "$timer" 2>/dev/null; exit 1' TERM
+    sleep "$limit" &
+    timer=$!
+    wait "$timer" || exit 1
+    kill -KILL "$call" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  watchdog=$!
+  wait "$call" || rc=$?
+  kill "$watchdog" 2>/dev/null || true
+  if wait "$watchdog"; then
+    echo "hdiutil: no answer in $limit s, stopped"
+    return 1
+  fi
+  return "$rc"
+}
+
 # hdiutil_retry [--before-retry FN] WHAT ARGS...: runs `hdiutil ARGS...`,
 # keeping its output to itself on success. On a hosted runner hdiutil now
 # and then refuses an image for a while ("Resource temporarily unavailable",
 # "Resource busy"), at times for tens of seconds, and a later try succeeds:
 # a failed try is tried again after 2, 4, 8, 16 and 30 s (six tries, a
 # minute of waiting), each retry saying what hdiutil said, and FN (a
-# function, no arguments) runs before each retry. After the last try it
-# stops with hdiutil's message. Not -quiet in ARGS: it closes hdiutil's
-# stderr, and a failure would say nothing.
+# function, no arguments) runs before each retry. A call can also hang for
+# good (once, a `create` for an hour): one that runs five minutes is killed
+# and counts as a failed try. After the last try it stops with hdiutil's
+# message. Not -quiet in ARGS: it closes hdiutil's stderr, and a failure
+# would say nothing.
 hdiutil_retry() {
   local before=""
   if [ "$1" = --before-retry ]; then
     before="$2"
     shift 2
   fi
-  local what="$1" tries=6 pause=2 try out
+  local what="$1" tries=6 pause=2 limit=300 try out
   shift
   for ((try = 1; ; try++)); do
-    out="$(hdiutil "$@" 2>&1)" && return 0
+    out="$(hdiutil_within "$limit" "$@" 2>&1)" && return 0
     [ "$try" -lt "$tries" ] || die "hdiutil could not $what ($tries tries): $out"
     warn "hdiutil could not $what (try $try of $tries), trying again in $pause s: $out"
     sleep "$pause"
