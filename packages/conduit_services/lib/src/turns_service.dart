@@ -5300,6 +5300,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             summary: approval.summary ?? '',
             choices: OpenChatApprovals._hermesApprovalChoices(approval),
             cost: OpenChatApprovals._hermesApprovalCost(approval),
+            approvalKind: approval.kind,
+            access: approval.access,
           );
     if (session.scope.isDisposed) return;
     final answered = await resolveHermesApproval(

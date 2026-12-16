@@ -144,10 +144,12 @@ void main() {
         e.payload['requestId'] == requestId,
   );
 
-  test('an answer refused while Hermes\'s connection changes is asked '
-      'again, and the next answer reaches the gateway', () async {
+  test('a folder approval the gateway restored is put to the page with its '
+      'kind and access, and no session answer; an answer refused while '
+      'Hermes\'s connection changes is asked again, and the next answer '
+      'reaches the gateway', () async {
     // The gateway restored, on reopening the chat, the approval its agent
-    // still waits on.
+    // still waits on: a folder it asks to reach.
     runtime.container.read(chatMessagesProvider.notifier).setMessages(
       <ChatMessage>[
         ChatMessage(
@@ -163,8 +165,10 @@ void main() {
               'runId': 'run-1',
               'state': 'pending',
               'storedSessionId': 'stored-1',
-              'summary': 'rm -r shed/old',
-              'choices': <String>['once', 'deny'],
+              'summary': '/srv/garden/shed',
+              'approvalKind': 'access',
+              'access': 'read_write',
+              'choices': <String>['once', 'session', 'always', 'deny'],
             },
           },
         ),
@@ -174,6 +178,12 @@ void main() {
     await hears((e) => requests(e, 1));
     final first = request(0);
     check(first.detail['chatId']).equals(chat.id);
+    check(first.messageArgs['summary']).equals('/srv/garden/shed');
+    check(first.detail['approvalKind']).equals('access');
+    check(first.detail['access']).equals('read_write');
+    check(first.detail['choices'])
+        .isA<List>()
+        .deepEquals(<String>['once', 'always', 'deny']);
 
     // A connection change is under way when the window answers: the core
     // refuses the answer, and sends nothing.
@@ -188,6 +198,7 @@ void main() {
     final again = request(1);
     check(again.requestId).not((it) => it.equals(first.requestId));
     check(again.detail['chatId']).equals(chat.id);
+    check(again.detail['approvalKind']).equals('access');
     check(ui.pending.map((r) => r.requestId))
         .deepEquals(<String>[again.requestId]);
     check(gateway.calls.map((c) => c.$1))

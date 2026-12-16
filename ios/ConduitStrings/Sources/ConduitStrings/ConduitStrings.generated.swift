@@ -565,6 +565,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Využito asi %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Toto volání překročí limit útraty tohoto chatu. Můžete ho povolit jen jednou."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Povolit do vypnutí sandboxu"),
+        "hermesApprovalAlwaysFolderNote": .text("„Vždy povolit“ přidá tuto složku do sandboxu profilu. Hermes se na ni už v žádném chatu nezeptá."),
+        "hermesApprovalAlwaysSiteNote": .text("„Vždy povolit“ přidá tento web mezi povolené weby profilu. Hermes se na něj už v žádném chatu nezeptá."),
+        "hermesApprovalAccessReadOnly": .text("Jen ke čtení"),
+        "hermesApprovalAccessReadWrite": .text("Čtení i zápis"),
         "hermesClarificationTitle": .text("Hermes potřebuje upřesnění"),
         "hermesClarifyProgress": .format("Vyřízeno %1$ld z %2$ld"),
         "hermesClarifyAnswerOrSkip": .text("Odpovězte na každou otázku, nebo ji přeskočte."),
@@ -1138,6 +1143,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Etwa %1$@ verbraucht"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Dieser Aufruf überschreitet das Ausgabenlimit dieses Chats. Du kannst ihn nur einmal erlauben."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Erlauben, bis die Sandbox aus ist"),
+        "hermesApprovalAlwaysFolderNote": .text("„Immer erlauben“ fügt diesen Ordner der Sandbox des Profils hinzu. Hermes fragt in keinem Chat erneut danach."),
+        "hermesApprovalAlwaysSiteNote": .text("„Immer erlauben“ fügt diese Website den erlaubten Websites des Profils hinzu. Hermes fragt in keinem Chat erneut danach."),
+        "hermesApprovalAccessReadOnly": .text("Nur lesen"),
+        "hermesApprovalAccessReadWrite": .text("Lesen und schreiben"),
         "hermesClarificationTitle": .text("Hermes benötigt eine Klärung"),
         "hermesClarifyProgress": .format("%1$ld von %2$ld erledigt"),
         "hermesClarifyAnswerOrSkip": .text("Beantworte oder überspringe jede Frage."),
@@ -1711,6 +1721,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Usado: aprox. %1$@"),
         "hermesApprovalSpendLimit": .format("Límite: %1$@"),
         "hermesApprovalOverLimit": .text("Esta llamada supera el límite de gasto de este chat. Solo puedes permitirla una vez."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Permitir hasta desactivar el sandbox"),
+        "hermesApprovalAlwaysFolderNote": .text("«Permitir siempre» añade esta carpeta al sandbox del perfil. Hermes no volverá a preguntar por ella en ningún chat."),
+        "hermesApprovalAlwaysSiteNote": .text("«Permitir siempre» añade este sitio a los sitios permitidos del perfil. Hermes no volverá a preguntar por él en ningún chat."),
+        "hermesApprovalAccessReadOnly": .text("Solo lectura"),
+        "hermesApprovalAccessReadWrite": .text("Lectura y escritura"),
         "hermesClarificationTitle": .text("Hermes necesita una aclaración"),
         "hermesClarifyProgress": .format("%1$ld de %2$ld resueltas"),
         "hermesClarifyAnswerOrSkip": .text("Responde u omite cada pregunta."),
@@ -2284,6 +2299,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Utilisé : environ %1$@"),
         "hermesApprovalSpendLimit": .format("Limite : %1$@"),
         "hermesApprovalOverLimit": .text("Cet appel dépasse la limite de dépenses de ce chat. Vous ne pouvez l'autoriser qu'une fois."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Autoriser jusqu’à l’arrêt du bac à sable"),
+        "hermesApprovalAlwaysFolderNote": .text("« Toujours autoriser » ajoute ce dossier au bac à sable du profil. Hermes ne le redemandera dans aucune discussion."),
+        "hermesApprovalAlwaysSiteNote": .text("« Toujours autoriser » ajoute ce site aux sites autorisés du profil. Hermes ne le redemandera dans aucune discussion."),
+        "hermesApprovalAccessReadOnly": .text("Lecture seule"),
+        "hermesApprovalAccessReadWrite": .text("Lecture et écriture"),
         "hermesClarificationTitle": .text("Hermes a besoin d'une clarification"),
         "hermesClarifyProgress": .format("%1$ld sur %2$ld traitées"),
         "hermesClarifyAnswerOrSkip": .text("Répondez à chaque question ou passez-la."),
@@ -2857,6 +2877,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Usati circa %1$@"),
         "hermesApprovalSpendLimit": .format("Limite %1$@"),
         "hermesApprovalOverLimit": .text("Questa chiamata supera il limite di spesa di questa chat. Puoi consentirla solo una volta."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Consenti finché la sandbox è attiva"),
+        "hermesApprovalAlwaysFolderNote": .text("«Consenti sempre» aggiunge questa cartella alla sandbox del profilo. Hermes non la chiederà più in nessuna chat."),
+        "hermesApprovalAlwaysSiteNote": .text("«Consenti sempre» aggiunge questo sito ai siti consentiti del profilo. Hermes non lo chiederà più in nessuna chat."),
+        "hermesApprovalAccessReadOnly": .text("Sola lettura"),
+        "hermesApprovalAccessReadWrite": .text("Lettura e scrittura"),
         "hermesClarificationTitle": .text("Hermes ha bisogno di un chiarimento"),
         "hermesClarifyProgress": .format("%1$ld di %2$ld completate"),
         "hermesClarifyAnswerOrSkip": .text("Rispondi o salta ogni domanda."),
@@ -3430,6 +3455,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("約 %1$@ 使用済み"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("この呼び出しはこのチャットの利用上限を超えます。許可できるのは今回のみです。"),
+        "hermesApprovalAllowUntilSandboxOff": .text("サンドボックスをオフにするまで許可"),
+        "hermesApprovalAlwaysFolderNote": .text("「常に許可」を選ぶと、このフォルダがプロファイルのサンドボックスに追加されます。Hermes はどのチャットでも再び確認しません。"),
+        "hermesApprovalAlwaysSiteNote": .text("「常に許可」を選ぶと、このサイトがプロファイルの許可済みサイトに追加されます。Hermes はどのチャットでも再び確認しません。"),
+        "hermesApprovalAccessReadOnly": .text("読み取りのみ"),
+        "hermesApprovalAccessReadWrite": .text("読み取りと書き込み"),
         "hermesClarificationTitle": .text("Hermes が確認を求めています"),
         "hermesClarifyProgress": .format("%2$ld 件中 %1$ld 件完了"),
         "hermesClarifyAnswerOrSkip": .text("各質問に回答するか、スキップしてください。"),
@@ -4003,6 +4033,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("약 %1$@ 사용"),
         "hermesApprovalSpendLimit": .format("한도 %1$@"),
         "hermesApprovalOverLimit": .text("이 호출은 이 채팅의 지출 한도를 넘습니다. 이번 한 번만 허용할 수 있습니다."),
+        "hermesApprovalAllowUntilSandboxOff": .text("샌드박스를 끌 때까지 허용"),
+        "hermesApprovalAlwaysFolderNote": .text("“항상 허용”을 선택하면 이 폴더가 프로필의 샌드박스에 추가됩니다. Hermes는 어떤 채팅에서도 다시 묻지 않습니다."),
+        "hermesApprovalAlwaysSiteNote": .text("“항상 허용”을 선택하면 이 사이트가 프로필의 허용된 사이트에 추가됩니다. Hermes는 어떤 채팅에서도 다시 묻지 않습니다."),
+        "hermesApprovalAccessReadOnly": .text("읽기 전용"),
+        "hermesApprovalAccessReadWrite": .text("읽기 및 쓰기"),
         "hermesClarificationTitle": .text("Hermes에 설명이 필요합니다"),
         "hermesClarifyProgress": .format("%2$ld개 중 %1$ld개 완료"),
         "hermesClarifyAnswerOrSkip": .text("각 질문에 답하거나 건너뛰세요."),
@@ -4576,6 +4611,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Ongeveer %1$@ gebruikt"),
         "hermesApprovalSpendLimit": .format("Limiet %1$@"),
         "hermesApprovalOverLimit": .text("Deze aanroep gaat over de bestedingslimiet van deze chat. Je kunt hem maar één keer toestaan."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Toestaan tot de sandbox uit staat"),
+        "hermesApprovalAlwaysFolderNote": .text("‘Altijd toestaan’ voegt deze map toe aan de sandbox van het profiel. Hermes vraagt er in geen enkele chat meer om."),
+        "hermesApprovalAlwaysSiteNote": .text("‘Altijd toestaan’ voegt deze site toe aan de toegestane sites van het profiel. Hermes vraagt er in geen enkele chat meer om."),
+        "hermesApprovalAccessReadOnly": .text("Alleen lezen"),
+        "hermesApprovalAccessReadWrite": .text("Lezen en schrijven"),
         "hermesClarificationTitle": .text("Hermes heeft verduidelijking nodig"),
         "hermesClarifyProgress": .format("%1$ld van %2$ld afgehandeld"),
         "hermesClarifyAnswerOrSkip": .text("Beantwoord of sla elke vraag over."),
@@ -5149,6 +5189,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Wykorzystano około %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("To wywołanie przekracza limit wydatków tego czatu. Możesz zezwolić na nie tylko raz."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Zezwól do wyłączenia piaskownicy"),
+        "hermesApprovalAlwaysFolderNote": .text("„Zawsze zezwalaj” dodaje ten folder do piaskownicy profilu. Hermes nie zapyta o niego ponownie w żadnym czacie."),
+        "hermesApprovalAlwaysSiteNote": .text("„Zawsze zezwalaj” dodaje tę witrynę do dozwolonych witryn profilu. Hermes nie zapyta o nią ponownie w żadnym czacie."),
+        "hermesApprovalAccessReadOnly": .text("Tylko odczyt"),
+        "hermesApprovalAccessReadWrite": .text("Odczyt i zapis"),
         "hermesClarificationTitle": .text("Hermes potrzebuje doprecyzowania"),
         "hermesClarifyProgress": .format("Gotowe: %1$ld z %2$ld"),
         "hermesClarifyAnswerOrSkip": .text("Odpowiedz na każde pytanie lub je pomiń."),
@@ -5722,6 +5767,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Использовано около %1$@"),
         "hermesApprovalSpendLimit": .format("Лимит %1$@"),
         "hermesApprovalOverLimit": .text("Этот вызов превышает лимит расходов чата. Его можно разрешить только один раз."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Разрешить до выключения песочницы"),
+        "hermesApprovalAlwaysFolderNote": .text("«Всегда разрешать» добавляет эту папку в песочницу профиля. Hermes больше не спросит о ней ни в одном чате."),
+        "hermesApprovalAlwaysSiteNote": .text("«Всегда разрешать» добавляет этот сайт в разрешённые сайты профиля. Hermes больше не спросит о нём ни в одном чате."),
+        "hermesApprovalAccessReadOnly": .text("Только чтение"),
+        "hermesApprovalAccessReadWrite": .text("Чтение и запись"),
         "hermesClarificationTitle": .text("Hermes требуется уточнение"),
         "hermesClarifyProgress": .format("Готово: %1$ld из %2$ld"),
         "hermesClarifyAnswerOrSkip": .text("Ответьте на каждый вопрос или пропустите его."),
@@ -6295,6 +6345,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Využité približne %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("Toto volanie prekročí limit výdavkov tohto chatu. Môžete ho povoliť iba raz."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Povoliť do vypnutia sandboxu"),
+        "hermesApprovalAlwaysFolderNote": .text("„Vždy povoliť“ pridá tento priečinok do sandboxu profilu. Hermes sa naň už v žiadnom chate nespýta."),
+        "hermesApprovalAlwaysSiteNote": .text("„Vždy povoliť“ pridá túto stránku medzi povolené stránky profilu. Hermes sa na ňu už v žiadnom chate nespýta."),
+        "hermesApprovalAccessReadOnly": .text("Len na čítanie"),
+        "hermesApprovalAccessReadWrite": .text("Čítanie aj zápis"),
         "hermesClarificationTitle": .text("Hermes potrebuje spresnenie"),
         "hermesClarifyProgress": .format("Vybavené %1$ld z %2$ld"),
         "hermesClarifyAnswerOrSkip": .text("Odpovedzte na každú otázku alebo ju preskočte."),
@@ -6868,6 +6923,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("已用约 %1$@"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("此调用会超出本聊天的花费上限，只能允许这一次。"),
+        "hermesApprovalAllowUntilSandboxOff": .text("允许，直到关闭沙盒"),
+        "hermesApprovalAlwaysFolderNote": .text("“始终允许”会将此文件夹加入该配置文件的沙盒，Hermes 不会在任何聊天中再次询问。"),
+        "hermesApprovalAlwaysSiteNote": .text("“始终允许”会将此网站加入该配置文件的允许网站，Hermes 不会在任何聊天中再次询问。"),
+        "hermesApprovalAccessReadOnly": .text("只读"),
+        "hermesApprovalAccessReadWrite": .text("读写"),
         "hermesClarificationTitle": .text("Hermes 需要澄清"),
         "hermesClarifyProgress": .format("已完成 %1$ld/%2$ld"),
         "hermesClarifyAnswerOrSkip": .text("请回答或跳过每个问题。"),
@@ -7441,6 +7501,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("已用約 %1$@"),
         "hermesApprovalSpendLimit": .format("上限 %1$@"),
         "hermesApprovalOverLimit": .text("此呼叫會超出本聊天的花費上限，只能允許這一次。"),
+        "hermesApprovalAllowUntilSandboxOff": .text("允許，直到關閉沙盒"),
+        "hermesApprovalAlwaysFolderNote": .text("「永遠允許」會將此資料夾加入該設定檔的沙盒，Hermes 不會在任何聊天中再次詢問。"),
+        "hermesApprovalAlwaysSiteNote": .text("「永遠允許」會將此網站加入該設定檔的允許網站，Hermes 不會在任何聊天中再次詢問。"),
+        "hermesApprovalAccessReadOnly": .text("唯讀"),
+        "hermesApprovalAccessReadWrite": .text("讀寫"),
         "hermesClarificationTitle": .text("Hermes 需要釐清"),
         "hermesClarifyProgress": .format("已完成 %1$ld/%2$ld"),
         "hermesClarifyAnswerOrSkip": .text("請回答或略過每個問題。"),
@@ -8014,6 +8079,11 @@ extension ConduitStrings {
         "hermesApprovalSpent": .format("Used about %1$@"),
         "hermesApprovalSpendLimit": .format("Limit %1$@"),
         "hermesApprovalOverLimit": .text("This call goes past this chat's spend limit. You can only allow it once."),
+        "hermesApprovalAllowUntilSandboxOff": .text("Allow Until the Sandbox Is Off"),
+        "hermesApprovalAlwaysFolderNote": .text("Always Allow adds this folder to the profile's sandbox. Hermes won't ask about it again in any chat."),
+        "hermesApprovalAlwaysSiteNote": .text("Always Allow adds this site to the profile's allowed sites. Hermes won't ask about it again in any chat."),
+        "hermesApprovalAccessReadOnly": .text("Read only"),
+        "hermesApprovalAccessReadWrite": .text("Read and write"),
         "hermesClarificationTitle": .text("Hermes Needs Clarification"),
         "hermesClarifyProgress": .format("%1$ld of %2$ld done"),
         "hermesClarifyAnswerOrSkip": .text("Answer or skip each question."),
@@ -8535,6 +8605,11 @@ extension ConduitStrings {
     ("hermesApprovalAllowSession", \.hermesApprovalAllowSession),
     ("hermesApprovalAlwaysAllow", \.hermesApprovalAlwaysAllow),
     ("hermesApprovalOverLimit", \.hermesApprovalOverLimit),
+    ("hermesApprovalAllowUntilSandboxOff", \.hermesApprovalAllowUntilSandboxOff),
+    ("hermesApprovalAlwaysFolderNote", \.hermesApprovalAlwaysFolderNote),
+    ("hermesApprovalAlwaysSiteNote", \.hermesApprovalAlwaysSiteNote),
+    ("hermesApprovalAccessReadOnly", \.hermesApprovalAccessReadOnly),
+    ("hermesApprovalAccessReadWrite", \.hermesApprovalAccessReadWrite),
     ("hermesClarificationTitle", \.hermesClarificationTitle),
     ("hermesClarifyAnswerOrSkip", \.hermesClarifyAnswerOrSkip),
     ("hermesSendResponse", \.hermesSendResponse),
@@ -11423,6 +11498,31 @@ extension ConduitStrings {
   ///
   /// Warning on a Hermes approval whose paid tool call would take the chat past its spend limit.
   public var hermesApprovalOverLimit: String { self.table.text("hermesApprovalOverLimit") }
+
+  /// Allow Until the Sandbox Is Off
+  ///
+  /// Button on a Hermes approval for a folder or a site: allows it until the sandbox is switched off (Hermes's 'once' answer for these approvals).
+  public var hermesApprovalAllowUntilSandboxOff: String { self.table.text("hermesApprovalAllowUntilSandboxOff") }
+
+  /// Always Allow adds this folder to the profile's sandbox. Hermes won't ask about it again in any chat.
+  ///
+  /// Shown on a Hermes approval for a folder when Always Allow is offered: what Always Allow does there.
+  public var hermesApprovalAlwaysFolderNote: String { self.table.text("hermesApprovalAlwaysFolderNote") }
+
+  /// Always Allow adds this site to the profile's allowed sites. Hermes won't ask about it again in any chat.
+  ///
+  /// Shown on a Hermes approval for a site when Always Allow is offered: what Always Allow does there.
+  public var hermesApprovalAlwaysSiteNote: String { self.table.text("hermesApprovalAlwaysSiteNote") }
+
+  /// Read only
+  ///
+  /// On a Hermes approval for a folder: the access asked for is to read its files only.
+  public var hermesApprovalAccessReadOnly: String { self.table.text("hermesApprovalAccessReadOnly") }
+
+  /// Read and write
+  ///
+  /// On a Hermes approval for a folder: the access asked for is to read and change its files.
+  public var hermesApprovalAccessReadWrite: String { self.table.text("hermesApprovalAccessReadWrite") }
 
   /// Hermes Needs Clarification
   ///
