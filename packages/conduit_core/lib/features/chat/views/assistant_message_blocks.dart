@@ -12,7 +12,7 @@ import '../../hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
 import '../../mcp_apps/openwebui_mcp_app.dart';
 import '../../visualizations/visualization_call.dart'
-    show kRenderVisualizationToolId;
+    show VisualizationCall, kRenderVisualizationToolId;
 import '../../visualizations/visualization_recorded.dart';
 import '../../web_embed/web_embed_document.dart'
     show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
@@ -254,9 +254,17 @@ final class AssistantStatusBlock extends AssistantBlock {
 /// A piece of the content: text, reasoning, tool calls, a code-interpreter
 /// run or another section, normalised for a plain markdown renderer.
 final class AssistantMarkdownBlock extends AssistantBlock {
-  const AssistantMarkdownBlock(this.block);
+  const AssistantMarkdownBlock(
+    this.block, {
+    this.visualizations = const <String, VisualizationCall>{},
+  });
 
   final MessageBlock block;
+
+  /// The visualization a call in [block] draws, by the call's id, for each
+  /// call whose `toolId` is [kRenderVisualizationToolId]: read from what the
+  /// answer's `output` recorded for it ([recordedVisualizations]).
+  final Map<String, VisualizationCall> visualizations;
 }
 
 /// A compaction Open WebUI's server ran while it wrote the answer, in its
@@ -593,25 +601,40 @@ List<AssistantBlock> _assemble({
   return List<AssistantBlock>.unmodifiable(blocks);
 }
 
-/// Reads each visualization call in [blocks] that [output] does not record
-/// ([recordedVisualizationCallIds]) as an ordinary tool call.
+/// Reads the visualization calls in [blocks] from what [output] records
+/// ([recordedVisualizations]): the first call with a recorded id draws what
+/// was recorded for it; any other is an ordinary tool call.
 void _keepOnlyRecordedVisualizations(
   List<AssistantBlock> blocks,
   List<Map<String, dynamic>>? output,
 ) {
-  Set<String>? recorded;
-  bool unrecorded(MessageToolCall call) =>
-      call.toolId == kRenderVisualizationToolId &&
-      !(recorded ??= recordedVisualizationCallIds(output)).contains(call.id);
+  Map<String, RecordedVisualization>? recorded;
+  final drawn = <String>{};
   for (var index = 0; index < blocks.length; index++) {
     if (blocks[index]
         case AssistantMarkdownBlock(block: ToolCallsMessageBlock(:final calls))
-        when calls.any(unrecorded)) {
+        when calls.any((call) => call.toolId == kRenderVisualizationToolId)) {
+      recorded ??= recordedVisualizations(output);
+      final visualizations = <String, VisualizationCall>{};
+      final read = <MessageToolCall>[];
+      for (final call in calls) {
+        final record = call.toolId == kRenderVisualizationToolId
+            ? recorded[call.id]
+            : null;
+        if (record != null && drawn.add(call.id)) {
+          visualizations[call.id] = record.read(call.arguments);
+          read.add(call);
+        } else {
+          read.add(
+            call.toolId == kRenderVisualizationToolId
+                ? call.withToolId('')
+                : call,
+          );
+        }
+      }
       blocks[index] = AssistantMarkdownBlock(
-        ToolCallsMessageBlock([
-          for (final call in calls)
-            unrecorded(call) ? call.withToolId('') : call,
-        ]),
+        ToolCallsMessageBlock(read),
+        visualizations: visualizations,
       );
     }
   }
