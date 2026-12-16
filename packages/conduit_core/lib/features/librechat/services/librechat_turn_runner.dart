@@ -73,11 +73,17 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
     required this.conversationId,
     this.frame,
     this.aborted = false,
+    this.lostTrack = false,
   });
 
   final String conversationId;
   final LibreChatStreamFinal? frame;
   final bool aborted;
+
+  /// Following gave up after [LibreChatTurnRunner.maxReconnects] dropped
+  /// connections: the server may still be writing the reply, so nothing
+  /// says it finished.
+  final bool lostTrack;
 }
 
 /// The turn failed with what the server said.
@@ -233,7 +239,10 @@ final class LibreChatTurnRunner {
       // dropped, or the server closed a paused stream. Pick it up again.
       failures++;
       if (failures > maxReconnects) {
-        yield LibreChatTurnFinished(conversationId: conversationId);
+        yield LibreChatTurnFinished(
+          conversationId: conversationId,
+          lostTrack: true,
+        );
         return;
       }
       await _sleep(Duration(milliseconds: 500 * (1 << (failures - 1))));

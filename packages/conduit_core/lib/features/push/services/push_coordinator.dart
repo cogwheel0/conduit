@@ -2496,23 +2496,23 @@ class PushCoordinator extends _$PushCoordinator {
 /// setting: [activeValue] (the app settings' value) for the active account,
 /// its stored copy for any other.
 ///
-/// Hermes and Direct belong to the device rather than to an account, so
+/// Hermes, Direct and LibreChat belong to the device, not an account, so
 /// they follow the device-level switch: the value stored without an
 /// account. It is what the Notifications page shows and edits while no Open
 /// WebUI account is active, and the page keeps it in step with the active
 /// account's switch otherwise ([SettingsService.setNotificationsEnabled]),
 /// so it is always the one the user set last. One never stored follows
-/// [activeValue].
+/// [activeValue], except for LibreChat, which only that choice turns on.
 bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
   switch (NotificationScope.tryParse(scope)) {
     case OpenWebUiNotificationScope(:final accountId):
       if (accountId == currentPreferenceAccountId()) return activeValue;
       return openWebUiAccountNotificationsEnabled(accountId);
-    case HermesNotificationScope() || DirectNotificationScope():
-      return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
-          activeValue;
     case null:
       return activeValue;
+    case final scope:
+      return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
+          (scope is! LibreChatNotificationScope && activeValue);
   }
 }
 

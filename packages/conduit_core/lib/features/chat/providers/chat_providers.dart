@@ -273,6 +273,7 @@ part 'chat_hermes_decisions.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
+part 'chat_librechat_completions.dart';
 part 'chat_librechat_turns.dart';
 part 'chat_message_structure.dart';
 part 'chat_model_controls.dart';

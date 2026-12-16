@@ -280,6 +280,7 @@ void main() {
       final finished = updates.last as LibreChatTurnFinished;
       check(finished.frame).isNotNull();
       check(finished.aborted).isFalse();
+      check(finished.lostTrack).isFalse();
       final last = updates.whereType<LibreChatTurnProgress>().last;
       check(last.responseMessageId).equals('r1');
       check(last.parts).length.equals(3);
@@ -314,10 +315,10 @@ void main() {
       );
       final updates = await runner.run(request).toList();
       check(sleeps).length.equals(2);
-      check(updates.last).isA<LibreChatTurnFinished>().has(
-        (it) => it.frame,
-        'frame',
-      ).isNull();
+      // Following gave up: nothing says the reply finished.
+      check(updates.last).isA<LibreChatTurnFinished>()
+        ..has((it) => it.frame, 'frame').isNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isTrue();
     });
 
     test('a refusal to follow the turn fails it at once', () async {
@@ -369,10 +370,10 @@ void main() {
       );
       final updates = await runner.run(request).toList();
       check(sleeps).length.equals(2);
-      check(updates.last).isA<LibreChatTurnFinished>().has(
-        (it) => it.frame,
-        'frame',
-      ).isNull();
+      // Following gave up: nothing says the reply finished.
+      check(updates.last).isA<LibreChatTurnFinished>()
+        ..has((it) => it.frame, 'frame').isNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isTrue();
     }, timeout: const Timeout(Duration(seconds: 20)));
 
     test('a body that breaks off mid-stream resumes', () async {

@@ -20,6 +20,7 @@ import 'package:conduit_core/features/librechat/services/librechat_http_client.d
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -527,6 +528,19 @@ final class LibreChatAccounts {
 
   /// Signs [accountId] out: ends its session on the server (best effort),
   /// deletes its local database and forgets it.
+  void _scopeEnded(String scope) {
+    try {
+      _ref.read(hostNotificationScopeEndedProvider)(scope);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'host-scope-ended-hook-failed',
+        scope: 'librechat/accounts',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   Future<void> signOut(String accountId) async {
     final signIns = _signIns[accountId];
     final registry = await _ref.read(libreChatRegistryProvider.future);
@@ -563,6 +577,8 @@ final class LibreChatAccounts {
       // Through a store handed out now: the one read above is retired.
       await _store.sessionStore(accountId).clear();
       await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
+      // Its replies' notifications name its chats: they go with it.
+      _scopeEnded(NotificationScope.libreChat(accountId).value);
       try {
         await _ref.read(libreChatDatabaseManagerProvider).deleteFor(accountId);
       } catch (error) {

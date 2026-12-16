@@ -11689,6 +11689,18 @@
   "@pushEnabledDescription": {
     "description": "Subtitle of the push notifications switch."
   },
+  "pushLocalOnlyLibreChat": "LibreChat chats get no push notifications. Their replies notify you only while Conduit is running.",
+  "@pushLocalOnlyLibreChat": {
+    "description": "Footer line of the Push Notifications group, shown when a LibreChat account is saved: LibreChat has no push, so its replies notify only while the app is running."
+  },
+  "pushLocalOnlyDirect": "Direct chats get no push notifications. Their replies notify you only while Conduit is running.",
+  "@pushLocalOnlyDirect": {
+    "description": "Footer line of the Push Notifications group, shown when a Direct connection is saved: Direct connections have no push, so their replies notify only while the app is running."
+  },
+  "pushLocalOnlyApple": "Apple chats get no push notifications. Their replies notify you only while Conduit is running.",
+  "@pushLocalOnlyApple": {
+    "description": "Footer line of the Push Notifications group, shown when Apple's on-device or Private Cloud Compute model is on: it has no push, so its replies notify only while the app is running."
+  },
   "pushUnavailableBuild": "Not available in this build",
   "@pushUnavailableBuild": {
     "description": "Shown instead of the push switch subtitle, and as a target status, when this build of the app has no way to deliver push notifications."

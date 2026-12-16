@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
-import 'package:conduit/features/notifications/providers/direct_notification_bridge.dart';
+import 'package:conduit/features/notifications/providers/local_reply_notification_bridge.dart';
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show LibreChatTurnCompletion, libreChatTurnCompletionsProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
@@ -33,11 +37,14 @@ void main() {
 
   late List<AppNotification> shown;
   late DirectRunRegistry registry;
+  late StreamController<LibreChatTurnCompletion> libreChat;
   late ProviderContainer container;
 
   void start({ActiveView view = const ActiveView()}) {
     shown = [];
     registry = DirectRunRegistry();
+    libreChat = StreamController<LibreChatTurnCompletion>.broadcast();
+    addTearDown(libreChat.close);
     final router = NotificationRouter(
       readSettings: () => settings,
       readActiveView: () => view,
@@ -50,11 +57,12 @@ void main() {
     container = ProviderContainer(
       overrides: [
         directRunRegistryProvider.overrideWithValue(registry),
+        libreChatTurnCompletionsProvider.overrideWithValue(libreChat.stream),
         notificationRouterProvider.overrideWithValue(router),
       ],
     );
     addTearDown(container.dispose);
-    container.read(directNotificationBridgeProvider);
+    container.read(localReplyNotificationBridgeProvider);
   }
 
   Future<void> announce(DirectRunCompletion completion) async {
@@ -117,5 +125,18 @@ void main() {
     );
 
     check(shown).isEmpty();
+  });
+
+  test('a LibreChat reply that finishes reaches the router', () async {
+    start();
+    libreChat.add(
+      LibreChatTurnCompletion(
+        accountId: 'lc-1',
+        conversationId: 'conv-1',
+        message: _reply(),
+      ),
+    );
+    await pumpEventQueue();
+    check(shown.single.scope).equals('librechat:lc-1');
   });
 }
