@@ -665,6 +665,18 @@ final class _Gateway implements HttpClientAdapter {
   /// The version the plugin's `hello` reports.
   String pluginVersion = '1.0.0';
 
+  /// When set, `hello` answers only once it completes.
+  Future<void>? helloHeld;
+
+  final _arrivals = <(String, Completer<void>)>[];
+
+  /// Completes when the next [op] reaches the gateway.
+  Future<void> next(String op) {
+    final arrived = Completer<void>();
+    _arrivals.add((op, arrived));
+    return arrived.future;
+  }
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -675,6 +687,12 @@ final class _Gateway implements HttpClientAdapter {
   ) async {
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
+    for (final arrival in [..._arrivals]) {
+      if (arrival.$1 != body['op']) continue;
+      _arrivals.remove(arrival);
+      arrival.$2.complete();
+    }
+    if (body['op'] == 'hello') await helloHeld;
     final result = switch (body['op']) {
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},

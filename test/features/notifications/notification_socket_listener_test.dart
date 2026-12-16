@@ -744,6 +744,10 @@ void main() {
       check(covers(authority: true)).isTrue();
       check(covers(authority: true, id: 's-2')).isFalse();
       check(covers(authority: true, plugin: '1.1.0')).isFalse();
+      // A watch taken after the turn's run started counts from the next one.
+      watches.startTurn('conn-1', 's-3');
+      watches.record('conn-1', 's-3', ttl: const Duration(hours: 6));
+      check(covers(authority: true, id: 's-3')).isFalse();
     });
 
     test('nothing pushes unless push is on for the scope', () {

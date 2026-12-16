@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.1", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.2", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -1049,8 +1049,6 @@ def test_prompts_nobody_asked_for_schedule_nothing(env, later):
     env.subscribe(Device("replies-only", events=["reply", "reply_failed"]))
     for index in range(20):
         _ask(env, request=f"req-{index}")
-    # Nothing is watched on the API server either.
-    env.subscribe(Device("wants", events=["waiting"]))
     _ask(env, platform="api_server", session="api-1", request="req-api")
     assert later.pending == {}
 
@@ -1115,6 +1113,67 @@ def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
     assert device.open(request)["ids"]["session"] == "api-0"
 
 
+@pytest.mark.parametrize("platform", ["local", "api_server"])
+def test_a_prompt_before_the_first_watch_pushes_once_the_watch_lands(env, later, platform):
+    # The app waits at most 2 s for a chat's first watch, and a Responses turn
+    # sends it alongside the run: one landing within the grace still counts.
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    _ask(env, platform=platform, session="desk-1")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    env.subscribe(Device("replies", events=["reply"]))
+    _ask(env, platform="local", session="other-0", request="o-0")
+    assert later.pending == {}  # no device asked for `waiting`
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="mobile", session="m-1", request="m-1")
+    for index in range(4):
+        _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    assert list(env.hooks._prompts) == ["m-1", "o-2", "o-3"]
+    assert list(later.pending) == ["m-1", "o-2", "o-3"]
+
+
+def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, later, monkeypatch):
+    # The lane's one worker is busy: a full queue would drop a prompt that
+    # comes due next.
+    lane = env.hooks.Dispatcher(workers=0, maxsize=8)
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    for index in range(8):
+        _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    later.fire()
+    assert lane._queue.qsize() == 0
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1", request="w-1")
+    later.fire()
+    fn, args = lane._queue.get_nowait()
+    fn(*args)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_a_full_prompt_list_gives_up_only_prompts_nobody_watched(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_PROMPTS_MAX", 3)
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="mobile", session="m-0", request="m-0")
+    _ask(env, platform="local", session="other-0", request="o-0")
+    _ask(env, platform="mobile", session="m-1", request="m-1")
+    # A watched or `mobile` prompt takes the place of one nobody watched first.
+    _ask(env, platform="mobile", session="m-2", request="m-2")
+    assert list(env.hooks._prompts) == ["m-0", "m-1", "m-2"]
+    # With none of those left, a prompt nobody watched gets no place.
+    _ask(env, platform="local", session="other-1", request="o-1")
+    assert list(env.hooks._prompts) == ["m-0", "m-1", "m-2"]
+    assert list(later.pending) == ["m-0", "m-1", "m-2"]
+
+
 def test_waiting_is_never_sent_to_a_subscription_that_did_not_ask_for_it(env, later):
     # An app that names no events, and every subscription from before `waiting`,
     # keep the kinds they had.
@@ -1161,6 +1220,35 @@ def test_a_session_conduit_does_not_watch_never_notifies(env, later, platform):
     _ask(env, platform=platform, session="desk-other", request="req-2")
     later.run_due(env)
     assert env.relay.requests == []
+
+
+def test_a_first_watch_landing_while_the_turn_ends_still_pushes_its_reply(env):
+    # Conduit's first watch on a profile can reach the plugin after the reply
+    # is written and before the turn ends: the app then counts on this push.
+    device = Device("a")
+    env.subscribe(device)
+    env.hooks.on_post_llm_call(session_id="desk-1", turn_id="desk-1:t1", assistant_response="Done.",
+                               platform="local")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    env.hooks.on_session_end(session_id="desk-1", turn_id="desk-1:t1", failed=False, interrupted=False,
+                             platform="local")
+    env.hooks.dispatcher.join()
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_turns_on_a_profile_nobody_watches_hold_few_replies(env, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    for index in range(3):  # no device yet: nothing is kept at all
+        env.hooks.on_post_llm_call(session_id=f"other-{index}", turn_id="t", assistant_response="x",
+                                   platform="local")
+    assert env.hooks._first_turns == {}
+    env.subscribe(Device("a"))
+    for index in range(5):
+        env.hooks.on_post_llm_call(session_id=f"other-{index}", turn_id="t", assistant_response="x",
+                                   platform="local")
+    assert list(env.hooks._first_turns) == [("other-3", "t"), ("other-4", "t")]
+    assert env.hooks._pending == {}
 
 
 def test_a_watched_desktop_mode_chat_hermes_compressed_pushes_as_itself(env, later):
@@ -1567,7 +1655,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.1.1")
+    assert (status, body["version"]) == (200, "1.1.2")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})
