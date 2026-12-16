@@ -1049,8 +1049,6 @@ def test_prompts_nobody_asked_for_schedule_nothing(env, later):
     env.subscribe(Device("replies-only", events=["reply", "reply_failed"]))
     for index in range(20):
         _ask(env, request=f"req-{index}")
-    # Nothing is watched on the API server either.
-    env.subscribe(Device("wants", events=["waiting"]))
     _ask(env, platform="api_server", session="api-1", request="req-api")
     assert later.pending == {}
 
@@ -1113,6 +1111,32 @@ def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
     later.run_due(env)
     [request] = env.relay.requests
     assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("platform", ["local", "api_server"])
+def test_a_prompt_before_the_first_watch_pushes_once_the_watch_lands(env, later, platform):
+    # The app waits at most 2 s for a chat's first watch, and a Responses turn
+    # sends it alongside the run: one landing within the grace still counts.
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    _ask(env, platform=platform, session="desk-1")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    env.subscribe(Device("replies", events=["reply"]))
+    _ask(env, platform="local", session="other-0", request="o-0")
+    assert later.pending == {}  # no device asked for `waiting`
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="mobile", session="m-1", request="m-1")
+    for index in range(4):
+        _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    assert list(env.hooks._prompts) == ["m-1", "o-2", "o-3"]
+    assert list(later.pending) == ["m-1", "o-2", "o-3"]
 
 
 def test_waiting_is_never_sent_to_a_subscription_that_did_not_ask_for_it(env, later):

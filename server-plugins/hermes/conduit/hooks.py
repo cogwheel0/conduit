@@ -61,8 +61,9 @@ LINEAGE_BUSY_TIMEOUT = 0.05
 WAITING_GRACE_SECONDS = 10.0
 _PROMPTS_MAX = 256
 LINEAGE_BUDGET = 0.1
-# A reply on a profile with a device and no watch yet: Conduit's first watch can land before the turn
-# ends. Kept apart from `_pending` and few, so other clients' turns never push out a watched reply.
+# A reply or prompt on a profile with a device and no watch yet: Conduit's first watch can land before
+# the turn ends or the prompt is due. Few are kept, and only in place of each other, so other clients'
+# turns never push out a watched chat's.
 _FIRST_TURNS_MAX = 8
 
 
@@ -154,6 +155,7 @@ class _Prompt(NamedTuple):
     platform: str
     session_id: str
     home: Path
+    first: bool = False
 
 
 _pending: Dict[Tuple[str, str], _Reply] = {}
@@ -280,6 +282,8 @@ def watched_session(home: Path, session_id: str, store: Store, now: float) -> Op
     Reads ``state.db`` read-only; a missing file, an older schema or any error reads as no lineage.
     """
     watched = store.watched(now)
+    if not watched:
+        return None
     if session_id in watched:
         return session_id
     path = Path(home) / "state.db"
@@ -445,24 +449,26 @@ def on_human_input_request(
     """Remembers a prompt the run now waits on, and checks on it after the grace period."""
     try:
         home = _hermes_home()
-        if not session_id or not request_id or not _may_push(platform, home):
+        if not session_id or not request_id:
             return None
         now = time.time()
-        # Cheap checks before anything is scheduled: a device asked for `waiting`, and a session that is
-        # not `mobile` can be watched at all (the send checks which session, lineage included).
+        # A cheap check before anything is scheduled: a device asked for `waiting`. The send decides
+        # against the watches then, lineage included, so a first watch landing within the grace counts.
         store = Store(home)
         if not any(sender.wants(sub, "waiting") for sub in store.subscriptions(now)):
             return None
-        if platform not in ALWAYS_PUSH and not store.watched(now):
-            logger.info("conduit push: kind=waiting skipped=unwatched")
-            return None
+        first = platform not in ALWAYS_PUSH and not store.watched(now)
         key = str(request_id)
         with _prompts_lock:
+            firsts = [other for other, prompt in _prompts.items() if prompt.first] if first else []
+            for oldest in firsts[:max(0, len(firsts) + 1 - _FIRST_TURNS_MAX)]:
+                del _prompts[oldest]
+                scheduler.cancel(oldest)
             while len(_prompts) >= _PROMPTS_MAX:
                 oldest = next(iter(_prompts))
                 del _prompts[oldest]
                 scheduler.cancel(oldest)
-            _prompts[key] = _Prompt(str(platform), str(session_id), home)
+            _prompts[key] = _Prompt(str(platform), str(session_id), home, first)
         scheduler.call_later(key, WAITING_GRACE_SECONDS, _prompt_due, key)
     except Exception as error:
         logger.warning("conduit push: on_human_input_request hook failed (%s)", type(error).__name__)
