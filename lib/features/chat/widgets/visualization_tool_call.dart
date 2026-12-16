@@ -613,7 +613,9 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     if (_librariesUnavailable) {
       return (text: l10n.visualizationLibrariesUnavailable, isError: true);
     }
-    if (_call.state == VisualizationState.invalid) {
+    // An accepted call whose HTML repairs to nothing never opens a page.
+    if (_call.state == VisualizationState.invalid ||
+        (_call.state == VisualizationState.accepted && _call.html.isEmpty)) {
       return (text: l10n.visualizationInvalidArguments, isError: true);
     }
     if (_runtimeError case final error?) return (text: error, isError: true);
