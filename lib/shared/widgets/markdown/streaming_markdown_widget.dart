@@ -18,6 +18,8 @@ import 'markdown_loading_skeleton.dart';
 
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
+    show VisualizationSlot;
 
 import 'renderer/block_renderer.dart';
 import 'renderer/chunked_block_column.dart';
@@ -868,21 +870,27 @@ class _StreamingMarkdownWidgetState
       );
     }
 
+    final drawnVisualizations = VisualizationSlot.drawnIn(context);
     final partWidgets = <Widget>[
       for (var index = 0; index < stableParts.length; index += 1)
         KeyedSubtree(
           key: ValueKey<String>(
             'markdown-display-part:${stableParts[index].partId}',
           ),
-          child: _buildMarkdownWithCitations(
-            document: stableParts[index].document,
-            stateScopeId: _stateScopeIdForPart(stableParts[index]),
-            enableStreamingTextFade:
-                widget.isStreaming &&
-                widget.enableStreamingTextFade &&
-                stableParts[index].isMutableTail,
-            trimLastBlockBottomPadding: index == stableParts.length - 1,
-            trimFirstBlockTopPadding: index == 0,
+          child: VisualizationSlot.around(
+            context,
+            stableParts[index].document,
+            drawnVisualizations,
+            _buildMarkdownWithCitations(
+              document: stableParts[index].document,
+              stateScopeId: _stateScopeIdForPart(stableParts[index]),
+              enableStreamingTextFade:
+                  widget.isStreaming &&
+                  widget.enableStreamingTextFade &&
+                  stableParts[index].isMutableTail,
+              trimLastBlockBottomPadding: index == stableParts.length - 1,
+              trimFirstBlockTopPadding: index == 0,
+            ),
           ),
         ),
     ];
@@ -902,9 +910,12 @@ class _StreamingMarkdownWidgetState
     // reveals immediately (blocks arrive one at a time; the live tail must
     // never trail the pin/extent math), and that progress is monotonic, so
     // the streaming→settled flip re-inflates nothing.
-    return ChunkedBlockColumn(
-      revealImmediately: widget.isStreaming,
-      children: partWidgets,
+    return VisualizationSlot.owning(
+      drawnVisualizations,
+      ChunkedBlockColumn(
+        revealImmediately: widget.isStreaming,
+        children: partWidgets,
+      ),
     );
   }
 
