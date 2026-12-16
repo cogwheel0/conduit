@@ -139,4 +139,42 @@ final class PushPresentationTests: XCTestCase {
     config.enabled = false
     XCTAssertFalse(config.allows(.channel, scope: "owui:b"))
   }
+
+  // A waiting prompt shows the chat's title and a line the device writes:
+  // never text from the server, whatever it sent.
+  func testAWaitingPromptShowsTheChatAndTheDevicesOwnLine() throws {
+    let sent = Date(timeIntervalSince1970: 1_760_000_000)
+    let shown = PushPresentation.make(
+      payload: try payload("hermes_waiting"), scope: "hermes:c1", config: .default,
+      now: sent.addingTimeInterval(60))
+
+    XCTAssertEqual(shown.title, "Refactor plan")
+    XCTAssertEqual(shown.body, PushStrings.english[PushStrings.waitingBody])
+    XCTAssertEqual(shown.threadIdentifier, "hermes:c1|hermes:20261010_101500_ab12cd")
+    XCTAssertTrue(shown.playsSound)
+    XCTAssertFalse(shown.quiet)
+
+    let withText = try payload(json: #"{"v":1,"k":"waiting","dk":"w","ts":1760000000,"b":"rm -rf ~/work"}"#)
+    let untitled = PushPresentation.make(
+      payload: withText, scope: "s", config: .default, now: sent.addingTimeInterval(60))
+    XCTAssertEqual(untitled.title, PushStrings.english[PushStrings.waitingTitle])
+    XCTAssertEqual(untitled.body, PushStrings.english[PushStrings.waitingBody])
+  }
+
+  // The prompt has very likely expired by then: it lands without a sound
+  // or a banner.
+  func testAWaitingPromptOlderThanFifteenMinutesIsShownQuietly() throws {
+    let waiting = try payload("hermes_waiting")
+    let reply = try payload("hermes_reply")
+    let at = { (payload: PushPayload, seconds: TimeInterval) in
+      PushPresentation.make(
+        payload: payload, scope: "s", config: .default,
+        now: Date(timeIntervalSince1970: 1_760_000_000 + seconds))
+    }
+
+    XCTAssertFalse(at(waiting, 15 * 60).quiet)
+    XCTAssertTrue(at(waiting, 15 * 60 + 1).quiet)
+    XCTAssertFalse(at(waiting, 15 * 60 + 1).playsSound)
+    XCTAssertFalse(at(reply, 24 * 60 * 60).quiet)
+  }
 }

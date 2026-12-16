@@ -45,6 +45,11 @@ enum NotificationKind {
   /// A test push that proves a subscription works. Never shown by the router.
   @JsonValue('push_test')
   pushTest,
+
+  /// A chat is waiting for the user's answer (an approval or a question).
+  /// It says only which chat: the device writes the line it shows.
+  @JsonValue('chat_waiting')
+  chatWaiting,
 }
 
 /// The names a [NotificationKind] travels under outside Dart: its JSON value,
@@ -56,6 +61,7 @@ extension NotificationKindWireName on NotificationKind {
     NotificationKind.replyFailed => 'reply_failed',
     NotificationKind.scheduledTask => 'scheduled_task',
     NotificationKind.pushTest => 'push_test',
+    NotificationKind.chatWaiting => 'chat_waiting',
   };
 
   /// The kind named [name], by wire name or Dart name; null for neither.

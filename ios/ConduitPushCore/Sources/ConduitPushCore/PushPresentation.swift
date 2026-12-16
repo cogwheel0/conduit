@@ -12,6 +12,8 @@ public enum PushStrings {
   public static let cronTitle = "cronTitle"
   public static let testTitle = "testTitle"
   public static let testBody = "testBody"
+  public static let waitingTitle = "waitingTitle"
+  public static let waitingBody = "waitingBody"
 
   public static let english: [String: String] = [
     fallbackTitle: "Conduit",
@@ -23,6 +25,8 @@ public enum PushStrings {
     cronTitle: "Scheduled task finished",
     testTitle: "Push notifications work",
     testBody: "This test notification was decrypted on your device.",
+    waitingTitle: "A chat is waiting",
+    waitingBody: "Waiting for your answer",
   ]
 
   /// The localized string for `key`, or the English one.
@@ -43,29 +47,39 @@ public struct PushPresentation: Equatable {
   public var body: String
   public var threadIdentifier: String
   public var playsSound: Bool
+  /// Shown without a banner (passive), as a late waiting prompt is.
+  public var quiet: Bool
+
+  /// A waiting prompt older than this has very likely expired on its
+  /// server (Hermes gives up after 300 s by default).
+  public static let waitingFreshFor: TimeInterval = 15 * 60
 
   public init(
     title: String,
     subtitle: String,
     body: String,
     threadIdentifier: String,
-    playsSound: Bool
+    playsSound: Bool,
+    quiet: Bool = false
   ) {
     self.title = title
     self.subtitle = subtitle
     self.body = body
     self.threadIdentifier = threadIdentifier
     self.playsSound = playsSound
+    self.quiet = quiet
   }
 
   public static func make(
     payload: PushPayload,
     scope: String,
-    config: PushConfig
+    config: PushConfig,
+    now: Date = Date()
   ) -> PushPresentation {
     let text = { (key: String) in PushStrings.text(key, in: config) }
     let title: String
     let body: String
+    var quiet = false
     switch payload.kind {
     case .test:
       title = text(PushStrings.testTitle)
@@ -86,6 +100,13 @@ public struct PushPresentation: Equatable {
     case .cron:
       title = payload.title.isEmpty ? text(PushStrings.cronTitle) : payload.title
       body = payload.body
+    case .waiting:
+      // Never the server's text: the prompt itself stays on the server.
+      title = payload.title.isEmpty ? text(PushStrings.waitingTitle) : payload.title
+      body = text(PushStrings.waitingBody)
+      if let sent = payload.timestamp {
+        quiet = now.timeIntervalSince1970 - TimeInterval(sent) > waitingFreshFor
+      }
     }
 
     var subtitle = ""
@@ -100,7 +121,8 @@ public struct PushPresentation: Equatable {
       // Scoped like Android's group, so the same chat id in two accounts
       // never shares a thread.
       threadIdentifier: payload.group.map { "\(scope)|\($0)" } ?? scope,
-      playsSound: config.sound
+      playsSound: config.sound && !quiet,
+      quiet: quiet
     )
   }
 

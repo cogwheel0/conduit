@@ -61,9 +61,11 @@ enum NotificationDestination { chat, channel, session, jobs, direct }
 notificationDestination(NotificationKind kind, String? rawScope) {
   final scope = NotificationScope.tryParse(rawScope);
   if (rawScope != null && scope == null) return null;
+  // A waiting prompt opens its chat, where its card is.
   final reply =
       kind == NotificationKind.chatCompletion ||
-      kind == NotificationKind.replyFailed;
+      kind == NotificationKind.replyFailed ||
+      kind == NotificationKind.chatWaiting;
   final destination = switch (scope) {
     OpenWebUiNotificationScope() ||
     null when reply => NotificationDestination.chat,

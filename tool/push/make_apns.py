@@ -5,8 +5,9 @@
     xcrun simctl push booted app.cogwheel.conduit.debug test.apns
 
 Debug builds seed the vectors' debug subscription (sid
-Y29uZHVpdC1kZWJ1Zy12MQ), and only the `test` case is encrypted to it, so
-`test` is the one that decrypts on the simulator. Every other case keeps the
+Y29uZHVpdC1kZWJ1Zy12MQ), and only the `test` and `hermes_waiting` cases are
+encrypted to it, so those are the ones that decrypt on the simulator
+(`hermes_waiting`'s `ts` is old, so it shows quietly). Every other case keeps the
 sid and key it was generated with; the app doesn't know them, so it shows
 those as the passive generic notification, which exercises the unknown-sid
 path. See docs/push/PROTOCOL.md section 5 for the relay's APNs payload.

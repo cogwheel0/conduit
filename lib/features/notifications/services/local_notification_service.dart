@@ -528,16 +528,18 @@ LocalNotificationService localNotificationService(Ref ref) {
 }
 
 /// The text a notification is shown with: its body, or for a failed reply
-/// without one, that the reply failed. The system notification and the
-/// in-app banner both say it.
+/// without one, that the reply failed; for a waiting chat, always the
+/// device's own line. The system notification and the in-app banner both
+/// say it.
 String notificationDisplayBody(
   AppNotification notification,
   AppLocalizations l10n,
-) =>
-    notification.body.isEmpty &&
-        notification.kind == NotificationKind.replyFailed
-    ? l10n.notificationReplyFailedBody
-    : notification.body;
+) => switch (notification.kind) {
+  NotificationKind.chatWaiting => l10n.notificationWaitingBody,
+  NotificationKind.replyFailed when notification.body.isEmpty =>
+    l10n.notificationReplyFailedBody,
+  _ => notification.body,
+};
 
 /// The iOS thread a notification is listed under: its group, scoped to the
 /// account that posted it, the same way the push extension builds it, so a

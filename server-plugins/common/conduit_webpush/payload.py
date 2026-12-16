@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test")
+KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
 SOURCES = ("owui", "hermes")
 ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
 TITLE_LIMIT = 100

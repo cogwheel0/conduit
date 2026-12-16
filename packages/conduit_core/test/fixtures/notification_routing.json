@@ -28,7 +28,10 @@
     {"scope":"hermes:h","kind":"channelMessage","target":null},
     {"scope":"direct","kind":"replyFailed","target":"direct"},
     {"scope":"direct","kind":"pushTest","target":null},
-    {"scope":"owui:","kind":"chatCompletion","target":null}
+    {"scope":"owui:","kind":"chatCompletion","target":null},
+    {"scope":"owui:a","kind":"chatWaiting","target":"chat"},
+    {"scope":"hermes:h","kind":"chatWaiting","target":"session"},
+    {"scope":"direct","kind":"chatWaiting","target":"direct"}
   ],
   "switches": [
     {"results":["done"],"events":["switch"],"outcome":"done"},

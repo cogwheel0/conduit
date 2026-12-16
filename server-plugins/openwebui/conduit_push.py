@@ -226,7 +226,7 @@ def topic(auth: bytes, dedup_key: str) -> str:
     return b64u_encode(digest)[:22]
 
 
-TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300}
+TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300, "waiting": 86400}
 
 
 def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
@@ -253,7 +253,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test")
+KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
 SOURCES = ("owui", "hermes")
 ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
 TITLE_LIMIT = 100

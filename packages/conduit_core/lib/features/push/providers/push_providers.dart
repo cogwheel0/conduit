@@ -53,6 +53,8 @@ const Map<String, String> kPushDefaultStrings = {
   'cronTitle': 'Scheduled task',
   'testTitle': 'Push notifications work',
   'testBody': 'This test notification came from your server.',
+  'waitingTitle': 'A chat is waiting',
+  'waitingBody': 'Waiting for your answer',
 };
 
 /// The strings the platform shows a push with when it has no title of its

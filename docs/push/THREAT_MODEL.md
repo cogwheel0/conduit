@@ -29,7 +29,8 @@ Open WebUI keeps these in the Conduit Push function's user settings, which it
 encrypts at rest only when the admin sets `ENABLE_VALVE_ENCRYPTION=true`.
 Hermes keeps them in a file only its user can read. The server encrypts each
 notification, so it chooses what goes in it: a title and a preview of at most
-200 characters.
+200 characters. A notification that a chat is waiting for you carries only the
+chat's title; the prompt itself never leaves your server.
 
 ## The Conduit relay
 

@@ -121,6 +121,15 @@ void main() {
       ).equals(l10n.notificationReplyFailedBody);
     });
 
+    test('a waiting chat says only that it waits, whatever its body', () {
+      check(
+        notificationDisplayBody(
+          notification(NotificationKind.chatWaiting, 'Run cleanup.sh?'),
+          l10n,
+        ),
+      ).equals(l10n.notificationWaitingBody);
+    });
+
     test('anything else shows its own body', () {
       check(
         notificationDisplayBody(

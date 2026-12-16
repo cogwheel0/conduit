@@ -5155,6 +5155,10 @@
   "@notificationReplyFailedBody": {
     "description": "Notification body for a reply that failed, when the source gives no detail."
   },
+  "notificationWaitingBody": "Waiting for your answer",
+  "@notificationWaitingBody": {
+    "description": "Notification body for a chat that is waiting for the user's answer, such as an approval. Shown instead of the server's text."
+  },
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
@@ -11668,6 +11672,10 @@
   "pushTestBody": "This test notification came from your server.",
   "@pushTestBody": {
     "description": "Body of the test push notification Conduit asks the user's server to send while setting up push."
+  },
+  "pushWaitingTitle": "A chat is waiting",
+  "@pushWaitingTitle": {
+    "description": "Title of a push notification for a chat that is waiting for the user's answer, used when the server sends no chat title."
   },
   "pushSectionTitle": "Push Notifications",
   "@pushSectionTitle": {

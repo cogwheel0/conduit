@@ -4856,6 +4856,7 @@
     "description": "Action label on an in-app notification banner that opens the target."
   },
   "notificationReplyFailedBody": "Nie udało się dokończyć odpowiedzi.",
+  "notificationWaitingBody": "Czeka na Twoją odpowiedź",
   "@notificationReplyFailedBody": {
     "description": "Notification body for a reply that failed, when the source gives no detail."
   },
@@ -9714,6 +9715,7 @@
   "pushCronTitle": "Zadanie zaplanowane",
   "pushTestTitle": "Powiadomienia push działają",
   "pushTestBody": "To powiadomienie testowe przyszło z Twojego serwera.",
+  "pushWaitingTitle": "Czat czeka",
   "pushSectionTitle": "Powiadomienia push",
   "pushEnabledTitle": "Powiadomienia push",
   "pushEnabledDescription": "Powiadomienia docierają, nawet gdy Conduit jest zamknięty. Szyfrowanie end-to-end.",

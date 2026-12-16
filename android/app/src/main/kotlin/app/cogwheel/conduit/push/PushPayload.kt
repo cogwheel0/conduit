@@ -36,7 +36,8 @@ data class PushPayload(
         const val KIND_CHANNEL = "channel"
         const val KIND_CRON = "cron"
         const val KIND_TEST = "test"
-        val KINDS = setOf(KIND_REPLY, KIND_REPLY_FAILED, KIND_CHANNEL, KIND_CRON, KIND_TEST)
+        const val KIND_WAITING = "waiting"
+        val KINDS = setOf(KIND_REPLY, KIND_REPLY_FAILED, KIND_CHANNEL, KIND_CRON, KIND_TEST, KIND_WAITING)
 
         /**
          * Parses a decrypted plaintext. Returns null for anything a device
