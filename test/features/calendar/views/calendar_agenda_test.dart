@@ -4,10 +4,13 @@ import 'package:conduit/features/profile/widgets/adaptive_segmented_selector.dar
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'calendar_harness.dart';
@@ -390,6 +393,63 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('New Event'), findsWidgets);
       expect(find.byKey(const Key('calendar-editor-save')), findsOneWidget);
+    });
+
+    testWidgets('a tapped alert whose event could not be read opens it once '
+        'the connection is back', (tester) async {
+      final online = NotifierProvider<_Online, bool>(_Online.new);
+      final session = await pumpCalendar(
+        tester,
+        openEvent: (
+          eventId: 'ev-mine',
+          startAtNs: 1791320967123456789,
+          accountId: calendarTestServer.id,
+        ),
+        configureWire: (wire) => wire.failLookups = true,
+        overrides: [isOnlineProvider.overrideWith((ref) => ref.watch(online))],
+      );
+      expect(find.byKey(const Key('calendar-event-title')), findsNothing);
+
+      session.wire.failLookups = false;
+      session.container.read(online.notifier).set(true);
+      final title = find.byKey(const Key('calendar-event-title'));
+      for (var i = 0; i < 40 && title.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+
+      expect(title, findsOneWidget);
+    });
+
+    testWidgets('a tapped alert\'s event read after another page covered it '
+        'does not open over that page', (tester) async {
+      final hold = Completer<void>();
+      final session = await pumpCalendar(
+        tester,
+        openEvent: (
+          eventId: 'ev-mine',
+          startAtNs: 1791320967123456789,
+          accountId: calendarTestServer.id,
+        ),
+        configureWire: (wire) => wire.holdLookups = hold,
+        overrides: [isOnlineProvider.overrideWithValue(true)],
+      );
+      unawaited(
+        session.router.pushNamed<void>(
+          RouteNames.scheduledTaskDetail,
+          pathParameters: {'id': 'task-1'},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      hold.complete();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('calendar-event-title')), findsNothing);
+      expect(find.byKey(calendarScheduledTaskKey('task-1')), findsOneWidget);
     });
   });
 
@@ -1100,4 +1160,12 @@ void main() {
       });
     });
   });
+}
+
+/// Whether the device is online, offline until the test says otherwise.
+class _Online extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
 }

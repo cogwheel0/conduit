@@ -5252,7 +5252,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "Recordarme los eventos del calendario, incluso con la app cerrada.",
+  "notificationCalendarDescription": "Recordarme los eventos del calendario de esta cuenta, incluso con la app cerrada.",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -15,11 +14,9 @@ import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
-import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_account_client.dart';
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Opens a [PushBackend] for one target. Each backend is short-lived: the
@@ -88,20 +85,9 @@ final class AppPushBackendFactory implements PushBackendFactory {
     }
   }
 
-  Future<ApiService> _openWebUiApi(String accountId) async {
-    final session = await _openWebUiSession(accountId);
-    if (session == null) throw _signInNeeded;
-    final token = session.token;
-    if (TokenValidator.validateTokenFormat(token).isExpired) {
-      throw _signInNeeded;
-    }
-    final api = _ref.read(savedCredentialAuthApiFactoryProvider)(
-      serverConfig: session.config,
-      workerManager: _ref.read(workerManagerProvider),
-    );
-    api.updateAuthToken(token);
-    return api;
-  }
+  Future<ApiService> _openWebUiApi(String accountId) async =>
+      await openWebUiClientForAccount(_ref, accountId) ??
+      (throw _signInNeeded);
 
   Future<PushBackend> _openWebUi(OpenWebUiPushTarget target) async {
     final api = await _openWebUiApi(target.accountId);
@@ -169,32 +155,8 @@ final class AppPushBackendFactory implements PushBackendFactory {
   }
 
   /// The live client when it is signed in to [accountId], or null.
-  ApiService? _liveOpenWebUi(String accountId) {
-    final live = _ref.read(apiServiceProvider);
-    final token = live?.authToken;
-    if (live == null ||
-        live.serverConfig.id != accountId ||
-        token == null ||
-        token.isEmpty) {
-      return null;
-    }
-    return live;
-  }
-
-  /// The account's token with the server it belongs to: the live client's
-  /// pair for the active account, the vault's for any other.
-  Future<({ServerConfig config, String token})?> _openWebUiSession(
-    String accountId,
-  ) async {
-    final live = _liveOpenWebUi(accountId);
-    if (live != null) {
-      return (config: live.serverConfig, token: live.authToken!);
-    }
-    final sessions = await _ref
-        .read(optimizedStorageServiceProvider)
-        .vaultedSessions(accountIds: {accountId});
-    return sessions.isEmpty ? null : sessions.first;
-  }
+  ApiService? _liveOpenWebUi(String accountId) =>
+      liveOpenWebUiClient(_ref, accountId);
 
   Future<HermesConfig> _hermesConfig(String connectionId) async {
     final HermesConfig config;

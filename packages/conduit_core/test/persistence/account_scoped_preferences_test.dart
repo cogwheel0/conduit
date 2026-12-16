@@ -87,6 +87,35 @@ void main() {
     ).equals(false);
   });
 
+  test('calendar reminders are each account\'s own, starting from the '
+      'device-wide choice', () async {
+    await PreferencesStore.put(
+      PreferenceKeys.accountScopedSettingsMigrated,
+      true,
+    );
+    // Turned off back when the switch was the device's.
+    await PreferencesStore.put(PreferenceKeys.notificationCalendarEnabled, false);
+    await activate('a');
+    check(await SettingsService.getNotificationCalendarEnabled()).isFalse();
+
+    await SettingsService.setNotificationCalendarEnabled(true);
+    await activate('b');
+
+    check(await SettingsService.getNotificationCalendarEnabled()).isFalse();
+    check((await SettingsService.loadSettings()).notificationCalendarEnabled)
+        .isFalse();
+    check(openWebUiAccountCalendarRemindersEnabled('a')).isTrue();
+    check(openWebUiAccountCalendarRemindersEnabled('b')).isFalse();
+    check(openWebUiAccountCalendarRemindersEnabled('new')).isFalse();
+
+    // Sound is each account's own too, with its own default, whatever the
+    // account in use has.
+    await activate('a');
+    await SettingsService.setNotificationSound(false);
+    check(openWebUiAccountNotificationSound('a')).isFalse();
+    check(openWebUiAccountNotificationSound('b')).isTrue();
+  });
+
   test('look-and-feel settings stay device-wide', () async {
     await activate('a');
     await SettingsService.setReduceMotion(true);

@@ -1,6 +1,9 @@
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart'
+    show currentPreferenceAccountId, openWebUiAccountCalendarRemindersEnabled;
 import 'package:conduit_core/services/settings_service.dart';
 
 /// The visible surface a notification was routed to (or why it was dropped).
@@ -65,22 +68,35 @@ class NotificationDecision {
 /// Whether notifications of [kind] are on in [settings]. A failed reply
 /// follows the chat toggle; a test push only proves delivery and is never
 /// shown.
-bool notificationKindEnabled(NotificationKind kind, AppSettings settings) =>
-    switch (kind) {
-      NotificationKind.chatCompletion ||
-      NotificationKind.replyFailed => settings.notificationChatEnabled,
-      NotificationKind.channelMessage => settings.notificationChannelEnabled,
-      NotificationKind.scheduledTask => settings.notificationScheduledEnabled,
-      NotificationKind.pushTest => false,
-    };
+///
+/// A calendar alert follows the Calendar Reminders switch of the account its
+/// [scope] names, which [settings] hold only for the account in use.
+bool notificationKindEnabled(
+  NotificationKind kind,
+  AppSettings settings, {
+  String? scope,
+}) => switch (kind) {
+  NotificationKind.chatCompletion ||
+  NotificationKind.replyFailed => settings.notificationChatEnabled,
+  NotificationKind.channelMessage => settings.notificationChannelEnabled,
+  NotificationKind.scheduledTask => settings.notificationScheduledEnabled,
+  NotificationKind.calendarAlert => switch (NotificationScope.tryParse(scope)) {
+    OpenWebUiNotificationScope(:final accountId)
+        when accountId != currentPreferenceAccountId() =>
+      openWebUiAccountCalendarRemindersEnabled(accountId),
+    _ => settings.notificationCalendarEnabled,
+  },
+  NotificationKind.pushTest => false,
+};
 
 bool notificationAlertsEnabled(
   AppSettings settings,
   NotificationKind kind, {
   bool? scopeEnabled,
+  String? scope,
 }) =>
     (scopeEnabled ?? settings.notificationsEnabled) &&
-    notificationKindEnabled(kind, settings);
+    notificationKindEnabled(kind, settings, scope: scope);
 
 NotificationSurface notificationSurface(
   AppSettings settings, {

@@ -5252,7 +5252,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "即使应用已关闭，也提醒我日历事件。",
+  "notificationCalendarDescription": "即使应用已关闭，也提醒我此账户的日历事件。",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

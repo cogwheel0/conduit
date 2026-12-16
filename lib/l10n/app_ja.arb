@@ -7077,7 +7077,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "アプリを閉じていてもカレンダーの予定を通知します。",
+  "notificationCalendarDescription": "アプリを閉じていても、このアカウントのカレンダーの予定を通知します。",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

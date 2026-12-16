@@ -95,6 +95,10 @@ void main() {
       check(
         plan.single.fireAt,
       ).equals(_now.add(const Duration(minutes: 60 - calendarDefaultAlertMinutes)));
+      // Known by the key Open WebUI alerts the start by.
+      check(
+        plan.single.dedupKey,
+      ).equals('calendar:a:${_nowNs + 60 * _minuteNs}');
     });
 
     test('an alert time that already passed is due now', () {
@@ -181,6 +185,42 @@ void main() {
       final plan = _plan([_event('a', startInMinutes: 600, allDay: true)]);
 
       check(plan.single.allDay).isTrue();
+    });
+  });
+
+  group('one alert per event start', () {
+    test('a pushed alert shows unless this device\'s own reminder for it '
+        'has gone off', () {
+      final handedOver = {
+        'calendar:fired:1': _now.subtract(const Duration(minutes: 1)),
+        'calendar:pending:2': _now.add(const Duration(minutes: 1)),
+      };
+      CalendarPushAlert arrival(String key) =>
+          calendarPushAlert(key, handedOver: handedOver, now: _now);
+
+      check(arrival('calendar:fired:1')).equals(CalendarPushAlert.quiet);
+      // The push is first: shown, and the reminder waiting for it taken back.
+      check(
+        arrival('calendar:pending:2'),
+      ).equals(CalendarPushAlert.showAndCancelReminder);
+      check(arrival('calendar:other:3')).equals(CalendarPushAlert.show);
+    });
+
+    test('an alert key reads back to its event and start; anything else, '
+        'malformed included, to null', () {
+      check(calendarAlertOf(calendarAlertDedupKey('a:b', 5)))
+          .equals((eventId: 'a:b', startAtNs: 5));
+      for (final key in [
+        'calendar:',
+        'calendar:event-1',
+        'calendar::5',
+        'calendar:event-1:',
+        'calendar:event-1:soon',
+        'cron:event-1:5',
+        '',
+      ]) {
+        check(because: key, calendarAlertOf(key)).isNull();
+      }
     });
   });
 }

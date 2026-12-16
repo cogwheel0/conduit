@@ -256,12 +256,13 @@ class SettingsService {
     return _putPreference(_notificationChannelMentionsOnlyKey, value);
   }
 
-  /// Whether calendar events are reminded of. Device-wide.
-  static Future<bool> getNotificationCalendarEnabled() {
-    return Future.value(
-      _getPreference<bool>(_notificationCalendarEnabledKey) ?? true,
-    );
-  }
+  /// Whether the active account's calendar events are reminded of (another
+  /// account's: [openWebUiAccountCalendarRemindersEnabled]).
+  static Future<bool> getNotificationCalendarEnabled() => Future.value(
+    _getPreference<bool>(_notificationCalendarEnabledKey) ??
+        PreferencesStore.getBool(_notificationCalendarEnabledKey) ??
+        true,
+  );
 
   static Future<void> setNotificationCalendarEnabled(bool value) {
     return _putPreference(_notificationCalendarEnabledKey, value);
@@ -908,7 +909,9 @@ class SettingsService {
       notificationChannelMentionsOnly:
           get<bool>(_notificationChannelMentionsOnlyKey) ?? false,
       notificationCalendarEnabled:
-          get<bool>(_notificationCalendarEnabledKey) ?? true,
+          get<bool>(_notificationCalendarEnabledKey) ??
+          PreferencesStore.getBool(_notificationCalendarEnabledKey) ??
+          true,
       webSearchEngine: WebSearchEngineChoice.parse(
         get<String>(PreferenceKeys.webSearchEngine),
       ),
