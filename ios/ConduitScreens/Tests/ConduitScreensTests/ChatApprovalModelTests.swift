@@ -248,19 +248,21 @@ final class ChatApprovalModelTests: XCTestCase {
     question(id, .hermesSecret, code: "hermes.secret", in: chat, args: ["prompt": "Enter your Demo Weather API key"])
   }
 
-  private func form(_ id: String) {
+  private func form(_ id: String, firstLocked: Bool = false) {
+    var first: [String: JSONValue] = [
+      "id": .string("q1"), "text": .string("Which pots?"),
+      "choices": .array([
+        .object(["value": .string("Clay"), "label": .string("Clay"), "recommended": .bool(true)]),
+        .object(["value": .string("Plastic"), "label": .string("Plastic"), "recommended": .bool(false)]),
+      ]),
+      "multiSelect": .bool(true), "locked": .bool(firstLocked),
+    ]
+    if firstLocked { first["lockedAnswer"] = .string("[\"Clay\"]") }
     question(
       id, .hermesClarify, code: "hermes.clarify", args: ["prompt": ""],
       detail: [
         "questions": .array([
-          .object([
-            "id": .string("q1"), "text": .string("Which pots?"),
-            "choices": .array([
-              .object(["value": .string("Clay"), "label": .string("Clay"), "recommended": .bool(true)]),
-              .object(["value": .string("Plastic"), "label": .string("Plastic"), "recommended": .bool(false)]),
-            ]),
-            "multiSelect": .bool(true), "locked": .bool(false),
-          ]),
+          .object(first),
           .object([
             "id": .string("q2"), "text": .string("Which paint?"), "choices": .array([]),
             "multiSelect": .bool(false), "locked": .bool(true), "lockedAnswer": .string("Teal"),
@@ -295,6 +297,25 @@ final class ChatApprovalModelTests: XCTestCase {
     // Another chat's, and a Hermes approval's request, are not questions.
     secret("q-shed", in: "chat-shed")
     XCTAssertEqual(model.question?.requestId, "q-setup")
+  }
+
+  func testAFormPutAgainWithAQuestionLockedElsewhereIsTheSameCardReadLocked() {
+    func firstLocked() -> Bool? {
+      guard case .clarify(let questions) = model.question?.kind else { return nil }
+      return questions.first?.locked
+    }
+    form("q-form")
+    XCTAssertEqual(model.takeArrival()?.requestId, "q-form")
+    form("q-form", firstLocked: true)
+    XCTAssertEqual(firstLocked(), true)
+    XCTAssertNil(model.takeArrival(), "the same card, not announced again")
+
+    // Put again behind a question that came since: it keeps its place.
+    form("q-other")
+    form("q-form", firstLocked: true)
+    XCTAssertEqual(model.question?.requestId, "q-other")
+    settled("q-other")
+    XCTAssertEqual(model.question?.requestId, "q-form")
   }
 
   func testAQuestionShowsOnlyOnceNoApprovalWaitsInTheChat() {
