@@ -269,6 +269,20 @@ void main() {
       prompts.release(appChat, keepStored: false);
       expect(prompts.current(chatId), isNull);
     });
+
+    test('offered by the app first, then by a session, is that session\'s: '
+        'the app leaving its chat leaves it offered, said once', () {
+      prompts.followStored(chatId, pending, by: appChat);
+      prompts.offerStored(chatId, pending, by: scope);
+      prompts.release(appChat, keepStored: false);
+
+      expect(prompts.current(chatId)?.id, pending.prompt.identity);
+      expect(changes().map((c) => c.prompt?.id), <String?>[
+        pending.prompt.identity,
+      ]);
+      prompts.release(scope, keepStored: false);
+      expect(prompts.current(chatId), isNull);
+    });
   });
 
   group('a live prompt beside a saved one', () {
@@ -437,6 +451,41 @@ void main() {
       prompts.release(scope, keepStored: true);
       prompts.withdraw(chatId, saved.prompt.identity);
       expect(prompts.current(chatId), isNull);
+    });
+
+    test('one waiting when the account changes is not offered later', () {
+      prompts.followStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.clear();
+
+      prompts.followStored(chatId, saved, by: app);
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(prompts.current(chatId), isNull);
+    });
+
+    test('offered once the saved one goes, it keeps the deadline it came '
+        'with', () {
+      final deadline = DateTime.utc(2026, 12, 16, 9, 30);
+      prompts.followStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+        expiresAt: deadline,
+      );
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(
+        prompts.current(chatId)?.expiresAtMs,
+        deadline.millisecondsSinceEpoch,
+      );
     });
   });
 
