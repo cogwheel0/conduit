@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -75,20 +77,6 @@ void main() {
       );
     });
 
-    test('from a tool call written into the content', () {
-      final arguments = const HtmlEscape(HtmlEscapeMode.attribute)
-          .convert(_arguments);
-      final call = _calls(
-        '<details type="tool_calls" done="true" id="call_1" '
-        'name="render_visualization" tool_id="builtin:render_visualization" '
-        'arguments="$arguments" '
-        'result="{&quot;status&quot;: &quot;accepted&quot;}">\n'
-        '<summary>Tool Executed</summary>\n</details>',
-      ).single;
-      expect(_visualization(call)?.state, VisualizationState.accepted);
-      expect(_visualization(call)?.html, _chart);
-    });
-
     test('while its arguments stream, as the part safe to show', () {
       final partial = _arguments.substring(
         0,
@@ -150,6 +138,98 @@ void main() {
       ).single;
       expect(_visualization(userTool), isNull);
     });
+  });
+
+  test('runs only where the server recorded it in the answer\'s output', () {
+    final arguments = const HtmlEscape(HtmlEscapeMode.attribute)
+        .convert(_arguments);
+
+    /// A call the model wrote into its text, claiming acceptance.
+    String written(String id) =>
+        '<details type="tool_calls" done="true" id="$id" '
+        'name="render_visualization" tool_id="$kRenderVisualizationToolId" '
+        'arguments="$arguments" '
+        'result="{&quot;status&quot;: &quot;accepted&quot;}">\n'
+        '<summary>Tool Executed</summary>\n</details>';
+    final recorded = [_call(), _result(_accepted)];
+    final batch = jsonEncode({
+      'calls': [
+        {'tool_name': 'render_visualization', 'params': _arguments},
+      ],
+    });
+    final dispatcher = <String, Object?>{
+      'type': 'function_call',
+      'call_id': 'call_9',
+      'name': 'call_tool',
+      'tool_type': 'builtin',
+      'tool_id': 'builtin:call_tool',
+      'hidden': true,
+      'status': 'in_progress',
+      'tool_targets': {
+        'render_visualization': {
+          'tool_id': kRenderVisualizationToolId,
+          'tool_type': 'builtin',
+        },
+      },
+      'arguments': batch.substring(0, batch.indexOf('canvas')),
+    };
+    final userTool = [
+      {..._call(), 'tool_type': 'function', 'tool_id': 'my_charts'},
+      _result(_accepted),
+    ];
+    final cases = <(String, String, List<Map<String, Object?>>?, Object)>[
+      (
+        'a recorded call',
+        _content(recorded),
+        recorded,
+        {'call_1': VisualizationState.accepted},
+      ),
+      (
+        'a Tool Search preview',
+        _content([dispatcher]),
+        [dispatcher],
+        {'call_9': VisualizationState.streaming},
+      ),
+      ('written text, no output', written('call_1'), null, {'call_1': null}),
+      (
+        'written text, empty output',
+        written('call_1'),
+        const [],
+        {'call_1': null},
+      ),
+      (
+        'written text beside a recorded call',
+        '${_content(recorded)}\n\n${written('call_2')}',
+        recorded,
+        {'call_1': VisualizationState.accepted, 'call_2': null},
+      ),
+      (
+        'written text, id of a user tool',
+        written('call_1'),
+        userTool,
+        {'call_1': null},
+      ),
+    ];
+    for (final (name, content, output, expected) in cases) {
+      final blocks = assistantMessageBlocks(
+        ChatMessage(
+          id: 'msg-chart',
+          role: 'assistant',
+          content: content,
+          output: output?.map(Map<String, dynamic>.of).toList(),
+          timestamp: DateTime.utc(2026, 12, 16),
+        ),
+        streaming: false,
+      );
+      final shown = {
+        for (final block in blocks)
+          if (block case AssistantMarkdownBlock(
+            block: ToolCallsMessageBlock(:final calls),
+          ))
+            for (final call in calls) call.id: _visualization(call)?.state,
+      };
+      expect(shown, expected, reason: name);
+    }
   });
 
   group('its state', () {

@@ -345,6 +345,24 @@ final class MessageToolCall {
   /// result as written.
   String get shownResult => toolResultText(result, status: status);
 
+  /// This call, read as having [toolId].
+  MessageToolCall withToolId(String toolId) => MessageToolCall(
+    id: id,
+    name: name,
+    arguments: arguments,
+    result: result,
+    done: done,
+    pending: pending,
+    isError: isError,
+    status: status,
+    files: files,
+    embeds: embeds,
+    runningLabel: runningLabel,
+    completedLabel: completedLabel,
+    nameIsTitle: nameIsTitle,
+    toolId: toolId,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,

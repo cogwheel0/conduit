@@ -93,11 +93,12 @@ final class VisualizationCall {
 /// The visualization a tool call shows, or null when it is not a call to
 /// [kRenderVisualizationToolId].
 ///
-/// The call is read from a `tool_calls` details block's attributes, which
-/// Open WebUI's content and Conduit's rendering of its structured `output`
-/// both write: [toolId] is `tool_id`, [arguments] and [result] are as
-/// written (either may be a JSON string holding the text), and [status] is
-/// the call's status.
+/// The call is read from the attributes of a `tool_calls` details block
+/// that Conduit's rendering of Open WebUI's structured `output` wrote:
+/// [toolId] is `tool_id`, [arguments] and [result] are as written (either
+/// may be a JSON string holding the text), and [status] is the call's
+/// status. Read only a call whose id `recordedVisualizationCallIds` holds;
+/// one written into the answer's text is an ordinary tool call.
 ///
 /// A [decoder] kept for the same call reads streamed arguments
 /// incrementally; without one they are read from the start.

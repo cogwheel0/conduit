@@ -11,6 +11,9 @@ import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
 import '../../mcp_apps/openwebui_mcp_app.dart';
+import '../../visualizations/visualization_call.dart'
+    show kRenderVisualizationToolId;
+import '../../visualizations/visualization_recorded.dart';
 import '../../web_embed/web_embed_document.dart'
     show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
 import '../../../services/structured_output.dart'
@@ -561,6 +564,7 @@ List<AssistantBlock> _assemble({
       blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
     }
   }
+  _keepOnlyRecordedVisualizations(blocks, output);
 
   if (error != null) {
     blocks.add(
@@ -587,6 +591,30 @@ List<AssistantBlock> _assemble({
   }
 
   return List<AssistantBlock>.unmodifiable(blocks);
+}
+
+/// Reads each visualization call in [blocks] that [output] does not record
+/// ([recordedVisualizationCallIds]) as an ordinary tool call.
+void _keepOnlyRecordedVisualizations(
+  List<AssistantBlock> blocks,
+  List<Map<String, dynamic>>? output,
+) {
+  Set<String>? recorded;
+  bool unrecorded(MessageToolCall call) =>
+      call.toolId == kRenderVisualizationToolId &&
+      !(recorded ??= recordedVisualizationCallIds(output)).contains(call.id);
+  for (var index = 0; index < blocks.length; index++) {
+    if (blocks[index]
+        case AssistantMarkdownBlock(block: ToolCallsMessageBlock(:final calls))
+        when calls.any(unrecorded)) {
+      blocks[index] = AssistantMarkdownBlock(
+        ToolCallsMessageBlock([
+          for (final call in calls)
+            unrecorded(call) ? call.withToolId('') : call,
+        ]),
+      );
+    }
+  }
 }
 
 /// An answer's [output] cut at its compactions, rendered once for that
