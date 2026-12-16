@@ -5201,6 +5201,8 @@
   "pushAttentionChip": "Push braucht Aufmerksamkeit",
   "notificationScheduledTitle": "Geplante Aufgaben",
   "notificationScheduledDescription": "Benachrichtigen, wenn eine geplante Hermes-Aufgabe ihr Ergebnis liefert.",
+  "notificationOpenWebUiScheduledTitle": "Geplante Aufgaben dieses Kontos",
+  "notificationOpenWebUiScheduledDescription": "Benachrichtigen, wenn eine geplante Aufgabe dieses Kontos erfolgreich ausgeführt wurde.",
   "hermesJobNotifyTitle": "Benachrichtige mich",
   "hermesJobNotifyDescription": "Eine Push-Benachrichtigung senden, wenn dieser Job ein Ergebnis liefert.",
   "pushAskAdminMessage": "Könntest du Conduit Push auf unserem Open-WebUI-Server einrichten? Damit kann Conduit Ende-zu-Ende-verschlüsselte Push-Benachrichtigungen senden. Importiere unter Admin-Bereich → Funktionen {url} und setze die Funktions-ID auf {functionId}. Anleitung: {guide}",

@@ -92,10 +92,43 @@ void main() {
       NotificationDecision.suppressed,
     );
 
-    // A calendar alert follows the Calendar Reminders switch of its own
-    // account, not the one in use.
+    // An Open WebUI account's scheduled tasks are its own stored choice, off
+    // until made, whichever account the settings were loaded for; a Hermes
+    // connection's follow the device-wide switch.
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
+    bool scheduled(AppSettings settings, String scope) =>
+        notificationAlertsEnabled(
+          settings,
+          NotificationKind.scheduledTask,
+          scope: scope,
+        );
+    String key(String accountId) => accountScopedPreferenceKey(
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+      accountId,
+    );
+    expect(scheduled(on, 'owui:acct-a'), isFalse);
+    await PreferencesStore.put(key('acct-a'), true);
+    expect(scheduled(on, 'owui:acct-a'), isTrue);
+    // Switched to acct-b, whose choice is off, while the settings still hold
+    // acct-a's.
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-b');
+    final stale = on.copyWith(notificationOpenWebUiScheduledEnabled: true);
+    expect(scheduled(stale, 'owui:acct-b'), isFalse);
+    expect(scheduled(stale, 'owui:acct-a'), isTrue);
+    await PreferencesStore.put(key('acct-b'), true);
+    expect(scheduled(on, 'owui:acct-b'), isTrue);
+    expect(scheduled(on, 'hermes:conn-1'), isTrue);
+    expect(
+      scheduled(
+        on.copyWith(notificationScheduledEnabled: false),
+        'hermes:conn-1',
+      ),
+      isFalse,
+    );
+
+    // A calendar alert follows the Calendar Reminders switch of its own
+    // account, not the one in use.
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-a');
     await PreferencesStore.put(
       accountScopedPreferenceKey(

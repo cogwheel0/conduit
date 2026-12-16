@@ -7026,6 +7026,8 @@
   "pushAttentionChip": "プッシュの確認が必要です",
   "notificationScheduledTitle": "スケジュールされたタスク",
   "notificationScheduledDescription": "Hermes のスケジュールされたタスクが結果を届けたときに通知します。",
+  "notificationOpenWebUiScheduledTitle": "このアカウントのスケジュールされたタスク",
+  "notificationOpenWebUiScheduledDescription": "このアカウントのスケジュールされたタスクが正常に実行されたときに通知します。",
   "hermesJobNotifyTitle": "通知する",
   "hermesJobNotifyDescription": "このジョブが結果を届けたときにプッシュ通知を送ります。",
   "pushAskAdminMessage": "うちの Open WebUI サーバーに Conduit Push を設定してもらえますか? これで Conduit がエンドツーエンドで暗号化されたプッシュ通知を送れるようになります。管理者パネル → 関数 で {url} をインポートし、関数 ID を {functionId} にしてください。設定ガイド: {guide}",

@@ -5200,6 +5200,8 @@
   "pushAttentionChip": "Push vraagt aandacht",
   "notificationScheduledTitle": "Geplande taken",
   "notificationScheduledDescription": "Melden wanneer een geplande Hermes-taak het resultaat aflevert.",
+  "notificationOpenWebUiScheduledTitle": "Geplande taken van dit account",
+  "notificationOpenWebUiScheduledDescription": "Melden wanneer een geplande taak van dit account met succes is uitgevoerd.",
   "hermesJobNotifyTitle": "Stuur me een melding",
   "hermesJobNotifyDescription": "Een pushmelding sturen wanneer deze taak een resultaat aflevert.",
   "pushAskAdminMessage": "Kun je Conduit Push instellen op onze Open WebUI-server? Daarmee kan Conduit end-to-end versleutelde pushmeldingen sturen. Importeer in Beheerpaneel → Functies {url} en zet de functie-ID op {functionId}. Handleiding: {guide}",

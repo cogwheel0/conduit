@@ -11663,7 +11663,7 @@
   },
   "pushCronTitle": "Scheduled task",
   "@pushCronTitle": {
-    "description": "Title of a push notification for a Hermes scheduled task result when the job has no name."
+    "description": "Title of a push notification for a scheduled task (Open WebUI or Hermes) when the task has no name."
   },
   "pushTestTitle": "Push notifications work",
   "@pushTestTitle": {
@@ -12120,6 +12120,14 @@
   "notificationScheduledDescription": "Notify when a Hermes scheduled task delivers its result.",
   "@notificationScheduledDescription": {
     "description": "Toggle description for scheduled task notifications."
+  },
+  "notificationOpenWebUiScheduledTitle": "This Account's Scheduled Tasks",
+  "@notificationOpenWebUiScheduledTitle": {
+    "description": "Toggle title for notifications of the active Open WebUI account's own scheduled tasks. Each account has its own choice, off until turned on."
+  },
+  "notificationOpenWebUiScheduledDescription": "Notify when one of this account's scheduled tasks runs successfully.",
+  "@notificationOpenWebUiScheduledDescription": {
+    "description": "Toggle description for the Open WebUI account's scheduled task notifications. Only a successful run notifies."
   },
   "hermesJobNotifyTitle": "Notify Me",
   "@hermesJobNotifyTitle": {

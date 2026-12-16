@@ -26,6 +26,9 @@ import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConnectionsProvider;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -179,6 +182,7 @@ Future<_NativeSettings> _pumpApp(
   bool signedIn = true,
   bool notificationsOn = true,
   bool calendar = false,
+  bool hermes = false,
   LocalNotificationService? notifications,
 }) async {
   if (advanced) {
@@ -245,6 +249,15 @@ Future<_NativeSettings> _pumpApp(
       ),
       userPermissionsProvider.overrideWith((ref) async => permissions),
       if (calendar) calendarAccessProvider.overrideWithValue(true),
+      hermesConnectionsProvider.overrideWithValue([
+        if (hermes)
+          const HermesConnectionProfile(
+            id: 'hermes-home',
+            name: 'Home agent',
+            documentTrustPrincipalId: 'p-home',
+            baseUrl: 'http://10.0.0.5:8642',
+          ),
+      ]),
       if (notifications != null)
         localNotificationServiceProvider.overrideWithValue(notifications),
       notificationTargetsProvider.overrideWith(() => _Targets(targetCount)),
@@ -288,7 +301,7 @@ const _localToggles = [
   'notification-sound-always',
   'notification-chat',
   'notification-channel',
-  'notification-scheduled',
+  'notification-owui-scheduled',
 ];
 
 void main() {
@@ -339,15 +352,17 @@ void main() {
     );
   });
 
-  testWidgets('without a signed-in account there are no channels to notify', (
+  testWidgets('without a signed-in account there are no channels or account '
+      'scheduled tasks to notify, but a Hermes connection has its tasks', (
     tester,
   ) async {
-    final native = await _pumpApp(tester, signedIn: false);
+    final native = await _pumpApp(tester, signedIn: false, hermes: true);
 
     await native.detailAppeared(_detail);
 
     final ids = native.items(_detail).map((item) => item.id).toList();
     expect(ids, isNot(contains('notification-channel')));
+    expect(ids, isNot(contains('notification-owui-scheduled')));
     expect(ids, contains('notification-scheduled'));
   });
 

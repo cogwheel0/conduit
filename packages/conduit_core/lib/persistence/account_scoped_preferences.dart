@@ -71,6 +71,7 @@ const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.notificationCalendarEnabled,
   PreferenceKeys.sidebarActiveTab,
   PreferenceKeys.temporaryChatByDefault,
+  PreferenceKeys.notificationOpenWebUiScheduledEnabled,
 };
 
 /// The Open WebUI account whose preferences apply: the stored active
@@ -96,6 +97,32 @@ String scopedPreferenceReadKey(String baseKey) {
       true;
   return migrated ? scoped : baseKey;
 }
+
+/// An Open WebUI account's own notifications switch, read from its stored
+/// copy of the server setting. One that never stored it follows the
+/// device-wide value until the per-account copy has run, as the settings do.
+bool openWebUiAccountNotificationsEnabled(String accountId) {
+  final stored = PreferencesStore.getBool(
+    accountScopedPreferenceKey(PreferenceKeys.notificationsEnabled, accountId),
+  );
+  if (stored != null) return stored;
+  final migrated =
+      PreferencesStore.getBool(PreferenceKeys.accountScopedSettingsMigrated) ==
+      true;
+  if (migrated) return false;
+  return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ?? false;
+}
+
+/// Whether the scheduled tasks of the Open WebUI account [accountId] notify:
+/// its own choice, off until made.
+bool openWebUiAccountScheduledTasksEnabled(String accountId) =>
+    PreferencesStore.getBool(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+        accountId,
+      ),
+    ) ??
+    false;
 
 /// The key [baseKey] is written to right now.
 String scopedPreferenceWriteKey(String baseKey) {

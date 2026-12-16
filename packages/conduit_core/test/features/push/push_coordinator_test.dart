@@ -530,22 +530,23 @@ void main() {
     test('kind toggles upload new events without a new test', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
 
+      // The account's own scheduled tasks, off until turned on.
+      await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
       h.settings.set(
         h.settings.state.copyWith(
           notificationChatEnabled: false,
           notificationChannelEnabled: false,
         ),
       );
-      await h.until(
-        () =>
-            h.server(_owui).subscriptions.values.single.events.isEmpty &&
-            h.server(_hermes).subscriptions.values.single.events.length == 1,
-      );
-      check(h.server(_hermes).subscriptions.values.single.events)
-          .deepEquals(['cron']);
+      List<String> events(PushTarget t) =>
+          h.server(t).subscriptions.values.single.events;
+      await h.until(() => [_owui, _hermes].every((t) => events(t).length == 1));
+      check(events(_owui)).deepEquals(['cron']);
+      check(events(_hermes)).deepEquals(['cron']);
       check(h.server(_owui).tests).equals(1);
-      check(h.record(_owui.scope).events).isNotNull().isEmpty();
+      check(h.record(_owui.scope).events).isNotNull().deepEquals(['cron']);
     });
 
     test('the origin choice reaches the server', () async {
@@ -1208,9 +1209,8 @@ void main() {
         () =>
             h.server(_hermes).subscriptions.values.single.events.length == 2,
       );
-      check(
-        h.server(_hermes).subscriptions.values.single.events,
-      ).deepEquals(['reply', 'reply_failed']);
+      check(h.server(_hermes).subscriptions.values.single.events)
+          .deepEquals(['reply', 'reply_failed']);
       await pumpEventQueue();
       check(h.platform.config!.enabledKinds).not((it) => it.contains('cron'));
     });

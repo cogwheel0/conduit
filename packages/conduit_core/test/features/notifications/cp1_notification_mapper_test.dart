@@ -149,6 +149,21 @@ void main() {
       check(n.sourceId).equals('a1b2c3d4e5f6');
     });
 
+    test('an Open WebUI scheduled task opens that task', () {
+      final n = appNotificationFromCp1({
+        ..._reply(ids: const {'job': 'auto-1', 'run': 'r-1'}),
+        'k': 'cron',
+        't': 'Morning digest',
+        'b': '',
+        'dk': 'cron:auto-1:r-1',
+        'g': 'cron:auto-1',
+      }, scope: 'owui:acct-1')!;
+      check(n.kind).equals(NotificationKind.scheduledTask);
+      check(n.sourceId).equals('auto-1');
+      check(n.title).equals('Morning digest');
+      check(n.dedupKey).equals('owui:acct-1|cron:auto-1:r-1');
+    });
+
     test('a Hermes delivery from no job is kept, under its dedup key', () {
       Map<String, dynamic> delivery(Map<String, dynamic> ids) => {
         ..._reply(src: 'hermes', ids: ids),
@@ -219,7 +234,8 @@ void main() {
       ).isNull();
     });
 
-    test('a channel message from Hermes and a cron result from Open WebUI', () {
+    test('a channel message from Hermes, and an Open WebUI task without '
+        'its id', () {
       check(
         appNotificationFromCp1({
           ..._reply(src: 'hermes', ids: const {'channel': 'x'}),
@@ -228,7 +244,7 @@ void main() {
       ).isNull();
       check(
         appNotificationFromCp1({
-          ..._reply(ids: const {'job': 'j'}),
+          ..._reply(ids: const {'run': 'r'}),
           'k': 'cron',
         }, scope: 'owui:acct-1'),
       ).isNull();

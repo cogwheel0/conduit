@@ -5201,6 +5201,8 @@
   "pushAttentionChip": "Push necesita atención",
   "notificationScheduledTitle": "Tareas programadas",
   "notificationScheduledDescription": "Avisar cuando una tarea programada de Hermes entregue su resultado.",
+  "notificationOpenWebUiScheduledTitle": "Tareas programadas de esta cuenta",
+  "notificationOpenWebUiScheduledDescription": "Avisar cuando una tarea programada de esta cuenta se ejecute correctamente.",
   "hermesJobNotifyTitle": "Avisarme",
   "hermesJobNotifyDescription": "Enviar una notificación push cuando esta tarea entregue un resultado.",
   "pushAskAdminMessage": "¿Podrías configurar Conduit Push en nuestro servidor de Open WebUI? Permite a Conduit enviar notificaciones push con cifrado de extremo a extremo. En Panel de administración → Funciones, importa {url} y pon {functionId} como ID de la función. Guía: {guide}",

@@ -83,6 +83,7 @@ then collapse whitespace, then cut on code points and append `…`.
 | Hermes reply or failure | `hermes:<sessionId>:<turnId>` | `hermes:<sessionId>` |
 | Hermes waiting prompt | `hermes:<sessionId>:waiting:<requestId>` | `hermes:<sessionId>` |
 | Hermes scheduled task | `cron:<jobId>:<runId>` | `cron:<jobId>` |
+| Open WebUI scheduled task (automation) | `cron:<automationId>:<runId>` | `cron:<automationId>` |
 | Test | `test:<nonce>` | none |
 
 The device prefixes `dk` with the subscription's scope to form the app-wide
