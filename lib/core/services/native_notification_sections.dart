@@ -30,11 +30,11 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
           ),
       ],
     );
-    // Push is its own switch, with its keys and how it stays private: it
-    // stays, so it can be turned off with the rest.
+    // Push stays with notifications off, so it can be turned off with them.
     final pushSections = buildNativePushSections(
       l10n,
       _ref.read(pushStateIfUsedProvider),
+      localAlerts: drawLocalAlerts(_ref),
       android: defaultTargetPlatform == TargetPlatform.android,
       advanced: s.advancedFeaturesEnabled,
       distributors: _pushDistributors,

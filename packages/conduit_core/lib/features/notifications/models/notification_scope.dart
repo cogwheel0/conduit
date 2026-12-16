@@ -1,10 +1,11 @@
 /// The account or connection a notification belongs to.
 ///
 /// Every [AppNotification] carries one as its `scope` string:
-/// `owui:<accountId>`, `hermes:<connectionId>` or `direct`. It prefixes the
-/// protocol dedup key to form the app-wide one (docs/push/PROTOCOL.md §2),
-/// decides whether the user is already looking at the target, and tells a tap
-/// which account or connection to switch to before opening it.
+/// `owui:<accountId>`, `hermes:<connectionId>`, `librechat:<accountId>` or
+/// `direct`. It prefixes the protocol dedup key to form the app-wide one
+/// (docs/push/PROTOCOL.md §2), decides whether the user is already looking
+/// at the target, and tells a tap which account or connection to switch to
+/// before opening it.
 sealed class NotificationScope {
   const NotificationScope();
 
@@ -19,8 +20,14 @@ sealed class NotificationScope {
   /// The on-device Direct connections, which have no account.
   const factory NotificationScope.direct() = DirectNotificationScope;
 
+  /// A LibreChat account. No server pushes for one: its replies notify
+  /// only while the app runs.
+  const factory NotificationScope.libreChat(String accountId) =
+      LibreChatNotificationScope;
+
   static const String _openWebUiPrefix = 'owui:';
   static const String _hermesPrefix = 'hermes:';
+  static const String _libreChatPrefix = 'librechat:';
   static const String _direct = 'direct';
 
   /// Parses a scope string; null for anything that isn't one.
@@ -34,6 +41,10 @@ sealed class NotificationScope {
     if (value.startsWith(_hermesPrefix)) {
       final id = value.substring(_hermesPrefix.length);
       return id.isEmpty ? null : HermesNotificationScope(id);
+    }
+    if (value.startsWith(_libreChatPrefix)) {
+      final id = value.substring(_libreChatPrefix.length);
+      return id.isEmpty ? null : LibreChatNotificationScope(id);
     }
     return null;
   }
@@ -91,4 +102,20 @@ final class DirectNotificationScope extends NotificationScope {
 
   @override
   int get hashCode => (DirectNotificationScope).hashCode;
+}
+
+final class LibreChatNotificationScope extends NotificationScope {
+  const LibreChatNotificationScope(this.accountId);
+
+  final String accountId;
+
+  @override
+  String get value => '${NotificationScope._libreChatPrefix}$accountId';
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibreChatNotificationScope && other.accountId == accountId;
+
+  @override
+  int get hashCode => Object.hash(LibreChatNotificationScope, accountId);
 }

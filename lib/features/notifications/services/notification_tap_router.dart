@@ -222,6 +222,41 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       ),
     );
   }
+
+  @override
+  Future<PrimarySwitchResult> useLibreChatForChats(
+    String accountId, {
+    required bool force,
+    bool Function()? stillFrom,
+  }) => _ref
+      .read(primaryAccountSwitcherProvider)
+      .useLibreChat(accountId, force: force, stillFrom: stillFrom);
+
+  @override
+  Future<void> openLibreChatConversation(
+    String conversationId, {
+    required String title,
+  }) async {
+    // As the chat list opens it: from this account's copy, or the server.
+    final now = DateTime.now();
+    final result = await _ref
+        .read(conversationSelectionProvider.notifier)
+        .select(
+          Conversation(
+            id: conversationId,
+            title: title,
+            createdAt: now,
+            updatedAt: now,
+            metadata: {
+              kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name,
+            },
+          ),
+        );
+    if (!_ref.mounted) return;
+    await _finishSelection(
+      notificationSelectionAction(result.disposition, direct: false),
+    );
+  }
 }
 
 /// The app's notification tap router. keepAlive: taps arrive any time.

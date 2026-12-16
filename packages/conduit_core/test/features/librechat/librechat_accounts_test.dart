@@ -325,9 +325,13 @@ void main() {
     late _TestDatabaseOpener opener;
     late ProviderContainer container;
 
+    /// The notification scopes the host was told ended.
+    late List<String> ended;
+
     ProviderContainer newContainer() {
       final created = ProviderContainer(
         overrides: [
+          hostNotificationScopeEndedProvider.overrideWithValue(ended.add),
           secureStorageProvider.overrideWithValue(secure),
           libreChatHttpAdapterProvider.overrideWithValue(fake),
           databaseOpenerProvider.overrideWithValue(opener),
@@ -348,6 +352,7 @@ void main() {
       fake = FakeLibreChatServer()..addUser();
       secure = InMemorySecureKeyValueStore();
       opener = _TestDatabaseOpener(directory);
+      ended = [];
       container = newContainer();
     });
 
@@ -455,6 +460,8 @@ void main() {
       await container.read(libreChatAccountsProvider).signOut(account.id);
       check(fake.refreshTokens).isEmpty();
       check(container.read(activeLibreChatAccountProvider)).isNull();
+      // Its notifications name its chats: they go with it.
+      check(ended).deepEquals(['librechat:${account.id}']);
       check(
         await SecureLibreChatSessionStore(secure, account.id).read(),
       ).isNull();
@@ -479,6 +486,7 @@ void main() {
 
       release.complete();
       await signingOut;
+      check(ended).isEmpty();
       check(
         await SecureLibreChatSessionStore(secure, account.id).read(),
       ).equals(again);

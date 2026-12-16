@@ -1510,7 +1510,7 @@ class NativeSheetHydrationService {
       );
       final distributorsRead = await _readPushDistributors();
       final exactRead = await _readExactReminders();
-      if ((distributorsRead || exactRead) &&
+      if ((await localAlertsLoaded(_ref) || distributorsRead || exactRead) &&
           _notificationsHydration.isActive(generation)) {
         await _applyNativeDetail(
           NativeSheetDetailConfig(
