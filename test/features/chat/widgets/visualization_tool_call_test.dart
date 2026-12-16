@@ -230,20 +230,18 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(InAppWebView), findsOneWidget);
-      final frameHeight = tester
+      double frameHeight() => tester
           .getSize(find.byKey(const ValueKey('visualization-frame')))
           .height;
+      _Frame(webViews.built.single).post({'type': 'height', 'value': 320});
+      await tester.pump();
+      expect(frameHeight(), 320);
 
       controller.jumpTo(0);
       await tester.pump();
       await tester.pump();
       expect(find.byType(InAppWebView), findsNothing);
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('visualization-frame')))
-            .height,
-        frameHeight,
-      );
+      expect(frameHeight(), 320);
     });
 
     testWidgets('follows content above it that grows or shrinks, with no '
