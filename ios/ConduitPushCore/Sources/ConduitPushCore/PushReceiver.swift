@@ -134,9 +134,13 @@ public final class PushReceiver {
       // The first copy already alerted the user.
       presentation.playsSound = false
     case .replacesLocal(let localId):
-      // The local copy already alerted the user.
+      // The local copy already alerted the user: list this one, no more.
       replacedId = localId
       presentation.playsSound = false
+      presentation.quiet = true
+    case .takesOverPending(let localId):
+      // The app's reminder has not alerted: this alerts, and it goes.
+      replacedId = localId
     }
 
     let delivery = PushDelivery(

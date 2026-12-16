@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val CALENDAR_KEY = "owui:acct-1|calendar:e5a9c1d0:1760003600000000000"
+
 class PushReceiverCoreTest {
     private class FakeDelivery : PushDelivery {
         var foreground = false
@@ -18,6 +20,7 @@ class PushReceiverCoreTest {
         val posted = mutableListOf<PushNotificationContent>()
         val tests = mutableListOf<Pair<String, String>>()
         val drops = mutableListOf<String>()
+        val cancelledLocal = mutableListOf<String>()
 
         override fun runOnMain(block: () -> Unit) {
             beforeMain()
@@ -33,6 +36,9 @@ class PushReceiverCoreTest {
             if (!notificationsAllowed) return false
             posted += content
             return true
+        }
+        override fun cancelLocal(localNotificationId: String) {
+            cancelledLocal += localNotificationId
         }
         override fun testReceived(sid: String, nonce: String) {
             tests += sid to nonce
@@ -246,6 +252,48 @@ class PushReceiverCoreTest {
         core.handle(sid, body)
         assertTrue(delivery.posted.isEmpty())
         assertTrue(ledger.claim("owui:acct-1|chat:4f1c2a7e:b9d0e3f1", "9"))
+    }
+
+    @Test
+    fun aCalendarPushBeforeItsPendingReminderAlertsAndTakesTheReminderBack() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertEquals(1, delivery.posted.size)
+        assertEquals(listOf("1234"), delivery.cancelledLocal)
+        // The app's next claim finds the push alerted, so it keeps no reminder.
+        assertFalse(ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000))
+    }
+
+    @Test
+    fun inTheForegroundACalendarPushBeforeItsReminderGoesToDartAndTakesTheReminderBack() {
+        delivery.foreground = true
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertEquals(1, delivery.forwarded.size)
+        assertEquals(listOf("1234"), delivery.cancelledLocal)
+    }
+
+    @Test
+    fun aCalendarPushAfterItsReminderAlertedIsDropped() {
+        delivery.foreground = true
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() - 60_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.posted.isEmpty())
+        assertTrue(delivery.forwarded.isEmpty())
+        assertTrue(delivery.cancelledLocal.isEmpty())
+    }
+
+    @Test
+    fun aCalendarPushThatCouldNotBePostedLeavesThePendingReminder() {
+        delivery.notificationsAllowed = false
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledLocal.isEmpty())
+        assertTrue(ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000))
     }
 
     @Test

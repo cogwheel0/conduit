@@ -8070,16 +8070,16 @@ protocol PushHostApi {
   func setEndpoint(sid: String, endpoint: String, transport: PlatformPushTransport) throws
   func deleteSubscription(sid: String) throws
   func setConfig(config: PlatformPushConfig) throws
-  /// Records [dedupKey] as shown. False when a push or a local notification
-  /// already claimed it. [localNotificationId] lets a later push replace a
-  /// notification the app posted itself.
-  func claimNotification(dedupKey: String, localNotificationId: String?) throws -> Bool
+  /// Records [dedupKey] as shown, false when already claimed. A push replaces
+  /// [localNotificationId], or alerts for it before [alertsAtMillis].
+  func claimNotification(dedupKey: String, localNotificationId: String?, alertsAtMillis: Int64?) throws -> Bool
+  /// Gives back the app's claim under [localNotificationId]: it never alerted.
+  func releaseNotification(dedupKey: String, localNotificationId: String) throws
   /// Removes delivered notifications of [scope], or of the thread it names.
   func cancelScope(scope: String) throws
   /// The push notification that launched the app, once.
   func takeLaunchTap() throws -> PlatformPushTap?
-  /// Test nonces the extension or receiver decrypted for [sid] since the last
-  /// call.
+  /// Test nonces the extension or receiver decrypted for [sid] since last call.
   func takeVerifiedNonces(sid: String) throws -> [String]
   /// Installed UnifiedPush distributors (package names). Android only.
   func unifiedPushDistributors() throws -> [String]
@@ -8222,17 +8222,17 @@ class PushHostApiSetup {
     } else {
       setConfigChannel.setMessageHandler(nil)
     }
-    /// Records [dedupKey] as shown. False when a push or a local notification
-    /// already claimed it. [localNotificationId] lets a later push replace a
-    /// notification the app posted itself.
+    /// Records [dedupKey] as shown, false when already claimed. A push replaces
+    /// [localNotificationId], or alerts for it before [alertsAtMillis].
     let claimNotificationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.claimNotification\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       claimNotificationChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let dedupKeyArg = args[0] as! String
         let localNotificationIdArg: String? = nilOrValue(args[1])
+        let alertsAtMillisArg: Int64? = nilOrValue(args[2])
         do {
-          let result = try api.claimNotification(dedupKey: dedupKeyArg, localNotificationId: localNotificationIdArg)
+          let result = try api.claimNotification(dedupKey: dedupKeyArg, localNotificationId: localNotificationIdArg, alertsAtMillis: alertsAtMillisArg)
           reply(wrapResult(result))
         } catch {
           reply(wrapError(error))
@@ -8240,6 +8240,23 @@ class PushHostApiSetup {
       }
     } else {
       claimNotificationChannel.setMessageHandler(nil)
+    }
+    /// Gives back the app's claim under [localNotificationId]: it never alerted.
+    let releaseNotificationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.releaseNotification\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      releaseNotificationChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let dedupKeyArg = args[0] as! String
+        let localNotificationIdArg = args[1] as! String
+        do {
+          try api.releaseNotification(dedupKey: dedupKeyArg, localNotificationId: localNotificationIdArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      releaseNotificationChannel.setMessageHandler(nil)
     }
     /// Removes delivered notifications of [scope], or of the thread it names.
     let cancelScopeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelScope\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
@@ -8271,8 +8288,7 @@ class PushHostApiSetup {
     } else {
       takeLaunchTapChannel.setMessageHandler(nil)
     }
-    /// Test nonces the extension or receiver decrypted for [sid] since the last
-    /// call.
+    /// Test nonces the extension or receiver decrypted for [sid] since last call.
     let takeVerifiedNoncesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.takeVerifiedNonces\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       takeVerifiedNoncesChannel.setMessageHandler { message, reply in

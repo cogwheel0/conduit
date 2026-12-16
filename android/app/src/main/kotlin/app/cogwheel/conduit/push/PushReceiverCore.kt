@@ -17,6 +17,9 @@ interface PushDelivery {
     /** Main thread. Posts the system notification; false when it could not, say without permission. */
     fun post(scope: String, payload: PushPayload, content: PushNotificationContent): Boolean
 
+    /** Main thread. Takes back the app's reminder scheduled under [localNotificationId]. */
+    fun cancelLocal(localNotificationId: String)
+
     fun testReceived(sid: String, nonce: String)
 
     fun dropped(reason: String)
@@ -72,26 +75,37 @@ class PushReceiverCore(
         delivery.runOnMain {
             // The account may have gone, or its settings changed, since.
             val content = currentContent(sid, scope, payload) ?: return@runOnMain
-            if (!ledger.claim(key, null)) {
+            val claim = ledger.claimForPush(key)
+            if (claim == PushClaim.Duplicate) {
                 delivery.dropped("already shown")
                 return@runOnMain
             }
+            // Once this push has alerted, the reminder it took over goes.
+            val shown: () -> Unit = {
+                if (claim is PushClaim.TakesOverPending) delivery.cancelLocal(claim.localNotificationId)
+            }
             if (delivery.canForwardToApp() && !content.quiet) {
                 delivery.forwardToApp(sid, scope, payload.json) { taken ->
-                    if (taken) return@forwardToApp
+                    if (taken) return@forwardToApp shown()
                     // And again: Dart may have taken a while to answer.
                     val latest = currentContent(sid, scope, payload)
-                    if (latest == null) ledger.release(key) else post(key, scope, payload, latest)
+                    if (latest == null) ledger.release(key) else post(key, scope, payload, latest, shown)
                 }
             } else {
-                post(key, scope, payload, content)
+                post(key, scope, payload, content, shown)
             }
         }
     }
 
     /** Main thread. Gives the claim on [key] back when nothing was posted. */
-    private fun post(key: String, scope: String, payload: PushPayload, content: PushNotificationContent) {
-        if (delivery.post(scope, payload, content)) return
+    private fun post(
+        key: String,
+        scope: String,
+        payload: PushPayload,
+        content: PushNotificationContent,
+        shown: () -> Unit,
+    ) {
+        if (delivery.post(scope, payload, content)) return shown()
         delivery.dropped("not posted")
         ledger.release(key)
     }

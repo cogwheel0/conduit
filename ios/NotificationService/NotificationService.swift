@@ -62,8 +62,11 @@ final class NotificationService: UNNotificationServiceExtension {
     case .deliver(let delivery):
       if let localId = delivery.replacesLocalNotificationId {
         // The ledger now says a push took over, so if the app has not
-        // posted its copy yet, it removes it after posting.
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [localId])
+        // posted its copy yet, it removes it after posting. A reminder still
+        // pending goes too: this push alerts in its place.
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [localId])
+        center.removeDeliveredNotifications(withIdentifiers: [localId])
       }
       finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
     case .duplicate(let delivery):

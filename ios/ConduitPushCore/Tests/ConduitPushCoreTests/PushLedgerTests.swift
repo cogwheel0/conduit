@@ -57,6 +57,46 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(try ledger.claimForApp("k", localNotificationId: nil), .taken)
   }
 
+  func testAPushBeforeAPendingReminderAlertsAndAfterItIsPassive() throws {
+    var now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let alertsAt = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
+    XCTAssertTrue(try ledger.claimReminder("fired", localNotificationId: "8", alertsAt: alertsAt))
+
+    XCTAssertEqual(try ledger.claimForPush("pending"), .takesOverPending("7"))
+    // The app's next claim finds the push alerted, and takes its reminder back.
+    XCTAssertFalse(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
+
+    now = alertsAt
+    XCTAssertEqual(try ledger.claimForPush("fired"), .replacesLocal("8"))
+    XCTAssertEqual(try ledger.claimForPush("fired"), .duplicate)
+  }
+
+  func testTheAppsOwnPendingClaimCanBeRenewedOrGivenBack() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let later = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: later))
+    // Each sync asks again for a reminder it keeps, and a replacement takes
+    // the place of the one it replaces.
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: later))
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: later))
+
+    // Not handed over: given back, so a push for that start alerts.
+    try ledger.releaseReminder("k", localNotificationId: "7")
+    XCTAssertNotNil(ledger.entries()["k"])
+    try ledger.releaseReminder("k", localNotificationId: "9")
+    XCTAssertNil(ledger.entries()["k"])
+    XCTAssertEqual(try ledger.claimForPush("k"), .claimed)
+
+    // A claim a push took over is not the app's to give back.
+    XCTAssertTrue(try ledger.claimReminder("p", localNotificationId: "3", alertsAt: later))
+    XCTAssertEqual(try ledger.claimForPush("p"), .takesOverPending("3"))
+    try ledger.releaseReminder("p", localNotificationId: "3")
+    XCTAssertEqual(try ledger.claimForPush("p"), .duplicate)
+  }
+
   func testAPushClaimIsNeverSupersededForTheApp() throws {
     let ledger = PushLedger(directory: directory)
     XCTAssertEqual(try ledger.claimForPush("k"), .claimed)

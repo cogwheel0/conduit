@@ -204,12 +204,37 @@ final class PushReceiverTests: XCTestCase {
     let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
 
     XCTAssertEqual(delivered.replacesLocalNotificationId, "1234")
+    // The app's copy already alerted: no sound and no banner, foreground or
+    // not (the app is not even asked about a passive push).
     XCTAssertFalse(delivered.presentation.playsSound)
+    XCTAssertTrue(delivered.presentation.quiet)
     XCTAssertNil(try repeated(receiver.receive(userInfo: userInfo(vector))).replacesLocalNotificationId)
     // The app's second claim learns its copy lost.
     XCTAssertEqual(
       try ledger.claimForApp(vector.app_dedup_key, localNotificationId: "1234"),
       .supersededByPush("1234"))
+  }
+
+  func testACalendarPushAfterItsReminderIsPassiveAndBeforeItAlerts() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
+
+    let afterReminder = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(afterReminder.replacesLocalNotificationId, "1234")
+    XCTAssertTrue(afterReminder.presentation.quiet)
+    XCTAssertFalse(afterReminder.presentation.playsSound)
+
+    // A reminder still pending: the push alerts, and the reminder goes.
+    let other = PushLedger(directory: try temporaryDirectory())
+    let early = PushReceiver(keys: keys, configStore: configStore, ledger: other)
+    XCTAssertTrue(try other.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+
+    let beforeReminder = try delivery(early.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(beforeReminder.replacesLocalNotificationId, "1234")
+    XCTAssertFalse(beforeReminder.presentation.quiet)
+    XCTAssertTrue(beforeReminder.presentation.playsSound)
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {

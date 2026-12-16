@@ -9764,15 +9764,40 @@ class PushHostApi {
     );
   }
 
-  /// Records [dedupKey] as shown. False when a push or a local notification
-  /// already claimed it. [localNotificationId] lets a later push replace a
-  /// notification the app posted itself.
+  /// Records [dedupKey] as shown, false when already claimed. A push replaces
+  /// [localNotificationId], or alerts for it before [alertsAtMillis].
   Future<bool> claimNotification(
     String dedupKey,
     String? localNotificationId,
+    int? alertsAtMillis,
   ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.PushHostApi.claimNotification$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[dedupKey, localNotificationId, alertsAtMillis],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Gives back the app's claim under [localNotificationId]: it never alerted.
+  Future<void> releaseNotification(
+    String dedupKey,
+    String localNotificationId,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.PushHostApi.releaseNotification$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -9783,12 +9808,11 @@ class PushHostApi {
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+    _extractReplyValueOrThrow(
       pigeonVar_replyList,
       pigeonVar_channelName,
-      isNullValid: false,
+      isNullValid: true,
     );
-    return pigeonVar_replyValue! as bool;
   }
 
   /// Removes delivered notifications of [scope], or of the thread it names.
@@ -9832,8 +9856,7 @@ class PushHostApi {
     return pigeonVar_replyValue as PlatformPushTap?;
   }
 
-  /// Test nonces the extension or receiver decrypted for [sid] since the last
-  /// call.
+  /// Test nonces the extension or receiver decrypted for [sid] since last call.
   Future<List<String>> takeVerifiedNonces(String sid) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.PushHostApi.takeVerifiedNonces$pigeonVar_messageChannelSuffix';

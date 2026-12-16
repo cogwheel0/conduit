@@ -4,9 +4,13 @@ import Foundation
 public enum PushClaim: Equatable {
   /// Nobody showed this notification yet.
   case claimed
-  /// The app claimed it for a notification it posts itself under this id.
-  /// The push takes over: remove the local copy and show this one silently.
+  /// The app claimed it for a notification it posts itself under this id,
+  /// which has alerted. The push takes over: remove the local copy and show
+  /// this one passively, in the list only.
   case replacesLocal(String)
+  /// The app claimed it for a reminder scheduled under this id that has not
+  /// alerted yet. The push alerts instead: remove the pending reminder.
+  case takesOverPending(String)
   /// Already shown, or already taken over by a push.
   case duplicate
 }
@@ -38,15 +42,22 @@ public final class PushLedger {
     /// A push for this key was shown after the app claimed it under
     /// `localNotificationId`, so the app's copy must go.
     public var pushDelivered: Bool
+    /// Unix seconds when the app's scheduled reminder alerts; until then the
+    /// claim is pending, not yet an alert.
+    public var alertsAt: Double?
 
-    public init(claimedAt: Double, localNotificationId: String?, pushDelivered: Bool = false) {
+    public init(
+      claimedAt: Double, localNotificationId: String?, pushDelivered: Bool = false,
+      alertsAt: Double? = nil
+    ) {
       self.claimedAt = claimedAt
       self.localNotificationId = localNotificationId
       self.pushDelivered = pushDelivered
+      self.alertsAt = alertsAt
     }
 
     private enum CodingKeys: String, CodingKey {
-      case claimedAt, localNotificationId, pushDelivered
+      case claimedAt, localNotificationId, pushDelivered, alertsAt
     }
 
     /// Ledgers written before `pushDelivered` existed still read.
@@ -55,9 +66,13 @@ public final class PushLedger {
       self.init(
         claimedAt: try container.decode(Double.self, forKey: .claimedAt),
         localNotificationId: try container.decodeIfPresent(String.self, forKey: .localNotificationId),
-        pushDelivered: try container.decodeIfPresent(Bool.self, forKey: .pushDelivered) ?? false
+        pushDelivered: try container.decodeIfPresent(Bool.self, forKey: .pushDelivered) ?? false,
+        alertsAt: try container.decodeIfPresent(Double.self, forKey: .alertsAt)
       )
     }
+
+    /// The app's own, and no push has shown it.
+    var heldByApp: Bool { localNotificationId != nil && !pushDelivered }
   }
 
   public static let retention: TimeInterval = 3 * 24 * 60 * 60
@@ -76,6 +91,37 @@ public final class PushLedger {
       emptyValue: [:]
     )
     self.now = now
+  }
+
+  /// Claims `key` for a reminder the app schedules under
+  /// `localNotificationId` to alert at `alertsAt`. Until then the claim is
+  /// pending: a push takes it over and alerts. True when the reminder may be
+  /// handed over: the key was free, or held by the app's own pending reminder.
+  public func claimReminder(_ key: String, localNotificationId: String, alertsAt: Date) throws -> Bool {
+    try mutate { entries, timestamp in
+      if let existing = entries[key] {
+        guard existing.heldByApp,
+          existing.localNotificationId == localNotificationId
+            || (existing.alertsAt ?? 0) > timestamp
+        else { return false }
+      }
+      entries[key] = Entry(
+        claimedAt: timestamp, localNotificationId: localNotificationId,
+        alertsAt: alertsAt.timeIntervalSince1970)
+      return true
+    }
+  }
+
+  /// Gives back the app's claim under `localNotificationId`, for a reminder
+  /// that was not handed over or was taken back before it alerted. A claim a
+  /// push took over stays.
+  public func releaseReminder(_ key: String, localNotificationId: String) throws {
+    try mutate { entries, _ in
+      guard let existing = entries[key], existing.heldByApp,
+        existing.localNotificationId == localNotificationId
+      else { return }
+      entries[key] = nil
+    }
   }
 
   /// Records `key` as shown. False when a push or a local notification
@@ -119,6 +165,9 @@ public final class PushLedger {
       // The id stays, so the app's second claim can find out its copy lost.
       existing.pushDelivered = true
       entries[key] = existing
+      if let alertsAt = existing.alertsAt, alertsAt > timestamp {
+        return .takesOverPending(localId)
+      }
       return .replacesLocal(localId)
     }
   }

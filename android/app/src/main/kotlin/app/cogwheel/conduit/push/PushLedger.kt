@@ -15,13 +15,39 @@ import org.json.JSONObject
  * calendar alert's after [CALENDAR_RETENTION_MILLIS], because the app claims
  * one when it schedules the reminder, up to two weeks ahead.
  */
+/** What a push's claim on its dedup key found. */
+sealed class PushClaim {
+    /** Nothing showed it yet: show it. */
+    data object Claimed : PushClaim()
+
+    /**
+     * The app's reminder under this id holds it and has not alerted yet: the
+     * push alerts, and the reminder is taken back.
+     */
+    data class TakesOverPending(val localNotificationId: String) : PushClaim()
+
+    /** A push, or the app's own notification, already alerted it. */
+    data object Duplicate : PushClaim()
+}
+
 class PushLedger internal constructor(
     private val file: AtomicBytesFile?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val retentionMillis: Long = RETENTION_MILLIS,
     private val maxEntries: Int = MAX_ENTRIES,
 ) {
-    class Claim(val key: String, val claimedAtMillis: Long, val localNotificationId: String?)
+    class Claim(
+        val key: String,
+        val claimedAtMillis: Long,
+        val localNotificationId: String?,
+        /** When the app's scheduled reminder alerts; until then the claim is pending. */
+        val alertsAtMillis: Long? = null,
+        /** A push alerted after the app claimed it under [localNotificationId]. */
+        val pushDelivered: Boolean = false,
+    ) {
+        /** The app's own, and no push has shown it. */
+        val heldByApp: Boolean get() = localNotificationId != null && !pushDelivered
+    }
 
     private var claims: LinkedHashMap<String, Claim>? = null
 
@@ -45,16 +71,79 @@ class PushLedger internal constructor(
     }
 
     /**
+     * Claims [key] for a push. One the app's notification already alerted is
+     * a duplicate; one whose reminder is still pending is the push's to alert.
+     */
+    @Synchronized
+    fun claimForPush(key: String): PushClaim {
+        val entries = load()
+        val now = clock()
+        prune(entries, now)
+        val existing = entries[key] ?: return if (claim(key, null)) PushClaim.Claimed else PushClaim.Duplicate
+        val localId = existing.localNotificationId
+        val alertsAt = existing.alertsAtMillis
+        if (!existing.heldByApp || localId == null || alertsAt == null || alertsAt <= now) return PushClaim.Duplicate
+        entries[key] = Claim(key, existing.claimedAtMillis, localId, alertsAt, pushDelivered = true)
+        persist(entries)
+        return PushClaim.TakesOverPending(localId)
+    }
+
+    /**
+     * Claims [key] for a reminder the app schedules under [localNotificationId]
+     * to alert at [alertsAtMillis]. Until then the claim is pending: a push
+     * takes it over and alerts. True when the reminder may be handed over: the
+     * key was free, or held by the app's own pending reminder.
+     */
+    @Synchronized
+    fun claimReminder(key: String, localNotificationId: String, alertsAtMillis: Long): Boolean {
+        val entries = load()
+        val now = clock()
+        prune(entries, now)
+        val existing = entries[key]
+        if (existing != null) {
+            val own = existing.localNotificationId == localNotificationId || (existing.alertsAtMillis ?: 0) > now
+            if (!existing.heldByApp || !own) return false
+            if (existing.localNotificationId == localNotificationId && existing.alertsAtMillis == alertsAtMillis) {
+                return true
+            }
+        }
+        entries.remove(key)
+        entries[key] = Claim(key, now, localNotificationId, alertsAtMillis)
+        persist(entries)
+        return true
+    }
+
+    /**
+     * Gives back the app's claim under [localNotificationId], for a reminder
+     * that was not handed over or was taken back before it alerted. A claim a
+     * push took over stays.
+     */
+    @Synchronized
+    fun releaseReminder(key: String, localNotificationId: String) {
+        val entries = load()
+        val existing = entries[key] ?: return
+        if (!existing.heldByApp || existing.localNotificationId != localNotificationId) return
+        entries.remove(key)
+        persist(entries)
+    }
+
+    /**
      * Gives back a push's claim on [key] when its notification was not shown
      * after all, so the message can still show later. A claim the app took
-     * for its own notification stays.
+     * for its own notification stays, and gets back a pending reminder's that
+     * the push took over.
      */
     @Synchronized
     fun release(key: String) {
         val entries = load()
         val claim = entries[key] ?: return
-        if (claim.localNotificationId != null) return
-        entries.remove(key)
+        when {
+            claim.localNotificationId == null -> entries.remove(key)
+            claim.pushDelivered -> entries[key] = Claim(
+                key, claim.claimedAtMillis, claim.localNotificationId, claim.alertsAtMillis,
+            )
+            else -> return
+        }
         persist(entries)
     }
 
@@ -88,6 +177,8 @@ class PushLedger internal constructor(
                         key = key,
                         claimedAtMillis = item.getLong("t"),
                         localNotificationId = if (item.isNull("l")) null else item.optString("l"),
+                        alertsAtMillis = if (item.has("a")) item.getLong("a") else null,
+                        pushDelivered = item.optBoolean("p"),
                     )
                 }
             }
@@ -106,12 +197,13 @@ class PushLedger internal constructor(
         val target = file ?: return
         val array = JSONArray()
         entries.values.forEach { claim ->
-            array.put(
-                JSONObject()
-                    .put("k", claim.key)
-                    .put("t", claim.claimedAtMillis)
-                    .put("l", claim.localNotificationId ?: JSONObject.NULL)
-            )
+            val item = JSONObject()
+                .put("k", claim.key)
+                .put("t", claim.claimedAtMillis)
+                .put("l", claim.localNotificationId ?: JSONObject.NULL)
+            claim.alertsAtMillis?.let { item.put("a", it) }
+            if (claim.pushDelivered) item.put("p", true)
+            array.put(item)
         }
         try {
             target.write(JSONObject().put("v", 1).put("claims", array).toString().toByteArray(Charsets.UTF_8))

@@ -344,7 +344,14 @@ final class _Platform implements PushPlatformPort {
   Future<bool> claimNotification(
     String dedupKey, {
     String? localNotificationId,
+    DateTime? alertsAt,
   }) async => true;
+
+  @override
+  Future<void> releaseNotification(
+    String dedupKey, {
+    required String localNotificationId,
+  }) async {}
 
   @override
   Future<void> cancelScope(String scope) async => log.add('cancelScope $scope');

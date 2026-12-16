@@ -152,16 +152,30 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     },
     text: (reminder) =>
         calendarReminderText(reminder, currentAppLocalizations()),
-    // The ledger pushes check: a push for an occurrence with a reminder is
-    // quiet, and one that came first leaves no reminder.
-    claimAlert: (key, id) async {
+    // The ledger pushes check: a push for an occurrence whose reminder
+    // alerted is only listed, one before it alerts instead, and one that
+    // came first leaves no reminder.
+    claimAlert: (key, id, alertsAt) async {
       try {
         return await ref
             .read(pushPlatformPortProvider)
-            .claimNotification(key, localNotificationId: '$id');
+            .claimNotification(
+              key,
+              localNotificationId: '$id',
+              alertsAt: alertsAt,
+            );
       } catch (_) {
         // Without the ledger nothing else can have alerted it.
         return true;
+      }
+    },
+    releaseAlert: (key, id) async {
+      try {
+        await ref
+            .read(pushPlatformPortProvider)
+            .releaseNotification(key, localNotificationId: '$id');
+      } catch (_) {
+        // Without the ledger there is no claim to give back.
       }
     },
   );

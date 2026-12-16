@@ -42,6 +42,52 @@ class PushLedgerTest {
     }
 
     @Test
+    fun aPushBeforeAPendingReminderTakesItOverAndAfterItIsADuplicate() {
+        val ledger = ledger()
+        val alertsAt = now + 600_000
+        assertTrue(ledger.claimReminder("pending", "7", alertsAt))
+        assertTrue(ledger.claimReminder("fired", "8", alertsAt))
+
+        assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("pending"))
+        // The app's next claim finds the push alerted, and takes its reminder back.
+        assertFalse(ledger.claimReminder("pending", "7", alertsAt))
+
+        now = alertsAt
+        assertEquals(PushClaim.Duplicate, ledger.claimForPush("fired"))
+    }
+
+    @Test
+    fun theAppsOwnPendingClaimCanBeRenewedOrGivenBack() {
+        val file = AtomicBytesFile(tempFile("ledger-reminder.json"))
+        val ledger = ledger(file)
+        val key = "owui:a|calendar:e:1"
+        val later = now + 600_000
+        assertTrue(ledger.claimReminder(key, "7", later))
+        // Each sync asks again for a reminder it keeps, and a replacement takes
+        // the place of the one it replaces.
+        assertTrue(ledger.claimReminder(key, "7", later))
+        assertTrue(ledger(file).claimReminder(key, "9", later))
+
+        // Not handed over: given back, so a push for that start alerts.
+        val reread = ledger(file)
+        reread.releaseReminder(key, "7")
+        assertEquals("9", reread.claimsFor("owui:a").single().localNotificationId)
+        reread.releaseReminder(key, "9")
+        assertEquals(PushClaim.Claimed, reread.claimForPush(key))
+
+        // A take-over that was not shown gives the reminder its claim back; one
+        // that was shown is not the app's to give back.
+        val pending = "owui:a|calendar:e:2"
+        assertTrue(reread.claimReminder(pending, "3", later))
+        assertEquals(PushClaim.TakesOverPending("3"), reread.claimForPush(pending))
+        reread.release(pending)
+        assertTrue(reread.claimReminder(pending, "3", later))
+        assertEquals(PushClaim.TakesOverPending("3"), reread.claimForPush(pending))
+        reread.releaseReminder(pending, "3")
+        assertEquals(PushClaim.Duplicate, ledger(file).claimForPush(pending))
+    }
+
+    @Test
     fun aReleasedPushClaimFreesTheKey() {
         val file = AtomicBytesFile(tempFile("ledger-release.json"))
         val ledger = ledger(file)
