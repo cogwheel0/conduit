@@ -31,7 +31,8 @@ interface PushDelivery {
  * 3. Drop it if the user turned push, this kind or this account off.
  * 4. Claim the dedup key, unless something already showed this message.
  * 5. In the foreground, Dart decides (banner or nothing); it routes the push
- *    as already claimed. Otherwise, or when Dart does not take it, post.
+ *    as already claimed. Otherwise, or when Dart does not take it, post. A
+ *    quiet one is posted, never handed to Dart, which would alert.
  *
  * Removing an account and changing settings happen on the main thread, so
  * steps 1 and 3 run again there, right before claiming and before posting.
@@ -42,6 +43,7 @@ class PushReceiverCore(
     private val config: PushConfigStore,
     private val ledger: PushLedger,
     private val delivery: PushDelivery,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     fun handle(sid: String, body: ByteArray) {
         val subscription = subscriptions(sid) ?: return delivery.dropped("unknown subscription")
@@ -72,7 +74,7 @@ class PushReceiverCore(
                 delivery.dropped("already shown")
                 return@runOnMain
             }
-            if (delivery.canForwardToApp()) {
+            if (delivery.canForwardToApp() && !content.quiet) {
                 delivery.forwardToApp(sid, scope, payload.json) { taken ->
                     if (taken) return@forwardToApp
                     // And again: Dart may have taken a while to answer.
@@ -101,7 +103,7 @@ class PushReceiverCore(
             delivery.dropped("subscription removed")
             return null
         }
-        return when (val decision = PushPresenter.decide(scope, payload, config.config())) {
+        return when (val decision = PushPresenter.decide(scope, payload, config.config(), nowMillis())) {
             is PushDecision.Drop -> {
                 delivery.dropped(decision.reason)
                 null

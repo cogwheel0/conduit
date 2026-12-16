@@ -41,6 +41,8 @@ data class PushDisplayConfig(
         const val CRON_TITLE = "cronTitle"
         const val TEST_TITLE = "testTitle"
         const val TEST_BODY = "testBody"
+        const val WAITING_TITLE = "waitingTitle"
+        const val WAITING_BODY = "waitingBody"
 
         val DEFAULT_STRINGS = mapOf(
             FALLBACK_TITLE to "Conduit",
@@ -52,6 +54,8 @@ data class PushDisplayConfig(
             CRON_TITLE to "Scheduled task finished",
             TEST_TITLE to "Push notifications work",
             TEST_BODY to "This test notification was end-to-end encrypted.",
+            WAITING_TITLE to "A chat is waiting",
+            WAITING_BODY to "Waiting for your answer",
         )
 
         /**

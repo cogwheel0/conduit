@@ -72,9 +72,9 @@ def rfc8291() -> dict:
 DEBUG_SID = wp.b64u_encode(b"conduit-debug-v1")
 
 
-def _case(name, sid_label, scope, payload_obj, *, sid=None):
-    ua_private, ua_public = _keypair(f"{name}:ua")
-    auth = _seed(f"{name}:auth", 16)
+def _case(name, sid_label, scope, payload_obj, *, sid=None, keys=None):
+    ua_private, ua_public = _keypair(f"{keys or name}:ua")
+    auth = _seed(f"{keys or name}:auth", 16)
     as_private = _seed(f"{name}:as")
     salt = _seed(f"{name}:salt", 16)
     plaintext = cp.encode_fitting(payload_obj)
@@ -159,6 +159,22 @@ def cp1() -> dict:
                 dedup_key="cron:a1b2c3d4e5f6:1760000000", group="cron:a1b2c3d4e5f6", ts=TS,
             ),
         ),
+        # Encrypted to the debug subscription (the `test` case's keys), so a Debug build decrypts it
+        # where the notification service extension runs: a device, not the simulator.
+        _case(
+            "hermes_waiting",
+            "debug",
+            "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",
+            cp.build(
+                "waiting", "hermes",
+                ids={"session": "20261010_101500_ab12cd"},
+                title="Refactor plan", body="",
+                dedup_key="hermes:20261010_101500_ab12cd:waiting:9f8e7d6c",
+                group="hermes:20261010_101500_ab12cd", ts=TS,
+            ),
+            sid=DEBUG_SID,
+            keys="test",
+        ),
         _case(
             "test",
             "debug",
@@ -197,7 +213,8 @@ def cp1() -> dict:
         "description": "cp/1 payloads encrypted with fixed keys. Decrypt `body` with `ua_private` and `auth`; "
         "the result must equal `plaintext` byte for byte.",
         "debug_subscription": {
-            "description": "Seeded into debug builds so `xcrun simctl push` fixtures decrypt.",
+            "description": "Seeded into debug builds, so the fixtures encrypted to it decrypt where the "
+            "notification service extension runs: a device, not the simulator.",
             "sid": DEBUG_SID,
             "ua_private": wp.b64u_encode(debug_private),
             "ua_public": wp.b64u_encode(debug_public),

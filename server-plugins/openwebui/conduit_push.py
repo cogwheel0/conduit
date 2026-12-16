@@ -228,7 +228,7 @@ def topic(auth: bytes, dedup_key: str) -> str:
     return b64u_encode(digest)[:22]
 
 
-TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300}
+TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300, "waiting": 86400}
 
 
 def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
@@ -255,7 +255,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test")
+KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
 SOURCES = ("owui", "hermes")
 ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
@@ -380,7 +380,9 @@ def build(
         "src": src,
         "ids": {key: str(value) for key, value in ids.items() if key in ID_KEYS and value is not None},
         "t": clip(title, TITLE_LIMIT),
-        "b": clip(clean_text(body) if clean else body, BODY_LIMIT),
+        # A waiting prompt's text never leaves the server (PROTOCOL section 2):
+        # whatever a sender passes, the body is empty, and the push still goes.
+        "b": "" if kind == "waiting" else clip(clean_text(body) if clean else body, BODY_LIMIT),
         "ts": int(ts if ts is not None else time.time()),
         "dk": dedup_key,
     }

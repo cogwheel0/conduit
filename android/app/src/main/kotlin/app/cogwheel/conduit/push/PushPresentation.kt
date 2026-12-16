@@ -11,6 +11,11 @@ data class PushNotificationContent(
     /** The account or connection name, when the user has several. */
     val subtitle: String?,
     val silent: Boolean,
+    /**
+     * A waiting prompt too old to answer (PROTOCOL section 7): posted without
+     * sound or heads-up, and never handed to Dart, which would alert.
+     */
+    val quiet: Boolean = false,
     /** The lock-screen stand-in when the user hides sensitive content. */
     val publicTitle: String,
     val publicBody: String,
@@ -26,12 +31,23 @@ sealed class PushDecision {
 object PushPresenter {
     fun tag(scope: String, dedupKey: String): String = "$scope|$dedupKey"
 
-    fun decide(scope: String, payload: PushPayload, config: PushDisplayConfig): PushDecision {
+    /** A waiting prompt older than this has very likely expired on its server. */
+    const val WAITING_FRESH_FOR_MILLIS = 15 * 60_000L
+
+    fun decide(
+        scope: String,
+        payload: PushPayload,
+        config: PushDisplayConfig,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): PushDecision {
         if (!config.enabled) return PushDecision.Drop("push disabled")
         if (payload.kind !in config.enabledKinds) return PushDecision.Drop("kind ${payload.kind} disabled")
         if (scope in config.disabledScopes) return PushDecision.Drop("scope disabled")
 
         val isTest = payload.kind == PushPayload.KIND_TEST
+        val lateWaiting = payload.kind == PushPayload.KIND_WAITING &&
+            payload.timestamp > 0 &&
+            nowMillis - payload.timestamp * 1000 > WAITING_FRESH_FOR_MILLIS
         return PushDecision.Show(
             PushNotificationContent(
                 tag = tag(scope, payload.dedupKey),
@@ -43,7 +59,8 @@ object PushPresenter {
                 } else {
                     null
                 },
-                silent = !config.sound,
+                silent = !config.sound || lateWaiting,
+                quiet = lateWaiting,
                 publicTitle = config.string(PushDisplayConfig.FALLBACK_TITLE),
                 publicBody = config.string(PushDisplayConfig.FALLBACK_BODY),
                 timestampMillis = payload.timestamp.takeIf { it > 0 }?.let { it * 1000 },
@@ -65,12 +82,15 @@ object PushPresenter {
                 PushPayload.KIND_REPLY_FAILED -> PushDisplayConfig.REPLY_FAILED_TITLE
                 PushPayload.KIND_CHANNEL -> PushDisplayConfig.CHANNEL_TITLE
                 PushPayload.KIND_CRON -> PushDisplayConfig.CRON_TITLE
+                PushPayload.KIND_WAITING -> PushDisplayConfig.WAITING_TITLE
                 else -> PushDisplayConfig.FALLBACK_TITLE
             }
         )
     }
 
     private fun body(payload: PushPayload, config: PushDisplayConfig): String {
+        // Never the server's text for a waiting prompt: the prompt stays on the server.
+        if (payload.kind == PushPayload.KIND_WAITING) return config.string(PushDisplayConfig.WAITING_BODY)
         val body = payload.body.trim()
         if (body.isNotEmpty()) return body
         return if (payload.kind == PushPayload.KIND_REPLY_FAILED) {

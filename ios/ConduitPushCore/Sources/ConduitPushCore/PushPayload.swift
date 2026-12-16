@@ -20,6 +20,7 @@ public struct PushPayload: Equatable {
     case channel
     case cron
     case test
+    case waiting
   }
 
   public static let version = 1

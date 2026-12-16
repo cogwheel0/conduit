@@ -119,7 +119,7 @@ final class NotificationService: UNNotificationServiceExtension {
     content.body = shown.body
     content.threadIdentifier = shown.threadIdentifier
     content.sound = shown.playsSound ? .default : nil
-    content.interruptionLevel = .active
+    content.interruptionLevel = shown.quiet ? .passive : .active
     content.userInfo = PushNotificationUserInfo.decrypted(
       original.userInfo, delivery: delivery, tapKey: tapKey, repeated: repeated)
     return content

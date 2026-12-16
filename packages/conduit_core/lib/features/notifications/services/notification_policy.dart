@@ -99,6 +99,7 @@ bool notificationKindEnabled(
     _ => settings.notificationCalendarEnabled,
   },
   NotificationKind.pushTest => false,
+  NotificationKind.chatWaiting => true,
 };
 
 bool notificationAlertsEnabled(

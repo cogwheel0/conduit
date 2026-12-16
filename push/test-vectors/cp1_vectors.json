@@ -1,7 +1,7 @@
 {
   "description": "cp/1 payloads encrypted with fixed keys. Decrypt `body` with `ua_private` and `auth`; the result must equal `plaintext` byte for byte.",
   "debug_subscription": {
-    "description": "Seeded into debug builds so `xcrun simctl push` fixtures decrypt.",
+    "description": "Seeded into debug builds, so the fixtures encrypted to it decrypt where the notification service extension runs: a device, not the simulator.",
     "sid": "Y29uZHVpdC1kZWJ1Zy12MQ",
     "ua_private": "jQaEF1R2h2aWPkHD-fyVKtv1gL_66x3eyA6yCm1O_8Y",
     "ua_public": "BLsnOBX-TWxpPtq6p8k4WxmbdMxXvDrDN-HW7Ejc_9J0CZ-Y4XjGwYXshQNZ-Xi5kweXlzK4fKR_oDTe46Iz4HY",
@@ -153,6 +153,34 @@
       "bucket": 512,
       "app_dedup_key": "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a|cron:a1b2c3d4e5f6:1760000000",
       "topic": "CRBw_DszvcjpaPkmAQRZn4"
+    },
+    {
+      "name": "hermes_waiting",
+      "sid": "Y29uZHVpdC1kZWJ1Zy12MQ",
+      "scope": "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",
+      "ua_private": "jQaEF1R2h2aWPkHD-fyVKtv1gL_66x3eyA6yCm1O_8Y",
+      "ua_public": "BLsnOBX-TWxpPtq6p8k4WxmbdMxXvDrDN-HW7Ejc_9J0CZ-Y4XjGwYXshQNZ-Xi5kweXlzK4fKR_oDTe46Iz4HY",
+      "auth": "ts_L89r93mta2NOxht410A",
+      "as_private": "nK-ui4xXV8BAc4ZgeOhTUoisAfilEOubvCx5wiAAGAk",
+      "salt": "2JWwq-3TmQJCLufoKzXmsA",
+      "payload": {
+        "v": 1,
+        "k": "waiting",
+        "src": "hermes",
+        "ids": {
+          "session": "20261010_101500_ab12cd"
+        },
+        "t": "Refactor plan",
+        "b": "",
+        "ts": 1760000000,
+        "dk": "hermes:20261010_101500_ab12cd:waiting:9f8e7d6c",
+        "g": "hermes:20261010_101500_ab12cd"
+      },
+      "plaintext": "eyJ2IjoxLCJrIjoid2FpdGluZyIsInNyYyI6Imhlcm1lcyIsImlkcyI6eyJzZXNzaW9uIjoiMjAyNjEwMTBfMTAxNTAwX2FiMTJjZCJ9LCJ0IjoiUmVmYWN0b3IgcGxhbiIsImIiOiIiLCJ0cyI6MTc2MDAwMDAwMCwiZGsiOiJoZXJtZXM6MjAyNjEwMTBfMTAxNTAwX2FiMTJjZDp3YWl0aW5nOjlmOGU3ZDZjIiwiZyI6Imhlcm1lczoyMDI2MTAxMF8xMDE1MDBfYWIxMmNkIn0",
+      "body": "2JWwq-3TmQJCLufoKzXmsAAAEABBBCIyHoXph08ouCETvP4sKJHr4TNyuMsbTJWj4j-8Gz4j3REmz_D-97gUqimhcor7lGlVtWpqZAMh0XYF7HG9YngrYsz6vfknnNClrtnmpeO3xn5cJMWB_eldTbwAEqhiEULWL1FmEq7UDQng4DEsc2t8EzIqNtkrebO82o_SBSeMJ4AQS034fI3F5e4zxmiqVEBW40bihPQS9xkzaYOURD2egYEOBTXX2miBU2J3xStFCihuxRKNJRag_kW7hpvNjEcmeg3ov_W_E0H9i0NpGCSWJfCV0jBM4I3BMPhnP0o97U6g47Ip7f5JP3q8nye6bhAaLjenqgtyY5_MO1f6MU2uFgFa_09_AleaOxo8fftigia_OcxfVSV9_Zn_uKQ5w5o8mOrQ18lyBglOyBf3NclGT9xpsqj-LJEtNjalxUA1mRfjiHQTGn9ayaAuVhod7RDPSyM1cXA1RIYK3cJL3XkxEcgA2FD471VEA8HGc744eSIF7DgUWqPZoTDc8eNqHIJVIWdUTY1Nyrk4OJgj1DERXp-Mc6RRBBs0cWFC4gsnkg2peNE8yN-l9-W5fuJ_3l98Vc8GLg4LsrftTZyXPQ6cYCDzQlQzU6-V9eP78ljUQc7RWCE_Ui7WIwsN9283CJ5GRVgf6UQK1hl1wh9OBrH0GDD52PPFC82G0NxkfO8Zaxfa9ZtRxjVfNlYK8vxNZuZXe2CsX0I23Sj0kRbnuGIukV95DWPnlA6LlEq08d-5dXrlWeDRS8QznKgahImZbg",
+      "bucket": 512,
+      "app_dedup_key": "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a|hermes:20261010_101500_ab12cd:waiting:9f8e7d6c",
+      "topic": "Kj7_6tNFzvT3b7YdB3e2ot"
     },
     {
       "name": "test",

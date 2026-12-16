@@ -47,6 +47,11 @@ enum NotificationKind {
   @JsonValue('push_test')
   pushTest,
 
+  /// A chat is waiting for the user's answer (an approval or a question).
+  /// It says only which chat: the device writes the line it shows.
+  @JsonValue('chat_waiting')
+  chatWaiting,
+
   /// An Open WebUI calendar event's alert, which the app schedules itself
   /// (`CalendarReminderScheduler`): only a tap on one is told by this kind.
   @JsonValue('calendar_alert')
@@ -62,6 +67,7 @@ extension NotificationKindWireName on NotificationKind {
     NotificationKind.replyFailed => 'reply_failed',
     NotificationKind.scheduledTask => 'scheduled_task',
     NotificationKind.pushTest => 'push_test',
+    NotificationKind.chatWaiting => 'chat_waiting',
     NotificationKind.calendarAlert => 'calendar_alert',
   };
 

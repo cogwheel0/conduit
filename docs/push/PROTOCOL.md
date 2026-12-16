@@ -40,6 +40,8 @@ The server stores a subscription as:
   replies to chats whose completion request carried a User-Agent of `Conduit` or `Conduit/…`
   (the app sends the bare name until it has read its own version).
 - `seen` is refreshed by every subscribe. Servers drop entries not seen for 30 days.
+- A server sends a kind only to subscriptions whose `events` list it, so a device never
+  receives a kind it doesn't know.
 
 ## 2. Inner payload
 
@@ -55,7 +57,7 @@ The plaintext is compact UTF-8 JSON:
 | Key | Type | Meaning |
 |---|---|---|
 | `v` | int | Always `1`. Devices drop any other version. |
-| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, or `test` |
+| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `test`, or `waiting` (a chat waits for the user's answer; `b` is always empty) |
 | `src` | string | `owui` or `hermes` |
 | `ids` | object | Any of `chat`, `msg`, `channel`, `session`, `turn`, `job`, `run` (strings) |
 | `t` | string | Title, at most 100 code points. May be empty. |
@@ -79,6 +81,7 @@ then collapse whitespace, then cut on code points and append `…`.
 | Open WebUI reply or failure | `chat:<chatId>:<messageId>` | `chat:<chatId>` |
 | Open WebUI channel message | `channel:<channelId>:<messageId>` | `channel:<channelId>` |
 | Hermes reply or failure | `hermes:<sessionId>:<turnId>` | `hermes:<sessionId>` |
+| Hermes waiting prompt | `hermes:<sessionId>:waiting:<requestId>` | `hermes:<sessionId>` |
 | Hermes scheduled task | `cron:<jobId>:<runId>` | `cron:<jobId>` |
 | Open WebUI scheduled task (automation) | `cron:<automationId>:<runId>` | `cron:<automationId>` |
 | Test | `test:<nonce>` | none |
@@ -115,7 +118,7 @@ bytes.
 |---|---|
 | `Content-Encoding` | `aes128gcm` |
 | `Content-Type` | `application/octet-stream` |
-| `TTL` | seconds: `reply`, `reply_failed` and `channel` 86400; `cron` 259200; `test` 300 |
+| `TTL` | seconds: `reply`, `reply_failed`, `channel` and `waiting` 86400; `cron` 259200; `test` 300 |
 | `Urgency` | `high`, or `normal` for `cron` |
 | `Topic` | first 22 chars of `base64url(HMAC-SHA256(auth, dk))` |
 
@@ -237,7 +240,10 @@ the same body to it. The connector instance is the `sid`.
    with its decrypted content, silently and as passive, because a push with
    the same `Topic` replaces the earlier notification on screen.
 6. Show it: title `t` (or a localized fallback for the kind), body `b`, and the
-   account label as the subtitle when more than one account is subscribed.
+   account label as the subtitle when more than one account is subscribed. A
+   `waiting` push shows a fixed line written on the device instead of `b`, and
+   when its `ts` is more than 15 minutes old it is shown quietly (no sound or
+   banner), because the prompt has most likely expired.
    The thread or group is `<scope>|<g>`, so one server can't merge its
    notifications into another account's. A tap opens the item in that account;
    on iOS the extension signs the tap so the app only acts on taps it wrote.

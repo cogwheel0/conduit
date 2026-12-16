@@ -128,6 +128,21 @@ void main() {
       check(n.group).equals('hermes:20261010_101500_ab12cd');
     });
 
+    // The prompt stays on the server: the device writes the line it shows.
+    test('a Hermes waiting prompt opens its session, and keeps no text', () {
+      final n = mapCase('hermes_waiting');
+      check(n.kind).equals(NotificationKind.chatWaiting);
+      check(n.sourceId).equals('20261010_101500_ab12cd');
+      check(n.title).equals('Refactor plan');
+      check(n.group).equals('hermes:20261010_101500_ab12cd');
+      final withText = appNotificationFromCp1({
+        ...(cases.singleWhere((c) => c['name'] == 'hermes_waiting')['payload']
+            as Map<String, dynamic>),
+        'b': 'rm -rf ~/work',
+      }, scope: 'hermes:h')!;
+      check(withText.body).equals('');
+    });
+
     test('a Hermes cron result opens its job', () {
       final n = mapCase('hermes_cron');
       check(n.kind).equals(NotificationKind.scheduledTask);

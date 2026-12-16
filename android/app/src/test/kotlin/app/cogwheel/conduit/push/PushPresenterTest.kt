@@ -17,6 +17,8 @@ class PushPresenterTest {
         PushDisplayConfig.CRON_TITLE to "Tâche planifiée",
         PushDisplayConfig.TEST_TITLE to "Test réussi",
         PushDisplayConfig.TEST_BODY to "Chiffré de bout en bout.",
+        PushDisplayConfig.WAITING_TITLE to "Une discussion attend",
+        PushDisplayConfig.WAITING_BODY to "Votre réponse est attendue",
     )
     private val config = PushDisplayConfig.DEFAULT.copy(
         scopeLabels = mapOf("owui:acct-1" to "Work", "owui:acct-2" to "Home"),
@@ -129,5 +131,42 @@ class PushPresenterTest {
         drop("owui_channel_unicode", config.copy(disabledScopes = setOf("owui:acct-2")))
         show("owui_reply", config.copy(disabledScopes = setOf("owui:acct-2")))
         drop("test", config.copy(enabledKinds = emptySet()))
+    }
+
+    private fun showAt(payload: PushPayload, nowMillis: Long, scope: String = "hermes:c1"): PushNotificationContent {
+        val decision = PushPresenter.decide(scope, payload, config, nowMillis)
+        assertTrue("$decision", decision is PushDecision.Show)
+        return (decision as PushDecision.Show).content
+    }
+
+    // A waiting prompt shows the chat's title and a line the device writes:
+    // never text from the server, whatever it sent.
+    @Test
+    fun aWaitingPromptShowsTheChatAndTheDevicesOwnLine() {
+        val (_, waiting) = case("hermes_waiting")
+        val sent = waiting.timestamp * 1000
+        val content = showAt(waiting, sent + 60_000)
+        assertEquals("Refactor plan", content.title)
+        assertEquals("Votre réponse est attendue", content.body)
+        assertEquals("hermes:c1|hermes:20261010_101500_ab12cd", content.group)
+        assertFalse(content.silent)
+
+        val withText = PushPayload.parse(
+            """{"v":1,"k":"waiting","dk":"w","ts":1760000000,"b":"rm -rf ~/work"}""".toByteArray(),
+        )!!
+        val untitled = showAt(withText, sent + 60_000)
+        assertEquals("Une discussion attend", untitled.title)
+        assertEquals("Votre réponse est attendue", untitled.body)
+    }
+
+    // The prompt has very likely expired by then: it lands silently.
+    @Test
+    fun aWaitingPromptOlderThanFifteenMinutesPostsSilently() {
+        val (_, waiting) = case("hermes_waiting")
+        val (_, reply) = case("hermes_reply")
+        val sent = waiting.timestamp * 1000
+        assertFalse(showAt(waiting, sent + 15 * 60_000).silent)
+        assertTrue(showAt(waiting, sent + 15 * 60_000 + 1_000).silent)
+        assertFalse(showAt(reply, sent + 24 * 60 * 60_000).silent)
     }
 }

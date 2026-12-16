@@ -34,4 +34,6 @@ Map<String, String> pushDisplayStrings(AppLocalizations l10n) => {
   'cronTitle': l10n.pushCronTitle,
   'testTitle': l10n.pushTestTitle,
   'testBody': l10n.pushTestBody,
+  'waitingTitle': l10n.pushWaitingTitle,
+  'waitingBody': l10n.notificationWaitingBody,
 };
