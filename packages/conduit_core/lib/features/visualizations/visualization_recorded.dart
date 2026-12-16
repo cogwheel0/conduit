@@ -18,6 +18,7 @@ final class RecordedVisualization {
   RecordedVisualization({
     required this.arguments,
     required this.result,
+    required this.resultStatus,
     required this.status,
   });
 
@@ -27,6 +28,9 @@ final class RecordedVisualization {
   /// The server's answer to the call, as Conduit writes a result into the
   /// answer's content; empty before one.
   final String result;
+
+  /// The status of the item that holds [result]; empty before one.
+  final String resultStatus;
 
   final String status;
 
@@ -51,6 +55,7 @@ final class RecordedVisualization {
     toolId: kRenderVisualizationToolId,
     arguments: argumentsFor(shownArguments),
     result: result,
+    resultStatus: resultStatus,
     status: status,
     decoder: decoder,
   )!;
@@ -60,10 +65,11 @@ final class RecordedVisualization {
       other is RecordedVisualization &&
       other.arguments == arguments &&
       other.result == result &&
+      other.resultStatus == resultStatus &&
       other.status == status;
 
   @override
-  int get hashCode => Object.hash(arguments, result, status);
+  int get hashCode => Object.hash(arguments, result, resultStatus, status);
 }
 
 /// The visualizations [output], an answer's Open WebUI `output`, records,
@@ -93,6 +99,7 @@ Map<String, RecordedVisualization> recordedVisualizations(
         () => RecordedVisualization(
           arguments: preview.arguments,
           result: '',
+          resultStatus: '',
           status: preview.status ?? '',
         ),
       );
@@ -113,6 +120,7 @@ Map<String, RecordedVisualization> recordedVisualizations(
       result: answer == null
           ? ''
           : encodeStructuredJson(answer['output'] ?? answer['content']) ?? '',
+      resultStatus: answer?['status']?.toString() ?? '',
       status: item['status']?.toString() ?? '',
     );
   }

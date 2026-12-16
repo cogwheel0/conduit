@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
@@ -32,12 +33,14 @@ List<MessageToolCall> _calls(String content) => [
 String _content(List<Map<String, Object?>> output) =>
     renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
 
-VisualizationCall? _visualization(MessageToolCall call) => visualizationCallOf(
-  toolId: call.toolId,
-  arguments: call.arguments,
-  result: call.result,
-  status: call.status,
-);
+/// The visualization [call] draws, read as every UI reads it: from what
+/// [output] recorded for it.
+VisualizationCall? _visualization(
+  MessageToolCall call,
+  List<Map<String, Object?>> output,
+) => recordedVisualizations(
+  output.map(Map<String, dynamic>.of).toList(),
+)[call.id]?.read(call.arguments);
 
 Map<String, Object?> _call({
   Object? arguments,
@@ -64,9 +67,10 @@ Map<String, Object?> _result(Object? output) => {
 void main() {
   group('recognised', () {
     test('from Open WebUI\'s structured output, once accepted', () {
-      final call = _calls(_content([_call(), _result(_accepted)])).single;
+      final output = [_call(), _result(_accepted)];
+      final call = _calls(_content(output)).single;
       expect(
-        _visualization(call),
+        _visualization(call, output),
         const VisualizationCall(
           title: 'Tide heights',
           html: _chart,
@@ -75,6 +79,17 @@ void main() {
           showsToolRow: false,
         ),
       );
+      for (final status in ['in_progress', 'failed', null]) {
+        final unfinished = [
+          _call(),
+          {..._result(_accepted), 'status': status},
+        ];
+        expect(
+          _visualization(call, unfinished)?.state,
+          VisualizationState.streaming,
+          reason: '$status',
+        );
+      }
     });
 
     test('while its arguments stream, as the part safe to show', () {
@@ -82,11 +97,10 @@ void main() {
         0,
         _arguments.indexOf('canvas id') + 3,
       );
-      final call = _calls(
-        _content([_call(arguments: partial, status: 'in_progress')]),
-      ).single;
+      final output = [_call(arguments: partial, status: 'in_progress')];
+      final call = _calls(_content(output)).single;
       expect(
-        _visualization(call),
+        _visualization(call, output),
         const VisualizationCall(
           title: 'Tide heights',
           html: '<div class="chart-container">',
@@ -121,22 +135,21 @@ void main() {
       };
       final call = _calls(_content([dispatcher])).single;
       expect(call.id, 'call_9');
-      expect(_visualization(call)?.state, VisualizationState.streaming);
-      expect(_visualization(call)?.title, 'Tide heights');
+      expect(
+        _visualization(call, [dispatcher])?.state,
+        VisualizationState.streaming,
+      );
+      expect(_visualization(call, [dispatcher])?.title, 'Tide heights');
     });
 
     test('not for any other call, nor a tool of the same name', () {
-      final otherTool = _calls(
-        _content([_call(toolId: 'builtin:execute_code'), _result(_accepted)]),
-      ).single;
-      expect(_visualization(otherTool), isNull);
-      final userTool = _calls(
-        _content([
-          {..._call(), 'tool_type': 'function', 'tool_id': 'my_charts'},
-          _result(_accepted),
-        ]),
-      ).single;
-      expect(_visualization(userTool), isNull);
+      final other = [_call(toolId: 'builtin:execute_code'), _result(_accepted)];
+      expect(_visualization(_calls(_content(other)).single, other), isNull);
+      final user = [
+        {..._call(), 'tool_type': 'function', 'tool_id': 'my_charts'},
+        _result(_accepted),
+      ];
+      expect(_visualization(_calls(_content(user)).single, user), isNull);
     });
   });
 
@@ -363,6 +376,7 @@ void main() {
       toolId: kRenderVisualizationToolId,
       arguments: arguments.isEmpty ? _arguments : arguments,
       result: result,
+      resultStatus: 'completed',
       status: status,
     )!;
 

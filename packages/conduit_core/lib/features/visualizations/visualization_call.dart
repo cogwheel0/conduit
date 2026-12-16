@@ -96,10 +96,11 @@ final class VisualizationCall {
 /// The call is read from the attributes of a `tool_calls` details block
 /// that Conduit's rendering of Open WebUI's structured `output` wrote:
 /// [toolId] is `tool_id`, [arguments] and [result] are as written (either
-/// may be a JSON string holding the text), and [status] is the call's
-/// status. Read a call only through `RecordedVisualization.read`, from
-/// what the answer's `output` recorded; one written into the answer's text
-/// is an ordinary tool call.
+/// may be a JSON string holding the text), [resultStatus] is the status of
+/// the item that holds [result], and [status] is the call's status. Read a
+/// call only through `RecordedVisualization.read`, from what the answer's
+/// `output` recorded; one written into the answer's text is an ordinary
+/// tool call.
 ///
 /// A [decoder] kept for the same call reads streamed arguments
 /// incrementally; without one they are read from the start.
@@ -107,6 +108,7 @@ VisualizationCall? visualizationCallOf({
   required String toolId,
   required String arguments,
   required String result,
+  required String resultStatus,
   required String? status,
   VisualizationArgumentDecoder? decoder,
 }) {
@@ -117,8 +119,10 @@ VisualizationCall? visualizationCallOf({
   final complete = raw.trimRight().endsWith('}')
       ? parseVisualizationArguments(raw)
       : null;
+  // As the web client's `acceptedResult`, only a completed result accepts.
   final accepted =
       complete != null &&
+      resultStatus == 'completed' &&
       !_toolRowStatuses.contains(status) &&
       _isAccepted(result, status);
   final state = accepted
