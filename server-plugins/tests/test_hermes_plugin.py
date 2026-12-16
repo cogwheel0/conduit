@@ -665,6 +665,292 @@ def test_api_server_reply_pushes_only_while_watched(env):
     assert env.relay.requests == []
 
 
+def _make_lineage_db(home: Path, rows, *, created_source: bool = True) -> None:
+    """``state.db`` with Hermes's lineage and recency columns: rows of ``(id, parent, end_reason,
+    model_config)``, and optionally a dict of ``started_at``, ``ended_at``, ``last_activity_at`` and
+    ``messages`` (their timestamps) and ``created_source``. By default each row starts after the one
+    before it, and a row with an ``end_reason`` has ended. Without ``created_source`` the store is a
+    Hermes 0.21.x one, from before that column."""
+    conn = sqlite3.connect(home / "state.db")
+    conn.execute(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, model_config TEXT,"
+        " parent_session_id TEXT, end_reason TEXT, started_at REAL, ended_at REAL,"
+        " last_activity_at REAL" + (", created_source TEXT" if created_source else "") + ")")
+    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, timestamp REAL)")
+    for index, (sid, parent, end_reason, model_config, *more) in enumerate(rows):
+        times = more[0] if more else {}
+        started = times.get("started_at", 1_760_000_000.0 + index)
+        ended = times.get("ended_at", started + 0.5 if end_reason else None)
+        values = (sid, f"Title of {sid}", model_config, parent, end_reason, started, ended,
+                  times.get("last_activity_at"))
+        if created_source:
+            values += (times.get("created_source"),)
+        conn.execute(f"INSERT INTO sessions VALUES (?, ?, 'api_server', {', '.join('?' * (len(values) - 2))})",
+                     values)
+        for stamp in times.get("messages", ()):
+            conn.execute("INSERT INTO messages (session_id, timestamp) VALUES (?, ?)", (sid, stamp))
+    conn.commit()
+    conn.close()
+
+
+def _compressed_chain(length: int):
+    """``api-0`` compressed into ``api-1``, ``api-1`` into ``api-2``, and so on."""
+    return [(f"api-{i}", f"api-{i - 1}" if i else None, "compression" if i < length - 1 else None, None)
+            for i in range(length)]
+
+
+def test_api_server_reply_in_a_compression_child_pushes_as_the_watched_chat(env):
+    # Hermes moves a compressed chat to a new session mid-turn; Conduit watched the one it asked for.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-2", turn="api-2:task:t1")
+    [request] = env.relay.requests
+    payload = device.open(request)
+    assert payload["ids"]["session"] == "api-0"
+    assert payload["g"] == "hermes:api-0"
+    assert payload["t"] == "Title of api-0"
+
+
+def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, caplog):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(2))
+    caplog.set_level(logging.INFO)
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
+    assert "api-1" not in caplog.text
+
+
+@pytest.mark.parametrize("state", ["missing", "older"])
+def test_api_server_reply_without_lineage_columns_behaves_as_before(env, state):
+    env.subscribe(Device("a"))
+    if state == "older":
+        _make_state_db(env.home, "api-1", "No lineage here")
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+
+
+def test_lineage_lookup_stops_after_its_hop_bound(env, monkeypatch):
+    # The hop bound alone: the time budget has its own test.
+    monkeypatch.setattr(env.hooks, "LINEAGE_BUDGET", 60.0)
+    device = Device("a")
+    env.subscribe(device)
+    bound = env.hooks.MAX_LINEAGE_HOPS
+    _make_lineage_db(env.home, _compressed_chain(bound + 2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session=f"api-{bound}")
+    assert len(env.relay.requests) == 1
+    env.relay.requests.clear()
+    _turn(env, platform="api_server", session=f"api-{bound + 1}")
+    assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
+def test_lineage_lookup_does_not_follow_a_fork(env, marker):
+    # A branch, delegate or reset child of a compressed session is its own chat.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-1", "api-0", None, json.dumps({marker: "api-0"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
+def test_lineage_lookup_stops_where_hermes_tip_walk_stops(env, marker):
+    # A worker's compression copies its parent's fork marker onto the
+    # continuation (`persistence/sqlite/workers/_compression.py`), and
+    # Hermes's tip walk (`_CHAIN_STEP_SQL`) does not step onto a child with
+    # any marker: the chat stays listed and run as api-b, without api-c's reply.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-a", None, None, None),
+        ("api-b", "api-a", "compression", json.dumps({marker: "api-a"})),
+        ("api-c", "api-b", None, json.dumps({marker: "api-a"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-b", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
+    assert env.relay.requests == []
+
+
+def test_lineage_lookup_reaches_a_watched_branch_from_its_compression_child(env):
+    # The agent's compression gives the continuation its own model_config
+    # (`agent/conversation_compression.py`), with no fork marker: Hermes's tip
+    # walk steps from the branch api-b onto api-c.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-a", None, None, None),
+        ("api-b", "api-a", "compression", json.dumps({"_branched_from": "api-a"})),
+        ("api-c", "api-b", None, json.dumps({"max_iterations": 90})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-b", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-b"
+
+
+def test_lineage_lookup_skips_a_sibling_the_chain_does_not_go_through(env):
+    # Hermes's tip walk prefers the child that continued the chain over a
+    # stale sibling (a late websocket's), so the chat lives on in api-1's line.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-1", "api-0", "compression", None),
+        ("api-2", "api-1", None, None),
+        ("api-stale", "api-0", None, None),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-stale")
+    assert env.relay.requests == []
+    _turn(env, platform="api_server", session="api-2")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("reply_in, pushed", [("api-live", True), ("api-reaped", False)])
+def test_lineage_lookup_prefers_the_live_continuation_to_a_closed_one(env, reply_in, pushed):
+    # A closed sibling (a late websocket's, reaped) ranks below the open
+    # continuation in Hermes's tip walk, however recently it was active.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-live", "api-0", None, None, {"last_activity_at": 1_760_000_100.0}),
+        ("api-reaped", "api-0", "ws_orphan_reap", None, {"last_activity_at": 1_760_000_900.0}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session=reply_in)
+    assert len(env.relay.requests) == (1 if pushed else 0)
+
+
+@pytest.mark.parametrize("times, pushed", [
+    # The other live child was active more recently.
+    ({"last_activity_at": 1_760_000_100.0}, False),
+    # Its heartbeat lags; the reply's newest message is newer.
+    ({"last_activity_at": 1_760_000_100.0, "messages": [1_760_000_950.0]}, True),
+    # Nothing recorded: the later start wins, as `started_at` breaks the tie.
+    ({"started_at": 1_760_000_500.0}, True),
+])
+def test_lineage_lookup_ranks_live_continuations_by_last_activity(env, times, pushed):
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-reply", "api-0", None, None, times),
+        ("api-other", "api-0", None, None, {"started_at": 1_760_000_200.0,
+                                             "last_activity_at": 1_760_000_900.0}
+         if "last_activity_at" in times else {"started_at": 1_760_000_200.0}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-reply")
+    assert len(env.relay.requests) == (1 if pushed else 0)
+
+
+def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(env):
+    # A worker's first segment whose marker a continue rewrote to name its
+    # delegator's newer segment (`_first_segments_not_marked_with_their_parent`
+    # in Hermes's `persistence/sqlite/_schema_ddl.py`) is the worker's own run.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-d", None, "compression", None),
+        ("api-d2", "api-d", None, None),
+        ("api-w", "api-d", None, json.dumps({"_delegate_from": "api-d2"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-d", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-w")
+    assert env.relay.requests == []
+
+
+def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
+    # The lookup runs on the two send threads every profile shares: a reply
+    # nobody watches must not hold one while Hermes writes `state.db`.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(3))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    writer = sqlite3.connect(env.home / "state.db")
+    writer.execute("BEGIN EXCLUSIVE")
+    caplog.set_level(logging.INFO)
+    try:
+        started = time.monotonic()
+        _turn(env, platform="api_server", session="api-2")
+        waited = time.monotonic() - started
+    finally:
+        writer.rollback()
+        writer.close()
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
+    assert waited < env.hooks.LINEAGE_BUSY_TIMEOUT + env.hooks.LINEAGE_BUDGET
+
+
+@pytest.mark.parametrize("model_config, pushed", [
+    # A row a subagent created under the chat, with no marker left (an old or
+    # damaged delegate row): Hermes's tip walk does not step onto it.
+    (None, False),
+    # The chat adopted it, so it is the chat's conversation.
+    (json.dumps({"_chat_adopted": True}), True),
+])
+def test_lineage_lookup_does_not_take_a_subagent_row_for_the_chat(env, model_config, pushed):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None, {"created_source": "api_server"}),
+        ("api-sub", "api-0", None, model_config, {"created_source": "subagent"}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-sub")
+    assert len(env.relay.requests) == (1 if pushed else 0)
+
+
+def test_lineage_lookup_walks_a_store_from_before_created_source(env):
+    # Hermes 0.21.x has no `created_source`; its tip walk has no subagent clause.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3), created_source=False)
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-2")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env, monkeypatch):
+    monkeypatch.setattr(env.hooks, "LINEAGE_BUDGET", 60.0)
+    # An app that watches the chat's first session, in a chat Hermes compressed
+    # some 180 times.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(200))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-199")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_lineage_lookup_stops_on_a_cycle(env):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-a", "api-b", "compression", None),
+        ("api-b", "api-a", "compression", None),
+        ("api-c", "api-b", None, None),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
+    assert env.relay.requests == []
+
+
+def test_reply_no_device_wants_is_logged(env, caplog):
+    env.subscribe(Device("cron-only", events=["cron"]))
+    caplog.set_level(logging.INFO)
+    _turn(env)
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply sent=0 (no subscribed device wants it)" in caplog.text
+
+
 @pytest.mark.parametrize("platform", ["cron", "telegram", "cli", "tui", "desktop", "", None])
 def test_other_platforms_never_push_replies(env, platform):
     env.subscribe(Device("a"))

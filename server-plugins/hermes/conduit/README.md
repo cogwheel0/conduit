@@ -105,5 +105,7 @@ Conduit manages its subscription with small JSON requests
   and `GET /api/plugins/conduit/v1/hello`, behind the dashboard's own sign-in.
 
 A reply in an API server session is pushed only while Conduit holds a `watch`
-on that session (at most six hours), so other apps using the same API server
-stay quiet.
+on that session (at most six hours), or on one Hermes compressed it from (the
+plugin reads the session's lineage from `state.db`, read-only), so other apps
+using the same API server stay quiet. Such a reply is pushed as the watched
+session, the chat Conduit knows.
