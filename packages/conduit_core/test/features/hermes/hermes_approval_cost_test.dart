@@ -249,6 +249,70 @@ void main() {
 
   // A sandbox asks for a folder (`kind: access`) or a site (`kind: network`)
   // with no command (Hermes 0.23.4's contract): the card was empty.
+  test('saved text keeps nothing when a secret is past its budget, so no '
+      'reflected prefix of it is kept', () {
+    // Longer than one secret's budget: a prefix of it reflected in the text
+    // cannot be matched to it, so nothing of the text may be kept.
+    final secret = 'tidepool-key-${'7' * 8200}';
+    final reflected = secret.substring(0, 48);
+    for (final text in [
+      'curl -H "X-Key: $reflected" https://example.test',
+      'Use the key $reflected?',
+    ]) {
+      check(
+        because: text.substring(0, 12),
+        hermesRedactPendingDecisionText(text, [secret]),
+      ).isNull();
+    }
+    // Within the budgets, a secret in the text is redacted as before.
+    check(
+      hermesRedactPendingDecisionText('Use the key ab12cd34?', ['ab12cd34']),
+    ).equals('Use the key [REDACTED]?');
+  });
+
+  // A refresh whose text came out empty kept the earlier record's, so a
+  // profile past a budget still had its questions and choices saved.
+  test('a saved decision refreshed past a secret budget keeps none of its '
+      'earlier text', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    Future<void> save(List<String> secrets) =>
+        HermesPendingDecisionStore.upsert(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+          runtimeId: 'runtime-1',
+          requestId: 'srq-1',
+          kind: HermesPendingDesktopDecisionKind.clarification,
+          prompt: 'Which tide table?',
+          choices: const ['Spring', 'Neap'],
+          questions: const [
+            HermesClarifyQuestion(
+              id: 'q1',
+              text: 'Which harbour?',
+              choices: ['North', 'South'],
+            ),
+          ],
+          sensitiveValues: secrets,
+        );
+    Future<HermesPendingDesktopDecision> saved() async =>
+        (await HermesPendingDecisionStore.forSession(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+        )).single;
+
+    await save(const ['ab12cd34']);
+    check((await saved()).questions).length.equals(1);
+    // More secrets than the count budget allows, none in the request id.
+    await save([
+      for (var i = 0; i <= kMaxProviderErrorSecrets; i++) 'synthetic-$i',
+    ]);
+
+    final record = await saved();
+    check(record.prompt).isNull();
+    check(record.choices).isEmpty();
+    check(record.questions).isEmpty();
+  });
+
   group('a folder or site approval', () {
     test('is named by its path or host, with its risk under it', () {
       for (final (payload, summary, target) in [
