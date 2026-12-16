@@ -126,7 +126,7 @@ def payload_for_test(nonce: str) -> Dict[str, Any]:
 
 # -- sending ------------------------------------------------------------------
 
-def _wants(sub: Dict[str, Any], kind: str) -> bool:
+def wants(sub: Dict[str, Any], kind: str) -> bool:
     events = sub.get("events")
     if events is None:
         return kind in DEFAULT_EVENTS
@@ -170,7 +170,7 @@ def deliver(
     if only_sid is not None:
         targets = [s for s in subs if s.get("sid") == only_sid]
     else:
-        targets = [s for s in subs if _wants(s, kind)]
+        targets = [s for s in subs if wants(s, kind)]
     answers = [(s, post(s, push)) for s in targets]
     dead = [(s.get("sid"), s.get("endpoint")) for s, status in answers if status in DEAD_STATUSES]
     pruned = 0

@@ -159,8 +159,9 @@ _prompts_lock = threading.Lock()
 class Dispatcher:
     """A small bounded queue drained by daemon threads (they never block exit)."""
 
-    def __init__(self, workers: int = 2, maxsize: int = 64) -> None:
+    def __init__(self, workers: int = 2, maxsize: int = 64, name: str = "conduit-push") -> None:
         self._workers = workers
+        self._name = name
         self._queue: "queue.Queue[Tuple[Callable[..., Any], tuple]]" = queue.Queue(maxsize=maxsize)
         self._lock = threading.Lock()
         self._pid: Optional[int] = None
@@ -172,7 +173,7 @@ class Dispatcher:
             self._pid = os.getpid()
             for index in range(self._workers):
                 threading.Thread(
-                    target=self._loop, name=f"conduit-push-{index}", daemon=True,
+                    target=self._loop, name=f"{self._name}-{index}", daemon=True,
                 ).start()
 
     def submit(self, fn: Callable[..., Any], *args: Any) -> bool:
@@ -200,15 +201,51 @@ class Dispatcher:
 
 
 dispatcher = Dispatcher()
+# Waiting pushes have their own small lane: a slow endpoint or a burst of prompts can drop a waiting
+# push, never a reply's place in the queue above or a reply's send thread.
+waiting_dispatcher = Dispatcher(workers=1, maxsize=8, name="conduit-push-waiting")
 
 
 class _Scheduler:
-    """Runs ``fn(*args)`` once, ``delay`` seconds from now, on a daemon timer thread."""
+    """Runs ``fn(*args)`` once, ``delay`` seconds after ``call_later``, unless cancelled first. One
+    daemon thread serves every pending key; at most ``_PROMPTS_MAX`` are pending."""
 
-    def call_later(self, delay: float, fn: Callable[..., Any], *args: Any) -> None:
-        timer = threading.Timer(delay, fn, args)
-        timer.daemon = True
-        timer.start()
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._due: Dict[str, Tuple[float, Callable[..., Any], tuple]] = {}
+        self._pid: Optional[int] = None
+
+    def call_later(self, key: str, delay: float, fn: Callable[..., Any], *args: Any) -> None:
+        with self._cond:
+            if self._pid != os.getpid():
+                self._pid = os.getpid()
+                threading.Thread(target=self._loop, name="conduit-push-timer", daemon=True).start()
+            self._due[key] = (time.monotonic() + delay, fn, args)
+            self._cond.notify()
+
+    def cancel(self, key: str) -> None:
+        with self._cond:
+            self._due.pop(key, None)
+
+    def pending(self) -> int:
+        with self._cond:
+            return len(self._due)
+
+    def _loop(self) -> None:
+        while True:
+            with self._cond:
+                now = time.monotonic()
+                ready = [key for key, (at, _, _) in self._due.items() if at <= now]
+                if not ready:
+                    soonest = min((at for at, _, _ in self._due.values()), default=None)
+                    self._cond.wait(None if soonest is None else soonest - now)
+                    continue
+                jobs = [self._due.pop(key) for key in ready]
+            for _, fn, args in jobs:
+                try:
+                    fn(*args)
+                except Exception as error:
+                    logger.warning("conduit push: scheduled check failed (%s)", type(error).__name__)
 
 
 scheduler = _Scheduler()
@@ -366,7 +403,7 @@ def _send_waiting(request_id: str) -> None:
 def _prompt_due(request_id: str) -> None:
     with _prompts_lock:
         due = request_id in _prompts
-    if due and not dispatcher.submit(_send_waiting, request_id):
+    if due and not waiting_dispatcher.submit(_send_waiting, request_id):
         with _prompts_lock:
             _prompts.pop(request_id, None)
 
@@ -378,12 +415,23 @@ def on_human_input_request(
     try:
         if platform not in PUSH_PLATFORMS or not session_id or not request_id:
             return None
-        prompt = _Prompt(str(platform), str(session_id), _hermes_home())
+        home, now = _hermes_home(), time.time()
+        # Cheap checks before anything is scheduled: a device asked for `waiting`, and an API server
+        # session can be watched at all (the send checks which session, lineage included).
+        store = Store(home)
+        if not any(sender.wants(sub, "waiting") for sub in store.subscriptions(now)):
+            return None
+        if platform in WATCHED_ONLY and not store.watched(now):
+            logger.info("conduit push: kind=waiting skipped=unwatched")
+            return None
+        key = str(request_id)
         with _prompts_lock:
             while len(_prompts) >= _PROMPTS_MAX:
-                _prompts.pop(next(iter(_prompts)))
-            _prompts[str(request_id)] = prompt
-        scheduler.call_later(WAITING_GRACE_SECONDS, _prompt_due, str(request_id))
+                oldest = next(iter(_prompts))
+                del _prompts[oldest]
+                scheduler.cancel(oldest)
+            _prompts[key] = _Prompt(str(platform), str(session_id), home)
+        scheduler.call_later(key, WAITING_GRACE_SECONDS, _prompt_due, key)
     except Exception as error:
         logger.warning("conduit push: on_human_input_request hook failed (%s)", type(error).__name__)
     return None
@@ -394,6 +442,7 @@ def on_human_input_resolved(request_id: Any = None, **_: Any) -> None:
     try:
         with _prompts_lock:
             _prompts.pop(str(request_id), None)
+        scheduler.cancel(str(request_id))
     except Exception as error:
         logger.warning("conduit push: on_human_input_resolved hook failed (%s)", type(error).__name__)
     return None

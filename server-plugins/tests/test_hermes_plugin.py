@@ -946,19 +946,29 @@ def test_lineage_lookup_stops_on_a_cycle(env):
 # -- waiting prompts ------------------------------------------------------------
 
 class _Later:
-    """Stands in for the grace timer: runs what is due only when a test says so."""
+    """Stands in for the grace scheduler: runs what is due only when a test says so."""
 
     def __init__(self) -> None:
-        self.calls: list = []
+        self.pending: Dict[str, Any] = {}
 
-    def call_later(self, delay: float, fn: Any, *args: Any) -> None:
-        self.calls.append((delay, fn, args))
+    @property
+    def calls(self) -> list:
+        return list(self.pending.values())
+
+    def call_later(self, key: str, delay: float, fn: Any, *args: Any) -> None:
+        self.pending[key] = (delay, fn, args)
+
+    def cancel(self, key: str) -> None:
+        self.pending.pop(key, None)
+
+    def fire(self) -> None:
+        due, self.pending = self.pending, {}
+        for _, fn, args in due.values():
+            fn(*args)
 
     def run_due(self, env) -> None:
-        calls, self.calls = self.calls, []
-        for _, fn, args in calls:
-            fn(*args)
-        env.hooks.dispatcher.join()
+        self.fire()
+        env.hooks.waiting_dispatcher.join()
 
 
 @pytest.fixture
@@ -1024,7 +1034,7 @@ def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing
             pass
 
     busy = _Busy()
-    monkeypatch.setattr(env.hooks, "dispatcher", busy)
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", busy)
     env.subscribe(Device("wants", events=["waiting"]))
     _ask(env)
     later.run_due(env)
@@ -1033,6 +1043,58 @@ def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing
     for fn, args in busy.queued:
         fn(*args)
     assert env.relay.requests == []
+
+
+def test_prompts_nobody_asked_for_schedule_nothing(env, later):
+    env.subscribe(Device("replies-only", events=["reply", "reply_failed"]))
+    for index in range(20):
+        _ask(env, request=f"req-{index}")
+    # Nothing is watched on the API server either.
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="api_server", session="api-1", request="req-api")
+    assert later.pending == {}
+
+
+def test_an_answered_prompt_leaves_no_timer(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env)
+    assert list(later.pending) == ["req-1"]
+    _answer(env)
+    assert later.pending == {}
+
+
+def test_pending_prompts_and_their_timers_stay_bounded_under_a_burst(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_PROMPTS_MAX", 4)
+    env.subscribe(Device("wants", events=["waiting"]))
+    for index in range(10):
+        _ask(env, request=f"req-{index}")
+    assert list(later.pending) == ["req-6", "req-7", "req-8", "req-9"]
+    assert list(env.hooks._prompts) == ["req-6", "req-7", "req-8", "req-9"]
+
+
+def test_waiting_pushes_never_take_a_replys_place(env, later, monkeypatch):
+    # Waiting pushes queue on their own small lane: a full one drops a waiting
+    # push, and a reply still goes out.
+    lane = env.hooks.Dispatcher(workers=0, maxsize=2)
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
+    device = Device("wants", events=["reply", "waiting"])
+    env.subscribe(device)
+    for index in range(3):
+        _ask(env, request=f"req-{index}")
+    later.fire()
+    assert lane._queue.qsize() == 2
+    _turn(env)
+    assert [device.open(r)["k"] for r in env.pushes_for(device)] == ["reply"]
+
+
+def test_one_scheduler_thread_holds_every_pending_prompt(env):
+    timer = env.hooks._Scheduler()
+    before = threading.active_count()
+    for index in range(50):
+        timer.call_later(f"req-{index}", 3600.0, lambda: None)
+    assert threading.active_count() - before == 1
+    timer.cancel("req-0")
+    assert timer.pending() == 49
 
 
 def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
