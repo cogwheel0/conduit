@@ -45,7 +45,8 @@ class ActiveView {
   /// The Hermes session of the open conversation, when it is a Hermes chat.
   final String? hermesSessionId;
 
-  /// The LibreChat account in use, when the open conversation is its chat.
+  /// The LibreChat account in use, when the open conversation is its chat
+  /// and shows on screen.
   final String? libreChatAccountId;
 
   bool isViewingChat(String id) => chatId != null && chatId == id;
@@ -94,7 +95,14 @@ ActiveView activeView(Ref ref) {
     openWebUiAccountId: ref.watch(settledActiveAccountIdProvider),
     hermesConnectionId: ref.watch(hermesActiveConnectionIdProvider),
     hermesSessionId: _hermesSessionId(conversation),
-    libreChatAccountId: isLibreChatConversation(conversation)
+    // Only while its page shows it ([ShownChats]): a LibreChat chat left
+    // selected under another page is off screen. The other backends still
+    // go by the selection (#1814).
+    libreChatAccountId:
+        isLibreChatConversation(conversation) &&
+            ref
+                .watch(shownChatsProvider)
+                .containsValue(conversationScopedId(conversation!))
         ? ref.watch(activeLibreChatAccountProvider)?.id
         : null,
   );

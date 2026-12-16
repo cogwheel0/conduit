@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show effectiveDirectConnectionProfilesProvider;
+    show
+        deviceDirectConnectionProfilesFutureProvider,
+        effectiveDirectConnectionProfilesProvider;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -56,6 +58,27 @@ final localAlertsBackendsProvider = Provider<List<LocalAlertsBackend>>((ref) {
     if (profiles.any(apple)) LocalAlertsBackend.apple,
   ];
 });
+
+/// Waits for what [localAlertsBackendsProvider] reads to load: the
+/// LibreChat accounts and this device's Direct profiles, Apple's included.
+/// True when that changed what it says, so a page drawn meanwhile draws
+/// again. [ref] is a `Ref` or a `ProviderContainer`.
+Future<bool> localAlertsLoaded(dynamic ref) async {
+  List<LocalAlertsBackend> now() =>
+      ref.read(localAlertsBackendsProvider) as List<LocalAlertsBackend>;
+  final before = now();
+  try {
+    await Future.wait<Object?>([
+      ref.read(libreChatRegistryProvider.future) as Future<Object?>,
+      ref.read(deviceDirectConnectionProfilesFutureProvider.future)
+          as Future<Object?>,
+    ]).timeout(const Duration(seconds: 5));
+  } catch (_) {
+    // What could not load counts as absent, as the page drew it.
+  }
+  final after = now();
+  return before.length != after.length || !before.every(after.contains);
+}
 
 /// The push relay, or null in a build without `CONDUIT_PUSH_RELAY_URL`.
 final pushRelayClientProvider = Provider<PushRelayClient?>((ref) {

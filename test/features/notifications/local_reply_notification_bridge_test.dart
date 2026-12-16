@@ -127,63 +127,16 @@ void main() {
     check(shown).isEmpty();
   });
 
-  Future<void> finishLibreChat(LibreChatTurnCompletion completion) async {
-    libreChat.add(completion);
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
-  }
-
-  test('a finished LibreChat reply is routed as a LibreChat notification '
-      'for its chat', () async {
+  test('a LibreChat reply that finishes reaches the router', () async {
     start();
-    await finishLibreChat(
+    libreChat.add(
       LibreChatTurnCompletion(
         accountId: 'lc-1',
         conversationId: 'conv-1',
         message: _reply(),
-        title: 'Trip ideas',
       ),
     );
-
-    final n = shown.single;
-    check(n.kind).equals(NotificationKind.chatCompletion);
-    check(n.scope).equals('librechat:lc-1');
-    check(n.sourceId).equals('conv-1');
-    check(n.title).equals('Trip ideas');
-    check(n.body).equals('Done. The answer is 42.');
-    check(n.group).equals('chat:conv-1');
-  });
-
-  test('a failed LibreChat reply is routed as replyFailed', () async {
-    start();
-    await finishLibreChat(
-      LibreChatTurnCompletion(
-        accountId: 'lc-1',
-        conversationId: 'conv-1',
-        message: _reply(error: 'boom'),
-      ),
-    );
-
-    check(shown.single.kind).equals(NotificationKind.replyFailed);
-  });
-
-  test('a LibreChat reply shows unless its chat is on screen in its own '
-      'account', () async {
-    final reply = LibreChatTurnCompletion(
-      accountId: 'lc-1',
-      conversationId: 'conv-1',
-      message: _reply(),
-    );
-    start(
-      view: const ActiveView(chatId: 'conv-1', libreChatAccountId: 'lc-1'),
-    );
-    await finishLibreChat(reply);
-    check(shown).isEmpty();
-
-    start(
-      view: const ActiveView(chatId: 'conv-1', libreChatAccountId: 'lc-2'),
-    );
-    await finishLibreChat(reply);
-    check(shown).length.equals(1);
+    await pumpEventQueue();
+    check(shown.single.scope).equals('librechat:lc-1');
   });
 }

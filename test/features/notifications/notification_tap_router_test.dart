@@ -18,6 +18,7 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -220,10 +221,14 @@ class _RecordingNavigator implements NotificationTapNavigator {
     return result;
   }
 
+  /// When set, the confirmation waits for it, as the dialog waits for the
+  /// person.
+  Completer<bool>? confirmGate;
+
   @override
   Future<bool> confirmSwitchStopsReply() async {
     calls.add('confirm');
-    return confirmAnswer;
+    return confirmGate?.future ?? confirmAnswer;
   }
 
   @override
@@ -348,6 +353,14 @@ void main() {
         ),
         activeLibreChatAccountProvider.overrideWith(
           (ref) => ref.watch(_libreChatAccount),
+        ),
+        primaryAccountProvider.overrideWith(
+          (ref) => PrimaryAccountRef(
+            ref.watch(_primaryKind),
+            ref.watch(_primaryKind) == PrimaryAccountKind.libreChat
+                ? ref.watch(_libreChatAccount)?.id
+                : ref.watch(settledActiveAccountIdProvider),
+          ),
         ),
         _libreChatAccount.overrideWith(
           () => _LibreChatInUse(activeLibreChatId),
@@ -797,6 +810,35 @@ void main() {
         tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
       );
       check(navigator.calls).isEmpty();
+    });
+
+    test('a confirmation given after another tap changed the account in '
+        'charge switches nothing', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [
+          PrimarySwitchResult.blockedByActiveReply,
+          PrimarySwitchResult.done,
+          PrimarySwitchResult.done,
+        ],
+      );
+      navigator.confirmGate = Completer<bool>();
+      final first = router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      await pumpEventQueue();
+      // A second tap takes the tab to another account while the first one
+      // asks whether to stop the reply.
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-3', scope: 'librechat:lc-3'),
+      );
+      navigator.confirmGate!.complete(true);
+      await first;
+
+      check(navigator.libreChatSwitches)
+          .deepEquals([('lc-2', false), ('lc-3', false)]);
+      check(navigator.calls).deepEquals(['confirm', 'librechat:conv-3']);
     });
 
     test('an account no longer here says so', () async {

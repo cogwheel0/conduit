@@ -17,6 +17,8 @@ import 'package:conduit_core/features/notifications/services/cp1_notification_ma
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -420,9 +422,15 @@ class NotificationTapRouter {
     if (_libreChatInUse(accountId)) return _awaitLibreChatChats(accountId);
     PrimarySwitchResult result;
     try {
+      final from = _ref.read(primaryAccountProvider);
       result = await _navigator.useLibreChatForChats(accountId, force: false);
       if (result == PrimarySwitchResult.blockedByActiveReply) {
         if (!await _navigator.confirmSwitchStopsReply()) return false;
+        // The answer was about the reply of the account then in charge:
+        // another tap or switch meanwhile makes it no answer for this one.
+        if (!_ref.mounted || _ref.read(primaryAccountProvider) != from) {
+          return false;
+        }
         result = await _navigator.useLibreChatForChats(accountId, force: true);
       }
     } catch (error, stackTrace) {

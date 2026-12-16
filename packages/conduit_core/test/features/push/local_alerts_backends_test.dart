@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -87,4 +89,50 @@ void main() {
       LocalAlertsBackend.apple,
     ]);
   });
+
+  test('a page drawn while the accounts still load is told to draw again '
+      'once they have', () async {
+    final accounts = Completer<LibreChatRegistry>();
+    final container = ProviderContainer(
+      overrides: [
+        effectiveDirectConnectionProfilesProvider.overrideWithValue(
+          const AsyncData([]),
+        ),
+        deviceDirectConnectionProfilesFutureProvider.overrideWith(
+          (ref) async => const [],
+        ),
+        libreChatRegistryProvider.overrideWith(() => _Loading(accounts)),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(container.read(localAlertsBackendsProvider)).isEmpty();
+
+    final loaded = localAlertsLoaded(container);
+    accounts.complete(
+      const LibreChatRegistry(
+        accounts: [
+          LibreChatAccount(
+            id: 'lc-1',
+            server: LibreChatServer(baseUrl: 'https://chat.example'),
+            userId: 'u-1',
+          ),
+        ],
+      ),
+    );
+    check(await loaded).isTrue();
+    check(container.read(localAlertsBackendsProvider))
+        .deepEquals([LocalAlertsBackend.libreChat]);
+
+    // Loaded already: nothing to draw again.
+    check(await localAlertsLoaded(container)).isFalse();
+  });
+}
+
+final class _Loading extends LibreChatRegistryController {
+  _Loading(this.accounts);
+
+  final Completer<LibreChatRegistry> accounts;
+
+  @override
+  Future<LibreChatRegistry> build() => accounts.future;
 }

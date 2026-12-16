@@ -2502,7 +2502,7 @@ class PushCoordinator extends _$PushCoordinator {
 /// WebUI account is active, and the page keeps it in step with the active
 /// account's switch otherwise ([SettingsService.setNotificationsEnabled]),
 /// so it is always the one the user set last. One never stored follows
-/// [activeValue].
+/// [activeValue], except for LibreChat, which only that choice turns on.
 bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
   switch (NotificationScope.tryParse(scope)) {
     case OpenWebUiNotificationScope(:final accountId):
@@ -2510,9 +2510,9 @@ bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
       return openWebUiAccountNotificationsEnabled(accountId);
     case null:
       return activeValue;
-    case _:
+    case final scope:
       return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
-          activeValue;
+          (scope is! LibreChatNotificationScope && activeValue);
   }
 }
 
