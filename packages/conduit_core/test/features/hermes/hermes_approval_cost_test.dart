@@ -249,6 +249,27 @@ void main() {
 
   // A sandbox asks for a folder (`kind: access`) or a site (`kind: network`)
   // with no command (Hermes 0.23.4's contract): the card was empty.
+  test('saved text keeps nothing when a secret is past its budget, so no '
+      'reflected prefix of it is kept', () {
+    // Longer than one secret's budget: a prefix of it reflected in the text
+    // cannot be matched to it, so nothing of the text may be kept.
+    final secret = 'tidepool-key-${'7' * 8200}';
+    final reflected = secret.substring(0, 48);
+    for (final text in [
+      'curl -H "X-Key: $reflected" https://example.test',
+      'Use the key $reflected?',
+    ]) {
+      check(
+        because: text.substring(0, 12),
+        hermesRedactPendingDecisionText(text, [secret]),
+      ).isNull();
+    }
+    // Within the budgets, a secret in the text is redacted as before.
+    check(
+      hermesRedactPendingDecisionText('Use the key ab12cd34?', ['ab12cd34']),
+    ).equals('Use the key [REDACTED]?');
+  });
+
   group('a folder or site approval', () {
     test('is named by its path or host, with its risk under it', () {
       for (final (payload, summary, target) in [

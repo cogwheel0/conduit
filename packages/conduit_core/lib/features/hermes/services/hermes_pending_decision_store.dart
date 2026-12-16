@@ -558,9 +558,10 @@ String? hermesRedactPendingDecisionText(
 
 String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
   if (value == null || value.trim().isEmpty) return null;
+  if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
   final secrets =
       sensitiveValues
-          .where((secret) => secret.isNotEmpty && secret.length <= 8192)
+          .where((secret) => secret.isNotEmpty)
           .toSet()
           .toList(growable: false)
         ..sort((a, b) => b.length.compareTo(a.length));
