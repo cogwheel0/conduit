@@ -36,6 +36,25 @@ void main() {
     expect(registry.reserve(key, 'profile'), isA<DirectRunReservation>());
   });
 
+  test('a waiting approval ends as a denial when the registry goes', () async {
+    final registry = DirectRunRegistry()..synchronizeMcpServers([server]);
+    final handle = registry.requestMcpApproval(
+      registry.reserve(key, 'profile'),
+      callId: 'call-1',
+      definition: definition,
+      arguments: const {},
+      expectedServer: server,
+    );
+    DirectToolApprovalDecision? decided;
+    unawaited(handle.decision.then((decision) => decided = decision));
+
+    registry.dispose();
+    await pumpEventQueue();
+
+    expect(decided, DirectToolApprovalDecision.deny);
+    expect(registry.hasLiveMcpApproval(handle.request.id), isFalse);
+  });
+
   for (final firstSaves in [true, false]) {
     test(
       'a second always answer while the first is saving is refused, writing '
