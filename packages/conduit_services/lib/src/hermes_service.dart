@@ -133,6 +133,7 @@ final class HermesService {
     _opened.clear();
     _onPage.clear();
     _shownAgain.clear();
+    _deleted.clear();
     _archivedFailed = null;
     _paging.clear();
     _pagingMoved.clear();
@@ -430,8 +431,9 @@ final class HermesService {
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
       final generation = _serverGeneration;
+      final began = _listBegins();
       final read = await _readLists();
-      if (generation == _serverGeneration) return _listed(read);
+      if (generation == _serverGeneration) return _listed(read, began);
       if (attempt == 2) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
@@ -474,9 +476,28 @@ final class HermesService {
     }
   }
 
+  /// What a list read must not undo, taken as it begins: each session's
+  /// count of changes made here, the sessions shown again so far, and the
+  /// ones archived.
+  ({
+    Map<String, int> changes,
+    Map<String, int> shownAgain,
+    Set<String> archived,
+  })
+  _listBegins() => (
+    changes: Map.of(_rowChanges),
+    shownAgain: Map.of(_shownAgain),
+    archived: {
+      for (final MapEntry(:key, :value) in _known.entries)
+        if (value.archived) key,
+    },
+  );
+
   /// The windows' lists from [read], the connection in use's: its rows,
   /// and the sessions opened past its page ([_opened]) as [_known] has
-  /// them now, through the same filter.
+  /// them now, through the same filter. A session a change here landed on
+  /// since the read [began] keeps the row the change left, listed once, and
+  /// one deleted here is not listed: what was read may be older.
   HermesSessions _listed(
     ({
       List<HermesSessionSummary> sessions,
@@ -484,23 +505,60 @@ final class HermesService {
       bool archivedFailed,
     })
     read,
+    ({
+      Map<String, int> changes,
+      Map<String, int> shownAgain,
+      Set<String> archived,
+    })
+    began,
   ) {
     final (:sessions, :archived, :archivedFailed) = read;
     _archivedFailed = archivedFailed;
-    _shownAgain.clear();
-    _onPage
-      ..clear()
-      ..addAll([
-        for (final session in [...sessions, ...archived]) session.id,
-      ]);
-    for (final session in <HermesSessionSummary>[...sessions, ...archived]) {
-      _known[session.id] = session;
-      // In the gateway's page now: listed as any other.
-      _opened.remove(session.id);
+    _shownAgain.removeWhere((id, shown) => began.shownAgain[id] == shown);
+    _onPage.clear();
+    final active = <HermesSessionSummary>[];
+    final archivedRows = <HermesSessionSummary>[];
+    // Read one after the other, both pages can hold a session changed in
+    // between: its own row stands for both.
+    final kept = <String>{};
+    for (final (rows, inArchived) in [(sessions, false), (archived, true)]) {
+      for (final session in rows) {
+        if (_deleted.contains(session.id)) continue;
+        _onPage.add(session.id);
+        // In the gateway's page now: listed as any other.
+        _opened.remove(session.id);
+        final known = _known[session.id];
+        if (known != null &&
+            (_rowChanges[session.id] ?? 0) !=
+                (began.changes[session.id] ?? 0)) {
+          if (kept.add(session.id) && !known.hidden) {
+            (known.archived ? archivedRows : active).add(known);
+          }
+          continue;
+        }
+        _known[session.id] = session;
+        (inArchived ? archivedRows : active).add(session);
+      }
+    }
+    // And neither page holds one brought back from the archive in between:
+    // the conversations were read before, the archived after.
+    for (final id in began.archived) {
+      final known = _known[id];
+      if (known == null ||
+          known.archived ||
+          known.hidden ||
+          _onPage.contains(id) ||
+          _opened.contains(id) ||
+          _deleted.contains(id) ||
+          (_rowChanges[id] ?? 0) == (began.changes[id] ?? 0)) {
+        continue;
+      }
+      _onPage.add(id);
+      active.add(known);
     }
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));
-    return _view(sessions, archived, archivedFailed: archivedFailed);
+    return _view(active, archivedRows, archivedFailed: archivedFailed);
   }
 
   /// The windows' lists of [sessions] and [archived], with the sessions
@@ -652,8 +710,16 @@ final class HermesService {
   /// null before a list was read from the connection in use.
   bool? _archivedFailed;
 
-  /// Sessions shown again since the last list read, in the order shown.
-  final Set<String> _shownAgain = <String>{};
+  /// Sessions shown again since the last list read, in the order shown,
+  /// each with when it was ([_shownAgainCount]): a list read clears only
+  /// the ones there when it began.
+  final Map<String, int> _shownAgain = <String, int>{};
+  var _shownAgainCount = 0;
+
+  /// Sessions deleted here, on the connection in use: a change that
+  /// answers after the delete, or a list read begun before it, never lists
+  /// one again. A session merely not cached is not one.
+  final Set<String> _deleted = <String>{};
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -700,8 +766,9 @@ final class HermesService {
   }
 
   /// How often each session was changed here (deleted, hidden, archived,
-  /// pinned, marked, renamed), counted as each change begins and as it
-  /// lands: a row read meanwhile is older than the change.
+  /// pinned, marked, renamed), counted as each change lands and as it
+  /// ends: a row read meanwhile is older than the change. A change refused
+  /// changed nothing, and is not counted.
   final Map<String, int> _rowChanges = <String, int>{};
 
   void _rowChanged(String id) => _rowChanges[id] = (_rowChanges[id] ?? 0) + 1;
@@ -777,12 +844,14 @@ final class HermesService {
       _guard(() => _changingRow(request.id, () => _update(request)));
 
   /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
-  /// begins and as it ends.
+  /// ends unless it failed, and in [_rowsChanging] while it is out.
   Future<T> _changingRow<T>(String id, Future<T> Function() change) async {
-    _rowChanged(id);
     _rowsChanging[id] = (_rowsChanging[id] ?? 0) + 1;
+    var made = false;
     try {
-      return await change();
+      final result = await change();
+      made = true;
+      return result;
     } finally {
       final left = (_rowsChanging[id] ?? 1) - 1;
       if (left > 0) {
@@ -790,7 +859,7 @@ final class HermesService {
       } else {
         _rowsChanging.remove(id);
       }
-      _rowChanged(id);
+      if (made) _rowChanged(id);
     }
   }
 
@@ -824,8 +893,14 @@ final class HermesService {
       session = await _setUnread(session, unread);
     }
     _stillServer(generation);
-    _known[session.id] = _keptChange(request, session);
-    if (request.hidden == false) _shownAgain.add(session.id);
+    if (!_deleted.contains(session.id)) {
+      _known[session.id] = _keptChange(request, session);
+      // Landed: a list read begun before now is older than this row.
+      _rowChanged(session.id);
+      if (request.hidden == false) {
+        _shownAgain[session.id] = ++_shownAgainCount;
+      }
+    }
     _announce();
     return _sessionsAfterChange(generation);
   }
@@ -843,7 +918,8 @@ final class HermesService {
     return HermesSessions(
       sessions: <HermesSessionDto>[
         for (final session in hidden)
-          _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
+          if (!_deleted.contains(session.id))
+            _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
       ],
     );
   });
@@ -901,6 +977,7 @@ final class HermesService {
     // A session opened past the list keeps its row here.
     if (_known[request.id] case final known?) {
       _known[request.id] = known.copyWith(title: title);
+      _rowChanged(request.id);
     }
     _announce();
     return _sessionsAfterChange(generation);
@@ -929,6 +1006,9 @@ final class HermesService {
     _titles.remove(id);
     _known.remove(id);
     _opened.remove(id);
+    _onPage.remove(id);
+    _shownAgain.remove(id);
+    _deleted.add(id);
     _running.remove(id);
     _announce();
     return _sessionsAfterChange(generation);

@@ -47,8 +47,8 @@ Widget _header({
 }
 
 void main() {
-  testWidgets('the chevron leads its title on the list margin, centred on '
-      'the title\'s line, and scales with it', (tester) async {
+  testWidgets('the chevron follows its title, centred on the title\'s line, '
+      'and scales with it', (tester) async {
     tester.view.physicalSize = const Size(_windowWidth, 874);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -60,23 +60,11 @@ void main() {
       );
       final chevron = tester.getRect(find.byKey(_chevronKey));
       final title = tester.getRect(find.text('Pinned'));
-      final column = IconSize.listItem * scale;
-      expect(
-        chevron.center.dx,
-        moreOrLessEquals(kSidebarSectionHeaderInset + column / 2),
-        reason: 'scale $scale',
-      );
       expect(
         chevron.left,
-        greaterThanOrEqualTo(kSidebarSectionHeaderInset),
+        moreOrLessEquals(title.right + Spacing.xs),
         reason: 'scale $scale',
       );
-      expect(
-        chevron.right,
-        lessThanOrEqualTo(kSidebarSectionHeaderInset + column),
-        reason: 'scale $scale',
-      );
-      expect(chevron.right, lessThan(title.left), reason: 'scale $scale');
       expect(
         chevron.center.dy,
         moreOrLessEquals(title.center.dy, epsilon: 0.5),
@@ -88,15 +76,14 @@ void main() {
     expect(widths[1] / widths[0], moreOrLessEquals(1.5, epsilon: 0.01));
   });
 
-  testWidgets('the title follows the chevron column at every text size, '
+  testWidgets('the title starts where chat titles do at every text size, '
       'whether or not the section collapses', (tester) async {
     tester.view.physicalSize = const Size(_windowWidth, 874);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     for (final scale in [1.0, 1.5, 2.0]) {
-      final expected =
-          kSidebarSectionHeaderInset + IconSize.listItem * scale + Spacing.xxs;
+      const expected = kSidebarRowContentInset;
       for (final collapsible in [true, false]) {
         await tester.pumpWidget(
           _header(

@@ -83,7 +83,9 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as mutations;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -156,6 +158,7 @@ import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
+part 'chats_service_on_server.dart';
 part 'chats_service_share.dart';
 
 /// [conversation] as the windows list it, for the account whose signed-in
@@ -1441,7 +1444,14 @@ final class ChatsService {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
       final account = AccountScope.capture(_container);
-      await _onServer(id, (api) => api.pinConversation(id, value));
+      await _onServer(
+        id,
+        (api) => api.pinConversation(id, value),
+        // The pin a queued update would put back (after a folder move
+        // cleared it) is the one the server took last.
+        taken: (database) =>
+            database.chatsDao.updateEnvelope(id, pinned: Value(value)),
+      );
       _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
     }
     return _refresh();
@@ -1475,39 +1485,6 @@ final class ChatsService {
     if (!value) {
       _onOpenChat(id, account, (open) => open.copyWith(archived: false));
     }
-  }
-
-  /// Makes [change], a pin or archive of Open WebUI chat [id] that this
-  /// daemon does not write to the chat's row, and notes it, under the
-  /// chat's lock: a pull that read the server before then writes nothing
-  /// over the chat. Noted even when the request fails, which may be after
-  /// the server took it.
-  ///
-  /// It goes as the account that asked, to its server and its database: one
-  /// that another account replaced while the chat was busy is refused.
-  Future<void> _onServer(
-    String id,
-    Future<void> Function(ApiService api) change,
-  ) async {
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
-    final api = _api;
-    final database = _container.read(appDatabaseProvider);
-    await _container.read(chatLocksProvider).runExclusive(id, () async {
-      if (!identical(
-        session,
-        _container.read(openWebUiAuthSessionEpochProvider),
-      )) {
-        throw const RpcError(
-          code: ConduitErrorCodes.sessionExpired,
-          debugMessage: 'the account changed',
-        );
-      }
-      try {
-        await change(api);
-      } finally {
-        database?.chatsDao.noteEnvelopeChanged(id);
-      }
-    });
   }
 
   /// Whether chat [id] is one of the LibreChat account's: its changes go

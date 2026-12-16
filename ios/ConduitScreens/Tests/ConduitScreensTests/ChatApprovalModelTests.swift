@@ -21,10 +21,11 @@ final class ChatApprovalModelTests: XCTestCase {
   private func asked(
     _ id: String, in chat: String = "chat-orchard", summary: String = "Prune the old branches",
     choices: [String] = ["once", "session", "always", "deny"], cost: [String: JSONValue]? = nil,
-    kind: UiRequestKind = .hermesDecision, code: String = "hermes.approval"
+    kind: UiRequestKind = .hermesDecision, code: String = "hermes.approval", target: [String: JSONValue] = [:]
   ) {
     var detail: [String: JSONValue] = ["chatId": .string(chat), "choices": .array(choices.map { .string($0) })]
     if let cost { detail["cost"] = .object(cost) }
+    detail.merge(target) { $1 }
     host.send(
       .uiRequest(
         UiRequest(
@@ -181,6 +182,31 @@ final class ChatApprovalModelTests: XCTestCase {
           capabilities: Capabilities(),
           paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""), platform: "ios")))
     XCTAssertNil(model.approval, "the page is sent what still waits when it subscribes again")
+  }
+
+  /// A folder or a site Hermes asks to reach comes with its kind and, for a
+  /// folder, its access, which the card words it by; a command has neither,
+  /// and a value the card does not know is not read.
+  func testAFolderOrSiteApprovalIsReadWithItsKindAndAccess() {
+    asked(
+      "r-folder", summary: "/srv/garden", choices: ["once", "always", "deny"],
+      target: ["approvalKind": .string("access"), "access": .string("read_write")])
+    XCTAssertEqual(model.approval?.kind, "access")
+    XCTAssertEqual(model.approval?.access, "read_write")
+    settled("r-folder")
+    asked(
+      "r-site", summary: "docs.example.test", choices: ["once", "always", "deny"],
+      target: ["approvalKind": .string("network"), "access": .string("read")])
+    XCTAssertEqual(model.approval?.kind, "network")
+    XCTAssertNil(model.approval?.access, "a site has no access")
+    settled("r-site")
+    asked("r-odd", target: ["approvalKind": .string("shell"), "access": .string("everything")])
+    XCTAssertNil(model.approval?.kind)
+    XCTAssertNil(model.approval?.access)
+    settled("r-odd")
+    asked("r-command")
+    XCTAssertNil(model.approval?.kind)
+    XCTAssertNil(model.approval?.access)
   }
 
   func testNoChoicesOfferedIsApproveAndDenyAndOnceAndDenyOfferedIsOneButtonEach() async {

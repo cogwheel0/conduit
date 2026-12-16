@@ -19,8 +19,10 @@ import 'hermes_room_avatars.dart';
 import 'hermes_rooms_section.dart';
 
 /// Bounds a Hermes text field by Unicode code points (`runes.length`) to match
-/// the gateway's Python `len()` limits, truncating on grapheme boundaries so
-/// multi-code-point emoji are never split mid-cluster.
+/// the gateway's Python `len()` limits. Only what an edit inserted is cut,
+/// on grapheme boundaries, so the text around it stays and multi-code-point
+/// emoji are never split mid-cluster. An IME composition is left whole until
+/// it is committed; what it inserted is then its composing range.
 final class HermesCodePointLengthFormatter extends TextInputFormatter {
   const HermesCodePointLengthFormatter(this.maxCodePoints);
 
@@ -34,14 +36,88 @@ final class HermesCodePointLengthFormatter extends TextInputFormatter {
     if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
       return newValue;
     }
-    if (newValue.text.runes.length <= maxCodePoints) return newValue;
-    if (oldValue.text.runes.length == maxCodePoints &&
-        newValue.text.runes.length > oldValue.text.runes.length) {
-      return oldValue;
+    final text = newValue.text;
+    if (text.runes.length <= maxCodePoints) return newValue;
+    final old = oldValue.text;
+    // What was inserted: over a committed composition's range or the
+    // selection, when the text either side of it is as it was; or else what
+    // lies between the text the edit left alone at either end.
+    var start = 0;
+    var kept = 0;
+    final replaced =
+        [
+          if (!oldValue.composing.isCollapsed) oldValue.composing,
+          TextRange(
+            start: oldValue.selection.start,
+            end: oldValue.selection.end,
+          ),
+        ].where(
+          (range) =>
+              range.isValid &&
+              range.end <= old.length &&
+              old.length - (range.end - range.start) <= text.length &&
+              text.startsWith(range.textBefore(old)) &&
+              text.endsWith(range.textAfter(old)),
+        );
+    if (replaced.firstOrNull case final range?) {
+      start = range.start;
+      kept = old.length - range.end;
+    } else {
+      // By code points, so neither end stops inside a surrogate pair.
+      final now = text.runes.toList();
+      final was = old.runes.toList();
+      final shorter = now.length < was.length ? now.length : was.length;
+      var head = 0;
+      while (head < shorter && now[head] == was[head]) {
+        start += now[head] > 0xFFFF ? 2 : 1;
+        head++;
+      }
+      var tail = 0;
+      while (tail < shorter - head &&
+          now[now.length - 1 - tail] == was[was.length - 1 - tail]) {
+        kept += now[now.length - 1 - tail] > 0xFFFF ? 2 : 1;
+        tail++;
+      }
     }
+    final end = text.length - kept;
+    final prefix = text.substring(0, start);
+    final suffix = text.substring(end);
+    final room = maxCodePoints - prefix.runes.length - suffix.runes.length;
+    if (room < 0) return _truncated(text);
+    // Cut only at a grapheme boundary inside the insertion, so a cluster is
+    // never split; one it shares with the text beside it is kept whole or
+    // not at all, and that text always stays.
+    var cut = 0;
+    var used = 0;
+    var offset = 0;
+    for (final grapheme in text.characters) {
+      final next = offset + grapheme.length;
+      if (next > start) {
+        final from = offset < start ? start : offset;
+        final to = next < end ? next : end;
+        if (to > from) used += text.substring(from, to).runes.length;
+        if (used > room || next >= end) break;
+        cut = next - start;
+      }
+      offset = next;
+    }
+    final inserted = text.substring(start, start + cut);
+    final limited = '$prefix$inserted$suffix';
+    if (limited == old) return oldValue.copyWith(composing: TextRange.empty);
+    return TextEditingValue(
+      text: limited,
+      selection: TextSelection.collapsed(
+        offset: prefix.length + inserted.length,
+      ),
+    );
+  }
+
+  /// [text] cut from its end to the limit, for text already past it before
+  /// the edit (set as a whole, say).
+  TextEditingValue _truncated(String text) {
     final buffer = StringBuffer();
     var count = 0;
-    for (final grapheme in newValue.text.characters) {
+    for (final grapheme in text.characters) {
       final next = count + grapheme.runes.length;
       if (next > maxCodePoints) break;
       buffer.write(grapheme);
@@ -220,6 +296,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                 controller: _name,
                 placeholder: l10n.hermesRoomNameHint,
                 maxLength: kMaxHermesRoomNameInput,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
                 inputFormatters: const [
                   HermesCodePointLengthFormatter(kMaxHermesRoomNameInput),
                 ],

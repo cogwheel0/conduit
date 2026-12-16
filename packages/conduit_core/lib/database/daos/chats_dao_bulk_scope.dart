@@ -18,6 +18,8 @@ import 'outbox_dao.dart';
 ///   (`dirty = 1` or a pending create/update op), hashing its material envelope
 ///   columns and ordered message rows so any second local edit invalidates a
 ///   prior confirmation even when `updated_at` and outbox `seq` do not advance.
+///   A message's `dirty` mark is left out: sync clearing it is bookkeeping,
+///   not an edit.
 Future<ServerChatBulkScope> readServerWideBulkScope(
   ChatsDao dao,
   String accountId, {
@@ -99,7 +101,7 @@ Future<ServerChatBulkScope> readServerWideBulkScope(
         final messageRows = await dao
             .customSelect(
               'SELECT chat_id, id, parent_id, role, content, model, '
-              'created_at, order_index, payload, dirty FROM messages '
+              'created_at, order_index, payload FROM messages '
               'WHERE chat_id IN ($placeholders) '
               'ORDER BY chat_id, order_index, id',
               variables: [for (final id in batch) Variable.withString(id)],
@@ -117,7 +119,6 @@ Future<ServerChatBulkScope> readServerWideBulkScope(
               row.read<int>('created_at'),
               row.read<int>('order_index'),
               row.read<String>('payload'),
-              row.read<bool>('dirty'),
             ],
           );
         }
