@@ -400,21 +400,108 @@ void main() {
         title: const Value('Draft'),
         enqueue: true,
       );
+      DataDeleteAll discard(ChatDataSummary summary) => DataDeleteAll(
+        discardUnsent: true,
+        confirmationId: summary.confirmationId,
+      );
       await edit('seed');
-      const discard = DataDeleteAll(discardUnsent: true);
-      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect((await data.deleteAll(discard(shown))).failure, 'pendingWork');
       expect(api.requests, isEmpty);
-      expect((await data.summary()).unsent, 1);
-      // Approval to discard one chat's edit is not approval for another's.
+      final first = await data.summary();
+      expect(first.unsent, 1);
+      // Approval to discard one chat's edit is not approval for another's,
+      // even once a later summary has shown both.
       await edit('sprout');
-      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect((await data.deleteAll(discard(first))).failure, 'pendingWork');
+      final second = await data.summary();
+      expect(second.unsent, 2);
+      expect((await data.deleteAll(discard(first))).failure, 'pendingWork');
       expect(api.requests, isEmpty);
-      expect((await data.summary()).unsent, 2);
-      expect((await data.deleteAll(discard)).count, 2);
+      expect((await data.deleteAll(discard(second))).count, 2);
       expect(await db.chatsDao.getChat('seed'), isNull);
       expect(api.requests, ['delete']);
     },
   );
+
+  test('a discard names a summary this caller still holds, or is refused '
+      'and asked again', () async {
+    final data = DataService(container);
+    final window = Object();
+    final other = Object();
+    await db.chatsDao.upsertServerChat(
+      rows: parseChatRowsWorker({
+        'id': 'seed',
+        'user_id': 'owner',
+        'chat': {'title': 'Seed'},
+        'created_at': 1,
+        'updated_at': 1,
+      }),
+      userId: 'owner',
+    );
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'seed',
+      title: const Value('Draft'),
+      enqueue: true,
+    );
+    final evicted = await data.summary(caller: window);
+    for (var i = 0; i < 8; i++) {
+      await data.summary(caller: window);
+    }
+    final elsewhere = await data.summary(caller: other);
+    final latest = await data.summary(caller: window);
+    expect(latest.unsent, 1);
+    for (final id in [
+      null,
+      'never-shown',
+      evicted.confirmationId,
+      elsewhere.confirmationId,
+    ]) {
+      expect(
+        (await data.deleteAll(
+          DataDeleteAll(discardUnsent: true, confirmationId: id),
+          caller: window,
+        )).failure,
+        'localWorkChanged',
+        reason: '$id',
+      );
+    }
+    expect(api.requests, isEmpty);
+    expect(await db.chatsDao.getChat('seed'), isNotNull);
+    expect(
+      (await data.deleteAll(
+        DataDeleteAll(
+          discardUnsent: true,
+          confirmationId: latest.confirmationId,
+        ),
+        caller: window,
+      )).count,
+      1,
+    );
+    expect(api.requests, ['delete']);
+  });
+
+  test('Sync Now, then Delete All with what it showed', () async {
+    final data = DataService(container);
+    await db.chatsDao.upsertServerChat(
+      rows: parseChatRowsWorker({
+        'id': 'seed',
+        'user_id': 'owner',
+        'chat': {'title': 'Seed'},
+        'created_at': 1,
+        'updated_at': 1,
+      }),
+      userId: 'owner',
+    );
+    await data.summary();
+    final synced = await data.sync();
+    expect(synced.confirmationId, isNotNull);
+    final result = await data.deleteAll(
+      DataDeleteAll(confirmationId: synced.confirmationId),
+    );
+    expect(result.failure, isNull);
+    expect(result.count, 1);
+    expect(api.requests, ['delete']);
+  });
 
   for (final action in [
     'restore',

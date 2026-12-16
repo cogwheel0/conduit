@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a2314e509ed1";
+pub const PROTOCOL_VERSION: &str = "wire-cc4118994e1b";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8038,6 +8038,11 @@ pub struct ChatDataSummary {
     pub can_import: bool,
     #[serde(default)]
     pub can_delete: bool,
+    /// Names this summary for `data.deleteAll`: the unsent work it counted
+    /// is what a confirmation built from it may discard. Held for a few
+    /// summaries of the same window, and only while its account stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
 }
 
 /// Params for `data.export`: the file the whole library is written to (an
@@ -8064,6 +8069,12 @@ pub struct DataDeleteAll {
     /// their presence refuses the action (failure `pendingWork`).
     #[serde(default)]
     pub discard_unsent: bool,
+    /// The `confirmationId` of the summary the confirmation showed. With
+    /// `discardUnsent`, only the work that summary counted may go: one this
+    /// window no longer holds, or none, refuses the action (failure
+    /// `localWorkChanged`), as does work that changed since (`pendingWork`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
 }
 
 /// Reply to the `data.*` actions. `failure` is null when the action did what

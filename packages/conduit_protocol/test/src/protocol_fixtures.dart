@@ -4136,10 +4136,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     canExport: true,
     canImport: true,
     canDelete: false,
+    confirmationId: 'summary-7',
   ),
   'dataExportRequest': const DataExportRequest(path: '/tmp/chat-export.json'),
   'dataImportRequest': const DataImportRequest(path: '/tmp/chat-export.json'),
-  'dataDeleteAll': const DataDeleteAll(discardUnsent: true),
+  'dataDeleteAll': const DataDeleteAll(
+    discardUnsent: true,
+    confirmationId: 'summary-7',
+  ),
   'dataActionResult': const DataActionResult(
     failure: 'unrecognizedChat',
     count: 3,

@@ -13,6 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
 import 'event_bus.dart';
@@ -50,6 +51,11 @@ final class DataService {
 
   /// The key for a caller that names no window (one window, or a test).
   static final Object _anyCaller = Object();
+
+  static const Uuid _uuid = Uuid();
+
+  /// How many of a caller's latest summaries a Delete All may still name.
+  static const int _keptConfirmations = 4;
 
   void _follow(SocketService? service) {
     unawaited(_health?.cancel());
@@ -109,6 +115,11 @@ final class DataService {
       final canDelete = await session.allowed('delete');
       session.requireCurrent();
       shown.scope = scope;
+      final confirmationId = _uuid.v4();
+      shown.confirmations[confirmationId] = scope;
+      while (shown.confirmations.length > _keptConfirmations) {
+        shown.confirmations.remove(shown.confirmations.keys.first);
+      }
       return ChatDataSummary(
         available: true,
         serverChats: scope.serverChats,
@@ -118,6 +129,7 @@ final class DataService {
         canExport: canExport,
         canImport: canImport,
         canDelete: canDelete,
+        confirmationId: confirmationId,
       );
     } on ChatDataControlsException catch (error) {
       if (error.failure == ChatDataControlsFailure.ownerChanged) throw _expired;
@@ -228,23 +240,32 @@ final class DataService {
       _bulk(caller, ChatBulkChange.unarchive);
   Future<DataActionResult> unshareAll({Object? caller}) =>
       _bulk(caller, ChatBulkChange.unshare);
-  Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
-      _bulk(caller, ChatBulkChange.delete, discard: request.discardUnsent);
 
-  Future<DataActionResult> _bulk(
-    Object? caller,
-    ChatBulkChange change, {
-    bool discard = false,
-  }) => _act(
+  /// Discards only the unsent work the summary [DataDeleteAll.confirmationId]
+  /// names counted, and only while this caller still holds it: none, or
+  /// one no longer held, refuses, so the person is asked again. Work that
+  /// changed since refuses too, in core, before anything is sent.
+  Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
+      _act(caller, (shown) async {
+        final id = request.confirmationId;
+        final confirmed = id == null ? null : shown.confirmations[id];
+        if (confirmed == null && (id != null || request.discardUnsent)) {
+          return const DataActionResult(failure: 'localWorkChanged');
+        }
+        return DataActionResult(
+          count: await shown.session.change(
+            ChatBulkChange.delete,
+            shown: confirmed ?? shown.scope!,
+            discardUnsent: request.discardUnsent,
+          ),
+        );
+      }, deleting: true);
+
+  Future<DataActionResult> _bulk(Object? caller, ChatBulkChange change) => _act(
     caller,
     (shown) async => DataActionResult(
-      count: await shown.session.change(
-        change,
-        shown: shown.scope!,
-        discardUnsent: discard,
-      ),
+      count: await shown.session.change(change, shown: shown.scope!),
     ),
-    deleting: change == ChatBulkChange.delete,
   );
 
   /// Live Updates › Retry: asks the realtime socket to connect now, as the
@@ -296,6 +317,9 @@ final class _Shown {
   _Shown(this.session);
   final ChatDataSession session;
   ServerChatBulkScope? scope;
+
+  /// The latest summaries shown, oldest first, by `confirmationId`.
+  final confirmations = <String, ServerChatBulkScope>{};
   ({String path, ChatImportPreview file})? preview;
   bool busy = false;
 }

@@ -9032,7 +9032,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "running": 0,
   "canExport": true,
   "canImport": true,
-  "canDelete": false
+  "canDelete": false,
+  "confirmationId": "summary-7"
 }''',
 
   'dataExportRequest': r'''
@@ -9047,7 +9048,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'dataDeleteAll': r'''
 {
-  "discardUnsent": true
+  "discardUnsent": true,
+  "confirmationId": "summary-7"
 }''',
 
   'dataActionResult': r'''

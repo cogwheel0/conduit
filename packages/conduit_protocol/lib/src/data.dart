@@ -30,6 +30,11 @@ abstract class ChatDataSummary with _$ChatDataSummary {
     @Default(false) bool canExport,
     @Default(false) bool canImport,
     @Default(false) bool canDelete,
+
+    /// Names this summary for `data.deleteAll`: the unsent work it counted
+    /// is what a confirmation built from it may discard. Held for a few
+    /// summaries of the same window, and only while its account stays.
+    String? confirmationId,
   }) = _ChatDataSummary;
 
   factory ChatDataSummary.fromJson(Map<String, dynamic> json) =>
@@ -63,6 +68,12 @@ abstract class DataDeleteAll with _$DataDeleteAll {
     /// Discard edits and replies the server does not have yet; without it
     /// their presence refuses the action (failure `pendingWork`).
     @Default(false) bool discardUnsent,
+
+    /// The `confirmationId` of the summary the confirmation showed. With
+    /// [discardUnsent], only the work that summary counted may go: one this
+    /// window no longer holds, or none, refuses the action (failure
+    /// `localWorkChanged`), as does work that changed since (`pendingWork`).
+    String? confirmationId,
   }) = _DataDeleteAll;
 
   factory DataDeleteAll.fromJson(Map<String, dynamic> json) =>
