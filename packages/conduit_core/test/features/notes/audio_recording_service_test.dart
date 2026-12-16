@@ -119,6 +119,35 @@ void main() {
       },
     );
 
+    test('a stage that fails after the store moved the file offers no '
+        'Confirm for it', () async {
+      final directory = await _createTempDir();
+      final service = AudioRecordingService(
+        recorder: _FakeNoteAudioRecorder(events: <String>[]),
+        ownership: RecorderOwnership(),
+        temporaryDirectoryProvider: () async => directory,
+      );
+      final handoff = NoteRecordingHandoff(service);
+      addTearDown(() async {
+        await handoff.dispose();
+        await _deleteTempDir(directory);
+      });
+      final path = await service.startRecording();
+
+      // The store moved the recording into its own folder, then could
+      // neither finish nor put it back: its journal keeps it for recovery.
+      await expectLater(
+        handoff.confirm((file) async {
+          await file.rename('${directory.path}/journaled.m4a');
+          throw const FileSystemException('restore failed');
+        }),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(File(path).existsSync(), isFalse);
+      expect(handoff.canConfirm, isFalse);
+    });
+
     test(
       'a cancellation owns the one native stop that Confirm and disposal join',
       () async {
