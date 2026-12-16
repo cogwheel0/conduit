@@ -230,9 +230,13 @@ final class UiRequestsService implements UiRequestPort {
   /// [typed]. [until] completing (the turn ended, another account in charge)
   /// takes the card back. [answered] says whether a window answered, rather
   /// than the card being settled with its default, which decides nothing.
+  /// [actionId] is the pause's own (`detail.actionId`): the same for every
+  /// card of one pause and each time one is put again, another for another
+  /// run's pause, so a window keeps what was typed for a card only with it.
   Future<({String choice, String? text, bool answered})> askLibreChatPause({
     required String chatId,
     required LibreChatPauseCard card,
+    String? actionId,
     bool failed = false,
     LibreChatPauseStep? refusal,
     String? typed,
@@ -240,6 +244,7 @@ final class UiRequestsService implements UiRequestPort {
   }) async {
     final progress = card.count > 1 ? '${card.index + 1}/${card.count}' : null;
     final marks = <String, dynamic>{
+      'actionId': ?actionId,
       if (failed) 'failed': true,
       'refusal': ?refusal?.name,
       'typed': ?typed,

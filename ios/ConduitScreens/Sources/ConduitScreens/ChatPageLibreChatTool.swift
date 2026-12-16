@@ -53,6 +53,8 @@
     private var responding = false
     /// The field is typed in.
     private var typingResponse = false
+    /// The call's kept answer, put in once as it comes.
+    private var againFill = LibreChatAgainFill()
     /// What the field was last brought into view for: again only when one
     /// of these changes, so the person's own scrolling otherwise stays.
     private var keptInView: (height: CGFloat, requestId: String, outside: Bool)?
@@ -133,12 +135,17 @@
       if shown?.tool.requestId != tool.requestId {
         scrollWindow.contentOffset = .zero
         endTyping()
-        // Put again with a response: back in its field. A call only Respond
-        // may answer opens with it.
-        let again = tool.again?.choice == "respond" ? tool.again?.text : nil
-        responding = again != nil || tool.decisions == ["respond"]
-        response.text = again ?? ""
+        // A call only Respond may answer opens with its field.
+        responding = tool.decisions == ["respond"]
+        response.text = ""
         keptInView = nil
+        againFill = LibreChatAgainFill()
+      }
+      // Put again with a response (with the card, or later, to the card
+      // shown): back in its field, never over what was typed since.
+      if let again = againFill.take(tool.again, touched: !(response.text ?? "").isEmpty), again.choice == "respond" {
+        responding = true
+        response.text = again.text
       }
       shown = (tool, deciding, failed, strings)
       title.text = strings.hermesApprovalRequired
