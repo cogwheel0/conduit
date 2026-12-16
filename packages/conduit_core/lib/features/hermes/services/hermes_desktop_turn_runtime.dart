@@ -1951,12 +1951,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     required String value,
     String? mcpServer,
     String? mcpAction,
+    bool Function()? stillValid,
   }) async {
     if (storedSessionId != null) {
       runtimeId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
     if (kind == HermesDecisionKind.mcpSetup) {
+      _sendOnlyIf(stillValid);
       await _administration.respondToConnection(
         runtimeId: runtimeId,
         cardId: requestId,
@@ -1967,17 +1969,21 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         runtimeId,
         requestId,
         answers: {kHermesSingleClarifyQuestionId: value},
+        stillValid: stillValid,
       );
     } else if (_canonical) {
       // A session authority takes a sudo or secret answer only as the
       // request's response, from a socket attached to its session; one
       // whose request is gone settles nothing.
       await _resume(_storedIdForRuntime(runtimeId) ?? runtimeId);
+      _sendOnlyIf(stillValid);
       if (!_rpc.answerServerRequest(requestId, {'value': value})) {
         throw StateError('Hermes gateway disconnected.');
       }
-    } else {
-      await _answerServerRequest(runtimeId, requestId, {'value': value});
+    } else if (!await _answerServerRequest(runtimeId, requestId, {
+      'value': value,
+    }, stillValid: stillValid)) {
+      throw const HermesDecisionAlreadySettled();
     }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
@@ -1989,14 +1995,28 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
   /// Answers the open server request [requestId] by RPC. It works from any
   /// socket, including one opened after the request was sent.
-  Future<void> _answerServerRequest(
+  /// False when Hermes says it had ended (`expired`: answered elsewhere, or
+  /// timed out); its saved card goes then too.
+  Future<bool> _answerServerRequest(
     String runtimeId,
     String requestId,
-    Map<String, Object?> result,
-  ) => _rpc.request<Object?>(
-    'request.answer',
-    params: {'id': requestId, 'result': result, ..._runtimeScope(runtimeId)},
-  );
+    Map<String, Object?> result, {
+    bool Function()? stillValid,
+  }) async {
+    _sendOnlyIf(stillValid);
+    final reply = await _rpc.request<Object?>(
+      'request.answer',
+      params: {'id': requestId, 'result': result, ..._runtimeScope(runtimeId)},
+    );
+    if (reply is! Map || reply['status'] != 'expired') return true;
+    await HermesPendingDecisionStore.resolve(
+      origin: _origin,
+      connectionId: config.connectionId,
+      runtimeId: runtimeId,
+      requestId: requestId,
+    );
+    return false;
+  }
 
   /// Answers a whole clarify form: the questions still open, by id (null
   /// skips one). Locked answers stand, as Hermes keeps them.
@@ -2005,59 +2025,25 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     String? storedSessionId,
     required String requestId,
     required Map<String, String?> answers,
+    bool Function()? stillValid,
   }) async {
     if (storedSessionId != null) {
       runtimeId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
-    // A form Hermes no longer lists throws HermesDecisionAlreadySettled; the
-    // snapshot that found it gone has already dropped its saved card.
-    await _answerClarify(runtimeId, requestId, answers: answers);
+    // A form Hermes had settled throws HermesDecisionAlreadySettled, its
+    // saved card dropped where that was found.
+    await _answerClarify(
+      runtimeId,
+      requestId,
+      answers: answers,
+      stillValid: stillValid,
+    );
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
       runtimeId: runtimeId,
       requestId: requestId,
     );
-  }
-
-  /// A form (a `clarify` server request) is answered at once: by
-  /// `request.answer` on the legacy wire, or by its response frame from a
-  /// socket attached to the session on a session authority. A session
-  /// authority's lone question (a `clarify.request` prompt) takes its one
-  /// answer by `clarify.respond`; a skipped one is empty, as Hermes reads
-  /// it.
-  Future<void> _answerClarify(
-    String runtimeId,
-    String requestId, {
-    required Map<String, String?> answers,
-  }) async {
-    if (!_canonical) {
-      await _answerServerRequest(
-        runtimeId,
-        requestId,
-        hermesClarifySubmission(answers),
-      );
-      return;
-    }
-    if (_rpc.canonicalPrompt(requestId) != null ||
-        !requestId.startsWith(kHermesServerRequestIdPrefix)) {
-      final sent = await _answerCanonicalPrompt(
-        runtimeId,
-        requestId,
-        value: answers.values.firstOrNull ?? '',
-      );
-      // Hermes lists it no more: answered elsewhere, or expired.
-      if (!sent) throw const HermesDecisionAlreadySettled();
-      return;
-    }
-    await _resume(_storedIdForRuntime(runtimeId) ?? runtimeId);
-    // A socket lost since the resume sent nothing: the form stays open.
-    if (!_rpc.answerServerRequest(
-      requestId,
-      hermesClarifySubmission(answers),
-    )) {
-      throw StateError('Hermes gateway disconnected.');
-    }
   }
 }

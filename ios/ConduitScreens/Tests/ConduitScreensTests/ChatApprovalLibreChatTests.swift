@@ -24,7 +24,7 @@ final class ChatApprovalLibreChatTests: XCTestCase {
   private func tool(
     _ id: String, in chat: String = "chat-harbour", name: String = "lookup_tide",
     decisions: [String] = ["approve", "reject", "edit", "respond"], progress: String? = nil,
-    marks: [String: JSONValue] = [:]
+    pause: String? = "act-1", marks: [String: JSONValue] = [:]
   ) {
     var args = ["title": name, "message": "Looks up the next tide", "chatId": chat]
     if let progress { args["progress"] = progress }
@@ -33,6 +33,7 @@ final class ChatApprovalLibreChatTests: XCTestCase {
       "editableArguments": .string("{\n  \"harbour\": \"Port Wren\"\n}"),
       "allowedDecisions": .array(decisions.map { .string($0) }),
     ]
+    if let pause { detail["actionId"] = .string(pause) }
     detail.merge(marks) { $1 }
     host.send(
       .uiRequest(
@@ -44,7 +45,7 @@ final class ChatApprovalLibreChatTests: XCTestCase {
 
   private func question(
     _ id: String, in chat: String = "chat-harbour", text: String = "Which harbour?", multiSelect: Bool = false,
-    progress: String? = nil, marks: [String: JSONValue] = [:]
+    progress: String? = nil, pause: String? = "act-q", marks: [String: JSONValue] = [:]
   ) {
     var args = ["title": text, "chatId": chat]
     if let progress { args["progress"] = progress }
@@ -56,6 +57,7 @@ final class ChatApprovalLibreChatTests: XCTestCase {
       ]),
       "multiSelect": .bool(multiSelect),
     ]
+    if let pause { detail["actionId"] = .string(pause) }
     detail.merge(marks) { $1 }
     host.send(
       .uiRequest(
@@ -326,6 +328,61 @@ final class ChatApprovalLibreChatTests: XCTestCase {
   /// One answer is out at a time across the page, whichever request: while
   /// a tool call's answer is held, its card settles and a question shows,
   /// and answering the question starts no call until the first returns.
+  /// Two pauses can ask the very same thing (a later run asks the same
+  /// question again): what was kept for one never comes back on the
+  /// other's card, by either path. A re-ask of the same pause still brings
+  /// it back.
+  func testWhatWasKeptComesBackOnlyWithinItsOwnPause() async {
+    // An answer that could not be sent, whose card's settle the page missed.
+    host.fail(Methods.UiRespond.self, .daemonUnavailable)
+    tool("t-1", pause: "act-1")
+    _ = await model.decide("t-1", "edit", text: #"{"harbour":"Gull Haven"}"#)
+    newSession()
+    tool("t-2", pause: "act-2")
+    XCTAssertNil(model.libreChatTool?.again, "another run's pause asks the same")
+    newSession()
+    tool("t-1b", pause: "act-1")
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+    settled("t-1b")
+
+    // The last answer sent, onto a card put again with `failed`.
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    question("q-1", pause: "act-3")
+    _ = await model.answerLibreChat("q-1", places: [1], words: "")
+    settled("q-1")
+    question("q-2", pause: "act-4", marks: ["failed": .bool(true)])
+    XCTAssertNil(model.question?.libreChat?.again, "another pause's card")
+    settled("q-2")
+    question("q-3", pause: "act-3", marks: ["failed": .bool(true)])
+    XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "options", text: "[1]"))
+  }
+
+  /// A card without its pause's id is matched only to itself: nothing kept
+  /// comes back under another request id.
+  func testWithoutAPauseIdNothingComesBackUnderAnotherRequest() async {
+    host.fail(Methods.UiRespond.self, .daemonUnavailable)
+    tool("t-1", pause: nil)
+    _ = await model.decide("t-1", "respond", text: "Low tide at noon")
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "respond", text: "Low tide at noon"), "on its own card")
+    newSession()
+    tool("t-1b", pause: nil)
+    XCTAssertNil(model.libreChatTool?.again)
+  }
+
+  /// A kept answer that comes to a card already shown (its failed call
+  /// returned after the card was put again) fills the card's controls once,
+  /// and never over what the person typed or picked since.
+  func testAKeptAnswerThatArrivesLaterFillsTheCardOnceAndNeverOverTyping() {
+    var fill = LibreChatAgainFill()
+    XCTAssertNil(fill.take(nil, touched: false))
+    let kept = Again(choice: "respond", text: "Low tide at noon")
+    XCTAssertEqual(fill.take(kept, touched: false), kept)
+    XCTAssertNil(fill.take(kept, touched: false), "once")
+    let later = Again(choice: "respond", text: "High tide at nine")
+    XCTAssertNil(fill.take(later, touched: true), "the person typed since")
+    XCTAssertNil(fill.take(later, touched: false), "that answer came once")
+  }
+
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)

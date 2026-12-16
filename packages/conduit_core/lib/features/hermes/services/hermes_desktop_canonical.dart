@@ -120,6 +120,32 @@ String hermesCanonicalMutationSummary(
   return '$operation: ok';
 }
 
+/// Holds an answer back, after the last wait and just before it is sent,
+/// once [stillValid] says the chat or card it was given in has gone.
+void _sendOnlyIf(bool Function()? stillValid) {
+  if (stillValid?.call() == false) throw const HermesDecisionAnswerWithdrawn();
+}
+
+/// For an answer Hermes took after the chat that asked had changed.
+extension HermesDesktopAnsweredDecisions on HermesDesktopApiService {
+  /// Closes the question [requestId] in its turn, wherever its chat is
+  /// shown, so it is not offered again on return. An MCP set-up follows
+  /// Hermes's own connection updates.
+  void settleAnsweredDecision({
+    required String runtimeId,
+    String? storedSessionId,
+    required String requestId,
+    required HermesDecisionKind kind,
+  }) {
+    if (kind == HermesDecisionKind.mcpSetup) return;
+    _rpc.settleAnswered(
+      requestId,
+      kind == HermesDecisionKind.clarification ? 'clarify' : kind.name,
+      _bindings[storedSessionId]?.runtimeId ?? runtimeId,
+    );
+  }
+}
+
 extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Whether this socket speaks the canonical wire.
   bool get _canonical => _rpc.sessionAuthority;
@@ -460,11 +486,13 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
 
   /// Answers the canonical approval or question [promptId] (a `choice` for
   /// an approval, an `answer` for a question). False when Hermes no longer
-  /// lists it: it was settled elsewhere or timed out.
+  /// lists it, or says it was `already_resolved`: it was settled elsewhere
+  /// or timed out, and its saved card goes then too.
   Future<bool> _answerCanonicalPrompt(
     String runtimeId,
     String promptId, {
     required String value,
+    bool Function()? stillValid,
   }) async {
     var prompt = _rpc.canonicalPrompt(promptId);
     if (prompt == null) {
@@ -476,7 +504,8 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       prompt = _rpc.canonicalPrompt(promptId);
       if (prompt == null) return false;
     }
-    await _rpc.request<Object?>(
+    _sendOnlyIf(stillValid);
+    final reply = await _rpc.request<Object?>(
       '${prompt.kind}.respond',
       params: {
         'session_id': prompt.sessionId,
@@ -486,6 +515,58 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         ..._runtimeScope(prompt.sessionId),
       },
     );
-    return true;
+    if (reply is! Map || reply['status'] != 'already_resolved') return true;
+    await HermesPendingDecisionStore.resolve(
+      origin: _origin,
+      connectionId: config.connectionId,
+      runtimeId: runtimeId,
+      requestId: promptId,
+    );
+    return false;
+  }
+
+  /// A form (a `clarify` server request) is answered at once: by
+  /// `request.answer` on the legacy wire, or by its response frame from a
+  /// socket attached to the session on a session authority. A session
+  /// authority's lone question (a `clarify.request` prompt) takes its one
+  /// answer by `clarify.respond`; a skipped one is empty, as Hermes reads
+  /// it.
+  Future<void> _answerClarify(
+    String runtimeId,
+    String requestId, {
+    required Map<String, String?> answers,
+    bool Function()? stillValid,
+  }) async {
+    if (!_canonical) {
+      final taken = await _answerServerRequest(
+        runtimeId,
+        requestId,
+        hermesClarifySubmission(answers),
+        stillValid: stillValid,
+      );
+      if (!taken) throw const HermesDecisionAlreadySettled();
+      return;
+    }
+    if (_rpc.canonicalPrompt(requestId) != null ||
+        !requestId.startsWith(kHermesServerRequestIdPrefix)) {
+      final sent = await _answerCanonicalPrompt(
+        runtimeId,
+        requestId,
+        value: answers.values.firstOrNull ?? '',
+        stillValid: stillValid,
+      );
+      // Answered elsewhere, or expired.
+      if (!sent) throw const HermesDecisionAlreadySettled();
+      return;
+    }
+    await _resume(_storedIdForRuntime(runtimeId) ?? runtimeId);
+    _sendOnlyIf(stillValid);
+    // A socket lost since the resume sent nothing: the form stays open.
+    if (!_rpc.answerServerRequest(
+      requestId,
+      hermesClarifySubmission(answers),
+    )) {
+      throw StateError('Hermes gateway disconnected.');
+    }
   }
 }
