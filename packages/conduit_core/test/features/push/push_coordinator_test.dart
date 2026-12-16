@@ -29,22 +29,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 part 'support/push_coordinator_harness.dart';
-
-const _owui = OpenWebUiPushTarget(
-  accountId: 'acct-1',
-  label: 'ada@example.com',
-);
-const _owui2 = OpenWebUiPushTarget(
-  accountId: 'acct-2',
-  label: 'bob@example.com',
-);
-const _hermes = HermesPushTarget(
-  connectionId: 'conn-1',
-  label: 'Home Hermes',
-  baseUrl: 'https://hermes.test',
-  mode: HermesBackendMode.responsesApi,
-  credentialsRevision: 'rev-1',
-);
+part 'support/push_coordinator_watch_tests.dart';
 
 void main() {
   late _Harness h;
@@ -1816,6 +1801,21 @@ void main() {
       check(config.strings['cronTitle']).equals('Scheduled task');
     });
 
+    test('each scope holds back the kinds it has off itself', () async {
+      h = await _Harness.start(targets: [_owui, _hermes]);
+      await h.coordinator.setEnabled(true);
+      await pumpEventQueue();
+      // The account's scheduled tasks are off until turned on, Hermes's on.
+      check(h.platform.config!.scopeDisabledKinds)
+          .deepEquals({_owui.scope: ['cron'], _hermes.scope: ['channel']});
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
+      await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
+      h.settings.set(h.settings.state.copyWith(notificationScheduledEnabled: false));
+      await pumpEventQueue();
+      check(h.platform.config!.scopeDisabledKinds)
+          .deepEquals({_hermes.scope: ['channel', 'cron']});
+    });
+
     test('one target shows no label', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
@@ -1824,33 +1824,14 @@ void main() {
     });
   });
 
+  _hermesWatchClientTests();
+
   group('Hermes', () {
-    test('a started reply is watched on an API server connection', () async {
-      h = await _Harness.start(targets: [_hermes], realHermes: true);
-      await h.coordinator.setEnabled(true);
-      check(h.status(_hermes.scope)).equals(PushStatus.on);
-
-      h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
-      await h.until(() => h.gateway.ops.contains('watch'));
-      check(h.gateway.bodies.last)
-          .deepEquals({'op': 'watch', 'session_id': 'session-7', 'ttl': 21600});
-    });
-
     test('nothing is watched while push is off', () async {
       h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
       await pumpEventQueue();
       check(h.gateway.ops).isEmpty();
-    });
-
-    test('a watch the plugin accepted is recorded', () async {
-      h = await _Harness.start(targets: [_hermes], realHermes: true);
-      await h.coordinator.setEnabled(true);
-      final watches = h.container.read(hermesPushWatchesProvider);
-
-      h.coordinator.watchHermesSession('conn-1', 'session-7');
-      await h.until(() => watches.isWatched('conn-1', 'session-7'));
-      check(watches.isWatched('conn-1', 'session-8')).isFalse();
     });
 
     test('no watch is recorded that the plugin did not take', () async {

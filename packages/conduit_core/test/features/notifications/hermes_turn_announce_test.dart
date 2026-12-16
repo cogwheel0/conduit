@@ -13,6 +13,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -123,8 +124,20 @@ final class _ScriptedHermesApi extends HermesApiService {
   }
 }
 
+/// A Desktop Gateway connection: not an API server service. Only what a
+/// turn reads before its run is answered; the run itself is never reached.
+final class _DesktopTurns
+    implements HermesBackendService, HermesDesktopTurnService {
+  @override
+  HermesConfig get config => _config;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName}');
+}
+
 ProviderContainer _container(
-  HermesApiService service, {
+  HermesBackendService service, {
   List<String>? watched,
 }) => ProviderContainer(
   overrides: [
@@ -437,19 +450,26 @@ void main() {
     ).not((it) => it.equals(appNotificationForHermesTurn(first)!.dedupKey));
   });
 
-  test('a turn in a native Hermes chat is watched for push', () async {
-    final watched = <String>[];
-    final container = _container(
-      _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
-      watched: watched,
-    );
-    addTearDown(container.dispose);
+  // A desktop-mode chat on a session authority runs as a `local` session the
+  // plugin can't tell from Hermes Desktop's own: the watch is what says it
+  // is Conduit's.
+  for (final desktop in [false, true]) {
+    test('a turn in a native Hermes chat is watched for push '
+        '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
+      final watched = <String>[];
+      final container = _container(
+        desktop
+            ? _DesktopTurns()
+            : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+        watched: watched,
+      );
+      addTearDown(container.dispose);
 
-    await _runTurn(container);
+      await _runTurn(container);
 
-    check(watched).isNotEmpty();
-    check(watched.first).startsWith('conn-1 ');
-  });
+      check(watched).deepEquals(['conn-1 s-1']);
+    });
+  }
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
       'that chat answering until it ends', () async {

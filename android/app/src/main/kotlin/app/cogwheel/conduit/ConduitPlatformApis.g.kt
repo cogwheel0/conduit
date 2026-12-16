@@ -582,10 +582,7 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    * chat, which the native page leaves the screen to while it is up.
    */
   OPEN_COMPUTER(5),
-  /**
-   * Open the chat `chatId` (a copy just made), as a tap in the sidebar
-   * does.
-   */
+  /** Open the chat `chatId` (a copy just made), as a tap in the sidebar does. */
   OPEN_CHAT(6),
   /** Show Flutter's chat page for the same chat until the next chat opens. */
   STEP_ASIDE(7),
@@ -4655,9 +4652,8 @@ data class PlatformNativeChatPageState (
   /** The composer's dictation. */
   val dictation: PlatformNativeChatDictation,
   /**
-   * What Flutter's composer would say in a passing notice, which it would
-   * draw under the page: the page says it once per
-   * [composerNoticeRevision].
+   * What Flutter's composer would say in a passing notice, which it would draw
+   * under the page: the page says it once per [composerNoticeRevision].
    */
   val composerNotice: String? = null,
   val composerNoticeRevision: Long,
@@ -5158,6 +5154,8 @@ data class PlatformPushConfig (
   /** `cp/1` kinds the user wants shown: reply, reply_failed, channel, cron, test. */
   val enabledKinds: List<String>,
   val disabledScopes: List<String>,
+  /** Kinds of [enabledKinds] that a scope itself has off, by scope. */
+  val scopeDisabledKinds: Map<String, List<String>>,
   /** Account or connection name per scope, shown as the subtitle. */
   val scopeLabels: Map<String, String>,
   val showScopeLabel: Boolean,
@@ -5175,10 +5173,11 @@ data class PlatformPushConfig (
       val sound = pigeonVar_list[1] as Boolean
       val enabledKinds = pigeonVar_list[2] as List<String>
       val disabledScopes = pigeonVar_list[3] as List<String>
-      val scopeLabels = pigeonVar_list[4] as Map<String, String>
-      val showScopeLabel = pigeonVar_list[5] as Boolean
-      val strings = pigeonVar_list[6] as Map<String, String>
-      return PlatformPushConfig(enabled, sound, enabledKinds, disabledScopes, scopeLabels, showScopeLabel, strings)
+      val scopeDisabledKinds = pigeonVar_list[4] as Map<String, List<String>>
+      val scopeLabels = pigeonVar_list[5] as Map<String, String>
+      val showScopeLabel = pigeonVar_list[6] as Boolean
+      val strings = pigeonVar_list[7] as Map<String, String>
+      return PlatformPushConfig(enabled, sound, enabledKinds, disabledScopes, scopeDisabledKinds, scopeLabels, showScopeLabel, strings)
     }
   }
   fun toList(): List<Any?> {
@@ -5187,6 +5186,7 @@ data class PlatformPushConfig (
       sound,
       enabledKinds,
       disabledScopes,
+      scopeDisabledKinds,
       scopeLabels,
       showScopeLabel,
       strings,
@@ -5200,7 +5200,7 @@ data class PlatformPushConfig (
       return true
     }
     val other = other as PlatformPushConfig
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.sound, other.sound) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabledKinds, other.enabledKinds) && ConduitPlatformApisPigeonUtils.deepEquals(this.disabledScopes, other.disabledScopes) && ConduitPlatformApisPigeonUtils.deepEquals(this.scopeLabels, other.scopeLabels) && ConduitPlatformApisPigeonUtils.deepEquals(this.showScopeLabel, other.showScopeLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.strings, other.strings)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.sound, other.sound) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabledKinds, other.enabledKinds) && ConduitPlatformApisPigeonUtils.deepEquals(this.disabledScopes, other.disabledScopes) && ConduitPlatformApisPigeonUtils.deepEquals(this.scopeDisabledKinds, other.scopeDisabledKinds) && ConduitPlatformApisPigeonUtils.deepEquals(this.scopeLabels, other.scopeLabels) && ConduitPlatformApisPigeonUtils.deepEquals(this.showScopeLabel, other.showScopeLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.strings, other.strings)
   }
 
   override fun hashCode(): Int {
@@ -5209,13 +5209,14 @@ data class PlatformPushConfig (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sound)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.enabledKinds)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.disabledScopes)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scopeDisabledKinds)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.scopeLabels)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.showScopeLabel)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.strings)
     return result
   }
   override fun toString(): String {
-    return "PlatformPushConfig(enabled=$enabled, sound=$sound, enabledKinds=$enabledKinds, disabledScopes=$disabledScopes, scopeLabels=$scopeLabels, showScopeLabel=$showScopeLabel, strings=$strings)"
+    return "PlatformPushConfig(enabled=$enabled, sound=$sound, enabledKinds=$enabledKinds, disabledScopes=$disabledScopes, scopeDisabledKinds=$scopeDisabledKinds, scopeLabels=$scopeLabels, showScopeLabel=$showScopeLabel, strings=$strings)"
   }
 }
 
@@ -5319,8 +5320,7 @@ data class PlatformPushTap (
 /**
  * A sign-in page to open in the system browser, and the redirect that ends
  * it. The redirect is matched exactly: scheme, host (empty when the redirect
- * has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
- * path.
+ * has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does), path.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -8307,10 +8307,7 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
       }
     }
   }
-  /**
-   * Whether sign-in [sessionId]'s web view may load [url] in its main
-   * frame.
-   */
+  /** Whether sign-in [sessionId]'s web view may load [url] in its main frame. */
   fun webSignInAllowsNavigation(sessionIdArg: String, urlArg: String, callback: (Result<Boolean>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
