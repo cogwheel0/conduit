@@ -61,6 +61,9 @@ LINEAGE_BUSY_TIMEOUT = 0.05
 WAITING_GRACE_SECONDS = 10.0
 _PROMPTS_MAX = 256
 LINEAGE_BUDGET = 0.1
+# A reply on a profile with a device and no watch yet: Conduit's first watch can land before the turn
+# ends. Kept apart from `_pending` and few, so other clients' turns never push out a watched reply.
+_FIRST_TURNS_MAX = 8
 
 
 # The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
@@ -154,6 +157,7 @@ class _Prompt(NamedTuple):
 
 
 _pending: Dict[Tuple[str, str], _Reply] = {}
+_first_turns: Dict[Tuple[str, str], _Reply] = {}
 _pending_lock = threading.Lock()
 _prompts: Dict[str, _Prompt] = {}
 _prompts_lock = threading.Lock()
@@ -322,6 +326,16 @@ def _may_push(platform: Any, home: Path) -> bool:
         return False
 
 
+def _capture_into(platform: Any, home: Path, now: float) -> Optional[Dict[Tuple[str, str], _Reply]]:
+    """Where the agent thread keeps a finished reply until its turn ends, if anywhere."""
+    if _may_push(platform, home):
+        return _pending
+    try:
+        return _first_turns if Store(home).subscriptions(now) else None
+    except Exception:
+        return None
+
+
 def _pushed_session(home: Path, platform: str, session_id: str, kind: str, now: float) -> Optional[str]:
     """The session a push for ``session_id`` names, or None when Conduit doesn't watch it."""
     if platform in ALWAYS_PUSH:
@@ -343,12 +357,13 @@ def _send_reply(job: _Job) -> None:
     sender.deliver(job.home, push, now=now)
 
 
-def _prune(now: float) -> None:
-    stale = [key for key, reply in _pending.items() if now - reply.at > _PENDING_TTL]
+def _prune(replies: Dict[Tuple[str, str], _Reply], now: float) -> None:
+    stale = [key for key, reply in replies.items() if now - reply.at > _PENDING_TTL]
     for key in stale:
-        _pending.pop(key, None)
-    while len(_pending) >= _PENDING_MAX:
-        _pending.pop(next(iter(_pending)))
+        replies.pop(key, None)
+    limit = _FIRST_TURNS_MAX if replies is _first_turns else _PENDING_MAX
+    while len(replies) >= limit:
+        replies.pop(next(iter(replies)))
 
 
 def on_post_llm_call(
@@ -358,13 +373,14 @@ def on_post_llm_call(
     """Remembers a finished reply until ``on_session_end`` says how the turn ended."""
     try:
         home = _hermes_home()
-        if not session_id or not _may_push(platform, home):
+        now = time.time()
+        replies = _capture_into(platform, home, now) if session_id else None
+        if replies is None:
             return None
-        reply = _Reply(time.time(), str(platform), assistant_response if isinstance(assistant_response, str) else "",
-                       home)
+        reply = _Reply(now, str(platform), assistant_response if isinstance(assistant_response, str) else "", home)
         with _pending_lock:
-            _prune(reply.at)
-            _pending[(str(session_id), str(turn_id or ""))] = reply
+            _prune(replies, now)
+            replies[(str(session_id), str(turn_id or ""))] = reply
     except Exception as error:
         logger.warning("conduit push: post_llm_call hook failed (%s)", type(error).__name__)
     return None
@@ -380,7 +396,7 @@ def on_session_end(
             return None  # a session boundary (new/close), not the end of a turn
         key = (str(session_id), str(turn_id or ""))
         with _pending_lock:
-            reply = _pending.pop(key, None)
+            reply = _pending.pop(key, None) or _first_turns.pop(key, None)
         if interrupted:
             return None
         platform = reply.platform if reply else platform

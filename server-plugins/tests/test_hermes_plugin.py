@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.1", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.2", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -1163,6 +1163,35 @@ def test_a_session_conduit_does_not_watch_never_notifies(env, later, platform):
     assert env.relay.requests == []
 
 
+def test_a_first_watch_landing_while_the_turn_ends_still_pushes_its_reply(env):
+    # Conduit's first watch on a profile can reach the plugin after the reply
+    # is written and before the turn ends: the app then counts on this push.
+    device = Device("a")
+    env.subscribe(device)
+    env.hooks.on_post_llm_call(session_id="desk-1", turn_id="desk-1:t1", assistant_response="Done.",
+                               platform="local")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    env.hooks.on_session_end(session_id="desk-1", turn_id="desk-1:t1", failed=False, interrupted=False,
+                             platform="local")
+    env.hooks.dispatcher.join()
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_turns_on_a_profile_nobody_watches_hold_few_replies(env, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    for index in range(3):  # no device yet: nothing is kept at all
+        env.hooks.on_post_llm_call(session_id=f"other-{index}", turn_id="t", assistant_response="x",
+                                   platform="local")
+    assert env.hooks._first_turns == {}
+    env.subscribe(Device("a"))
+    for index in range(5):
+        env.hooks.on_post_llm_call(session_id=f"other-{index}", turn_id="t", assistant_response="x",
+                                   platform="local")
+    assert list(env.hooks._first_turns) == [("other-3", "t"), ("other-4", "t")]
+    assert env.hooks._pending == {}
+
+
 def test_a_watched_desktop_mode_chat_hermes_compressed_pushes_as_itself(env, later):
     device = Device("a", events=["reply", "waiting"])
     env.subscribe(device)
@@ -1567,7 +1596,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.1.1")
+    assert (status, body["version"]) == (200, "1.1.2")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})
