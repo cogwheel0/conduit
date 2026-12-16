@@ -228,6 +228,10 @@ const String _frameRuntime = r'''
           }
         }
         reconcile(old, next);
+        // A template's children live in its content, not its childNodes.
+        if (old instanceof HTMLTemplateElement && next instanceof HTMLTemplateElement) {
+          reconcile(old.content, next.content);
+        }
       }
     }
     while (existing.childNodes.length > wanted.length) existing.lastChild.remove();
