@@ -377,6 +377,32 @@ void main() {
       });
     });
 
+    test('a second approval of the same run, known only by the run, alerts '
+        'as its own prompt', () {
+      fakeAsync((async) {
+        final raised = <AppNotification>[];
+        final alerts = WaitingAlerts(raise: raised.add, withdraw: (_) {});
+        final feeding = container
+            .read(waitingPromptChangesProvider)
+            .stream
+            .listen(alerts.onChange);
+        addTearDown(feeding.cancel);
+        void approval(String state) => watch.observe(
+          answer({
+            kHermesApprovalMeta: {'state': state, 'approvalId': 'run-3'},
+          }),
+        );
+
+        approval('pending');
+        async.elapse(WaitingAlerts.defaultGrace);
+        approval('approved');
+        approval('pending');
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised).length.equals(2);
+        check(raised.map((it) => it.dedupKey).toSet()).length.equals(2);
+      });
+    });
+
     test('a pending question opens a prompt that the turn\'s end settles, and '
         'nothing opens after', () {
       final question = answer({

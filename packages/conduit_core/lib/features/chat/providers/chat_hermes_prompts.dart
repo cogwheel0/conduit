@@ -92,7 +92,14 @@ final class HermesPromptWatch {
   /// the run's projection names them open until Hermes says otherwise.
   final Set<String> _answered = <String>{};
 
-  String _key(String promptId) => 'hermes:$connectionId:$promptId';
+  /// How often each prompt has opened in this run: an approval the runs API
+  /// sends with only the run's id has that id for every approval of the run.
+  final Map<String, int> _openings = <String, int>{};
+
+  String _key(String promptId) => switch (_openings[promptId] ?? 1) {
+    1 => 'hermes:$connectionId:$promptId',
+    final n => 'hermes:$connectionId:$promptId#$n',
+  };
 
   void observe(ChatMessage message) {
     if (_ended) return;
@@ -112,6 +119,7 @@ final class HermesPromptWatch {
       return;
     }
     for (final id in now.difference(_open)) {
+      _openings.update(id, (n) => n + 1, ifAbsent: () => 1);
       announceWaitingPrompt(
         _ref,
         WaitingPromptOpened(
