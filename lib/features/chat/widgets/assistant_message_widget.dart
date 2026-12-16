@@ -185,6 +185,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   /// Sends a suggested follow-up, and says whether the chat took it.
   final FutureOr<bool> Function(String suggestion)? onFollowUpSelected;
 
+  /// Sends what a visualization in the answer asks to, with nothing from the
+  /// composer, and says whether the chat took it.
+  final Future<bool> Function(String text)? onVisualizationMessage;
+
   /// The chat's citation numbering, which finds the sources of earlier turns
   /// this answer cites; without it, the answer shows only its own.
   final ConversationCitations? citations;
@@ -218,6 +222,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.onLike,
     this.onDislike,
     this.onFollowUpSelected,
+    this.onVisualizationMessage,
     this.citations,
     this.debugOnShellBuild,
     this.debugOnStreamingContentBuild,
@@ -2030,12 +2035,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
       );
-      // A visualization in the answer sends as a suggested follow-up does.
+      // A visualization in the answer may send when a follow-up may.
       final canSend =
           !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
       return VisualizationMessageScope(
         output: output,
-        send: canSend ? _handleFollowUpTap : null,
+        send: canSend ? widget.onVisualizationMessage : null,
         child: markdown,
       );
     }

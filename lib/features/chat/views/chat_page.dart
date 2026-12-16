@@ -32,6 +32,7 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -1695,13 +1696,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Whether the chat took [text]: true as soon as its question is in the
   /// chat, since a Hermes or Direct send returns only when its turn ends.
-  Future<bool> _handleFollowUpSend(String text) {
+  Future<bool> _handleFollowUpSend(
+    String text, {
+    List<ChatContextAttachment>? contextAttachments,
+  }) {
     final taken = Completer<bool>();
     void settle(bool value) {
       if (!taken.isCompleted) taken.complete(value);
     }
 
-    _sendMessage(text, onSendPrepared: (_) => settle(true)).then(
+    _sendMessage(
+      text,
+      contextAttachments: contextAttachments,
+      onSendPrepared: (_) => settle(true),
+    ).then(
       (outcome) => settle(outcome.dispatched),
       onError: (Object error, StackTrace stackTrace) {
         DebugLogger.error(
@@ -1715,6 +1723,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     return taken.future;
   }
+
+  /// The user agreed to a visualization's words alone: what they attached
+  /// stays for their own next message.
+  Future<bool> _handleVisualizationMessage(String text) =>
+      _handleFollowUpSend(text.trim(), contextAttachments: const []);
 
   void _scheduleScreenContextSubmission() {
     if (!_initialModelChosen ||
@@ -1845,10 +1858,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Sends [text] with [sentFiles], the composer's files taken for it; a send
-  /// with none (a tapped follow-up) takes no file.
+  /// with none (a tapped follow-up) takes no file. [contextAttachments]
+  /// replaces the composer's context, which it leaves in place.
   Future<({bool admitted, bool dispatched})> _sendMessage(
     String text, {
     MediaAttachmentOwnershipSnapshot? sentFiles,
+    List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
     void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
@@ -1859,6 +1874,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return await _sendMessageWithFiles(
         text,
         sentFiles: sentFiles,
+        contextAttachments: contextAttachments,
         compareModels: compareModels,
         onComparisonCommitted: onComparisonCommitted,
         onSendPrepared: onSendPrepared,
@@ -1872,6 +1888,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<({bool admitted, bool dispatched})> _sendMessageWithFiles(
     String text, {
     required MediaAttachmentOwnershipSnapshot? sentFiles,
+    List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
     void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
@@ -1896,6 +1913,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         text,
         owner: owner,
         sentFiles: sentFiles,
+        contextAttachments: contextAttachments,
         sendOwner: sendOwner,
         compareModels: compareModels,
         onComparisonCommitted: onComparisonCommitted,
@@ -1912,6 +1930,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     String text, {
     required ChatSendOwner owner,
     required MediaAttachmentOwnershipSnapshot? sentFiles,
+    required List<ChatContextAttachment>? contextAttachments,
     required Object sendOwner,
     List<Model>? compareModels,
     void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
@@ -2036,6 +2055,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           text,
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
+          contextAttachments: contextAttachments,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
@@ -4342,6 +4362,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       suppressStreamingHaptics: suppressStreamingHaptics,
       readOnly: readOnly,
       onFollowUpSelected: readOnly ? null : _handleFollowUpSend,
+      onVisualizationMessage: readOnly ? null : _handleVisualizationMessage,
       // The bar owner acts on the whole grouped response: a Hermes turn is one
       // answer split across rows, so copying or reading back only this row's
       // share would hand over a fragment.

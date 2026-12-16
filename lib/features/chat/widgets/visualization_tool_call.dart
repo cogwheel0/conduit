@@ -77,9 +77,9 @@ class VisualizationMessageScope extends InheritedWidget {
   /// The shown answer's Open WebUI `output`.
   final List<Map<String, dynamic>>? output;
 
-  /// Sends as the answer's suggested follow-ups do, and says whether the
-  /// chat took it: null where none may be sent (a read-only chat, or while
-  /// the answer is still being written).
+  /// Sends with nothing from the composer, and says whether the chat took
+  /// it: null where none may be sent (a read-only chat, or while the answer
+  /// is still being written).
   final Future<bool> Function(String text)? send;
 
   late final Map<String, RecordedVisualization> _recorded =
