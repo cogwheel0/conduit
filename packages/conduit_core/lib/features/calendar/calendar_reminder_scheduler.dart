@@ -164,12 +164,20 @@ String calendarReminderFingerprint(
   playSound ? 'sound' : 'silent',
 ].join('|');
 
+/// An agenda read for an account the app holds no usable session for: none
+/// saved, or its token expired. As final as the server's 401.
+final class CalendarSessionUnusable implements Exception {
+  const CalendarSessionUnusable();
+}
+
 /// Whether [error] is the server refusing a calendar read (401, or 403 for a
-/// calendar it no longer lets the account use, or one turned off), rather
-/// than a read that failed and says nothing about access.
+/// calendar it no longer lets the account use, or one turned off), or the
+/// app holding no usable session for it, rather than a read that failed and
+/// says nothing about access.
 bool calendarReadRefused(Object error) =>
-    error is DioException &&
-    const {401, 403}.contains(error.response?.statusCode);
+    error is CalendarSessionUnusable ||
+    (error is DioException &&
+        const {401, 403}.contains(error.response?.statusCode));
 
 /// The device's local notifications, as calendar reminders use them. The app
 /// implements it on flutter_local_notifications.

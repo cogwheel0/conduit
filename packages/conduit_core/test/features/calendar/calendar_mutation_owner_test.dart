@@ -295,31 +295,35 @@ void main() {
       const start = 1791777600000000000;
       final session = await _Session.start(
         configure: (s) => s.server.events = [
-          for (final day in [0, 1, 2])
+          for (final day in [0, 1, 30])
             _event(
               'series',
               'cal-ro',
               instanceId: 'series_$day',
               startAt: start + day * 86400000000000,
-              rrule: 'FREQ=DAILY;COUNT=3',
+              rrule: 'FREQ=DAILY',
             ),
         ],
       );
       addTearDown(session.dispose);
       final calendar = session.container.read(calendarAgendaProvider.notifier);
-      await session.container.read(calendarAgendaProvider.future);
+      final shown = await session.container.read(calendarAgendaProvider.future);
+      // The occurrence a month out is past the agenda's range.
+      check(shown.items.map((i) => i.key)).not(
+        (it) => it.contains('series|series_30'),
+      );
       final owner = calendar.captureOwner()!;
       // Filtered to another calendar, as the person left it.
       await calendar.refresh(owner: owner, filter: {'cal-mine'});
 
       final found = await calendar.findOccurrence(
         'series',
-        startAtNs: start + 2 * 86400000000000,
+        startAtNs: start + 30 * 86400000000000,
         owner: owner,
       );
 
       check(found).isNotNull().has((e) => e.key, 'key').equals(
-        'series|series_2',
+        'series|series_30',
       );
       final read = session.server.requests.lastWhere(
         (r) => r.uri.path.endsWith('/calendars/events'),
@@ -1095,7 +1099,18 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
-      return _json(events);
+      final query = options.uri.queryParameters;
+      int ns(String iso) => DateTime.parse(iso).microsecondsSinceEpoch * 1000;
+      final start = ns(query['start']!);
+      final end = ns(query['end']!);
+      // In the range as Open WebUI's get_events_by_range reads it.
+      return _json([
+        for (final event in events)
+          if (event['start_at'] as int < end &&
+              ((event['end_at'] as int? ?? start) > start ||
+                  event['start_at'] as int >= start))
+            event,
+      ]);
     }
     if (path == '/api/v1/calendars/events/search') {
       await holdReads?.future;

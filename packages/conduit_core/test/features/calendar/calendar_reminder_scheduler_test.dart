@@ -556,13 +556,18 @@ void main() {
         check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
       }
 
-      // Signed out on the server, or the calendar taken away: what it
-      // allowed goes, though the account is not the one in use.
-      for (final status in [401, 403]) {
+      // Signed out on the server, the calendar taken away, or no session the
+      // app can use (its token expired): what it allowed goes, though the
+      // account is not the one in use.
+      for (final error in [
+        _refusal(401),
+        _refusal(403),
+        const CalendarSessionUnusable(),
+      ]) {
         h.agenda = [_event('a')];
         onFirst = null;
         await h.sync();
-        onFirst = _refusal(status);
+        onFirst = error;
         await h.sync();
 
         check(h.notifications.keysIn(_scope)).isEmpty();

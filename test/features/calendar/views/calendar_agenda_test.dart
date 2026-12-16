@@ -420,6 +420,37 @@ void main() {
 
       expect(title, findsOneWidget);
     });
+
+    testWidgets('a tapped alert\'s event read after another page covered it '
+        'does not open over that page', (tester) async {
+      final hold = Completer<void>();
+      final session = await pumpCalendar(
+        tester,
+        openEvent: (
+          eventId: 'ev-mine',
+          startAtNs: 1791320967123456789,
+          accountId: calendarTestServer.id,
+        ),
+        configureWire: (wire) => wire.holdLookups = hold,
+        overrides: [isOnlineProvider.overrideWithValue(true)],
+      );
+      unawaited(
+        session.router.pushNamed<void>(
+          RouteNames.scheduledTaskDetail,
+          pathParameters: {'id': 'task-1'},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      hold.complete();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('calendar-event-title')), findsNothing);
+      expect(find.byKey(calendarScheduledTaskKey('task-1')), findsOneWidget);
+    });
   });
 
   group('who may open it', () {

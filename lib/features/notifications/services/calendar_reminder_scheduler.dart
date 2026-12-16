@@ -112,7 +112,7 @@ Future<List<CalendarAgendaItem>> _agendaOf(
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) return read(live);
   final api = await openWebUiClientForAccount(ref, accountId);
-  if (api == null) throw StateError('No Open WebUI session');
+  if (api == null) throw const CalendarSessionUnusable();
   try {
     return await read(api);
   } finally {

@@ -204,6 +204,9 @@ final class CalendarWire implements HttpClientAdapter {
   /// when the connection drops once the agenda has loaded.
   bool failLookups = false;
 
+  /// Holds those reads until completed.
+  Completer<void>? holdLookups;
+
   /// Holds reads of an event's own record until completed.
   Completer<void>? holdEventReads;
 
@@ -275,11 +278,11 @@ final class CalendarWire implements HttpClientAdapter {
       await holdAgenda?.future;
       if (failAgenda) return _json({'detail': 'Unavailable'}, 500);
       final query = options.uri.queryParameters;
-      if (failLookups &&
-          DateTime.parse(query['end']!)
-                  .difference(DateTime.parse(query['start']!)) <=
-              const Duration(minutes: 1)) {
-        return _json({'detail': 'Unavailable'}, 500);
+      if (DateTime.parse(query['end']!)
+              .difference(DateTime.parse(query['start']!)) <=
+          const Duration(minutes: 1)) {
+        await holdLookups?.future;
+        if (failLookups) return _json({'detail': 'Unavailable'}, 500);
       }
       final ids = options.uri.queryParameters['calendar_ids']?.split(',');
       final listed = [

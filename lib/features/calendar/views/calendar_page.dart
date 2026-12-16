@@ -249,6 +249,9 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
       _openedEvent = true;
       return;
     }
+    // A page opened over this one since (another alert's, say) has taken
+    // its place: the event it was asked for no longer opens here.
+    final route = ModalRoute.of(context);
     _openingEvent = true;
     try {
       final event = await _notifier.findOccurrence(
@@ -257,7 +260,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
         owner: owner,
       );
       _openedEvent = true;
-      if (event == null || !mounted) return;
+      if (event == null || !mounted || route?.isCurrent == false) return;
       await showCalendarEventSheet(context, event: event, owner: owner);
     } on CalendarOwnerChangedException {
       _openedEvent = true;
