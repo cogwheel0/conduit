@@ -1833,6 +1833,33 @@
   "@markdownDetailsGroupUnnamedTool": {
     "description": "Fallback label used when a grouped tool call has no tool name."
   },
+  "markdownDetailsGroupAnalyses": "{count, plural, one{1 analyse} other{{count} analyses}}",
+  "@markdownDetailsGroupAnalyses": {
+    "description": "Part of a grouped activity header: how many code-interpreter runs the group holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupFailed": "{count, plural, one{1 mislukt} other{{count} mislukt}}",
+  "@markdownDetailsGroupFailed": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls failed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupDenied": "{count, plural, one{1 geweigerd} other{{count} geweigerd}}",
+  "@markdownDetailsGroupDenied": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls the user refused.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "folderIconFolder": "Map",
   "@folderIconFolder": {
     "description": "Accessibility label for the folder icon option."

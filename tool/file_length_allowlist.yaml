@@ -98,10 +98,9 @@ files:
   lib/shared/theme/theme_extensions.dart: 1844
   lib/shared/widgets/adaptive_toolbar_components.dart: 3239
   lib/shared/widgets/conduit_components.dart: 1635
-  lib/shared/widgets/markdown/compiled_markdown_document.dart: 1524
-  lib/shared/widgets/markdown/markdown_compile_service.dart: 2450
+  lib/shared/widgets/markdown/markdown_compile_service.dart: 2343
   lib/shared/widgets/markdown/markdown_config.dart: 3522
-  lib/shared/widgets/markdown/renderer/block_renderer.dart: 1858
+  lib/shared/widgets/markdown/renderer/block_renderer.dart: 1815
   lib/shared/widgets/markdown/renderer/pdf_inline_view.dart: 1501
   packages/conduit_core/lib/auth/auth_state_manager.dart: 6341
   packages/conduit_core/lib/auth/openwebui_server_address.dart: 1607
@@ -217,4 +216,4 @@ files:
   test/features/settings/workspace_settings_pages_test.dart: 2554
   test/features/settings/workspace_tool_skill_settings_pages_test.dart: 1644
   test/features/workspace/widgets/workspace_access_grants_test.dart: 1567
-  test/shared/widgets/markdown/renderer/streaming_markdown_widget_test.dart: 4821
+  test/shared/widgets/markdown/renderer/streaming_markdown_widget_test.dart: 4780

@@ -542,6 +542,45 @@ Body
     expect(parts.first.isMutableTail, isTrue);
   });
 
+  test('compose moves the mutable tail index back when a later tail section '
+      'pulls frozen sections into a group', () {
+    String tool(String name) =>
+        '<details type="tool_calls" done="true" name="$name">\n'
+        '<summary>$name</summary>\n</details>';
+    final frozen = compilePreparedMarkdownSync(
+      ['Looking it up.', '', tool('search')].join('\n'),
+    );
+    final tail = compilePreparedMarkdownSync(
+      [
+        '<details type="reasoning" done="true" duration="1">',
+        '<summary>Thought for 1 second</summary>',
+        '</details>',
+        '',
+        tool('browser'),
+        '',
+        'Visible response',
+      ].join('\n'),
+    ).rebaseRootIds(rootNodeOffset: frozen.rootNodeCount);
+
+    final composed = CompiledMarkdownDocument.compose(
+      normalizedContent:
+          '${frozen.normalizedContent}\n${tail.normalizedContent}',
+      segments: <CompiledMarkdownDocument>[frozen, tail],
+      mutableBlockStartIndex: frozen.rootBlockCount,
+    );
+
+    // The empty reasoning alone does not make a group with `search`; the
+    // second call does, and takes the frozen call with it.
+    expect(composed.blocks, hasLength(3));
+    final group = composed.blocks[1] as CompiledMarkdownDetailsGroup;
+    expect(group.items.map((item) => item.type), [
+      'tool_calls',
+      'reasoning',
+      'tool_calls',
+    ]);
+    expect(composed.mutableBlockStartIndex, 1);
+  });
+
   test('compose stamps the mutable index on a single tail-only segment', () {
     final tail = compilePreparedMarkdownSync('### Partial heading');
     expect(tail.mutableBlockStartIndex, -1); // freshly compiled, no metadata

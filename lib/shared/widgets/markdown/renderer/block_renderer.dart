@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../conduit_loading.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
+import '../details_grouping.dart';
 import '../markdown_compile_service.dart';
 import '../markdown_config.dart';
 import '../streaming_markdown_widget.dart';
@@ -253,59 +254,17 @@ class BlockRenderer {
     List<CompiledMarkdownNode> nodes,
   ) {
     final blocks = <CompiledMarkdownBlock>[];
-    var index = 0;
-    while (index < nodes.length) {
+    for (var index = 0; index < nodes.length; index++) {
       final node = nodes[index];
       final nodePath = _nodePathFor(index);
-      final detailsBlock = _compiledDetailsBlockFromNode(
-        node,
-        fallbackBlockId: nodePath,
+      appendGroupedCompiledBlock(
+        blocks,
+        _compiledDetailsBlockFromNode(node, fallbackBlockId: nodePath) ??
+            CompiledMarkdownNodeBlock.fromNode(
+              blockId: node.nodeId.isEmpty ? nodePath : node.nodeId,
+              node: node,
+            ),
       );
-      if (detailsBlock == null) {
-        blocks.add(
-          CompiledMarkdownNodeBlock.fromNode(
-            blockId: node.nodeId.isEmpty ? nodePath : node.nodeId,
-            node: node,
-          ),
-        );
-        index += 1;
-        continue;
-      }
-
-      final shouldGroup = detailsBlock.type == 'tool_calls';
-      if (!shouldGroup) {
-        blocks.add(detailsBlock);
-        index += 1;
-        continue;
-      }
-
-      final groupedItems = <CompiledMarkdownDetailsBlock>[detailsBlock];
-      var lookahead = index + 1;
-      while (lookahead < nodes.length) {
-        final nextDetailsBlock = _compiledDetailsBlockFromNode(
-          nodes[lookahead],
-          fallbackBlockId: _nodePathFor(lookahead),
-        );
-        if (nextDetailsBlock == null ||
-            nextDetailsBlock.type != detailsBlock.type) {
-          break;
-        }
-        groupedItems.add(nextDetailsBlock);
-        lookahead += 1;
-      }
-
-      if (groupedItems.length == 1) {
-        blocks.add(detailsBlock);
-      } else {
-        blocks.add(
-          CompiledMarkdownDetailsGroup(
-            blockId:
-                'group:${groupedItems.first.blockId}:${groupedItems.first.type}',
-            items: groupedItems,
-          ),
-        );
-      }
-      index = lookahead;
     }
     return List<CompiledMarkdownBlock>.unmodifiable(blocks);
   }
@@ -1636,9 +1595,7 @@ class BlockRenderer {
       items: group.items
           .map(
             (item) => MarkdownDetailsGroupItem(
-              type: item.type,
-              name: item.name,
-              isDone: item.isDone,
+              data: item.detailsData,
               childBuilder: (_) => _renderCompiledDetailsBlock(item),
             ),
           )
