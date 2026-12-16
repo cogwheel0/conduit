@@ -3167,6 +3167,7 @@
   "notificationSoundDescription": "Einen Ton abspielen, wenn eine Benachrichtigung eintrifft.",
   "notificationSoundTitle": "Ton",
   "notificationSystemDescription": "Benachrichtigungen außerhalb der App anzeigen, wenn sie im Hintergrund läuft.",
+  "notificationNoAppBadge": "Conduit verwendet kein Kennzeichen auf dem App-Symbol.",
   "notificationSystemTitle": "Systembenachrichtigungen",
   "notificationViewAction": "Ansehen",
   "notificationReplyFailedBody": "Die Antwort konnte nicht abgeschlossen werden.",

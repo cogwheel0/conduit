@@ -147,6 +147,18 @@ class PushPresenterTest {
         drop("owui_channel_unicode", config.copy(disabledScopes = setOf("owui:acct-2")))
         show("owui_reply", config.copy(disabledScopes = setOf("owui:acct-2")))
         drop("test", config.copy(enabledKinds = emptySet()))
+
+        // A kind one scope has off itself, while another scope keeps it on.
+        val hermes = "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a"
+        val perScope = config.copy(
+            scopeDisabledKinds = mapOf(
+                hermes to setOf(PushPayload.KIND_CRON),
+                "owui:acct-1" to setOf("channel"),
+            ),
+        )
+        drop("hermes_cron", perScope)
+        show("hermes_reply", perScope)
+        show("owui_channel_unicode", perScope)
     }
 
     private fun showAt(payload: PushPayload, nowMillis: Long, scope: String = "hermes:c1"): PushNotificationContent {

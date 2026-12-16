@@ -3167,6 +3167,7 @@
   "notificationSoundDescription": "收到通知時播放提示音。",
   "notificationSoundTitle": "聲音",
   "notificationSystemDescription": "當應用程式在背景時於應用程式外顯示通知。",
+  "notificationNoAppBadge": "Conduit 不使用 App 圖像標記。",
   "notificationSystemTitle": "系統通知",
   "notificationViewAction": "檢視",
   "notificationReplyFailedBody": "回覆未能完成。",

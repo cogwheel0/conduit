@@ -106,6 +106,7 @@ class PushDisplayConfig {
     required this.sound,
     required this.enabledKinds,
     required this.disabledScopes,
+    this.scopeDisabledKinds = const {},
     required this.scopeLabels,
     required this.showScopeLabel,
     required this.strings,
@@ -121,6 +122,11 @@ class PushDisplayConfig {
 
   /// Scopes the user opted out of on this device.
   final List<String> disabledScopes;
+
+  /// Kinds of [enabledKinds] that a scope itself has off, by scope: an Open
+  /// WebUI account's scheduled tasks while Hermes keeps them on, for
+  /// example. A scope with none is left out.
+  final Map<String, List<String>> scopeDisabledKinds;
 
   /// Account or connection name per scope, shown as the subtitle.
   final Map<String, String> scopeLabels;
@@ -138,6 +144,7 @@ class PushDisplayConfig {
       other.sound == sound &&
       _listEquals(other.enabledKinds, enabledKinds) &&
       _listEquals(other.disabledScopes, disabledScopes) &&
+      _kindsEqual(other.scopeDisabledKinds, scopeDisabledKinds) &&
       _mapEquals(other.scopeLabels, scopeLabels) &&
       other.showScopeLabel == showScopeLabel &&
       _mapEquals(other.strings, strings);
@@ -148,6 +155,11 @@ class PushDisplayConfig {
     sound,
     Object.hashAll(enabledKinds),
     Object.hashAll(disabledScopes),
+    Object.hashAllUnordered(
+      scopeDisabledKinds.entries.map(
+        (e) => Object.hash(e.key, Object.hashAll(e.value)),
+      ),
+    ),
     Object.hashAllUnordered(
       scopeLabels.entries.map((e) => Object.hash(e.key, e.value)),
     ),
@@ -372,6 +384,32 @@ bool _listEquals(List<String> a, List<String> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// The kinds each scope has off itself, given the event kinds each scope
+/// subscribes to ([events]): those another scope subscribes to and it does
+/// not, in the order they first appear. A scope with none is left out. Every
+/// subscribed kind is shown by `enabledKinds`, so these are what a scope must
+/// hold back on its own.
+Map<String, List<String>> pushScopeDisabledKinds(
+  Map<String, List<String>> events,
+) {
+  final subscribed = {for (final kinds in events.values) ...kinds};
+  return {
+    for (final MapEntry(key: scope, value: own) in events.entries)
+      if (subscribed.difference(own.toSet()) case final off when off.isNotEmpty)
+        scope: off.toList(),
+  };
+}
+
+bool _kindsEqual(Map<String, List<String>> a, Map<String, List<String>> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    final other = b[entry.key];
+    if (other == null || !_listEquals(other, entry.value)) return false;
   }
   return true;
 }

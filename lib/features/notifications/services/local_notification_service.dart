@@ -180,11 +180,7 @@ class LocalNotificationService
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
           >();
-      return await ios?.requestPermissions(
-            alert: true,
-            badge: true,
-            sound: true,
-          ) ??
+      return await ios?.requestPermissions(alert: true, sound: true) ??
           false;
     }
     return false;
@@ -242,7 +238,7 @@ class LocalNotificationService
     );
     final iosDetails = DarwinNotificationDetails(
       presentAlert: true,
-      presentBadge: true,
+      presentBadge: false,
       presentSound: playSound,
       threadIdentifier: notificationThreadOf(notification),
     );
@@ -437,7 +433,7 @@ class LocalNotificationService
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
-        presentBadge: true,
+        presentBadge: false,
         presentSound: playSound,
         threadIdentifier: '$scope|calendar',
       ),

@@ -4804,6 +4804,7 @@
     "description": "Toggle title for OS-level notifications shown when the app is backgrounded."
   },
   "notificationSystemDescription": "Pokazuj powiadomienia poza aplikacją, gdy działa ona w tle.",
+  "notificationNoAppBadge": "Conduit nie używa plakietki na ikonie aplikacji.",
   "@notificationSystemDescription": {
     "description": "Toggle description for system notifications."
   },

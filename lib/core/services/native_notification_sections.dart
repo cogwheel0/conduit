@@ -151,7 +151,13 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
     return [
       masterSection,
       ...pushSections,
-      NativeSheetSectionConfig(items: deliveryItems),
+      NativeSheetSectionConfig(
+        // iOS asks an app whether it may badge its icon; Conduit never asks.
+        footer: defaultTargetPlatform == TargetPlatform.iOS
+            ? l10n.notificationNoAppBadge
+            : null,
+        items: deliveryItems,
+      ),
       NativeSheetSectionConfig(items: soundItems),
       NativeSheetSectionConfig(items: contentItems),
     ];
