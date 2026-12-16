@@ -273,6 +273,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   bool _everInitialized = false;
   bool _didNotStart = false;
   bool _librariesUnavailable = false;
+
+  /// Libraries that could not load are tried again once the chart has left
+  /// the screen and comes back.
+  bool _retryLibraries = false;
   String? _runtimeError;
 
   VisualizationCall _read() => visualizationCallOf(
@@ -382,11 +386,32 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
           bottom: top + box.size.height,
           viewportHeight: MediaQuery.sizeOf(context).height,
         );
-    if (_near && _page == null && !_opening && _shows) {
-      unawaited(_openPage());
-    } else if (!_near && _page != null && !_confirming) {
-      _closePage();
+    if (!_near) {
+      if (_librariesUnavailable) _retryLibraries = true;
+      if (_page != null && !_confirming) _closePage();
+    } else if (_page == null && !_opening) {
+      if (_shows) {
+        unawaited(_openPage());
+      } else if (_librariesUnavailable && _retryLibraries) {
+        unawaited(_reloadLibraries());
+      }
     }
+  }
+
+  /// Keeps the tool row and the error until the libraries load.
+  Future<void> _reloadLibraries() async {
+    _retryLibraries = false;
+    _opening = true;
+    final libraries = ref.read(visualizationLibrariesProvider);
+    try {
+      _purifier ??= await libraries.load(VisualizationLibrary.purifier);
+      if (_call.chartjs) await libraries.load(VisualizationLibrary.chartjs);
+    } on VisualizationLibraryUnavailable {
+      return;
+    } finally {
+      _opening = false;
+    }
+    if (mounted) setState(() => _librariesUnavailable = false);
   }
 
   Future<void> _openPage() async {

@@ -152,14 +152,15 @@ class _NoConversation extends ActiveConversationNotifier {
 Widget _harness({
   required Widget child,
   required List<String> fetched,
-  bool serverHasLibraries = true,
+  bool Function()? serverHasLibraries,
 }) => ProviderScope(
   overrides: [
     visualizationLibrariesProvider.overrideWithValue(
       VisualizationLibraries((path) async {
         fetched.add(path);
-        if (!serverHasLibraries)
+        if (serverHasLibraries?.call() == false) {
           return '<!doctype html><title>Not found</title>';
+        }
         return '/* $path */';
       }),
     ),
@@ -385,26 +386,61 @@ void main() {
       expect(frame.page.delivered, isEmpty);
     });
 
-    testWidgets('a server without the libraries keeps the tool row', (
-      tester,
-    ) async {
+    testWidgets('a server without the libraries keeps the tool row, and is '
+        'asked again when the chart comes back on screen', (tester) async {
       final webViews = _installWebViews();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final fetched = <String>[];
+      var serverHasLibraries = false;
       await tester.pumpWidget(
         _harness(
-          fetched: <String>[],
-          serverHasLibraries: false,
-          child: _visualization(
-            arguments: _arguments('<p>a</p>'),
-            result: _accepted,
-            status: 'completed',
+          fetched: fetched,
+          serverHasLibraries: () => serverHasLibraries,
+          child: SingleChildScrollView(
+            controller: controller,
+            child: Column(
+              children: [
+                _visualization(
+                  arguments: _arguments('<p>a</p>'),
+                  result: _accepted,
+                  status: 'completed',
+                ),
+                const SizedBox(height: 3000),
+              ],
+            ),
           ),
         ),
       );
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
+      Future<void> settle() async {
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump();
+        }
+      }
+
+      Future<void> leaveAndComeBack() async {
+        controller.jumpTo(2000);
+        await settle();
+        controller.jumpTo(0);
+        await settle();
+      }
+
+      await settle();
       expect(webViews.built, isEmpty);
       expect(find.text('tool row'), findsOneWidget);
+
+      await settle();
+      expect(fetched, hasLength(1));
+
+      await leaveAndComeBack();
+      expect(fetched, hasLength(2));
+      expect(webViews.built, isEmpty);
+      expect(find.text('tool row'), findsOneWidget);
+
+      serverHasLibraries = true;
+      await leaveAndComeBack();
+      expect(webViews.built, hasLength(1));
+      expect(find.text('tool row'), findsNothing);
     });
 
     testWidgets('a finished call the server did not accept keeps the tool '
