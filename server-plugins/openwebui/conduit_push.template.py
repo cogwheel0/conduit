@@ -760,6 +760,11 @@ class Event:
         message = await read_message(message_id)
         if message is None or _attr(message, "channel_id") != channel_id:
             return
+        if _attr(_attr(message, "meta"), "model_id"):
+            # A model's reply: Open WebUI inserts it empty, as a message of
+            # whoever asked for it, and fills it in later. The message that
+            # asked has notified those it addressed already.
+            return
         channel = await Channels.get_channel_by_id(channel_id)
         if channel is None or _attr(channel, "deleted_at") or _attr(channel, "archived_at"):
             return

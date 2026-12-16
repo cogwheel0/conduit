@@ -664,6 +664,24 @@ def test_a_thread_reply_keeps_the_channel_rules(world, fn):
     assert [post.url for post in world.posts] == [devices["b"].endpoint]
 
 
+def test_a_models_reply_notifies_no_one(world, fn):
+    # Alice asks a model while replying in the thread under Bob's message. Open
+    # WebUI inserts the model's reply as an empty thread message by Alice,
+    # marked with the model, and fills it in later.
+    devices = channel_world(world, members=("a", "b", "c"))
+    world.names["b"] = "Bob"
+    thread_reply(world, parent_author="b", content="")
+    world.messages["msg1"]["meta"] = {"model_id": "gpt", "model_name": "GPT"}
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+    # In "channel" response mode the model's reply is a top-level message.
+    devices = channel_world(world, members=("a", "b", "c"))
+    world.messages["msg1"].update(content="", meta={"model_id": "gpt", "model_name": "GPT"})
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+
 def test_a_thread_reply_under_another_channels_message_reaches_only_mentions(world, fn):
     devices = channel_world(world, members=("a", "b", "c"))
     thread_reply(world)
