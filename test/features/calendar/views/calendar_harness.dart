@@ -200,6 +200,13 @@ final class CalendarWire implements HttpClientAdapter {
   /// Fails every agenda read, as when the server cannot be reached.
   bool failAgenda = false;
 
+  /// Fails the one-minute reads that find a tapped alert's occurrence, as
+  /// when the connection drops once the agenda has loaded.
+  bool failLookups = false;
+
+  /// Holds those reads until completed.
+  Completer<void>? holdLookups;
+
   /// Holds reads of an event's own record until completed.
   Completer<void>? holdEventReads;
 
@@ -270,6 +277,13 @@ final class CalendarWire implements HttpClientAdapter {
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
       if (failAgenda) return _json({'detail': 'Unavailable'}, 500);
+      final query = options.uri.queryParameters;
+      if (DateTime.parse(query['end']!)
+              .difference(DateTime.parse(query['start']!)) <=
+          const Duration(minutes: 1)) {
+        await holdLookups?.future;
+        if (failLookups) return _json({'detail': 'Unavailable'}, 500);
+      }
       final ids = options.uri.queryParameters['calendar_ids']?.split(',');
       final listed = [
         ...?agendaOverride,
@@ -476,6 +490,7 @@ Future<CalendarSession> pumpCalendar(
   bool alwaysUse24HourFormat = false,
   void Function(CalendarWire wire)? configureWire,
   List<Override> overrides = const [],
+  CalendarEventRequest? openEvent,
 }) async {
   tester.view
     ..physicalSize = const Size(800, 3200)
@@ -523,7 +538,7 @@ Future<CalendarSession> pumpCalendar(
       GoRoute(
         path: Routes.calendar,
         name: RouteNames.calendar,
-        builder: (_, _) => const CalendarPage(),
+        builder: (_, _) => CalendarPage(openEvent: openEvent),
       ),
       GoRoute(
         path: Routes.scheduledTaskDetail,

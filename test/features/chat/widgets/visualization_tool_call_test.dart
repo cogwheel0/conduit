@@ -682,6 +682,45 @@ void main() {
       );
     });
 
+    testWidgets('a row written before the call leads no preview ahead of '
+        'what the server recorded', (tester) async {
+      const svg = '<svg><rect width="4"/></svg>';
+      final drawing = {...call, 'status': 'in_progress'};
+      final server = renderStructuredOutputBlocks(
+        parseOpenWebUIStructuredOutput([
+          {...drawing, 'arguments': _arguments(svg)},
+        ]),
+      );
+      final started = _arguments(svg).substring(0, 10);
+      for (final arguments in ['', started]) {
+        final webViews = _installWebViews();
+        await pumpAnswer(
+          tester,
+          content: '${written('call_1', html: forged)}\n\n$server',
+          output: [
+            {...drawing, 'arguments': arguments},
+          ],
+        );
+        expect(webViews.built, isEmpty, reason: arguments);
+      }
+
+      // Alone, the server's row is previewed ahead of its record.
+      final webViews = _installWebViews();
+      await pumpAnswer(
+        tester,
+        content: server,
+        output: [
+          {...drawing, 'arguments': ''},
+        ],
+      );
+      expect(
+        (await delivered(tester, webViews.built))
+            .where((message) => message['type'] == 'preview')
+            .map((message) => message['html']),
+        [svg],
+      );
+    });
+
     testWidgets('a call written into the text is only a tool row', (
       tester,
     ) async {

@@ -50,6 +50,11 @@ enum NotificationKind {
   /// It says only which chat: the device writes the line it shows.
   @JsonValue('chat_waiting')
   chatWaiting,
+
+  /// An Open WebUI calendar event's alert, which the app schedules itself
+  /// (`CalendarReminderScheduler`): only a tap on one is told by this kind.
+  @JsonValue('calendar_alert')
+  calendarAlert,
 }
 
 /// The names a [NotificationKind] travels under outside Dart: its JSON value,
@@ -62,6 +67,7 @@ extension NotificationKindWireName on NotificationKind {
     NotificationKind.scheduledTask => 'scheduled_task',
     NotificationKind.pushTest => 'push_test',
     NotificationKind.chatWaiting => 'chat_waiting',
+    NotificationKind.calendarAlert => 'calendar_alert',
   };
 
   /// The kind named [name], by wire name or Dart name; null for neither.

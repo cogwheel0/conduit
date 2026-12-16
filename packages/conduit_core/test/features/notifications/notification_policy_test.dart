@@ -1,5 +1,9 @@
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:test/test.dart';
 
@@ -60,7 +64,7 @@ void main() {
   });
 
   test('a failed reply follows the chat toggle, a scheduled task its own, '
-      'and a test push never shows', () {
+      'and a test push never shows', () async {
     expect(
       decide(
         on.copyWith(notificationChatEnabled: false),
@@ -87,6 +91,26 @@ void main() {
       decide(on, kind: NotificationKind.pushTest),
       NotificationDecision.suppressed,
     );
+
+    // A calendar alert follows the Calendar Reminders switch of its own
+    // account, not the one in use.
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-a');
+    await PreferencesStore.put(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationCalendarEnabled,
+        'acct-b',
+      ),
+      false,
+    );
+    bool calendar(String scope) => notificationAlertsEnabled(
+      on,
+      NotificationKind.calendarAlert,
+      scope: scope,
+    );
+    expect(calendar('owui:acct-a'), isTrue);
+    expect(calendar('owui:acct-b'), isFalse);
   });
 
   test('one surface by lifecycle: a banner in front, a system notification '

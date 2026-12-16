@@ -86,15 +86,26 @@ void main() {
   );
 
   test(
-    'a tap for another account opens while the active one is signed out',
+    'a tap for another account opens while the active one is signed out, '
+    'or stuck in an error',
     () async {
-      final listener = listenerFor(chat(scope: 'owui:acct-2'));
+      for (final state in [
+        AuthNavigationState.needsLogin,
+        AuthNavigationState.error,
+      ]) {
+        final listener = listenerFor(
+          chat(scope: 'owui:acct-2'),
+          authNavigation: state,
+        );
 
-      await listener.handleLaunchTap(openWebUiReady: false);
-      await listener.handleLaunchTap(openWebUiReady: true);
+        // Without waiting for the active account's session.
+        await listener.handleLaunchTap(openWebUiReady: false);
+        check(opened).length.equals(1);
+        await listener.handleLaunchTap(openWebUiReady: true);
 
-      check(opened).length.equals(1);
-      check(opened.single.scope).equals('owui:acct-2');
+        check(opened).length.equals(1);
+        check(opened.single.scope).equals('owui:acct-2');
+      }
     },
   );
 

@@ -97,15 +97,21 @@ class VisualizationMessageScope extends InheritedWidget {
 
   /// What the answer around [context] recorded in its `output` for the
   /// visualization call [id], when the block at [context] is the one that
-  /// draws it ([VisualizationSlot]). Only such a call runs, and only as
-  /// recorded; outside an answer, none does.
-  static RecordedVisualization? recorded(BuildContext context, String id) {
+  /// draws it ([VisualizationSlot]), and whether another row of the answer
+  /// carries the id (`shared` in [RecordedVisualization.argumentsFor]).
+  /// Only such a call runs, and only as recorded; outside an answer, none
+  /// does.
+  static ({RecordedVisualization record, bool shared})? recorded(
+    BuildContext context,
+    String id,
+  ) {
     final slot = context
         .dependOnInheritedWidgetOfExactType<VisualizationSlot>();
-    if (slot?.callId != id) return null;
-    return context
+    if (slot == null || slot.callId != id) return null;
+    final record = context
         .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
         ?._recorded[id];
+    return record == null ? null : (record: record, shared: slot.shared);
   }
 
   @override
@@ -121,59 +127,90 @@ class VisualizationSlot extends InheritedWidget {
   const VisualizationSlot({
     super.key,
     required this.callId,
+    this.shared = false,
     required super.child,
   });
 
   /// Null for a part that does not draw its call.
   final String? callId;
 
-  /// The call ids [around] is to fill for the markdown at [context], when
-  /// it is an answer's own. Null outside an answer, and in markdown nested
-  /// in a part of one, such as a reasoning body: that draws no call, so each
-  /// is drawn once answer-wide.
-  static Set<String>? drawnIn(BuildContext context) =>
+  /// Another part of the answer carries [callId] too.
+  final bool shared;
+
+  /// The rows [around] is to fill for the markdown at [context], whose
+  /// display parts are [parts], when it is an answer's own. Null outside an
+  /// answer, and in markdown nested in a part of one, such as a reasoning
+  /// body: that draws no call, so each is drawn once answer-wide.
+  static VisualizationRows? rowsIn(
+    BuildContext context,
+    Iterable<CompiledMarkdownDocument> parts,
+  ) =>
       context.getInheritedWidgetOfExactType<VisualizationMessageScope>() !=
               null &&
           context.getInheritedWidgetOfExactType<VisualizationSlot>() == null
-      ? <String>{}
+      ? VisualizationRows._(parts)
       : null;
 
   /// [parts], an answer's markdown, marked so markdown nested in it draws
-  /// no call ([drawnIn]).
-  static Widget owning(Set<String>? drawn, Widget parts) =>
-      drawn == null ? parts : VisualizationSlot(callId: null, child: parts);
+  /// no call ([rowsIn]).
+  static Widget owning(VisualizationRows? rows, Widget parts) =>
+      rows == null ? parts : VisualizationSlot(callId: null, child: parts);
 
   /// [child], drawing the answer's display part [document] at [context],
-  /// marked when the part is a visualization's block; [drawn] holds the call
+  /// marked when the part is a visualization's block; [rows] holds the call
   /// ids the parts before it draw.
   static Widget around(
     BuildContext context,
     CompiledMarkdownDocument document,
-    Set<String>? drawn,
+    VisualizationRows? rows,
     Widget child,
   ) {
-    if (drawn == null) return child;
-    if (document.blocks case [CompiledMarkdownDetailsBlock(:final detailsData)]
-        when detailsData.isVisualization) {
-      final call = detailsData.toolCallData!;
+    if (rows == null) return child;
+    if (_callIn(document) case final call?) {
       final recorded = context
           .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
           ?._recorded[call.callId];
       final draws =
           recorded != null &&
           recorded.matches(call.argumentsText) &&
-          drawn.add(call.callId);
+          rows._drawn.add(call.callId);
       return VisualizationSlot(
         callId: draws ? call.callId : null,
+        shared: (rows._count[call.callId] ?? 0) > 1,
         child: child,
       );
     }
     return child;
   }
 
+  static CompiledMarkdownToolCallData? _callIn(
+    CompiledMarkdownDocument document,
+  ) => switch (document.blocks) {
+    [CompiledMarkdownDetailsBlock(:final detailsData)]
+        when detailsData.isVisualization =>
+      detailsData.toolCallData,
+    _ => null,
+  };
+
   @override
   bool updateShouldNotify(VisualizationSlot oldWidget) =>
-      oldWidget.callId != callId;
+      oldWidget.callId != callId || oldWidget.shared != shared;
+}
+
+/// The display parts of an answer that may draw a visualization
+/// ([VisualizationSlot.around]): how many carry each call id, and the ids
+/// the parts built so far draw.
+class VisualizationRows {
+  VisualizationRows._(Iterable<CompiledMarkdownDocument> parts) {
+    for (final part in parts) {
+      if (VisualizationSlot._callIn(part) case final call?) {
+        _count.update(call.callId, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+  }
+
+  final _count = <String, int>{};
+  final _drawn = <String>{};
 }
 
 /// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),

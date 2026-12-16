@@ -12235,9 +12235,9 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "Remind me of calendar events, even when the app is closed.",
+  "notificationCalendarDescription": "Remind me of this account's calendar events, even when the app is closed.",
   "@notificationCalendarDescription": {
-    "description": "Toggle description for calendar event reminders."
+    "description": "Toggle description for calendar event reminders. The switch is the active Open WebUI account's own."
   },
   "notificationChannelCalendarName": "Calendar reminders",
   "@notificationChannelCalendarName": {

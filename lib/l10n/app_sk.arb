@@ -7385,7 +7385,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "Pripomínať udalosti v kalendári, aj keď je aplikácia zatvorená.",
+  "notificationCalendarDescription": "Pripomínať udalosti v kalendári tohto účtu, aj keď je aplikácia zatvorená.",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

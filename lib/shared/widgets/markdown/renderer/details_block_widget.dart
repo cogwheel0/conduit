@@ -140,12 +140,15 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     final recorded = _detailsData.isVisualization
         ? VisualizationMessageScope.recorded(context, _toolCallData.callId)
         : null;
-    if (recorded != null) {
+    if (recorded case (:final record, :final shared)?) {
       return VisualizationToolCall(
-        arguments: recorded.argumentsFor(_toolCallData.argumentsText),
-        result: recorded.result,
-        resultStatus: recorded.resultStatus,
-        status: recorded.status,
+        arguments: record.argumentsFor(
+          _toolCallData.argumentsText,
+          shared: shared,
+        ),
+        result: record.result,
+        resultStatus: record.resultStatus,
+        status: record.status,
         callDone: _detailsData.isDone,
         heightKey: widget.mcpAppCacheId,
         toolRow: _buildDetails,
