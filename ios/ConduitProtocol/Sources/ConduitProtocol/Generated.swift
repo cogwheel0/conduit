@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-cc4118994e1b"
+public let protocolVersion = "wire-4e9c140f6b55"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7223,6 +7223,10 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// Waits on the user to allow or answer it ([status] `pending`, `queued`
   /// or `requires_approval`): kept in sight while its group is closed.
   public var waiting: Bool
+  /// The call is Open WebUI's `render_visualization` (0.13.4+): what to
+  /// draw inline in its place. Null for any other call. A host that does
+  /// not draw visualizations shows the call as any other.
+  public var visualization: VisualizationDto?
 
   public init(
     id: String = "",
@@ -7238,7 +7242,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     shownEmbeds: [EmbedDto] = [],
     label: String? = nil,
     nameIsTitle: Bool = false,
-    waiting: Bool = false
+    waiting: Bool = false,
+    visualization: VisualizationDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -7254,6 +7259,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.label = label
     self.nameIsTitle = nameIsTitle
     self.waiting = waiting
+    self.visualization = visualization
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -7271,6 +7277,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case label
     case nameIsTitle
     case waiting
+    case visualization
   }
 
   public init(from decoder: Decoder) throws {
@@ -7289,6 +7296,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.label = try container.decodeIfPresent(String.self, forKey: .label)
     self.nameIsTitle = try container.decodeIfPresent(Bool.self, forKey: .nameIsTitle) ?? false
     self.waiting = try container.decodeIfPresent(Bool.self, forKey: .waiting) ?? false
+    self.visualization = try container.decodeIfPresent(VisualizationDto.self, forKey: .visualization)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -7307,6 +7315,109 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.label, forKey: .label)
     try container.encode(self.nameIsTitle, forKey: .nameIsTitle)
     try container.encode(self.waiting, forKey: .waiting)
+    try container.encodeIfPresent(self.visualization, forKey: .visualization)
+  }
+}
+
+/// Where a [VisualizationDto] stands.
+public enum VisualizationStateDto: Codable, Hashable, Sendable {
+  /// Its arguments may still stream, or the server has not accepted it:
+  /// show [VisualizationDto.html] with scripts off. Once the answer is no
+  /// longer running, it stays incomplete.
+  case streaming
+  /// The server accepted it: run [VisualizationDto.html] once.
+  case accepted
+  /// Its arguments cannot be read: say so, with no frame.
+  case invalid
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "streaming": self = .streaming
+    case "accepted": self = .accepted
+    case "invalid": self = .invalid
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .streaming: return "streaming"
+    case .accepted: return "accepted"
+    case .invalid: return "invalid"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A visualization the model drew with Open WebUI's `render_visualization`
+/// tool, read by the core (its decoder, safe cut and validation, as Open
+/// WebUI's web client reads one).
+public struct VisualizationDto: Codable, Equatable, Sendable {
+  /// The model's title, as written; empty until it streams in. It names
+  /// the region; hosts fall back to their word for a visualization.
+  public var title: String
+  /// [VisualizationStateDto.accepted]: the whole HTML fragment to run.
+  /// [VisualizationStateDto.streaming]: the part safe to show so far,
+  /// never to run. Empty when [state] is [VisualizationStateDto.invalid].
+  /// Untrusted: shown only in an isolated frame.
+  public var html: String
+  /// It runs with Chart.js.
+  public var chartjs: Bool
+  public var state: VisualizationStateDto
+  /// Show the call's tool row above it: it waits on the user's approval,
+  /// or it ended without running.
+  public var showsToolRow: Bool
+
+  public init(
+    title: String = "",
+    html: String = "",
+    chartjs: Bool = false,
+    state: VisualizationStateDto = .streaming,
+    showsToolRow: Bool = false
+  ) {
+    self.title = title
+    self.html = html
+    self.chartjs = chartjs
+    self.state = state
+    self.showsToolRow = showsToolRow
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case html
+    case chartjs
+    case state
+    case showsToolRow
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.html = try container.decodeIfPresent(String.self, forKey: .html) ?? ""
+    self.chartjs = try container.decodeIfPresent(Bool.self, forKey: .chartjs) ?? false
+    self.state = try container.decodeIfPresent(VisualizationStateDto.self, forKey: .state) ?? .streaming
+    self.showsToolRow = try container.decodeIfPresent(Bool.self, forKey: .showsToolRow) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.html, forKey: .html)
+    try container.encode(self.chartjs, forKey: .chartjs)
+    try container.encode(self.state, forKey: .state)
+    try container.encode(self.showsToolRow, forKey: .showsToolRow)
   }
 }
 
@@ -55732,6 +55843,7 @@ public enum Conformance {
     "ValvesDocument",
     "ValvesRef",
     "ValvesSave",
+    "VisualizationDto",
     "VoiceModel",
     "VoiceModelRef",
     "VoiceModels",
@@ -56573,6 +56685,7 @@ public enum Conformance {
     case "ValvesDocument": return try json.roundTrip(ValvesDocument.self)
     case "ValvesRef": return try json.roundTrip(ValvesRef.self)
     case "ValvesSave": return try json.roundTrip(ValvesSave.self)
+    case "VisualizationDto": return try json.roundTrip(VisualizationDto.self)
     case "VoiceModel": return try json.roundTrip(VoiceModel.self)
     case "VoiceModelRef": return try json.roundTrip(VoiceModelRef.self)
     case "VoiceModels": return try json.roundTrip(VoiceModels.self)
