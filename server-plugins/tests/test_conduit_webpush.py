@@ -194,6 +194,10 @@ def test_build_validates_and_caps():
     waiting = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="",
                        dedup_key="hermes:s:waiting:r", group="hermes:s")
     assert (waiting["k"], waiting["b"]) == ("waiting", "")
+    # A prompt's text never leaves the server, whatever a sender passes.
+    leaky = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="rm -rf ~/work",
+                     dedup_key="hermes:s:waiting:r", group="hermes:s")
+    assert leaky["b"] == ""
     with pytest.raises(ValueError):
         cp.build("reply", "telegram", ids={}, title="", body="", dedup_key="x")
     for dedup_key in ("", None, 7):

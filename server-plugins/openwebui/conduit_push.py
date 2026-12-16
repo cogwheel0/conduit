@@ -378,7 +378,9 @@ def build(
         "src": src,
         "ids": {key: str(value) for key, value in ids.items() if key in ID_KEYS and value is not None},
         "t": clip(title, TITLE_LIMIT),
-        "b": clip(clean_text(body) if clean else body, BODY_LIMIT),
+        # A waiting prompt's text never leaves the server (PROTOCOL section 2):
+        # whatever a sender passes, the body is empty, and the push still goes.
+        "b": "" if kind == "waiting" else clip(clean_text(body) if clean else body, BODY_LIMIT),
         "ts": int(ts if ts is not None else time.time()),
         "dk": dedup_key,
     }
