@@ -35,6 +35,17 @@ class HermesPushWatches {
     return until != null && _now().isBefore(until);
   }
 
+  /// Each dashboard connection's wire, as its socket last said.
+  final Map<String, bool> _sessionAuthority = <String, bool>{};
+
+  /// Whether [connectionId]'s dashboard has a session authority: [live] when
+  /// its socket says now, else what it said last in this run (so a legacy
+  /// connection keeps its coverage when it is not the active one), else null.
+  bool? sessionAuthority(String connectionId, {bool? live}) {
+    if (live != null) _sessionAuthority[connectionId] = live;
+    return _sessionAuthority[connectionId];
+  }
+
   static String _key(String connectionId, String sessionId) =>
       '$connectionId|$sessionId';
 }

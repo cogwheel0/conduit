@@ -72,10 +72,15 @@ NotificationRouter notificationRouter(Ref ref) {
       ref.read(pushStateIfUsedProvider),
       notification,
       watches: ref.read(hermesPushWatchesProvider),
-      sessionAuthority: (connectionId) => hermesDashboardSessionAuthority(
-        ref.read(hermesApiServiceProvider),
-        connectionId,
-      ),
+      sessionAuthority: (connectionId) => ref
+          .read(hermesPushWatchesProvider)
+          .sessionAuthority(
+            connectionId,
+            live: hermesDashboardSessionAuthority(
+              ref.read(hermesApiServiceProvider),
+              connectionId,
+            ),
+          ),
     ),
   );
 }

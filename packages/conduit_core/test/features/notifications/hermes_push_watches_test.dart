@@ -40,6 +40,18 @@ void main() {
     check(watches.isWatched('conn-1', 's-1')).isTrue();
   });
 
+  // Only the active connection's socket is at hand when a reply is routed: a
+  // connection seen on a legacy dashboard keeps its coverage when it is not.
+  test('a connection keeps the wire its dashboard last said', () {
+    check(watches.sessionAuthority('conn-1')).isNull();
+    check(watches.sessionAuthority('conn-1', live: false)).equals(false);
+    check(watches.sessionAuthority('conn-1')).equals(false);
+    check(watches.sessionAuthority('conn-2')).isNull();
+    // A dashboard restarted with a session authority says so next time.
+    check(watches.sessionAuthority('conn-1', live: true)).equals(true);
+    check(watches.sessionAuthority('conn-1')).equals(true);
+  });
+
   group('hermesPushCovers', () {
     const api = HermesBackendMode.responsesApi;
     const desk = HermesBackendMode.desktopGateway;

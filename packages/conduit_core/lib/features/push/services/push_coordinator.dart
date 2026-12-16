@@ -420,8 +420,7 @@ class PushCoordinator extends _$PushCoordinator {
   }
 
   /// Tells the Hermes plugin that Conduit started a reply in [sessionId], so
-  /// it pushes when the reply finishes. For any Hermes connection with push
-  /// on, through its API server or its dashboard.
+  /// it pushes when the reply finishes (any Hermes connection with push on).
   void watchHermesSession(String connectionId, String sessionId) {
     if (!state.enabled) return;
     final scope = PushTarget.hermesScope(connectionId);
@@ -555,6 +554,7 @@ class PushCoordinator extends _$PushCoordinator {
     final firstLoad = _targets == null;
     final previous = {for (final t in _targets ?? const []) t.scope: t};
     _targets = next;
+    _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
     _publishTargets();
     _scheduleDisplayConfig();
@@ -1750,6 +1750,7 @@ class PushCoordinator extends _$PushCoordinator {
     PushStatus status = PushStatus.off,
     bool waitForSetup = true,
   }) {
+    _watchClients.release(scope);
     final runner = _runner(scope);
     final removal = _removeSubscription(
       scope,

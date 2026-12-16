@@ -29,6 +29,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 part 'support/push_coordinator_harness.dart';
+part 'support/push_coordinator_watch_tests.dart';
 
 void main() {
   late _Harness h;
@@ -1823,28 +1824,9 @@ void main() {
     });
   });
 
-  group('Hermes', () {
-    for (final mode in HermesBackendMode.values) {
-      test('a started reply is watched on a $mode connection', () async {
-        final target = HermesPushTarget(
-          connectionId: 'conn-1',
-          label: 'Home',
-          baseUrl: 'https://hermes.test',
-          mode: mode,
-          credentialsRevision: 'r',
-        );
-        h = await _Harness.start(targets: [target], realHermes: true);
-        await h.coordinator.setEnabled(true);
-        final watches = h.container.read(hermesPushWatchesProvider);
-        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
-        await h.until(() => watches.isWatched('conn-1', 'session-7'));
-        final opened = h.factory.opens;
-        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-8');
-        await h.until(() => watches.isWatched('conn-1', 'session-8'));
-        check(h.factory.opens).equals(opened);
-      });
-    }
+  _hermesWatchClientTests();
 
+  group('Hermes', () {
     test('nothing is watched while push is off', () async {
       h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');

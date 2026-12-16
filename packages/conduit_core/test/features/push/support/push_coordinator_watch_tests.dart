@@ -1,0 +1,62 @@
+part of '../push_coordinator_test.dart';
+
+/// A Hermes connection's watches go through one client, kept across turns
+/// and closed on every path that ends the connection's push: a dashboard
+/// client holds the connection's sign-in.
+void _hermesWatchClientTests() {
+  group('Hermes watch client', () {
+    for (final mode in HermesBackendMode.values) {
+      test('a started reply is watched on a $mode connection', () async {
+        final target = HermesPushTarget(
+          connectionId: 'conn-1',
+          label: 'Home',
+          baseUrl: 'https://hermes.test',
+          mode: mode,
+          credentialsRevision: 'r',
+        );
+        final h = await _Harness.start(targets: [target], realHermes: true);
+        await h.coordinator.setEnabled(true);
+        final watches = h.container.read(hermesPushWatchesProvider);
+        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
+        await h.until(() => watches.isWatched('conn-1', 'session-7'));
+        final opened = h.factory.opens;
+        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-8');
+        await h.until(() => watches.isWatched('conn-1', 'session-8'));
+        check(h.factory.opens).equals(opened);
+      });
+    }
+
+    const moved = HermesPushTarget(
+      connectionId: 'conn-1',
+      label: 'Home Hermes',
+      baseUrl: 'https://hermes.test',
+      mode: HermesBackendMode.responsesApi,
+      credentialsRevision: 'rev-2',
+    );
+    final ends = <String, Future<void> Function(_Harness h)>{
+      'push is turned off': (h) => h.coordinator.setEnabled(false),
+      'the connection is opted out': (h) =>
+          h.coordinator.setTargetOptedOut(_hermes.scope, true),
+      'everything is released (sign-out)': (h) => h.coordinator.releaseAll(),
+      'the keys are reset': (h) => h.coordinator.resetKeys(),
+      'the connection is removed': (h) async => h.setTargets([]),
+      'its sign-in changes': (h) async => h.setTargets([moved]),
+    };
+    for (final MapEntry(key: event, value: end) in ends.entries) {
+      test('is closed when $event', () async {
+        final h = await _Harness.start(targets: [_hermes], realHermes: true);
+        await h.coordinator.setEnabled(true);
+        final watches = h.container.read(hermesPushWatchesProvider);
+        final before = h.factory.adapters.length;
+        h.coordinator.watchHermesSession('conn-1', 'session-7');
+        await h.until(() => watches.isWatched('conn-1', 'session-7'));
+        check(h.factory.adapters.length).equals(before + 1);
+        final client = h.factory.adapters[before];
+        check(client.closed).isFalse();
+
+        await end(h);
+        await h.until(() => client.closed);
+      });
+    }
+  });
+}

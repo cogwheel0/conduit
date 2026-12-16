@@ -573,6 +573,10 @@ final class _Factory implements PushBackendFactory {
   /// Backends opened, each a new client (and for a dashboard, a new service).
   int opens = 0;
 
+  /// The gateway as each Hermes backend opened with [realHermes] reaches it,
+  /// in order, saying whether that backend was closed.
+  final adapters = <_ClosingAdapter>[];
+
   @override
   Future<PushBackend> open(PushTarget target) async {
     opens++;
@@ -594,9 +598,11 @@ final class _Factory implements PushBackendFactory {
     }
     if (realHermes && target is HermesPushTarget) {
       gateway.platform = platform;
+      final adapter = _ClosingAdapter(gateway);
+      adapters.add(adapter);
       return HermesApiPushBackend(
         root: 'https://hermes.test',
-        dio: Dio()..httpClientAdapter = gateway,
+        dio: Dio()..httpClientAdapter = adapter,
       );
     }
     return _Backend(servers[_serverKey(target)]!, log, platform);
@@ -626,6 +632,24 @@ final class _Factory implements PushBackendFactory {
       '$accountId $enabled${onlyIfUnset ? ' if unset' : ''}',
     );
   }
+}
+
+/// [_Gateway] as one opened backend reaches it: closed with that backend.
+final class _ClosingAdapter implements HttpClientAdapter {
+  _ClosingAdapter(this._gateway);
+
+  final _Gateway _gateway;
+  bool closed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) => _gateway.fetch(options, requestStream, cancelFuture);
+
+  @override
+  void close({bool force = false}) => closed = true;
 }
 
 /// The Hermes gateway's push route, answering ops like the plugin.

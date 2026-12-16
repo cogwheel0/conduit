@@ -37,6 +37,22 @@ final class HermesWatchClients {
     return opened;
   }
 
+  /// Closes [scope]'s client: its connection's push ended (turned off,
+  /// opted out, released), so nothing may keep its sign-in.
+  void release(String scope) {
+    final client = _clients.remove(scope);
+    if (client != null) _close(client.$2);
+  }
+
+  /// Closes the clients of connections no longer in [targets], or listed
+  /// with other settings now.
+  void retainOnly(Iterable<PushTarget> targets) {
+    final current = {for (final target in targets) target.scope: target};
+    for (final scope in [..._clients.keys]) {
+      if (current[scope] != _clients[scope]!.$1) release(scope);
+    }
+  }
+
   /// Closes every client.
   void close() {
     for (final (_, client) in _clients.values) {
