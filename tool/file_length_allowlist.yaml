@@ -151,7 +151,7 @@ files:
   packages/conduit_core/test/features/librechat/librechat_chat_turns_test.dart: 2943
   packages/conduit_core/test/features/notes/note_attachments_controller_test.dart: 2304
   packages/conduit_core/test/features/notes/providers/notes_providers_test.dart: 1902
-  packages/conduit_core/test/features/push/push_coordinator_test.dart: 2660
+  packages/conduit_core/test/features/push/push_coordinator_test.dart: 1938
   packages/conduit_core/test/services/api_service_chat_completion_test.dart: 4251
   packages/conduit_core/test/services/conversation_parsing_test.dart: 2487
   packages/conduit_core/test/services/openwebui_accounts_storage_test.dart: 2909
