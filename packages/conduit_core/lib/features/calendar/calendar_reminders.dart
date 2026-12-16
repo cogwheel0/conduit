@@ -75,9 +75,11 @@ String calendarAlertDedupKey(String eventId, int startAtNs) =>
 /// The event and start a [calendarAlertDedupKey] names; null for any other
 /// text. A tap on an alert carries this key, so it opens that occurrence.
 ({String eventId, int startAtNs})? calendarAlertOf(String key) {
-  if (!key.startsWith('calendar:')) return null;
+  const prefix = 'calendar:';
+  if (!key.startsWith(prefix)) return null;
   final split = key.lastIndexOf(':');
-  final eventId = key.substring('calendar:'.length, split);
+  if (split < prefix.length) return null;
+  final eventId = key.substring(prefix.length, split);
   final startAtNs = int.tryParse(key.substring(split + 1));
   if (eventId.isEmpty || startAtNs == null) return null;
   return (eventId: eventId, startAtNs: startAtNs);

@@ -298,20 +298,21 @@ class CalendarReminderScheduler {
     // The limit is shared, and each account is synced against the others'
     // reminders as they stand when its turn comes: a later account may free
     // places (its events deleted, or a replacement the OS refused) after an
-    // earlier one was cut. So one pass that cut anything at the limit and
-    // left places free is followed by another, once.
+    // earlier one was cut, or fill them with later reminders. So one pass
+    // that cut anything at the limit and changed what is pending is followed
+    // by another, once.
     var limitPasses = 1;
     do {
       _again = false;
       _cutAtLimit = false;
       try {
+        final before = await _pending();
         await _syncOnce();
-        if (_cutAtLimit &&
-            limitPasses-- > 0 &&
-            !_disposed &&
-            (await _notifications.scheduledCalendarReminders()).length <
-                calendarReminderLimit) {
-          _again = true;
+        if (_cutAtLimit && limitPasses-- > 0 && !_disposed) {
+          final after = await _pending();
+          if (after.length != before.length || !after.containsAll(before)) {
+            _again = true;
+          }
         }
       } catch (error, stackTrace) {
         DebugLogger.error(
@@ -327,6 +328,11 @@ class CalendarReminderScheduler {
   /// Whether the current pass left out or took back a reminder because of
   /// [calendarReminderLimit].
   bool _cutAtLimit = false;
+
+  Future<Set<String>> _pending() async => {
+    for (final r in await _notifications.scheduledCalendarReminders())
+      '${r.scope}|${r.key}|${r.fingerprint}',
+  };
 
   Future<void> _syncOnce() async {
     _signedOut.clear();

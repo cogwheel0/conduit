@@ -16,6 +16,8 @@ import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -236,7 +238,8 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
 
   /// Opens [_CalendarAgenda.openEvent], read from the server for its own
   /// account whatever range or calendars the agenda shows. A read that
-  /// fails is tried again with the next agenda.
+  /// fails is tried again with the next agenda, or when the connection comes
+  /// back.
   Future<void> _openRequestedEvent() async {
     final request = widget.openEvent;
     if (request == null || _openedEvent || _openingEvent) return;
@@ -259,7 +262,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     } on CalendarOwnerChangedException {
       _openedEvent = true;
     } catch (_) {
-      // Tried again with the next agenda.
+      // Tried again by the next build.
     } finally {
       _openingEvent = false;
     }
@@ -273,6 +276,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     final state = ref.watch(calendarAgendaProvider);
     final data = state.asData?.value;
     if (data != null && widget.openEvent != null && !_openedEvent) {
+      ref.watch(isOnlineProvider);
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => unawaited(_openRequestedEvent()),
       );

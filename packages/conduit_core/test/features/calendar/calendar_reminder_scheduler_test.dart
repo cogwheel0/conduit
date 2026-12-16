@@ -435,10 +435,10 @@ void main() {
       check(h.notifications.scheduled).length.equals(calendarReminderLimit);
     });
 
-    test('places freed by a later account go to an earlier one\'s reminders in '
-        'the same sync', () async {
+    test('places a later account frees, or fills with later reminders, go to '
+        'an earlier one\'s reminders in the same sync', () async {
       // The first account listed has later alerts; the second's earlier ones
-      // fill the limit, until its events are deleted.
+      // fill the limit, until they move after the first's, then are deleted.
       final h = _Harness()
         ..signedIn = [
           (scope: _scope, userId: _me),
@@ -452,11 +452,21 @@ void main() {
       check(h.notifications.keysIn(_otherScope))
           .length.equals(calendarReminderLimit);
 
+      // Moved, the second's still fill the limit, now behind the first's.
       h
         ..agenda = [
           for (var i = 0; i < 3; i++) _event('mine$i', startInMinutes: 120),
         ]
-        ..otherAgenda = const [];
+        ..otherAgenda = [
+          for (var i = 0; i < calendarReminderLimit; i++)
+            _event('theirs$i', startInMinutes: 300 + i, userId: _them),
+        ];
+      await h.sync();
+
+      check(h.notifications.keysIn(_scope)).length.equals(3);
+      check(h.notifications.scheduled).length.equals(calendarReminderLimit);
+
+      h.otherAgenda = const [];
       await h.sync();
 
       check(h.notifications.keysIn(_otherScope)).isEmpty();

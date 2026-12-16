@@ -205,5 +205,22 @@ void main() {
       ).equals(CalendarPushAlert.showAndCancelReminder);
       check(arrival('calendar:other:3')).equals(CalendarPushAlert.show);
     });
+
+    test('an alert key reads back to its event and start; anything else, '
+        'malformed included, to null', () {
+      check(calendarAlertOf(calendarAlertDedupKey('a:b', 5)))
+          .equals((eventId: 'a:b', startAtNs: 5));
+      for (final key in [
+        'calendar:',
+        'calendar:event-1',
+        'calendar::5',
+        'calendar:event-1:',
+        'calendar:event-1:soon',
+        'cron:event-1:5',
+        '',
+      ]) {
+        check(because: key, calendarAlertOf(key)).isNull();
+      }
+    });
   });
 }
