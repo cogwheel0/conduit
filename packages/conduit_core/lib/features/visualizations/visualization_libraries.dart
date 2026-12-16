@@ -4,8 +4,8 @@
 /// They come from the user's own Open WebUI server, which serves them with
 /// its web client (`/visualizations/`, Open WebUI 0.13.4+), through the API
 /// client already set up for that server (its proxy and custom headers
-/// included): never from anywhere else. Each is fetched once per server
-/// while the app runs.
+/// included): never from anywhere else. Each is fetched once per account
+/// and address while the app runs.
 library;
 
 import 'dart:async';
@@ -86,15 +86,19 @@ final class VisualizationLibraries {
 }
 
 /// The active Open WebUI server's [VisualizationLibraries]: a new set for
-/// another server.
+/// another account, or for the same account at another address.
 final visualizationLibrariesProvider = Provider<VisualizationLibraries>((ref) {
-  final serverId = ref.watch(
-    apiServiceProvider.select((api) => api?.serverConfig.id),
+  final server = ref.watch(
+    apiServiceProvider.select(
+      (api) => api == null ? null : (id: api.serverConfig.id, url: api.baseUrl),
+    ),
   );
-  if (serverId == null) return VisualizationLibraries(null);
+  if (server == null) return VisualizationLibraries(null);
   return VisualizationLibraries((path) async {
     final api = ref.read(apiServiceProvider);
-    if (api == null || api.serverConfig.id != serverId) {
+    if (api == null ||
+        api.serverConfig.id != server.id ||
+        api.baseUrl != server.url) {
       throw StateError('The server changed.');
     }
     final response = await api.dio.get<String>(
