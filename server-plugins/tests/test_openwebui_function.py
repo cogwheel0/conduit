@@ -901,7 +901,7 @@ def _opened(value):
 
 
 class Store:
-    def __init__(self, path, journal):
+    def __init__(self, path, journal, busy_ms=5000):
         from sqlalchemy import JSON, Column, String, event
         from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
         from sqlalchemy.orm import declarative_base
@@ -918,7 +918,7 @@ class Store:
         def pragmas(connection, _record):
             cursor = connection.cursor()
             cursor.execute("PRAGMA journal_mode=" + journal)
-            cursor.execute("PRAGMA busy_timeout=5000")
+            cursor.execute("PRAGMA busy_timeout=%d" % busy_ms)
             cursor.close()
 
         class User(declarative_base()):
@@ -1086,9 +1086,60 @@ def test_without_the_locked_write_nothing_is_written_and_it_says_so_once(world, 
 
     assert world.writes == []
     assert [entry["sid"] for entry in world.stored("u1")] == [gone.sid, phone.sid]
-    warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
-    assert len(warnings) == 1
+    warnings = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert warnings == [
+        "conduit push: delivery status is not being saved: this Open WebUI did not "
+        "allow the locked write of user valves (ModuleNotFoundError)"
+    ]
     for secret in (gone.sid, phone.sid, gone.endpoint, phone.endpoint, "u1", "c1", "Trip ideas"):
+        assert secret not in caplog.text
+
+
+def test_a_failed_status_write_says_so_by_kind_until_one_succeeds(world, monkeypatch, tmp_path, caplog):
+    # A database that answers "locked" at once: no wait in this test.
+    store = Store(tmp_path / "webui.db", "delete", busy_ms=0)
+    store.install(monkeypatch)
+    plugin = load_function(monkeypatch)
+    fn = plugin.Event()
+    phone = Device(origin="any")
+    store.put("u1", {"functions": {"valves": {FID: _sealed({"subscriptions": json.dumps([phone.entry])})}}})
+    caplog.set_level(logging.WARNING)
+
+    def warnings():
+        return [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+
+    def deliver_while_locked(msg):
+        # Another writer holds the database: the lock can't be taken.
+        with closing(sqlite3.connect(store.path, isolation_level=None)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            dispatch(fn, **finished(msg=msg))
+            holder.execute("ROLLBACK")
+
+    failed = "conduit push: a delivery status write failed, and nothing was written (%s)"
+    deliver_while_locked("m1")
+    assert warnings() == [failed % "OperationalError"]
+    # The same kind again: said once.
+    deliver_while_locked("m2")
+    assert len(warnings()) == 1
+    # Another kind is still said.
+    locked = plugin._update_user_valves_locked
+
+    async def outage(*args):
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(plugin, "_update_user_valves_locked", outage)
+    dispatch(fn, **finished(msg="m3"))
+    assert warnings()[1:] == [failed % "ConnectionRefusedError"]
+    assert "status" not in store.valves("u1")
+
+    # A write that succeeds re-arms them.
+    monkeypatch.setattr(plugin, "_update_user_valves_locked", locked)
+    dispatch(fn, **finished(msg="m4"))
+    assert phone.sid in json.loads(store.valves("u1")["status"])
+    store.put("u1", {"functions": {"valves": {FID: _sealed({"subscriptions": json.dumps([phone.entry])})}}})
+    deliver_while_locked("m5")
+    assert warnings()[2:] == [failed % "OperationalError"]
+    for secret in (phone.sid, phone.endpoint, "u1", "c1", "Trip ideas", str(tmp_path)):
         assert secret not in caplog.text
 
 
