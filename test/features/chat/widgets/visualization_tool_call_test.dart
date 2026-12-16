@@ -239,7 +239,7 @@ void main() {
 
     testWidgets('follows content above it that grows or shrinks, with no '
         'scroll', (tester) async {
-      final webViews = _installWebViews();
+      _installWebViews();
       final above = ValueNotifier<double>(3000);
       addTearDown(above.dispose);
       await tester.pumpWidget(
@@ -404,6 +404,24 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(webViews.built, isEmpty);
+      expect(find.text('tool row'), findsOneWidget);
+    });
+
+    testWidgets('a finished call the server did not accept keeps the tool '
+        'row', (tester) async {
+      _installWebViews();
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          child: _visualization(
+            arguments: '{"title":"T","html":"<p>a</p>","libraries":["d3"]}',
+            result: '{"error": "libraries must be omitted, [], or [\\"chartjs\\"]"}',
+            status: 'completed',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
       expect(find.text('tool row'), findsOneWidget);
     });
   });

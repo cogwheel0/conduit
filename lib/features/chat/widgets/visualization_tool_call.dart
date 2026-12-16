@@ -330,6 +330,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     _previewTimer?.cancel();
     _startTimer?.cancel();
     _generation++;
+    // The bridge's handler checks its page against this one, so a message
+    // the web view sends while it is torn down reaches no disposed state.
+    _page = null;
+    _controller = null;
     super.dispose();
   }
 
@@ -408,6 +412,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _ready = false;
       _submittedKey = null;
       _didNotStart = false;
+      _runtimeError = null;
     });
     _startTimer?.cancel();
     _startTimer = Timer(_startTimeout, () {
@@ -486,6 +491,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       case VisualizationReady():
         _startTimer?.cancel();
         _ready = true;
+        if (_didNotStart) setState(() => _didNotStart = false);
         _push();
       case VisualizationInitialized():
         if (!_everInitialized) setState(() => _everInitialized = true);
@@ -657,7 +663,13 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                 ),
               ),
             ),
-            if (_call.showsToolRow || _librariesUnavailable)
+            if (_call.showsToolRow ||
+                _librariesUnavailable ||
+                _call.state == VisualizationState.invalid ||
+                (widget.callDone &&
+                    _call.state != VisualizationState.accepted) ||
+                (_call.state == VisualizationState.accepted &&
+                    _call.html.isEmpty))
               widget.toolRow(context),
             if (_shows)
               Padding(
