@@ -269,6 +269,20 @@ void main() {
       prompts.release(appChat, keepStored: false);
       expect(prompts.current(chatId), isNull);
     });
+
+    test('offered by the app first, then by a session, is that session\'s: '
+        'the app leaving its chat leaves it offered, said once', () {
+      prompts.followStored(chatId, pending, by: appChat);
+      prompts.offerStored(chatId, pending, by: scope);
+      prompts.release(appChat, keepStored: false);
+
+      expect(prompts.current(chatId)?.id, pending.prompt.identity);
+      expect(changes().map((c) => c.prompt?.id), <String?>[
+        pending.prompt.identity,
+      ]);
+      prompts.release(scope, keepStored: false);
+      expect(prompts.current(chatId), isNull);
+    });
   });
 
   group('a live prompt beside a saved one', () {
@@ -291,8 +305,9 @@ void main() {
     final app = Object();
     final scope = Object();
 
-    test('waits behind the saved one, and is offered, still answerable, once '
-        'that has gone', () async {
+    test('waits behind the saved one, and is offered, still answerable and '
+        'with the deadline it came with, once that has gone', () async {
+      final deadline = DateTime.utc(2026, 12, 16, 9, 30);
       prompts.followStored(chatId, saved, by: app);
       final decided = <bool>[];
       prompts.offerLive(
@@ -301,12 +316,17 @@ void main() {
         onAnswer: (_) => fail('a confirmation is decided'),
         onDecide: decided.add,
         by: scope,
+        expiresAt: deadline,
       );
       expect(prompts.current(chatId)?.id, saved.prompt.identity);
 
       prompts.withdraw(chatId, saved.prompt.identity);
       expect(prompts.current(chatId)?.id, live.identity);
       expect(changes().last.prompt?.id, live.identity);
+      expect(
+        prompts.current(chatId)?.expiresAtMs,
+        deadline.millisecondsSinceEpoch,
+      );
       final accepted = await prompts.decide(
         const ChatPromptDecision(
           chatId: chatId,
@@ -413,7 +433,8 @@ void main() {
       expect(prompts.current(chatId)?.id, live.identity);
     });
 
-    test('one settled while it waits is not offered later', () {
+    test('one settled, or whose account went, while it waits is not offered '
+        'later', () {
       prompts.followStored(chatId, saved, by: app);
       prompts.offerLive(
         chatId,
@@ -435,6 +456,20 @@ void main() {
         by: scope,
       );
       prompts.release(scope, keepStored: true);
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(prompts.current(chatId), isNull);
+
+      // The account changed while it waited.
+      prompts.followStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.clear();
+      prompts.followStored(chatId, saved, by: app);
       prompts.withdraw(chatId, saved.prompt.identity);
       expect(prompts.current(chatId), isNull);
     });

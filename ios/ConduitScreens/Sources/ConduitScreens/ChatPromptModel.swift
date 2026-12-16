@@ -27,6 +27,9 @@ public final class ChatPromptModel {
   private let current: () -> String?
   private var token: AnyObject?
   private var accounts = 0
+  /// The active account as the last `accounts.changed` named it; the outer
+  /// nil until one has.
+  private var activeAccount: String??
   private var held: (prompt: ChatPromptDto?, chatId: String, accounts: Int)?
   /// `chatPrompts.changed` events taken: a read from before the last one is
   /// older than what it carried.
@@ -215,14 +218,19 @@ public final class ChatPromptModel {
       // A new session: read again once the page has subscribed.
       held = nil
       onChange?()
-    case .event(_, .success(.accountsChanged)):
+    case .event(_, .success(.accountsChanged(let changed))):
+      // Sent for any change to the account list too. The services take a
+      // prompt away themselves when the account in charge changes
+      // (`chatPrompts.changed`), so only a change of the active account
+      // clears here.
+      let before = activeAccount
+      activeAccount = changed.activeAccountId
+      guard let before, before != changed.activeAccountId else { return }
       accounts += 1
       held = nil
       failedFor = nil
       invalid = nil
       onChange?()
-      // The event also comes when an account that is not the open one goes:
-      // the chat shown is then the same and nothing subscribes again.
       Task { [weak self] in await self?.refresh() }
     case .event(_, .success(.chatPromptsChanged(let state))) where state.chatId == current():
       events += 1

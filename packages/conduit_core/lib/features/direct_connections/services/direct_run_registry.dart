@@ -119,6 +119,10 @@ final class DirectRunRegistry {
   Stream<DirectRunCompletion> get completions => _completions.stream;
 
   void dispose() {
+    // A run left waiting on its approval would otherwise never end.
+    for (final pending in _mcpApprovals.values.toList(growable: false)) {
+      _settleMcpApproval(pending, DirectToolApprovalDecision.deny);
+    }
     _mcpApprovalRevisions.close();
     _completions.close();
   }

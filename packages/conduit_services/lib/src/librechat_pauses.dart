@@ -59,6 +59,7 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
     final reply = await windows.askLibreChatPause(
       chatId: chatId(),
       card: card,
+      actionId: action.actionId,
       failed: pause.failed,
       refusal: problem,
       typed: typed,
