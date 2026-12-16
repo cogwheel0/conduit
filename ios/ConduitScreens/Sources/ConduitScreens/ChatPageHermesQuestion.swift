@@ -74,9 +74,13 @@
     private var picked: [String: [Int]] = [:]
     /// A form's answers as given so far, by question.
     private var drafts: [String: HermesClarifyDraft] = [:]
+    /// A LibreChat question's kept answer, put in once as it comes.
+    private var againFill = LibreChatAgainFill()
     /// Each open question's controls, by question: made once for the
     /// request, and only updated after, so a field keeps the keyboard.
     private var controls: [String: Controls] = [:]
+    /// Each question's section in the body, by question.
+    private var sections: [String: UIView] = [:]
     private struct Controls {
       var choices: [(value: String, recommended: Bool, button: UIButton)]
       var field: UITextField
@@ -187,7 +191,17 @@
         picked = [:]
         builtFor = nil
         scrollWindow.contentOffset = .zero
-        refill(question)
+        againFill = LibreChatAgainFill()
+      }
+      // What was kept for it, as it comes (with the card, or later, to the
+      // card shown), never over what was picked or typed since.
+      if case .clarify(let questions) = question.kind, let asked = questions.first, question.libreChat != nil {
+        let draft = drafts[asked.id] ?? HermesClarifyDraft()
+        if let again = againFill.take(
+          question.libreChat?.again, touched: !draft.choices.isEmpty || !draft.text.isEmpty)
+        {
+          refill(asked, with: again)
+        }
       }
       // Taken: nothing typed for it stays.
       if sent { secure.text = "" }
@@ -242,12 +256,9 @@
       refreshButtons()
     }
 
-    /// A LibreChat question put again with the answer last sent to it: its
-    /// picks or its words, back where they were.
-    private func refill(_ question: ChatApprovalModel.Question) {
-      guard let again = question.libreChat?.again, case .clarify(let questions) = question.kind,
-        let asked = questions.first
-      else { return }
+    /// A LibreChat question's kept answer: its picks or its words, back
+    /// where they were.
+    private func refill(_ asked: ChatApprovalModel.ClarifyQuestion, with again: ChatApprovalModel.LibreChatAgain) {
       var draft = HermesClarifyDraft()
       if again.choice == "options", let data = again.text.data(using: .utf8),
         let places = try? JSONDecoder().decode([Int].self, from: data)
@@ -281,22 +292,47 @@
     private func build() {
       guard let shown, let strings else { return }
       if let builtFor, builtFor.requestId == shown.question.requestId, builtFor.language == strings.localization {
+        if case .clarify(let questions) = shown.question.kind { lock(questions, strings: strings) }
         return
       }
       builtFor = (shown.question.requestId, strings.localization)
       endTyping()
       content.arrangedSubviews.forEach { $0.removeFromSuperview() }
       controls = [:]
+      sections = [:]
       startedFor = nil
       switch shown.question.kind {
       case .clarify(let questions):
-        for question in questions { content.addArrangedSubview(section(question, strings: strings)) }
+        for question in questions {
+          let made = section(question, strings: strings)
+          sections[question.id] = made
+          content.addArrangedSubview(made)
+        }
       case .sudo, .secret:
         content.addArrangedSubview(secure)
       case .mcpSetup:
         break
       }
       setNeedsLayout()
+    }
+
+    /// A question locked on another surface since the body was made: its
+    /// section alone is made again, read only; the others keep what was
+    /// typed into them and the keyboard.
+    private func lock(_ questions: [ChatApprovalModel.ClarifyQuestion], strings: ConduitStrings) {
+      for question in questions where question.locked {
+        guard controls.removeValue(forKey: question.id) != nil, let old = sections[question.id],
+          let place = content.arrangedSubviews.firstIndex(of: old)
+        else { continue }
+        if let editing, editing.isDescendant(of: old) { endTyping() }
+        drafts[question.id] = nil
+        picked[question.id] = nil
+        old.removeFromSuperview()
+        let made = section(question, strings: strings)
+        sections[question.id] = made
+        content.insertArrangedSubview(made, at: place)
+        setNeedsLayout()
+      }
     }
 
     /// Puts each control in the state the answers and the sending give it.

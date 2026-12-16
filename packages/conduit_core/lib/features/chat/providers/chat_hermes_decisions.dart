@@ -304,6 +304,10 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
       mcpServer: decision.mcpServer,
       mcpAction: decision.mcpAction,
     );
+  } on HermesDecisionAlreadySettled {
+    if (!ownsDesktop(service)) return HermesDecisionAnswerOutcome.failed;
+    closeHermesDecision(ref, decision.messageId, decision.requestId);
+    return HermesDecisionAnswerOutcome.settled;
   } catch (_) {
     return HermesDecisionAnswerOutcome.failed;
   }
