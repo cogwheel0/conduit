@@ -33,4 +33,5 @@ export 'src/semantic_details.dart';
 export 'src/speech_text.dart';
 export 'src/streaming_markdown_completion.dart';
 export 'src/tool_calls_parser.dart';
+export 'src/tool_results.dart' show toolResultText;
 export 'src/typesetting.dart';
