@@ -19,6 +19,27 @@ final shownChatsProvider = NotifierProvider<ShownChats, Map<String, String>>(
   ShownChats.new,
 );
 
+/// The Hermes session each view shows on screen, by view, as [ShownChats]
+/// is told. A session's chat has a `local:` id with nothing stored here to
+/// read, so [ShownChats] leaves it out; what a session shown on screen
+/// clears (its notifications) follows this instead.
+final shownHermesSessionsProvider =
+    NotifierProvider<ShownHermesSessions, Map<String, String>>(
+      ShownHermesSessions.new,
+    );
+
+class ShownHermesSessions extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() => const <String, String>{};
+
+  void _show(String view, String? sessionId) {
+    if (state[view] == sessionId) return;
+    state = sessionId == null
+        ? ({...state}..remove(view))
+        : {...state, view: sessionId};
+  }
+}
+
 /// A shown chat's stored row: the database its reads go to, and its id there.
 typedef _StoredChat = (AppDatabase, String);
 
@@ -64,6 +85,15 @@ class ShownChats extends Notifier<Map<String, String>> {
     if (!ref.mounted) return;
     final id = chatId?.trim() ?? '';
     final rawId = ChatStorageIdentity.parse(id).rawId;
+    ref
+        .read(shownHermesSessionsProvider.notifier)
+        ._show(
+          view,
+          rawId.startsWith(kHermesSessionConversationIdPrefix) &&
+                  rawId.length > kHermesSessionConversationIdPrefix.length
+              ? rawId.substring(kHermesSessionConversationIdPrefix.length)
+              : null,
+        );
     final shows = id.isNotEmpty && !isTemporaryChat(rawId);
     if (shows ? state[view] == id : !state.containsKey(view)) return;
     final db = shows

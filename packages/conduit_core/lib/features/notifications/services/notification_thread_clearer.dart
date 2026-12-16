@@ -2,17 +2,13 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
-import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import 'active_view_tracker.dart';
 import 'notification_threads.dart';
 
 /// The host's [DeliveredNotificationsPort]. Tests override it with a fake.
@@ -48,34 +44,46 @@ void clearHermesSessionThread(
   _clear(ref, {notificationThreadOfHermesSession(connectionId, sessionId)});
 }
 
-/// Removes the delivered notifications of what was read: a chat or Hermes
-/// session as it comes to show ([ShownChats]: on screen, the app in front,
-/// nothing over it), a channel as it is opened, and a chat the chat list
-/// shows read, here or on another device. The host keeps it alive from
-/// startup.
+/// Removes the delivered notifications of Open WebUI channel [channelId] in
+/// the account in use, as it is visited.
+void clearChannelThread(Ref ref, String channelId) {
+  final accountId = ref.read(settledActiveAccountIdProvider);
+  if (accountId == null) return;
+  _clear(ref, {notificationThreadOfChannel(accountId, channelId)});
+}
+
+/// Removes the delivered notifications of what was read: a chat or a Hermes
+/// session as it comes to show ([ShownChats], [ShownHermesSessions]: on
+/// screen, the app in front, nothing over it), and a chat the chat list
+/// shows read, here or on another device. A channel clears as it is visited
+/// ([clearChannelThread]), a Hermes session also as it is marked read
+/// ([clearHermesSessionThread]). The host keeps it alive from startup.
 final notificationThreadClearerProvider = Provider<void>((ref) {
   ref.listen<Map<String, String>>(shownChatsProvider, (previous, next) {
     final before = previous?.values.toSet() ?? const <String>{};
-    final view = ref.read(activeViewProvider);
     final threads = <String>{};
     for (final id in next.values.toSet().difference(before)) {
-      final open = ChatStorageIdentity.parse(id).rawId == view.chatId;
       threads.addAll(
         notificationThreadsOfShownChat(
           id,
           openWebUiAccountId: ref.read(settledActiveAccountIdProvider),
-          hermesConnectionId: ref.read(hermesActiveConnectionIdProvider),
-          hermesSessionId: open ? view.hermesSessionId : null,
         ),
       );
     }
     _clear(ref, threads);
   }, fireImmediately: true);
 
-  ref.listen<Channel?>(activeChannelProvider, (previous, next) {
-    final accountId = ref.read(settledActiveAccountIdProvider);
-    if (next == null || next.id == previous?.id || accountId == null) return;
-    _clear(ref, {notificationThreadOfChannel(accountId, next.id)});
+  ref.listen<Map<String, String>>(shownHermesSessionsProvider, (
+    previous,
+    next,
+  ) {
+    final connectionId = ref.read(hermesActiveConnectionIdProvider);
+    if (connectionId == null) return;
+    final before = previous?.values.toSet() ?? const <String>{};
+    _clear(ref, {
+      for (final session in next.values.toSet().difference(before))
+        notificationThreadOfHermesSession(connectionId, session),
+    });
   }, fireImmediately: true);
 
   ref.listen<AsyncValue<List<Conversation>>>(conversationsProvider, (

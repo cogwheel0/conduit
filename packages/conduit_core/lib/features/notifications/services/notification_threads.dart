@@ -1,7 +1,5 @@
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
-    show kHermesSessionConversationIdPrefix;
 import 'package:conduit_core/models/conversation.dart';
 
 import '../models/app_notification.dart';
@@ -19,33 +17,19 @@ String notificationThreadOf(AppNotification notification) {
 }
 
 /// The threads of the chat [shownId] names (a [ShownChats] id), whose
-/// notifications are stale once it is being read on screen:
-/// - a Hermes session's in [hermesConnectionId], by [hermesSessionId] or the
-///   session its `local:hermes_` id names;
-/// - an on-device Direct or Apple chat's;
-/// - an Open WebUI chat's in [openWebUiAccountId]. A chat stored without a
-///   kind may be either of those two, so it has both.
+/// notifications are stale once it is being read on screen: an on-device
+/// Direct or Apple chat's, or an Open WebUI chat's in [openWebUiAccountId].
+/// A chat stored without a kind may be either, so it has both.
 ///
-/// A LibreChat chat's and a temporary chat's have none here.
+/// A LibreChat chat's has none here, and [ShownChats] holds no temporary
+/// or Hermes chat (`local:` ids): a Hermes session's thread follows
+/// [ShownHermesSessions].
 Set<String> notificationThreadsOfShownChat(
   String shownId, {
   required String? openWebUiAccountId,
-  required String? hermesConnectionId,
-  String? hermesSessionId,
 }) {
   final identity = ChatStorageIdentity.parse(shownId);
   final rawId = identity.rawId;
-  final session =
-      hermesSessionId ??
-      (rawId.startsWith(kHermesSessionConversationIdPrefix)
-          ? rawId.substring(kHermesSessionConversationIdPrefix.length)
-          : null);
-  if (session != null && session.isNotEmpty) {
-    return {
-      if (hermesConnectionId != null)
-        notificationThreadOfHermesSession(hermesConnectionId, session),
-    };
-  }
   if (rawId.isEmpty || rawId.startsWith('local:')) return const {};
   final account = openWebUiAccountId == null
       ? null

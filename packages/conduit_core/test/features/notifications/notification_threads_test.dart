@@ -1,9 +1,12 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
-import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
@@ -16,6 +19,7 @@ import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -108,7 +112,7 @@ void main() {
         ChatStorageIdentity(rawId: id, storage: storage).scopedId;
 
     test('holds the thread of each notification for the chat shown, in its '
-        'own account or connection, and no other', () {
+        'own account, and no other', () {
       final notifications = [
         _owuiReply,
         _owuiChannel,
@@ -117,42 +121,33 @@ void main() {
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-a'),
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-b'),
       ];
-      final cases = <(String, String?, String?, Set<String>)>[
-        // (shown id, account, connection, dedup keys whose thread it holds)
+      final cases = <(String, String?, Set<String>)>[
+        // (shown id, account, dedup keys whose thread it holds)
         (
           shown('c1', ChatStorageKind.openWebUi),
           'acct-a',
-          'conn-1',
           {_owuiReply.dedupKey, 'owui:acct-a|direct:c1:assistant-1:run-1'},
         ),
         (
           shown('c1', ChatStorageKind.openWebUi),
           'acct-b',
-          null,
           {'owui:acct-b|direct:c1:assistant-1:run-1'},
         ),
         (
           shown('c1', ChatStorageKind.directLocal),
           'acct-a',
-          null,
           {'direct|direct:c1:assistant-1:run-1'},
         ),
-        (
-          shown('local:hermes_s1', null),
-          'acct-a',
-          'conn-1',
-          {_hermesReply.dedupKey},
-        ),
-        (shown('local:hermes_s1', null), 'acct-a', 'conn-2', <String>{}),
-        (shown('c1', ChatStorageKind.libreChat), 'acct-a', null, <String>{}),
+        // A Hermes session's thread follows the sessions shown instead.
+        (shown('local:hermes_s1', null), 'acct-a', <String>{}),
+        (shown('c1', ChatStorageKind.libreChat), 'acct-a', <String>{}),
       ];
-      for (final (id, account, connection, expected) in cases) {
+      for (final (id, account, expected) in cases) {
         final threads = notificationThreadsOfShownChat(
           id,
           openWebUiAccountId: account,
-          hermesConnectionId: connection,
         );
-        check(because: '$id in $account/$connection', {
+        check(because: '$id in $account', {
           for (final n in notifications)
             if (threads.contains(notificationThreadOf(n))) n.dedupKey,
         }).deepEquals(expected);
@@ -251,15 +246,19 @@ void main() {
     setUp(() {
       lifecycle = FakeAppLifecycle();
       port = _Port();
+      final directDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(directDb.close);
       container = ProviderContainer(
         overrides: [
+          directLocalDatabaseProvider.overrideWithValue(directDb),
           deliveredNotificationsPortProvider.overrideWithValue(port),
           appLifecycleProvider.overrideWithValue(lifecycle),
-          activeViewProvider.overrideWith((ref) => ref.watch(_view)),
           shownChatsProvider.overrideWith(_Shown.new),
           activeChannelProvider.overrideWith(_Channel.new),
+          channelsListProvider.overrideWith(_Channels.new),
           conversationsProvider.overrideWith(_Chats.new),
           settledActiveAccountIdProvider.overrideWith(_Account.new),
+          hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
         ],
       );
       addTearDown(container.dispose);
@@ -267,74 +266,109 @@ void main() {
       container.listen(notificationThreadClearerProvider, (_, _) {});
     });
 
-    /// The chat page's report: [chatId] shows on the phone's chat page, or
-    /// nothing does (covered, or the app away).
-    Future<void> report(String? chatId) {
-      (container.read(shownChatsProvider.notifier) as _Shown).put(
-        'phone/chat-page',
-        chatId == null
-            ? null
-            : ChatStorageIdentity(
-                rawId: chatId,
-                storage: ChatStorageKind.openWebUi,
-              ).scopedId,
-      );
+    /// What the phone's chat page reports, through [ShownChats.show]: the
+    /// chat it shows, or none (covered, or the app away). On the phone the
+    /// native chat page sits over that page, which reports for it.
+    Future<void> report(String? chatId, {ChatStorageKind? storage}) {
+      container
+          .read(shownChatsProvider.notifier)
+          .show(
+            'phone/chat-page',
+            chatId == null
+                ? null
+                : ChatStorageIdentity(rawId: chatId, storage: storage).scopedId,
+          );
       return container.pump();
     }
 
-    Future<void> select(String chatId) {
-      container.read(_view.notifier).show(_onChat(chatId));
-      return container.pump();
+    // Each kind of chat, as it comes to show and again once it shows after
+    // the app comes back: its own thread, once each time.
+    for (final (kind, id, storage, thread) in [
+      (
+        'an Open WebUI chat',
+        'c1',
+        ChatStorageKind.openWebUi,
+        'owui:acct-a|chat:c1',
+      ),
+      (
+        'a Direct chat',
+        'direct-local:1',
+        ChatStorageKind.directLocal,
+        'direct|chat:direct-local:1',
+      ),
+      // Apple's models are Direct profiles: their chats are Direct chats.
+      (
+        'an Apple model\'s chat',
+        'direct-local:2',
+        ChatStorageKind.directLocal,
+        'direct|chat:direct-local:2',
+      ),
+      ('a Hermes session', 'local:hermes_s1', null, 'hermes:conn-1|hermes:s1'),
+    ]) {
+      test('$kind clears as it comes to show, and again when it shows after '
+          'the app comes back', () async {
+        await report(id, storage: storage);
+        check(port.cleared).deepEquals([
+          {thread},
+        ]);
+
+        // Redrawn as its messages change, it still shows: nothing more.
+        await report(id, storage: storage);
+        check(port.cleared).length.equals(1);
+
+        lifecycle.emit(AppLifecyclePhase.paused);
+        await report(null);
+        lifecycle.emit(AppLifecyclePhase.resumed);
+        await report(id, storage: storage);
+        check(port.cleared).deepEquals([
+          {thread},
+          {thread},
+        ]);
+      });
     }
-
-    test('a chat clears as it comes to show, and again when it shows after '
-        'the app comes back', () async {
-      await select('c1');
-      await report('c1');
-      check(port.cleared).deepEquals([
-        {'owui:acct-a|chat:c1'},
-      ]);
-
-      // Redrawn as its messages change, it still shows: nothing more.
-      await report('c1');
-      check(port.cleared).length.equals(1);
-
-      lifecycle.emit(AppLifecyclePhase.paused);
-      await report(null);
-      lifecycle.emit(AppLifecyclePhase.resumed);
-      await report('c1');
-      check(port.cleared).length.equals(2);
-    });
 
     for (final cover in ['a Settings page', 'a native screen']) {
-      test(
-        'a chat behind $cover keeps what came while the app was away',
-        () async {
-          await select('c1');
-          await report('c1');
-          check(port.cleared).length.equals(1);
+      for (final (id, storage) in [
+        ('c1', ChatStorageKind.openWebUi),
+        ('local:hermes_s1', null),
+      ]) {
+        test(
+          '$id behind $cover keeps what came while the app was away',
+          () async {
+            await report(id, storage: storage);
+            check(port.cleared).length.equals(1);
 
-          // $cover goes over the chat, which stays the one selected.
-          await report(null);
-          lifecycle.emit(AppLifecyclePhase.paused);
-          // A reply notification for c1 arrives here.
-          lifecycle.emit(AppLifecyclePhase.resumed);
-          await container.pump();
-          check(port.cleared).length.equals(1);
-        },
-      );
+            // $cover goes over the chat, which stays the one selected.
+            await report(null);
+            lifecycle.emit(AppLifecyclePhase.paused);
+            // A reply notification for it arrives here.
+            lifecycle.emit(AppLifecyclePhase.resumed);
+            await container.pump();
+            check(port.cleared).length.equals(1);
+          },
+        );
+      }
     }
 
-    test('a channel clears as it is opened, once', () async {
-      final channels = container.read(activeChannelProvider.notifier);
-      channels.set(_channelNamed('ch1'));
-      await container.pump();
-      channels.set(_channelNamed('ch1'));
-      await container.pump();
-      check(port.cleared).deepEquals([
-        {'owui:acct-a|channel:ch1'},
-      ]);
-    });
+    test(
+      'a channel clears on each visit, the same one reopened included',
+      () async {
+        // As the channel page does each time it opens; leaving it keeps the
+        // channel as the active one.
+        Future<void> visit(String id) {
+          container.read(activeChannelProvider.notifier).set(_channelNamed(id));
+          container.read(channelsListProvider.notifier).markRead(id);
+          return container.pump();
+        }
+
+        await visit('ch1');
+        await visit('ch1');
+        check(port.cleared).deepEquals([
+          {'owui:acct-a|channel:ch1'},
+          {'owui:acct-a|channel:ch1'},
+        ]);
+      },
+    );
 
     test('clears a chat the list shows read', () async {
       await container.read(conversationsProvider.future);
@@ -357,18 +391,16 @@ final class _Port implements DeliveredNotificationsPort {
       cleared.add(threads.toSet());
 }
 
-ActiveView _onChat(String id) =>
-    ActiveView(chatId: id, openWebUiAccountId: 'acct-a');
-
+/// The real [ShownChats], with nothing shown yet and no database to read
+/// chats in.
 final class _Shown extends ShownChats {
   @override
   Map<String, String> build() => const {};
+}
 
-  void put(String view, String? chatId) => state = {
-    for (final entry in state.entries)
-      if (entry.key != view) entry.key: entry.value,
-    view: ?chatId,
-  };
+final class _Channels extends ChannelsList {
+  @override
+  Future<List<Channel>> build() async => const [];
 }
 
 final class _Channel extends ActiveChannel {
@@ -377,15 +409,6 @@ final class _Channel extends ActiveChannel {
 }
 
 Channel _channelNamed(String id) => Channel(id: id, name: 'garden-club');
-
-final _view = NotifierProvider<_View, ActiveView>(_View.new);
-
-final class _View extends Notifier<ActiveView> {
-  @override
-  ActiveView build() => const ActiveView();
-
-  void show(ActiveView view) => state = view;
-}
 
 final class _Chats extends Conversations {
   @override
