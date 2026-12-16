@@ -3167,6 +3167,7 @@
   "notificationSoundDescription": "Jouer un son à l'arrivée d'une notification.",
   "notificationSoundTitle": "Son",
   "notificationSystemDescription": "Afficher les notifications en dehors de l'application lorsqu'elle est en arrière-plan.",
+  "notificationNoAppBadge": "Conduit n’utilise pas la pastille sur l’icône de l’app.",
   "notificationSystemTitle": "Notifications système",
   "notificationViewAction": "Afficher",
   "notificationReplyFailedBody": "La réponse n'a pas pu être terminée.",

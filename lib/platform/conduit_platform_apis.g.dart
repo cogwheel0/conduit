@@ -345,8 +345,7 @@ enum PlatformNativeChatPageHandOffKind {
   /// chat, which the native page leaves the screen to while it is up.
   openComputer,
 
-  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
-  /// does.
+  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar does.
   openChat,
 
   /// Show Flutter's chat page for the same chat until the next chat opens.
@@ -5458,9 +5457,8 @@ class PlatformNativeChatPageState {
   /// The composer's dictation.
   PlatformNativeChatDictation dictation;
 
-  /// What Flutter's composer would say in a passing notice, which it would
-  /// draw under the page: the page says it once per
-  /// [composerNoticeRevision].
+  /// What Flutter's composer would say in a passing notice, which it would draw
+  /// under the page: the page says it once per [composerNoticeRevision].
   String? composerNotice;
 
   int composerNoticeRevision;
@@ -6029,6 +6027,7 @@ class PlatformPushConfig {
     required this.sound,
     required this.enabledKinds,
     required this.disabledScopes,
+    required this.scopeDisabledKinds,
     required this.scopeLabels,
     required this.showScopeLabel,
     required this.strings,
@@ -6042,6 +6041,9 @@ class PlatformPushConfig {
   List<String> enabledKinds;
 
   List<String> disabledScopes;
+
+  /// Kinds of [enabledKinds] that a scope itself has off, by scope.
+  Map<String, List<String>> scopeDisabledKinds;
 
   /// Account or connection name per scope, shown as the subtitle.
   Map<String, String> scopeLabels;
@@ -6059,6 +6061,7 @@ class PlatformPushConfig {
       sound,
       enabledKinds,
       disabledScopes,
+      scopeDisabledKinds,
       scopeLabels,
       showScopeLabel,
       strings,
@@ -6076,9 +6079,11 @@ class PlatformPushConfig {
       sound: result[1]! as bool,
       enabledKinds: (result[2]! as List<Object?>).cast<String>(),
       disabledScopes: (result[3]! as List<Object?>).cast<String>(),
-      scopeLabels: (result[4]! as Map<Object?, Object?>).cast<String, String>(),
-      showScopeLabel: result[5]! as bool,
-      strings: (result[6]! as Map<Object?, Object?>).cast<String, String>(),
+      scopeDisabledKinds: (result[4]! as Map<Object?, Object?>)
+          .cast<String, List<String>>(),
+      scopeLabels: (result[5]! as Map<Object?, Object?>).cast<String, String>(),
+      showScopeLabel: result[6]! as bool,
+      strings: (result[7]! as Map<Object?, Object?>).cast<String, String>(),
     );
   }
 
@@ -6095,6 +6100,7 @@ class PlatformPushConfig {
         _deepEquals(sound, other.sound) &&
         _deepEquals(enabledKinds, other.enabledKinds) &&
         _deepEquals(disabledScopes, other.disabledScopes) &&
+        _deepEquals(scopeDisabledKinds, other.scopeDisabledKinds) &&
         _deepEquals(scopeLabels, other.scopeLabels) &&
         _deepEquals(showScopeLabel, other.showScopeLabel) &&
         _deepEquals(strings, other.strings);
@@ -6106,7 +6112,7 @@ class PlatformPushConfig {
 
   @override
   String toString() {
-    return 'PlatformPushConfig(enabled: $enabled, sound: $sound, enabledKinds: $enabledKinds, disabledScopes: $disabledScopes, scopeLabels: $scopeLabels, showScopeLabel: $showScopeLabel, strings: $strings)';
+    return 'PlatformPushConfig(enabled: $enabled, sound: $sound, enabledKinds: $enabledKinds, disabledScopes: $disabledScopes, scopeDisabledKinds: $scopeDisabledKinds, scopeLabels: $scopeLabels, showScopeLabel: $showScopeLabel, strings: $strings)';
   }
 }
 
@@ -6217,8 +6223,7 @@ class PlatformPushTap {
 
 /// A sign-in page to open in the system browser, and the redirect that ends
 /// it. The redirect is matched exactly: scheme, host (empty when the redirect
-/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
-/// path.
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does), path.
 class PlatformBrowserAuthRequest {
   PlatformBrowserAuthRequest({
     required this.authorizationUrl,
@@ -9101,8 +9106,7 @@ abstract class NativeSheetFlutterApi {
 
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main
-  /// frame.
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
   Future<bool> webSignInAllowsNavigation(String sessionId, String url);
 
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should

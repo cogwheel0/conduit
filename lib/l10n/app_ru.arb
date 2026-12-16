@@ -3186,6 +3186,7 @@
   "notificationSoundDescription": "Воспроизводить звук при поступлении уведомления.",
   "notificationSoundTitle": "Звук",
   "notificationSystemDescription": "Показывать уведомления вне приложения, когда оно работает в фоне.",
+  "notificationNoAppBadge": "Conduit не использует наклейку на значке приложения.",
   "notificationSystemTitle": "Системные уведомления",
   "notificationViewAction": "Просмотреть",
   "notificationReplyFailedBody": "Не удалось завершить ответ.",

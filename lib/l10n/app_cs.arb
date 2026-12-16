@@ -5298,6 +5298,7 @@
   "notificationSoundDescription": "Přehrát zvuk při příchodu oznámení.",
   "notificationSoundTitle": "Zvuk",
   "notificationSystemDescription": "Zobrazit oznámení mimo aplikaci, když běží na pozadí.",
+  "notificationNoAppBadge": "Conduit nepoužívá odznak na ikoně aplikace.",
   "notificationSystemTitle": "Systémová oznámení",
   "notificationViewAction": "Zobrazit",
   "notificationReplyFailedBody": "Odpověď se nepodařilo dokončit.",

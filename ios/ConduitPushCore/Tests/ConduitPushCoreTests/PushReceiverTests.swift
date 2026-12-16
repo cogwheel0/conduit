@@ -168,6 +168,15 @@ final class PushReceiverTests: XCTestCase {
       receiver.receive(userInfo: userInfo(reply)), .reject(.switchedOff, scope: reply.scope))
     // A switched-off push does not use up its dedup key.
     XCTAssertTrue(ledger.entries().isEmpty)
+
+    // A kind its own scope has off, while another scope keeps it on.
+    config = .default
+    config.scopeDisabledKinds = [reply.scope: ["reply"], "hermes:other": ["channel"]]
+    try configStore.save(config)
+    XCTAssertEqual(
+      receiver.receive(userInfo: userInfo(reply)), .reject(.switchedOff, scope: reply.scope))
+    XCTAssertNotEqual(
+      receiver.receive(userInfo: userInfo(channel)), .reject(.switchedOff, scope: channel.scope))
   }
 
   func testARepeatComesBackWithItsContentButSilent() throws {
@@ -232,6 +241,7 @@ final class PushReceiverTests: XCTestCase {
   func testTheConfigMirrorRoundTripsAndToleratesMissingFields() throws {
     let config = PushConfig(
       enabled: false, sound: false, enabledKinds: ["reply"], disabledScopes: ["owui:x"],
+      scopeDisabledKinds: ["owui:a": ["cron"]],
       scopeLabels: ["owui:a": "Home"], showScopeLabel: true, strings: ["testTitle": "T"])
     try configStore.save(config)
     XCTAssertEqual(PushConfigStore(directory: directory).load(), config)

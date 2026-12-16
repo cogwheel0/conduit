@@ -5,12 +5,25 @@ end-to-end encrypted push notifications. Hermes notifies every Conduit device
 subscribed to this Hermes profile when:
 
 - **a reply finishes**, or fails, in a chat started from Conduit;
+- **such a chat waits for your answer** (an approval, a question, a password)
+  and is still waiting ten seconds later, for devices that ask for it;
 - **a cron job delivers** with `deliver: conduit`;
 - **Conduit asks for a test push**, to check that delivery works.
 
 Replies to chats started anywhere else (Telegram, Open WebUI, the CLI, other API
 clients) never trigger a push, and cron runs only reach your phone through
 `deliver: conduit`.
+
+A chat counts as started from Conduit while Conduit watches its session: each
+turn Conduit starts, through the gateway's API server or a dashboard, tells the
+plugin the session's id (a `watch`, at most six hours). A chat Conduit created
+over a dashboard without a session authority (`hermes serve` on its own) is a
+`mobile` session and notifies even without one. Hermes Desktop's and the web
+app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat
+on a dashboard that runs inside `hermes gateway run` runs as a `local` session,
+like Hermes Desktop's own, and only the watch tells it apart: it notifies with
+version 1.1.1 or newer of this plugin and a Conduit app that watches
+desktop-mode chats.
 
 This repository is a read-only mirror of `server-plugins/hermes/conduit/` in the
 Conduit repository. Changes and issues belong there.
@@ -20,13 +33,16 @@ Conduit repository. Changes and issues belong there.
 - Each notification is a short JSON message (a title, a preview of at most 200
   characters, and ids). It is encrypted **on your Hermes server** to a key that
   only exists on your device, using Web Push message encryption (RFC 8291,
-  `aes128gcm`), and padded to one of three fixed sizes.
+  `aes128gcm`), and padded to one of three fixed sizes. A notification that a
+  chat is waiting for you carries only the chat's title: the prompt itself
+  never leaves your server.
 - The Conduit relay, Apple and Google only ever handle ciphertext. On Android
   with UnifiedPush, the relay is skipped altogether.
 - Your Hermes server stores, per profile, in `conduit_push/` inside the Hermes
   home: each device's push endpoint, its public key and auth secret, a device
   label, and which notification kinds it wants (`subscriptions.json`), plus the
-  API sessions Conduit is currently waiting on (`watches.json`). Both files are
+  sessions Conduit is currently waiting on (`watches.json`: session ids your
+  server already has, each with an expiry). Both files are
   readable only by your user. A device that has not checked in for 30 days is
   dropped, and so is any device whose endpoint reports it is gone.
 - Logs record only counts and error categories, never endpoints, keys or text.
@@ -48,7 +64,9 @@ The protocol is documented in `docs/push/PROTOCOL.md` in the Conduit repository.
 
 ## Install
 
-Hermes 0.21.2 or newer.
+Hermes 0.21.2 or newer. Notifications that a chat is waiting for you need
+Hermes 0.21.6 or newer; an older Hermes logs that it doesn't know those two
+hooks and sends everything else as before.
 
 ### From Conduit (desktop mode)
 
@@ -104,8 +122,17 @@ Conduit manages its subscription with small JSON requests
 - **Through the dashboard (desktop mode):** `POST /api/plugins/conduit/v1/events`
   and `GET /api/plugins/conduit/v1/hello`, behind the dashboard's own sign-in.
 
-A reply in an API server session is pushed only while Conduit holds a `watch`
-on that session (at most six hours), or on one Hermes compressed it from (the
-plugin reads the session's lineage from `state.db`, read-only), so other apps
-using the same API server stay quiet. Such a reply is pushed as the watched
-session, the chat Conduit knows.
+A reply, or a prompt waiting for an answer, in any session but a `mobile` one
+is pushed only while Conduit holds a `watch` on that session (at most six
+hours), or on one Hermes compressed it from (the plugin reads the session's
+lineage from `state.db`, read-only), so other apps using the same server stay
+quiet. Such a push names the watched session, the chat Conduit knows.
+
+The watch is what makes a session notify, not proof that Conduit started it.
+Whoever holds this profile's API server key, or is signed in to its dashboard,
+can watch any of this profile's sessions; that session's replies (with their
+preview) and waiting prompts (title only) then reach the devices subscribed to
+this profile. The same key already reads every session of the profile in full
+over the API server, and a watch never reaches another profile's sessions or
+devices: each profile keeps its own watches and subscriptions, and its turns
+read only its own.

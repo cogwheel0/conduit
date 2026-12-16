@@ -4992,6 +4992,7 @@
   "notificationSoundDescription": "通知が届いたときに音を再生します。",
   "notificationSoundTitle": "サウンド",
   "notificationSystemDescription": "アプリがバックグラウンドにあるとき、アプリ外に通知を表示します。",
+  "notificationNoAppBadge": "Conduit はアプリアイコンのバッジを使用しません。",
   "notificationSystemTitle": "システム通知",
   "notificationViewAction": "表示",
   "notificationReplyFailedBody": "返信を完了できませんでした。",

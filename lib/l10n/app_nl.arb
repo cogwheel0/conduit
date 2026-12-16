@@ -3166,6 +3166,7 @@
   "notificationSoundDescription": "Speel een geluid af wanneer er een melding binnenkomt.",
   "notificationSoundTitle": "Geluid",
   "notificationSystemDescription": "Meldingen buiten de app tonen wanneer deze op de achtergrond draait.",
+  "notificationNoAppBadge": "Conduit gebruikt geen badge op het appsymbool.",
   "notificationSystemTitle": "Systeemmeldingen",
   "notificationViewAction": "Bekijken",
   "notificationReplyFailedBody": "Het antwoord kon niet worden voltooid.",
