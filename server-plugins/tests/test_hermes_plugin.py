@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.0.0", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.0", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -943,6 +943,194 @@ def test_lineage_lookup_stops_on_a_cycle(env):
     assert env.relay.requests == []
 
 
+# -- waiting prompts ------------------------------------------------------------
+
+class _Later:
+    """Stands in for the grace scheduler: runs what is due only when a test says so."""
+
+    def __init__(self) -> None:
+        self.pending: Dict[str, Any] = {}
+
+    @property
+    def calls(self) -> list:
+        return list(self.pending.values())
+
+    def call_later(self, key: str, delay: float, fn: Any, *args: Any) -> None:
+        self.pending[key] = (delay, fn, args)
+
+    def cancel(self, key: str) -> None:
+        self.pending.pop(key, None)
+
+    def fire(self) -> None:
+        due, self.pending = self.pending, {}
+        for _, fn, args in due.values():
+            fn(*args)
+
+    def run_due(self, env) -> None:
+        self.fire()
+        env.hooks.waiting_dispatcher.join()
+
+
+@pytest.fixture
+def later(env, monkeypatch):
+    timer = _Later()
+    monkeypatch.setattr(env.hooks, "scheduler", timer)
+    return timer
+
+
+def _ask(env, *, platform="mobile", session="sess-1", request="req-1",
+         prompt="Run cleanup.sh in ~/notes/clients?"):
+    env.hooks.on_human_input_request(
+        kind="approval", request_id=request, session_id=session, session_key="", platform=platform,
+        prompt=prompt)
+
+
+def _answer(env, *, session="sess-1", request="req-1"):
+    env.hooks.on_human_input_resolved(
+        kind="approval", request_id=request, session_id=session, session_key="", platform="mobile",
+        prompt="", outcome="approved")
+
+
+def test_a_prompt_still_open_after_its_grace_pushes_waiting_to_devices_that_want_it(env, later):
+    wants = Device("wants", events=["reply", "reply_failed", "waiting"])
+    older = Device("older", events=["reply", "reply_failed", "cron"])
+    env.subscribe(wants)
+    env.subscribe(older)
+    _make_state_db(env.home, "sess-1", "Refactor plan")
+    _ask(env)
+    assert [delay for delay, _, _ in later.calls] == [env.hooks.WAITING_GRACE_SECONDS] == [10.0]
+    assert env.relay.requests == []
+    later.run_due(env)
+    [request] = env.pushes_for(wants)
+    assert env.pushes_for(older) == []
+    payload = wants.open(request)
+    assert {k: payload[k] for k in ("k", "src", "ids", "t", "b", "dk", "g")} == {
+        "k": "waiting", "src": "hermes", "ids": {"session": "sess-1"}, "t": "Refactor plan", "b": "",
+        "dk": "hermes:sess-1:waiting:req-1", "g": "hermes:sess-1",
+    }
+    assert "cleanup" not in json.dumps(payload)
+
+
+def test_a_prompt_answered_inside_its_grace_pushes_nothing(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env)
+    _answer(env)
+    later.run_due(env)
+    assert env.relay.requests == []
+
+
+def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing(env, later, monkeypatch):
+    # Both send threads were busy: the timer had queued the push, and the
+    # answer then came before a thread took it.
+    class _Busy:
+        def __init__(self) -> None:
+            self.queued: list = []
+
+        def submit(self, fn: Any, *args: Any) -> bool:
+            self.queued.append((fn, args))
+            return True
+
+        def join(self) -> None:
+            pass
+
+    busy = _Busy()
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", busy)
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env)
+    later.run_due(env)
+    assert len(busy.queued) == 1
+    _answer(env)
+    for fn, args in busy.queued:
+        fn(*args)
+    assert env.relay.requests == []
+
+
+def test_prompts_nobody_asked_for_schedule_nothing(env, later):
+    env.subscribe(Device("replies-only", events=["reply", "reply_failed"]))
+    for index in range(20):
+        _ask(env, request=f"req-{index}")
+    # Nothing is watched on the API server either.
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="api_server", session="api-1", request="req-api")
+    assert later.pending == {}
+
+
+def test_an_answered_prompt_leaves_no_timer(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env)
+    assert list(later.pending) == ["req-1"]
+    _answer(env)
+    assert later.pending == {}
+
+
+def test_pending_prompts_and_their_timers_stay_bounded_under_a_burst(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_PROMPTS_MAX", 4)
+    env.subscribe(Device("wants", events=["waiting"]))
+    for index in range(10):
+        _ask(env, request=f"req-{index}")
+    assert list(later.pending) == ["req-6", "req-7", "req-8", "req-9"]
+    assert list(env.hooks._prompts) == ["req-6", "req-7", "req-8", "req-9"]
+
+
+def test_waiting_pushes_never_take_a_replys_place(env, later, monkeypatch):
+    # Waiting pushes queue on their own small lane: a full one drops a waiting
+    # push, and a reply still goes out.
+    lane = env.hooks.Dispatcher(workers=0, maxsize=2)
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
+    device = Device("wants", events=["reply", "waiting"])
+    env.subscribe(device)
+    for index in range(3):
+        _ask(env, request=f"req-{index}")
+    later.fire()
+    assert lane._queue.qsize() == 2
+    _turn(env)
+    assert [device.open(r)["k"] for r in env.pushes_for(device)] == ["reply"]
+
+
+def test_one_scheduler_thread_holds_every_pending_prompt(env):
+    timer = env.hooks._Scheduler()
+    before = threading.active_count()
+    for index in range(50):
+        timer.call_later(f"req-{index}", 3600.0, lambda: None)
+    assert threading.active_count() - before == 1
+    timer.cancel("req-0")
+    assert timer.pending() == 49
+
+
+def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    caplog.set_level(logging.INFO)
+    _ask(env, platform="api_server", session="api-1")
+    _ask(env, platform="telegram", session="tg-1", request="req-2")
+    later.run_due(env)
+    assert env.relay.requests == []
+    assert "conduit push: kind=waiting skipped=unwatched" in caplog.text
+    # A watched chat Hermes compressed into the prompt's session pushes as itself.
+    _make_lineage_db(env.home, _compressed_chain(2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _ask(env, platform="api_server", session="api-1", request="req-3")
+    later.run_due(env)
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_waiting_is_never_sent_to_a_subscription_that_did_not_ask_for_it(env, later):
+    # An app that names no events, and every subscription from before `waiting`,
+    # keep the kinds they had.
+    assert env.op({"op": "subscribe", "sub": {
+        k: v for k, v in Device("default").sub().items() if k != "events"}}) == {"ok": True}
+    older = Device("older", events=["reply", "reply_failed", "cron"])
+    env.subscribe(older)
+    before = json.loads((env.home / "conduit_push" / "subscriptions.json").read_text())
+    _ask(env)
+    later.run_due(env)
+    assert env.relay.requests == []
+    assert json.loads((env.home / "conduit_push" / "subscriptions.json").read_text()) == before
+    stored = {sub["sid"]: sub["events"] for sub in env.store.Store(env.home).subscriptions()}
+    assert sorted(stored.values()) == [["reply", "reply_failed", "cron"]] * 2
+
+
 def test_reply_no_device_wants_is_logged(env, caplog):
     env.subscribe(Device("cron-only", events=["cron"]))
     caplog.set_level(logging.INFO)
@@ -1289,7 +1477,9 @@ def test_register(env):
     env.hermes.secrets["CONDUIT_HOME_CHANNEL"] = "phones"
     assert platform["env_enablement_fn"]()["home_channel"]["chat_id"] == "phones"
     assert ctx.hooks == [("post_llm_call", env.hooks.on_post_llm_call),
-                         ("on_session_end", env.hooks.on_session_end)]
+                         ("on_session_end", env.hooks.on_session_end),
+                         ("on_human_input_request", env.hooks.on_human_input_request),
+                         ("on_human_input_resolved", env.hooks.on_human_input_resolved)]
 
 
 def test_manifests_agree():
@@ -1303,7 +1493,8 @@ def test_manifests_agree():
     assert dashboard["tab"]["hidden"] is True
     assert dashboard["api"] == "plugin_api.py"
     assert (PLUGIN_DIR / "dashboard" / dashboard["entry"]).is_file()
-    assert set(manifest["provides_hooks"]) == {"post_llm_call", "on_session_end"}
+    assert set(manifest["provides_hooks"]) == {
+        "post_llm_call", "on_session_end", "on_human_input_request", "on_human_input_resolved"}
 
 
 # -- dashboard routes --------------------------------------------------------------
@@ -1333,7 +1524,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.0.0")
+    assert (status, body["version"]) == (200, "1.1.0")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})

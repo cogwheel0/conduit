@@ -217,6 +217,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
         sound: config.sound,
         enabledKinds: config.enabledKinds,
         disabledScopes: config.disabledScopes,
+        scopeDisabledKinds: config.scopeDisabledKinds,
         scopeLabels: config.scopeLabels,
         showScopeLabel: config.showScopeLabel,
         strings: config.strings
