@@ -3,7 +3,16 @@ import 'dart:io';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show
+        deviceDirectConnectionProfilesFutureProvider,
+        effectiveDirectConnectionProfilesProvider,
+        openWebUiDirectConnectionsAvailableProvider,
+        openWebUiDirectConnectionsProvider;
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
@@ -25,6 +34,80 @@ export 'package:conduit_core/features/push/services/push_coordinator.dart';
 final pushPlatformPortProvider = Provider<PushPlatformPort>(
   (ref) => PushPlatformPort.hostDefault,
 );
+
+/// A backend no server pushes for: its replies alert only while the app
+/// runs.
+enum LocalAlertsBackend { libreChat, direct, apple }
+
+/// The backends here that no server pushes for, for the Notifications page
+/// to say so: LibreChat accounts, Direct connections, and Apple's models
+/// where they are offered (Direct profiles of their own, which only the
+/// effective list carries).
+final localAlertsBackendsProvider = Provider<List<LocalAlertsBackend>>((ref) {
+  final libreChat =
+      ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ?? false;
+  final profiles = <DirectConnectionProfile>[
+    for (final profile
+        in ref.watch(effectiveDirectConnectionProfilesProvider).value ??
+            const <DirectConnectionProfile>[])
+      if (profile.enabled) profile,
+  ];
+  bool apple(DirectConnectionProfile profile) =>
+      profile.isAppleOnDevice || profile.isApplePrivateCloudCompute;
+  return [
+    if (libreChat) LocalAlertsBackend.libreChat,
+    if (profiles.any((profile) => !apple(profile))) LocalAlertsBackend.direct,
+    if (profiles.any(apple)) LocalAlertsBackend.apple,
+  ];
+});
+
+/// The lines the Notifications page was last drawn with ([drawLocalAlerts]).
+final _drawnLocalAlertsProvider =
+    NotifierProvider<_DrawnLocalAlerts, List<LocalAlertsBackend>>(
+      _DrawnLocalAlerts.new,
+    );
+
+class _DrawnLocalAlerts extends Notifier<List<LocalAlertsBackend>> {
+  @override
+  List<LocalAlertsBackend> build() => const [];
+
+  void drew(List<LocalAlertsBackend> lines) => state = lines;
+}
+
+/// The backend lines for the Notifications page to draw now, kept as what
+/// it was drawn with for [localAlertsLoaded]. [ref] is a `Ref` or a
+/// `ProviderContainer`.
+List<LocalAlertsBackend> drawLocalAlerts(dynamic ref) {
+  final lines =
+      ref.read(localAlertsBackendsProvider) as List<LocalAlertsBackend>;
+  (ref.read(_drawnLocalAlertsProvider.notifier) as _DrawnLocalAlerts).drew(
+    lines,
+  );
+  return lines;
+}
+
+/// Waits for what [localAlertsBackendsProvider] reads to load: the
+/// LibreChat accounts, this device's Direct profiles (Apple's included),
+/// and the Direct connections the Open WebUI account saved on its server.
+/// True when the page was drawn with other lines than those now
+/// ([drawLocalAlerts]), so it draws again. [ref] is a `Ref` or a
+/// `ProviderContainer`.
+Future<bool> localAlertsLoaded(dynamic ref) async {
+  try {
+    await Future.wait<Object?>([
+      ref.read(libreChatRegistryProvider.future) as Future<Object?>,
+      ref.read(deviceDirectConnectionProfilesFutureProvider.future)
+          as Future<Object?>,
+      if (ref.read(openWebUiDirectConnectionsAvailableProvider) as bool)
+        ref.read(openWebUiDirectConnectionsProvider.future) as Future<Object?>,
+    ]).timeout(const Duration(seconds: 5));
+  } catch (_) {
+    // What could not load counts as absent, as the page drew it.
+  }
+  final drawn = ref.read(_drawnLocalAlertsProvider) as List<LocalAlertsBackend>;
+  final now = ref.read(localAlertsBackendsProvider) as List<LocalAlertsBackend>;
+  return drawn.length != now.length || !drawn.every(now.contains);
+}
 
 /// The push relay, or null in a build without `CONDUIT_PUSH_RELAY_URL`.
 final pushRelayClientProvider = Provider<PushRelayClient?>((ref) {

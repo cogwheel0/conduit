@@ -30,17 +30,17 @@ import '../../features/hermes/widgets/hermes_connection_switcher.dart'
     show hermesConnectionSummary;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show LocalAlertsBackend;
 import 'package:conduit_core/ports/push_platform_port.dart' show PushTransport;
 import '../../features/push/widgets/push_target_actions.dart'
-    show
-        kUnifiedPushDistributorsUrl,
-        pushStatusText,
-        pushTargetBusy,
-        pushTargetNeedsAttention;
+    show kUnifiedPushDistributorsUrl, pushTargetNeedsAttention;
 import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/settings/pages/push_page_ids.dart';
 import 'account_display.dart';
+import 'native_push_sheets.dart';
+export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
 
 String nativeSettingsTitle(AppLocalizations l10n) => l10n.settingsTitle;
@@ -1913,7 +1913,8 @@ const nativePushDistributorsRetryId = 'push-distributors-retry';
 /// notifications blocked a row opens the system settings. With Advanced on,
 /// Android chooses its delivery service and distributor, and either
 /// platform may reset its keys. [push] is null where push was never turned
-/// on; [distributors] is null until read.
+/// on; [distributors] is null until read. Its footer names the [localAlerts]
+/// backends, which no server pushes for.
 List<NativeSheetSectionConfig> buildNativePushSections(
   AppLocalizations l10n,
   PushState? push, {
@@ -1921,6 +1922,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
   bool advanced = false,
   List<String>? distributors,
   bool distributorsFailed = false,
+  List<LocalAlertsBackend> localAlerts = const [],
 }) {
   final available = push?.available ?? true;
   final enabled = push?.enabled ?? false;
@@ -1940,6 +1942,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
   final sections = <NativeSheetSectionConfig>[
     NativeSheetSectionConfig(
       title: l10n.pushSectionTitle,
+      footer: localAlertsFooter(l10n, localAlerts),
       items: [
         NativeSheetItemConfig(
           id: nativePushEnabledId,
@@ -2081,49 +2084,6 @@ List<NativeSheetSectionConfig> buildNativePushSections(
     ),
   );
   return sections;
-}
-
-/// The list of push targets: each row says its status and opens the
-/// target's page of Settings, which has the one-tap fixes.
-NativeSheetDetailConfig buildNativePushTargetsDetail(
-  AppLocalizations l10n,
-  PushState push, {
-  required String Function(PushTarget target) titleOf,
-}) {
-  NativeSheetItemConfig row(PushTargetState target) => NativeSheetItemConfig(
-    id: pushTargetPageId(target.scope),
-    title: titleOf(target.target),
-    subtitle: pushStatusText(l10n, target),
-    sfSymbol: pushTargetBusy(target)
-        ? 'hourglass'
-        : pushTargetNeedsAttention(target)
-        ? 'exclamationmark.triangle'
-        : target.status == PushStatus.on
-        ? 'checkmark.circle'
-        : 'bell.slash',
-  );
-
-  return NativeSheetDetailConfig(
-    id: NativeSheetRoutes.pushTargets,
-    title: l10n.accountsTitle,
-    sections: [
-      if (push.enabled && push.permissionDenied)
-        NativeSheetSectionConfig(
-          items: [
-            NativeSheetItemConfig(
-              id: 'push-permission-denied',
-              title: l10n.pushStatusPermissionDenied,
-              subtitle: l10n.pushExplainPermissionDenied,
-              sfSymbol: 'bell.slash',
-              kind: NativeSheetItemKind.info,
-            ),
-          ],
-        ),
-      NativeSheetSectionConfig(
-        items: [for (final target in push.targets.values) row(target)],
-      ),
-    ],
-  );
 }
 
 /// Ids of the Add memory page with Advanced on: its fields, which wait for
