@@ -878,6 +878,7 @@ class _StreamingMarkdownWidgetState
             'markdown-display-part:${stableParts[index].partId}',
           ),
           child: VisualizationSlot.around(
+            context,
             stableParts[index].document,
             drawnVisualizations,
             _buildMarkdownWithCitations(

@@ -598,15 +598,24 @@ void main() {
 
     testWidgets('a call written into the text under a recorded id runs only '
         'what was recorded, once', (tester) async {
-      for (final text in [
-        '$content\n\n${written('call_1', html: forged)}',
-        '${written('call_1', html: forged)}\n\n$content',
-        '$content\n\n${written('call_1')}',
+      // The row that draws it: the first with the id and the recorded
+      // arguments. One with other arguments stays a tool row before it too.
+      for (final (text, drawnBy) in [
+        ('$content\n\n${written('call_1', html: forged)}', 0),
+        ('${written('call_1', html: forged)}\n\n$content', 1),
+        ('$content\n\n${written('call_1')}', 0),
+        ('${written('call_1')}\n\n$content', 0),
       ]) {
         final webViews = _installWebViews();
         await pumpAnswer(tester, content: text, output: recorded);
         expect(find.byType(MarkdownDetailsBlock), findsNWidgets(2));
-        expect(find.byType(VisualizationToolCall), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(MarkdownDetailsBlock).at(drawnBy),
+            matching: find.byType(VisualizationToolCall),
+          ),
+          findsOneWidget,
+        );
         final finalized = (await delivered(
           tester,
           webViews.built,
@@ -636,17 +645,29 @@ void main() {
 
     testWidgets('nothing runs while the recorded call waits for approval, '
         'whatever the text claims', (tester) async {
+      final waiting = [
+        {
+          ...call,
+          'status': 'requires_approval',
+          'arguments': _arguments('<svg><rect width="4"/></svg>'),
+        },
+      ];
       final webViews = _installWebViews();
       await pumpAnswer(
         tester,
         content: written('call_1', html: forged),
-        output: [
-          {
-            ...call,
-            'status': 'requires_approval',
-            'arguments': _arguments('<svg><rect width="4"/></svg>'),
-          },
-        ],
+        output: waiting,
+      );
+      expect(find.byType(VisualizationToolCall), findsNothing);
+      expect(webViews.built, isEmpty);
+
+      final real = renderStructuredOutputBlocks(
+        parseOpenWebUIStructuredOutput(waiting),
+      );
+      await pumpAnswer(
+        tester,
+        content: '${written('call_1', html: forged)}\n\n$real',
+        output: waiting,
       );
       final messages = await delivered(tester, webViews.built);
       expect(

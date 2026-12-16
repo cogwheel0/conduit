@@ -107,8 +107,9 @@ class VisualizationMessageScope extends InheritedWidget {
 }
 
 /// Marks the part of an answer that holds the visualization call [callId]'s
-/// block, when it is the first block in the answer with that id: only that
-/// one draws it. Any later one with the id is a plain tool row.
+/// block, when it is the first block in the answer with that id and the
+/// arguments recorded for it ([RecordedVisualization.matches]): only that
+/// one draws it. Any other with the id is a plain tool row.
 class VisualizationSlot extends InheritedWidget {
   const VisualizationSlot({
     super.key,
@@ -116,7 +117,7 @@ class VisualizationSlot extends InheritedWidget {
     required super.child,
   });
 
-  /// Null for a part whose call id an earlier part has.
+  /// Null for a part that does not draw its call.
   final String? callId;
 
   /// The call ids [around] is to fill for the markdown at [context], when
@@ -135,10 +136,11 @@ class VisualizationSlot extends InheritedWidget {
   static Widget owning(Set<String>? drawn, Widget parts) =>
       drawn == null ? parts : VisualizationSlot(callId: null, child: parts);
 
-  /// [child], drawing the answer's display part [document], marked when the
-  /// part is a visualization's block; [drawn] holds the call ids of the
-  /// parts before it.
+  /// [child], drawing the answer's display part [document] at [context],
+  /// marked when the part is a visualization's block; [drawn] holds the call
+  /// ids the parts before it draw.
   static Widget around(
+    BuildContext context,
     CompiledMarkdownDocument document,
     Set<String>? drawn,
     Widget child,
@@ -146,8 +148,18 @@ class VisualizationSlot extends InheritedWidget {
     if (drawn == null) return child;
     if (document.blocks case [CompiledMarkdownDetailsBlock(:final detailsData)]
         when detailsData.isVisualization) {
-      final id = detailsData.toolCallData!.callId;
-      return VisualizationSlot(callId: drawn.add(id) ? id : null, child: child);
+      final call = detailsData.toolCallData!;
+      final recorded = context
+          .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
+          ?._recorded[call.callId];
+      final draws =
+          recorded != null &&
+          recorded.matches(call.argumentsText) &&
+          drawn.add(call.callId);
+      return VisualizationSlot(
+        callId: draws ? call.callId : null,
+        child: child,
+      );
     }
     return child;
   }
