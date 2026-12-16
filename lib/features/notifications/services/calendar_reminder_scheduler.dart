@@ -56,9 +56,9 @@ part 'calendar_reminder_scheduler.g.dart';
   return (title: title, body: location.isEmpty ? when : '$when · $location');
 }
 
-/// System Notifications and Calendar Reminders are the device's own switches.
-bool _remindersEnabled(AppSettings app) =>
-    app.notificationSystem && app.notificationCalendarEnabled;
+/// System Notifications is the device's own switch; each account has its own
+/// notifications and Calendar Reminders switches.
+bool _remindersEnabled(AppSettings app) => app.notificationSystem;
 
 /// Every signed-in Open WebUI account of [entries], each with its own
 /// notifications switch ([enabled]) and sound ([playSound]). An account whose
@@ -95,10 +95,19 @@ List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
     entries,
     activeId: activeId,
     activeUserId: ref.read(currentUserProvider2)?.id,
-    enabled: (scope) => notificationsEnabledForScope(
-      scope,
-      activeValue: app.notificationsEnabled,
-    ),
+    enabled: (scope) =>
+        notificationsEnabledForScope(
+          scope,
+          activeValue: app.notificationsEnabled,
+        ) &&
+        switch (_accountIdOf(scope)) {
+          final accountId? when accountId == activeId =>
+            app.notificationCalendarEnabled,
+          final accountId? => SettingsService.notificationCalendarEnabledFor(
+            accountId,
+          ),
+          null => false,
+        },
     playSound: (accountId) => accountId == activeId
         ? app.notificationSound
         : PreferencesStore.getBool(
@@ -177,7 +186,8 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     appSettingsProvider.select(
       (app) => (
         enabled: _remindersEnabled(app),
-        accountEnabled: app.notificationsEnabled,
+        accountEnabled:
+            app.notificationsEnabled && app.notificationCalendarEnabled,
         playSound: app.notificationSound,
       ),
     ),

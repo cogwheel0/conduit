@@ -5021,7 +5021,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "앱이 닫혀 있어도 캘린더 일정을 알려 줍니다.",
+  "notificationCalendarDescription": "앱이 닫혀 있어도 이 계정의 캘린더 일정을 알려 줍니다.",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

@@ -66,6 +66,9 @@ const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.notificationsEnabled,
   PreferenceKeys.notificationSound,
   PreferenceKeys.notificationSoundAlways,
+  // Calendar Reminders, which an account without its own choice takes from
+  // the device-wide one it replaced (notificationCalendarEnabledFor).
+  PreferenceKeys.notificationCalendarEnabled,
   PreferenceKeys.sidebarActiveTab,
   PreferenceKeys.temporaryChatByDefault,
 };
