@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.0.1
+version: 1.1.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -11,9 +11,10 @@ conduit_protocol: 1
 
 # Conduit Push for Open WebUI
 #
-# Sends Conduit push notifications when a reply finishes or fails, and when
-# someone posts in a channel. Every notification is encrypted here, on this
-# server, to the receiving device's own P-256 key (Web Push, RFC 8291). It is
+# Sends Conduit push notifications when a reply finishes or fails, when
+# someone posts in a channel, and when a scheduled task finishes. Every
+# notification is encrypted here, on this server, to the receiving device's
+# own P-256 key (Web Push, RFC 8291). It is
 # then posted to that device's push endpoint: either the Conduit relay, which
 # forwards the ciphertext to Apple or Google, or the user's own UnifiedPush
 # distributor. Nothing between this server and the device can read it.
@@ -80,6 +81,9 @@ DEFAULT_EVENTS = ("reply", "reply_failed", "channel")
 # Open WebUI 0.14.0 renamed the reply events, and hands a function the new names.
 _REPLY_FINISHED = ("chat.finished", "chat.response_completed")
 _REPLY_FAILED = ("chat.failed", "chat.response_failed")
+# A scheduled task's run (an Open WebUI automation). A failed run doesn't
+# notify: a cron push can't say it failed, and its error stays here.
+_TASK_FINISHED = "automation.run_completed"
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
@@ -642,7 +646,7 @@ class Event:
         if not isinstance(event, dict):
             return
         name = name or event.get("event")
-        if name not in (*_REPLY_FINISHED, *_REPLY_FAILED, "message.created", "function.valves_updated"):
+        if name not in (*_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, "message.created", "function.valves_updated"):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -653,6 +657,10 @@ class Event:
 
         if name in (*_REPLY_FINISHED, *_REPLY_FAILED):
             self._spawn("reply", self._on_chat(function_id, name, data, _from_conduit(request), valves))
+        elif name == _TASK_FINISHED:
+            run_id = _text(data.get("run_id")) or _text(event.get("id"))
+            if _text(subject.get("id")) and run_id:
+                self._spawn("task", self._on_task(function_id, data, subject["id"], run_id, valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
                 self._spawn("channel", self._on_channel(function_id, data, actor, subject["id"], valves))
@@ -736,6 +744,32 @@ class Event:
             body=body,
             dedup_key="chat:" + chat_id + ":" + message_id,
             group="chat:" + chat_id,
+            clean=False,
+        )
+        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+
+    async def _on_task(
+        self, function_id: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
+    ) -> None:
+        from open_webui.models.automations import Automations
+
+        # The task's owner, whoever ran it (by hand, by webhook or on schedule).
+        automation = await Automations.get_by_id(automation_id)
+        user_id = _text(_attr(automation, "user_id"))
+        if not user_id:
+            return
+        stored = await _read_user_valves(function_id, user_id)
+        targets = [sub for sub in self._usable(stored, valves) if "cron" in sub.events]
+        if not targets:
+            return
+        note = cp.build(
+            "cron",
+            SOURCE,
+            ids={"job": automation_id, "run": run_id},
+            title=_text(data.get("name")) or _text(_attr(automation, "name")),
+            body="",
+            dedup_key="cron:" + automation_id + ":" + run_id,
+            group="cron:" + automation_id,
             clean=False,
         )
         await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)

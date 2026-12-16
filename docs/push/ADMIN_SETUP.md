@@ -21,6 +21,7 @@ It sends a notification when:
 | A reply finishes | The user who sent the message. By default only for replies requested from Conduit (the request's `User-Agent` is `Conduit` or starts with `Conduit/`). Each device can switch to "All my chats". |
 | A reply fails | The same user, under the same rule. The preview is empty. |
 | Someone posts a top-level message in a channel | Every other channel member: in standard channels, members who still have read access; in group channels and DMs, the members. Thread replies and model replies don't notify. Messages posted through a channel webhook notify every member. |
+| A scheduled task finishes | The task's owner, on devices that turned on Scheduled Tasks, whoever ran it. A failed run doesn't notify yet. Version 1.1.0 or newer of the function. |
 
 The server always sends. The device decides whether to show a notification: it
 stays quiet while Conduit is open on that chat, and it never shows the same
