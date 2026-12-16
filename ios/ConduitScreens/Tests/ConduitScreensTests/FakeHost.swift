@@ -14,6 +14,9 @@ final class FakeHost: ScreenHostClient {
   var answers: [String: [Result<Any, Error>]] = [:]
   private var held: Set<String> = []
   private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+  /// Each `untilHeld` waiting, by its own id: the method or path it waits
+  /// for a held call of, and how it ends.
+  private var watchers: [UUID: (key: String, done: CheckedContinuation<Bool, Never>)] = [:]
   private var handlers: [(HostConnectionEvent) -> Void] = []
   private(set) var reconnects = 0
   /// The last token `watch` handed out, while its watcher keeps it.
@@ -30,7 +33,7 @@ final class FakeHost: ScreenHostClient {
       answers[M.name] = queue
     }
     if held.contains(M.name) {
-      await withCheckedContinuation { waiting[M.name, default: []].append($0) }
+      await withCheckedContinuation { park(M.name, $0) }
     }
     return try answer.get() as! M.Result
   }
@@ -61,7 +64,7 @@ final class FakeHost: ScreenHostClient {
       fetchAnswers[path] = queue
     }
     if held.contains(path) {
-      await withCheckedContinuation { waiting[path, default: []].append($0) }
+      await withCheckedContinuation { park(path, $0) }
     }
     return try answer.get()
   }
@@ -79,12 +82,8 @@ final class FakeHost: ScreenHostClient {
   func unhold(path: String) { held.remove(path) }
 
   /// As `untilHeld(_:)` for a method: true once a fetch of `path` is held.
-  func untilHeld(path: String, limit: Int = 1_000) async -> Bool {
-    for _ in 0..<limit {
-      if holding(path: path) { return true }
-      await Task.yield()
-    }
-    return holding(path: path)
+  func untilHeld(path: String, within limit: Duration = .seconds(10)) async -> Bool {
+    await untilHeld(key: path, within: limit)
   }
 
   /// Whether a fetch of `path` is held.
@@ -109,15 +108,37 @@ final class FakeHost: ScreenHostClient {
     first.resume()
   }
 
-  /// Lets the caller's tasks run until a call of `method` is held, at most
-  /// `limit` turns: true once one is, false if none came. A condition, not a
-  /// count of turns to hope through.
-  func untilHeld<M: ConduitMethod>(_ method: M.Type, limit: Int = 1_000) async -> Bool {
-    for _ in 0..<limit {
-      if holding(method) { return true }
-      await Task.yield()
+  /// Waits until a call of `method` is held: true as soon as one is, false
+  /// when none came within `limit` or the waiting task was cancelled. The
+  /// limit only ends a test whose call never comes; one that comes ends the
+  /// wait when it is held.
+  func untilHeld<M: ConduitMethod>(_ method: M.Type, within limit: Duration = .seconds(10)) async -> Bool {
+    await untilHeld(key: M.name, within: limit)
+  }
+
+  private func park(_ key: String, _ call: CheckedContinuation<Void, Never>) {
+    waiting[key, default: []].append(call)
+    for (id, watcher) in watchers where watcher.key == key { finish(id, held: true) }
+  }
+
+  private func untilHeld(key: String, within limit: Duration) async -> Bool {
+    if !(waiting[key] ?? []).isEmpty { return true }
+    if Task.isCancelled { return false }
+    let id = UUID()
+    let timer = Task { [weak self] in
+      try? await Task.sleep(for: limit)
+      self?.finish(id, held: false)
     }
-    return holding(method)
+    defer { timer.cancel() }
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { watchers[id] = (key, $0) }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.finish(id, held: false) }
+    }
+  }
+
+  private func finish(_ id: UUID, held: Bool) {
+    watchers.removeValue(forKey: id)?.done.resume(returning: held)
   }
 
   /// Stops holding `method`: for a test whose call never came, so one that
