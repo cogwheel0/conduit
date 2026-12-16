@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +16,8 @@ import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -53,16 +58,29 @@ class CalendarGate extends ConsumerWidget {
 /// The account's Open WebUI calendar as a compact agenda over a bounded stretch
 /// of days. The server owns every event and expands recurring ones; this page
 /// only reads them and sends the user's changes.
+/// The occurrence a tapped reminder is for: event [eventId] starting at
+/// [startAtNs], in Open WebUI account [accountId].
+typedef CalendarEventRequest = ({
+  String eventId,
+  int startAtNs,
+  String accountId,
+});
+
 class CalendarPage extends StatelessWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({super.key, this.openEvent});
+
+  /// The occurrence to open on arrival: the one a tapped reminder is for.
+  final CalendarEventRequest? openEvent;
 
   @override
   Widget build(BuildContext context) =>
-      const CalendarGate(child: _CalendarAgenda());
+      CalendarGate(child: _CalendarAgenda(openEvent: openEvent));
 }
 
 class _CalendarAgenda extends ConsumerStatefulWidget {
-  const _CalendarAgenda();
+  const _CalendarAgenda({this.openEvent});
+
+  final CalendarEventRequest? openEvent;
 
   @override
   ConsumerState<_CalendarAgenda> createState() => _CalendarAgendaState();
@@ -213,6 +231,46 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     }
   }
 
+  /// Whether [_CalendarAgenda.openEvent] was resolved: opened, gone from the
+  /// server, or refused because another account is in use.
+  bool _openedEvent = false;
+  bool _openingEvent = false;
+
+  /// Opens [_CalendarAgenda.openEvent], read from the server for its own
+  /// account whatever range or calendars the agenda shows. A read that
+  /// fails is tried again with the next agenda, or when the connection comes
+  /// back.
+  Future<void> _openRequestedEvent() async {
+    final request = widget.openEvent;
+    if (request == null || _openedEvent || _openingEvent) return;
+    final owner = _notifier.captureOwner();
+    if (owner == null) return;
+    if (owner.accountId != request.accountId) {
+      _openedEvent = true;
+      return;
+    }
+    // A page opened over this one since (another alert's, say) has taken
+    // its place: the event it was asked for no longer opens here.
+    final route = ModalRoute.of(context);
+    _openingEvent = true;
+    try {
+      final event = await _notifier.findOccurrence(
+        request.eventId,
+        startAtNs: request.startAtNs,
+        owner: owner,
+      );
+      _openedEvent = true;
+      if (event == null || !mounted || route?.isCurrent == false) return;
+      await showCalendarEventSheet(context, event: event, owner: owner);
+    } on CalendarOwnerChangedException {
+      _openedEvent = true;
+    } catch (_) {
+      // Tried again by the next build.
+    } finally {
+      _openingEvent = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -220,6 +278,12 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     ref.watch(calendarClockProvider);
     final state = ref.watch(calendarAgendaProvider);
     final data = state.asData?.value;
+    if (data != null && widget.openEvent != null && !_openedEvent) {
+      ref.watch(isOnlineProvider);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_openRequestedEvent()),
+      );
+    }
     final range = data?.range ?? _requested;
     final today = _todayIn(zone);
 

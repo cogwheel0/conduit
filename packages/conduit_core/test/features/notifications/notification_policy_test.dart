@@ -126,6 +126,24 @@ void main() {
       ),
       isFalse,
     );
+
+    // A calendar alert follows the Calendar Reminders switch of its own
+    // account, not the one in use.
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-a');
+    await PreferencesStore.put(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationCalendarEnabled,
+        'acct-b',
+      ),
+      false,
+    );
+    bool calendar(String scope) => notificationAlertsEnabled(
+      on,
+      NotificationKind.calendarAlert,
+      scope: scope,
+    );
+    expect(calendar('owui:acct-a'), isTrue);
+    expect(calendar('owui:acct-b'), isFalse);
   });
 
   test('one surface by lifecycle: a banner in front, a system notification '

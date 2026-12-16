@@ -278,6 +278,13 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void openOpenWebUiScheduledTask(String taskId) => calls.add('task:$taskId');
 
   @override
+  void openCalendarEvent(
+    String eventId, {
+    required int startAtNs,
+    required String accountId,
+  }) => calls.add('event:$eventId@$startAtNs/$accountId');
+
+  @override
   Future<void> openDirectConversation(
     String conversationId, {
     required String title,
@@ -442,6 +449,20 @@ void main() {
         tap(NotificationKind.scheduledTask, 'auto-1', scope: 'owui:acct-2'),
       );
       check(navigator.calls).deepEquals(['task:auto-1']);
+    });
+
+    test('a calendar reminder opens its event in its account', () async {
+      final router = build(results: [OpenWebUiAccountChangeResult.done]);
+      await router.openTap(
+        tap(
+          NotificationKind.calendarAlert,
+          'calendar:event-1:5',
+          scope: 'owui:acct-2',
+        ),
+      );
+      check(accounts.switches).deepEquals([('acct-2', false)]);
+      // The occurrence the reminder was for, in its own account.
+      check(navigator.calls).deepEquals(['event:event-1@5/acct-2']);
     });
 
     test('a reply in the way asks first; keeping it stays put', () async {

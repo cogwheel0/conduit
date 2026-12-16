@@ -5254,7 +5254,7 @@
   "@notificationCalendarTitle": {
     "description": "Toggle title for reminders of Open WebUI calendar events."
   },
-  "notificationCalendarDescription": "Me rappeler les événements de l'agenda, même lorsque l'application est fermée.",
+  "notificationCalendarDescription": "Me rappeler les événements de l'agenda de ce compte, même lorsque l'application est fermée.",
   "@notificationCalendarDescription": {
     "description": "Toggle description for calendar event reminders."
   },

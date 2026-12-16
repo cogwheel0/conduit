@@ -4,6 +4,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
+import 'package:conduit_core/features/calendar/calendar_reminders.dart'
+    show calendarAlertOf;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show
@@ -67,6 +69,7 @@ enum NotificationDestination {
   chat,
   channel,
   task,
+  calendarEvent,
   session,
   jobs,
   direct,
@@ -89,6 +92,8 @@ notificationDestination(NotificationKind kind, String? rawScope) {
       NotificationDestination.channel,
     OpenWebUiNotificationScope() when kind == NotificationKind.scheduledTask =>
       NotificationDestination.task,
+    OpenWebUiNotificationScope() when kind == NotificationKind.calendarAlert =>
+      NotificationDestination.calendarEvent,
     HermesNotificationScope() when reply => NotificationDestination.session,
     HermesNotificationScope() when kind == NotificationKind.scheduledTask =>
       NotificationDestination.jobs,
@@ -137,6 +142,15 @@ abstract interface class NotificationTapNavigator {
 
   /// Opens scheduled task [taskId] of the active Open WebUI account.
   void openOpenWebUiScheduledTask(String taskId);
+
+  /// Opens the occurrence of calendar event [eventId] starting at
+  /// [startAtNs] in Open WebUI account [accountId], which was just made the
+  /// active one; the calendar refuses it once another account is.
+  void openCalendarEvent(
+    String eventId, {
+    required int startAtNs,
+    required String accountId,
+  });
 
   /// Opens session [sessionId] of the Hermes connection [connectionId], which
   /// was just put in use; nothing, when another connection took its place
@@ -249,6 +263,18 @@ class NotificationTapRouter {
           _navigator.openChannel(sourceId);
         case NotificationDestination.task:
           _navigator.openOpenWebUiScheduledTask(sourceId);
+        case NotificationDestination.calendarEvent:
+          final alert = calendarAlertOf(sourceId);
+          final accountId = switch (target.scope) {
+            OpenWebUiNotificationScope(:final accountId) => accountId,
+            _ => null,
+          };
+          if (alert == null || accountId == null) return;
+          _navigator.openCalendarEvent(
+            alert.eventId,
+            startAtNs: alert.startAtNs,
+            accountId: accountId,
+          );
         case NotificationDestination.chat:
           await _navigator.openOpenWebUiChat(sourceId);
         case NotificationDestination.jobs:

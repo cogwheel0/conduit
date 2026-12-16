@@ -3,7 +3,10 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
-    show openWebUiAccountScheduledTasksEnabled;
+    show
+        currentPreferenceAccountId,
+        openWebUiAccountCalendarRemindersEnabled,
+        openWebUiAccountScheduledTasksEnabled;
 import 'package:conduit_core/services/settings_service.dart';
 
 /// The visible surface a notification was routed to (or why it was dropped).
@@ -73,6 +76,9 @@ class NotificationDecision {
 /// stored choice, never [settings]: during a switch they still hold the
 /// previous account's. Any other follows the Hermes switch. Push subscribes
 /// to `cron` by the same rule.
+///
+/// A calendar alert follows the Calendar Reminders switch of the account its
+/// [scope] names, which [settings] hold only for the account in use.
 bool notificationKindEnabled(
   NotificationKind kind,
   AppSettings settings, {
@@ -85,6 +91,12 @@ bool notificationKindEnabled(
     OpenWebUiNotificationScope(:final accountId) =>
       openWebUiAccountScheduledTasksEnabled(accountId),
     _ => settings.notificationScheduledEnabled,
+  },
+  NotificationKind.calendarAlert => switch (NotificationScope.tryParse(scope)) {
+    OpenWebUiNotificationScope(:final accountId)
+        when accountId != currentPreferenceAccountId() =>
+      openWebUiAccountCalendarRemindersEnabled(accountId),
+    _ => settings.notificationCalendarEnabled,
   },
   NotificationKind.pushTest => false,
 };

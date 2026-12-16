@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/models/notification_tap.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -20,25 +23,25 @@ const Duration calendarReminderHorizon = Duration(days: 14);
 /// notification plugin refuses a time that has passed by the moment it checks.
 const Duration _dueMargin = Duration(seconds: 5);
 
-/// The signed-in account a sync schedules reminders for.
-typedef CalendarReminderAccount = ({String scope, String userId});
-
-/// What a sync needs to know about the app when it runs: whether the device
-/// lets reminders through ([enabled]), whether the active account's own
-/// notifications are on ([accountEnabled]), and that account's sound setting.
-typedef CalendarReminderSettings = ({
+/// A signed-in account a sync schedules reminders for: its scope, its user
+/// (reminders are for the events it organizes), whether its reminders are on
+/// (its own notifications and Calendar Reminders switches) and its sound
+/// setting.
+typedef CalendarReminderAccount = ({
+  String scope,
+  String userId,
   bool enabled,
-  bool accountEnabled,
   bool playSound,
 });
 
 /// A calendar reminder the device has scheduled, read back from its payload.
 ///
 /// The payload is JSON with the occurrence's agenda key under
-/// `calendarReminder`, its account under `scope`, when it fires under
+/// `calendarReminder`, its account under `scope`, its event and start under
+/// `event` and `start` (nanoseconds since the epoch), when it fires under
 /// `fireAt` (milliseconds since the epoch) and what it was scheduled as under
-/// `fingerprint`. It carries no `kind`, so the app's notification-tap decoder
-/// ignores it and a tap just opens the app.
+/// `fingerprint`. It carries no `kind`: the app's notification-tap decoder
+/// ignores it, and [tap] says what a tap on it opens.
 @immutable
 class ScheduledCalendarReminder {
   const ScheduledCalendarReminder({
@@ -46,6 +49,8 @@ class ScheduledCalendarReminder {
     required this.key,
     required this.scope,
     required this.fingerprint,
+    this.eventId,
+    this.startAtNs,
     this.fireAt,
   });
 
@@ -58,6 +63,32 @@ class ScheduledCalendarReminder {
   /// The account it was scheduled for ([NotificationScope] string).
   final String scope;
 
+  /// The event and the start it alerts; null in a payload from before they
+  /// were written.
+  final String? eventId;
+  final int? startAtNs;
+
+  /// What a tap on it opens: its occurrence ([dedupKey]), in its account.
+  /// Null when the payload did not say which, which opens the app only.
+  NotificationTap? get tap => switch (dedupKey) {
+    final String key => NotificationTap(
+      kind: NotificationKind.calendarAlert,
+      sourceId: key,
+      scope: scope,
+    ),
+    null => null,
+  };
+
+  /// The key its alert is known by ([calendarAlertDedupKey]); null when the
+  /// payload did not say which event and start.
+  String? get dedupKey => switch ((eventId, startAtNs)) {
+    (final String eventId, final int startAtNs) => calendarAlertDedupKey(
+      eventId,
+      startAtNs,
+    ),
+    _ => null,
+  };
+
   /// When it fires, in UTC; null when the payload did not say.
   final DateTime? fireAt;
 
@@ -68,11 +99,15 @@ class ScheduledCalendarReminder {
   static String encode({
     required String key,
     required String scope,
+    required String eventId,
+    required int startAtNs,
     required DateTime fireAt,
     required String fingerprint,
   }) => jsonEncode({
     'calendarReminder': key,
     'scope': scope,
+    'event': eventId,
+    'start': startAtNs,
     'fireAt': fireAt.millisecondsSinceEpoch,
     'fingerprint': fingerprint,
   });
@@ -88,6 +123,8 @@ class ScheduledCalendarReminder {
       final scope = map['scope'];
       final fingerprint = map['fingerprint'];
       final fireAt = map['fireAt'];
+      final eventId = map['event'];
+      final startAtNs = map['start'];
       if (key is! String || key.isEmpty) return null;
       if (scope is! String || NotificationScope.tryParse(scope) == null) {
         return null;
@@ -96,6 +133,8 @@ class ScheduledCalendarReminder {
         id: id,
         key: key,
         scope: scope,
+        eventId: eventId is String && eventId.isNotEmpty ? eventId : null,
+        startAtNs: startAtNs is int ? startAtNs : null,
         fireAt: fireAt is int
             ? DateTime.fromMillisecondsSinceEpoch(fireAt, isUtc: true)
             : null,
@@ -124,6 +163,21 @@ String calendarReminderFingerprint(
   exact ? 'exact' : 'inexact',
   playSound ? 'sound' : 'silent',
 ].join('|');
+
+/// An agenda read for an account the app holds no usable session for: none
+/// saved, or its token expired. As final as the server's 401.
+final class CalendarSessionUnusable implements Exception {
+  const CalendarSessionUnusable();
+}
+
+/// Whether [error] is the server refusing a calendar read (401, or 403 for a
+/// calendar it no longer lets the account use, or one turned off), or the
+/// app holding no usable session for it, rather than a read that failed and
+/// says nothing about access.
+bool calendarReadRefused(Object error) =>
+    error is CalendarSessionUnusable ||
+    (error is DioException &&
+        const {401, 403}.contains(error.response?.statusCode));
 
 /// The device's local notifications, as calendar reminders use them. The app
 /// implements it on flutter_local_notifications.
@@ -168,8 +222,8 @@ abstract interface class CalendarReminderPort {
   Future<void> cancelScope(String scope);
 }
 
-/// Keeps the device's scheduled calendar reminders in line with the active
-/// Open WebUI account's calendar.
+/// Keeps the device's scheduled calendar reminders in line with the calendar
+/// of every signed-in Open WebUI account.
 ///
 /// Open WebUI raises `calendar:alert` over the socket only, so nothing reaches
 /// a phone whose app is in the background. Instead, every [sync] reads the
@@ -181,16 +235,18 @@ abstract interface class CalendarReminderPort {
 /// started yet is posted at once. What was handed to the OS is remembered, so
 /// no occurrence is posted twice.
 ///
-/// Reminders belong to the account they were scheduled for: a sync only
-/// touches the active account's, and signing out of an account takes back its
-/// own ([signedOut]).
+/// Reminders belong to the account they were scheduled for: a sync goes
+/// through each signed-in account in turn, unschedules those of an account no
+/// longer signed in, and signing out of an account takes back its own
+/// ([signedOut]).
 class CalendarReminderScheduler {
   CalendarReminderScheduler({
     required CalendarReminderPort notifications,
-    required CalendarReminderSettings Function() settings,
-    required CalendarReminderAccount? Function() account,
-    required bool? Function() access,
+    required bool Function() enabled,
+    required List<CalendarReminderAccount>? Function() accounts,
+    required bool? Function(String scope) access,
     required Future<List<CalendarAgendaItem>> Function(
+      String scope,
       DateTime start,
       DateTime end,
     )
@@ -198,23 +254,32 @@ class CalendarReminderScheduler {
     required ({String title, String body}) Function(CalendarReminder reminder)
     text,
   }) : _notifications = notifications,
-       _settings = settings,
-       _account = account,
+       _enabled = enabled,
+       _accounts = accounts,
        _access = access,
        _fetchAgenda = fetchAgenda,
        _text = text;
 
   final CalendarReminderPort _notifications;
-  final CalendarReminderSettings Function() _settings;
-  final CalendarReminderAccount? Function() _account;
 
-  /// Whether the active account can use the calendar; null while that is not
-  /// known, which leaves the reminders scheduled so far in place.
-  final bool? Function() _access;
+  /// Whether the device lets reminders through (System Notifications).
+  final bool Function() _enabled;
 
-  /// The agenda between two instants. Throws when it could not be read, which
-  /// leaves the reminders scheduled so far in place.
-  final Future<List<CalendarAgendaItem>> Function(DateTime start, DateTime end)
+  /// The signed-in accounts; null while they are not known, which leaves
+  /// every reminder in place.
+  final List<CalendarReminderAccount>? Function() _accounts;
+
+  /// Whether the account of a scope can use the calendar; null while that is
+  /// not known, which leaves its reminders scheduled so far in place.
+  final bool? Function(String scope) _access;
+
+  /// The agenda of the account of a scope between two instants. Throws when
+  /// it could not be read, which leaves its reminders in place.
+  final Future<List<CalendarAgendaItem>> Function(
+    String scope,
+    DateTime start,
+    DateTime end,
+  )
   _fetchAgenda;
   final ({String title, String body}) Function(CalendarReminder reminder) _text;
 
@@ -238,10 +303,25 @@ class CalendarReminderScheduler {
   }
 
   Future<void> _runUntilSettled() async {
+    // The limit is shared, and each account is synced against the others'
+    // reminders as they stand when its turn comes: a later account may free
+    // places (its events deleted, or a replacement the OS refused) after an
+    // earlier one was cut, or fill them with later reminders. So one pass
+    // that cut anything at the limit and changed what is pending is followed
+    // by another, once.
+    var limitPasses = 1;
     do {
       _again = false;
+      _cutAtLimit = false;
       try {
+        final before = await _pending();
         await _syncOnce();
+        if (_cutAtLimit && limitPasses-- > 0 && !_disposed) {
+          final after = await _pending();
+          if (after.length != before.length || !after.containsAll(before)) {
+            _again = true;
+          }
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'calendar-reminder-sync-failed',
@@ -253,20 +333,58 @@ class CalendarReminderScheduler {
     } while (_again && !_disposed);
   }
 
+  /// Whether the current pass left out or took back a reminder because of
+  /// [calendarReminderLimit].
+  bool _cutAtLimit = false;
+
+  Future<Set<String>> _pending() async => {
+    for (final r in await _notifications.scheduledCalendarReminders())
+      '${r.scope}|${r.key}|${r.fingerprint}',
+  };
+
   Future<void> _syncOnce() async {
     _signedOut.clear();
-    final settings = _settings();
-    if (!settings.enabled) {
+    if (!_enabled()) {
       await _cancelScheduled();
       return;
     }
-    final account = _account();
-    if (account == null) return;
-    if (!settings.accountEnabled) {
+    final accounts = _accounts();
+    if (accounts == null) return;
+    final signedIn = {for (final account in accounts) account.scope};
+    for (final reminder in await _notifications.scheduledCalendarReminders()) {
+      if (signedIn.contains(reminder.scope)) continue;
+      await _notifications.cancelScheduled(reminder.id);
+      await _forgetDelivered(reminder.scope, reminder.key);
+    }
+    for (final account in accounts) {
+      if (_disposed || !_enabled()) return;
+      try {
+        await _syncAccount(account);
+      } catch (error, stackTrace) {
+        // The server refused the read: the account is signed out there, or
+        // may no longer use the calendar. What it allowed goes too.
+        if (calendarReadRefused(error)) {
+          await _cancelScheduled(account.scope);
+          continue;
+        }
+        // Any other failed read leaves the account's reminders in place, and
+        // the other accounts still sync.
+        DebugLogger.error(
+          'calendar-reminder-account-sync-failed',
+          scope: 'notifications/calendar',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
+
+  Future<void> _syncAccount(CalendarReminderAccount account) async {
+    if (!account.enabled) {
       await _cancelScheduled(account.scope);
       return;
     }
-    final access = _access();
+    final access = _access(account.scope);
     if (access == null) return;
     if (!access) {
       await _cancelScheduled(account.scope);
@@ -279,11 +397,15 @@ class CalendarReminderScheduler {
         _disposed ||
         _signedOut.contains(null) ||
         _signedOut.contains(account.scope) ||
-        _account() != account ||
-        _settings() != settings;
+        !_enabled() ||
+        !(_accounts()?.contains(account) ?? false);
 
     final start = clock.now().toUtc();
-    final items = await _fetchAgenda(start, start.add(calendarReminderHorizon));
+    final items = await _fetchAgenda(
+      account.scope,
+      start,
+      start.add(calendarReminderHorizon),
+    );
     if (stale()) return;
 
     // Planned after the read, so an event that started meanwhile gets none.
@@ -308,7 +430,7 @@ class CalendarReminderScheduler {
           title: text.title,
           body: text.body,
           exact: exact,
-          playSound: settings.playSound,
+          playSound: account.playSound,
         ),
       );
     }
@@ -335,6 +457,7 @@ class CalendarReminderScheduler {
           (fireAt: other.fireAt, key: other.key, other: other),
     ]..sort((a, b) => _compareFireAt(a.fireAt, b.fireAt));
     for (final left in queued.skip(calendarReminderLimit)) {
+      _cutAtLimit = true;
       final other = left.other;
       if (other == null) {
         wanted.remove(left.key);
@@ -393,14 +516,14 @@ class CalendarReminderScheduler {
               scope: account.scope,
               title: title,
               body: body,
-              playSound: settings.playSound,
+              playSound: account.playSound,
             )
           : await _notifications.scheduleCalendarReminder(
               reminder,
               scope: account.scope,
               title: title,
               body: body,
-              playSound: settings.playSound,
+              playSound: account.playSound,
               exact: exact,
             );
       if (!handedOver) await _forgetDelivered(account.scope, reminder.key);

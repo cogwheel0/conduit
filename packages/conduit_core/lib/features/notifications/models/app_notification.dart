@@ -46,6 +46,11 @@ enum NotificationKind {
   /// A test push that proves a subscription works. Never shown by the router.
   @JsonValue('push_test')
   pushTest,
+
+  /// An Open WebUI calendar event's alert, which the app schedules itself
+  /// (`CalendarReminderScheduler`): only a tap on one is told by this kind.
+  @JsonValue('calendar_alert')
+  calendarAlert,
 }
 
 /// The names a [NotificationKind] travels under outside Dart: its JSON value,
@@ -57,6 +62,7 @@ extension NotificationKindWireName on NotificationKind {
     NotificationKind.replyFailed => 'reply_failed',
     NotificationKind.scheduledTask => 'scheduled_task',
     NotificationKind.pushTest => 'push_test',
+    NotificationKind.calendarAlert => 'calendar_alert',
   };
 
   /// The kind named [name], by wire name or Dart name; null for neither.

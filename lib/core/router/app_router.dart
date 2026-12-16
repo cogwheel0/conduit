@@ -593,8 +593,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: Routes.calendar,
       name: RouteNames.calendar,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const CalendarPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: CalendarPage(openEvent: _calendarEventRequest(state.uri)),
+      ),
     ),
     // Onboarding sets Direct up in pages of its own; afterwards Direct is
     // Settings's, in its pages.
@@ -892,3 +894,14 @@ Page<void> _buildPlatformPage({
 @visibleForTesting
 bool usesNoTransitionForNativeSheet(Object? extra) =>
     extra is NativeSheetNavigationOrigin;
+
+/// The occurrence a tapped calendar reminder asks the calendar to open
+/// (`?event=…&start=…&account=…`); null unless all three are there.
+CalendarEventRequest? _calendarEventRequest(Uri uri) {
+  final query = uri.queryParameters;
+  final eventId = query['event'];
+  final startAtNs = int.tryParse(query['start'] ?? '');
+  final accountId = query['account'];
+  if (eventId == null || startAtNs == null || accountId == null) return null;
+  return (eventId: eventId, startAtNs: startAtNs, accountId: accountId);
+}

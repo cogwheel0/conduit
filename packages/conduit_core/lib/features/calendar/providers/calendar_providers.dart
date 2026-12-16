@@ -90,6 +90,9 @@ final class CalendarOwner {
 
   /// The signed-in account's id when the surface opened.
   final String userId;
+
+  /// The Open WebUI account (its server config's id) the surface opened in.
+  String get accountId => _api.serverConfig.id;
 }
 
 /// The agenda for one stretch of days, with the calendars it came from.
@@ -313,6 +316,28 @@ class CalendarAgenda extends _$CalendarAgenda {
       authSnapshot: operation.owner._auth,
     );
     return _stillOwned(owner, event);
+  }
+
+  /// The occurrence of event [eventId] that starts at [startAtNs] (the one a
+  /// reminder was for), read for [owner] whatever range and calendars the
+  /// agenda shows; null when the server has no such occurrence now, because
+  /// the event moved or was deleted.
+  Future<CalendarEventModel?> findOccurrence(
+    String eventId, {
+    required int startAtNs,
+    required CalendarOwner owner,
+  }) async {
+    final operation = await _admit(owner);
+    final zone = ref.read(calendarZoneProvider);
+    final items = await operation.api.getCalendarEvents(
+      startIso: isoWithOffset(startAtNs, zone),
+      endIso: isoWithOffset(startAtNs + 60 * 1000000000, zone),
+      authSnapshot: owner._auth,
+    );
+    final found = items.whereType<CalendarEventModel>().where(
+      (item) => item.id == eventId && item.startAtNs == startAtNs,
+    );
+    return _stillOwned(owner, found.isEmpty ? null : found.first);
   }
 
   /// Creates [form]'s event. The destination calendar has to be one the account
