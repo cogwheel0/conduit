@@ -56,6 +56,13 @@ extension on PushCoordinator {
   ) async {
     final generation = _watchClients.generation(target.scope);
     bool stale() => _watchClients.generation(target.scope) != generation;
+    // Decided before anything is awaited, so a turn starting its run from
+    // here on doesn't count on a version the plugin may have rolled back.
+    final readVersion = _watchClients.versionReadDue(target.scope, _now());
+    if (readVersion) {
+      _hermesWatches.readingVersion(target.connectionId, reading: true);
+    }
+    var reading = false;
     try {
       final backend = await _watchClients.forTarget(target);
       if (backend is! HermesPushBackend) return;
@@ -68,11 +75,17 @@ extension on PushCoordinator {
         sessionId,
         ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
       );
-      // Not awaited: a reply ending meanwhile already counts as watched, and
-      // a first turn's wait ends with the watch.
-      unawaited(_readHermesPluginVersion(target, backend, stale));
+      // Not awaited: a first turn's wait ends with the watch.
+      if (readVersion) {
+        reading = true;
+        unawaited(_readHermesPluginVersion(target, backend, stale));
+      }
     } catch (error) {
       PushCoordinator._log('push-hermes-watch-failed', error);
+    } finally {
+      if (readVersion && !reading && !stale()) {
+        _hermesWatches.readingVersion(target.connectionId, reading: false);
+      }
     }
   }
 
@@ -81,13 +94,16 @@ extension on PushCoordinator {
     HermesPushBackend backend,
     bool Function() stale,
   ) async {
-    if (!_watchClients.versionReadDue(target.scope, _now())) return;
     try {
       final version = (await backend.probe()).pluginVersion;
       if (version == null || stale()) return;
       _setTarget(target.scope, (t) => t.copyWith(pluginVersion: version));
     } catch (error) {
       PushCoordinator._log('push-hermes-version-read-failed', error);
+    } finally {
+      if (!stale()) {
+        _hermesWatches.readingVersion(target.connectionId, reading: false);
+      }
     }
   }
 }

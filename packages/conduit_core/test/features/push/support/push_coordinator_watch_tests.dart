@@ -46,7 +46,7 @@ void _hermesWatchClientTests() {
       // Upgraded, and Hermes restarted: the next turn reads it.
       h.gateway.pluginVersion = '1.1.1';
       await turn('session-1');
-      await h.until(() => version() == '1.1.1');
+      await _stateWhere(h, (_) => version() == '1.1.1');
       // Rolled back: not read again within ten minutes, then read.
       h.gateway.pluginVersion = '1.1.0';
       now = now.add(const Duration(minutes: 9));
@@ -54,7 +54,7 @@ void _hermesWatchClientTests() {
       check(version()).equals('1.1.1');
       now = now.add(const Duration(minutes: 1));
       await turn('session-3');
-      await h.until(() => version() == '1.1.0');
+      await _stateWhere(h, (_) => version() == '1.1.0');
     });
 
     // Waited for only when the plugin will act on it and none is held yet.
@@ -100,9 +100,7 @@ void _hermesWatchClientTests() {
       h.gateway.pluginVersion = '1.1.1';
       await h.coordinator.setTargetOptedOut(desk.scope, true);
       await h.coordinator.setTargetOptedOut(desk.scope, false);
-      await h.until(
-        () => h.state.targets[desk.scope]!.pluginVersion == '1.1.1',
-      );
+      check(h.state.targets[desk.scope]!.pluginVersion).equals('1.1.1');
       check(h.coordinator.watchHermesSession('conn-1', 'session-2'))
           .isNotNull();
       // A dashboard without a session authority pushes Conduit's chats anyway.
@@ -120,11 +118,39 @@ void _hermesWatchClientTests() {
       final watches = h.container.read(hermesPushWatchesProvider);
       final held = Completer<void>();
       h.gateway.helloHeld = held.future;
+      final hello = h.gateway.next('hello');
       final acknowledged = h.coordinator.watchHermesSession('conn-1', 's-1');
-      await h.until(() => h.gateway.ops.last == 'hello');
+      await hello;
       check(watches.isWatched('conn-1', 's-1')).isTrue();
       await acknowledged;
       held.complete();
+    });
+
+    // A plugin rolled back below 1.1.1 still answers a watch: a turn that
+    // starts its run while the version is read again doesn't count on it.
+    test('a turn started while the version is read again does not count on '
+        'it', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      final held = Completer<void>();
+      h.gateway
+        ..pluginVersion = '1.1.1'
+        ..helloHeld = held.future;
+      final hello = h.gateway.next('hello');
+      await h.coordinator.watchHermesSession('conn-1', 's-1');
+      watches.startTurn('conn-1', 's-1');
+      check(watches.versionSettledForTurn('conn-1', 's-1')).isFalse();
+      await hello;
+      held.complete();
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.pluginVersion == '1.1.1',
+      );
+      // Not due again for ten minutes: the next turn counts on it.
+      check(h.coordinator.watchHermesSession('conn-1', 's-1')).isNull();
+      watches.startTurn('conn-1', 's-1');
+      check(watches.versionSettledForTurn('conn-1', 's-1')).isTrue();
     });
 
     // What the retired server said never counts for the one an edit put in
@@ -138,8 +164,9 @@ void _hermesWatchClientTests() {
       h.gateway
         ..pluginVersion = '1.1.1'
         ..helloHeld = held.future;
+      final hello = h.gateway.next('hello');
       await h.coordinator.watchHermesSession('conn-1', 's-1');
-      await h.until(() => h.gateway.ops.last == 'hello');
+      await hello;
       check(
         h.container.read(hermesPushWatchesProvider).isWatched('conn-1', 's-1'),
       ).isTrue();
@@ -156,7 +183,10 @@ void _hermesWatchClientTests() {
           credentialsRevision: 'rev-1',
         ),
       ]);
-      await h.until(() => h.status(_hermes.scope) == PushStatus.failed);
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.failed,
+      );
       check(version()).isNull();
       check(
         h.container.read(hermesPushWatchesProvider).isWatched('conn-1', 's-1'),
@@ -174,8 +204,9 @@ void _hermesWatchClientTests() {
       h.gateway
         ..pluginVersion = '1.1.1'
         ..helloHeld = held.future;
+      final hello = h.gateway.next('hello');
       unawaited(h.coordinator.setTargetOptedOut(_hermes.scope, false));
-      await h.until(() => h.gateway.ops.last == 'hello');
+      await hello;
       // The new address can't be reached, so nothing learns its version.
       h.factory.openErrors[_hermes.scope] = const PushBackendException(
         PushFailure(PushFailureReason.serverUnreachable),
@@ -189,8 +220,8 @@ void _hermesWatchClientTests() {
       );
       h.setTargets([moved]);
       held.complete();
-      await h.until(() {
-        final now = h.target(_hermes.scope);
+      await _stateWhere(h, (s) {
+        final now = s.targets[_hermes.scope]!;
         return now.target == moved && now.status == PushStatus.failed;
       });
       check(h.target(_hermes.scope).pluginVersion).isNull();
@@ -209,8 +240,11 @@ void _hermesWatchClientTests() {
       await h.coordinator.setEnabled(true);
       final watches = h.container.read(hermesPushWatchesProvider);
       watches.sessionAuthority('conn-1', live: false);
+      // The version read due after the watch starts once it is recorded.
+      final hello = h.gateway.next('hello');
       check(h.coordinator.watchHermesSession('conn-1', 's-1')).isNull();
-      await h.until(() => watches.isWatched('conn-1', 's-1'));
+      await hello;
+      check(watches.isWatched('conn-1', 's-1')).isTrue();
 
       const gateway = HermesPushTarget(
         connectionId: 'conn-1',
@@ -220,8 +254,8 @@ void _hermesWatchClientTests() {
         credentialsRevision: 'rev-1',
       );
       h.setTargets([gateway]);
-      await h.until(() {
-        final now = h.target(legacy.scope);
+      await _stateWhere(h, (s) {
+        final now = s.targets[legacy.scope]!;
         return now.target == gateway &&
             now.status == PushStatus.on &&
             now.pluginVersion == '1.1.1';
@@ -265,4 +299,18 @@ void _hermesWatchClientTests() {
       });
     }
   });
+}
+
+/// Completes once [h]'s push state passes [test]: on the change that makes
+/// it so, not by polling.
+Future<void> _stateWhere(_Harness h, bool Function(PushState state) test) {
+  if (test(h.state)) return Future<void>.value();
+  final reached = Completer<void>();
+  late final ProviderSubscription<PushState> subscription;
+  subscription = h.container.listen(pushCoordinatorProvider, (_, next) {
+    if (reached.isCompleted || !test(next)) return;
+    reached.complete();
+    subscription.close();
+  });
+  return reached.future;
 }

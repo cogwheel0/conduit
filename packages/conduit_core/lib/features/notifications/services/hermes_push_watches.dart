@@ -13,6 +13,10 @@ import 'package:riverpod/riverpod.dart';
 /// plugin accepted here; the notification router then leaves the
 /// background alert of such a session's reply to the push, and posts its
 /// own for any other.
+///
+/// A turn counts only what held when its run started ([startTurn]): the
+/// plugin may have decided its reply before a later watch landed, and a
+/// plugin whose version was being read again may have been rolled back.
 class HermesPushWatches {
   HermesPushWatches({DateTime Function() now = DateTime.now}) : _now = now;
 
@@ -40,6 +44,44 @@ class HermesPushWatches {
     return until != null && _now().add(forAtLeast).isBefore(until);
   }
 
+  /// What each session's latest turn found as its run started.
+  final Map<String, ({bool watched, bool versionSettled})> _turns = {};
+
+  /// The connections whose plugin version is being read again.
+  final Set<String> _versionReads = <String>{};
+
+  /// Notes whether [connectionId]'s plugin version is being read again.
+  void readingVersion(String connectionId, {required bool reading}) {
+    if (reading) {
+      _versionReads.add(connectionId);
+    } else {
+      _versionReads.remove(connectionId);
+    }
+  }
+
+  /// Notes that a turn in [sessionId] starts its run now: its reply counts
+  /// as watched only if a watch holds now, and the plugin's version as
+  /// settled only if it isn't being read again now.
+  void startTurn(String connectionId, String sessionId) {
+    _turns[_key(connectionId, sessionId)] = (
+      watched: isWatched(connectionId, sessionId),
+      versionSettled: !_versionReads.contains(connectionId),
+    );
+  }
+
+  /// Whether [sessionId]'s latest turn counts as watched: a watch held when
+  /// its run started, and still. A session with no turn noted counts its
+  /// watch now.
+  bool watchedForTurn(String connectionId, String sessionId) =>
+      (_turns[_key(connectionId, sessionId)]?.watched ?? true) &&
+      isWatched(connectionId, sessionId);
+
+  /// Whether the plugin's version was settled when [sessionId]'s latest turn
+  /// started its run (or, with no turn noted, is now).
+  bool versionSettledForTurn(String connectionId, String sessionId) =>
+      _turns[_key(connectionId, sessionId)]?.versionSettled ??
+      !_versionReads.contains(connectionId);
+
   /// Each dashboard connection's wire, as its socket last said.
   final Map<String, bool> _sessionAuthority = <String, bool>{};
 
@@ -55,6 +97,8 @@ class HermesPushWatches {
   /// at another server, profile or key.
   void forget(String connectionId) {
     _until.removeWhere((key, _) => key.startsWith('$connectionId|'));
+    _turns.removeWhere((key, _) => key.startsWith('$connectionId|'));
+    _versionReads.remove(connectionId);
     _sessionAuthority.remove(connectionId);
   }
 
@@ -80,16 +124,21 @@ const String kHermesPluginWatchesAnySession = '1.1.1';
 /// known yet): without a session authority Conduit's chats are `mobile`
 /// sessions, which every plugin pushes, watched or not. With one they are
 /// `local` sessions, which a plugin from [kHermesPluginWatchesAnySession]
-/// pushes only while [watched]; [pluginVersion] is what the plugin reported.
+/// pushes only while [watched]; [pluginVersion] is what the plugin reported,
+/// and counts only when [versionSettled] (not being read again as the turn
+/// started).
 bool hermesPushCovers({
   required HermesBackendMode mode,
   required bool watched,
   required String? pluginVersion,
   required bool? sessionAuthority,
+  bool versionSettled = true,
 }) {
   if (mode == HermesBackendMode.responsesApi) return watched;
   if (sessionAuthority == false) return true;
-  return watched && hermesPluginWatchesAnySession(pluginVersion);
+  return watched &&
+      versionSettled &&
+      hermesPluginWatchesAnySession(pluginVersion);
 }
 
 /// Whether a plugin reporting [pluginVersion] pushes a watched session

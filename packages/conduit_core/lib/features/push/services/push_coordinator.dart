@@ -551,8 +551,8 @@ class PushCoordinator extends _$PushCoordinator {
     _targets = next;
     _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
-    _publishTargets();
     _retireMovedHermesTargets(previous.values, current);
+    _publishTargets();
     _scheduleDisplayConfig();
 
     for (final entry in previous.entries) {

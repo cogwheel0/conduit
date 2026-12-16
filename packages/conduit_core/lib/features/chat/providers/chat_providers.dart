@@ -250,6 +250,11 @@ import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads;
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
+    show
+        HermesPushWatches,
+        hermesDashboardSessionAuthority,
+        hermesPushWatchesProvider;
 
 part 'chat_action_availability.dart';
 part 'chat_attachments.dart';

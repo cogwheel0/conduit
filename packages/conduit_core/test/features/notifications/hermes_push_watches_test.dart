@@ -61,6 +61,30 @@ void main() {
     ).isFalse();
   });
 
+  // The plugin decided the reply against what it held then: a watch taken
+  // after the run started counts from the next turn.
+  test('a turn counts the watch it started its run with', () {
+    watches.startTurn('conn-1', 's-1');
+    watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+    check(watches.watchedForTurn('conn-1', 's-1')).isFalse();
+    watches.startTurn('conn-1', 's-1');
+    check(watches.watchedForTurn('conn-1', 's-1')).isTrue();
+    // And only while it lasts.
+    now = now.add(const Duration(hours: 6));
+    check(watches.watchedForTurn('conn-1', 's-1')).isFalse();
+  });
+
+  test('a turn started while the version is read does not count on it', () {
+    watches.readingVersion('conn-1', reading: true);
+    watches.startTurn('conn-1', 's-1');
+    watches.startTurn('conn-2', 's-1');
+    watches.readingVersion('conn-1', reading: false);
+    check(watches.versionSettledForTurn('conn-1', 's-1')).isFalse();
+    check(watches.versionSettledForTurn('conn-2', 's-1')).isTrue();
+    watches.startTurn('conn-1', 's-1');
+    check(watches.versionSettledForTurn('conn-1', 's-1')).isTrue();
+  });
+
   // Only the active connection's socket is at hand when a reply is routed: a
   // connection seen on a legacy dashboard keeps its coverage when it is not.
   test('a connection keeps the wire its dashboard last said', () {
@@ -112,6 +136,22 @@ void main() {
       // A wire not known yet counts as a session authority.
       check(covers(desk, watched: true)).isTrue();
       check(covers(desk, watched: true, plugin: '1.1.0')).isFalse();
+    });
+
+    // Only a session authority's coverage depends on the plugin's version.
+    test('a version being read again counts only on a session authority', () {
+      bool unsettled(HermesBackendMode mode, {bool? authority}) =>
+          hermesPushCovers(
+            mode: mode,
+            watched: true,
+            pluginVersion: '1.1.1',
+            sessionAuthority: authority,
+            versionSettled: false,
+          );
+      check(unsettled(desk, authority: true)).isFalse();
+      check(unsettled(desk)).isFalse();
+      check(unsettled(desk, authority: false)).isTrue();
+      check(unsettled(api)).isTrue();
     });
   });
 }

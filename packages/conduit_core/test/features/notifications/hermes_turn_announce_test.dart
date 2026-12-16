@@ -18,6 +18,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -141,8 +142,10 @@ ProviderContainer _container(
   HermesBackendService service, {
   List<String>? watched,
   PushHermesSessionWatch? watch,
+  HermesPushWatches? watches,
 }) => ProviderContainer(
   overrides: [
+    if (watches != null) hermesPushWatchesProvider.overrideWithValue(watches),
     if (watched != null)
       pushHermesSessionWatchProvider.overrideWithValue(
         (connectionId, sessionId) => watched.add('$connectionId $sessionId'),
@@ -533,6 +536,65 @@ void main() {
       check(
         runStartsAt((async) => Future<void>.error(StateError('refused'))),
       ).equals(Duration.zero);
+    });
+
+    /// Whether a session authority's reply of a turn counts as pushed, when
+    /// its watch is acknowledged (and recorded, as push does) at [ackAt]
+    /// and, with [readingVersion], the plugin's version is read again from
+    /// the watch until 200 ms after that.
+    bool covered(Duration ackAt, {bool readingVersion = false}) {
+      late bool covered;
+      fakeAsync((async) {
+        final service = _ScriptedHermesApi(const <HermesRunEvent>[
+          HermesRunDone(),
+        ]);
+        final watches = HermesPushWatches();
+        final container = _container(
+          service,
+          watch: (connectionId, sessionId) {
+            watches.readingVersion(connectionId, reading: readingVersion);
+            return Future<void>.delayed(ackAt, () {
+              watches.record(
+                connectionId,
+                sessionId,
+                ttl: const Duration(hours: 6),
+              );
+              Timer(const Duration(milliseconds: 200), () {
+                watches.readingVersion(connectionId, reading: false);
+              });
+            });
+          },
+          watches: watches,
+        );
+        unawaited(_runTurn(container));
+        async.elapse(const Duration(seconds: 5));
+        covered = hermesPushCovers(
+          mode: HermesBackendMode.desktopGateway,
+          watched: watches.watchedForTurn('conn-1', 's-1'),
+          versionSettled: watches.versionSettledForTurn('conn-1', 's-1'),
+          pluginVersion: '1.1.1',
+          sessionAuthority: true,
+        );
+        container.dispose();
+        async.flushTimers();
+      });
+      return covered;
+    }
+
+    test('a watch acknowledged before the run starts covers its reply', () {
+      check(covered(const Duration(milliseconds: 50))).isTrue();
+    });
+
+    // The plugin may have decided the reply before the watch landed: the
+    // local alert stays.
+    test('a watch acknowledged after the cap covers only later turns', () {
+      check(covered(const Duration(seconds: 3))).isFalse();
+    });
+
+    test('a version read under way as the run starts leaves the alert', () {
+      check(
+        covered(const Duration(milliseconds: 50), readingVersion: true),
+      ).isFalse();
     });
 
     test('a Stop during the wait starts no run', () {
