@@ -452,9 +452,11 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   }
 
   #if DEBUG
-    /// `debug_subscription` from push/test-vectors/cp1_vectors.json, so
-    /// `tool/push/make_apns.py` fixtures sent with `xcrun simctl push`
-    /// decrypt. Its key is public: Debug builds only.
+    /// `debug_subscription` from push/test-vectors/cp1_vectors.json, so the
+    /// `tool/push/make_apns.py` fixtures encrypted to it decrypt where the
+    /// notification service extension runs: a device, not the simulator,
+    /// which does not run it for `xcrun simctl push`. Its key is public:
+    /// Debug builds only.
     private enum DebugSubscription {
       static let sid = "Y29uZHVpdC1kZWJ1Zy12MQ"
       static let scope = "owui:debug"
