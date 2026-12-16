@@ -20,12 +20,14 @@
 # into usr/lib and sets the rpaths ($ORIGIN/../lib), so the extracted or
 # mounted image runs with no wrapper and no LD_LIBRARY_PATH.
 #
-# The image carries the binaries' libraries as linuxdeploy finds them, plus
-# the ones the renderer dlopens at run time (Vulkan, the EGL/GL fallbacks,
-# the Wayland clients), taken from the build machine when present. It runs on
-# any distribution with a C library at least as new as the build machine's,
-# like the .deb built on the oldest supported Ubuntu. The base system
-# (glibc, the loader) is not bundled, as no AppImage bundles it.
+# The image carries the binaries' libraries as linuxdeploy finds them, except
+# the GPU-facing ones (the Vulkan loader, the GL/EGL stack and the Wayland
+# clients), which are the host's on purpose: Mesa refuses to drive a GPU when
+# the image shadows the host's Wayland/loader with an older build, so no GPU
+# surface can be created. A system that runs this app has X11 or Wayland and
+# a GPU driver already; the host provides those parts.
+#
+# The base system (glibc, the loader) is not bundled, as no AppImage bundles it.
 #
 # Needs Linux x86_64 and the build machine's libraries; the pinned tools it
 # downloads (linuxdeploy, appimagetool) land in desktop/target/appimage/<version>
@@ -121,23 +123,12 @@ log "linuxdeploy: the linked libraries"
   --deploy-deps-only "$apkdir/usr/bin/conduit-desktop" \
   --deploy-deps-only "$apkdir/usr/bin/conduitd" \
   --desktop-file "$apkdir/usr/share/applications/conduit-desktop.desktop" \
-  --icon-file "$here/icons/256x256/conduit-desktop.png"
-
-# The libraries the renderer dlopens, which no dependency scan sees. A
-# candidate missing from the build machine is skipped with a note; the
-# smoke test is what proves the image runs.
-mkdir -p "$apkdir/usr/lib"
-ldconfig_cache="$(ldconfig -p 2>/dev/null || true)"
-for so in libvulkan.so.1 libEGL.so.1 libGLESv2.so.2 libGL.so.1 \
-          libwayland-client.so.0 libwayland-egl.so.1 libwayland-cursor.so.0 \
-          libxkbcommon.so.0 libxkbcommon-x11.so.0; do
-  target="$(awk -v n="$so" '$1 == n { print $NF; exit }' <<<"$ldconfig_cache")"
-  if [ -z "$target" ] || [ ! -f "$target" ]; then
-    warn "no $so on this system; not bundled (the renderer needs it at run time)"
-    continue
-  fi
-  [ -e "$apkdir/usr/lib/$so" ] || cp -L "$target" "$apkdir/usr/lib/$so"
-done
+  --icon-file "$here/icons/256x256/conduit-desktop.png" \
+  --exclude-library 'libwayland-*.so.*' \
+  --exclude-library 'libvulkan.so*' \
+  --exclude-library 'libEGL.so*' \
+  --exclude-library 'libGL.so*' \
+  --exclude-library 'libGLESv2.so*'
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$apkdir/usr/share/applications/conduit-desktop.desktop"

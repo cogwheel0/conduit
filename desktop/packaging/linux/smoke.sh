@@ -398,6 +398,14 @@ case "$status" in
     die "the smoke's keyring didn't store and find a secret without a prompt (secret-tool)"
     ;;
 esac
+# A renderer that can't reach a GPU shows up in the app's log long before
+# the WM_CLASS check has something to find: name it, not a timeout. The
+# bundled image must never shadow the host's GPU stack (see appimage.sh).
+if [ -f "$work/smoke/logs/conduit-desktop.log" ] &&
+  grep -q 'Failed to create surface' "$work/smoke/logs/conduit-desktop.log"; then
+  tail -n 40 "$work/smoke/logs/conduit-desktop.log" >&2
+  die "the renderer couldn't create a GPU surface (see the log above)"
+fi
 cat "$report" 2>/dev/null || true
 if [ "$status" != 0 ] || [ "$(tail -n 1 "$report" 2>/dev/null)" != "SMOKE passed" ] ||
   grep -q '^SMOKE FAILED' "$report" 2>/dev/null; then
