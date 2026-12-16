@@ -15,10 +15,12 @@ import logging
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
 import types
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -310,7 +312,28 @@ def world(monkeypatch):
 
 @pytest.fixture
 def plugin(monkeypatch, world):
-    return load_function(monkeypatch)
+    module = load_function(monkeypatch)
+    world.locked_write = getattr(module, "_update_user_valves_locked", None)
+
+    async def locked_write(function_id, user_id, change):
+        # Open WebUI's row lock, faked: the change applies to what is stored
+        # now, with nothing landing between its read and its write.
+        check = world.calls.append
+        check("update_user_valves")
+        if "update_user_valves" in world.fail:
+            raise RuntimeError("database is down: update_user_valves")
+        assert function_id == FID
+        if user_id not in world.valves:
+            return False
+        changed = change(copy.deepcopy(world.valves[user_id]))
+        if changed is None:
+            return False
+        world.writes.append((user_id, copy.deepcopy(changed)))
+        world.valves[user_id] = copy.deepcopy(changed)
+        return True
+
+    monkeypatch.setattr(module, "_update_user_valves_locked", locked_write, raising=False)
+    return module
 
 
 @pytest.fixture
@@ -404,7 +427,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.1.0"
+    assert manifest["version"] == "1.1.1"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -844,22 +867,280 @@ def test_commit_applies_its_change_to_a_fresh_read(world, fn, plugin, monkeypatc
         stored["subscriptions"] = json.dumps(world.stored("u1") + [newcomer.entry])
 
     # Read 1 finds the targets; read 2 is the commit's first look, and the app
-    # writes right after it.
+    # writes right after it. The commit's write reads under the lock.
     world.after_read[2] = app_subscribes_a_device
     dispatch(fn, **finished())
     assert [entry["sid"] for entry in world.stored("u1")] == [fine.sid, newcomer.sid]
     assert {sid: s["err"] for sid, s in world.status("u1").items()} == {gone.sid: "gone", fine.sid: None}
-    assert world.calls.count("get_user_valves") == 3 and len(world.writes) == 1
-    # The fresh read only parses what changed since the first look.
+    assert world.calls.count("get_user_valves") == 2 and len(world.writes) == 1
+    # The locked read only parses what changed since the first look.
     assert parsed_by_commit == [gone.sid, fine.sid, newcomer.sid]
 
-    # Nothing to change: one look, no second read and no write.
+    # Nothing to change: one look, no locked read and no write.
     delivered = {"code": 201, "at": int(time.time()), "err": None}
     world.subscribe("u1", fine, newcomer, status={fine.sid: delivered, newcomer.sid: delivered})
     world.calls.clear()
     writes = len(world.writes)
     dispatch(fn, **finished(msg="m2"))
     assert world.calls.count("get_user_valves") == 2 and len(world.writes) == writes
+
+
+# Open WebUI's database for real: its user table on a SQLite file, through
+# SQLAlchemy and aiosqlite at the versions Open WebUI pins, with its read and
+# write of user valves as Open WebUI's own code does them.
+
+
+def _sealed(valves):
+    return "enc:" + json.dumps(valves)
+
+
+def _opened(value):
+    if isinstance(value, dict):
+        return value
+    return json.loads(value[4:]) if isinstance(value, str) and value.startswith("enc:") else {}
+
+
+class Store:
+    def __init__(self, path, journal, busy_ms=5000):
+        from sqlalchemy import JSON, Column, String, event
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from sqlalchemy.orm import declarative_base
+        from sqlalchemy.pool import NullPool
+
+        self.path = str(path)
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.execute('CREATE TABLE "user" (id VARCHAR PRIMARY KEY, settings JSON)')
+            conn.commit()
+        # Each dispatch runs its own event loop: no connection outlives one.
+        self.engine = create_async_engine("sqlite+aiosqlite:///" + self.path, poolclass=NullPool)
+
+        @event.listens_for(self.engine.sync_engine, "connect")
+        def pragmas(connection, _record):
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA journal_mode=" + journal)
+            cursor.execute("PRAGMA busy_timeout=%d" % busy_ms)
+            cursor.close()
+
+        class User(declarative_base()):
+            __tablename__ = "user"
+            id = Column(String, primary_key=True)
+            settings = Column(JSON, nullable=True)
+
+        self.User = User
+        self.sessions = async_sessionmaker(bind=self.engine, class_=AsyncSession, autocommit=False, autoflush=False)
+
+    def install(self, monkeypatch):
+        """Open WebUI's session, user model, valve encryption and user-valve methods, on this file."""
+        from sqlalchemy import select
+
+        store = self
+
+        @asynccontextmanager
+        async def get_async_db_context(db=None):
+            async with store.sessions() as session:
+                yield session
+
+        class Functions:
+            # As open_webui/models/functions.py at the pin: the read in one
+            # session, then the user read and written back whole in others.
+            async def get_user_valves_by_id_and_user_id(self, id, user_id, db=None):
+                async with get_async_db_context() as session:
+                    result = await session.execute(select(store.User.settings).filter_by(id=user_id))
+                    settings = result.scalar_one_or_none() or {}
+                return _opened(settings.get("functions", {}).get("valves", {}).get(id))
+
+            async def update_user_valves_by_id_and_user_id(self, id, user_id, valves, db=None):
+                async with get_async_db_context() as session:
+                    user = await session.get(store.User, user_id)
+                    settings = copy.deepcopy(user.settings or {})
+                settings.setdefault("functions", {}).setdefault("valves", {})[id] = _sealed(valves)
+                async with get_async_db_context() as session:
+                    user = await session.get(store.User, user_id)
+                    user.settings = settings
+                    await session.commit()
+                return valves
+
+        for name in ("open_webui.internal",):
+            monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+        monkeypatch.setitem(
+            sys.modules, "open_webui.internal.db",
+            types.SimpleNamespace(get_async_db_context=get_async_db_context, __name__="open_webui.internal.db"),
+        )
+        monkeypatch.setattr(sys.modules["open_webui.models.users"], "User", self.User, raising=False)
+        monkeypatch.setattr(sys.modules["open_webui.models.functions"], "Functions", Functions())
+        monkeypatch.setattr(sys.modules["open_webui.utils.valves"], "decrypt_valves", _opened)
+        monkeypatch.setattr(sys.modules["open_webui.utils.valves"], "encrypt_valves", _sealed, raising=False)
+
+    def settings(self, user_id):
+        with closing(sqlite3.connect(self.path)) as conn:
+            row = conn.execute('SELECT settings FROM "user" WHERE id = ?', (user_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
+
+    def put(self, user_id, settings):
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.execute('INSERT OR REPLACE INTO "user" (id, settings) VALUES (?, ?)', (user_id, json.dumps(settings)))
+            conn.commit()
+
+    def valves(self, user_id):
+        return _opened(self.settings(user_id)["functions"]["valves"][FID])
+
+    def stored(self, user_id):
+        return json.loads(self.valves(user_id)["subscriptions"])
+
+    def app_saves(self, user_id, entries, read):
+        """The app saving the valves over REST, as Open WebUI writes them: the
+        whole settings it read, with this function's valves replaced. Waits
+        for no lock: a held one raises at once."""
+        settings = copy.deepcopy(read)
+        valves = _opened(settings["functions"]["valves"][FID])
+        valves["subscriptions"] = json.dumps(entries)
+        settings["functions"]["valves"][FID] = _sealed(valves)
+        with closing(sqlite3.connect(self.path, timeout=0, isolation_level=None)) as conn:
+            conn.execute('UPDATE "user" SET settings = ? WHERE id = ?', (json.dumps(settings), user_id))
+
+
+@pytest.fixture(params=["delete", "wal"])
+def store(request, world, monkeypatch, tmp_path):
+    store = Store(tmp_path / "webui.db", request.param)
+    store.install(monkeypatch)
+    return store
+
+
+def test_a_save_landing_while_the_function_writes_is_never_undone(store, monkeypatch):
+    plugin = load_function(monkeypatch)
+    fn = plugin.Event()
+    leaving, staying, joining = Device(origin="any"), Device(origin="any"), Device(origin="any")
+    others = {"ui": {"theme": "dark"}, "functions": {"valves": {"weather": _sealed({"city": "Oslo"})}}}
+    store.put("u1", copy.deepcopy(others))
+    settings = store.settings("u1")
+    settings["functions"]["valves"][FID] = _sealed(
+        {"subscriptions": json.dumps([leaving.entry, staying.entry]), "status": "{}"}
+    )
+    store.put("u1", settings)
+
+    merge, looks, read, refused = plugin._merge_commit, [], {}, []
+
+    def merge_then_app_saves(stored, *args):
+        changed = merge(stored, *args)
+        looks.append(changed)
+        if len(looks) == 2:
+            # The function has read what it writes back. The app saves now:
+            # one device unsubscribes and another subscribes.
+            read.update(store.settings("u1"))
+            try:
+                store.app_saves("u1", [staying.entry, joining.entry], read)
+            except sqlite3.OperationalError as error:
+                refused.append(str(error))
+        return changed
+
+    monkeypatch.setattr(plugin, "_merge_commit", merge_then_app_saves)
+    dispatch(fn, **finished())
+    # Held off by the function's lock, the save goes in once it is let go,
+    # as Open WebUI's would after waiting, from what it read before.
+    if refused:
+        store.app_saves("u1", [staying.entry, joining.entry], read)
+
+    assert looks == [True, True]
+    assert [entry["sid"] for entry in store.stored("u1")] == [staying.sid, joining.sid]
+    assert refused == ["database is locked"]
+    settings = store.settings("u1")
+    assert settings["ui"] == others["ui"]
+    assert settings["functions"]["valves"]["weather"] == others["functions"]["valves"]["weather"]
+
+
+def test_the_locked_write_changes_only_this_functions_valves(store, world, monkeypatch):
+    plugin = load_function(monkeypatch)
+    fn = plugin.Event()
+    gone, phone = Device(origin="any"), Device(origin="any")
+    store.put("u1", {
+        "ui": {"theme": "dark", "chatBubble": True},
+        "functions": {"valves": {
+            "weather": _sealed({"city": "Oslo"}),
+            FID: _sealed({"subscriptions": json.dumps([gone.entry, phone.entry]), "status": "{}"}),
+        }},
+    })
+    before = store.settings("u1")
+    world.responses[gone.endpoint] = 410
+    dispatch(fn, **finished())
+
+    after = store.settings("u1")
+    assert after["ui"] == before["ui"]
+    assert after["functions"]["valves"]["weather"] == before["functions"]["valves"]["weather"]
+    assert after["functions"]["valves"][FID].startswith("enc:")
+    assert [entry["sid"] for entry in store.stored("u1")] == [phone.sid]
+    status = json.loads(store.valves("u1")["status"])
+    assert {sid: entry["err"] for sid, entry in status.items()} == {gone.sid: "gone", phone.sid: None}
+
+
+def test_without_the_locked_write_nothing_is_written_and_it_says_so_once(world, monkeypatch, caplog):
+    # This harness offers no open_webui.internal.db: as a future Open WebUI
+    # that moved it would.
+    plugin = load_function(monkeypatch)
+    fn = plugin.Event()
+    gone, phone = Device(origin="any"), Device(origin="any")
+    world.subscribe("u1", gone, phone)
+    world.responses[gone.endpoint] = 410
+    caplog.set_level(logging.WARNING)
+    dispatch(fn, **finished())
+    dispatch(fn, **finished(msg="m2"))
+
+    assert world.writes == []
+    assert [entry["sid"] for entry in world.stored("u1")] == [gone.sid, phone.sid]
+    warnings = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert warnings == [
+        "conduit push: delivery status is not being saved: this Open WebUI did not "
+        "allow the locked write of user valves (ModuleNotFoundError)"
+    ]
+    for secret in (gone.sid, phone.sid, gone.endpoint, phone.endpoint, "u1", "c1", "Trip ideas"):
+        assert secret not in caplog.text
+
+
+def test_a_failed_status_write_says_so_by_kind_until_one_succeeds(world, monkeypatch, tmp_path, caplog):
+    # A database that answers "locked" at once: no wait in this test.
+    store = Store(tmp_path / "webui.db", "delete", busy_ms=0)
+    store.install(monkeypatch)
+    plugin = load_function(monkeypatch)
+    fn = plugin.Event()
+    phone = Device(origin="any")
+    store.put("u1", {"functions": {"valves": {FID: _sealed({"subscriptions": json.dumps([phone.entry])})}}})
+    caplog.set_level(logging.WARNING)
+
+    def warnings():
+        return [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+
+    def deliver_while_locked(msg):
+        # Another writer holds the database: the lock can't be taken.
+        with closing(sqlite3.connect(store.path, isolation_level=None)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            dispatch(fn, **finished(msg=msg))
+            holder.execute("ROLLBACK")
+
+    failed = "conduit push: a delivery status write failed, and nothing was written (%s)"
+    deliver_while_locked("m1")
+    assert warnings() == [failed % "OperationalError"]
+    # The same kind again: said once.
+    deliver_while_locked("m2")
+    assert len(warnings()) == 1
+    # Another kind is still said.
+    locked = plugin._update_user_valves_locked
+
+    async def outage(*args):
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(plugin, "_update_user_valves_locked", outage)
+    dispatch(fn, **finished(msg="m3"))
+    assert warnings()[1:] == [failed % "ConnectionRefusedError"]
+    assert "status" not in store.valves("u1")
+
+    # A write that succeeds re-arms them.
+    monkeypatch.setattr(plugin, "_update_user_valves_locked", locked)
+    dispatch(fn, **finished(msg="m4"))
+    assert phone.sid in json.loads(store.valves("u1")["status"])
+    store.put("u1", {"functions": {"valves": {FID: _sealed({"subscriptions": json.dumps([phone.entry])})}}})
+    deliver_while_locked("m5")
+    assert warnings()[2:] == [failed % "OperationalError"]
+    for secret in (phone.sid, phone.endpoint, "u1", "c1", "Trip ideas", str(tmp_path)):
+        assert secret not in caplog.text
 
 
 def test_status_is_written_only_when_it_changes(world, fn):
