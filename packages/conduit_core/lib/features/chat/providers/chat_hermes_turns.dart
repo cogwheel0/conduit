@@ -2183,6 +2183,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
+  void noteRunStart(String? id) => _noteHermesRunStart(
+    ref,
+    service,
+    id,
+    usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+  );
   if (sessionId != null && sessionId.isNotEmpty) {
     _bindHermesSessionToConversation(
       ref,
@@ -2198,12 +2204,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       ownerMessages: ownerMessages,
       sendHandle: sendHandle,
     );
-    _watchHermesSessionForPush(
+    await _watchHermesSessionForPush(
       ref,
       service,
       sessionId,
       usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+      cancelToken: cancelToken,
     );
+    if (cancelled()) return;
   }
 
   // Hermes v0.22.1+ refuses API turns into a session another Hermes surface
@@ -2262,6 +2270,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
     if (cancelled()) return;
     // Past its preflight, the turn goes to its run.
+    noteRunStart(sessionId);
     onRunStarting?.call();
     await dispatchHermesTurn(
       startTurn: (turnCancelToken) => switch (service) {
@@ -2388,12 +2397,16 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         );
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
-          _watchHermesSessionForPush(
-            ref,
-            service,
-            establishedSessionId,
-            usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+          // Its session comes from the run itself: nothing to wait for.
+          unawaited(
+            _watchHermesSessionForPush(
+              ref,
+              service,
+              establishedSessionId,
+              usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+            ),
           );
+          noteRunStart(establishedSessionId);
         }
       },
       onSessionRefused: markSessionRefused,
@@ -2566,6 +2579,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
 
   // Past its preflight, the turn goes to its run.
+  noteRunStart(sessionId);
   onRunStarting?.call();
   await dispatchHermesRun(
     service: service,

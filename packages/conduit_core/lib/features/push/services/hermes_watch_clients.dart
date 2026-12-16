@@ -16,6 +16,7 @@ final class HermesWatchClients {
   final Future<PushBackend> Function(PushTarget target) _open;
   final Map<String, (HermesPushTarget, Future<PushBackend>)> _clients = {};
   final Map<String, DateTime> _versionReadAt = {};
+  final Map<String, int> _generations = {};
 
   /// How often a connection's plugin version is read again from its turns'
   /// watches: an upgrade (or a rollback) and a restart show by the next one.
@@ -59,6 +60,18 @@ final class HermesWatchClients {
     _versionReadAt.remove(scope);
     final client = _clients.remove(scope);
     if (client != null) _close(client.$2);
+  }
+
+  /// Changes each time [scope]'s connection is moved to another server,
+  /// profile or key ([retire]).
+  int generation(String scope) => _generations[scope] ?? 0;
+
+  /// [scope]'s connection was moved or removed: closes its client, and makes
+  /// what a watch or a version read still in flight learns about the old
+  /// server stale.
+  void retire(String scope) {
+    release(scope);
+    _generations[scope] = generation(scope) + 1;
   }
 
   /// Closes the clients of connections no longer in [targets], or listed

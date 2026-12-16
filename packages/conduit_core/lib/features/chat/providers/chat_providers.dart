@@ -252,6 +252,11 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearReadChatThreads;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
+    show
+        HermesPushWatches,
+        hermesDashboardSessionAuthority,
+        hermesPushWatchesProvider;
 
 part 'chat_action_availability.dart';
 part 'chat_attachments.dart';
@@ -274,6 +279,7 @@ part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
+part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';

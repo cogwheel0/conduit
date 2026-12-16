@@ -88,8 +88,8 @@ NotificationRouter notificationRouter(Ref ref) {
 /// Whether a push will report [notification]'s event: push is on for its
 /// scope (turned on, not opted out, and a test push decrypted on this
 /// device), and for a Hermes reply, the plugin pushes its session's turns
-/// ([hermesPushCovers]: the watch, the plugin's version, and on a dashboard
-/// its wire, from [sessionAuthority]). An Open WebUI reply pushes only when the account notifies
+/// ([hermesPushCovers]: the watch and the plugin's version as the turn
+/// started, and on a dashboard its wire, from [sessionAuthority]). An Open WebUI reply pushes only when the account notifies
 /// for all chats: with [PushOrigin.conduit] the server pushes a reply only
 /// to a request Conduit sent, which the app cannot tell from the event.
 @visibleForTesting
@@ -114,7 +114,11 @@ bool pushCoversNotification(
   return switch (target.target) {
     HermesPushTarget(:final connectionId, :final mode) => hermesPushCovers(
       mode: mode,
-      watched: watches.isWatched(connectionId, notification.sourceId),
+      watched: watches.watchedForTurn(connectionId, notification.sourceId),
+      versionSettled: watches.versionSettledForTurn(
+        connectionId,
+        notification.sourceId,
+      ),
       pluginVersion: target.pluginVersion,
       sessionAuthority: sessionAuthority?.call(connectionId),
     ),

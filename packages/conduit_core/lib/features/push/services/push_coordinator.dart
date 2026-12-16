@@ -421,16 +421,24 @@ class PushCoordinator extends _$PushCoordinator {
   }
 
   /// Asks [connectionId]'s Hermes plugin to push [sessionId]'s replies.
-  void watchHermesSession(String connectionId, String sessionId) {
-    if (!state.enabled) return;
+  /// Answers the watch's acknowledgement when the turn should wait for it
+  /// ([_hermesWatchWorthWaiting]), else null. It never throws.
+  Future<void>? watchHermesSession(String connectionId, String sessionId) {
+    if (!state.enabled) return null;
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
     if (target is! HermesPushTarget ||
         !_isOn(scope) ||
         _record(scope).optedOut) {
-      return;
+      return null;
     }
-    unawaited(_sendHermesWatch(target, sessionId));
+    final worthWaiting = _hermesWatchWorthWaiting(
+      target,
+      sessionId,
+      state.targets[scope]?.pluginVersion,
+    );
+    final sent = _sendHermesWatch(target, sessionId);
+    return worthWaiting ? sent : null;
   }
 
   /// Whether a Hermes cron job with [deliver] pushes to Conduit.
@@ -543,6 +551,7 @@ class PushCoordinator extends _$PushCoordinator {
     _targets = next;
     _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
+    _retireMovedHermesTargets(previous.values, current);
     _publishTargets();
     _scheduleDisplayConfig();
 
@@ -2301,6 +2310,8 @@ class PushCoordinator extends _$PushCoordinator {
     PushServerDiagnostics? diagnostics,
   }) {
     final scope = target.scope;
+    // About a server an edit has since moved the connection away from.
+    if (_target(scope)?.serverIdentity != target.serverIdentity) return;
     final record = _record(scope);
     final lastError = status == PushStatus.failed ? failure : null;
     if (record.lastError != lastError) {
