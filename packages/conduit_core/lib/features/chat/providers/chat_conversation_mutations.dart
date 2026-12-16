@@ -1041,12 +1041,10 @@ Future<void> pinConversation(
   try {
     final api = _readProvider(ref, apiServiceProvider);
     if (api == null) throw Exception('No API service available');
-    // The account's database as asked, whatever account is in charge once
-    // the server answers.
+    // The account's database as asked, leased so a switch to another
+    // account leaves it open until the pin the server took is stored in it.
     final db = _readProvider(ref, appDatabaseProvider);
     final locks = _readProvider(ref, chatLocksProvider);
-    // The lease keeps that database open through an account switch until
-    // the pin the server took is stored in it.
     final lease = db == null
         ? null
         : _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
