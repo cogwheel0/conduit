@@ -55,13 +55,31 @@ LINEAGE_BUDGET = 0.1
 # that admits a `/v1/runs` turn and lists the chat (`_CHAIN_STEP_SQL`, through `get_compression_tip`
 # and `get_compression_chain`). The parent ended by compression, and the child is the one child the
 # step picks: no tool session and no fork marker at all (a worker's compression copies its parent's
-# onto the continuation), ranked as the step ranks them.
+# onto the continuation), not a row a subagent created under a chat, ranked as the step ranks them.
+def _config(alias: str, key: str) -> str:
+    return (f"json_extract(CASE WHEN json_valid({alias}.model_config) THEN {alias}.model_config"
+            f" ELSE json_object() END, '$.{key}')")
+
+
 def _continues(child: str) -> str:
     return "".join(
-        f" AND json_extract(CASE WHEN json_valid({child}.model_config) THEN {child}.model_config"
-        f" ELSE json_object() END, '$.{marker}') IS NULL"
+        f" AND {_config(child, marker)} IS NULL"
         for marker in ("_branched_from", "_delegate_from", "_reset_from")
     ) + f" AND COALESCE({child}.source, '') != 'tool'"
+
+
+# Hermes's `_SUBAGENT_CHILD_CLAUSE` at its pin: a chat's continuation is never a row its subagent
+# created, unless the chat adopted it (`_chat_adopted`); a worker's own segments continue each other.
+def _not_a_subagent_row(child: str, parent: str) -> str:
+    worker_parent = (
+        f"((COALESCE({parent}.created_source, '') = 'subagent' OR COALESCE({parent}.source, '') = 'subagent'"
+        f" OR COALESCE({_config(parent, '_delegate_from')}, '') <> '')"
+        f" AND {_config(parent, '_chat_adopted')} IS NULL)")
+    delegate_child = (
+        f"((COALESCE({_config(child, '_delegate_from')}, '') <> ''"
+        f" OR COALESCE({child}.created_source, '') = 'subagent')"
+        f" AND {_config(child, '_reset_from')} IS NULL AND {_config(child, '_chat_adopted')} IS NULL)")
+    return f" AND NOT (NOT {worker_parent} AND {delegate_child})"
 
 
 # Hermes's `_sql_session_last_active` at its pin: the freshest of `last_activity_at` and the newest
@@ -77,13 +95,22 @@ def _last_active(alias: str) -> str:
             f" (SELECT w.v FROM (SELECT {alias}.started_at AS v) w WHERE w.v {_EPOCH_WINDOW}))")
 
 
-_COMPRESSION_PARENT_SQL = (
-    "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-    " WHERE c.id = ? AND p.end_reason = 'compression' AND c.id = ("
-    "SELECT s.id FROM sessions s WHERE s.parent_session_id = p.id" + _continues("s")
-    + " ORDER BY CASE WHEN s.end_reason = 'compression' THEN 0 WHEN s.ended_at IS NULL THEN 1"
-    f" ELSE 2 END, {_last_active('s')} DESC, s.started_at DESC, s.id DESC LIMIT 1)"
-)
+def _compression_parent_sql(subagent_clause: bool) -> str:
+    return (
+        "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+        " WHERE c.id = ? AND p.end_reason = 'compression' AND c.id = ("
+        "SELECT s.id FROM sessions s WHERE s.parent_session_id = p.id" + _continues("s")
+        + (_not_a_subagent_row("s", "p") if subagent_clause else "")
+        + " ORDER BY CASE WHEN s.end_reason = 'compression' THEN 0 WHEN s.ended_at IS NULL THEN 1"
+        f" ELSE 2 END, {_last_active('s')} DESC, s.started_at DESC, s.id DESC LIMIT 1)"
+    )
+
+
+_COMPRESSION_PARENT_SQL = _compression_parent_sql(True)
+# A store from before `created_source` (Hermes 0.21.x) has no subagent-created row without the
+# `_delegate_from` marker already refused, so Hermes drops the clause there too
+# (`_CHAIN_STEP_SQL_WITHOUT_CREATED`).
+_COMPRESSION_PARENT_SQL_WITHOUT_CREATED = _compression_parent_sql(False)
 
 
 def _hermes_home() -> Path:
@@ -191,10 +218,17 @@ def watched_session(home: Path, session_id: str, store: Store, now: float) -> Op
             # One indexed lookup per hop, stopping at the first watched ancestor; `seen` guards a cycle.
             current, seen = session_id, {session_id}
             deadline = time.monotonic() + LINEAGE_BUDGET
+            sql = _COMPRESSION_PARENT_SQL
             for _ in range(MAX_LINEAGE_HOPS):
                 if time.monotonic() > deadline:
                     return None
-                row = conn.execute(_COMPRESSION_PARENT_SQL, (current,)).fetchone()
+                try:
+                    row = conn.execute(sql, (current,)).fetchone()
+                except sqlite3.OperationalError as error:
+                    if sql is _COMPRESSION_PARENT_SQL_WITHOUT_CREATED or "created_source" not in str(error):
+                        raise
+                    sql = _COMPRESSION_PARENT_SQL_WITHOUT_CREATED
+                    row = conn.execute(sql, (current,)).fetchone()
                 if row is None or row[0] in seen:
                     return None
                 current = str(row[0])

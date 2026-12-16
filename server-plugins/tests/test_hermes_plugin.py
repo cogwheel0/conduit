@@ -665,24 +665,28 @@ def test_api_server_reply_pushes_only_while_watched(env):
     assert env.relay.requests == []
 
 
-def _make_lineage_db(home: Path, rows) -> None:
+def _make_lineage_db(home: Path, rows, *, created_source: bool = True) -> None:
     """``state.db`` with Hermes's lineage and recency columns: rows of ``(id, parent, end_reason,
     model_config)``, and optionally a dict of ``started_at``, ``ended_at``, ``last_activity_at`` and
-    ``messages`` (their timestamps). By default each row starts after the one before it, and a row
-    with an ``end_reason`` has ended."""
+    ``messages`` (their timestamps) and ``created_source``. By default each row starts after the one
+    before it, and a row with an ``end_reason`` has ended. Without ``created_source`` the store is a
+    Hermes 0.21.x one, from before that column."""
     conn = sqlite3.connect(home / "state.db")
     conn.execute(
         "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, model_config TEXT,"
         " parent_session_id TEXT, end_reason TEXT, started_at REAL, ended_at REAL,"
-        " last_activity_at REAL)")
+        " last_activity_at REAL" + (", created_source TEXT" if created_source else "") + ")")
     conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, timestamp REAL)")
     for index, (sid, parent, end_reason, model_config, *more) in enumerate(rows):
         times = more[0] if more else {}
         started = times.get("started_at", 1_760_000_000.0 + index)
         ended = times.get("ended_at", started + 0.5 if end_reason else None)
-        conn.execute("INSERT INTO sessions VALUES (?, ?, 'api_server', ?, ?, ?, ?, ?, ?)",
-                     (sid, f"Title of {sid}", model_config, parent, end_reason, started, ended,
-                      times.get("last_activity_at")))
+        values = (sid, f"Title of {sid}", model_config, parent, end_reason, started, ended,
+                  times.get("last_activity_at"))
+        if created_source:
+            values += (times.get("created_source"),)
+        conn.execute(f"INSERT INTO sessions VALUES (?, ?, 'api_server', {', '.join('?' * (len(values) - 2))})",
+                     values)
         for stamp in times.get("messages", ()):
             conn.execute("INSERT INTO messages (session_id, timestamp) VALUES (?, ?)", (sid, stamp))
     conn.commit()
@@ -881,6 +885,35 @@ def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
     assert env.relay.requests == []
     assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert waited < env.hooks.LINEAGE_BUSY_TIMEOUT + env.hooks.LINEAGE_BUDGET
+
+
+@pytest.mark.parametrize("model_config, pushed", [
+    # A row a subagent created under the chat, with no marker left (an old or
+    # damaged delegate row): Hermes's tip walk does not step onto it.
+    (None, False),
+    # The chat adopted it, so it is the chat's conversation.
+    (json.dumps({"_chat_adopted": True}), True),
+])
+def test_lineage_lookup_does_not_take_a_subagent_row_for_the_chat(env, model_config, pushed):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None, {"created_source": "api_server"}),
+        ("api-sub", "api-0", None, model_config, {"created_source": "subagent"}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-sub")
+    assert len(env.relay.requests) == (1 if pushed else 0)
+
+
+def test_lineage_lookup_walks_a_store_from_before_created_source(env):
+    # Hermes 0.21.x has no `created_source`; its tip walk has no subagent clause.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3), created_source=False)
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-2")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
 
 
 def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env):
