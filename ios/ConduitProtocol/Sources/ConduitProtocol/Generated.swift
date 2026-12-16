@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-24504d00460d"
+public let protocolVersion = "wire-4e9c140f6b55"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -19129,6 +19129,10 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
   public var canExport: Bool
   public var canImport: Bool
   public var canDelete: Bool
+  /// Names this summary for `data.deleteAll`: the unsent work it counted
+  /// is what a confirmation built from it may discard. Only the window's
+  /// latest summary is held, and only while its account stays.
+  public var confirmationId: String?
 
   public init(
     available: Bool = false,
@@ -19138,7 +19142,8 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
     running: Int = 0,
     canExport: Bool = false,
     canImport: Bool = false,
-    canDelete: Bool = false
+    canDelete: Bool = false,
+    confirmationId: String? = nil
   ) {
     self.available = available
     self.serverChats = serverChats
@@ -19148,6 +19153,7 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
     self.canExport = canExport
     self.canImport = canImport
     self.canDelete = canDelete
+    self.confirmationId = confirmationId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -19159,6 +19165,7 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
     case canExport
     case canImport
     case canDelete
+    case confirmationId
   }
 
   public init(from decoder: Decoder) throws {
@@ -19171,6 +19178,7 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
     self.canExport = try container.decodeIfPresent(Bool.self, forKey: .canExport) ?? false
     self.canImport = try container.decodeIfPresent(Bool.self, forKey: .canImport) ?? false
     self.canDelete = try container.decodeIfPresent(Bool.self, forKey: .canDelete) ?? false
+    self.confirmationId = try container.decodeIfPresent(String.self, forKey: .confirmationId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -19183,6 +19191,7 @@ public struct ChatDataSummary: Codable, Equatable, Sendable {
     try container.encode(self.canExport, forKey: .canExport)
     try container.encode(self.canImport, forKey: .canImport)
     try container.encode(self.canDelete, forKey: .canDelete)
+    try container.encodeIfPresent(self.confirmationId, forKey: .confirmationId)
   }
 }
 
@@ -19243,25 +19252,40 @@ public struct DataDeleteAll: Codable, Equatable, Sendable {
   /// Discard edits and replies the server does not have yet; without it
   /// their presence refuses the action (failure `pendingWork`).
   public var discardUnsent: Bool
+  /// The `confirmationId` of the summary the confirmation showed, which
+  /// must be this window's latest: only the unsent work it counted may be
+  /// discarded. The action is refused with `ownerChanged` when the account
+  /// changed since this window last asked for a summary; with `failed`
+  /// when this window otherwise holds no summary (it asked for none, or
+  /// only while signed out), when the id names another (an older one, an
+  /// unknown one, or another window's), or when no id comes with
+  /// [discardUnsent]; and with `pendingWork` when the work that summary
+  /// counted changed since.
+  public var confirmationId: String?
 
   public init(
-    discardUnsent: Bool = false
+    discardUnsent: Bool = false,
+    confirmationId: String? = nil
   ) {
     self.discardUnsent = discardUnsent
+    self.confirmationId = confirmationId
   }
 
   private enum CodingKeys: String, CodingKey {
     case discardUnsent
+    case confirmationId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.discardUnsent = try container.decodeIfPresent(Bool.self, forKey: .discardUnsent) ?? false
+    self.confirmationId = try container.decodeIfPresent(String.self, forKey: .confirmationId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.discardUnsent, forKey: .discardUnsent)
+    try container.encodeIfPresent(self.confirmationId, forKey: .confirmationId)
   }
 }
 

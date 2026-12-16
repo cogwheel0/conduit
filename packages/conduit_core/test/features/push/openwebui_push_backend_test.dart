@@ -348,6 +348,48 @@ void main() {
       check(server.valves!['status']).equals('{"B":{"code":201,"nonce":"n1"}}');
     });
 
+    // Turning push off, opting an account out and signing out all remove a
+    // device this way. A write that read before this one, from the push
+    // function or another device, can land just after it and bring the
+    // device back.
+    test('reads back, and removes it again when it came back', () async {
+      server.valves = {
+        'subscriptions': jsonEncode([
+          {'sid': 'A', 'did': 'd'},
+          {'sid': 'B', 'did': 'e'},
+        ]),
+        'status': '{}',
+      };
+      server.dropWrites = 1;
+      await backend.unsubscribe('A');
+
+      check(server.writes).length.equals(2);
+      check(jsonDecode(server.valves!['subscriptions'] as String) as List)
+          .deepEquals([
+            {'sid': 'B', 'did': 'e'},
+          ]);
+      // Read, write, read back, write again, read back.
+      check(server.paths()).deepEquals([
+        for (var i = 0; i < 2; i++) ...[
+          '/api/v1/functions/id/conduit_push/valves/user',
+          '/api/v1/functions/id/conduit_push/valves/user/update',
+        ],
+        '/api/v1/functions/id/conduit_push/valves/user',
+      ]);
+    });
+
+    test('gives up when it keeps coming back', () async {
+      server.valves = {
+        'subscriptions': jsonEncode([
+          {'sid': 'A', 'did': 'd'},
+        ]),
+      };
+      server.dropWrites = 5;
+      final error = await _backendError(backend.unsubscribe('A'));
+      check(error.failure.reason).equals(PushFailureReason.subscriptionLost);
+      check(server.writes).length.equals(2);
+    });
+
     test('writes nothing for an unknown sid', () async {
       server.valves = {'subscriptions': '[]'};
       await backend.unsubscribe('A');
