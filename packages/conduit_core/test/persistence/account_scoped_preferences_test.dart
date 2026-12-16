@@ -107,6 +107,13 @@ void main() {
     check(SettingsService.notificationCalendarEnabledFor('a')).isTrue();
     check(SettingsService.notificationCalendarEnabledFor('b')).isFalse();
     check(SettingsService.notificationCalendarEnabledFor('new')).isFalse();
+
+    // Sound is each account's own too, with its own default, whatever the
+    // account in use has.
+    await activate('a');
+    await SettingsService.setNotificationSound(false);
+    check(SettingsService.notificationSoundFor('a')).isFalse();
+    check(SettingsService.notificationSoundFor('b')).isTrue();
   });
 
   test('look-and-feel settings stay device-wide', () async {

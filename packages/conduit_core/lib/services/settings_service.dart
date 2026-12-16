@@ -273,6 +273,22 @@ class SettingsService {
       PreferencesStore.getBool(_notificationCalendarEnabledKey) ??
       true;
 
+  /// Whether notifications of the Open WebUI account [accountId] play a
+  /// sound: its own choice, read as [getNotificationSound] reads the active
+  /// account's (the device-wide value until the one-time copy has run), and on
+  /// by default.
+  static bool notificationSoundFor(String accountId) {
+    final stored = PreferencesStore.getBool(
+      accountScopedPreferenceKey(_notificationSoundKey, accountId),
+    );
+    if (stored != null) return stored;
+    final copied =
+        PreferencesStore.getBool(PreferenceKeys.accountScopedSettingsMigrated) ==
+        true;
+    return (copied ? null : PreferencesStore.getBool(_notificationSoundKey)) ??
+        true;
+  }
+
   static Future<void> setNotificationCalendarEnabled(bool value) {
     return _putPreference(_notificationCalendarEnabledKey, value);
   }
