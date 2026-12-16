@@ -52,9 +52,11 @@ class ActiveView {
   /// reply in another account's chat with the same id is not.
   bool isViewing(AppNotification notification) {
     final kind = notification.kind;
+    // A chat waiting for an answer is on screen as its replies are.
     final isReply =
         kind == NotificationKind.chatCompletion ||
-        kind == NotificationKind.replyFailed;
+        kind == NotificationKind.replyFailed ||
+        kind == NotificationKind.chatWaiting;
     switch (NotificationScope.tryParse(notification.scope)) {
       case OpenWebUiNotificationScope(:final accountId):
         if (openWebUiAccountId != accountId) return false;
