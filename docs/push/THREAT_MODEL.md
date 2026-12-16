@@ -27,7 +27,15 @@ subscription:
 
 Open WebUI keeps these in the Conduit Push function's user settings, which it
 encrypts at rest only when the admin sets `ENABLE_VALVE_ENCRYPTION=true`.
-Hermes keeps them in a file only its user can read. The server encrypts each
+Hermes keeps them in a file only its user can read. For Hermes, the app also
+tells the plugin, each time it starts a turn, which session that turn is in (a
+`watch`: a session id your server already has, kept for at most six hours), and
+the plugin notifies for a session while it is watched. The watch is what makes
+a session notify, not proof that Conduit started it: whoever holds a Hermes
+profile's API server key, or is signed in to its dashboard, can watch any of
+that profile's sessions, and its replies then reach the devices subscribed to
+that profile. That key already reads every one of those sessions in full, and
+a watch reaches no other profile's sessions or devices. The server encrypts each
 notification, so it chooses what goes in it: a title and a preview of at most
 200 characters. A notification that a chat is waiting for you carries only the
 chat's title; the prompt itself never leaves your server. A calendar alert

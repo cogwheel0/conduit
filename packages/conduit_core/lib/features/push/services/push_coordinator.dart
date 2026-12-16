@@ -21,6 +21,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
+import 'package:conduit_core/features/push/services/hermes_watch_clients.dart';
 import 'package:conduit_core/features/push/services/push_relay_client.dart';
 import 'package:conduit_core/features/push/services/push_settings_store.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -33,6 +34,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'push_coordinator.g.dart';
+part 'push_coordinator_hermes_watch.dart';
 
 /// Sets up and keeps up end-to-end-encrypted push for every Open WebUI
 /// account and Hermes connection.
@@ -103,6 +105,7 @@ class PushCoordinator extends _$PushCoordinator {
   late final PushBackendFactory _factory;
   late final PushRelayClient? _relay;
   late final HermesPushWatches _hermesWatches;
+  late final _watchClients = HermesWatchClients((t) => _factory.open(t));
   DateTime _now() => _clock();
 
   @override
@@ -164,6 +167,7 @@ class PushCoordinator extends _$PushCoordinator {
       }
     });
     ref.onDispose(() {
+      _watchClients.close();
       unawaited(_events?.cancel());
       unawaited(_lifecycle?.cancel());
       for (final pending in _pendingTests.values) {
@@ -418,33 +422,17 @@ class PushCoordinator extends _$PushCoordinator {
     }
   }
 
-  /// Tells the Hermes plugin that Conduit started a reply in [sessionId], so
-  /// it pushes when the reply finishes. Only for API server connections with
-  /// push on; the dashboard's own sessions push without it.
+  /// Asks [connectionId]'s Hermes plugin to push [sessionId]'s replies.
   void watchHermesSession(String connectionId, String sessionId) {
     if (!state.enabled) return;
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
     if (target is! HermesPushTarget ||
-        target.mode != HermesBackendMode.responsesApi ||
         !_isOn(scope) ||
         _record(scope).optedOut) {
       return;
     }
-    unawaited(
-      _withBackend(target, (backend) async {
-        if (backend is! HermesPushBackend) return;
-        await backend.watch(sessionId);
-        // The plugin's watch runs out on the server's clock, counted from
-        // when the request reached it: the minute's margin keeps this one
-        // from outlasting it.
-        _hermesWatches.record(
-          connectionId,
-          sessionId,
-          ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
-        );
-      }).catchError((Object error) => _log('push-hermes-watch-failed', error)),
-    );
+    unawaited(_sendHermesWatch(target, sessionId));
   }
 
   /// Whether a Hermes cron job with [deliver] pushes to Conduit.
@@ -555,6 +543,7 @@ class PushCoordinator extends _$PushCoordinator {
     final firstLoad = _targets == null;
     final previous = {for (final t in _targets ?? const []) t.scope: t};
     _targets = next;
+    _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
     _publishTargets();
     _scheduleDisplayConfig();
@@ -1750,6 +1739,7 @@ class PushCoordinator extends _$PushCoordinator {
     PushStatus status = PushStatus.off,
     bool waitForSetup = true,
   }) {
+    _watchClients.release(scope);
     final runner = _runner(scope);
     final removal = _removeSubscription(
       scope,
