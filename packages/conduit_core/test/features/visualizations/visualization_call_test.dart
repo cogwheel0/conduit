@@ -303,6 +303,57 @@ void main() {
     }
   });
 
+  test('stands outside the groups of thinking and tool calls around it, '
+      'and keeps what it draws', () {
+    Map<String, Object?> thought(String id) => {
+      'type': 'reasoning',
+      'id': id,
+      'status': 'completed',
+      'duration': 2,
+      'summary': [
+        {'type': 'summary_text', 'text': 'Synthetic thought.'},
+      ],
+    };
+    Map<String, Object?> clock(String id) => {
+      'type': 'function_call',
+      'call_id': id,
+      'name': 'get_current_timestamp',
+      'arguments': '{}',
+      'status': 'completed',
+    };
+    final output = [
+      thought('r1'),
+      clock('clock_1'),
+      thought('r_mid'),
+      _call(),
+      _result(_accepted),
+      thought('r2'),
+      clock('clock_2'),
+    ];
+    final blocks = assistantMessageBlocks(
+      ChatMessage(
+        id: 'msg-chart-groups',
+        role: 'assistant',
+        content: _content(output),
+        output: output.map(Map<String, dynamic>.of).toList(),
+        timestamp: DateTime.utc(2026, 12, 16),
+      ),
+      streaming: false,
+    );
+    final markdown = blocks.whereType<AssistantMarkdownBlock>().toList();
+    final drawing = markdown.singleWhere(
+      (block) => block.visualizations.isNotEmpty,
+    );
+    expect(drawing.group, isNull);
+    expect(
+      drawing.visualizations['call_1']?.state,
+      VisualizationState.accepted,
+    );
+    final grouped = markdown.where((block) => block.group != null).toList();
+    expect(grouped, isNotEmpty);
+    expect({for (final block in grouped) block.group!.id}.length, 2);
+  });
+
   group('its state', () {
     VisualizationCall read({
       String arguments = '',

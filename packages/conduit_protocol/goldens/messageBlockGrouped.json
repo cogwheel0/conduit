@@ -1,0 +1,19 @@
+{
+  "kind": "reasoning",
+  "title": "thinking",
+  "pending": true,
+  "body": "Comparing the two tide tables.",
+  "group": {
+    "id": "1",
+    "step": 2,
+    "tools": [
+      {
+        "name": "tide_table",
+        "count": 1
+      }
+    ],
+    "analyses": 0,
+    "failed": 0,
+    "denied": 0
+  }
+}

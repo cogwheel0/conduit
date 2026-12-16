@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-f7786c3a8532";
+pub const PROTOCOL_VERSION: &str = "wire-24504d00460d";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2869,7 +2869,8 @@ pub struct AutomationDraftState {
 /// 3. `status` -- at most one;
 /// 4. the content, in the order it was written: `text`, `alert`,
 ///    `reasoning`, `toolCalls`, `codeInterpreter` and `details`, any number
-///    of each;
+///    of each; reasoning, tool calls and code-interpreter runs with nothing
+///    between them may show as one group (`MessageBlockDto.group`);
 /// 5. `error` -- at most one;
 /// 6. `codeExecution` -- one per execution;
 /// 7. `sources` -- at most one;
@@ -2887,7 +2888,7 @@ pub enum MessageBlockKind {
     /// `MessageBlockDto.body`. Collapsed by default.
     #[serde(rename = "reasoning")]
     Reasoning,
-    /// Tool calls that sit next to each other, shown as one group:
+    /// Tool calls that sit directly next to each other:
     /// `MessageBlockDto.calls`.
     #[serde(rename = "toolCalls")]
     ToolCalls,
@@ -3161,6 +3162,66 @@ pub struct MessageBlockDto {
     /// `error`: a Hermes failure as Hermes classified it, for its card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes_error: Option<HermesErrorDto>,
+    /// `reasoning`, `toolCalls`, `codeInterpreter`: the group the block
+    /// shows in, under one header with the blocks next to it that carry the
+    /// same group; absent when it shows on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<SectionGroupDto>,
+}
+
+/// Reasoning, tool calls and code-interpreter runs with nothing between
+/// them, shown as one group under one header that opens to them, as Open
+/// WebUI 0.14 shows them (its `ConsecutiveDetailsGroup`). Closed at first; a
+/// call that `ToolCallDto.waiting` shows under the header while it is
+/// closed. Every block of a group carries the same value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionGroupDto {
+    /// The same while the answer grows: a key for the group's open state.
+    pub id: String,
+    /// Which section still runs, for the header to name it (a reasoning
+    /// section's or a call's own title): its place among the group's
+    /// sections, each tool call counted on its own. Absent when none runs:
+    /// the header then sums the group up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<i64>,
+    /// The tools called that ran or run (not waiting, not refused), by name,
+    /// in the order first called.
+    #[serde(default)]
+    pub tools: Vec<ToolCountDto>,
+    /// Code-interpreter runs in the group.
+    #[serde(default)]
+    pub analyses: i64,
+    /// Tool calls that failed.
+    #[serde(default)]
+    pub failed: i64,
+    /// Tool calls the user refused.
+    #[serde(default)]
+    pub denied: i64,
+}
+
+/// A tool a `SectionGroupDto` called, and how many times.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCountDto {
+    /// The tool's name; may be empty (hosts say "tool").
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_tool_count_dto_count")]
+    pub count: i64,
+}
+
+impl Default for ToolCountDto {
+    fn default() -> Self {
+        Self {
+            name: Default::default(),
+            count: default_tool_count_dto_count(),
+        }
+    }
+}
+
+fn default_tool_count_dto_count() -> i64 {
+    1
 }
 
 /// One tool call in a `toolCalls` block.
@@ -3215,6 +3276,10 @@ pub struct ToolCallDto {
     /// written, where a tool's id is read as words.
     #[serde(default)]
     pub name_is_title: bool,
+    /// Waits on the user to allow or answer it (`status` `pending`, `queued`
+    /// or `requires_approval`): kept in sight while its group is closed.
+    #[serde(default)]
+    pub waiting: bool,
     /// The call is Open WebUI's `render_visualization` (0.13.4+): what to
     /// draw inline in its place. Null for any other call. A host that does
     /// not draw visualizations shows the call as any other.
@@ -31128,6 +31193,7 @@ pub mod conformance {
         "RpcError",
         "RunCode",
         "SavedCredentialsResult",
+        "SectionGroupDto",
         "SelectModel",
         "SendTurn",
         "SendTurnAccepted",
@@ -31221,6 +31287,7 @@ pub mod conformance {
         "TerminalWatching",
         "TextAppend",
         "ToolCallDto",
+        "ToolCountDto",
         "ToolSummary",
         "TurnBlocks",
         "TurnCompleted",
@@ -31988,6 +32055,7 @@ pub mod conformance {
             "RpcError" => roundtrip::<crate::RpcError>(json),
             "RunCode" => roundtrip::<super::RunCode>(json),
             "SavedCredentialsResult" => roundtrip::<super::SavedCredentialsResult>(json),
+            "SectionGroupDto" => roundtrip::<super::SectionGroupDto>(json),
             "SelectModel" => roundtrip::<super::SelectModel>(json),
             "SendTurn" => roundtrip::<super::SendTurn>(json),
             "SendTurnAccepted" => roundtrip::<super::SendTurnAccepted>(json),
@@ -32083,6 +32151,7 @@ pub mod conformance {
             "TerminalWatching" => roundtrip::<super::TerminalWatching>(json),
             "TextAppend" => roundtrip::<super::TextAppend>(json),
             "ToolCallDto" => roundtrip::<super::ToolCallDto>(json),
+            "ToolCountDto" => roundtrip::<super::ToolCountDto>(json),
             "ToolSummary" => roundtrip::<super::ToolSummary>(json),
             "TurnBlocks" => roundtrip::<super::TurnBlocks>(json),
             "TurnCompleted" => roundtrip::<super::TurnCompleted>(json),

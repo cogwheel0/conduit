@@ -8,6 +8,7 @@
   "isError": false,
   "shownEmbeds": [],
   "nameIsTitle": false,
+  "waiting": false,
   "visualization": {
     "title": "Tide heights",
     "html": "<svg viewBox='0 0 10 10'><rect width='4' height='8'/></svg>",

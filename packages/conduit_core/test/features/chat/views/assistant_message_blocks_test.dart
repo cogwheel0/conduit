@@ -994,6 +994,257 @@ void main() {
       },
     );
   });
+
+  group('sections next to each other show as one group, as on Open WebUI', () {
+    String think({bool done = true, String body = 'Which harbour?'}) =>
+        '<details type="reasoning" done="$done"${done ? ' duration="2"' : ''}>'
+        '\n<summary>${done ? 'Thought for 2 seconds' : 'Thinking…'}</summary>'
+        '\n$body\n</details>\n\n';
+    String tool(String name, {String? status, bool done = true}) =>
+        '<details type="tool_calls" done="$done" id="call_$name" name="$name" '
+        'arguments="{}"${status == null ? '' : ' status="$status"'}'
+        '${done ? ' result="&quot;ok&quot;"' : ''}>\n'
+        '<summary>Tool Executed</summary>\n</details>\n\n';
+    const analysis =
+        '<details type="code_interpreter" done="true">\n<summary>Analyzed'
+        '</summary>\n```python\nprint(2)\n```\n</details>\n\n';
+
+    List<AssistantBlock> blocksOf(String content, {bool streaming = false}) =>
+        assistantMessageBlocks(
+          ChatMessage(
+            id: 'msg-g',
+            role: 'assistant',
+            content: content,
+            timestamp: DateTime.utc(2026, 12, 1),
+            isStreaming: streaming,
+          ),
+          streaming: streaming,
+        );
+
+    // Each content block, with `@` and its group's id when it is in one.
+    String layout(List<AssistantBlock> blocks) => [
+      for (final b in blocks.whereType<AssistantMarkdownBlock>())
+        b.group == null
+            ? b.block.kind.name
+            : '${b.block.kind.name}@${b.group!.id}',
+    ].join(' ');
+
+    // Each group's header: the running step, the tools, then analyses,
+    // failed and denied counts.
+    List<String> headers(List<AssistantBlock> blocks) => [
+      for (final summary in {
+        for (final b in blocks.whereType<AssistantMarkdownBlock>())
+          if (b.group case final group?) group.id: group.summary,
+      }.values)
+        '${summary.step} | ${summary.toolsText(unnamedTool: 'tool')} | '
+            '${summary.analyses} ${summary.failed} ${summary.denied}',
+    ];
+
+    final cases =
+        <(String, String, {bool streaming, String shows, List<String> says})>[
+          (
+            'reasoning, a tool, reasoning and a tool form one group',
+            '${think()}${tool('web_search')}${think()}${tool('web_search')}Done.',
+            streaming: false,
+            shows: 'reasoning@0 toolCalls@0 reasoning@0 toolCalls@0 text',
+            says: ['null | web_search (2) | 0 0 0'],
+          ),
+          (
+            'text between sections ends a group',
+            '${think()}${tool('web_search')}Found it.\n\n'
+                '${tool('fetch_page')}${think()}Done.',
+            streaming: false,
+            shows: 'reasoning@0 toolCalls@0 text toolCalls@3 reasoning@3 text',
+            says: ['null | web_search | 0 0 0', 'null | fetch_page | 0 0 0'],
+          ),
+          (
+            'a section on its own is not a group',
+            '${think()}Done.\n\n${tool('web_search')}',
+            streaming: false,
+            shows: 'reasoning text toolCalls',
+            says: [],
+          ),
+          (
+            'tool calls directly next to each other are one block in a group',
+            '${tool('web_search')}${tool('web_search')}${tool('fetch_page')}',
+            streaming: false,
+            shows: 'toolCalls@0',
+            says: ['null | web_search (2), fetch_page | 0 0 0'],
+          ),
+          (
+            'a code-interpreter run in the middle joins the group',
+            '${think()}$analysis${tool('plot')}Done.',
+            streaming: false,
+            shows: 'reasoning@0 codeInterpreter@0 toolCalls@0 text',
+            says: ['null | plot | 1 0 0'],
+          ),
+          (
+            'a finished reasoning section with nothing in it does not count',
+            '${think(body: '')}${tool('web_search')}Done.',
+            streaming: false,
+            shows: 'reasoning toolCalls text',
+            says: [],
+          ),
+          (
+            'but it stays in the group it sits in',
+            '${tool('web_search')}${think(body: '')}${tool('fetch_page')}',
+            streaming: false,
+            shows: 'toolCalls@0 reasoning@0 toolCalls@0',
+            says: ['null | web_search, fetch_page | 0 0 0'],
+          ),
+          (
+            'failed and refused calls are counted on their own',
+            '${think()}${tool('web_search', status: 'failed')}'
+                '${tool('delete_file', status: 'rejected')}${tool('fetch_page')}',
+            streaming: false,
+            shows: 'reasoning@0 toolCalls@0',
+            says: ['null | web_search, fetch_page | 0 1 1'],
+          ),
+          (
+            'a call waiting on approval stays in its group, and is not running',
+            '${think()}${tool('web_search')}'
+                '${tool('send_mail', status: 'pending', done: false)}',
+            streaming: true,
+            shows: 'reasoning@0 toolCalls@0',
+            says: ['null | web_search | 0 0 0'],
+          ),
+          (
+            'a section whose closing tag has words after it stands alone',
+            '${tool('web_search').trimRight()}\n'
+                '<details type="tool_calls" done="true" id="t" name="tide_table" '
+                'arguments="{}" result="&quot;06:12&quot;">\n'
+                '<summary>Tool Executed</summary>\n</details>and then\n'
+                '${tool('fetch_page')}',
+            streaming: false,
+            shows: 'toolCalls toolCalls text toolCalls',
+            says: [],
+          ),
+          (
+            'while streaming, the header names the last section still running',
+            'Looking it up.\n\n${think()}${tool('web_search')}'
+                '${think(done: false, body: 'Comparing')}',
+            streaming: true,
+            shows: 'text reasoning@1 toolCalls@1 reasoning@1',
+            says: ['2 | web_search | 0 0 0'],
+          ),
+          (
+            'reasoning still marked running is past once a later one starts',
+            '${think(done: false)}${tool('web_search')}Found it.',
+            streaming: true,
+            shows: 'reasoning@0 toolCalls@0 text',
+            says: ['null | web_search | 0 0 0'],
+          ),
+          (
+            'an unclosed last section is held back until it closes',
+            'Looking it up.\n\n${think()}${tool('web_search')}'
+                '<details type="reasoning" done="false">\n'
+                '<summary>Thinking…</summary>\nComparing',
+            streaming: true,
+            shows: 'text reasoning@1 toolCalls@1',
+            says: ['null | web_search | 0 0 0'],
+          ),
+        ];
+
+    for (final (name, content, :streaming, :shows, :says) in cases) {
+      test(name, () {
+        final blocks = blocksOf(content, streaming: streaming);
+        expect(layout(blocks), shows);
+        expect(headers(blocks), says);
+      });
+    }
+
+    test('a hidden call is left out, one waiting on the user is kept', () {
+      Map<String, dynamic> call(
+        String id, {
+        bool hidden = false,
+        String status = 'completed',
+      }) => {
+        'type': 'function_call',
+        'call_id': id,
+        'name': id,
+        'arguments': '{}',
+        'status': status,
+        'hidden': hidden,
+      };
+      Map<String, dynamic> result(String id) => {
+        'type': 'function_call_output',
+        'call_id': id,
+        'output': [
+          {'type': 'input_text', 'text': '"ok"'},
+        ],
+      };
+      const reasoning = {
+        'type': 'reasoning',
+        'id': 'r1',
+        'status': 'completed',
+        'duration': 2,
+        'summary': [
+          {'type': 'summary_text', 'text': 'Checking the harbour.'},
+        ],
+      };
+      String content(List<Map<String, dynamic>> output) =>
+          renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
+
+      final settled = blocksOf(
+        content([
+          call('recall_memories', hidden: true),
+          result('recall_memories'),
+          reasoning,
+          call('recall_more', hidden: true),
+          result('recall_more'),
+          call('tide_table'),
+          result('tide_table'),
+        ]),
+      );
+      expect(layout(settled), 'reasoning@0 toolCalls@0');
+      expect(headers(settled), ['null | tide_table | 0 0 0']);
+
+      final waiting = blocksOf(
+        content([
+          reasoning,
+          call('tide_table'),
+          result('tide_table'),
+          call('call_tool', hidden: true, status: 'pending'),
+        ]),
+        streaming: true,
+      );
+      expect(layout(waiting), 'reasoning@0 toolCalls@0');
+      final calls =
+          (waiting.whereType<AssistantMarkdownBlock>().last.block
+                  as ToolCallsMessageBlock)
+              .calls;
+      expect(
+        [
+          for (final call in calls)
+            toolCallWaitsOnUser(call.status, done: call.done),
+        ],
+        [false, true],
+      );
+    });
+
+    test('a group keeps its id while the answer grows', () {
+      final frames = [
+        'Looking it up.\n\n${think()}${tool('web_search', done: false)}',
+        'Looking it up.\n\n${think()}${tool('web_search')}'
+            '${think(done: false, body: 'Comparing')}',
+        'Looking it up.\n\n${think()}${tool('web_search')}${think()}'
+            '${tool('fetch_page')}Done.',
+      ];
+      for (final frame in frames) {
+        expect(
+          {
+            for (final b in blocksOf(
+              frame,
+              streaming: true,
+            ).whereType<AssistantMarkdownBlock>())
+              b.group?.id,
+          },
+          {null, '1'},
+          reason: frame,
+        );
+      }
+    });
+  });
 }
 
 /// Invented content that exercises every construct the cut must not split.

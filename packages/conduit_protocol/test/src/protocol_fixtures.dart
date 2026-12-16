@@ -3,6 +3,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_queue.dart';
+import 'protocol_fixtures_section_groups.dart';
 import 'protocol_fixtures_settings_pages.dart';
 import 'protocol_fixtures_visualizations.dart';
 export 'protocol_decoders.dart';
@@ -3232,9 +3233,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         name: 'harbour_weather',
         pending: true,
         status: 'pending',
+        waiting: true,
       ),
     ],
   ),
+  ...sectionGroupFixtures,
   'messageBlockCodeInterpreter': const MessageBlockDto(
     kind: MessageBlockKind.codeInterpreter,
     code: 'print(6 * 7)',

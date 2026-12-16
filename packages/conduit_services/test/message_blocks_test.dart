@@ -1076,6 +1076,30 @@ void main() {
       expect(reasoning.durationSeconds, 7);
       expect(reasoning.summary, 'Thought for 7 seconds');
     });
+
+    test('sections next to each other carry one group; a call waiting on '
+        'the user says so', () {
+      final dtos = MessageBlocks().forMessage(
+        answer(
+          content:
+              '<details type="reasoning" done="true" duration="2">\n'
+              '<summary>Thought for 2 seconds</summary>\nWhich port?\n'
+              '</details>\n\n'
+              '<details type="tool_calls" done="true" id="c1" name="tides" '
+              'arguments="{}" result="&quot;06:12&quot;">\n'
+              '<summary>Tool Executed</summary>\n</details>\n\n'
+              '<details type="tool_calls" done="false" id="c2" name="mail" '
+              'arguments="{}" status="pending">\n'
+              '<summary>Executing...</summary>\n</details>\n\nDone.',
+        ),
+      );
+      const group = SectionGroupDto(
+        id: '0',
+        tools: <ToolCountDto>[ToolCountDto(name: 'tides')],
+      );
+      expect([for (final dto in dtos) dto.group], [group, group, null, null]);
+      expect([for (final call in dtos[1].calls!) call.waiting], [false, true]);
+    });
   });
 
   test('a 32K answer streams at well under a frame per tick', () {
