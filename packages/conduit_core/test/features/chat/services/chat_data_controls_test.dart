@@ -749,9 +749,17 @@ void main() {
       check(api.calls).isEmpty();
 
       // Partial progress within one chat (one of two confirmed ops finishes
-      // while the other stays) still allows the confirmed delete to proceed.
+      // while the other stays), and sync clearing its messages' dirty marks
+      // meanwhile (a create retry), still allow the confirmed delete: only
+      // bookkeeping moved, nothing the user approved.
       await makeDirty('s4');
+      await db.customStatement(
+        "UPDATE messages SET dirty = 1 WHERE chat_id = 's4'",
+      );
       final shown = await service().scope();
+      await db.customStatement(
+        "UPDATE messages SET dirty = 0 WHERE chat_id = 's4'",
+      );
       await db.outboxDao.markDone((await updateOpFor('s4')).seq);
       await service().deleteAll(
         discardUnsyncedWork: true,
