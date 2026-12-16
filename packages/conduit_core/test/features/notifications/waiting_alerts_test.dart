@@ -226,6 +226,18 @@ void main() {
       check((changes.last as WaitingPromptOpened).key)
           .not((it) => it.equals(opened.key));
     });
+
+    test('the first list the server gives is what already waited: a chat it '
+        'names is not announced, and one that comes to wait after is', () {
+      final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+      pending.setAll({'chat-old', 'chat-2'}, since: pending.mark());
+      check(changes).isEmpty();
+
+      pending.set('chat-1', pending: true);
+      check((changes.single as WaitingPromptOpened).chatId).equals('chat-1');
+      pending.setAll({'chat-1', 'chat-2', 'chat-3'}, since: pending.mark());
+      check((changes.last as WaitingPromptOpened).chatId).equals('chat-3');
+    });
   });
 
   group('the Hermes prompts', () {

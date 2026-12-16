@@ -153,11 +153,13 @@ final class WaitingAlerts {
 /// for approval (Open WebUI 0.13 and newer reports it), an MCP server's form,
 /// and a question in the app's own chat. What the account already waits in
 /// when it comes into use (at launch, or after a switch) is not announced:
-/// the chat list shows it, and it did not just open. The host keeps it alive
-/// from startup.
+/// the chat list shows it, and it did not just open. That includes the
+/// approvals of the server's first list, which comes a moment later. The
+/// host keeps it alive from startup.
 final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   String? account;
   var waiting = <String>{};
+  var listed = false;
   // Each opening of a chat's prompt is a prompt of its own.
   var openings = 0;
   final keys = <String, String>{};
@@ -186,13 +188,19 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   void follow() {
     final accountNow = ref.read(settledActiveAccountIdProvider);
     final next = now();
+    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     if (accountNow != account) {
       settleAll();
       account = accountNow;
       waiting = next;
+      listed = approvals.loaded;
       return;
     }
     if (accountNow == null) return;
+    if (!listed && approvals.loaded) {
+      listed = true;
+      waiting = {...waiting, ...ref.read(pendingApprovalChatIdsProvider)};
+    }
     final scope = NotificationScope.openWebUi(accountNow);
     for (final chatId in waiting.difference(next)) {
       final key = keys.remove(chatId);
