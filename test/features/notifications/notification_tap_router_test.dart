@@ -184,6 +184,9 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void openHermesJobs() => calls.add('hermes-jobs');
 
   @override
+  void openOpenWebUiScheduledTask(String taskId) => calls.add('task:$taskId');
+
+  @override
   Future<void> openDirectConversation(
     String conversationId, {
     required String title,
@@ -302,6 +305,14 @@ void main() {
         tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-2'),
       );
       check(navigator.calls).deepEquals(['channel:ch-9']);
+    });
+
+    test('a scheduled task opens that task', () async {
+      final router = build(results: [OpenWebUiAccountChangeResult.done]);
+      await router.openTap(
+        tap(NotificationKind.scheduledTask, 'auto-1', scope: 'owui:acct-2'),
+      );
+      check(navigator.calls).deepEquals(['task:auto-1']);
     });
 
     test('a reply in the way asks first; keeping it stays put', () async {

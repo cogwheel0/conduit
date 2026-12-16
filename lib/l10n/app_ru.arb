@@ -5232,7 +5232,7 @@
   "pushPrivacyReadMore": "Подробнее",
   "pushAttentionChip": "Push требует внимания",
   "notificationScheduledTitle": "Запланированные задачи",
-  "notificationScheduledDescription": "Уведомлять, когда запланированная задача Hermes присылает результат.",
+  "notificationScheduledDescription": "Уведомлять, когда запланированная задача завершается или присылает результат.",
   "hermesJobNotifyTitle": "Уведомить меня",
   "hermesJobNotifyDescription": "Отправлять push-уведомление, когда эта задача присылает результат.",
   "pushAskAdminMessage": "Можешь настроить Conduit Push на нашем сервере Open WebUI? Это позволит Conduit отправлять push-уведомления со сквозным шифрованием. В разделе Панель администратора → Функции импортируй {url} и укажи ID функции {functionId}. Инструкция: {guide}",

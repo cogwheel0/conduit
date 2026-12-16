@@ -2146,9 +2146,7 @@ class PushCoordinator extends _$PushCoordinator {
       if (target.kind == PushTargetKind.openWebUi &&
           app.notificationChannelEnabled)
         'channel',
-      if (target.kind == PushTargetKind.hermes &&
-          app.notificationScheduledEnabled)
-        'cron',
+      if (app.notificationScheduledEnabled) 'cron',
     ];
   }
 

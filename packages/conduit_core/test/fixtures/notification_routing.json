@@ -22,7 +22,8 @@
   "destinations": [
     {"scope":null,"kind":"replyFailed","target":"chat"},
     {"scope":"owui:a","kind":"channelMessage","target":"channel"},
-    {"scope":"owui:a","kind":"scheduledTask","target":null},
+    {"scope":"owui:a","kind":"scheduledTask","target":"task"},
+    {"scope":null,"kind":"scheduledTask","target":null},
     {"scope":"hermes:h","kind":"chatCompletion","target":"session"},
     {"scope":"hermes:h","kind":"scheduledTask","target":"jobs"},
     {"scope":"hermes:h","kind":"channelMessage","target":null},

@@ -82,7 +82,8 @@ void main() {
       check(h.relay.registrations).length.equals(2);
       final owuiSub = h.server(_owui).subscriptions.values.single;
       check(owuiSub.endpoint).startsWith('https://relay.test/v1/push/');
-      check(owuiSub.events).deepEquals(['reply', 'reply_failed', 'channel']);
+      check(owuiSub.events)
+          .deepEquals(['reply', 'reply_failed', 'channel', 'cron']);
       check(owuiSub.origin).equals(PushOrigin.conduit);
       check(h.server(_hermes).subscriptions.values.single.events)
           .deepEquals(['reply', 'reply_failed', 'cron']);
@@ -537,13 +538,13 @@ void main() {
       );
       await h.until(
         () =>
-            h.server(_owui).subscriptions.values.single.events.isEmpty &&
+            h.server(_owui).subscriptions.values.single.events.length == 1 &&
             h.server(_hermes).subscriptions.values.single.events.length == 1,
       );
       check(h.server(_hermes).subscriptions.values.single.events)
           .deepEquals(['cron']);
       check(h.server(_owui).tests).equals(1);
-      check(h.record(_owui.scope).events).isNotNull().isEmpty();
+      check(h.record(_owui.scope).events).isNotNull().deepEquals(['cron']);
     });
 
     test('the origin choice reaches the server', () async {
@@ -1167,9 +1168,8 @@ void main() {
         () =>
             h.server(_hermes).subscriptions.values.single.events.length == 2,
       );
-      check(
-        h.server(_hermes).subscriptions.values.single.events,
-      ).deepEquals(['reply', 'reply_failed']);
+      check(h.server(_hermes).subscriptions.values.single.events)
+          .deepEquals(['reply', 'reply_failed']);
       await pumpEventQueue();
       check(h.platform.config!.enabledKinds).not((it) => it.contains('cron'));
     });
@@ -1429,7 +1429,7 @@ void main() {
             h.status(_owui.scope) == PushStatus.on,
       );
       check(h.server(_owui).subscriptions.values.single.events)
-          .deepEquals(['reply', 'reply_failed']);
+          .deepEquals(['reply', 'reply_failed', 'cron']);
     });
 
     test('an endpoint reported gone during a setup is not saved back', () async {
