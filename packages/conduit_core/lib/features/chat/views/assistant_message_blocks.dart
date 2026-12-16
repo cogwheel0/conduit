@@ -676,8 +676,9 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
 }
 
 /// Reads the visualization calls in [blocks] from what [output] records
-/// ([recordedVisualizations]): the first call with a recorded id draws what
-/// was recorded for it; any other is an ordinary tool call.
+/// ([recordedVisualizations]): the first call with a recorded id and the
+/// arguments recorded for it ([RecordedVisualization.matches]) draws what
+/// was recorded; any other is an ordinary tool call.
 void _keepOnlyRecordedVisualizations(
   List<AssistantBlock> blocks,
   List<Map<String, dynamic>>? output,
@@ -697,7 +698,9 @@ void _keepOnlyRecordedVisualizations(
         final record = call.toolId == kRenderVisualizationToolId
             ? recorded[call.id]
             : null;
-        if (record != null && drawn.add(call.id)) {
+        if (record != null &&
+            record.matches(call.arguments) &&
+            drawn.add(call.id)) {
           visualizations[call.id] = record.read(call.arguments);
           read.add(call);
         } else {

@@ -5,8 +5,10 @@ library;
 
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:meta/meta.dart';
 
+import '../../services/structured_output.dart' show kServerToolArgumentKeys;
 import '../../utils/structured_json.dart' show encodeStructuredJson;
 import 'visualization_arguments.dart';
 import 'visualization_call.dart';
@@ -34,7 +36,27 @@ final class RecordedVisualization {
 
   final String status;
 
-  late final bool _argumentsComplete = _isObject(arguments);
+  /// [arguments] as an object ([_visibleObject]); null until they are a
+  /// whole one.
+  late final Map<Object?, Object?>? _object = _visibleObject(arguments);
+
+  bool get _argumentsComplete => _object != null;
+
+  /// Whether the call whose content carries [shownArguments] is this one:
+  /// the two agree as far as both go. Once the recorded arguments are a
+  /// whole object, [shownArguments] must decode to that object (apart from
+  /// [kServerToolArgumentKeys], which the content leaves out), or be the
+  /// start of its text, as content shown before it caught up. A call the
+  /// model wrote under a recorded id with other arguments is not this one.
+  bool matches(String shownArguments) {
+    final shown = visualizationArgumentsText(shownArguments);
+    if (arguments.startsWith(shown)) return true;
+    if (!_argumentsComplete) return shown.startsWith(arguments);
+    return const DeepCollectionEquality().equals(
+      _visibleObject(shown),
+      _object,
+    );
+  }
 
   /// The arguments to read for the call whose content carries
   /// [shownArguments]: [shownArguments] while the recorded ones are not yet
@@ -140,11 +162,19 @@ Map<String, Map<String, dynamic>> _answers(List<Map<String, dynamic>> output) =>
           ?(item['call_id'] ?? item['id'])?.toString(): item,
     };
 
-bool _isObject(String text) {
-  if (!text.trimRight().endsWith('}')) return false;
+/// [text] as a JSON object, without the arguments Open WebUI adds to a call
+/// for itself ([kServerToolArgumentKeys]); null when it is not one.
+Map<Object?, Object?>? _visibleObject(String text) {
+  if (!text.trimRight().endsWith('}')) return null;
+  final Object? decoded;
   try {
-    return jsonDecode(text) is Map;
+    decoded = jsonDecode(text);
   } on FormatException {
-    return false;
+    return null;
   }
+  if (decoded is! Map) return null;
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      if (!kServerToolArgumentKeys.contains(key)) key: value,
+  };
 }
