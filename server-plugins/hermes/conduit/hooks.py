@@ -45,18 +45,27 @@ _MISSING: Any = object()
 # How far up a compressed chat's lineage a reply's session is matched to a watch: Hermes's own
 # bound for the same walks (real lineages run some 180 deep).
 MAX_LINEAGE_HOPS = 1000
-# The session a child continues after a compression, as every Hermes lineage walk reads the edge
-# (`_non_continuation_child_sql`): the parent ended by compression, the child is no tool session,
-# and none of its fork markers names that parent. Compression copies `model_config` onto the
-# continuation, so a marker naming another session is inherited, not a fork.
+
+
+# The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
+# that admits a `/v1/runs` turn and lists the chat (`_CHAIN_STEP_SQL`, through `get_compression_tip`
+# and `get_compression_chain`). The parent ended by compression, the child is no tool session and
+# carries no fork marker at all (a worker's compression copies its parent's onto the continuation,
+# and the tip walk stops there), and no sibling that also continued the parent outranks it.
+def _continues(child: str) -> str:
+    return "".join(
+        f" AND json_extract(CASE WHEN json_valid({child}.model_config) THEN {child}.model_config"
+        f" ELSE json_object() END, '$.{marker}') IS NULL"
+        for marker in ("_branched_from", "_delegate_from", "_reset_from")
+    ) + f" AND COALESCE({child}.source, '') != 'tool'"
+
+
 _COMPRESSION_PARENT_SQL = (
     "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-    " WHERE c.id = ? AND p.end_reason = 'compression' AND COALESCE(c.source, '') != 'tool'"
-    + "".join(
-        " AND COALESCE(json_extract(CASE WHEN json_valid(c.model_config) THEN c.model_config"
-        f" ELSE json_object() END, '$.{marker}'), '') != p.id"
-        for marker in ("_branched_from", "_delegate_from", "_reset_from")
-    )
+    " WHERE c.id = ? AND p.end_reason = 'compression'" + _continues("c")
+    + " AND (c.end_reason = 'compression' OR NOT EXISTS (SELECT 1 FROM sessions s"
+    " WHERE s.parent_session_id = p.id AND s.id != c.id AND s.end_reason = 'compression'"
+    + _continues("s") + "))"
 )
 
 

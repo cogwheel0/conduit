@@ -732,9 +732,8 @@ def test_lineage_lookup_stops_after_its_hop_bound(env):
 
 
 @pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
-def test_lineage_lookup_follows_compression_continuations_only(env, marker):
-    # A marker naming its parent makes a fork, not a continuation (Hermes's
-    # `_non_continuation_child_sql`).
+def test_lineage_lookup_does_not_follow_a_fork(env, marker):
+    # A branch, delegate or reset child of a compressed session is its own chat.
     env.subscribe(Device("a"))
     _make_lineage_db(env.home, [
         ("api-0", None, "compression", None),
@@ -746,35 +745,71 @@ def test_lineage_lookup_follows_compression_continuations_only(env, marker):
 
 
 @pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
-def test_lineage_lookup_follows_a_continuation_that_inherited_an_older_marker(env, marker):
-    # Compression copies `model_config` onto the continuation, so a chat once
-    # branched from `elsewhere` keeps that marker in every later segment.
-    device = Device("a")
-    env.subscribe(device)
+def test_lineage_lookup_stops_where_hermes_tip_walk_stops(env, marker):
+    # A worker's compression copies its parent's fork marker onto the
+    # continuation (`persistence/sqlite/workers/_compression.py`), and
+    # Hermes's tip walk (`_CHAIN_STEP_SQL`) does not step onto a child with
+    # any marker: the chat stays listed and run as api-b, without api-c's reply.
+    env.subscribe(Device("a"))
     _make_lineage_db(env.home, [
-        ("api-0", None, "compression", json.dumps({marker: "elsewhere"})),
-        ("api-1", "api-0", None, json.dumps({marker: "elsewhere"})),
+        ("api-a", None, None, None),
+        ("api-b", "api-a", "compression", json.dumps({marker: "api-a"})),
+        ("api-c", "api-b", None, json.dumps({marker: "api-a"})),
     ])
-    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
-    _turn(env, platform="api_server", session="api-1")
-    [request] = env.relay.requests
-    assert device.open(request)["ids"]["session"] == "api-0"
+    assert env.op({"op": "watch", "session_id": "api-b", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-c")
+    assert env.relay.requests == []
 
 
-def test_lineage_lookup_reaches_a_watched_fork_from_its_compression_child(env):
-    # Conduit watches B, a branch of A. Hermes compresses B into C, which
-    # keeps B's `_branched_from: A`: C still continues B.
+def test_lineage_lookup_reaches_a_watched_branch_from_its_compression_child(env):
+    # The agent's compression gives the continuation its own model_config
+    # (`agent/conversation_compression.py`), with no fork marker: Hermes's tip
+    # walk steps from the branch api-b onto api-c.
     device = Device("a")
     env.subscribe(device)
     _make_lineage_db(env.home, [
         ("api-a", None, None, None),
         ("api-b", "api-a", "compression", json.dumps({"_branched_from": "api-a"})),
-        ("api-c", "api-b", None, json.dumps({"_branched_from": "api-a"})),
+        ("api-c", "api-b", None, json.dumps({"max_iterations": 90})),
     ])
     assert env.op({"op": "watch", "session_id": "api-b", "ttl": 600})["ok"]
     _turn(env, platform="api_server", session="api-c")
     [request] = env.relay.requests
     assert device.open(request)["ids"]["session"] == "api-b"
+
+
+def test_lineage_lookup_skips_a_sibling_the_chain_does_not_go_through(env):
+    # Hermes's tip walk prefers the child that continued the chain over a
+    # stale sibling (a late websocket's), so the chat lives on in api-1's line.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-1", "api-0", "compression", None),
+        ("api-2", "api-1", None, None),
+        ("api-stale", "api-0", None, None),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-stale")
+    assert env.relay.requests == []
+    _turn(env, platform="api_server", session="api-2")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(env):
+    # A worker's first segment whose marker a continue rewrote to name its
+    # delegator's newer segment (`_first_segments_not_marked_with_their_parent`
+    # in Hermes's `persistence/sqlite/_schema_ddl.py`) is the worker's own run.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-d", None, "compression", None),
+        ("api-d2", "api-d", None, None),
+        ("api-w", "api-d", None, json.dumps({"_delegate_from": "api-d2"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-d", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-w")
+    assert env.relay.requests == []
 
 
 def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env):
