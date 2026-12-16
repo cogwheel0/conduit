@@ -2192,27 +2192,32 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
+  // The chat moves to the session Hermes runs a turn in (a compressed chat
+  // goes on in a new one), as a Responses chain does.
+  void bindSession(String id) => _bindHermesSessionToConversation(
+    ref,
+    owner: owner,
+    registry: registry,
+    projectionStore: projectionStore,
+    projection: projection,
+    cancelToken: cancelToken,
+    assistantMessageId: assistantMessageId,
+    sessionId: id,
+    connectionIdentity: documentTrustConnectionIdentity,
+    input: input,
+    ownerMessages: ownerMessages,
+    sendHandle: sendHandle,
+  );
+  bool watchSession(String id) => _watchHermesSessionForPush(
+    ref,
+    service,
+    id,
+    usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+  );
+  var watchedForPush = false;
   if (sessionId != null && sessionId.isNotEmpty) {
-    _bindHermesSessionToConversation(
-      ref,
-      owner: owner,
-      registry: registry,
-      projectionStore: projectionStore,
-      projection: projection,
-      cancelToken: cancelToken,
-      assistantMessageId: assistantMessageId,
-      sessionId: sessionId,
-      connectionIdentity: documentTrustConnectionIdentity,
-      input: input,
-      ownerMessages: ownerMessages,
-      sendHandle: sendHandle,
-    );
-    _watchHermesSessionForPush(
-      ref,
-      service,
-      sessionId,
-      usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-    );
+    bindSession(sessionId);
+    watchedForPush = watchSession(sessionId);
   }
 
   // Hermes v0.22.1+ refuses API turns into a session another Hermes surface
@@ -2397,20 +2402,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         );
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
-          _watchHermesSessionForPush(
-            ref,
-            service,
-            establishedSessionId,
-            usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-          );
-        } else if (requestedSessionId != null) {
-          _followHermesSessionForPush(
-            ref,
-            service,
-            requestedSessionId,
-            establishedSessionId,
-            usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-          );
+          watchSession(establishedSessionId);
+        } else if (watchedForPush &&
+            establishedSessionId != requestedSessionId) {
+          watchSession(establishedSessionId);
         }
       },
       onSessionRefused: markSessionRefused,
@@ -2601,15 +2596,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     updateMessage: updateProjectedMessage,
     reportStopError: reportTerminalCleanupError,
     onSessionRefused: markSessionRefused,
-    onRunSession: sessionId == null
+    // Read only when push watches this chat: its push names that session.
+    onRunSession: !watchedForPush
         ? null
-        : (runsIn) => _followHermesSessionForPush(
-            ref,
-            service,
-            sessionId!,
-            runsIn,
-            usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-          ),
+        : (runsIn) {
+            if (runsIn == sessionId) return;
+            bindSession(runsIn);
+            watchSession(runsIn);
+          },
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,
   );

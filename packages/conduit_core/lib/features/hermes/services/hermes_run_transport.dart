@@ -29,6 +29,7 @@ export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters;
 
 part 'hermes_approval_summary.dart';
+part 'hermes_run_session_lookup.dart';
 
 /// Metadata key under which Hermes approval state is stored on an assistant
 /// [ChatMessage]. The value is a map: `{state, approvalId, runId, summary}`.
@@ -717,15 +718,9 @@ Future<void> dispatchHermesRun({
     return m.copyWith(metadata: meta);
   });
   if (onRunSession != null) {
-    unawaited(
-      service.getRun(runId, cancelToken: runCancelToken).then((run) {
-        final id = _validatedHermesOpaqueIdentifier(
-          run['session_id'],
-          sensitiveValues: sensitiveProviderValues,
-        );
-        if (id != null) onRunSession(id);
-      }, onError: (Object _) {}),
-    );
+    _lookUpRunSession(service, runId, runCancelToken, onRunSession, [
+      ...sensitiveProviderValues,
+    ]);
   }
 
   var sawTerminal = false;

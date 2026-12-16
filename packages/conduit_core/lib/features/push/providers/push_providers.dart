@@ -273,17 +273,20 @@ final class PushSignOutHook {
 final pushSignOutHookProvider = Provider<PushSignOutHook>(PushSignOutHook.new);
 
 /// Tells the Hermes plugin that Conduit started a reply in [sessionId] on
-/// [connectionId], so it pushes when the reply finishes. Fire and forget.
-typedef PushHermesSessionWatch = void Function(
+/// [connectionId], so it pushes when the reply finishes. Fire and forget;
+/// true when push is set up for the connection and the watch was sent.
+typedef PushHermesSessionWatch = bool Function(
   String connectionId,
   String sessionId,
 );
 
 final pushHermesSessionWatchProvider = Provider<PushHermesSessionWatch>((ref) {
   return (connectionId, sessionId) {
-    if (PreferencesStore.getBool(PreferenceKeys.pushEnabled) != true) return;
+    if (PreferencesStore.getBool(PreferenceKeys.pushEnabled) != true) {
+      return false;
+    }
     try {
-      ref
+      return ref
           .read(pushCoordinatorProvider.notifier)
           .watchHermesSession(connectionId, sessionId);
     } catch (error) {
@@ -292,6 +295,7 @@ final pushHermesSessionWatchProvider = Provider<PushHermesSessionWatch>((ref) {
         scope: 'push',
         data: {'errorType': error.runtimeType.toString()},
       );
+      return false;
     }
   };
 });

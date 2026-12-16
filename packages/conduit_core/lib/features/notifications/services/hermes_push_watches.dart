@@ -17,22 +17,6 @@ class HermesPushWatches {
   /// When each watch ends, by `<connectionId>|<sessionId>`.
   final Map<String, DateTime> _until = <String, DateTime>{};
 
-  /// The session a chat's turns run in, by its own `<connectionId>|<id>`,
-  /// when Hermes moved them (a compressed chat goes on in a new session).
-  final Map<String, String> _runsIn = <String, String>{};
-
-  /// Notes that turns asked for in [sessionId] on [connectionId] run in
-  /// [runsIn]: the plugin pushes that session's replies, so [sessionId]
-  /// counts as watched only while [runsIn] is.
-  void follow(String connectionId, String sessionId, String runsIn) {
-    final key = _key(connectionId, sessionId);
-    if (runsIn == sessionId) {
-      _runsIn.remove(key);
-    } else {
-      _runsIn[key] = runsIn;
-    }
-  }
-
   /// Notes that the plugin of [connectionId] accepted a watch of [sessionId]
   /// lasting [ttl].
   void record(String connectionId, String sessionId, {required Duration ttl}) {
@@ -43,8 +27,7 @@ class HermesPushWatches {
 
   /// Whether a watch of [sessionId] on [connectionId] lasts now.
   bool isWatched(String connectionId, String sessionId) {
-    final runsIn = _runsIn[_key(connectionId, sessionId)] ?? sessionId;
-    final until = _until[_key(connectionId, runsIn)];
+    final until = _until[_key(connectionId, sessionId)];
     return until != null && _now().isBefore(until);
   }
 

@@ -17,7 +17,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
-import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
+import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -60,8 +60,16 @@ final class _ScriptedHermesApi extends HermesApiService {
   final List<HermesRunEvent>? events;
   final Completer<void> started = Completer<void>();
 
-  /// The session Hermes reports it runs the turn in, when not the one asked.
-  String? runSession;
+  /// What the run's status reports as its session, when not the one asked.
+  Object? runSession;
+
+  /// The run's status read fails as a body that is not an object does:
+  /// `getRun` cancels the token it was given, then throws.
+  bool runStatusMalformed = false;
+
+  int runStatusReads = 0;
+  CancelToken? runToken;
+  CancelToken? runStatusToken;
 
   /// The open run's events, once it streams, when [events] is null.
   final Completer<StreamController<HermesRunEvent>> streaming = Completer();
@@ -99,6 +107,7 @@ final class _ScriptedHermesApi extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
+    runToken = cancelToken;
     if (!started.isCompleted) started.complete();
     return 'run-1';
   }
@@ -110,11 +119,19 @@ final class _ScriptedHermesApi extends HermesApiService {
   Future<Map<String, dynamic>> getRun(
     String runId, {
     CancelToken? cancelToken,
-  }) async => <String, dynamic>{
-    'run_id': runId,
-    'status': 'running',
-    'session_id': runSession ?? 's-1',
-  };
+  }) async {
+    runStatusReads++;
+    runStatusToken = cancelToken;
+    if (runStatusMalformed) {
+      cancelToken?.cancel('Hermes returned malformed JSON');
+      throw const FormatException('Hermes returned malformed JSON');
+    }
+    return <String, dynamic>{
+      'run_id': runId,
+      'status': 'running',
+      'session_id': runSession ?? 's-1',
+    };
+  }
 
   @override
   Future<void> renameSession(String id, String title) async {}
@@ -140,12 +157,17 @@ final class _ScriptedHermesApi extends HermesApiService {
 ProviderContainer _container(
   HermesApiService service, {
   List<String>? watched,
+  bool pushOn = true,
 }) => ProviderContainer(
   overrides: [
     if (watched != null)
-      pushHermesSessionWatchProvider.overrideWithValue(
-        (connectionId, sessionId) => watched.add('$connectionId $sessionId'),
-      ),
+      pushHermesSessionWatchProvider.overrideWithValue((
+        connectionId,
+        sessionId,
+      ) {
+        watched.add('$connectionId $sessionId');
+        return pushOn;
+      }),
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
       final database = AppDatabase(NativeDatabase.memory());
@@ -465,25 +487,86 @@ void main() {
     check(watched.first).startsWith('conn-1 ');
   });
 
+  /// Runs one turn whose run is still going while [service] reads its
+  /// status, then ends it with [reply].
+  Future<List<HermesTurnCompletion>> runLongTurn(
+    ProviderContainer container,
+    _ScriptedHermesApi service, {
+    String reply = 'Here is the plan.',
+  }) => _runTurn(
+    container,
+    whileRunning: (_) async {
+      final events = await service.streaming.future;
+      await Future<void>.delayed(Duration.zero);
+      events
+        ..add(HermesTokenDelta(reply))
+        ..add(const HermesRunDone());
+      await events.close();
+    },
+  );
+
   // Hermes runs a compressed chat's turn in the session it continues in,
-  // and its push plugin reports that one: a watch of the chat's own id
-  // promised a push that never came, and kept the app's own alert back.
-  test('a turn Hermes runs in another session is watched there, and the chat '
-      'counts as watched only once that is', () async {
+  // and its push plugin pushes that one: the chat moves there, as a
+  // Responses chain does, so the push and the app's own alert name the
+  // same session, and a tap opens this chat.
+  test('a turn Hermes runs in another session moves the chat there and is '
+      'watched there', () async {
     final watched = <String>[];
-    final service = _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()])
-      ..runSession = 's-1-tip';
+    final service = _ScriptedHermesApi(null)..runSession = 's-1-tip';
     final container = _container(service, watched: watched);
     addTearDown(container.dispose);
-    final watches = container.read(hermesPushWatchesProvider)
-      ..record('conn-1', 's-1', ttl: const Duration(hours: 1));
 
-    await _runTurn(container);
+    final announced = await runLongTurn(container, service);
 
-    check(watched).contains('conn-1 s-1-tip');
-    check(watches.isWatched('conn-1', 's-1')).isFalse();
-    watches.record('conn-1', 's-1-tip', ttl: const Duration(hours: 1));
-    check(watches.isWatched('conn-1', 's-1')).isTrue();
+    check(watched).deepEquals(['conn-1 s-1', 'conn-1 s-1-tip']);
+    final chat = container.read(activeConversationProvider)!;
+    check(chat.id).equals('local:hermes_s-1-tip');
+    check(chat.metadata['hermesSessionId']).equals('s-1-tip');
+    final notification = appNotificationForHermesTurn(announced.single)!;
+    check(notification.sourceId).equals('s-1-tip');
+    check(notification.group).equals('hermes:s-1-tip');
+    // On screen: nothing alerts.
+    check(container.read(activeViewProvider).isViewing(notification)).isTrue();
+  });
+
+  test('a turn with no push watch reads no run status', () async {
+    final service = _ScriptedHermesApi(null)..runSession = 's-1-tip';
+    final container = _container(service, watched: <String>[], pushOn: false);
+    addTearDown(container.dispose);
+
+    await runLongTurn(container, service);
+
+    check(service.runStatusReads).equals(0);
+    check(container.read(activeConversationProvider)!.id)
+        .equals('local:hermes_s-1');
+  });
+
+  // The status read had the run's own token, which `getRun` cancels on a
+  // bad answer: the reply stopped short while Hermes kept running.
+  test('a status read that fails leaves the reply whole', () async {
+    final service = _ScriptedHermesApi(null)..runStatusMalformed = true;
+    final container = _container(service, watched: <String>[]);
+    addTearDown(container.dispose);
+
+    final announced = await runLongTurn(container, service, reply: 'All of it');
+
+    check(service.runStatusReads).equals(1);
+    check(identical(service.runStatusToken, service.runToken)).isFalse();
+    check(announced.single.message.content).equals('All of it');
+    check(container.read(activeConversationProvider)!.id)
+        .equals('local:hermes_s-1');
+  });
+
+  test('a status read naming no usable session changes nothing', () async {
+    final watched = <String>[];
+    final service = _ScriptedHermesApi(null)..runSession = 123;
+    final container = _container(service, watched: watched);
+    addTearDown(container.dispose);
+
+    final announced = await runLongTurn(container, service);
+
+    check(watched).deepEquals(['conn-1 s-1']);
+    check(announced.single.sessionId).equals('s-1');
   });
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
