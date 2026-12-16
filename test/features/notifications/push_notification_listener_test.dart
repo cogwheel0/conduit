@@ -13,6 +13,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show AuthNavigationState, authNavigationStateProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show SettledActiveAccountId, settledActiveAccountIdProvider;
@@ -72,6 +73,7 @@ void main() {
         settledActiveAccountIdProvider.overrideWith(
           () => _SettledAccount(activeAccountId),
         ),
+        notificationThreadClearerProvider.overrideWith((ref) {}),
       ],
     );
     addTearDown(container.dispose);

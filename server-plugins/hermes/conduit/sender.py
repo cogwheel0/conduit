@@ -173,6 +173,8 @@ def deliver(
             "conduit push: kind=%s sent=%d failed=%d pruned=%d",
             kind, sent, len(results) - sent - len(dead), pruned,
         )
+    else:
+        logger.info("conduit push: kind=%s sent=0 (no subscribed device wants it)", kind)
     return results
 
 

@@ -87,6 +87,8 @@ involved. The distributor sees the same things the relay would.
 Turning push off, signing out, or removing an account or Hermes connection
 removes that device's subscription from the server and deletes its keys from
 the device. If the server can't be reached at that moment, the keys are still
-deleted, so nothing sent later can be read. The server forgets subscriptions
-that haven't checked in for 30 days, or as soon as a push to one is refused as
-gone.
+deleted, so nothing sent later can be read. The server stops sending to
+subscriptions that haven't checked in for 30 days, and removes one as soon as a
+push to it is refused as gone. On an Open WebUI where the push function can't
+take its lock on the user's row, it removes nothing: a refused subscription is
+sent to until 30 days after it last checked in.
