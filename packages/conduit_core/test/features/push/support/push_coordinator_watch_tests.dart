@@ -57,6 +57,61 @@ void _hermesWatchClientTests() {
       check(version()).equals('1.1.0');
     });
 
+    // Waited for only when the plugin will act on it and none is held yet.
+    test('a first watch is worth waiting for; a held one is not', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final first = h.coordinator.watchHermesSession('conn-1', 'session-1');
+      check(first).isNotNull();
+      await first;
+      check(
+        h.container
+            .read(hermesPushWatchesProvider)
+            .isWatched('conn-1', 'session-1'),
+      ).isTrue();
+      check(h.coordinator.watchHermesSession('conn-1', 'session-1')).isNull();
+      check(h.coordinator.watchHermesSession('conn-1', 'session-2'))
+          .isNotNull();
+    });
+
+    test(
+      'nothing to wait for while push is off or the connection opted out',
+      () async {
+        final h = await _Harness.start(targets: [_hermes], realHermes: true);
+        check(h.coordinator.watchHermesSession('conn-1', 'session-1')).isNull();
+        await h.coordinator.setEnabled(true);
+        await h.coordinator.setTargetOptedOut(_hermes.scope, true);
+        check(h.coordinator.watchHermesSession('conn-1', 'session-1')).isNull();
+      },
+    );
+
+    test('a dashboard waits only where the plugin acts on the watch', () async {
+      const desk = HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home Hermes',
+        baseUrl: 'https://hermes.test',
+        mode: HermesBackendMode.desktopGateway,
+        credentialsRevision: 'rev-1',
+      );
+      final h = await _Harness.start(targets: [desk], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      // Plugin 1.0.0 answers a watch but pushes no `local` session for it.
+      check(h.coordinator.watchHermesSession('conn-1', 'session-1')).isNull();
+      h.gateway.pluginVersion = '1.1.1';
+      await h.coordinator.setTargetOptedOut(desk.scope, true);
+      await h.coordinator.setTargetOptedOut(desk.scope, false);
+      await h.until(
+        () => h.state.targets[desk.scope]!.pluginVersion == '1.1.1',
+      );
+      check(h.coordinator.watchHermesSession('conn-1', 'session-2'))
+          .isNotNull();
+      // A dashboard without a session authority pushes Conduit's chats anyway.
+      h.container
+          .read(hermesPushWatchesProvider)
+          .sessionAuthority('conn-1', live: false);
+      check(h.coordinator.watchHermesSession('conn-1', 'session-3')).isNull();
+    });
+
     const moved = HermesPushTarget(
       connectionId: 'conn-1',
       label: 'Home Hermes',

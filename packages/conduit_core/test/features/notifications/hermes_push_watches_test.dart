@@ -40,6 +40,27 @@ void main() {
     check(watches.isWatched('conn-1', 's-1')).isTrue();
   });
 
+  // A turn waits for its session's watch only when the one held runs out soon.
+  test('a watch counts as held only for as long as asked', () {
+    watches.record('conn-1', 's-1', ttl: const Duration(minutes: 30));
+    check(
+      watches.isWatched(
+        'conn-1',
+        's-1',
+        forAtLeast: const Duration(minutes: 10),
+      ),
+    ).isTrue();
+    now = now.add(const Duration(minutes: 21));
+    check(watches.isWatched('conn-1', 's-1')).isTrue();
+    check(
+      watches.isWatched(
+        'conn-1',
+        's-1',
+        forAtLeast: const Duration(minutes: 10),
+      ),
+    ).isFalse();
+  });
+
   // Only the active connection's socket is at hand when a reply is routed: a
   // connection seen on a legacy dashboard keeps its coverage when it is not.
   test('a connection keeps the wire its dashboard last said', () {

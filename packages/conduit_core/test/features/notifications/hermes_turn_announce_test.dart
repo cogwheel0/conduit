@@ -27,6 +27,7 @@ import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -139,12 +140,15 @@ final class _DesktopTurns
 ProviderContainer _container(
   HermesBackendService service, {
   List<String>? watched,
+  PushHermesSessionWatch? watch,
 }) => ProviderContainer(
   overrides: [
     if (watched != null)
       pushHermesSessionWatchProvider.overrideWithValue(
         (connectionId, sessionId) => watched.add('$connectionId $sessionId'),
-      ),
+      )
+    else if (watch != null)
+      pushHermesSessionWatchProvider.overrideWithValue(watch),
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
       final database = AppDatabase(NativeDatabase.memory());
@@ -470,6 +474,76 @@ void main() {
       check(watched).deepEquals(['conn-1 s-1']);
     });
   }
+
+  // The plugin decides a reply (or a prompt) against the watches it holds
+  // then: a first turn's run starts once its watch is acknowledged, or after
+  // a short cap.
+  group('a first turn and its watch', () {
+    /// Runs a turn whose watch answers with [ack] (null: nothing to wait
+    /// for), and returns when its run started, in fake time.
+    Duration? runStartsAt(
+      FutureOr<void> Function(FakeAsync async) ack, {
+      Duration? stopAt,
+    }) {
+      Duration? startedAt;
+      fakeAsync((async) {
+        final service = _ScriptedHermesApi(const <HermesRunEvent>[
+          HermesRunDone(),
+        ]);
+        final container = _container(service, watch: (_, _) => ack(async));
+        unawaited(
+          service.started.future.then((_) => startedAt ??= async.elapsed),
+        );
+        if (stopAt != null) {
+          Timer(stopAt, () {
+            unawaited(
+              Future.wait(
+                container.read(hermesRunRegistryProvider).cancelAll(),
+              ),
+            );
+          });
+        }
+        unawaited(_runTurn(container));
+        async.elapse(const Duration(seconds: 5));
+        container.dispose();
+        async.flushTimers();
+      });
+      return startedAt;
+    }
+
+    test('starts as soon as the watch is acknowledged', () {
+      check(
+        runStartsAt(
+          (async) => Future<void>.delayed(const Duration(milliseconds: 50)),
+        ),
+      ).equals(const Duration(milliseconds: 50));
+    });
+
+    test('starts at the cap when no acknowledgement comes', () {
+      check(
+        runStartsAt((async) => Completer<void>().future),
+      ).equals(kHermesFirstWatchWait);
+    });
+
+    test('starts at once when there is nothing to wait for', () {
+      check(runStartsAt((async) => null)).equals(Duration.zero);
+    });
+
+    test('starts at once when the watch fails', () {
+      check(
+        runStartsAt((async) => Future<void>.error(StateError('refused'))),
+      ).equals(Duration.zero);
+    });
+
+    test('a Stop during the wait starts no run', () {
+      check(
+        runStartsAt(
+          (async) => Completer<void>().future,
+          stopAt: const Duration(milliseconds: 500),
+        ),
+      ).isNull();
+    });
+  });
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
       'that chat answering until it ends', () async {

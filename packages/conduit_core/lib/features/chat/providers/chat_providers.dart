@@ -271,6 +271,7 @@ part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
 part 'chat_hermes_projection_store.dart';
+part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';

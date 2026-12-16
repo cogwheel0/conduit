@@ -1,0 +1,48 @@
+part of 'chat_providers.dart';
+
+/// The longest a turn waits for its session's first watch before its run.
+const Duration kHermesFirstWatchWait = Duration(seconds: 2);
+
+/// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
+/// so it pushes when the reply finishes, on any connection: a session
+/// authority runs a desktop-mode chat as a `local` session like Hermes
+/// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
+/// an Open WebUI chat is never watched: that chat's server notifies about
+/// it, and it is not announced here either.
+///
+/// With a [cancelToken] (a turn about to start its run) it also waits, at
+/// most [kHermesFirstWatchWait], for push to say the plugin took the watch
+/// when that is worth it (a session's first watch, see
+/// `PushCoordinator.watchHermesSession`): the plugin decides a reply or a
+/// prompt against the watches it holds when it happens. A Stop ends the
+/// wait at once; a failed watch ends it too. It never throws.
+Future<void> _watchHermesSessionForPush(
+  dynamic ref,
+  HermesBackendService service,
+  String sessionId, {
+  required bool usesOpenWebUiBackend,
+  CancelToken? cancelToken,
+}) async {
+  if (usesOpenWebUiBackend) return;
+  final connectionId = service.config.connectionId;
+  if (connectionId == null || connectionId.isEmpty) return;
+  final Object? acknowledged;
+  try {
+    final watch = ref.read(pushHermesSessionWatchProvider);
+    if (watch is! PushHermesSessionWatch) return;
+    acknowledged = watch(connectionId, sessionId);
+  } catch (_) {
+    return; // Push is best effort.
+  }
+  if (acknowledged is! Future<void> || cancelToken == null) return;
+  final waited = Completer<void>();
+  void done([Object? _]) {
+    if (!waited.isCompleted) waited.complete();
+  }
+
+  final cap = Timer(kHermesFirstWatchWait, done);
+  unawaited(acknowledged.then(done, onError: done));
+  unawaited(cancelToken.whenCancel.then(done));
+  await waited.future;
+  cap.cancel();
+}

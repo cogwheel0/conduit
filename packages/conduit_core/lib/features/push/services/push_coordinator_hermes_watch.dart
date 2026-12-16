@@ -10,6 +10,28 @@ part of 'push_coordinator.dart';
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
 extension on PushCoordinator {
+  /// Whether a turn should wait for this watch before its run: the plugin
+  /// decides a reply (or a prompt) against the watches it holds then. Only
+  /// when it will act on the watch (an API server; a dashboard with a
+  /// session authority and plugin 1.1.1 or newer; not a legacy dashboard,
+  /// which pushes Conduit's chats anyway) and none is held for long enough.
+  bool _hermesWatchWorthWaiting(
+    HermesPushTarget target,
+    String sessionId,
+    String? pluginVersion,
+  ) {
+    if (_hermesWatches.isWatched(
+      target.connectionId,
+      sessionId,
+      forAtLeast: const Duration(minutes: 10),
+    )) {
+      return false;
+    }
+    if (target.mode == HermesBackendMode.responsesApi) return true;
+    return _hermesWatches.sessionAuthority(target.connectionId) != false &&
+        hermesPluginWatchesAnySession(pluginVersion);
+  }
+
   Future<void> _sendHermesWatch(
     HermesPushTarget target,
     String sessionId,

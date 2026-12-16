@@ -421,16 +421,24 @@ class PushCoordinator extends _$PushCoordinator {
   }
 
   /// Asks [connectionId]'s Hermes plugin to push [sessionId]'s replies.
-  void watchHermesSession(String connectionId, String sessionId) {
-    if (!state.enabled) return;
+  /// Answers the watch's acknowledgement when the turn should wait for it
+  /// ([_hermesWatchWorthWaiting]), else null. It never throws.
+  Future<void>? watchHermesSession(String connectionId, String sessionId) {
+    if (!state.enabled) return null;
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
     if (target is! HermesPushTarget ||
         !_isOn(scope) ||
         _record(scope).optedOut) {
-      return;
+      return null;
     }
-    unawaited(_sendHermesWatch(target, sessionId));
+    final worthWaiting = _hermesWatchWorthWaiting(
+      target,
+      sessionId,
+      state.targets[scope]?.pluginVersion,
+    );
+    final sent = _sendHermesWatch(target, sessionId);
+    return worthWaiting ? sent : null;
   }
 
   /// Whether a Hermes cron job with [deliver] pushes to Conduit.

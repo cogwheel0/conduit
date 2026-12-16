@@ -29,10 +29,15 @@ class HermesPushWatches {
     _until[_key(connectionId, sessionId)] = now.add(ttl);
   }
 
-  /// Whether a watch of [sessionId] on [connectionId] lasts now.
-  bool isWatched(String connectionId, String sessionId) {
+  /// Whether a watch of [sessionId] on [connectionId] lasts now, and for at
+  /// least [forAtLeast] more.
+  bool isWatched(
+    String connectionId,
+    String sessionId, {
+    Duration forAtLeast = Duration.zero,
+  }) {
     final until = _until[_key(connectionId, sessionId)];
-    return until != null && _now().isBefore(until);
+    return until != null && _now().add(forAtLeast).isBefore(until);
   }
 
   /// Each dashboard connection's wire, as its socket last said.
@@ -77,11 +82,16 @@ bool hermesPushCovers({
 }) {
   if (mode == HermesBackendMode.responsesApi) return watched;
   if (sessionAuthority == false) return true;
+  return watched && hermesPluginWatchesAnySession(pluginVersion);
+}
+
+/// Whether a plugin reporting [pluginVersion] pushes a watched session
+/// whatever platform Hermes runs it as ([kHermesPluginWatchesAnySession]).
+bool hermesPluginWatchesAnySession(String? pluginVersion) {
   final version = pluginVersion == null
       ? null
       : ReleaseVersion.tryParse(pluginVersion);
-  return watched &&
-      version != null &&
+  return version != null &&
       version.compareTo(ReleaseVersion.parse(kHermesPluginWatchesAnySession)) >=
           0;
 }

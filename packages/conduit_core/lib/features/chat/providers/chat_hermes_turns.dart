@@ -1734,29 +1734,6 @@ String? _hermesChatTitleAtFinish(
   return remembered ?? began?.title;
 }
 
-/// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
-/// so it pushes when the reply finishes, on any connection: a session
-/// authority runs a desktop-mode chat as a `local` session like Hermes
-/// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
-/// an Open WebUI chat is never watched: that chat's server notifies about
-/// it, and it is not announced here either. Fire and forget.
-void _watchHermesSessionForPush(
-  dynamic ref,
-  HermesBackendService service,
-  String sessionId, {
-  required bool usesOpenWebUiBackend,
-}) {
-  if (usesOpenWebUiBackend) return;
-  final connectionId = service.config.connectionId;
-  if (connectionId == null || connectionId.isEmpty) return;
-  try {
-    final watch = ref.read(pushHermesSessionWatchProvider);
-    if (watch is PushHermesSessionWatch) watch(connectionId, sessionId);
-  } catch (_) {
-    // Push is best effort.
-  }
-}
-
 void _deleteLateHermesSessionBestEffort(
   HermesBackendService service,
   String sessionId, {
@@ -2230,12 +2207,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       ownerMessages: ownerMessages,
       sendHandle: sendHandle,
     );
-    _watchHermesSessionForPush(
+    await _watchHermesSessionForPush(
       ref,
       service,
       sessionId,
       usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+      cancelToken: cancelToken,
     );
+    if (cancelled()) return;
   }
 
   // Hermes v0.22.1+ refuses API turns into a session another Hermes surface
@@ -2420,11 +2399,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         );
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
-          _watchHermesSessionForPush(
-            ref,
-            service,
-            establishedSessionId,
-            usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+          // Its session comes from the run itself: nothing to wait for.
+          unawaited(
+            _watchHermesSessionForPush(
+              ref,
+              service,
+              establishedSessionId,
+              usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+            ),
           );
         }
       },
