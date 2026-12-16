@@ -84,7 +84,7 @@ object PushPresenter {
                 PushPayload.KIND_REPLY -> PushDisplayConfig.REPLY_TITLE
                 PushPayload.KIND_REPLY_FAILED -> PushDisplayConfig.REPLY_FAILED_TITLE
                 PushPayload.KIND_CHANNEL -> PushDisplayConfig.CHANNEL_TITLE
-                PushPayload.KIND_CRON -> PushDisplayConfig.CRON_TITLE
+                PushPayload.KIND_CRON, PushPayload.KIND_CRON_FAILED -> PushDisplayConfig.CRON_TITLE
                 PushPayload.KIND_WAITING -> PushDisplayConfig.WAITING_TITLE
                 else -> PushDisplayConfig.FALLBACK_TITLE
             }

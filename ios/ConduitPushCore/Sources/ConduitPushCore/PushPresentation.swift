@@ -23,7 +23,7 @@ public enum PushStrings {
     replyFailedTitle: "Reply failed",
     replyFailedBody: "The reply couldn't be completed.",
     channelTitle: "New message",
-    cronTitle: "Scheduled task finished",
+    cronTitle: "Scheduled task",
     cronFailedBody: "The scheduled task failed.",
     testTitle: "Push notifications work",
     testBody: "This test notification was decrypted on your device.",
@@ -104,7 +104,7 @@ public struct PushPresentation: Equatable {
       body = payload.body
     case .cronFailed:
       // Never the server's text: the error stays on the server.
-      title = payload.title.isEmpty ? text(PushStrings.fallbackTitle) : payload.title
+      title = payload.title.isEmpty ? text(PushStrings.cronTitle) : payload.title
       body = text(PushStrings.cronFailedBody)
     case .waiting:
       // Never the server's text: the prompt itself stays on the server.
