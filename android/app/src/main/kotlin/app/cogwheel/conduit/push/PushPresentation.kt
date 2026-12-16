@@ -57,6 +57,9 @@ object PushPresenter {
         if (!config.enabled) return PushDecision.Drop("push disabled")
         if (payload.kind !in config.enabledKinds) return PushDecision.Drop("kind ${payload.kind} disabled")
         if (scope in config.disabledScopes) return PushDecision.Drop("scope disabled")
+        if (config.scopeDisables(scope, payload.kind)) {
+            return PushDecision.Drop("kind ${payload.kind} disabled for scope")
+        }
 
         val isTest = payload.kind == PushPayload.KIND_TEST
         val lateWaiting = payload.kind == PushPayload.KIND_WAITING &&

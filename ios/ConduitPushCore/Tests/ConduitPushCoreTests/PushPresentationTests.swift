@@ -174,6 +174,13 @@ final class PushPresentationTests: XCTestCase {
 
     config.enabled = false
     XCTAssertFalse(config.allows(.channel, scope: "owui:b"))
+
+    // A kind one scope has off itself, while another keeps it on.
+    config = .default
+    config.scopeDisabledKinds = ["owui:a": ["cron"]]
+    XCTAssertFalse(config.allows(.cron, scope: "owui:a"))
+    XCTAssertTrue(config.allows(.reply, scope: "owui:a"))
+    XCTAssertTrue(config.allows(.cron, scope: "hermes:b"))
   }
 
   // A waiting prompt shows the chat's title and a line the device writes:

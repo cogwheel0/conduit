@@ -13,10 +13,16 @@ data class PushDisplayConfig(
     val sound: Boolean,
     val enabledKinds: Set<String>,
     val disabledScopes: Set<String>,
+    /** Kinds of [enabledKinds] that a scope itself has off, by scope. */
+    val scopeDisabledKinds: Map<String, Set<String>> = emptyMap(),
     val scopeLabels: Map<String, String>,
     val showScopeLabel: Boolean,
     val strings: Map<String, String>,
 ) {
+    /** Whether [scope] has [kind] off itself. */
+    fun scopeDisables(scope: String, kind: String): Boolean =
+        scopeDisabledKinds[scope]?.contains(kind) == true
+
     /** A localized string from Dart, or the English default. */
     fun string(key: String): String =
         strings[key]?.takeIf { it.isNotBlank() } ?: DEFAULT_STRINGS[key].orEmpty()
@@ -26,6 +32,10 @@ data class PushDisplayConfig(
         .put("sound", sound)
         .put("enabledKinds", JSONArray(enabledKinds.toList()))
         .put("disabledScopes", JSONArray(disabledScopes.toList()))
+        .put(
+            "scopeDisabledKinds",
+            JSONObject(scopeDisabledKinds.mapValues { (_, kinds) -> JSONArray(kinds.toList()) }),
+        )
         .put("scopeLabels", JSONObject(scopeLabels))
         .put("showScopeLabel", showScopeLabel)
         .put("strings", JSONObject(strings))
@@ -85,6 +95,8 @@ data class PushDisplayConfig(
                 sound = root.optBoolean("sound", true),
                 enabledKinds = root.optJSONArray("enabledKinds").strings().toSet(),
                 disabledScopes = root.optJSONArray("disabledScopes").strings().toSet(),
+                // A config stored before this field holds none: as it behaved then.
+                scopeDisabledKinds = root.optJSONObject("scopeDisabledKinds").kindsMap(),
                 scopeLabels = root.optJSONObject("scopeLabels").stringMap(),
                 showScopeLabel = root.optBoolean("showScopeLabel", false),
                 strings = root.optJSONObject("strings").stringMap(),
@@ -96,6 +108,13 @@ data class PushDisplayConfig(
         private fun JSONArray?.strings(): List<String> {
             if (this == null) return emptyList()
             return (0 until length()).mapNotNull { opt(it) as? String }
+        }
+
+        private fun JSONObject?.kindsMap(): Map<String, Set<String>> {
+            if (this == null) return emptyMap()
+            val result = linkedMapOf<String, Set<String>>()
+            keys().forEach { key -> result[key] = optJSONArray(key).strings().toSet() }
+            return result
         }
 
         private fun JSONObject?.stringMap(): Map<String, String> {

@@ -5,12 +5,21 @@ end-to-end encrypted push notifications. Hermes notifies every Conduit device
 subscribed to this Hermes profile when:
 
 - **a reply finishes**, or fails, in a chat started from Conduit;
+- **such a chat waits for your answer** (an approval, a question, a password)
+  and is still waiting ten seconds later, for devices that ask for it;
 - **a cron job delivers** with `deliver: conduit`;
 - **Conduit asks for a test push**, to check that delivery works.
 
 Replies to chats started anywhere else (Telegram, Open WebUI, the CLI, other API
 clients) never trigger a push, and cron runs only reach your phone through
 `deliver: conduit`.
+
+A chat counts as started from Conduit when Conduit runs it through the
+gateway's API server (while it watches that session), or when Conduit created
+it over a dashboard without a session authority (`hermes serve` on its own),
+which names it a `mobile` session. On a dashboard that runs inside
+`hermes gateway run`, Conduit's chats are created like Hermes Desktop's own and
+can't be told apart yet, so they notify for neither replies nor prompts.
 
 This repository is a read-only mirror of `server-plugins/hermes/conduit/` in the
 Conduit repository. Changes and issues belong there.
@@ -20,7 +29,9 @@ Conduit repository. Changes and issues belong there.
 - Each notification is a short JSON message (a title, a preview of at most 200
   characters, and ids). It is encrypted **on your Hermes server** to a key that
   only exists on your device, using Web Push message encryption (RFC 8291,
-  `aes128gcm`), and padded to one of three fixed sizes.
+  `aes128gcm`), and padded to one of three fixed sizes. A notification that a
+  chat is waiting for you carries only the chat's title: the prompt itself
+  never leaves your server.
 - The Conduit relay, Apple and Google only ever handle ciphertext. On Android
   with UnifiedPush, the relay is skipped altogether.
 - Your Hermes server stores, per profile, in `conduit_push/` inside the Hermes
@@ -48,7 +59,9 @@ The protocol is documented in `docs/push/PROTOCOL.md` in the Conduit repository.
 
 ## Install
 
-Hermes 0.21.2 or newer.
+Hermes 0.21.2 or newer. Notifications that a chat is waiting for you need
+Hermes 0.21.6 or newer; an older Hermes logs that it doesn't know those two
+hooks and sends everything else as before.
 
 ### From Conduit (desktop mode)
 
@@ -104,8 +117,8 @@ Conduit manages its subscription with small JSON requests
 - **Through the dashboard (desktop mode):** `POST /api/plugins/conduit/v1/events`
   and `GET /api/plugins/conduit/v1/hello`, behind the dashboard's own sign-in.
 
-A reply in an API server session is pushed only while Conduit holds a `watch`
-on that session (at most six hours), or on one Hermes compressed it from (the
-plugin reads the session's lineage from `state.db`, read-only), so other apps
-using the same API server stay quiet. Such a reply is pushed as the watched
-session, the chat Conduit knows.
+A reply, or a prompt waiting for an answer, in an API server session is pushed
+only while Conduit holds a `watch` on that session (at most six hours), or on
+one Hermes compressed it from (the plugin reads the session's lineage from
+`state.db`, read-only), so other apps using the same API server stay quiet.
+Such a push names the watched session, the chat Conduit knows.

@@ -2142,6 +2142,9 @@ class PushCoordinator extends _$PushCoordinator {
           if (_record(target.scope).optedOut || _notificationsOff(target))
             target.scope,
       ],
+      scopeDisabledKinds: pushScopeDisabledKinds({
+        for (final target in targets) target.scope: _eventsFor(target),
+      }),
       scopeLabels: {for (final target in targets) target.scope: target.label},
       showScopeLabel: on > 1,
       strings: Map<String, String>.of(ref.read(pushLocalizedStringsProvider)),

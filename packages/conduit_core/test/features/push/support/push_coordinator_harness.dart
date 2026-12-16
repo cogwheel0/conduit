@@ -1,5 +1,21 @@
 part of '../push_coordinator_test.dart';
 
+const _owui = OpenWebUiPushTarget(
+  accountId: 'acct-1',
+  label: 'ada@example.com',
+);
+const _owui2 = OpenWebUiPushTarget(
+  accountId: 'acct-2',
+  label: 'bob@example.com',
+);
+const _hermes = HermesPushTarget(
+  connectionId: 'conn-1',
+  label: 'Home Hermes',
+  baseUrl: 'https://hermes.test',
+  mode: HermesBackendMode.responsesApi,
+  credentialsRevision: 'rev-1',
+);
+
 // ---------------------------------------------------------------------------
 // Harness
 // ---------------------------------------------------------------------------
