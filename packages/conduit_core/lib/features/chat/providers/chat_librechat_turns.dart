@@ -1036,7 +1036,7 @@ Future<void> _runLibreChatTurn(
   }
 
   var settled = false;
-  void settle({String? error}) {
+  void settle({String? error, bool announce = true}) {
     if (settled) return;
     settled = true;
     final parts = lastParts;
@@ -1082,7 +1082,9 @@ Future<void> _runLibreChatTurn(
       );
     }
     registry._finish(run);
-    registry._announceCompletion(run, title: latestTitle ?? owner._title);
+    if (announce) {
+      registry._announceCompletion(run, title: latestTitle ?? owner._title);
+    }
     release();
     final conversationId = run.conversationId;
     // Through the account the run wrote for: after a switch, the engine in
@@ -1145,12 +1147,12 @@ Future<void> _runLibreChatTurn(
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
-        case LibreChatTurnFinished(:final frame):
+        case LibreChatTurnFinished(:final frame, :final lostTrack):
           final responseId = frame?.responseMessage?['messageId'];
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
           if (title != null) applyTitle(title);
-          settle();
+          settle(announce: !lostTrack);
         case LibreChatTurnFailed(:final message):
           materialize();
           settle(error: message);

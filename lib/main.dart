@@ -496,6 +496,29 @@ void main() {
               );
             };
           }),
+          // A LibreChat account signed out of takes its notifications with
+          // it, posted or still being routed.
+          hostNotificationScopeEndedProvider.overrideWith((ref) {
+            return (scope) {
+              if (ref.read(notificationRouterProvider.exists)) {
+                ref.read(notificationRouterProvider).signedOut(scope);
+              }
+              unawaited(
+                Future.wait([
+                  ref.read(localNotificationServiceProvider).cancelScope(scope),
+                  ref.read(pushPlatformPortProvider).cancelScope(scope),
+                ]).catchError((Object error, StackTrace stackTrace) {
+                  DebugLogger.error(
+                    'scope-ended-notification-clear-failed',
+                    scope: 'notifications/system',
+                    error: error,
+                    stackTrace: stackTrace,
+                  );
+                  return const <void>[];
+                }),
+              );
+            };
+          }),
           // A deleted Hermes connection takes its push subscription and its
           // posted notifications with it. Push goes first, while the
           // connection's key still works.

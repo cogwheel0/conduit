@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -16,6 +19,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,6 +83,30 @@ final class _LibreChatInUse extends Notifier<LibreChatAccount?> {
   LibreChatAccount? build() => initial == null ? null : _libreChat(initial!);
 
   void use(String id) => state = _libreChat(id);
+}
+
+/// The chats database of the LibreChat account in use, which a test opens.
+final _libreChatDb = NotifierProvider<_LibreChatDb, AppDatabase?>(
+  _LibreChatDb.new,
+);
+
+final class _LibreChatDb extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => null;
+
+  void open(AppDatabase db) => state = db;
+}
+
+/// A LibreChat session that stays loading, unless it is [state].
+final class _LibreChatSession extends LibreChatSessionController {
+  _LibreChatSession(this.state0);
+
+  final LibreChatSessionState? state0;
+
+  @override
+  Future<LibreChatSessionState> build() => state0 == null
+      ? Completer<LibreChatSessionState>().future
+      : Future.value(state0!);
 }
 
 LibreChatAccount _libreChat(String id) => LibreChatAccount(
@@ -245,6 +273,12 @@ void main() {
 
   String? settledAccount() => container.read(settledActiveAccountIdProvider);
 
+  void openLibreChatChats() {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    container.read(_libreChatDb.notifier).open(db);
+  }
+
   NotificationTapRouter build({
     String activeAccountId = 'acct-1',
     List<OpenWebUiAccountChangeResult> results = const [],
@@ -253,6 +287,8 @@ void main() {
     bool hermesEnabled = true,
     bool libreChat = false,
     String? activeLibreChatId,
+    bool libreChatChatsOpen = true,
+    LibreChatSessionState? libreChatSession,
     List<PrimarySwitchResult> primaryResults = const [],
     List<PrimarySwitchResult> libreChatResults = const [],
     Set<String> signedOut = const {},
@@ -316,6 +352,12 @@ void main() {
         _libreChatAccount.overrideWith(
           () => _LibreChatInUse(activeLibreChatId),
         ),
+        libreChatDatabaseProvider.overrideWith(
+          (ref) => ref.watch(_libreChatDb),
+        ),
+        libreChatSessionProvider.overrideWith(
+          () => _LibreChatSession(libreChatSession),
+        ),
         _primaryKind.overrideWith(
           () => _PrimaryKind(
             libreChat
@@ -328,6 +370,7 @@ void main() {
     addTearDown(container.dispose);
     // Built before a fake switch moves it.
     container.read(settledActiveAccountIdProvider);
+    if (libreChatChatsOpen) openLibreChatChats();
     return container.read(routerProvider);
   }
 
@@ -706,6 +749,54 @@ void main() {
       );
       check(navigator.libreChatSwitches).deepEquals([('lc-2', false)]);
       check(navigator.calls).deepEquals(['confirm']);
+    });
+
+    fakeTimeTest(
+      'a tap whose chats are still opening waits for them',
+      () async {
+        final router = build(
+          libreChat: true,
+          activeLibreChatId: 'lc-1',
+          libreChatChatsOpen: false,
+        );
+        final opening = router.openTap(
+          tap(
+            NotificationKind.chatCompletion,
+            'conv-1',
+            scope: 'librechat:lc-1',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        check(navigator.calls).isEmpty();
+
+        openLibreChatChats();
+        await opening;
+        check(navigator.calls).deepEquals(['librechat:conv-1']);
+      },
+    );
+
+    fakeTimeTest('an account that needs a sign-in, or chats that never open, '
+        'open nothing', () async {
+      final signedOut = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatChatsOpen: false,
+        libreChatSession: LibreChatNeedsSignIn(_libreChat('lc-1')),
+      );
+      await signedOut.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.calls).isEmpty();
+
+      final stuck = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatChatsOpen: false,
+      );
+      await stuck.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
+      );
+      check(navigator.calls).isEmpty();
     });
 
     test('an account no longer here says so', () async {

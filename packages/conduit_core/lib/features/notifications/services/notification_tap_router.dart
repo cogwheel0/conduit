@@ -6,7 +6,11 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show activeLibreChatAccountProvider;
+    show
+        LibreChatNeedsSignIn,
+        activeLibreChatAccountProvider,
+        libreChatDatabaseProvider,
+        libreChatSessionProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
@@ -411,9 +415,9 @@ class NotificationTapRouter {
 
   /// Gives the Chats tab to LibreChat with [accountId] in use, asking first
   /// when that stops a reply, as the Accounts page does. Returns whether
-  /// that account is in use.
+  /// that account is in use with its chats ready to open.
   Future<bool> _enterLibreChatAccount(String accountId) async {
-    if (_libreChatInUse(accountId)) return true;
+    if (_libreChatInUse(accountId)) return _awaitLibreChatChats(accountId);
     PrimarySwitchResult result;
     try {
       result = await _navigator.useLibreChatForChats(accountId, force: false);
@@ -438,7 +442,25 @@ class NotificationTapRouter {
       case PrimarySwitchResult.blockedByActiveReply:
         return false;
       case PrimarySwitchResult.done:
-        return _libreChatInUse(accountId);
+        return _awaitLibreChatChats(accountId);
+    }
+  }
+
+  /// Waits for [accountId]'s session to load and its chats' database to
+  /// open, which a switch or a cold launch leaves under way. False when it
+  /// needs a sign-in (the app asks for one itself), another account takes
+  /// over, or nothing settles in time.
+  Future<bool> _awaitLibreChatChats(String accountId) async {
+    final deadline = clock.now().add(_settleTimeout);
+    while (true) {
+      if (!_libreChatInUse(accountId)) return false;
+      if (_ref.read(libreChatDatabaseProvider) != null) return true;
+      if (_ref.read(libreChatSessionProvider).asData?.value
+          is LibreChatNeedsSignIn) {
+        return false;
+      }
+      if (clock.now().isAfter(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
 

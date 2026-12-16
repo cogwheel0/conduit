@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directConnectionProfilesProvider;
+    show effectiveDirectConnectionProfilesProvider;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -35,15 +35,16 @@ final pushPlatformPortProvider = Provider<PushPlatformPort>(
 /// runs.
 enum LocalAlertsBackend { libreChat, direct, apple }
 
-/// The backends saved here that no server pushes for, for the Notifications
-/// page to say so: LibreChat accounts, Direct connections, and Apple's
-/// models (Direct profiles of their own).
+/// The backends here that no server pushes for, for the Notifications page
+/// to say so: LibreChat accounts, Direct connections, and Apple's models
+/// where they are offered (Direct profiles of their own, which only the
+/// effective list carries).
 final localAlertsBackendsProvider = Provider<List<LocalAlertsBackend>>((ref) {
   final libreChat =
       ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ?? false;
   final profiles = <DirectConnectionProfile>[
     for (final profile
-        in ref.watch(directConnectionProfilesProvider).value ??
+        in ref.watch(effectiveDirectConnectionProfilesProvider).value ??
             const <DirectConnectionProfile>[])
       if (profile.enabled) profile,
   ];
