@@ -870,7 +870,7 @@ class _StreamingMarkdownWidgetState
       );
     }
 
-    final drawnVisualizations = <String>{};
+    final drawnVisualizations = VisualizationSlot.drawnIn(context);
     final partWidgets = <Widget>[
       for (var index = 0; index < stableParts.length; index += 1)
         KeyedSubtree(
@@ -909,9 +909,12 @@ class _StreamingMarkdownWidgetState
     // reveals immediately (blocks arrive one at a time; the live tail must
     // never trail the pin/extent math), and that progress is monotonic, so
     // the streaming→settled flip re-inflates nothing.
-    return ChunkedBlockColumn(
-      revealImmediately: widget.isStreaming,
-      children: partWidgets,
+    return VisualizationSlot.owning(
+      drawnVisualizations,
+      ChunkedBlockColumn(
+        revealImmediately: widget.isStreaming,
+        children: partWidgets,
+      ),
     );
   }
 

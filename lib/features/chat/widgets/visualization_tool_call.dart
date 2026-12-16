@@ -119,14 +119,31 @@ class VisualizationSlot extends InheritedWidget {
   /// Null for a part whose call id an earlier part has.
   final String? callId;
 
+  /// The call ids [around] is to fill for the markdown at [context], when
+  /// it is an answer's own. Null outside an answer, and in markdown nested
+  /// in a part of one, such as a reasoning body: that draws no call, so each
+  /// is drawn once answer-wide.
+  static Set<String>? drawnIn(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<VisualizationMessageScope>() !=
+              null &&
+          context.getInheritedWidgetOfExactType<VisualizationSlot>() == null
+      ? <String>{}
+      : null;
+
+  /// [parts], an answer's markdown, marked so markdown nested in it draws
+  /// no call ([drawnIn]).
+  static Widget owning(Set<String>? drawn, Widget parts) =>
+      drawn == null ? parts : VisualizationSlot(callId: null, child: parts);
+
   /// [child], drawing the answer's display part [document], marked when the
   /// part is a visualization's block; [drawn] holds the call ids of the
   /// parts before it.
   static Widget around(
     CompiledMarkdownDocument document,
-    Set<String> drawn,
+    Set<String>? drawn,
     Widget child,
   ) {
+    if (drawn == null) return child;
     if (document.blocks case [CompiledMarkdownDetailsBlock(:final detailsData)]
         when detailsData.isVisualization) {
       final id = detailsData.toolCallData!.callId;

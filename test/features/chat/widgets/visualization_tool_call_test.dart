@@ -5,6 +5,7 @@ import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/assistant_detail_header.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
@@ -612,6 +613,25 @@ void main() {
         )).where((message) => message['type'] == 'finalize').single;
         expect(finalized['html'], '<svg><rect width="4"/></svg>');
       }
+    });
+
+    testWidgets('a recorded call repeated in a reasoning body is drawn once', (
+      tester,
+    ) async {
+      _installWebViews();
+      await pumpAnswer(
+        tester,
+        content:
+            '$content\n\n<details type="reasoning" done="false">\n'
+            '<summary>Thinking…</summary>\n\n${written('call_1')}\n</details>',
+        output: recorded,
+      );
+      await tester.tap(find.byType(AssistantDetailHeader));
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump();
+      }
+      expect(find.byType(MarkdownDetailsBlock), findsNWidgets(3));
+      expect(find.byType(VisualizationToolCall), findsOneWidget);
     });
 
     testWidgets('nothing runs while the recorded call waits for approval, '
