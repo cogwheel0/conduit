@@ -83,7 +83,7 @@ files:
   lib/features/chat/widgets/chat_timeline_viewport.dart: 3372
   lib/features/chat/widgets/modern_chat_input.dart: 6765
   lib/features/navigation/views/folder_page.dart: 2687
-  lib/features/navigation/widgets/chats_drawer.dart: 2018
+  lib/features/navigation/widgets/chats_drawer.dart: 2004
   lib/features/notes/views/note_editor_page.dart: 3346
   lib/features/settings/pages/direct_connection_settings_page_builders.dart: 1583
   lib/features/settings/pages/hermes_job_settings_pages.dart: 1735

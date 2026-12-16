@@ -36,7 +36,7 @@ extension HermesServiceSessionChanges on HermesService {
     final archivedFailed = _archivedFailed;
     if (archivedFailed == null) return null;
     final rows = [
-      for (final id in {..._onPage, ..._shownAgain})
+      for (final id in {..._onPage, ..._shownAgain.keys})
         // An opened one is listed by [_view] itself.
         if (!_opened.contains(id))
           if (_known[id] case final session? when !session.hidden) session,

@@ -258,6 +258,9 @@ void main() {
       expect(request.kind, UiRequestKind.hermesDecision);
       expect(request.detail['chatId'], 'chat-kiln');
       expect(request.detail['choices'], <String>['once', 'session', 'deny']);
+      // A command: no folder's or site's kind or access.
+      expect(request.detail.containsKey('approvalKind'), isFalse);
+      expect(request.detail.containsKey('access'), isFalse);
 
       until.complete();
 
@@ -299,17 +302,21 @@ void main() {
     });
 
     test('beside a scope\'s approvals, which still take their default when '
-        'the last window goes', () async {
+        'the last window goes; a site and a folder carry their kind and '
+        'access to either card', () async {
       openWindow();
       final app = broker.askAppHermesApproval(
         chatId: 'chat-kiln',
-        summary: 'rm -r build',
-        choices: const <String>['once', 'deny'],
+        summary: 'docs.example.test',
+        choices: const <String>['once', 'always', 'deny'],
+        approvalKind: 'network',
         until: Completer<void>().future,
       );
       final scopeHermes = broker.askHermesApproval(
-        summary: 'rm -r build',
+        summary: '/srv/kiln',
         choices: const <String>['once', 'deny'],
+        approvalKind: 'access',
+        access: 'read_write',
       );
       final scopeMcp = broker.askMcpApproval(
         serverName: 'Kiln',
@@ -317,6 +324,11 @@ void main() {
         argumentsJson: '{}',
       );
       await pumpEventQueue();
+      final asked = broker.pending;
+      expect(asked[0].detail['approvalKind'], 'network');
+      expect(asked[0].detail.containsKey('access'), isFalse);
+      expect(asked[1].detail['approvalKind'], 'access');
+      expect(asked[1].detail['access'], 'read_write');
 
       events.detach('w1');
       broker.onWindowsChanged();

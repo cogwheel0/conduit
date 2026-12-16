@@ -174,6 +174,9 @@ class AudioRecordingService {
 
     _isRecording = true;
     _startTime = DateTime.now();
+    // A cancellation that came during the native start: the recording is on,
+    // so the cancellation's stop ends it, and no start is reported.
+    _checkStart();
 
     // Start duration timer for UI updates
     _durationTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
@@ -440,9 +443,25 @@ final class NoteRecordingHandoff {
   Future<bool> _confirm(Future<bool> Function(File) stage) async {
     final file = _pending ??= await recorder.stopRecording();
     if (file == null) throw AudioRecordingException('No audio captured');
-    if (_disposed || _cancelling != null || !await stage(file)) return false;
+    if (_disposed || _cancelling != null) return false;
+    try {
+      if (!await stage(file)) {
+        await _dropMoved(file);
+        return false;
+      }
+    } catch (_) {
+      await _dropMoved(file);
+      rethrow;
+    }
     _pending = null;
     return true;
+  }
+
+  /// A stage that failed after the store moved [file] away (its journal
+  /// keeps the recording for recovery): there is nothing here to stage
+  /// again, so Confirm is not offered for it.
+  Future<void> _dropMoved(File file) async {
+    if (identical(_pending, file) && !await file.exists()) _pending = null;
   }
 
   /// Repeated calls share one cancellation; a failed one can be retried.
