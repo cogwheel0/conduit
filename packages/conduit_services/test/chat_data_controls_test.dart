@@ -480,6 +480,17 @@ void main() {
         'failed',
       );
     }
+    // A window shown only the summary of no account (signed out): it holds
+    // none, and no account changed.
+    final signedOut = ProviderContainer(
+      parent: container,
+      overrides: [openWebUiAccountAvailableProvider.overrideWithValue(false)],
+    );
+    addTearDown(signedOut.dispose);
+    final away = DataService(signedOut);
+    expect((await away.summary()).available, isFalse);
+    expect((await away.deleteAll(const DataDeleteAll())).failure, 'failed');
+    expect((await away.archiveAll()).failure, 'failed');
     // A summary still held, whose work changed since.
     await db.chatsDao.updateEnvelopeWithOutbox(
       'seed',

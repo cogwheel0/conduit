@@ -161,10 +161,13 @@ final class DataService {
   ) async {
     final key = caller ?? _anyCaller;
     final shown = _shown[key];
-    // The account changed since this caller's summary: say so. Shown no
-    // summary at all: a plain failure; nothing changed that it could name.
+    // The account changed since this caller asked for its summary: say so.
+    // Holding none otherwise (none asked for, forgotten, or asked for while
+    // signed out, which has no account to change): a plain failure.
     if (_switchedAway.contains(key) ||
-        shown != null && !shown.session.current) {
+        shown != null &&
+            shown.session.owner != null &&
+            !shown.session.current) {
       return const DataActionResult(failure: 'ownerChanged');
     }
     if (shown == null || shown.scope == null) {

@@ -8072,8 +8072,9 @@ pub struct DataDeleteAll {
     /// The `confirmationId` of the summary the confirmation showed, which
     /// must be this window's latest: only the unsent work it counted may be
     /// discarded. The action is refused with `ownerChanged` when the account
-    /// changed since this window's latest summary; with `failed` when this
-    /// window holds no summary, when the id names another (an older one, an
+    /// changed since this window last asked for a summary; with `failed`
+    /// when this window otherwise holds no summary (it asked for none, or
+    /// only while signed out), when the id names another (an older one, an
     /// unknown one, or another window's), or when no id comes with
     /// `discardUnsent`; and with `pendingWork` when the work that summary
     /// counted changed since.
