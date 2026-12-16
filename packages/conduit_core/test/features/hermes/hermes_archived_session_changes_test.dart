@@ -89,8 +89,10 @@ void main() {
     },
   });
 
-  test('an archived session marked read reads as read in Archived', () async {
-    final c = container(archivedUnread());
+  test('an archived session marked read reads as read in Archived, and '
+      'takes its notifications with it', () async {
+    final delivered = _Delivered();
+    final c = container(archivedUnread(), delivered: delivered);
     final session = (await c.read(hermesArchivedSessionsProvider.future))
         .single;
 
@@ -98,6 +100,13 @@ void main() {
 
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.unread).equals(false);
+    check(delivered.cleared).deepEquals([
+      ['hermes:conn-1|hermes:arch-1'],
+    ]);
+
+    // Marked unread again, it keeps whatever comes next.
+    await c.read(hermesSessionsProvider.notifier).setUnread(session, true);
+    check(delivered.cleared).length.equals(1);
   });
 
   test('an archived session renamed has its new title in Archived', () async {
@@ -111,26 +120,6 @@ void main() {
 
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.title).equals('Lakeside lunch');
-  });
-
-  test('a session marked read takes its notifications with it; one marked '
-      'unread keeps them', () async {
-    final delivered = _Delivered();
-    final c = container(
-      _Server({
-        's1': {'id': 's1', 'title': 'Synthetic tide table', 'unread': true},
-      }),
-      delivered: delivered,
-    );
-    final session = (await c.read(hermesSessionsProvider.future)).single;
-
-    await c.read(hermesSessionsProvider.notifier).setUnread(session, false);
-    check(delivered.cleared).deepEquals([
-      ['hermes:conn-1|hermes:s1'],
-    ]);
-
-    await c.read(hermesSessionsProvider.notifier).setUnread(session, true);
-    check(delivered.cleared).length.equals(1);
   });
 }
 

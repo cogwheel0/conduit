@@ -59,6 +59,7 @@ import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
 import '../widgets/thread_panel.dart';
+import 'shown_channel_report.dart';
 
 /// Full-screen view for a single channel with messaging,
 /// reactions, and channel management actions.
@@ -73,7 +74,8 @@ class ChannelPage extends ConsumerStatefulWidget {
   ConsumerState<ChannelPage> createState() => _ChannelPageState();
 }
 
-class _ChannelPageState extends ConsumerState<ChannelPage> {
+class _ChannelPageState extends ConsumerState<ChannelPage>
+    with ShownChannelReport {
   static const _reactionEmojis = ['👍', '❤️', '😂', '🎉', '🤔', '👀'];
 
   final ScrollController _scrollController = ScrollController();
@@ -251,9 +253,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
     _channelOwnerAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _scrollController.addListener(_onScroll);
     _loadChannel();
-    // Defer subscribe to after the build phase — unsubscribe
-    // clears ChannelTypingUsers state which is not allowed
-    // during initState.
+    // Deferred, as in didUpdateWidget.
     Future(() {
       if (!mounted) return;
       _socketHandler.subscribe(widget.channelId);

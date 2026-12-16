@@ -24,19 +24,22 @@ final shownChatsProvider = NotifierProvider<ShownChats, Map<String, String>>(
 /// read, so [ShownChats] leaves it out; what a session shown on screen
 /// clears (its notifications) follows this instead.
 final shownHermesSessionsProvider =
-    NotifierProvider<ShownHermesSessions, Map<String, String>>(
-      ShownHermesSessions.new,
-    );
+    NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
 
-class ShownHermesSessions extends Notifier<Map<String, String>> {
+/// The Open WebUI channel each view shows on screen, by view: the channel
+/// page's, while it is visible with the app in front and nothing over it.
+final shownChannelsProvider =
+    NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
+
+/// What each view shows on screen now, by view: an id, or nothing.
+class ShownOnScreen extends Notifier<Map<String, String>> {
   @override
   Map<String, String> build() => const <String, String>{};
 
-  void _show(String view, String? sessionId) {
-    if (state[view] == sessionId) return;
-    state = sessionId == null
-        ? ({...state}..remove(view))
-        : {...state, view: sessionId};
+  /// [view] shows [id] now, or nothing (null).
+  void show(String view, String? id) {
+    if (!ref.mounted || state[view] == id) return;
+    state = id == null ? ({...state}..remove(view)) : {...state, view: id};
   }
 }
 
@@ -87,7 +90,7 @@ class ShownChats extends Notifier<Map<String, String>> {
     final rawId = ChatStorageIdentity.parse(id).rawId;
     ref
         .read(shownHermesSessionsProvider.notifier)
-        ._show(
+        .show(
           view,
           rawId.startsWith(kHermesSessionConversationIdPrefix) &&
                   rawId.length > kHermesSessionConversationIdPrefix.length

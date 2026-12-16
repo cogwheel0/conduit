@@ -1,8 +1,10 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show markAllConversationsRead;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
@@ -11,12 +13,12 @@ import 'package:conduit_core/features/notifications/services/cp1_notification_ma
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/notifications/services/notification_threads.dart';
-import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:drift/native.dart';
@@ -82,32 +84,7 @@ Conversation _chat(
 );
 
 void main() {
-  group('notificationThreadOf', () {
-    AppNotification notification(String scope, String? group) =>
-        AppNotification(
-          kind: NotificationKind.chatCompletion,
-          scope: scope,
-          title: 't',
-          body: 'b',
-          sourceId: 'c1',
-          dedupKey: '$scope|chat:c1:m',
-          group: group,
-        );
-
-    test('scopes the group to its account, as the push extension does', () {
-      check(notificationThreadOf(notification('owui:acct-1', 'chat:c1')))
-          .equals('owui:acct-1|chat:c1');
-      check(notificationThreadOf(notification('owui:acct-2', 'chat:c1')))
-          .equals('owui:acct-2|chat:c1');
-    });
-
-    test('falls back to the account alone without a group', () {
-      check(notificationThreadOf(notification('direct', null)))
-          .equals('direct');
-    });
-  });
-
-  group('notificationThreadsOfShownChat', () {
+  group('notificationThreadsOfChat', () {
     String shown(String id, ChatStorageKind? storage) =>
         ChatStorageIdentity(rawId: id, storage: storage).scopedId;
 
@@ -143,7 +120,7 @@ void main() {
         (shown('c1', ChatStorageKind.libreChat), 'acct-a', <String>{}),
       ];
       for (final (id, account, expected) in cases) {
-        final threads = notificationThreadsOfShownChat(
+        final threads = notificationThreadsOfChat(
           id,
           openWebUiAccountId: account,
         );
@@ -155,107 +132,27 @@ void main() {
     });
   });
 
-  group('notificationThreadsOfReadChats', () {
-    test('a chat read through its latest message, here or elsewhere, '
-        'clears its thread', () {
-      final before = [
-        _chat('unread', updated: 10, read: 5),
-        _chat('stale', updated: 10, read: 10),
-        _chat(
-          'device',
-          updated: 10,
-          read: 5,
-          storage: ChatStorageKind.directLocal,
-        ),
-      ];
-      final after = [
-        _chat('unread', updated: 10, read: 12),
-        // Read on another device after a reply this list had not seen.
-        _chat('stale', updated: 20, read: 25),
-        _chat(
-          'device',
-          updated: 10,
-          read: 12,
-          storage: ChatStorageKind.directLocal,
-        ),
-      ];
-      check(
-        notificationThreadsOfReadChats(
-          before,
-          after,
-          openWebUiAccountId: 'acct-a',
-        ),
-      ).deepEquals({
-        'owui:acct-a|chat:unread',
-        'owui:acct-a|chat:stale',
-        'direct|chat:device',
-      });
-    });
-
-    test('a chat still unread, newly listed, or read no later keeps its '
-        'notifications', () {
-      final kept = _chat('kept', updated: 10, read: 10);
-      final before = [
-        _chat('newer', updated: 10, read: 10),
-        _chat('same', updated: 10, read: 10),
-        kept,
-        _chat(
-          'libre',
-          updated: 10,
-          read: 5,
-          storage: ChatStorageKind.libreChat,
-        ),
-        _chat('local:hermes_s1', updated: 10, read: 5),
-      ];
-      final after = [
-        // Read elsewhere, then a reply came after that read.
-        _chat('newer', updated: 30, read: 25),
-        _chat('same', updated: 10, read: 10).copyWith(title: 'Renamed'),
-        kept,
-        _chat('fresh', updated: 10, read: 12),
-        _chat(
-          'libre',
-          updated: 10,
-          read: 12,
-          storage: ChatStorageKind.libreChat,
-        ),
-        _chat('local:hermes_s1', updated: 10, read: 12),
-      ];
-      check(
-        notificationThreadsOfReadChats(
-          before,
-          after,
-          openWebUiAccountId: 'acct-a',
-        ),
-      ).isEmpty();
-      check(
-        notificationThreadsOfReadChats(
-          null,
-          after,
-          openWebUiAccountId: 'acct-a',
-        ),
-      ).isEmpty();
-    });
-  });
-
   group('notificationThreadClearerProvider', () {
     late FakeAppLifecycle lifecycle;
     late _Port port;
+    late AppDatabase directDb;
     late ProviderContainer container;
 
     setUp(() {
       lifecycle = FakeAppLifecycle();
       port = _Port();
-      final directDb = AppDatabase(NativeDatabase.memory());
+      directDb = AppDatabase(NativeDatabase.memory());
       addTearDown(directDb.close);
       container = ProviderContainer(
         overrides: [
           directLocalDatabaseProvider.overrideWithValue(directDb),
+          apiServiceProvider.overrideWithValue(null),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
           deliveredNotificationsPortProvider.overrideWithValue(port),
           appLifecycleProvider.overrideWithValue(lifecycle),
           shownChatsProvider.overrideWith(_Shown.new),
-          activeChannelProvider.overrideWith(_Channel.new),
-          channelsListProvider.overrideWith(_Channels.new),
           conversationsProvider.overrideWith(_Chats.new),
           settledActiveAccountIdProvider.overrideWith(_Account.new),
           hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
@@ -281,8 +178,8 @@ void main() {
       return container.pump();
     }
 
-    // Each kind of chat, as it comes to show and again once it shows after
-    // the app comes back: its own thread, once each time.
+    // Each kind, as it comes to show and again once it shows after the app
+    // comes back: its own thread, once each time.
     for (final (kind, id, storage, thread) in [
       (
         'an Open WebUI chat',
@@ -327,58 +224,90 @@ void main() {
       });
     }
 
-    for (final cover in ['a Settings page', 'a native screen']) {
-      for (final (id, storage) in [
-        ('c1', ChatStorageKind.openWebUi),
-        ('local:hermes_s1', null),
-      ]) {
-        test(
-          '$id behind $cover keeps what came while the app was away',
-          () async {
-            await report(id, storage: storage);
-            check(port.cleared).length.equals(1);
+    test('a chat behind another page keeps what came while the app was '
+        'away', () async {
+      await report('c1', storage: ChatStorageKind.openWebUi);
+      check(port.cleared).length.equals(1);
 
-            // $cover goes over the chat, which stays the one selected.
-            await report(null);
-            lifecycle.emit(AppLifecyclePhase.paused);
-            // A reply notification for it arrives here.
-            lifecycle.emit(AppLifecyclePhase.resumed);
-            await container.pump();
-            check(port.cleared).length.equals(1);
-          },
-        );
-      }
-    }
-
-    test(
-      'a channel clears on each visit, the same one reopened included',
-      () async {
-        // As the channel page does each time it opens; leaving it keeps the
-        // channel as the active one.
-        Future<void> visit(String id) {
-          container.read(activeChannelProvider.notifier).set(_channelNamed(id));
-          container.read(channelsListProvider.notifier).markRead(id);
-          return container.pump();
-        }
-
-        await visit('ch1');
-        await visit('ch1');
-        check(port.cleared).deepEquals([
-          {'owui:acct-a|channel:ch1'},
-          {'owui:acct-a|channel:ch1'},
-        ]);
-      },
-    );
-
-    test('clears a chat the list shows read', () async {
-      await container.read(conversationsProvider.future);
-      (container.read(conversationsProvider.notifier) as _Chats).show([
-        _chat('c7', updated: 10, read: 12),
-      ]);
+      // Settings or a native screen goes over the chat, which stays the one
+      // selected; the page reports nothing.
+      await report(null);
+      lifecycle.emit(AppLifecyclePhase.paused);
+      // A reply notification for c1 arrives here.
+      lifecycle.emit(AppLifecyclePhase.resumed);
       await container.pump();
+      check(port.cleared).length.equals(1);
+    });
+
+    test('a channel clears as it comes to show: opened, reopened, and on '
+        'screen again when the app comes back', () async {
+      Future<void> page(String? channelId) {
+        container
+            .read(shownChannelsProvider.notifier)
+            .show('channel-page/1', channelId);
+        return container.pump();
+      }
+
+      await page('ch1');
+      // The app goes away with the channel open; a notification for it
+      // arrives; the app comes back to it.
+      lifecycle.emit(AppLifecyclePhase.paused);
+      await page(null);
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await page('ch1');
+      // Left, then opened again.
+      await page(null);
+      await page('ch1');
+      check(port.cleared).deepEquals([
+        for (var i = 0; i < 3; i++) {'owui:acct-a|channel:ch1'},
+      ]);
+    });
+
+    test('Mark as Read clears a chat once it is stored, and a read that '
+        'fails to store leaves its notifications', () async {
+      final chats = container.read(conversationsProvider.notifier) as _Chats;
+      await container.read(conversationsProvider.future);
+      final id = ChatStorageIdentity(
+        rawId: 'c7',
+        storage: ChatStorageKind.openWebUi,
+      ).scopedId;
+
+      chats.writeFails = true;
+      check(await markConversationRead(container, id, explicit: true))
+          .isFalse();
+      check(port.cleared).isEmpty();
+
+      // The app's own read, as opening the chat makes, clears nothing here.
+      chats.writeFails = false;
+      check(await markConversationRead(container, id)).isTrue();
+      check(port.cleared).isEmpty();
+
+      check(await markConversationRead(container, id, explicit: true)).isTrue();
       check(port.cleared).deepEquals([
         {'owui:acct-a|chat:c7'},
       ]);
+    });
+
+    test('Mark All as Read clears every chat it read, once stored', () async {
+      for (final id in ['direct-local:1', 'direct-local:2']) {
+        await directDb.chatsDao.upsertLocalOnlyChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: id,
+            blob: {
+              'title': 'Garden plans',
+              'history': {'currentId': null, 'messages': <String, Object?>{}},
+            },
+            title: 'Garden plans',
+            createdAt: 100,
+            updatedAt: 200,
+          ),
+        );
+      }
+      await markAllConversationsRead(container);
+      check(port.cleared.single).deepEquals({
+        'direct|chat:direct-local:1',
+        'direct|chat:direct-local:2',
+      });
     });
   });
 }
@@ -398,25 +327,23 @@ final class _Shown extends ShownChats {
   Map<String, String> build() => const {};
 }
 
-final class _Channels extends ChannelsList {
-  @override
-  Future<List<Channel>> build() async => const [];
-}
-
-final class _Channel extends ActiveChannel {
-  @override
-  Channel? build() => null;
-}
-
-Channel _channelNamed(String id) => Channel(id: id, name: 'garden-club');
-
 final class _Chats extends Conversations {
+  /// Whether storing a read fails, as a full disk would.
+  bool writeFails = false;
+
   @override
   Future<List<Conversation>> build() async => [
     _chat('c7', updated: 10, read: 5),
   ];
 
-  void show(List<Conversation> chats) => state = AsyncData(chats);
+  @override
+  Future<void> markConversationRead(
+    String id,
+    DateTime readAt, {
+    bool explicit = false,
+  }) => writeFails
+      ? Future.error(StateError('the disk is full'))
+      : Future.value();
 }
 
 final class _Account extends SettledActiveAccountId {

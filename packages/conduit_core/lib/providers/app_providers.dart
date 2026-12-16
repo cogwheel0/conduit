@@ -137,6 +137,8 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
+    show clearReadChatThreads;
 
 export 'package:conduit_core/providers/storage_providers.dart';
 

@@ -8,8 +8,6 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearChannelThread;
 
 part 'channel_providers.g.dart';
 
@@ -200,8 +198,6 @@ class ChannelsList extends _$ChannelsList {
   /// the channel is unknown or already read so it never triggers a rebuild
   /// without a real change.
   void markRead(String channelId) {
-    // Each visit, as the page opens: what came since it was last open goes.
-    clearChannelThread(ref, channelId);
     final current = state.value;
     if (current == null) return;
     var changed = false;
