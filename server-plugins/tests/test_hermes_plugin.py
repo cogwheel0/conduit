@@ -862,6 +862,27 @@ def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(
     assert env.relay.requests == []
 
 
+def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
+    # The lookup runs on the two send threads every profile shares: a reply
+    # nobody watches must not hold one while Hermes writes `state.db`.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(3))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    writer = sqlite3.connect(env.home / "state.db")
+    writer.execute("BEGIN EXCLUSIVE")
+    caplog.set_level(logging.INFO)
+    try:
+        started = time.monotonic()
+        _turn(env, platform="api_server", session="api-2")
+        waited = time.monotonic() - started
+    finally:
+        writer.rollback()
+        writer.close()
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
+    assert waited < env.hooks.LINEAGE_BUSY_TIMEOUT + env.hooks.LINEAGE_BUDGET
+
+
 def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env):
     # An app that watches the chat's first session, in a chat Hermes compressed
     # some 180 times.

@@ -45,6 +45,10 @@ _MISSING: Any = object()
 # How far up a compressed chat's lineage a reply's session is matched to a watch: Hermes's own
 # bound for the same walks (real lineages run some 180 deep).
 MAX_LINEAGE_HOPS = 1000
+# The lookup runs on the send threads every profile in the process shares, for replies nobody may
+# watch: a busy `state.db` (seconds) or a walk past its budget reads as no watch, never as a wait.
+LINEAGE_BUSY_TIMEOUT = 0.05
+LINEAGE_BUDGET = 0.1
 
 
 # The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
@@ -182,11 +186,14 @@ def watched_session(home: Path, session_id: str, store: Store, now: float) -> Op
     if not path.is_file():
         return None
     try:
-        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=0.5)
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
         try:
             # One indexed lookup per hop, stopping at the first watched ancestor; `seen` guards a cycle.
             current, seen = session_id, {session_id}
+            deadline = time.monotonic() + LINEAGE_BUDGET
             for _ in range(MAX_LINEAGE_HOPS):
+                if time.monotonic() > deadline:
+                    return None
                 row = conn.execute(_COMPRESSION_PARENT_SQL, (current,)).fetchone()
                 if row is None or row[0] in seen:
                     return None
