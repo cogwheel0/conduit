@@ -95,6 +95,10 @@ void main() {
       check(
         plan.single.fireAt,
       ).equals(_now.add(const Duration(minutes: 60 - calendarDefaultAlertMinutes)));
+      // Known by the key Open WebUI alerts the start by.
+      check(
+        plan.single.dedupKey,
+      ).equals('calendar:a:${_nowNs + 60 * _minuteNs}');
     });
 
     test('an alert time that already passed is due now', () {
@@ -185,15 +189,6 @@ void main() {
   });
 
   group('one alert per event start', () {
-    test('a reminder is known by the key Open WebUI alerts the start by', () {
-      final plan = _plan([_event('a', startInMinutes: 60)]);
-
-      check(
-        plan.single.dedupKey,
-      ).equals('calendar:a:${_nowNs + 60 * _minuteNs}');
-      check(calendarAlertDedupKey('a', 5)).equals('calendar:a:5');
-    });
-
     test('a pushed alert shows unless this device\'s own reminder for it '
         'has gone off', () {
       final handedOver = {
