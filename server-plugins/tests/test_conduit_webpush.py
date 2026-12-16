@@ -99,6 +99,10 @@ def test_headers():
     assert reply["TTL"] == "86400"
     assert reply["Content-Encoding"] == "aes128gcm"
     assert wp.headers("test", b"\x00" * 16, "test:n")["TTL"] == "300"
+    # A waiting prompt travels with a reply's hints, so the relay can't tell them apart.
+    waiting = wp.headers("waiting", b"\x00" * 16, "hermes:s:waiting:r")
+    assert (waiting["TTL"], waiting["Urgency"]) == (reply["TTL"], reply["Urgency"])
+    assert wp.TTL["waiting"] == wp.TTL["reply"]
 
 
 @pytest.mark.parametrize("case", _load("preview_cases.json")["cases"], ids=lambda c: c["name"])
@@ -187,6 +191,13 @@ def test_links_with_parentheses_in_the_target():
 def test_build_validates_and_caps():
     with pytest.raises(ValueError):
         cp.build("poke", "owui", ids={}, title="", body="", dedup_key="x")
+    waiting = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="",
+                       dedup_key="hermes:s:waiting:r", group="hermes:s")
+    assert (waiting["k"], waiting["b"]) == ("waiting", "")
+    # A prompt's text never leaves the server, whatever a sender passes.
+    leaky = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="rm -rf ~/work",
+                     dedup_key="hermes:s:waiting:r", group="hermes:s")
+    assert leaky["b"] == ""
     with pytest.raises(ValueError):
         cp.build("reply", "telegram", ids={}, title="", body="", dedup_key="x")
     for dedup_key in ("", None, 7):

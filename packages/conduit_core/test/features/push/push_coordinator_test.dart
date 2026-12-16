@@ -1802,12 +1802,12 @@ void main() {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await pumpEventQueue();
-
       final config = h.platform.config!;
       check(config.enabled).isTrue();
       check(config.sound).isTrue();
-      check(config.enabledKinds)
-          .deepEquals(['reply', 'reply_failed', 'channel', 'cron', 'test']);
+      check(
+        config.enabledKinds,
+      ).deepEquals('reply reply_failed channel cron test waiting'.split(' '));
       check(config.scopeLabels).deepEquals({
         _owui.scope: 'ada@example.com',
         _hermes.scope: 'Home Hermes',

@@ -173,7 +173,7 @@ def topic(auth: bytes, dedup_key: str) -> str:
     return b64u_encode(digest)[:22]
 
 
-TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300}
+TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300, "waiting": 86400}
 
 
 def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:

@@ -84,6 +84,9 @@ AppNotification? appNotificationFromCp1(
     case 'test':
       kind = NotificationKind.pushTest;
       sourceId = nonce ?? '';
+    case 'waiting':
+      kind = NotificationKind.chatWaiting;
+      sourceId = fromOpenWebUi ? id('chat') : id('session');
     default:
       return null;
   }
@@ -95,7 +98,8 @@ AppNotification? appNotificationFromCp1(
     title: kind == NotificationKind.channelMessage
         ? _channelTitle(author ?? '', title ?? '')
         : title ?? '',
-    body: body ?? '',
+    // A waiting prompt's text stays on the server: the device writes its line.
+    body: kind == NotificationKind.chatWaiting ? '' : body ?? '',
     sourceId: sourceId,
     dedupKey: parsedScope.dedupKey(dedupKey),
     group: group == null || group.isEmpty ? null : group,

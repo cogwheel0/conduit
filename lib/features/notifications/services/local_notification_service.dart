@@ -226,9 +226,7 @@ class LocalNotificationService
     if (!_initialized) await initialize();
 
     final l10n = currentAppLocalizations();
-    final title = notification.title.isNotEmpty
-        ? notification.title
-        : l10n.notificationDefaultTitle;
+    final title = notificationDisplayTitle(notification, l10n);
     final body = notificationDisplayBody(notification, l10n);
 
     final androidDetails = AndroidNotificationDetails(
@@ -539,14 +537,27 @@ LocalNotificationService localNotificationService(Ref ref) {
   return service;
 }
 
+/// The title a notification is shown with: its own, or when it has none, a
+/// waiting chat's line or the generic one, as the push receivers write them.
+String notificationDisplayTitle(
+  AppNotification notification,
+  AppLocalizations l10n,
+) => switch (notification.kind) {
+  _ when notification.title.isNotEmpty => notification.title,
+  NotificationKind.chatWaiting => l10n.pushWaitingTitle,
+  _ => l10n.notificationDefaultTitle,
+};
+
 /// The text a notification is shown with: its body, or for a failed reply
-/// without one, that the reply failed. The system notification and the
-/// in-app banner both say it.
+/// without one, that the reply failed; for a waiting chat, always the
+/// device's own line. The system notification and the in-app banner both
+/// say it.
 String notificationDisplayBody(
   AppNotification notification,
   AppLocalizations l10n,
-) =>
-    notification.body.isEmpty &&
-        notification.kind == NotificationKind.replyFailed
-    ? l10n.notificationReplyFailedBody
-    : notification.body;
+) => switch (notification.kind) {
+  NotificationKind.chatWaiting => l10n.notificationWaitingBody,
+  NotificationKind.replyFailed when notification.body.isEmpty =>
+    l10n.notificationReplyFailedBody,
+  _ => notification.body,
+};

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Builds a simulator push from a cp/1 test vector, wrapped as the relay sends it.
+"""Builds an APNs push from a cp/1 test vector, wrapped as the relay sends it.
 
     python3 tool/push/make_apns.py > test.apns
     xcrun simctl push booted app.cogwheel.conduit.debug test.apns
 
+The simulator does not run the notification service extension for
+`simctl push`, so there these payloads show the relay alert's generic text
+("Conduit", "New notification"). The extension's logic is exercised by
+`swift test --package-path ios/ConduitPushCore`.
+
 Debug builds seed the vectors' debug subscription (sid
-Y29uZHVpdC1kZWJ1Zy12MQ), and only the `test` case is encrypted to it, so
-`test` is the one that decrypts on the simulator. Every other case keeps the
-sid and key it was generated with; the app doesn't know them, so it shows
-those as the passive generic notification, which exercises the unknown-sid
-path. See docs/push/PROTOCOL.md section 5 for the relay's APNs payload.
+Y29uZHVpdC1kZWJ1Zy12MQ). Only the `test` and `hermes_waiting` cases are
+encrypted to it, so where the extension runs (a device), with push switched
+on, those two decrypt; every other case keeps the sid and key it was
+generated with and shows as the passive generic notification. See
+docs/push/PROTOCOL.md section 5 for the relay's APNs payload.
 
 Standard library only.
 """

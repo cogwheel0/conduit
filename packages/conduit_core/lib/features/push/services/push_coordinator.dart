@@ -2106,9 +2106,8 @@ class PushCoordinator extends _$PushCoordinator {
   /// What the platform shows pushes with, from the master toggle, the
   /// notification settings, the opted-out targets and their labels.
   ///
-  /// The notifications switch belongs to each Open WebUI account (it mirrors
-  /// that account's server setting), so an account that has it off is a
-  /// disabled scope rather than a reason to drop every push.
+  /// Each Open WebUI account has its own notifications switch (its server
+  /// setting): one that is off disables that scope, not every push.
   PushDisplayConfig displayConfig() {
     final app = ref.read(appSettingsProvider);
     final targets = _targets ?? const <PushTarget>[];
@@ -2127,6 +2126,7 @@ class PushCoordinator extends _$PushCoordinator {
         if (app.notificationChannelEnabled) 'channel',
         if (app.notificationScheduledEnabled) 'cron',
         'test',
+        'waiting',
       ],
       disabledScopes: [
         for (final target in targets)
