@@ -126,6 +126,10 @@ sealed class AppNotification with _$AppNotification {
     /// so the two never duplicate each other.
     required String dedupKey,
 
+    /// The thread a channel message is in: the id of the message the thread
+    /// is under, so a tap opens the channel there. Null outside a thread.
+    String? threadId,
+
     /// The conversation this belongs to, for grouping (`chat:<chatId>`,
     /// `channel:<channelId>`, `hermes:<sessionId>`, `cron:<jobId>`), when
     /// known.

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_tap.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:test/test.dart';
 
@@ -101,6 +102,20 @@ void main() {
       final n = mapCase('owui_reply_failed');
       check(n.kind).equals(NotificationKind.replyFailed);
       check(n.sourceId).equals('4f1c2a7e');
+    });
+
+    test('a reply in a channel thread opens the channel at that thread', () {
+      final n = mapCase('owui_channel_thread');
+      check(n.kind).equals(NotificationKind.channelMessage);
+      check(n.sourceId).equals('ch-9');
+      check(n.threadId).equals('m-40');
+      // The thread reaches the tap, which a notification's payload carries.
+      String? tapped(AppNotification n) =>
+          NotificationTap.tryDecode(NotificationTap.encode(n))!.thread;
+      check(tapped(n)).equals('m-40');
+      // One outside a thread names none.
+      check(mapCase('owui_channel_unicode').threadId).isNull();
+      check(tapped(mapCase('owui_channel_unicode'))).isNull();
     });
 
     test('a channel message names its author and channel', () {

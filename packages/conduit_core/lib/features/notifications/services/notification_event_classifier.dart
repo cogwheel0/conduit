@@ -129,6 +129,8 @@ class NotificationEventClassifier {
       dedupKey:
           '$scope|channel:$channelId:${messageId ?? _contentDigest(content)}',
       group: 'channel:$channelId',
+      // A reply in a thread: its tap opens the thread, as the push's does.
+      threadId: _asNonEmptyString(data['parent_id']),
       sharesPushDedupKey: messageId != null,
     );
   }

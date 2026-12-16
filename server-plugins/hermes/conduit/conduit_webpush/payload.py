@@ -16,7 +16,7 @@ from . import webpush
 KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
 SOURCES = ("owui", "hermes")
 _NO_BODY = ("waiting", "cron_failed")
-ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64

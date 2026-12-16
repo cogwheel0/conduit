@@ -108,6 +108,7 @@ AppNotification? appNotificationFromCp1(
         : body ?? '',
     sourceId: sourceId,
     dedupKey: parsedScope.dedupKey(dedupKey),
+    threadId: kind == NotificationKind.channelMessage ? id('thread') : null,
     group: group == null || group.isEmpty ? null : group,
   );
 }

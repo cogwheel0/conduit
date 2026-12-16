@@ -261,7 +261,7 @@ from . import webpush
 KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
 SOURCES = ("owui", "hermes")
 _NO_BODY = ("waiting", "cron_failed")
-ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64
@@ -1294,7 +1294,7 @@ class Event:
         note = cp.build(
             "channel",
             SOURCE,
-            ids={"channel": channel_id, "msg": message_id},
+            ids={"channel": channel_id, "msg": message_id, "thread": thread or None},
             title=title,
             body=_preview(_attr(message, "content") or data.get("content_preview")),
             author=sender or None,

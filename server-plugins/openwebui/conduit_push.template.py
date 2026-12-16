@@ -917,7 +917,7 @@ class Event:
         note = cp.build(
             "channel",
             SOURCE,
-            ids={"channel": channel_id, "msg": message_id},
+            ids={"channel": channel_id, "msg": message_id, "thread": thread or None},
             title=title,
             body=_preview(_attr(message, "content") or data.get("content_preview")),
             author=sender or None,

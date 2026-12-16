@@ -8,7 +8,8 @@ import 'notification_scope.dart';
 /// The payload is JSON. Version 2, which this app writes:
 /// `{"v": 2, "kind": "chat_completion", "sourceId": "…", "scope": "owui:…",
 /// "group": "chat:…"}`, with `kind` a [NotificationKindWireName.wireName] and
-/// `group` optional. Version 1, written before notifications knew their
+/// `group` and `thread` (a channel message's thread) optional. Version 1,
+/// written before notifications knew their
 /// account, is `{"kind": "chatCompletion", "sourceId": "…"}`; it has no
 /// [scope] and points into the active account.
 class NotificationTap {
@@ -17,6 +18,7 @@ class NotificationTap {
     required this.sourceId,
     this.scope,
     this.group,
+    this.thread,
   });
 
   NotificationTap.fromNotification(AppNotification notification)
@@ -25,6 +27,7 @@ class NotificationTap {
         sourceId: notification.sourceId,
         scope: notification.scope,
         group: notification.group,
+        thread: notification.threadId,
       );
 
   static const int version = 2;
@@ -37,6 +40,9 @@ class NotificationTap {
   final String? scope;
 
   final String? group;
+
+  /// The thread a channel message is in ([AppNotification.threadId]).
+  final String? thread;
 
   static NotificationTap? tryDecode(String? payload) {
     if (payload == null || payload.isEmpty) return null;
@@ -52,6 +58,7 @@ class NotificationTap {
       if (kind == null) return null;
       final scope = map['scope'];
       final group = map['group'];
+      final thread = map['thread'];
       // A version 2 tap names its account; without one it can't be opened
       // in the right place.
       if (map['v'] is int && (map['v'] as int) >= 2) {
@@ -64,6 +71,7 @@ class NotificationTap {
         sourceId: sourceId,
         scope: scope is String ? scope : null,
         group: group is String && group.isNotEmpty ? group : null,
+        thread: thread is String && thread.isNotEmpty ? thread : null,
       );
     } catch (_) {
       return null;
@@ -76,5 +84,6 @@ class NotificationTap {
     'sourceId': notification.sourceId,
     'scope': notification.scope,
     'group': ?notification.group,
+    'thread': ?notification.threadId,
   });
 }

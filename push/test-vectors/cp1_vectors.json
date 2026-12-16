@@ -97,6 +97,37 @@
       "topic": "ZKSCPnhI7lPNWXDcC_s8xl"
     },
     {
+      "name": "owui_channel_thread",
+      "sid": "nHHQuGJA3F3q3j27_qWgpQ",
+      "scope": "owui:acct-2",
+      "ua_private": "HyQQV_-5wCVborN5-atHTnRwq8VVxxDwjKMIiyu1wXw",
+      "ua_public": "BFF-8RvLg26flystnrPzHASxHdMpqZni9RE9v0W28htHKrestD4LwQU4GFlMqOddPmiYEPS_oEJn9cSulM8mNzg",
+      "auth": "A9VYh4DxecdcUx7PApdDVA",
+      "as_private": "VJRjMEO3XtqDNeVyTQPMdbE2icGrvBI_7ShkqM9Kzak",
+      "salt": "Za0N9toHxjKYL805rla4bg",
+      "payload": {
+        "v": 1,
+        "k": "channel",
+        "src": "owui",
+        "ids": {
+          "channel": "ch-9",
+          "msg": "m-43",
+          "thread": "m-40"
+        },
+        "t": "#général",
+        "b": "Count me in",
+        "ts": 1760000000,
+        "dk": "channel:ch-9:m-43",
+        "g": "channel:ch-9",
+        "a": "Zoë 🦊"
+      },
+      "plaintext": "eyJ2IjoxLCJrIjoiY2hhbm5lbCIsInNyYyI6Im93dWkiLCJpZHMiOnsiY2hhbm5lbCI6ImNoLTkiLCJtc2ciOiJtLTQzIiwidGhyZWFkIjoibS00MCJ9LCJ0IjoiI2fDqW7DqXJhbCIsImIiOiJDb3VudCBtZSBpbiIsInRzIjoxNzYwMDAwMDAwLCJkayI6ImNoYW5uZWw6Y2gtOTptLTQzIiwiZyI6ImNoYW5uZWw6Y2gtOSIsImEiOiJab8OrIPCfpooifQ",
+      "body": "Za0N9toHxjKYL805rla4bgAAEABBBFkMVXh12BoGq5FECH-sFnwYJXA8jsoU2A-pHaVpCAx_U0UlMY8AvSAzNzfwv5K-G41qKMNfeP53mpuKvC7QUXJHODMc_78Pv-kch7XRk2qYlSEbxloAY6tgA80BhxAALipxsxJHSPbWegDq7DsMffZcNPa2cY3thvfxctonmpHpAWkWWCyqwFhUogHPSDuYfWeMHAsdi_J44HedGDKMsJZzEZbPTx7usx7AN0Husr7-a8gbqBD3Ms82g1s248NP2zPByqv8s9_Ac40NYUXZC6-GdQLo-BPWCRISRbl58BQRZranp777BmSNeX-ryjTYcVZbzp4ob_HNBvvhWgSMKKs4-3jHDUgAshphaQZBorEFBFOOdEmsjmUB9AA3MLlx6qOXB2HexP10uOiPuYaruWoeSg3Em9wgI8T5oEt2HREG7ly0JRzFHfsO2R1ZjeEzyNudagKFR1_VfaWL10Z-VgnhxRAKj02VcFi1nSkDFibpNatUFuV6801WdP3BEFfx5-rW5UyAykdVu0iIv4injYP2lscrkcbTZ7drfevKAUtIW4V9u65s-ppuZHjIFYN9tqN9FWuJQCzk-2TNzFRjDyuFEhye_N1jOb32MJ4beXCrbxsTnZuGNOMhM1QFBpCcvA3m-jjCR3RiLlv-LZyzbZyMsaLkt-SB_M65RaqMF31_0t04ahd_9LQO8DYmmFXeIpNCwuKYGFK-2asj5Rwqm3ivBMarz0CBzUaFmzFwbWkINZkXQOLnLJD_ooDe4eAEZg",
+      "bucket": 512,
+      "app_dedup_key": "owui:acct-2|channel:ch-9:m-43",
+      "topic": "YG2HD9fo8YlmFBPMyoFewt"
+    },
+    {
       "name": "hermes_reply",
       "sid": "aWiTJEZqX0R8FSw8z9Tz_w",
       "scope": "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",

@@ -59,7 +59,7 @@ The plaintext is compact UTF-8 JSON:
 | `v` | int | Always `1`. Devices drop any other version. |
 | `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `cron_failed` (a scheduled task's run failed; `b` is always empty), `test`, or `waiting` (a chat waits for the user's answer; `b` is always empty) |
 | `src` | string | `owui` or `hermes` |
-| `ids` | object | Any of `chat`, `msg`, `channel`, `session`, `turn`, `job`, `run` (strings) |
+| `ids` | object | Any of `chat`, `msg`, `channel`, `thread`, `session`, `turn`, `job`, `run` (strings). `thread` is the message a channel thread is under, on a reply in that thread; a device that does not know it opens the channel. |
 | `t` | string | Title, at most 100 code points. May be empty. |
 | `b` | string | Plain-text preview, at most 200 code points. May be empty. |
 | `a` | string | Optional author (channel messages), at most 64 code points |
