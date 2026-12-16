@@ -127,6 +127,81 @@ void _hermesWatchClientTests() {
       held.complete();
     });
 
+    // What the retired server said never counts for the one an edit put in
+    // its place, however late it answers.
+    test('an address edit mid-read keeps the old plugin version out', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      String? version() => h.state.targets[_hermes.scope]!.pluginVersion;
+      check(version()).equals('1.0.0');
+      final held = Completer<void>();
+      h.gateway
+        ..pluginVersion = '1.1.1'
+        ..helloHeld = held.future;
+      await h.coordinator.watchHermesSession('conn-1', 's-1');
+      await h.until(() => h.gateway.ops.last == 'hello');
+      check(
+        h.container.read(hermesPushWatchesProvider).isWatched('conn-1', 's-1'),
+      ).isTrue();
+      // The new address can't be reached, so nothing learns its version.
+      h.factory.openErrors[_hermes.scope] = const PushBackendException(
+        PushFailure(PushFailureReason.serverUnreachable),
+      );
+      h.setTargets([
+        const HermesPushTarget(
+          connectionId: 'conn-1',
+          label: 'Home Hermes',
+          baseUrl: 'https://hermes-new.test',
+          mode: HermesBackendMode.responsesApi,
+          credentialsRevision: 'rev-1',
+        ),
+      ]);
+      await h.until(() => h.status(_hermes.scope) == PushStatus.failed);
+      check(version()).isNull();
+      check(
+        h.container.read(hermesPushWatchesProvider).isWatched('conn-1', 's-1'),
+      ).isFalse();
+      held.complete();
+      await pumpEventQueue();
+      check(version()).isNull();
+    });
+
+    test('an edit from a legacy dashboard forgets its wire', () async {
+      const legacy = HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home Hermes',
+        baseUrl: 'https://hermes.test',
+        mode: HermesBackendMode.desktopGateway,
+        credentialsRevision: 'rev-1',
+      );
+      final h = await _Harness.start(targets: [legacy], realHermes: true);
+      h.gateway.pluginVersion = '1.1.1';
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      watches.sessionAuthority('conn-1', live: false);
+      check(h.coordinator.watchHermesSession('conn-1', 's-1')).isNull();
+      await h.until(() => watches.isWatched('conn-1', 's-1'));
+
+      const gateway = HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home Hermes',
+        baseUrl: 'https://hermes-gateway.test',
+        mode: HermesBackendMode.desktopGateway,
+        credentialsRevision: 'rev-1',
+      );
+      h.setTargets([gateway]);
+      await h.until(() {
+        final now = h.target(legacy.scope);
+        return now.target == gateway &&
+            now.status == PushStatus.on &&
+            now.pluginVersion == '1.1.1';
+      });
+      check(watches.sessionAuthority('conn-1')).isNull();
+      check(watches.isWatched('conn-1', 's-1')).isFalse();
+      // Its first turn waits for its watch, as on any session authority.
+      check(h.coordinator.watchHermesSession('conn-1', 's-1')).isNotNull();
+    });
+
     const moved = HermesPushTarget(
       connectionId: 'conn-1',
       label: 'Home Hermes',

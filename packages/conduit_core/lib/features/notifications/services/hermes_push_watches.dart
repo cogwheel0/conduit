@@ -51,6 +51,13 @@ class HermesPushWatches {
     return _sessionAuthority[connectionId];
   }
 
+  /// Forgets [connectionId]'s watches and wire: the connection now points
+  /// at another server, profile or key.
+  void forget(String connectionId) {
+    _until.removeWhere((key, _) => key.startsWith('$connectionId|'));
+    _sessionAuthority.remove(connectionId);
+  }
+
   static String _key(String connectionId, String sessionId) =>
       '$connectionId|$sessionId';
 }

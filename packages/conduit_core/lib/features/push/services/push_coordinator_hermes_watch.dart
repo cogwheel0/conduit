@@ -32,14 +32,35 @@ extension on PushCoordinator {
         hermesPluginWatchesAnySession(pluginVersion);
   }
 
+  /// Forgets what each Hermes connection moved to another server, profile
+  /// or key (or removed) learned from its old one: its watches, its wire and
+  /// its versions. A watch or version read still in flight is ignored.
+  void _retireMovedHermesTargets(
+    Iterable<Object?> previous,
+    Map<String, PushTarget> current,
+  ) {
+    for (final before in previous) {
+      if (before is! HermesPushTarget ||
+          current[before.scope]?.serverIdentity == before.serverIdentity) {
+        continue;
+      }
+      _watchClients.retire(before.scope);
+      _hermesWatches.forget(before.connectionId);
+      _setTarget(before.scope, (t) => t.copyWith(clearServerVersions: true));
+    }
+  }
+
   Future<void> _sendHermesWatch(
     HermesPushTarget target,
     String sessionId,
   ) async {
+    final generation = _watchClients.generation(target.scope);
+    bool stale() => _watchClients.generation(target.scope) != generation;
     try {
       final backend = await _watchClients.forTarget(target);
       if (backend is! HermesPushBackend) return;
       await backend.watch(sessionId);
+      if (stale()) return;
       // The plugin's watch runs out on the server's clock, counted from when
       // the request reached it: the minute's margin keeps this one inside it.
       _hermesWatches.record(
@@ -49,7 +70,7 @@ extension on PushCoordinator {
       );
       // Not awaited: a reply ending meanwhile already counts as watched, and
       // a first turn's wait ends with the watch.
-      unawaited(_readHermesPluginVersion(target, backend));
+      unawaited(_readHermesPluginVersion(target, backend, stale));
     } catch (error) {
       PushCoordinator._log('push-hermes-watch-failed', error);
     }
@@ -58,11 +79,12 @@ extension on PushCoordinator {
   Future<void> _readHermesPluginVersion(
     HermesPushTarget target,
     HermesPushBackend backend,
+    bool Function() stale,
   ) async {
     if (!_watchClients.versionReadDue(target.scope, _now())) return;
     try {
       final version = (await backend.probe()).pluginVersion;
-      if (version == null) return;
+      if (version == null || stale()) return;
       _setTarget(target.scope, (t) => t.copyWith(pluginVersion: version));
     } catch (error) {
       PushCoordinator._log('push-hermes-version-read-failed', error);
