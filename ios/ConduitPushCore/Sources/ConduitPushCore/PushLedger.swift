@@ -76,6 +76,10 @@ public final class PushLedger {
   }
 
   public static let retention: TimeInterval = 3 * 24 * 60 * 60
+  /// How long before its alert a pending reminder is still taken over: the
+  /// extension removes it moments after this claim, but a reminder due
+  /// sooner could alert first, so it is left to alert and the push listed.
+  public static let takeOverLead: TimeInterval = 5
   public static let calendarRetention: TimeInterval = 15 * 24 * 60 * 60
 
   static func retention(of key: String) -> TimeInterval {
@@ -165,7 +169,7 @@ public final class PushLedger {
       // The id stays, so the app's second claim can find out its copy lost.
       existing.pushDelivered = true
       entries[key] = existing
-      if let alertsAt = existing.alertsAt, alertsAt > timestamp {
+      if let alertsAt = existing.alertsAt, alertsAt > timestamp + Self.takeOverLead {
         return .takesOverPending(localId)
       }
       return .replacesLocal(localId)
@@ -180,8 +184,9 @@ public final class PushLedger {
   private func mutate<Result>(
     _ body: (inout [String: Entry], Double) -> Result
   ) throws -> Result {
-    let timestamp = now().timeIntervalSince1970
-    return try file.update { entries in
+    try file.update { entries in
+      // Read under the lock: a reminder may alert while another process holds it.
+      let timestamp = now().timeIntervalSince1970
       entries = entries.filter { $0.value.claimedAt >= timestamp - Self.retention(of: $0.key) }
       return body(&entries, timestamp)
     }

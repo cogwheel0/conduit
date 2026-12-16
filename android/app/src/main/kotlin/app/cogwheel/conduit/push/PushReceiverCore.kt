@@ -30,12 +30,14 @@ interface PushDelivery {
  * (docs/push/PROTOCOL.md section 7):
  *
  * 1. Find the subscription by sid. Unknown sids are dropped.
- * 2. Decrypt and parse `cp/1`. Anything malformed is dropped.
+ * 2. Decrypt and parse `cp/1`. Anything malformed is dropped, as is a dedup
+ *    key of the calendar form on another kind, or the reverse.
  * 3. Drop it if the user turned push, this kind or this account off.
  * 4. Claim the dedup key, unless something already showed this message.
  * 5. In the foreground, Dart decides (banner or nothing); it routes the push
  *    as already claimed. Otherwise, or when Dart does not take it, post. A
- *    quiet one is posted, never handed to Dart, which would alert.
+ *    quiet one is posted, never handed to Dart, which would alert, and so is
+ *    one in place of the app's pending reminder, which it then takes back.
  *
  * Removing an account and changing settings happen on the main thread, so
  * steps 1 and 3 run again there, right before claiming and before posting.
@@ -69,6 +71,12 @@ class PushReceiverCore(
             }
         }
 
+        // Only a calendar alert may reach a calendar claim, and only through
+        // one: a push of another kind could otherwise take the app's reminder.
+        if ((payload.kind == PushPayload.KIND_CALENDAR) != payload.dedupKey.startsWith("calendar:")) {
+            return delivery.dropped("dedup key does not match its kind")
+        }
+
         if (currentContent(sid, scope, payload) == null) return
 
         val key = payload.appDedupKey(scope)
@@ -80,19 +88,25 @@ class PushReceiverCore(
                 delivery.dropped("already shown")
                 return@runOnMain
             }
-            // Once this push has alerted, the reminder it took over goes.
-            val shown: () -> Unit = {
-                if (claim is PushClaim.TakesOverPending) delivery.cancelLocal(claim.localNotificationId)
+            if (claim is PushClaim.TakesOverPending) {
+                // In place of the app's reminder: posted as the reminder would
+                // be, since Dart may show nothing in the foreground. The
+                // reminder keeps the start until the push is shown.
+                post(key, scope, payload, content) {
+                    ledger.takeOver(key, claim.localNotificationId)
+                    delivery.cancelLocal(claim.localNotificationId)
+                }
+                return@runOnMain
             }
             if (delivery.canForwardToApp() && !content.quiet) {
                 delivery.forwardToApp(sid, scope, payload.json) { taken ->
-                    if (taken) return@forwardToApp shown()
+                    if (taken) return@forwardToApp
                     // And again: Dart may have taken a while to answer.
                     val latest = currentContent(sid, scope, payload)
-                    if (latest == null) ledger.release(key) else post(key, scope, payload, latest, shown)
+                    if (latest == null) ledger.release(key) else post(key, scope, payload, latest)
                 }
             } else {
-                post(key, scope, payload, content, shown)
+                post(key, scope, payload, content)
             }
         }
     }
@@ -103,7 +117,7 @@ class PushReceiverCore(
         scope: String,
         payload: PushPayload,
         content: PushNotificationContent,
-        shown: () -> Unit,
+        shown: () -> Unit = {},
     ) {
         if (delivery.post(scope, payload, content)) return shown()
         delivery.dropped("not posted")

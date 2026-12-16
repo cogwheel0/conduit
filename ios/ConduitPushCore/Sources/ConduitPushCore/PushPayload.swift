@@ -113,6 +113,8 @@ public enum PushUserInfoKey {
   public static let scope = "conduit_scope"
   /// `true` on a repeat of a notification already shown, shown again quietly.
   public static let repeated = "conduit_repeat"
+  /// Set on a push that alerts in place of the app's pending reminder.
+  public static let alertsForReminder = "conduit_alerts_for_reminder"
 }
 
 /// The relay's APNs envelope, before decryption.
@@ -208,6 +210,11 @@ public enum PushNotificationUserInfo {
     } else {
       userInfo.removeValue(forKey: PushUserInfoKey.repeated)
     }
+    if delivery.takesOverReminder, !repeated {
+      userInfo[PushUserInfoKey.alertsForReminder] = true
+    } else {
+      userInfo.removeValue(forKey: PushUserInfoKey.alertsForReminder)
+    }
     return userInfo
   }
 
@@ -217,6 +224,7 @@ public enum PushNotificationUserInfo {
     var userInfo = original
     userInfo.removeValue(forKey: PushUserInfoKey.tap)
     userInfo.removeValue(forKey: PushUserInfoKey.repeated)
+    userInfo.removeValue(forKey: PushUserInfoKey.alertsForReminder)
     if let scope {
       userInfo[PushUserInfoKey.scope] = scope
     } else {

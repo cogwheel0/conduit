@@ -116,6 +116,12 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
       return true
     }
     let shown = Self.fallbackPresentation(for: content)
+    // In place of a reminder it took back: shown as the reminder would be,
+    // since Dart may show nothing (in-app banners off).
+    if content.userInfo[PushUserInfoKey.alertsForReminder] as? Bool == true {
+      present(shown)
+      return true
+    }
     onMain {
       guard let flutterApi = self.flutterApi else {
         present(shown)

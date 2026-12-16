@@ -71,6 +71,12 @@ final class PushLedgerTests: XCTestCase {
     now = alertsAt
     XCTAssertEqual(try ledger.claimForPush("fired"), .replacesLocal("8"))
     XCTAssertEqual(try ledger.claimForPush("fired"), .duplicate)
+
+    // A reminder due within moments may alert before it can be taken back:
+    // the push leaves the alert to it.
+    XCTAssertTrue(
+      try ledger.claimReminder("due", localNotificationId: "9", alertsAt: now.addingTimeInterval(2)))
+    XCTAssertEqual(try ledger.claimForPush("due"), .replacesLocal("9"))
   }
 
   func testTheAppsOwnPendingClaimCanBeRenewedOrGivenBack() throws {

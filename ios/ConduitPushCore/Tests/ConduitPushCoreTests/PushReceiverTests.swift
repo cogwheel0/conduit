@@ -235,6 +235,48 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertEqual(beforeReminder.replacesLocalNotificationId, "1234")
     XCTAssertFalse(beforeReminder.presentation.quiet)
     XCTAssertTrue(beforeReminder.presentation.playsSound)
+    // In the foreground too it alerts as the reminder would, not as the app
+    // chooses: it is not handed to the app, whose in-app banner may be off.
+    XCTAssertFalse(afterReminder.takesOverReminder)
+    XCTAssertTrue(beforeReminder.takesOverReminder)
+    let shown = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: beforeReminder, tapKey: nil, repeated: false)
+    XCTAssertEqual(shown[PushUserInfoKey.alertsForReminder] as? Bool, true)
+    let listed = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: afterReminder, tapKey: nil, repeated: false)
+    XCTAssertNil(listed[PushUserInfoKey.alertsForReminder])
+  }
+
+  func testOnlyACalendarPushWithACalendarKeyMayTouchACalendarClaim() throws {
+    let record = try keys.create(scope: "owui:acct-1")
+    let calendarKey = "owui:acct-1|calendar:e1:100"
+    let chatKey = "owui:acct-1|chat:c1:m1"
+    let later = Date().addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder(calendarKey, localNotificationId: "7", alertsAt: later))
+    XCTAssertTrue(try ledger.claim(chatKey, localNotificationId: "8"))
+    let before = ledger.entries()
+
+    for plaintext in [
+      #"{"v":1,"k":"reply","dk":"calendar:e1:100","t":"Not a calendar alert"}"#,
+      #"{"v":1,"k":"calendar","dk":"chat:c1:m1","t":"Standup"}"#,
+    ] {
+      let body = try TestWebPush.encrypt(Data(plaintext.utf8), to: record)
+      let outcome = receiver.receive(
+        userInfo: ["cp": ["v": 1, "s": record.sid, "d": body.base64URLEncodedString()]])
+      XCTAssertEqual(outcome, .reject(.invalidPayload, scope: "owui:acct-1"), plaintext)
+    }
+    XCTAssertEqual(ledger.entries(), before)
+  }
+
+  func testAPushIsNotPublishedOnceItsSubscriptionIsGone() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertTrue(receiver.isStillSubscribed(delivered))
+
+    // Signed out in the app while the extension held the content.
+    try keys.delete(sid: vector.sid)
+    XCTAssertFalse(receiver.isStillSubscribed(delivered))
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {

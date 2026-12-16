@@ -83,9 +83,21 @@ class PushLedger internal constructor(
         val localId = existing.localNotificationId
         val alertsAt = existing.alertsAtMillis
         if (!existing.heldByApp || localId == null || alertsAt == null || alertsAt <= now) return PushClaim.Duplicate
-        entries[key] = Claim(key, existing.claimedAtMillis, localId, alertsAt, pushDelivered = true)
-        persist(entries)
+        // Recorded by [takeOver] once the push is shown, not here.
         return PushClaim.TakesOverPending(localId)
+    }
+
+    /**
+     * Records that a push alerted for [key] in place of the app's pending
+     * reminder under [localNotificationId], once it was shown.
+     */
+    @Synchronized
+    fun takeOver(key: String, localNotificationId: String) {
+        val entries = load()
+        val existing = entries[key] ?: return
+        if (!existing.heldByApp || existing.localNotificationId != localNotificationId) return
+        entries[key] = Claim(key, existing.claimedAtMillis, localNotificationId, existing.alertsAtMillis, pushDelivered = true)
+        persist(entries)
     }
 
     /**
@@ -130,20 +142,14 @@ class PushLedger internal constructor(
     /**
      * Gives back a push's claim on [key] when its notification was not shown
      * after all, so the message can still show later. A claim the app took
-     * for its own notification stays, and gets back a pending reminder's that
-     * the push took over.
+     * for its own notification stays.
      */
     @Synchronized
     fun release(key: String) {
         val entries = load()
         val claim = entries[key] ?: return
-        when {
-            claim.localNotificationId == null -> entries.remove(key)
-            claim.pushDelivered -> entries[key] = Claim(
-                key, claim.claimedAtMillis, claim.localNotificationId, claim.alertsAtMillis,
-            )
-            else -> return
-        }
+        if (claim.localNotificationId != null) return
+        entries.remove(key)
         persist(entries)
     }
 

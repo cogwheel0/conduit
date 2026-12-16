@@ -50,6 +50,9 @@ public struct PushDelivery: Equatable {
   public let presentation: PushPresentation
   /// The app's own notification for the same item, to remove first.
   public let replacesLocalNotificationId: String?
+  /// It alerts in place of the app's reminder, still pending, that it takes
+  /// back: shown as the reminder would be, never left to the app to decide.
+  public var takesOverReminder: Bool = false
 }
 
 public enum PushReceiveOutcome: Equatable {
@@ -114,6 +117,12 @@ public final class PushReceiver {
       try? configStore.recordVerifiedNonce(nonce, sid: record.sid)
     }
 
+    // Only a calendar alert may reach a calendar claim, and only through
+    // one: a push of another kind could otherwise take the app's reminder.
+    guard (payload.kind == .calendar) == payload.dedupKey.hasPrefix("calendar:") else {
+      return .reject(.invalidPayload, scope: record.scope)
+    }
+
     let config = configStore.load()
     guard config.allows(payload.kind, scope: record.scope) else {
       return .reject(.switchedOff, scope: record.scope)
@@ -143,14 +152,27 @@ public final class PushReceiver {
       replacedId = localId
     }
 
-    let delivery = PushDelivery(
+    var delivery = PushDelivery(
       sid: record.sid,
       scope: record.scope,
       payload: payload,
       presentation: presentation,
       replacesLocalNotificationId: replacedId
     )
+    if case .takesOverPending = claim { delivery.takesOverReminder = true }
     return claim == .duplicate ? .duplicate(delivery) : .deliver(delivery)
+  }
+
+  /// Whether the delivery's subscription is still on the device. Checked
+  /// right before its content is handed to iOS: a sign-out in the app may
+  /// have removed it since the push was read.
+  public func isStillSubscribed(_ delivery: PushDelivery) -> Bool {
+    do {
+      return try keys.record(sid: delivery.sid) != nil
+    } catch {
+      // Unreadable is not removed: the Keychain was just read.
+      return true
+    }
   }
 
   /// The config for text shown without content.

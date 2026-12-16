@@ -528,12 +528,7 @@ class CalendarReminderScheduler {
       } else {
         planned.remove(existing.key);
         await _notifications.cancelScheduled(existing.id);
-        await _release(
-          existing.scope,
-          existing.eventId,
-          existing.startAtNs,
-          existing.id,
-        );
+        await _releaseCancelled(existing);
         if (stale()) break;
       }
     }
@@ -664,6 +659,15 @@ class CalendarReminderScheduler {
   Future<void> _takeBackScheduled(ScheduledCalendarReminder reminder) async {
     await _notifications.cancelScheduled(reminder.id);
     await _forgetDelivered(reminder.scope, reminder.key);
+    await _releaseCancelled(reminder);
+  }
+
+  /// Gives back the claim of [reminder], just cancelled, if it was cancelled
+  /// before its time: one cancelled later may have alerted, so its claim
+  /// stays and a push for that start is only listed.
+  Future<void> _releaseCancelled(ScheduledCalendarReminder reminder) async {
+    final fireAt = reminder.fireAt;
+    if (fireAt == null || !fireAt.isAfter(clock.now())) return;
     await _release(
       reminder.scope,
       reminder.eventId,

@@ -250,8 +250,10 @@ the same body to it. The connector instance is the `sid`.
    and claims each one's key in the shared ledger with the time the reminder
    alerts. A push for that occurrence (step 5) after that time does not alert
    again, even after the reminder was dismissed: iOS lists it quietly in the
-   reminder's place, and Android drops it. One before that time alerts, and
-   the device takes the pending reminder back. A
+   reminder's place, and Android drops it. One before that time alerts as the
+   reminder would, also in the foreground, and the device takes the pending
+   reminder back. Only a `calendar` push may carry a `calendar:` dedup key,
+   and it must: a push that breaks this is not shown with content. A
    reminder whose key a push claimed first is not scheduled, and one the
    device takes back before it alerts gives its claim back. Calendar claims
    are kept 15 days.

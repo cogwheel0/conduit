@@ -58,8 +58,16 @@ final class NotificationService: UNNotificationServiceExtension {
     lock.withLock { bestAttempt = Self.passive(original, config: config) }
 
     let filtering = PushSharedContainer.isFilteringEnabled()
+    // Signed out in the app since the push was read: its content stays unshown.
+    let signedOut = { (delivery: PushDelivery) -> Bool in
+      guard !receiver.isStillSubscribed(delivery) else { return false }
+      Self.log.notice("Push's subscription is gone, drop: \(filtering, privacy: .public)")
+      self.finish(with: filtering ? UNNotificationContent() : Self.passive(original, config: config))
+      return true
+    }
     switch receiver.receive(userInfo: original.userInfo) {
     case .deliver(let delivery):
+      if signedOut(delivery) { return }
       if let localId = delivery.replacesLocalNotificationId {
         // The ledger now says a push took over, so if the app has not
         // posted its copy yet, it removes it after posting. A reminder still
@@ -70,6 +78,7 @@ final class NotificationService: UNNotificationServiceExtension {
       }
       finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
     case .duplicate(let delivery):
+      if signedOut(delivery) { return }
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")
       finish(
         with: filtering

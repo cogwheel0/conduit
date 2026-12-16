@@ -49,7 +49,9 @@ class PushLedgerTest {
         assertTrue(ledger.claimReminder("fired", "8", alertsAt))
 
         assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("pending"))
-        // The app's next claim finds the push alerted, and takes its reminder back.
+        // Shown: the app's next claim finds the push alerted, and takes its
+        // reminder back.
+        ledger.takeOver("pending", "7")
         assertFalse(ledger.claimReminder("pending", "7", alertsAt))
 
         now = alertsAt
@@ -77,13 +79,21 @@ class PushLedgerTest {
 
         // A take-over that was not shown gives the reminder its claim back; one
         // that was shown is not the app's to give back.
+        // A push's take-over is only recorded once it was shown: until then
+        // the reminder's claim stands as it was, and no release removes it.
         val pending = "owui:a|calendar:e:2"
         assertTrue(reread.claimReminder(pending, "3", later))
         assertEquals(PushClaim.TakesOverPending("3"), reread.claimForPush(pending))
         reread.release(pending)
-        assertTrue(reread.claimReminder(pending, "3", later))
-        assertEquals(PushClaim.TakesOverPending("3"), reread.claimForPush(pending))
+        val held = reread.claimsFor("owui:a").single { it.key == pending }
+        assertEquals("3", held.localNotificationId)
+        assertEquals(later, held.alertsAtMillis)
+        assertFalse(held.pushDelivered)
+
+        // Shown: the push's for good, and not the app's to give back.
+        reread.takeOver(pending, "3")
         reread.releaseReminder(pending, "3")
+        assertFalse(reread.claimReminder(pending, "3", later))
         assertEquals(PushClaim.Duplicate, ledger(file).claimForPush(pending))
     }
 

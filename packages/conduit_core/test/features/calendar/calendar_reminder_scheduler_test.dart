@@ -715,6 +715,16 @@ void main() {
       h.enabled = true;
       await h.sync();
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+
+      // Taken back only after its time, it may have alerted meanwhile: its
+      // claim stays, so the push for that start is only listed.
+      h
+        ..now = _now.add(const Duration(minutes: 51))
+        ..enabled = false;
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNotNull();
+      check(h.ledger.push(_key('a', 60), h.now)).isFalse();
     });
 
     test('an account with notifications off unschedules only its own '
@@ -866,7 +876,7 @@ void main() {
       h.signedIn = [(scope: _scope, userId: _me)];
       await h.sync();
       check(h.ledger.idOf(_key('later', 60))).isNotNull();
-      await h.scheduler.signedOut(_scope);
+      await withClock(Clock(() => h.now), () => h.scheduler.signedOut(_scope));
       check(h.notifications.keysIn(_scope)).isEmpty();
       check(h.ledger.idOf(_key('later', 60))).isNull();
     });
