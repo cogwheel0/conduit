@@ -238,7 +238,7 @@ class LocalNotificationService
     );
     final iosDetails = DarwinNotificationDetails(
       presentAlert: true,
-      presentBadge: true,
+      presentBadge: false,
       presentSound: playSound,
       threadIdentifier: notificationThreadOf(notification),
     );
@@ -433,7 +433,7 @@ class LocalNotificationService
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
-        presentBadge: true,
+        presentBadge: false,
         presentSound: playSound,
         threadIdentifier: '$scope|calendar',
       ),
