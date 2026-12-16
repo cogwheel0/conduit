@@ -93,6 +93,19 @@ def reply_payload(kind: str, session_id: str, turn_id: str, title: str, body: st
     )
 
 
+def waiting_payload(session_id: str, request_id: str, title: str) -> Dict[str, Any]:
+    """A ``waiting`` push: the chat's title only. The prompt's text never leaves this server; the
+    device writes its own line (PROTOCOL.md section 2)."""
+    return cp.build(
+        "waiting", SOURCE,
+        ids={"session": session_id},
+        title=title, body="",
+        dedup_key=f"hermes:{session_id}:waiting:{request_id}",
+        group=f"hermes:{session_id}",
+        clean=False,
+    )
+
+
 def cron_payload(job_id: str, run_id: str, title: str, body: str) -> Dict[str, Any]:
     """A ``cron`` push. Text that names no job, such as the agent's
     ``send_message`` or unwrapped output from Hermes's standalone lane, which
@@ -113,7 +126,7 @@ def payload_for_test(nonce: str) -> Dict[str, Any]:
 
 # -- sending ------------------------------------------------------------------
 
-def _wants(sub: Dict[str, Any], kind: str) -> bool:
+def wants(sub: Dict[str, Any], kind: str) -> bool:
     events = sub.get("events")
     if events is None:
         return kind in DEFAULT_EVENTS
@@ -157,7 +170,7 @@ def deliver(
     if only_sid is not None:
         targets = [s for s in subs if s.get("sid") == only_sid]
     else:
-        targets = [s for s in subs if _wants(s, kind)]
+        targets = [s for s in subs if wants(s, kind)]
     answers = [(s, post(s, push)) for s in targets]
     dead = [(s.get("sid"), s.get("endpoint")) for s, status in answers if status in DEAD_STATUSES]
     pruned = 0

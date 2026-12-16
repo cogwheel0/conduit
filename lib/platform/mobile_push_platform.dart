@@ -137,6 +137,11 @@ class MobilePushPlatform
         sound: config.sound,
         enabledKinds: List<String>.of(config.enabledKinds),
         disabledScopes: List<String>.of(config.disabledScopes),
+        scopeDisabledKinds: {
+          for (final MapEntry(:key, :value)
+              in config.scopeDisabledKinds.entries)
+            key: List<String>.of(value),
+        },
         scopeLabels: Map<String, String>.of(config.scopeLabels),
         showScopeLabel: config.showScopeLabel,
         strings: Map<String, String>.of(config.strings),
