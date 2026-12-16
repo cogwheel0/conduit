@@ -34,8 +34,9 @@ extension HermesServiceReadState on HermesService {
             await _changingRow(id, () async {
               final session = await _summary(id);
               _stillServer(generation);
-              _known[id] = await _setUnread(session, false);
+              final marked = await _setUnread(session, false);
               _stillServer(generation);
+              if (!_deleted.contains(id)) _known[id] = marked;
             });
           } on Object catch (error) {
             connection.stillCurrent(key);
@@ -78,6 +79,7 @@ extension HermesServiceReadState on HermesService {
     still();
     final api = _container.read(hermesApiServiceProvider);
     if (api == null) return const HermesSessions();
+    final began = _listBegins();
     final showScheduled = _container
         .read(appSettingsProvider)
         .hermesShowScheduledSessions;
@@ -98,7 +100,7 @@ extension HermesServiceReadState on HermesService {
       sessions: sessions,
       archived: archived,
       archivedFailed: archivedFailed,
-    ));
+    ), began);
   }
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
