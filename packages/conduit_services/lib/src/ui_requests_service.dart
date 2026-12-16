@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -615,6 +616,21 @@ final class UiRequestsService implements UiRequestPort {
       request: entry.request.copyWith(timeoutMs: timeout.inMilliseconds),
       answer: entry.answer,
     );
+    return true;
+  }
+
+  /// Puts [requestId] to the windows again with [detail], as the same
+  /// request: its answer, deadline and hold stay. Nothing is sent when its
+  /// detail is unchanged, or nothing waits for it.
+  bool refresh(String requestId, Map<String, dynamic> detail) {
+    final entry = _pending[requestId];
+    if (entry == null ||
+        const DeepCollectionEquality().equals(entry.request.detail, detail)) {
+      return false;
+    }
+    final request = entry.request.copyWith(detail: detail);
+    _pending[requestId] = (request: request, answer: entry.answer);
+    _events.emit(ConduitEventSpecs.uiRequest, request);
     return true;
   }
 

@@ -576,8 +576,13 @@ public final class ChatApprovalModel {
           ?? Self.libreChatTool(request).map(Shown.libreChatTool) ?? Self.libreChatQuestion(request).map(Shown.question)
           ?? Self.question(request).map(Shown.question)
       else { return }
-      waiting.removeAll { $0.request.requestId == shown.requestId }
-      waiting.append((againAfterFailing(shown, request), accounts))
+      let put = (request: againAfterFailing(shown, request), accounts: accounts)
+      // The same request put again (what it says changed) keeps its place.
+      if let place = waiting.firstIndex(where: { $0.request.requestId == shown.requestId }) {
+        waiting[place] = put
+      } else {
+        waiting.append(put)
+      }
       onChange?()
     case .event(_, .success(.uiSettled(let settled))):
       drop(settled.requestId)
