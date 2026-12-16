@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 try:  # POSIX only; Windows falls back to the in-process lock.
     import fcntl
@@ -184,5 +184,8 @@ class Store:
             return int(watches[session_id])
 
     def is_watched(self, session_id: str, now: Optional[float] = None) -> bool:
-        now = time.time() if now is None else now
-        return bool(session_id) and session_id in self._watches(now)
+        return bool(session_id) and session_id in self.watched(now)
+
+    def watched(self, now: Optional[float] = None) -> Set[str]:
+        """The sessions watched now."""
+        return set(self._watches(time.time() if now is None else now))

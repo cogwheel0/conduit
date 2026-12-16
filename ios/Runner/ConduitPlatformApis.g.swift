@@ -8073,7 +8073,7 @@ protocol PushHostApi {
   /// already claimed it. [localNotificationId] lets a later push replace a
   /// notification the app posted itself.
   func claimNotification(dedupKey: String, localNotificationId: String?) throws -> Bool
-  /// Removes delivered notifications that belong to [scope].
+  /// Removes delivered notifications of [scope], or of the thread it names.
   func cancelScope(scope: String) throws
   /// The push notification that launched the app, once.
   func takeLaunchTap() throws -> PlatformPushTap?
@@ -8240,7 +8240,7 @@ class PushHostApiSetup {
     } else {
       claimNotificationChannel.setMessageHandler(nil)
     }
-    /// Removes delivered notifications that belong to [scope].
+    /// Removes delivered notifications of [scope], or of the thread it names.
     let cancelScopeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelScope\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       cancelScopeChannel.setMessageHandler { message, reply in

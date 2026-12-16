@@ -17,6 +17,7 @@ import 'package:conduit_core/features/notifications/models/app_notification.dart
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 
 import 'package:conduit_core/features/notifications/models/notification_tap.dart';
+import 'package:conduit_core/features/notifications/services/notification_threads.dart';
 import 'package:conduit_core/features/notifications/services/notification_router.dart';
 
 export 'package:conduit_core/features/notifications/models/notification_tap.dart';
@@ -233,12 +234,13 @@ class LocalNotificationService
       icon: '@mipmap/ic_launcher',
       playSound: playSound,
       tag: notification.dedupKey,
+      groupKey: notificationThreadOf(notification),
     );
     final iosDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
       presentSound: playSound,
-      threadIdentifier: notificationThreadIdentifier(notification),
+      threadIdentifier: notificationThreadOf(notification),
     );
 
     try {
@@ -538,15 +540,3 @@ String notificationDisplayBody(
         notification.kind == NotificationKind.replyFailed
     ? l10n.notificationReplyFailedBody
     : notification.body;
-
-/// The iOS thread a notification is listed under: its group, scoped to the
-/// account that posted it, the same way the push extension builds it, so a
-/// local notification and a push for the same chat share one thread and two
-/// accounts never share one.
-@visibleForTesting
-String notificationThreadIdentifier(AppNotification notification) {
-  final group = notification.group;
-  return group == null || group.isEmpty
-      ? notification.scope
-      : '${notification.scope}|$group';
-}
