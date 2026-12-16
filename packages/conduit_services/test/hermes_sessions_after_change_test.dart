@@ -493,46 +493,70 @@ void main() {
     /// Ordering: a list read reads the conversations, then the archived;
     /// an archive lands between the two, so both pages hold the session.
     /// It is listed once, archived.
-    test('a session archived between the two page reads is listed '
-        'once', () async {
-      listing([
-        {'id': 'stored-1', 'title': 'Ferry times'},
-        {'id': 'stored-2', 'title': 'Tide tables'},
-      ]);
-      final (_, hermes) = await listedOnce(phone: false);
-      gateway.rest['GET /api/sessions'] = (uri, _) => (
-        200,
-        {
-          'sessions': uri.queryParameters['archived'] == 'only'
-              ? [
-                  {'id': 'stored-1', 'title': 'Ferry times', 'archived': true},
-                ]
-              : [
-                  {'id': 'stored-1', 'title': 'Ferry times'},
-                  {'id': 'stored-2', 'title': 'Tide tables'},
-                ],
-        },
-      );
-      final hold = gateway.holds['GET /api/sessions?archived=only'] = (
-        matches: (_) => true,
-        arrived: Completer<void>(),
-        release: Completer<void>(),
-      );
-      addTearDown(() {
-        if (!hold.release.isCompleted) hold.release.complete();
+    for (final archive in [true, false]) {
+      test('a session ${archive ? 'archived' : 'unarchived'} between the two '
+          'page reads is listed once', () async {
+        // Before: in the conversations if it is to be archived, in the
+        // archived otherwise.
+        gateway.rest['GET /api/sessions'] = (uri, _) {
+          final inArchived = uri.queryParameters['archived'] == 'only';
+          return (
+            200,
+            {
+              'sessions': [
+                if (inArchived != archive)
+                  {
+                    'id': 'stored-1',
+                    'title': 'Ferry times',
+                    'archived': !archive,
+                  },
+                if (!inArchived) {'id': 'stored-2', 'title': 'Tide tables'},
+              ],
+            },
+          );
+        };
+        final (_, hermes) = await listedOnce(phone: false);
+        // While it changes, each page holds it as it was when read.
+        gateway.rest['GET /api/sessions'] = (uri, _) {
+          final inArchived = uri.queryParameters['archived'] == 'only';
+          return (
+            200,
+            {
+              'sessions': [
+                {
+                  'id': 'stored-1',
+                  'title': 'Ferry times',
+                  'archived': inArchived,
+                },
+                if (!inArchived) {'id': 'stored-2', 'title': 'Tide tables'},
+              ],
+            },
+          );
+        };
+        final hold = gateway.holds['GET /api/sessions?archived=only'] = (
+          matches: (_) => true,
+          arrived: Completer<void>(),
+          release: Completer<void>(),
+        );
+        addTearDown(() {
+          if (!hold.release.isCompleted) hold.release.complete();
+        });
+        final reading = hermes.sessions();
+        await hold.arrived.future;
+
+        await hermes.update(
+          HermesSessionUpdate(id: 'stored-1', archived: archive),
+        );
+        hold.release.complete();
+        final listed = await reading;
+
+        expect(
+          ids(listed.sessions),
+          archive ? ['stored-2'] : ['stored-1', 'stored-2'],
+        );
+        expect(ids(listed.archived), archive ? ['stored-1'] : <String>[]);
       });
-      final reading = hermes.sessions();
-      await hold.arrived.future;
-
-      await hermes.update(
-        const HermesSessionUpdate(id: 'stored-1', archived: true),
-      );
-      hold.release.complete();
-      final listed = await reading;
-
-      expect(ids(listed.sessions), ['stored-2']);
-      expect(ids(listed.archived), ['stored-1']);
-    });
+    }
 
     test('with no list read yet, there is no list to answer with: the '
         "read's failure stands", () async {
