@@ -119,8 +119,10 @@ app_key="$(plutil -extract SUPublicEDKey raw -o - "$app_plist" 2>/dev/null || tr
 app_version="$(plutil -extract CFBundleShortVersionString raw -o - "$app_plist" 2>/dev/null || true)"
 app_min="$(plutil -extract LSMinimumSystemVersion raw -o - "$app_plist" 2>/dev/null || true)"
 # -force, as Sparkle's own unarchiver detaches: a system service may still be
-# reading the new volume. Everything needed is read by now.
-out="$(hdiutil detach -force "$mount" 2>&1)" || warn "hdiutil could not detach $mount: $out"
+# reading the new volume. Everything needed is read by now, so one that
+# fails or hangs only warns.
+out="$(hdiutil_within "$HDIUTIL_LIMIT" detach -force "$mount" 2>&1)" ||
+  warn "hdiutil could not detach $mount: $out"
 [ -n "$app_key" ] || die "the app in $(basename "$dmg") has no SUPublicEDKey (built without SPARKLE_PUBLIC_ED_KEY)"
 if [ "$app_key" != "$app_key_wanted" ]; then
   [ -z "$next_key" ] || die "the app in $(basename "$dmg") carries another key than --next-public-key"

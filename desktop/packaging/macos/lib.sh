@@ -37,27 +37,31 @@ move_aside() {
   fi
 }
 
+# How long one hdiutil call may run (hdiutil_within): a real create of the
+# app's image takes well under a minute.
+HDIUTIL_LIMIT=300
+
 # hdiutil_within LIMIT ARGS...: `hdiutil ARGS...`, killed once it has run
 # LIMIT seconds, which then fails saying so. macOS ships no `timeout`: a
-# watchdog in the background sleeps the limit, and is stopped when the call
-# ends first. The watchdog writes nowhere, or a caller's $(...) would wait
-# for its sleep to end.
+# watchdog in the background sleeps the limit, then kills the call. A call
+# that ends first stops the watchdog: paused first, so it starts nothing
+# more, then its sleep and itself, so no sleep is left behind. The watchdog
+# writes nowhere, or a caller's $(...) would wait for its sleep to end.
 hdiutil_within() {
   local limit="$1" call watchdog rc=0
   shift
   hdiutil "$@" &
   call=$!
   (
-    timer=""
-    trap '[ -z "$timer" ] || kill "$timer" 2>/dev/null; exit 1' TERM
-    sleep "$limit" &
-    timer=$!
-    wait "$timer" || exit 1
+    sleep "$limit"
     kill -KILL "$call" 2>/dev/null
   ) >/dev/null 2>&1 &
   watchdog=$!
   wait "$call" || rc=$?
-  kill "$watchdog" 2>/dev/null || true
+  if kill -STOP "$watchdog" 2>/dev/null; then
+    pkill -TERM -P "$watchdog" 2>/dev/null || true
+    kill -KILL "$watchdog" 2>/dev/null || true
+  fi
   if wait "$watchdog"; then
     echo "hdiutil: no answer in $limit s, stopped"
     return 1
@@ -82,10 +86,10 @@ hdiutil_retry() {
     before="$2"
     shift 2
   fi
-  local what="$1" tries=6 pause=2 limit=300 try out
+  local what="$1" tries=6 pause=2 try out
   shift
   for ((try = 1; ; try++)); do
-    out="$(hdiutil_within "$limit" "$@" 2>&1)" && return 0
+    out="$(hdiutil_within "$HDIUTIL_LIMIT" "$@" 2>&1)" && return 0
     [ "$try" -lt "$tries" ] || die "hdiutil could not $what ($tries tries): $out"
     warn "hdiutil could not $what (try $try of $tries), trying again in $pause s: $out"
     sleep "$pause"
