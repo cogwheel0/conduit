@@ -396,23 +396,32 @@ void main() {
     final output = [
       thought('r1'),
       clock('clock_1'),
-      thought('r_mid'),
+      clock('clock_2'),
       _call(),
       _result(_accepted),
+      clock('clock_3'),
       thought('r2'),
-      clock('clock_2'),
     ];
-    final blocks = assistantMessageBlocks(
-      ChatMessage(
-        id: 'msg-chart-groups',
-        role: 'assistant',
-        content: _content(output),
-        output: output.map(Map<String, dynamic>.of).toList(),
-        timestamp: DateTime.utc(2026, 12, 16),
-      ),
-      streaming: false,
-    );
-    final markdown = blocks.whereType<AssistantMarkdownBlock>().toList();
+    List<AssistantMarkdownBlock> blocksOf(List<Map<String, Object?>> items) =>
+        assistantMessageBlocks(
+          ChatMessage(
+            id: 'msg-chart-groups',
+            role: 'assistant',
+            content: _content(items),
+            output: items.map(Map<String, dynamic>.of).toList(),
+            timestamp: DateTime.utc(2026, 12, 16),
+          ),
+          streaming: items.length < output.length,
+        ).whereType<AssistantMarkdownBlock>().toList();
+
+    /// Each tool call's group id.
+    Map<String, String?> groups(List<AssistantMarkdownBlock> blocks) => {
+      for (final block in blocks)
+        if (block.block case ToolCallsMessageBlock(:final calls))
+          for (final call in calls) call.id: block.group?.id,
+    };
+
+    final markdown = blocksOf(output);
     final drawing = markdown.singleWhere(
       (block) => block.visualizations.isNotEmpty,
     );
@@ -421,9 +430,26 @@ void main() {
       drawing.visualizations['call_1']?.state,
       VisualizationState.accepted,
     );
-    final grouped = markdown.where((block) => block.group != null).toList();
-    expect(grouped, isNotEmpty);
-    expect({for (final block in grouped) block.group!.id}.length, 2);
+    expect(groups(markdown), {
+      'clock_1': '0',
+      'clock_2': '0',
+      'call_1': null,
+      'clock_3': '3',
+    });
+
+    // While it streams in, a call's group keeps its id.
+    final ids = <String, Set<String>>{};
+    for (var length = 1; length <= output.length; length++) {
+      final frame = groups(blocksOf(output.sublist(0, length)));
+      for (final MapEntry(:key, :value) in frame.entries) {
+        if (value != null) (ids[key] ??= {}).add(value);
+      }
+    }
+    expect(ids, {
+      'clock_1': {'0'},
+      'clock_2': {'0'},
+      'clock_3': {'3'},
+    });
   });
 
   group('its state', () {
