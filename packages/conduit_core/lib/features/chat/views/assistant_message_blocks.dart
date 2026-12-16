@@ -251,9 +251,27 @@ final class AssistantStatusBlock extends AssistantBlock {
 /// A piece of the content: text, reasoning, tool calls, a code-interpreter
 /// run or another section, normalised for a plain markdown renderer.
 final class AssistantMarkdownBlock extends AssistantBlock {
-  const AssistantMarkdownBlock(this.block);
+  const AssistantMarkdownBlock(this.block, {this.group});
 
   final MessageBlock block;
+
+  /// The group the block shows in, under one header with the blocks next to
+  /// it; null when it shows on its own.
+  final AssistantSectionGroup? group;
+}
+
+/// Reasoning, tool calls and code-interpreter runs with nothing between
+/// them, shown as one group under one header, as Open WebUI 0.14 shows them
+/// (`groupSectionsOf` and `sectionsFormGroup` in conduit_markdown).
+@immutable
+final class AssistantSectionGroup {
+  const AssistantSectionGroup({required this.id, required this.summary});
+
+  /// The same on every block of the group and while the answer grows: the
+  /// place of its first block among the answer's content.
+  final String id;
+
+  final SectionGroupSummary summary;
 }
 
 /// A compaction Open WebUI's server ran while it wrote the answer, in its
@@ -586,7 +604,57 @@ List<AssistantBlock> _assemble({
     if (offered.isNotEmpty) blocks.add(AssistantFollowUpsBlock(offered));
   }
 
-  return List<AssistantBlock>.unmodifiable(blocks);
+  return List<AssistantBlock>.unmodifiable(_withSectionGroups(blocks));
+}
+
+/// [blocks], with each content block of a run of sections that shows as one
+/// group carrying that group.
+List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
+  List<GroupSection>? sectionsAt(int index) => switch (blocks[index]) {
+    AssistantMarkdownBlock(:final block) => groupSectionsOf(block),
+    _ => null,
+  };
+  final result = <AssistantBlock>[];
+  var content = 0;
+  var index = 0;
+  while (index < blocks.length) {
+    final first = sectionsAt(index);
+    if (first == null) {
+      final block = blocks[index++];
+      if (block is AssistantMarkdownBlock ||
+          block is AssistantCompactionBlock) {
+        content++;
+      }
+      result.add(block);
+      continue;
+    }
+    final sections = [...first];
+    var end = index + 1;
+    for (; end < blocks.length; end++) {
+      final next = sectionsAt(end);
+      if (next == null) break;
+      sections.addAll(next);
+    }
+    if (sectionsFormGroup(sections)) {
+      final group = AssistantSectionGroup(
+        id: '$content',
+        summary: SectionGroupSummary.of(sections),
+      );
+      for (final block in blocks.sublist(index, end)) {
+        result.add(
+          AssistantMarkdownBlock(
+            (block as AssistantMarkdownBlock).block,
+            group: group,
+          ),
+        );
+      }
+    } else {
+      result.addAll(blocks.sublist(index, end));
+    }
+    content += end - index;
+    index = end;
+  }
+  return result;
 }
 
 /// An answer's [output] cut at its compactions, rendered once for that

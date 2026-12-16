@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-8fa63724340c"
+public let protocolVersion = "wire-a2314e509ed1"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6515,7 +6515,8 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 /// 3. [status] -- at most one;
 /// 4. the content, in the order it was written: [text], [alert],
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
-///    of each;
+///    of each; reasoning, tool calls and code-interpreter runs with nothing
+///    between them may show as one group ([MessageBlockDto.group]);
 /// 5. [error] -- at most one;
 /// 6. [codeExecution] -- one per execution;
 /// 7. [sources] -- at most one;
@@ -6530,7 +6531,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// [MessageBlockDto.done], [MessageBlockDto.pending] and
   /// [MessageBlockDto.body]. Collapsed by default.
   case reasoning
-  /// Tool calls that sit next to each other, shown as one group:
+  /// Tool calls that sit directly next to each other:
   /// [MessageBlockDto.calls].
   case toolCalls
   /// A code-interpreter run written into the content, or Open WebUI's own
@@ -6935,6 +6936,10 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var changedFiles: [ChangedFileDto]?
   /// `error`: a Hermes failure as Hermes classified it, for its card.
   public var hermesError: HermesErrorDto?
+  /// `reasoning`, `toolCalls`, `codeInterpreter`: the group the block
+  /// shows in, under one header with the blocks next to it that carry the
+  /// same group; absent when it shows on its own.
+  public var group: SectionGroupDto?
 
   public init(
     kind: MessageBlockKind,
@@ -6960,7 +6965,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     followUps: [String]? = nil,
     embeds: [EmbedDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
-    hermesError: HermesErrorDto? = nil
+    hermesError: HermesErrorDto? = nil,
+    group: SectionGroupDto? = nil
   ) {
     self.kind = kind
     self.markdown = markdown
@@ -6986,6 +6992,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = embeds
     self.changedFiles = changedFiles
     self.hermesError = hermesError
+    self.group = group
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -7013,6 +7020,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case embeds
     case changedFiles
     case hermesError
+    case group
   }
 
   public init(from decoder: Decoder) throws {
@@ -7041,6 +7049,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
+    self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -7069,6 +7078,108 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
+    try container.encodeIfPresent(self.group, forKey: .group)
+  }
+}
+
+/// Reasoning, tool calls and code-interpreter runs with nothing between
+/// them, shown as one group under one header that opens to them, as Open
+/// WebUI 0.14 shows them (its `ConsecutiveDetailsGroup`). Closed at first; a
+/// call that [ToolCallDto.waiting] shows under the header while it is
+/// closed. Every block of a group carries the same value.
+public struct SectionGroupDto: Codable, Equatable, Sendable {
+  /// The same while the answer grows: a key for the group's open state.
+  public var id: String
+  /// Which section still runs, for the header to name it (a reasoning
+  /// section's or a call's own title): its place among the group's
+  /// sections, each tool call counted on its own. Absent when none runs:
+  /// the header then sums the group up.
+  public var step: Int?
+  /// The tools called that ran or run (not waiting, not refused), by name,
+  /// in the order first called.
+  public var tools: [ToolCountDto]
+  /// Code-interpreter runs in the group.
+  public var analyses: Int
+  /// Tool calls that failed.
+  public var failed: Int
+  /// Tool calls the user refused.
+  public var denied: Int
+
+  public init(
+    id: String,
+    step: Int? = nil,
+    tools: [ToolCountDto] = [],
+    analyses: Int = 0,
+    failed: Int = 0,
+    denied: Int = 0
+  ) {
+    self.id = id
+    self.step = step
+    self.tools = tools
+    self.analyses = analyses
+    self.failed = failed
+    self.denied = denied
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case step
+    case tools
+    case analyses
+    case failed
+    case denied
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.step = try container.decodeIfPresent(Int.self, forKey: .step)
+    self.tools = try container.decodeIfPresent([ToolCountDto].self, forKey: .tools) ?? []
+    self.analyses = try container.decodeIfPresent(Int.self, forKey: .analyses) ?? 0
+    self.failed = try container.decodeIfPresent(Int.self, forKey: .failed) ?? 0
+    self.denied = try container.decodeIfPresent(Int.self, forKey: .denied) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.step, forKey: .step)
+    try container.encode(self.tools, forKey: .tools)
+    try container.encode(self.analyses, forKey: .analyses)
+    try container.encode(self.failed, forKey: .failed)
+    try container.encode(self.denied, forKey: .denied)
+  }
+}
+
+/// A tool a [SectionGroupDto] called, and how many times.
+public struct ToolCountDto: Codable, Equatable, Sendable {
+  /// The tool's name; may be empty (hosts say "tool").
+  public var name: String
+  public var count: Int
+
+  public init(
+    name: String = "",
+    count: Int = 1
+  ) {
+    self.name = name
+    self.count = count
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case count
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 1
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.count, forKey: .count)
   }
 }
 
@@ -7109,6 +7220,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// [name] is a title the model wrote (a sub-agent's task): shown as
   /// written, where a tool's id is read as words.
   public var nameIsTitle: Bool
+  /// Waits on the user to allow or answer it ([status] `pending`, `queued`
+  /// or `requires_approval`): kept in sight while its group is closed.
+  public var waiting: Bool
 
   public init(
     id: String = "",
@@ -7123,7 +7237,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     embeds: String? = nil,
     shownEmbeds: [EmbedDto] = [],
     label: String? = nil,
-    nameIsTitle: Bool = false
+    nameIsTitle: Bool = false,
+    waiting: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -7138,6 +7253,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.shownEmbeds = shownEmbeds
     self.label = label
     self.nameIsTitle = nameIsTitle
+    self.waiting = waiting
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -7154,6 +7270,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case shownEmbeds
     case label
     case nameIsTitle
+    case waiting
   }
 
   public init(from decoder: Decoder) throws {
@@ -7171,6 +7288,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.shownEmbeds = try container.decodeIfPresent([EmbedDto].self, forKey: .shownEmbeds) ?? []
     self.label = try container.decodeIfPresent(String.self, forKey: .label)
     self.nameIsTitle = try container.decodeIfPresent(Bool.self, forKey: .nameIsTitle) ?? false
+    self.waiting = try container.decodeIfPresent(Bool.self, forKey: .waiting) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -7188,6 +7306,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encode(self.shownEmbeds, forKey: .shownEmbeds)
     try container.encodeIfPresent(self.label, forKey: .label)
     try container.encode(self.nameIsTitle, forKey: .nameIsTitle)
+    try container.encode(self.waiting, forKey: .waiting)
   }
 }
 
@@ -55465,6 +55584,7 @@ public enum Conformance {
     "RpcError",
     "RunCode",
     "SavedCredentialsResult",
+    "SectionGroupDto",
     "SelectModel",
     "SendTurn",
     "SendTurnAccepted",
@@ -55558,6 +55678,7 @@ public enum Conformance {
     "TerminalWatching",
     "TextAppend",
     "ToolCallDto",
+    "ToolCountDto",
     "ToolSummary",
     "TurnBlocks",
     "TurnCompleted",
@@ -56304,6 +56425,7 @@ public enum Conformance {
     case "RpcError": return try json.roundTrip(RpcError.self)
     case "RunCode": return try json.roundTrip(RunCode.self)
     case "SavedCredentialsResult": return try json.roundTrip(SavedCredentialsResult.self)
+    case "SectionGroupDto": return try json.roundTrip(SectionGroupDto.self)
     case "SelectModel": return try json.roundTrip(SelectModel.self)
     case "SendTurn": return try json.roundTrip(SendTurn.self)
     case "SendTurnAccepted": return try json.roundTrip(SendTurnAccepted.self)
@@ -56397,6 +56519,7 @@ public enum Conformance {
     case "TerminalWatching": return try json.roundTrip(TerminalWatching.self)
     case "TextAppend": return try json.roundTrip(TextAppend.self)
     case "ToolCallDto": return try json.roundTrip(ToolCallDto.self)
+    case "ToolCountDto": return try json.roundTrip(ToolCountDto.self)
     case "ToolSummary": return try json.roundTrip(ToolSummary.self)
     case "TurnBlocks": return try json.roundTrip(TurnBlocks.self)
     case "TurnCompleted": return try json.roundTrip(TurnCompleted.self)

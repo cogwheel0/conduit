@@ -269,7 +269,10 @@ final class MessageBlocks {
           ),
       ],
     ),
-    AssistantMarkdownBlock(:final block) => _markdownDto(block),
+    AssistantMarkdownBlock(:final block, :final group) =>
+      group == null
+          ? _markdownDto(block)
+          : _markdownDto(block).copyWith(group: _groupDto(group)),
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
@@ -362,6 +365,7 @@ final class MessageBlocks {
             ),
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
             nameIsTitle: call.nameIsTitle,
+            waiting: md.toolCallWaitsOnUser(call.status, done: call.done),
           ),
       ],
     ),
@@ -396,6 +400,21 @@ final class MessageBlocks {
       pending: block.pending,
     ),
   };
+
+  static SectionGroupDto _groupDto(AssistantSectionGroup group) {
+    final summary = group.summary;
+    return SectionGroupDto(
+      id: group.id,
+      step: summary.step,
+      tools: <ToolCountDto>[
+        for (final tool in summary.tools)
+          ToolCountDto(name: tool.name, count: tool.count),
+      ],
+      analyses: summary.analyses,
+      failed: summary.failed,
+      denied: summary.denied,
+    );
+  }
 
   static MessageBlockDto _reasoningDto(md.ReasoningMessageBlock block) {
     final title = block.title;

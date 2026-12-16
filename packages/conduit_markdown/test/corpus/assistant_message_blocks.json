@@ -751,7 +751,8 @@
         "durationSeconds": 1,
         "done": true,
         "pending": false,
-        "body": "short"
+        "body": "short",
+        "standalone": true
       },
       {
         "kind": "text",
@@ -796,7 +797,8 @@
             "files": null,
             "embeds": null
           }
-        ]
+        ],
+        "standalone": true
       },
       {
         "kind": "text",

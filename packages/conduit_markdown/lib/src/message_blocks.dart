@@ -160,6 +160,7 @@ final class ReasoningMessageBlock extends MessageBlock {
     required this.done,
     required this.pending,
     required this.body,
+    this.standalone = false,
   });
 
   /// The `<summary>` text, entity-decoded and trimmed (often "Thinking…" or
@@ -179,6 +180,11 @@ final class ReasoningMessageBlock extends MessageBlock {
 
   /// The reasoning markdown.
   final String body;
+
+  /// Never grouped with the sections next to it (`groupSectionsOf`): its
+  /// `</details>` has text after it on the same line, which the mobile
+  /// renderer parses as a block of its own around the section.
+  final bool standalone;
 
   /// The header, resolved the way Open WebUI's `Collapsible.svelte` and the
   /// mobile renderer do: "Thought for…" only once the block is done and
@@ -234,6 +240,7 @@ final class ReasoningMessageBlock extends MessageBlock {
     'done': done,
     'pending': pending,
     'body': body,
+    if (standalone) 'standalone': true,
   };
 
   @override
@@ -243,11 +250,12 @@ final class ReasoningMessageBlock extends MessageBlock {
       other.durationSeconds == durationSeconds &&
       other.done == done &&
       other.pending == pending &&
-      other.body == body;
+      other.body == body &&
+      other.standalone == standalone;
 
   @override
   int get hashCode =>
-      Object.hash(summary, durationSeconds, done, pending, body);
+      Object.hash(summary, durationSeconds, done, pending, body, standalone);
 }
 
 /// One tool call inside a [ToolCallsMessageBlock].
@@ -394,13 +402,16 @@ final class MessageToolCall {
   String toString() => 'MessageToolCall(${toJson()})';
 }
 
-/// Tool calls that sit next to each other in the message, shown as one
-/// group (one call is a group of one).
+/// Tool calls that sit directly next to each other in the message. Each
+/// call is a section of its own in a group (`groupSectionsOf`).
 final class ToolCallsMessageBlock extends MessageBlock {
-  ToolCallsMessageBlock(List<MessageToolCall> calls)
+  ToolCallsMessageBlock(List<MessageToolCall> calls, {this.standalone = false})
     : calls = List<MessageToolCall>.unmodifiable(calls);
 
   final List<MessageToolCall> calls;
+
+  /// As [ReasoningMessageBlock.standalone].
+  final bool standalone;
 
   @override
   MessageBlockKind get kind => MessageBlockKind.toolCalls;
@@ -409,11 +420,13 @@ final class ToolCallsMessageBlock extends MessageBlock {
   Map<String, Object?> toJson() => {
     'kind': kind.name,
     'calls': [for (final call in calls) call.toJson()],
+    if (standalone) 'standalone': true,
   };
 
   @override
   bool operator ==(Object other) {
     if (other is! ToolCallsMessageBlock) return false;
+    if (other.standalone != standalone) return false;
     if (other.calls.length != calls.length) return false;
     for (var index = 0; index < calls.length; index++) {
       if (other.calls[index] != calls[index]) return false;
@@ -422,7 +435,7 @@ final class ToolCallsMessageBlock extends MessageBlock {
   }
 
   @override
-  int get hashCode => Object.hashAll(calls);
+  int get hashCode => Object.hash(standalone, Object.hashAll(calls));
 }
 
 /// A code-interpreter run.
@@ -434,6 +447,7 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
     required this.done,
     required this.pending,
     this.run,
+    this.standalone = false,
   });
 
   /// The code from the block's leading fence; empty when it has none.
@@ -456,6 +470,9 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
   /// tool's result); null for any other output, which stays markdown.
   final CodeInterpreterRun? run;
 
+  /// As [ReasoningMessageBlock.standalone].
+  final bool standalone;
+
   @override
   MessageBlockKind get kind => MessageBlockKind.codeInterpreter;
 
@@ -468,6 +485,7 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
     'done': done,
     'pending': pending,
     if (run != null) 'run': run!.toJson(),
+    if (standalone) 'standalone': true,
   };
 
   @override
@@ -478,10 +496,12 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
       other.output == output &&
       other.done == done &&
       other.pending == pending &&
-      other.run == run;
+      other.run == run &&
+      other.standalone == standalone;
 
   @override
-  int get hashCode => Object.hash(code, language, output, done, pending, run);
+  int get hashCode =>
+      Object.hash(code, language, output, done, pending, run, standalone);
 }
 
 /// A code-interpreter run's output as Open WebUI's server keeps it, read for
