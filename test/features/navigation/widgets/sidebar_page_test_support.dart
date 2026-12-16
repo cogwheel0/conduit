@@ -146,7 +146,6 @@ Widget sidebarTestBuildHarness({
   SidebarTestTestConversationPagination? pagination,
   SidebarTestTestArchivedConversationPagination? archivedPagination,
   bool showPinned = true,
-  bool showRecent = true,
   bool showArchived = false,
   List<Folder> folders = const [],
   List<TerminalServerInfo>? terminalServers,
@@ -378,10 +377,6 @@ Widget sidebarTestBuildHarness({
       ),
       // ignore: scoped_providers_should_specify_dependencies
       showFoldersProvider.overrideWith(SidebarTestTestShowFoldersNotifier.new),
-      // ignore: scoped_providers_should_specify_dependencies
-      showRecentProvider.overrideWith(
-        () => SidebarTestTestShowRecentNotifier(showRecent),
-      ),
       showArchivedProvider.overrideWith(
         () => SidebarTestTestShowArchivedNotifier(showArchived),
       ),
@@ -953,15 +948,6 @@ class SidebarTestTestNotesShowPinnedNotifier extends NotesShowPinnedNotifier {
 class SidebarTestTestNotesShowRecentNotifier extends NotesShowRecentNotifier {
   @override
   bool build() => true;
-}
-
-class SidebarTestTestShowRecentNotifier extends ShowRecentNotifier {
-  SidebarTestTestShowRecentNotifier(this.initialValue);
-
-  final bool initialValue;
-
-  @override
-  bool build() => initialValue;
 }
 
 class SidebarTestTestShowArchivedNotifier extends ShowArchivedNotifier {

@@ -35,6 +35,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'conversation_tile.dart';
 import 'create_folder_dialog.dart';
 import 'folder_tree_guides.dart';
+import 'sidebar_date_sections.dart';
 import 'sidebar_section_header.dart';
 
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
@@ -84,7 +85,8 @@ class ChatsDrawer extends ConsumerStatefulWidget {
 class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     with
         AutomaticKeepAliveClientMixin,
-        SidebarTabScrollRegistration<ChatsDrawer> {
+        SidebarTabScrollRegistration<ChatsDrawer>,
+        RebuildsOnDayChange<ChatsDrawer> {
   @override
   bool get wantKeepAlive => true;
   late final TextEditingController _sidebarSearchController;
@@ -814,7 +816,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
           final showPinned = ref.watch(showPinnedProvider);
           final showFolders = ref.watch(showFoldersProvider);
-          final showRecent = ref.watch(showRecentProvider);
           final showArchived = _archivedShownHere();
           if (showArchived != conversationsNotifier.archivedChatsVisible()) {
             _queueArchivedVisibilitySync(showArchived);
@@ -830,7 +831,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               ? ref.watch(expandedFoldersProvider)
               : const <String, bool>{};
           _hasVisiblePaginatedRows =
-              (showRecent && regular.isNotEmpty) ||
+              regular.isNotEmpty ||
               (showFolders &&
                   foldersEnabled &&
                   _hasVisibleFolderConversationRows(
@@ -878,7 +879,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
             ..._recentSectionSlivers(
               regular,
               sections: sections,
-              showRecent: showRecent,
               foldersEnabled: foldersEnabled,
               folders: folders,
             ),
@@ -967,7 +967,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
         final showPinned = ref.watch(showPinnedProvider);
         final showFolders = ref.watch(showFoldersProvider);
-        final showRecent = ref.watch(showRecentProvider);
         final hasVisibleFolders = foldersEnabled && folders.isNotEmpty;
 
         final sections = _SectionSequence(context);
@@ -1004,7 +1003,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           ..._recentSectionSlivers(
             regular,
             sections: sections,
-            showRecent: showRecent,
             foldersEnabled: foldersEnabled,
             folders: folders,
           ),
@@ -1091,34 +1089,23 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     ];
   }
 
-  /// Chats outside Pinned and Folders, under one Recent header that
-  /// collapses them.
+  /// Chats outside Pinned and Folders, under their date headers.
   List<Widget> _recentSectionSlivers(
     List<Conversation> conversations, {
     required _SectionSequence sections,
-    required bool showRecent,
     required bool foldersEnabled,
     required List<Folder> folders,
-  }) {
-    if (conversations.isEmpty) return const <Widget>[];
-    return [
-      SliverToBoxAdapter(
-        child: SidebarSectionHeader(
-          key: const ValueKey<String>('chats-section-recent'),
-          title: AppLocalizations.of(context)!.recent,
-          isFirst: sections.next(),
-          isExpanded: showRecent,
-          onToggle: () => ref.read(showRecentProvider.notifier).toggle(),
-        ),
-      ),
-      if (showRecent)
-        _conversationsSliver(
-          conversations,
-          foldersEnabled: foldersEnabled,
-          folders: folders,
-        ),
-    ];
-  }
+  }) => sidebarDateSectionSlivers(
+    context,
+    conversations,
+    now: dayAwareNow(),
+    nextIsFirst: sections.next,
+    rows: (chats) => _conversationsSliver(
+      chats,
+      foldersEnabled: foldersEnabled,
+      folders: folders,
+    ),
+  );
 
   /// Header of the Folders section, with New Folder at its trailing end.
   /// With no folders yet it has nothing to collapse, so it shows no chevron.

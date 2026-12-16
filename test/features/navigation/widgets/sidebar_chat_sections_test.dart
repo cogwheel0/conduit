@@ -1,9 +1,11 @@
+import 'package:clock/clock.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_section_header.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:flutter/services.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,76 +22,120 @@ Conversation _chat(String id, DateTime updatedAt, {bool pinned = false}) =>
       messages: const [],
     );
 
+final _noon = DateTime(2026, 11, 8, 12);
+
+Finder _section(String key) =>
+    find.byKey(ValueKey<String>('chats-section-$key'));
+
 void main() {
   final l10n = AppLocalizationsEn();
 
-  testWidgets('lists the other chats under one Recent header, in order and '
-      'without dates, and the header collapses them', (tester) async {
-    final now = DateTime.now();
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        slidingSidebarEnabled: false,
-        conversations: [
-          _chat('Fresh chat', now),
-          _chat('Last week chat', now.subtract(const Duration(days: 4))),
-          _chat('Old chat', now.subtract(const Duration(days: 45))),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets('lists the other chats under date headers, newest first, only '
+      'those with chats, and without dates on the rows', (tester) async {
+    await withClock(Clock.fixed(_noon), () async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          slidingSidebarEnabled: false,
+          conversations: [
+            _chat('Fresh chat', DateTime(2026, 11, 8, 9)),
+            _chat('Morning chat', DateTime(2026, 11, 8, 7)),
+            _chat('Last week chat', DateTime(2026, 11, 4, 18)),
+            _chat('Old chat', DateTime(2026, 9, 20, 18)),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
 
     final expectedOrder = [
-      l10n.recent,
-      'Fresh chat',
-      'Last week chat',
-      'Old chat',
+      _section('today'),
+      find.text('Fresh chat'),
+      find.text('Morning chat'),
+      _section('previous7Days'),
+      find.text('Last week chat'),
+      _section('2026-09'),
+      find.text('Old chat'),
     ];
-    final tops = [
-      for (final text in expectedOrder) tester.getTopLeft(find.text(text)).dy,
-    ];
-    for (var i = 1; i < tops.length; i++) {
+    for (final finder in expectedOrder) {
+      expect(finder, findsOneWidget, reason: '$finder');
+    }
+    for (var i = 1; i < expectedOrder.length; i++) {
       expect(
-        tops[i],
-        greaterThan(tops[i - 1]),
+        tester.getTopLeft(expectedOrder[i]).dy,
+        greaterThan(tester.getTopLeft(expectedOrder[i - 1]).dy),
         reason: '${expectedOrder[i]} below ${expectedOrder[i - 1]}',
       );
     }
-    for (final dateHeader in [
-      l10n.today,
-      l10n.yesterday,
-      l10n.previous7Days,
-      l10n.previous30Days,
-    ]) {
-      expect(find.text(dateHeader), findsNothing, reason: dateHeader);
+    for (final empty in ['yesterday', 'previous30Days']) {
+      expect(_section(empty), findsNothing, reason: empty);
     }
+    expect(find.text(l10n.recent), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('conversation-updated-stamp')),
       findsNothing,
     );
+  });
 
-    await tester.tap(find.text(l10n.recent));
-    await tester.pumpAndSettle();
-    expect(find.text('Fresh chat'), findsNothing);
-    expect(find.text(l10n.recent), findsOneWidget);
+  testWidgets('a Today chat moves to Yesterday at midnight, and on coming '
+      'back to the app on a later day', (tester) async {
+    var now = DateTime(2026, 11, 8, 23, 50);
+    await withClock(Clock(() => now), () async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          slidingSidebarEnabled: false,
+          conversations: [_chat('Late chat', DateTime(2026, 11, 8, 23, 40))],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_section('today'), findsOneWidget);
+
+      now = DateTime(2026, 11, 9, 0, 5);
+      await tester.pump(const Duration(minutes: 15));
+      expect(_section('today'), findsNothing);
+      expect(_section('yesterday'), findsOneWidget);
+
+      // Back after two days away, before the next midnight's timer is due.
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      now = DateTime(2026, 11, 11, 8);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(_section('yesterday'), findsNothing);
+      expect(_section('previous7Days'), findsOneWidget);
+      expect(find.text('Late chat'), findsOneWidget);
+    });
   });
 
   testWidgets('section titles share one edge after the chevron column, and '
       'chat titles start on the row content edge', (tester) async {
-    final now = DateTime.now();
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        slidingSidebarEnabled: false,
-        conversations: [
-          _chat('Pinned chat', now, pinned: true),
-          _chat('Recent chat', now),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
+    await withClock(Clock.fixed(_noon), () async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          slidingSidebarEnabled: false,
+          conversations: [
+            _chat('Pinned chat', _noon, pinned: true),
+            _chat('Recent chat', _noon),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
 
-    for (final text in [l10n.pinned, l10n.recent]) {
+    for (final text in [l10n.pinned, l10n.today]) {
       expect(
         tester.getTopLeft(find.text(text)).dx,
         kSidebarSectionHeaderInset + IconSize.listItem + Spacing.xxs,
@@ -131,13 +177,15 @@ void main() {
   testWidgets('with no folders the Folders header still offers New Folder', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        conversations: [_chat('Loose chat', DateTime.now())],
-      ),
-    );
-    await tester.pumpAndSettle();
+    await withClock(Clock.fixed(_noon), () async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          conversations: [_chat('Loose chat', _noon)],
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
 
     expect(find.text('Loose chat'), findsOneWidget);
     expect(find.text(l10n.folders), findsOneWidget);
@@ -150,7 +198,7 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.text(l10n.folders)).dx,
-      tester.getTopLeft(find.text(l10n.recent)).dx,
+      tester.getTopLeft(find.text(l10n.today)).dx,
     );
   });
 
