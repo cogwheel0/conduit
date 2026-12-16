@@ -99,6 +99,7 @@ final class _Harness {
     bool startCoordinator = true,
     _Platform? platform,
     PushTimings timings = timings,
+    DateTime Function()? clock,
   }) async {
     if (!keepPreferences) {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -137,6 +138,7 @@ final class _Harness {
           (ref) async => ref.watch(_targetsProvider),
         ),
         pushTimingsProvider.overrideWithValue(timings),
+        if (clock != null) pushClockProvider.overrideWithValue(clock),
         pushDeviceDescriptionProvider.overrideWithValue(
           const PushDeviceDescription(label: 'iOS', platform: 'ios'),
         ),
@@ -570,8 +572,16 @@ final class _Factory implements PushBackendFactory {
   void addServer(PushTarget target) =>
       servers.putIfAbsent(_serverKey(target), () => _Server(target.scope));
 
+  /// Backends opened, each a new client (and for a dashboard, a new service).
+  int opens = 0;
+
+  /// The gateway as each Hermes backend opened with [realHermes] reaches it,
+  /// in order, saying whether that backend was closed.
+  final adapters = <_ClosingAdapter>[];
+
   @override
   Future<PushBackend> open(PushTarget target) async {
+    opens++;
     final error = openErrors[target.scope];
     if (error != null) throw error;
     if (target is HermesPushTarget) {
@@ -590,9 +600,11 @@ final class _Factory implements PushBackendFactory {
     }
     if (realHermes && target is HermesPushTarget) {
       gateway.platform = platform;
+      final adapter = _ClosingAdapter(gateway);
+      adapters.add(adapter);
       return HermesApiPushBackend(
         root: 'https://hermes.test',
-        dio: Dio()..httpClientAdapter = gateway,
+        dio: Dio()..httpClientAdapter = adapter,
       );
     }
     return _Backend(servers[_serverKey(target)]!, log, platform);
@@ -624,6 +636,24 @@ final class _Factory implements PushBackendFactory {
   }
 }
 
+/// [_Gateway] as one opened backend reaches it: closed with that backend.
+final class _ClosingAdapter implements HttpClientAdapter {
+  _ClosingAdapter(this._gateway);
+
+  final _Gateway _gateway;
+  bool closed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) => _gateway.fetch(options, requestStream, cancelFuture);
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
+
 /// The Hermes gateway's push route, answering ops like the plugin.
 final class _Gateway implements HttpClientAdapter {
   _Platform? platform;
@@ -631,6 +661,9 @@ final class _Gateway implements HttpClientAdapter {
 
   /// The error the plugin answers a `watch` with.
   String? watchError;
+
+  /// The version the plugin's `hello` reports.
+  String pluginVersion = '1.0.0';
 
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
@@ -643,7 +676,7 @@ final class _Gateway implements HttpClientAdapter {
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
     final result = switch (body['op']) {
-      'hello' => {'ok': true, 'plugin': 'conduit', 'version': '1.0.0'},
+      'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},
       'watch' when watchError != null => {'ok': false, 'error': watchError},
       _ => {'ok': true},
