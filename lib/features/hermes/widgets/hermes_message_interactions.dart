@@ -166,6 +166,12 @@ class _HermesComposerPromptOverlayState
           value: value,
           isCurrent: () => mounted,
         );
+        if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
+          UiUtils.showMessage(
+            context,
+            AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+          );
+        }
         return outcome == HermesDecisionAnswerOutcome.answered;
       },
     );
