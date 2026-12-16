@@ -57,8 +57,8 @@ void main() {
         ),
       );
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 5; i++) {
+  Future<void> settle(WidgetTester tester, {int frames = 5}) async {
+    for (var i = 0; i < frames; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
@@ -102,6 +102,33 @@ void main() {
         .isNotNull()
         .has((p) => p.parentMessage.id, 'parent')
         .equals('root-2');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('on a phone, one thread sheet at most: the same thread tapped '
+      'again keeps it, another replaces it', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Iterable<ThreadPanel> sheets() => tester.widgetList<ThreadPanel>(
+      find.byType(ThreadPanel, skipOffstage: false),
+    );
+
+    await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '1'));
+    await settle(tester);
+    check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-1']);
+
+    await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '2'));
+    await settle(tester);
+    check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-1']);
+
+    await tester.pumpWidget(page('channel-1', thread: 'root-2', tap: '3'));
+    // The first sheet's exit, then the second's entry.
+    await settle(tester, frames: 20);
+    check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-2']);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
