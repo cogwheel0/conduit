@@ -1,7 +1,7 @@
 {
   "description": "cp/1 payloads encrypted with fixed keys. Decrypt `body` with `ua_private` and `auth`; the result must equal `plaintext` byte for byte.",
   "debug_subscription": {
-    "description": "Seeded into debug builds so `xcrun simctl push` fixtures decrypt.",
+    "description": "Seeded into debug builds, so the fixtures encrypted to it decrypt where the notification service extension runs: a device, not the simulator.",
     "sid": "Y29uZHVpdC1kZWJ1Zy12MQ",
     "ua_private": "jQaEF1R2h2aWPkHD-fyVKtv1gL_66x3eyA6yCm1O_8Y",
     "ua_public": "BLsnOBX-TWxpPtq6p8k4WxmbdMxXvDrDN-HW7Ejc_9J0CZ-Y4XjGwYXshQNZ-Xi5kweXlzK4fKR_oDTe46Iz4HY",

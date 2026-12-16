@@ -159,7 +159,8 @@ def cp1() -> dict:
                 dedup_key="cron:a1b2c3d4e5f6:1760000000", group="cron:a1b2c3d4e5f6", ts=TS,
             ),
         ),
-        # Encrypted to the debug subscription (the `test` case's keys), so it decrypts on a simulator.
+        # Encrypted to the debug subscription (the `test` case's keys), so a Debug build decrypts it
+        # where the notification service extension runs: a device, not the simulator.
         _case(
             "hermes_waiting",
             "debug",
@@ -212,7 +213,8 @@ def cp1() -> dict:
         "description": "cp/1 payloads encrypted with fixed keys. Decrypt `body` with `ua_private` and `auth`; "
         "the result must equal `plaintext` byte for byte.",
         "debug_subscription": {
-            "description": "Seeded into debug builds so `xcrun simctl push` fixtures decrypt.",
+            "description": "Seeded into debug builds, so the fixtures encrypted to it decrypt where the "
+            "notification service extension runs: a device, not the simulator.",
             "sid": DEBUG_SID,
             "ua_private": wp.b64u_encode(debug_private),
             "ua_public": wp.b64u_encode(debug_public),
