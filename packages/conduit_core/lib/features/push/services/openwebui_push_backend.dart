@@ -336,11 +336,22 @@ final class OpenWebUiPushBackend implements PushBackend {
 
   @override
   Future<void> unsubscribe(String sid) => _guard(() async {
-    final valves = await _readValves();
-    final current = openWebUiSubscriptionList(valves);
-    final remaining = removeOpenWebUiSubscription(current, sid);
-    if (remaining.length == current.length) return;
-    await _writeSubscriptions(remaining, valves);
+    var valves = await _readValves();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final current = openWebUiSubscriptionList(valves);
+      final remaining = removeOpenWebUiSubscription(current, sid);
+      if (remaining.length == current.length) return;
+      await _writeSubscriptions(remaining, valves);
+      // Read back: a write that read before this one, from the push function
+      // or another device, can land just after it and bring this one back.
+      valves = await _readValves();
+    }
+    if (openWebUiSubscriptionList(valves)
+        .any((item) => item is Map && item['sid'] == sid)) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.subscriptionLost),
+      );
+    }
   });
 
   @override
