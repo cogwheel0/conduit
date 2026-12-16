@@ -275,6 +275,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   bool _confirming = false;
 
   bool _everInitialized = false;
+
+  /// This page ran the accepted HTML. Its scripts may ask to send while they
+  /// start, before it says so: that request waits for it.
+  bool _pageInitialized = false;
+  VisualizationSendMessage? _heldRequest;
+
   bool _didNotStart = false;
   bool _librariesUnavailable = false;
 
@@ -439,6 +445,8 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _documentLoaded = false;
       _connected = false;
       _ready = false;
+      _pageInitialized = false;
+      _heldRequest = null;
       _submittedKey = null;
       _didNotStart = false;
       _runtimeError = null;
@@ -461,6 +469,8 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _controller = null;
       _connected = false;
       _ready = false;
+      _pageInitialized = false;
+      _heldRequest = null;
       _submittedKey = null;
     }
 
@@ -527,11 +537,19 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         }
         _push();
       case VisualizationInitialized():
+        _pageInitialized = true;
         if (!_everInitialized) setState(() => _everInitialized = true);
+        if (_heldRequest case final held?) {
+          _heldRequest = null;
+          unawaited(_requestSend(held));
+        }
       case VisualizationHeight(:final value):
         _resize(value);
       case VisualizationError(:final message):
         setState(() => _runtimeError = message);
+      case VisualizationSendMessage() when !_pageInitialized:
+        // The frame asks one request at a time.
+        _heldRequest ??= message;
       case VisualizationSendMessage():
         unawaited(_requestSend(message));
     }
@@ -611,7 +629,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   Future<void> _requestSend(VisualizationSendMessage request) async {
     final generation = _generation;
     var sent = false;
-    if (_everInitialized && !_confirming) {
+    if (!_confirming) {
       _confirming = true;
       final container = ProviderScope.containerOf(context, listen: false);
       final l10n = AppLocalizations.of(context)!;

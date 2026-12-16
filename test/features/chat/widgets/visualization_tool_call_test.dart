@@ -144,15 +144,20 @@ class _NoMessages extends ChatMessagesNotifier {
   List<ChatMessage> build() => const <ChatMessage>[];
 }
 
-class _NoConversation extends ActiveConversationNotifier {
+class _Active extends ActiveConversationNotifier {
+  _Active(this._chat);
+
+  final Conversation? _chat;
+
   @override
-  Conversation? build() => null;
+  Conversation? build() => _chat;
 }
 
 Widget _harness({
   required Widget child,
   required List<String> fetched,
   bool Function()? serverHasLibraries,
+  Conversation? chat,
 }) => ProviderScope(
   overrides: [
     visualizationLibrariesProvider.overrideWithValue(
@@ -164,6 +169,8 @@ Widget _harness({
         return '/* $path */';
       }),
     ),
+    if (chat != null)
+      activeConversationProvider.overrideWith(() => _Active(chat)),
   ],
   child: MaterialApp(
     theme: AppTheme.light(TweakcnThemes.t3Chat),
@@ -528,7 +535,7 @@ void main() {
             apiServiceProvider.overrideWithValue(null),
             chatMessagesProvider.overrideWith(_NoMessages.new),
             reviewerModeProvider.overrideWithValue(false),
-            activeConversationProvider.overrideWith(_NoConversation.new),
+            activeConversationProvider.overrideWith(() => _Active(null)),
             textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
             streamingHapticsEnabledProvider.overrideWithValue(false),
             visualizationLibrariesProvider.overrideWithValue(
@@ -699,6 +706,96 @@ void main() {
     test('is refused without asking where no message may be sent', () async {
       expect(await ask(text: null), 'false [] asked 0');
       expect(await ask(canSend: false), 'false [] asked 0');
+    });
+
+    testWidgets('asked while its page starts, waits for that page to run', (
+      tester,
+    ) async {
+      final webViews = _installWebViews();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final sent = <String>[];
+      Future<bool> refuse(String text) async {
+        sent.add(text);
+        return false;
+      }
+
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          chat: Conversation(
+            id: 'chat-1',
+            title: 'Chat',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+          child: VisualizationMessageScope(
+            output: null,
+            send: refuse,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: Column(
+                children: [
+                  _visualization(
+                    arguments: _arguments('<button>June</button>'),
+                    result: _accepted,
+                    status: 'completed',
+                  ),
+                  const SizedBox(height: 3000),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump();
+        }
+      }
+
+      /// A page whose accepted script asks to send as it starts.
+      Future<_Frame> start() async {
+        await settle();
+        final frame = _Frame(webViews.built.last);
+        frame.post({'type': 'connected'});
+        frame.post({'type': 'ready'});
+        frame.post({
+          'type': 'send-message',
+          'requestId': '1',
+          'text': 'Show June',
+        });
+        await settle();
+        return frame;
+      }
+
+      Iterable<Object?> answers(_Frame frame) => frame.page.delivered
+          .where((message) => message['type'] == 'send-message-result')
+          .map((message) => message['sent']);
+      final send = find.text('Send');
+
+      var frame = await start();
+      expect(send, findsNothing);
+      expect(answers(frame), isEmpty);
+      frame.post({'type': 'initialized'});
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(sent, ['Show June']);
+      expect(answers(frame), [false]);
+
+      controller.jumpTo(2000);
+      await settle();
+      controller.jumpTo(0);
+      frame = await start();
+      expect({
+        for (final view in webViews.built) view.initialData!.baseUrl,
+      }, hasLength(2));
+      expect(send, findsNothing);
+      expect(answers(frame), isEmpty);
+      frame.post({'type': 'initialized'});
+      await tester.pumpAndSettle();
+      expect(send, findsOneWidget);
     });
   });
 }
