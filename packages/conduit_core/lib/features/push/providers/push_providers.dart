@@ -3,7 +3,12 @@ import 'dart:io';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directConnectionProfilesProvider;
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
@@ -25,6 +30,31 @@ export 'package:conduit_core/features/push/services/push_coordinator.dart';
 final pushPlatformPortProvider = Provider<PushPlatformPort>(
   (ref) => PushPlatformPort.hostDefault,
 );
+
+/// A backend no server pushes for: its replies alert only while the app
+/// runs.
+enum LocalAlertsBackend { libreChat, direct, apple }
+
+/// The backends saved here that no server pushes for, for the Notifications
+/// page to say so: LibreChat accounts, Direct connections, and Apple's
+/// models (Direct profiles of their own).
+final localAlertsBackendsProvider = Provider<List<LocalAlertsBackend>>((ref) {
+  final libreChat =
+      ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ?? false;
+  final profiles = <DirectConnectionProfile>[
+    for (final profile
+        in ref.watch(directConnectionProfilesProvider).value ??
+            const <DirectConnectionProfile>[])
+      if (profile.enabled) profile,
+  ];
+  bool apple(DirectConnectionProfile profile) =>
+      profile.isAppleOnDevice || profile.isApplePrivateCloudCompute;
+  return [
+    if (libreChat) LocalAlertsBackend.libreChat,
+    if (profiles.any((profile) => !apple(profile))) LocalAlertsBackend.direct,
+    if (profiles.any(apple)) LocalAlertsBackend.apple,
+  ];
+});
 
 /// The push relay, or null in a build without `CONDUIT_PUSH_RELAY_URL`.
 final pushRelayClientProvider = Provider<PushRelayClient?>((ref) {
