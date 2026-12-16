@@ -23,7 +23,8 @@ final class PushServerSubscription {
   final String p256dh;
   final String auth;
 
-  /// `reply`, `reply_failed`, `channel` (Open WebUI), `cron` (Hermes).
+  /// `reply`, `reply_failed`, `channel` (Open WebUI), `cron` (scheduled tasks,
+  /// of either backend).
   final List<String> events;
   final String label;
 

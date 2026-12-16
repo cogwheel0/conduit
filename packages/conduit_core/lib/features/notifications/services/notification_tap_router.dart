@@ -68,6 +68,7 @@ NotificationAdmission notificationAdmission(
 enum NotificationDestination {
   chat,
   channel,
+  task,
   calendarEvent,
   session,
   jobs,
@@ -91,6 +92,8 @@ notificationDestination(NotificationKind kind, String? rawScope) {
     OpenWebUiNotificationScope() || null
         when kind == NotificationKind.channelMessage =>
       NotificationDestination.channel,
+    OpenWebUiNotificationScope() when kind == NotificationKind.scheduledTask =>
+      NotificationDestination.task,
     OpenWebUiNotificationScope() when kind == NotificationKind.calendarAlert =>
       NotificationDestination.calendarEvent,
     HermesNotificationScope() when reply => NotificationDestination.session,
@@ -138,6 +141,9 @@ abstract interface class NotificationTapNavigator {
 
   /// Opens channel [channelId] of the active Open WebUI account.
   void openChannel(String channelId);
+
+  /// Opens scheduled task [taskId] of the active Open WebUI account.
+  void openOpenWebUiScheduledTask(String taskId);
 
   /// Opens the occurrence of calendar event [eventId] starting at
   /// [startAtNs] in Open WebUI account [accountId], which was just made the
@@ -257,6 +263,8 @@ class NotificationTapRouter {
       switch (target.destination) {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId);
+        case NotificationDestination.task:
+          _navigator.openOpenWebUiScheduledTask(sourceId);
         case NotificationDestination.calendarEvent:
           final alert = calendarAlertOf(sourceId);
           final accountId = switch (target.scope) {

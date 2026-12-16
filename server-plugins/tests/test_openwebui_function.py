@@ -96,6 +96,7 @@ class World:
         self.messages = {}
         self.access = {}
         self.titles = {}
+        self.automations = {}
         self.blocked_hosts = set()
         self.dns = {}  # host -> addresses; any other name resolves to a public address
         self.validated = []
@@ -229,6 +230,12 @@ def _install(monkeypatch, world, real_aiohttp=False):
             message = world.messages.get(id)
             return SimpleNamespace(**message) if message else None
 
+    class Automations:
+        async def get_by_id(self, id, db=None):
+            check("get_automation")
+            automation = world.automations.get(id)
+            return SimpleNamespace(**automation) if automation else None
+
     class Chats:
         async def get_chat_title_by_id(self, id):
             check("get_chat_title")
@@ -260,6 +267,7 @@ def _install(monkeypatch, world, real_aiohttp=False):
     module("open_webui.models.channels", Channels=Channels())
     module("open_webui.models.messages", Messages=Messages())
     module("open_webui.models.chats", Chats=Chats())
+    module("open_webui.models.automations", Automations=Automations())
     module("open_webui.routers.channels", get_channel_users_with_access=get_channel_users_with_access)
     # The function must not rely on Open WebUI's SSRF-safe session, so none is offered.
     module("open_webui.retrieval.web.utils", validate_url=validate_url)
@@ -390,7 +398,7 @@ def assert_push(device, post, kind, dk, ttl):
     assert post.headers["Content-Encoding"] == "aes128gcm"
     assert post.headers["Content-Type"] == "application/octet-stream"
     assert post.headers["TTL"] == str(ttl)
-    assert post.headers["Urgency"] == "high"
+    assert post.headers["Urgency"] == ("normal" if kind == "cron" else "high")
     assert post.headers["Topic"] == wp.topic(device.auth, dk)
     assert post.allow_redirects is False
     payload = device.open(post)
@@ -427,7 +435,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.1.1"
+    assert manifest["version"] == "1.2.0"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -560,6 +568,64 @@ def test_reply_preview_hides_reasoning_even_when_cut_short(world, fn):
 def test_replies_for_users_without_subscriptions_send_nothing(world, fn):
     dispatch(fn, **finished())
     assert world.posts == [] and world.writes == []
+
+
+# Scheduled tasks (Open WebUI automations)
+
+
+def automation_world(world, *devices, owner="u1", events=("reply", "reply_failed", "channel", "cron")):
+    world.automations["auto1"] = {"id": "auto1", "user_id": owner, "name": "Morning digest"}
+    for device in devices:
+        device.entry["events"] = list(events)
+    world.subscribe(owner, *devices)
+
+
+def ran(name="automation.run_completed", automation="auto1", data=None, actor_id="u1"):
+    return dict(name=name, data=data if data is not None else {"name": "Morning digest", "chat_id": "c9"},
+                actor={"id": actor_id, "name": "U", "type": "user"}, subject={"type": "automation", "id": automation})
+
+
+def test_a_finished_scheduled_task_reaches_its_owners_devices_that_list_cron(world, fn):
+    phone, tablet = Device(), Device()
+    automation_world(world, phone)
+    tablet.entry["events"] = ["reply", "channel"]
+    world.subscribe("u1", phone, tablet)
+    dispatch(fn, **ran())
+    (post,) = world.posts
+    payload = assert_push(phone, post, "cron", "cron:auto1:evt", 259200)
+    assert payload["src"] == "owui"
+    assert payload["ids"] == {"job": "auto1", "run": "evt"}
+    assert payload["t"] == "Morning digest" and payload["b"] == ""
+    assert payload["g"] == "cron:auto1"
+
+
+def test_a_scheduled_task_notifies_its_owner_whoever_ran_it(world, fn):
+    owner, other = Device(), Device()
+    automation_world(world, other, owner="u2")
+    automation_world(world, owner, owner="u1")
+    # Run by hand by someone it was shared with, or through its webhook.
+    dispatch(fn, **ran(actor_id="u2"))
+    assert [post.url for post in world.posts] == [owner.endpoint]
+
+
+def test_a_scheduled_task_needs_cron_on_the_device_and_a_known_task(world, fn):
+    phone = Device()
+    automation_world(world, phone, events=("reply", "reply_failed", "channel"))
+    dispatch(fn, **ran())
+    assert world.posts == []
+
+    automation_world(world, phone)
+    dispatch(fn, **ran(automation="gone"))
+    assert world.posts == []
+
+
+def test_a_failed_scheduled_task_does_not_notify_yet(world, fn):
+    # A cron push cannot say it failed, and its error text stays on the server.
+    phone = Device()
+    automation_world(world, phone)
+    dispatch(fn, **ran(name="automation.run_failed", data={"name": "Morning digest", "error": "secret details",
+                                                            "user_id": "u1", "run_id": "r1"}))
+    assert world.posts == [] and "get_automation" not in world.calls
 
 
 # Channels
