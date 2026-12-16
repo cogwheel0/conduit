@@ -109,22 +109,31 @@ void main() {
       if (entry is File && !entry.path.endsWith('.owner')) entry,
   ];
 
+  /// [uploaded], let go of once the test ends, however it ends: a test
+  /// that fails leaves no held file for the next one to find.
+  UploadedFile letGoAfter(UploadedFile uploaded) {
+    addTearDown(() => files.release(<String>[uploaded.id]));
+    return uploaded;
+  }
+
   Future<UploadedFile> hold(
     String name,
     String text, {
     List<DirectTrayFile> others = const <DirectTrayFile>[],
     String? key,
     int sequence = 0,
-  }) async => files.hold(
-    name: name,
-    bytes: bytes(text),
-    model: await turns.modelForTurn(model),
-    chatId: null,
-    chat: null,
-    others: others,
-    contentType: 'text/plain',
-    key: key,
-    sequence: sequence,
+  }) async => letGoAfter(
+    await files.hold(
+      name: name,
+      bytes: bytes(text),
+      model: await turns.modelForTurn(model),
+      chatId: null,
+      chat: null,
+      others: others,
+      contentType: 'text/plain',
+      key: key,
+      sequence: sequence,
+    ),
   );
 
   /// Completes once the turn writing [messageId] says it ended.
@@ -733,8 +742,6 @@ void main() {
       'never reaches the other\'s endpoint', () async {
     final chatId = await answeredChat('Start a race chat');
     final chat = (await files.chatOf(chatId)).chat;
-    // Each send's picture is read while the other goes on: the first one's
-    // the sooner.
     final first = picture(1024 * 1024)..setAll(8, utf8.encode('ZQX-RACE-A'));
     final mine = await files.hold(
       name: 'heron.png',
@@ -744,6 +751,7 @@ void main() {
       chat: chat,
       contentType: 'image/png',
     );
+    letGoAfter(mine);
     final second = picture(8 * 1024 * 1024)
       ..setAll(8, utf8.encode('ZQX-RACE-B'));
     final theirs = await files.hold(
@@ -754,47 +762,104 @@ void main() {
       chat: chat,
       contentType: 'image/png',
     );
+    letGoAfter(theirs);
     final heardThere = other.requests.length;
     final heardHere = provider.requests.length;
-    final heron = turns.send(
-      SendTurn(
-        chatId: chatId,
-        model: model,
-        text: 'Look at the heron',
-        fileIds: <String>[mine.id],
+    // How the two sends interleave is not fixed: each goes to its own
+    // model's endpoint, or is refused, because the other chose its model
+    // meanwhile (its files were held for another model; the core checks the
+    // model and takes it for the send in one step) or is already generating.
+    Future<SendTurnAccepted?> wentOrRefused(SendTurn turn) async {
+      try {
+        return await turns.send(turn);
+      } on RpcError catch (error) {
+        final busy =
+            error.code == ConduitErrorCodes.conflict &&
+            error.args['reason'] == 'generating';
+        if (!busy) {
+          check(error.debugMessage ?? '')
+              .contains('attached for another model');
+        }
+        return null;
+      }
+    }
+
+    // Each answer is held until both sends went or were refused: one that
+    // ended before the other was admitted would be that send's history.
+    for (final endpoint in [provider, other]) {
+      for (final key in ['heron', 'egret']) {
+        addTearDown(() => endpoint.release(key));
+      }
+    }
+    final heronAsked = provider.asked('hold:heron');
+    final egretAsked = other.asked('hold:egret');
+    final sends = [
+      wentOrRefused(
+        SendTurn(
+          chatId: chatId,
+          model: model,
+          text: 'hold:heron Look at the heron',
+          fileIds: <String>[mine.id],
+        ),
       ),
-    );
-    final egret = turns.send(
-      SendTurn(
-        chatId: chatId,
-        model: otherModel,
-        text: 'Look at the egret',
-        fileIds: <String>[theirs.id],
+      wentOrRefused(
+        SendTurn(
+          chatId: chatId,
+          model: otherModel,
+          text: 'hold:egret Look at the egret',
+          fileIds: <String>[theirs.id],
+        ),
       ),
-    );
-    // The heron's picture is read first, by which time the egret's send
-    // has chosen its model: the heron's turn is refused, as it would go to
-    // the egret's model, and the egret's goes.
-    await heldForAnotherModel(heron);
-    final sent = await egret;
-    await answered(sent.assistantMessageId);
-    check(provider.requests.length).equals(heardHere);
-    final heard = other.requests.skip(heardThere).toList();
-    check(heard).length.equals(1);
-    check(jsonEncode(heard))
-      ..contains('Look at the egret')
-      ..contains(base64Encode(second))
+    ];
+    // Decided: gone as far as its endpoint, or come back either way.
+    await Future.wait([
+      Future.any([sends[0], heronAsked]),
+      Future.any([sends[1], egretAsked]),
+    ]);
+    provider.release('heron');
+    other.release('egret');
+    final outcomes = await Future.wait(sends);
+    for (final sent in outcomes.nonNulls) {
+      await answered(sent.assistantMessageId);
+    }
+    // A send refused as busy found the other generating, and both checks
+    // cannot see the other's choice: one send always goes.
+    check(outcomes.nonNulls).isNotEmpty();
+    final toHere = provider.requests.skip(heardHere).toList();
+    final toThere = other.requests.skip(heardThere).toList();
+    final here = jsonEncode(toHere);
+    final there = jsonEncode(toThere);
+    check(here)
+      ..not((it) => it.contains('Look at the egret'))
+      ..not((it) => it.contains(base64Encode(second)));
+    check(there)
       ..not((it) => it.contains('Look at the heron'))
       ..not((it) => it.contains(base64Encode(first)));
-    // Still held for its own message, to send again.
-    check(
-      (await files.forTurn(
-        <String>[mine.id],
-        model: shown,
-        chatId: chatId,
-      )).states,
-    ).length.equals(1);
-    await files.release(<String>[mine.id]);
+    // Each endpoint hears only its own send: once if it went, never if it
+    // was refused.
+    for (final (sent, file, heard, text, data) in [
+      (outcomes[0], mine, toHere, 'Look at the heron', first),
+      (outcomes[1], theirs, toThere, 'Look at the egret', second),
+    ]) {
+      if (sent != null) {
+        check(heard).length.equals(1);
+        check(jsonEncode(heard.single))
+          ..contains(text)
+          ..contains(base64Encode(data));
+      } else {
+        check(heard).isEmpty();
+        // Still held for its own message, to send again.
+        check(
+          (await files.forTurn(
+            <String>[file.id],
+            model: await turns.modelForTurn(
+              identical(file, mine) ? model : otherModel,
+            ),
+            chatId: chatId,
+          )).states,
+        ).length.equals(1);
+      }
+    }
   });
 
   test('a model chosen by another call while a held picture is read: the '
@@ -808,6 +873,7 @@ void main() {
       chat: (await files.chatOf(chatId)).chat,
       contentType: 'image/png',
     );
+    letGoAfter(pic);
     // The chat's scope, as a call holds it, with the other model chosen.
     final call = await turns.holdForCall(chatId: chatId, model: otherModel);
     addTearDown(call.release);
@@ -885,6 +951,7 @@ void main() {
       chat: null,
       contentType: 'image/png',
     );
+    letGoAfter(pic);
     final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
     await files.release(<String>[pic.id]);
     await refused(
@@ -900,13 +967,15 @@ void main() {
     () async {
       final inline =
           'data:image/png;base64,${base64Encode(picture(12 * 1024 * 1024))}';
-      Future<UploadedFile> held(int size) => files.hold(
-        name: 'heron.png',
-        bytes: picture(size),
-        model: shown,
-        chatId: null,
-        chat: null,
-        contentType: 'image/png',
+      Future<UploadedFile> held(int size) async => letGoAfter(
+        await files.hold(
+          name: 'heron.png',
+          bytes: picture(size),
+          model: shown,
+          chatId: null,
+          chat: null,
+          contentType: 'image/png',
+        ),
       );
       // 12 MiB and 5 MiB fit the 20 MiB a message's pictures take.
       final fits = await held(5 * 1024 * 1024);
@@ -947,6 +1016,7 @@ void main() {
       chatId: started.chatId,
       chat: read.chat,
     );
+    letGoAfter(note);
     // Deleted, it lets its files go as a stored chat does.
     final chats = ChatsService(runtime.container, temporary: turns.temporary)
       ..directFiles = files;
@@ -1036,6 +1106,7 @@ void main() {
           chatId: started.chatId,
           chat: (await files.chatOf(started.chatId)).chat,
         );
+        letGoAfter(note);
         check(onDisk()).length.equals(1);
         if (elsewhere) {
           // Its server no longer has it: the sync purges it and says so.
