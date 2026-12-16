@@ -11,9 +11,11 @@ first hook only remembers the reply; the second decides what it was:
 Only sessions Conduit started push. A ``mobile`` session is a Conduit desktop
 chat (``source: "mobile"`` over the dashboard socket). An ``api_server``
 session pushes only while Conduit holds a ``watch`` on it, so Open WebUI and
-other API clients sharing the gateway stay quiet. Cron runs, Telegram and
-everything else never push replies; cron reaches devices only through
-``deliver: conduit``.
+other API clients sharing the gateway stay quiet. Hermes moves a compressed
+chat to a new session, mid-turn too, so a reply in a compression continuation
+of a watched session pushes as that session, the chat Conduit knows. Cron
+runs, Telegram and everything else never push replies; cron reaches devices
+only through ``deliver: conduit``.
 
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
@@ -21,6 +23,7 @@ never holds up a turn and nothing here can raise into Hermes.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import queue
@@ -40,6 +43,10 @@ WATCHED_ONLY = ("api_server",)
 _PENDING_MAX = 256
 _PENDING_TTL = 900.0
 _MISSING: Any = object()
+# How far up a compressed chat's lineage a reply's session is matched to a watch.
+MAX_LINEAGE_HOPS = 8
+# A child carrying one of these was branched, delegated or reset from its parent, not compressed.
+_NOT_A_CONTINUATION = ("_branched_from", "_delegate_from", "_reset_from")
 
 
 def _hermes_home() -> Path:
@@ -130,12 +137,65 @@ def session_title(home: Path, session_id: str) -> str:
     return str(row[0]) if row and row[0] else ""
 
 
+def _compression_parent(conn: sqlite3.Connection, session_id: str) -> Optional[str]:
+    """The session ``session_id`` continues after a compression, else None (as Hermes's chain step reads it)."""
+    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if row is None:
+        return None
+    child = dict(row)
+    parent = child.get("parent_session_id")
+    if not parent or child.get("source") == "tool":
+        return None
+    try:
+        config = json.loads(child.get("model_config") or "{}")
+    except ValueError:
+        config = {}
+    if isinstance(config, dict) and any(config.get(key) for key in _NOT_A_CONTINUATION):
+        return None
+    ended = conn.execute("SELECT * FROM sessions WHERE id = ?", (parent,)).fetchone()
+    return str(parent) if ended is not None and dict(ended).get("end_reason") == "compression" else None
+
+
+def watched_session(home: Path, session_id: str, store: Store, now: float) -> Optional[str]:
+    """``session_id``, or the nearest compression ancestor of it Conduit watches, else None.
+
+    Reads ``state.db`` read-only; a missing file, an older schema or any error reads as no lineage.
+    """
+    if store.is_watched(session_id, now):
+        return session_id
+    path = Path(home) / "state.db"
+    if not path.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=0.5)
+        conn.row_factory = sqlite3.Row
+        try:
+            current = session_id
+            for _ in range(MAX_LINEAGE_HOPS):
+                parent = _compression_parent(conn, current)
+                if parent is None:
+                    return None
+                if store.is_watched(parent, now):
+                    return parent
+                current = parent
+        finally:
+            conn.close()
+    except Exception:
+        return None
+    return None
+
+
 def _send_reply(job: _Job) -> None:
     now = time.time()
-    if job.platform in WATCHED_ONLY and not Store(job.home).is_watched(job.session_id, now):
-        return
+    session_id = job.session_id
+    if job.platform in WATCHED_ONLY:
+        watched = watched_session(job.home, job.session_id, Store(job.home), now)
+        if watched is None:
+            logger.info("conduit push: kind=%s skipped=unwatched", job.kind)
+            return
+        session_id = watched
     push = sender.reply_payload(
-        job.kind, job.session_id, job.turn_id, session_title(job.home, job.session_id), job.text,
+        job.kind, session_id, job.turn_id, session_title(job.home, session_id), job.text,
     )
     sender.deliver(job.home, push, now=now)
 

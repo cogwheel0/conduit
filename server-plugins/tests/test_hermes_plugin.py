@@ -665,6 +665,92 @@ def test_api_server_reply_pushes_only_while_watched(env):
     assert env.relay.requests == []
 
 
+def _make_lineage_db(home: Path, rows) -> None:
+    """``state.db`` with Hermes's lineage columns: rows of ``(id, parent, end_reason, model_config)``."""
+    conn = sqlite3.connect(home / "state.db")
+    conn.execute(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, model_config TEXT,"
+        " parent_session_id TEXT, end_reason TEXT)")
+    for sid, parent, end_reason, model_config in rows:
+        conn.execute("INSERT INTO sessions VALUES (?, ?, 'api_server', ?, ?, ?)",
+                     (sid, f"Title of {sid}", model_config, parent, end_reason))
+    conn.commit()
+    conn.close()
+
+
+def _compressed_chain(length: int):
+    """``api-0`` compressed into ``api-1``, ``api-1`` into ``api-2``, and so on."""
+    return [(f"api-{i}", f"api-{i - 1}" if i else None, "compression" if i < length - 1 else None, None)
+            for i in range(length)]
+
+
+def test_api_server_reply_in_a_compression_child_pushes_as_the_watched_chat(env):
+    # Hermes moves a compressed chat to a new session mid-turn; Conduit watched the one it asked for.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-2", turn="api-2:task:t1")
+    [request] = env.relay.requests
+    payload = device.open(request)
+    assert payload["ids"]["session"] == "api-0"
+    assert payload["g"] == "hermes:api-0"
+    assert payload["t"] == "Title of api-0"
+
+
+def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, caplog):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(2))
+    caplog.set_level(logging.INFO)
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
+    assert "api-1" not in caplog.text
+
+
+@pytest.mark.parametrize("state", ["missing", "older"])
+def test_api_server_reply_without_lineage_columns_behaves_as_before(env, state):
+    env.subscribe(Device("a"))
+    if state == "older":
+        _make_state_db(env.home, "api-1", "No lineage here")
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+
+
+def test_lineage_lookup_stops_after_its_hop_bound(env):
+    device = Device("a")
+    env.subscribe(device)
+    bound = env.hooks.MAX_LINEAGE_HOPS
+    _make_lineage_db(env.home, _compressed_chain(bound + 2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session=f"api-{bound}")
+    assert len(env.relay.requests) == 1
+    env.relay.requests.clear()
+    _turn(env, platform="api_server", session=f"api-{bound + 1}")
+    assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("marker", ["_branched_from", "_delegate_from", "_reset_from"])
+def test_lineage_lookup_follows_compression_continuations_only(env, marker):
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-1", "api-0", None, json.dumps({marker: "api-0"})),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+
+
+def test_reply_no_device_wants_is_logged(env, caplog):
+    env.subscribe(Device("cron-only", events=["cron"]))
+    caplog.set_level(logging.INFO)
+    _turn(env)
+    assert env.relay.requests == []
+    assert "conduit push: kind=reply sent=0 (no subscribed device wants it)" in caplog.text
+
+
 @pytest.mark.parametrize("platform", ["cron", "telegram", "cli", "tui", "desktop", "", None])
 def test_other_platforms_never_push_replies(env, platform):
     env.subscribe(Device("a"))
