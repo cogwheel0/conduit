@@ -407,6 +407,7 @@ void main() {
           check(put.detail['questions']).isA<List<Object?>>().isNotEmpty();
         }
 
+        gateway.answers['request.answer'] = (_) => {'status': 'ok'};
         final took = await cards.answer(
           answer.copyWith(requestId: put.requestId),
         );
@@ -418,6 +419,23 @@ void main() {
             .isA<Map<Object?, Object?>>()
             .deepEquals(result);
         // The app's own card goes with it.
+        check(stateOf()).equals('resolved');
+      });
+
+      // Answered elsewhere first, or expired: Hermes took nothing, which
+      // read as "Response sent".
+      test('a $name Hermes had already settled closes as settled, not '
+          'answered', () async {
+        final put = await askedOf(waitingOn(decision));
+        gateway.answers['request.answer'] = (_) => {'status': 'expired'};
+
+        final took = await cards.answer(
+          answer.copyWith(requestId: put.requestId),
+        );
+
+        check(took.status).equals(HermesDecisionStatus.settled);
+        await settled(put.requestId);
+        check(answersSent()).length.equals(1);
         check(stateOf()).equals('resolved');
       });
     }
