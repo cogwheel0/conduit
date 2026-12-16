@@ -41,7 +41,12 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
+    show
+        ApplyInterceptor,
+        QueryExecutor,
+        QueryInterceptor,
+        Value,
+        driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -955,6 +960,64 @@ void main() {
     expect(engine.pulled, ['srv-chat']);
   });
 
+  // A folder move cleared the server's pin, and the check that puts it
+  // back failed: the queued update still holds the pin to put back, the row
+  // pinned. A later unpin the server takes is what that retry puts back;
+  // one it refuses leaves the repair as it was.
+  test('a later pin choice the server takes is what a pending pin repair '
+      'puts back', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final owui = _OwuiApi();
+    addTearDown(owui.dispose);
+    final scoped = ProviderContainer(
+      overrides: [
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(_Conversations.new),
+        foldersProvider.overrideWith(_Folders.new),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        appDatabaseProvider.overrideWithValue(db),
+        apiServiceProvider.overrideWithValue(owui),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    await db.chatsDao.upsertServerChat(
+      rows: const ChatRows(
+        chat: ChatRowData(
+          id: 'srv-chat',
+          title: 'Seed packets',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        blobHadTitle: true,
+        blobHadHistory: false,
+      ),
+    );
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'srv-chat',
+      pinned: const Value(true),
+      enqueue: true,
+    );
+    final service = ChatsService(scoped, now: () => now);
+
+    owui.pinRefused = StateError('Garden server away');
+    await expectLater(
+      service.setPinned('srv-chat', value: false),
+      throwsA(anything),
+    );
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+
+    owui.pinRefused = null;
+    await service.setPinned('srv-chat', value: false);
+
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
+    final queued = await db.outboxDao.pendingForChat('srv-chat');
+    expect(queued.single.payload, contains('pinEdit'));
+  });
+
   test('archiving the Open WebUI chat the app shows leaves it once the '
       'server has taken it, as the sidebar\'s archive does; another chat '
       'shown, or an unarchive, stays', () async {
@@ -1095,9 +1158,13 @@ final class _OwuiApi extends ApiService {
   /// Runs while the server takes a pin or archive of chat `id`.
   void Function(String id)? whileWriting;
 
+  /// Thrown by a pin when set.
+  Object? pinRefused;
+
   @override
   Future<void> pinConversation(String id, bool pinned) async {
     whileWriting?.call(id);
+    if (pinRefused case final refused?) throw refused;
     toggles.add('pin $id');
   }
 

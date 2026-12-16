@@ -83,7 +83,9 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as mutations;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -1441,7 +1443,14 @@ final class ChatsService {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
       final account = AccountScope.capture(_container);
-      await _onServer(id, (api) => api.pinConversation(id, value));
+      await _onServer(
+        id,
+        (api) => api.pinConversation(id, value),
+        // The pin a queued update would put back (after a folder move
+        // cleared it) is the one the server took last.
+        taken: (database) =>
+            database.chatsDao.updateEnvelope(id, pinned: Value(value)),
+      );
       _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
     }
     return _refresh();
@@ -1485,10 +1494,13 @@ final class ChatsService {
   ///
   /// It goes as the account that asked, to its server and its database: one
   /// that another account replaced while the chat was busy is refused.
+  /// [taken] then writes, still under the lock, what the server took to
+  /// that database.
   Future<void> _onServer(
     String id,
-    Future<void> Function(ApiService api) change,
-  ) async {
+    Future<void> Function(ApiService api) change, {
+    Future<void> Function(AppDatabase database)? taken,
+  }) async {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _api;
     final database = _container.read(appDatabaseProvider);
@@ -1504,6 +1516,7 @@ final class ChatsService {
       }
       try {
         await change(api);
+        if (database != null) await taken?.call(database);
       } finally {
         database?.chatsDao.noteEnvelopeChanged(id);
       }

@@ -1041,8 +1041,20 @@ Future<void> pinConversation(
   try {
     final api = _readProvider(ref, apiServiceProvider);
     if (api == null) throw Exception('No API service available');
+    // The account's database as asked, whatever account is in charge once
+    // the server answers.
+    final db = _readProvider(ref, appDatabaseProvider);
+    final locks = _readProvider(ref, chatLocksProvider);
 
     await api.pinConversation(rawId, pinned);
+    // The pin a queued update would put back (after a folder move cleared
+    // it) is the one the server took last, listed here or not.
+    if (db != null) {
+      await locks.runExclusive(
+        rawId,
+        () => db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+      );
+    }
 
     _readProvider(
       ref,
