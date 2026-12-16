@@ -34,6 +34,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'push_coordinator.g.dart';
+part 'push_coordinator_hermes_watch.dart';
 
 /// Sets up and keeps up end-to-end-encrypted push for every Open WebUI
 /// account and Hermes connection.
@@ -419,8 +420,7 @@ class PushCoordinator extends _$PushCoordinator {
     }
   }
 
-  /// Tells the Hermes plugin that Conduit started a reply in [sessionId], so
-  /// it pushes when the reply finishes (any Hermes connection with push on).
+  /// Asks [connectionId]'s Hermes plugin to push [sessionId]'s replies.
   void watchHermesSession(String connectionId, String sessionId) {
     if (!state.enabled) return;
     final scope = PushTarget.hermesScope(connectionId);
@@ -430,20 +430,7 @@ class PushCoordinator extends _$PushCoordinator {
         _record(scope).optedOut) {
       return;
     }
-    unawaited(
-      _watchClients.forTarget(target).then((backend) async {
-        if (backend is! HermesPushBackend) return;
-        await backend.watch(sessionId);
-        // The plugin's watch runs out on the server's clock, counted from
-        // when the request reached it: the minute's margin keeps this one
-        // from outlasting it.
-        _hermesWatches.record(
-          connectionId,
-          sessionId,
-          ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
-        );
-      }).catchError((Object error) => _log('push-hermes-watch-failed', error)),
-    );
+    unawaited(_sendHermesWatch(target, sessionId));
   }
 
   /// Whether a Hermes cron job with [deliver] pushes to Conduit.

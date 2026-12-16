@@ -99,6 +99,7 @@ final class _Harness {
     bool startCoordinator = true,
     _Platform? platform,
     PushTimings timings = timings,
+    DateTime Function()? clock,
   }) async {
     if (!keepPreferences) {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -137,6 +138,7 @@ final class _Harness {
           (ref) async => ref.watch(_targetsProvider),
         ),
         pushTimingsProvider.overrideWithValue(timings),
+        if (clock != null) pushClockProvider.overrideWithValue(clock),
         pushDeviceDescriptionProvider.overrideWithValue(
           const PushDeviceDescription(label: 'iOS', platform: 'ios'),
         ),
@@ -660,6 +662,9 @@ final class _Gateway implements HttpClientAdapter {
   /// The error the plugin answers a `watch` with.
   String? watchError;
 
+  /// The version the plugin's `hello` reports.
+  String pluginVersion = '1.0.0';
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -671,7 +676,7 @@ final class _Gateway implements HttpClientAdapter {
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
     final result = switch (body['op']) {
-      'hello' => {'ok': true, 'plugin': 'conduit', 'version': '1.0.0'},
+      'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},
       'watch' when watchError != null => {'ok': false, 'error': watchError},
       _ => {'ok': true},

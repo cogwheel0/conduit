@@ -26,6 +26,37 @@ void _hermesWatchClientTests() {
       });
     }
 
+    test('reads the plugin version again from a turn, every ten minutes '
+        'at most', () async {
+      var now = DateTime(2026, 12, 17, 9);
+      final h = await _Harness.start(
+        targets: [_hermes],
+        realHermes: true,
+        clock: () => now,
+      );
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      String? version() => h.state.targets[_hermes.scope]!.pluginVersion;
+      Future<void> turn(String sessionId) async {
+        h.coordinator.watchHermesSession('conn-1', sessionId);
+        await h.until(() => watches.isWatched('conn-1', sessionId));
+      }
+
+      check(version()).equals('1.0.0');
+      // Upgraded, and Hermes restarted: the next turn reads it.
+      h.gateway.pluginVersion = '1.1.1';
+      await turn('session-1');
+      check(version()).equals('1.1.1');
+      // Rolled back: not read again within ten minutes, then read.
+      h.gateway.pluginVersion = '1.1.0';
+      now = now.add(const Duration(minutes: 9));
+      await turn('session-2');
+      check(version()).equals('1.1.1');
+      now = now.add(const Duration(minutes: 1));
+      await turn('session-3');
+      check(version()).equals('1.1.0');
+    });
+
     const moved = HermesPushTarget(
       connectionId: 'conn-1',
       label: 'Home Hermes',

@@ -15,6 +15,22 @@ final class HermesWatchClients {
 
   final Future<PushBackend> Function(PushTarget target) _open;
   final Map<String, (HermesPushTarget, Future<PushBackend>)> _clients = {};
+  final Map<String, DateTime> _versionReadAt = {};
+
+  /// How often a connection's plugin version is read again from its turns'
+  /// watches: an upgrade (or a rollback) and a restart show by the next one.
+  static const Duration versionReadInterval = Duration(minutes: 10);
+
+  /// Whether [scope]'s plugin version is due to be read at [now]; marks it
+  /// read when it is.
+  bool versionReadDue(String scope, DateTime now) {
+    final last = _versionReadAt[scope];
+    if (last != null && now.difference(last) < versionReadInterval) {
+      return false;
+    }
+    _versionReadAt[scope] = now;
+    return true;
+  }
 
   /// The client for [target]'s connection, opened on first use. A client
   /// that failed to open is forgotten, so the next turn tries again.
@@ -40,6 +56,7 @@ final class HermesWatchClients {
   /// Closes [scope]'s client: its connection's push ended (turned off,
   /// opted out, released), so nothing may keep its sign-in.
   void release(String scope) {
+    _versionReadAt.remove(scope);
     final client = _clients.remove(scope);
     if (client != null) _close(client.$2);
   }
@@ -59,6 +76,7 @@ final class HermesWatchClients {
       _close(client);
     }
     _clients.clear();
+    _versionReadAt.clear();
   }
 
   static void _close(Future<PushBackend> client) => unawaited(

@@ -127,3 +127,12 @@ is pushed only while Conduit holds a `watch` on that session (at most six
 hours), or on one Hermes compressed it from (the plugin reads the session's
 lineage from `state.db`, read-only), so other apps using the same server stay
 quiet. Such a push names the watched session, the chat Conduit knows.
+
+The watch is what makes a session notify, not proof that Conduit started it.
+Whoever holds this profile's API server key, or is signed in to its dashboard,
+can watch any of this profile's sessions; that session's replies (with their
+preview) and waiting prompts (title only) then reach the devices subscribed to
+this profile. The same key already reads every session of the profile in full
+over the API server, and a watch never reaches another profile's sessions or
+devices: each profile keeps its own watches and subscriptions, and its turns
+read only its own.
