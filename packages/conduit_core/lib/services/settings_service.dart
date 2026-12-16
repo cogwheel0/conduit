@@ -378,11 +378,10 @@ class SettingsService {
       _notificationChatEnabledKey: settings.notificationChatEnabled,
       _notificationChannelEnabledKey: settings.notificationChannelEnabled,
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
-      _notificationWaitingEnabledKey: settings.notificationWaitingEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
-      // Mentions only and an account's scheduled tasks have their own
-      // setters, so a stale bulk snapshot (another setting's save waiting
-      // its turn) cannot undo them.
+      // Mentions only, an account's scheduled tasks and Waiting for You have
+      // their own setters, so a stale bulk snapshot (another setting's save
+      // waiting its turn) cannot undo them.
     };
 
     // Resolve every account-scoped key now, before the first write yields: a
@@ -1971,6 +1970,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       null,
     );
     await SettingsService.setNotificationOpenWebUiScheduledEnabled(false);
+    await SettingsService._putPreference(
+      SettingsService._notificationWaitingEnabledKey,
+      null,
+    );
     await SettingsService.setSlidingSidebarEnabled(
       defaultSettings.slidingSidebarEnabled,
     );
