@@ -2945,6 +2945,7 @@
   "notificationSoundDescription": "알림이 도착하면 소리를 재생합니다.",
   "notificationSoundTitle": "소리",
   "notificationSystemDescription": "앱이 백그라운드에 있을 때 앱 외부에 알림을 표시합니다.",
+  "notificationNoAppBadge": "Conduit는 앱 아이콘 배지를 사용하지 않습니다.",
   "notificationSystemTitle": "시스템 알림",
   "notificationViewAction": "보기",
   "notificationReplyFailedBody": "응답을 완료하지 못했습니다.",

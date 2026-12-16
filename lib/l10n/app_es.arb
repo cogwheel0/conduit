@@ -3167,6 +3167,7 @@
   "notificationSoundDescription": "Reproducir un sonido cuando llega una notificación.",
   "notificationSoundTitle": "Sonido",
   "notificationSystemDescription": "Mostrar notificaciones fuera de la app cuando está en segundo plano.",
+  "notificationNoAppBadge": "Conduit no usa el globo del icono de la app.",
   "notificationSystemTitle": "Notificaciones del sistema",
   "notificationViewAction": "Ver",
   "notificationReplyFailedBody": "No se pudo completar la respuesta.",
