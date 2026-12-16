@@ -166,6 +166,36 @@ void _hermesWatchClientTests() {
       check(version()).isNull();
     });
 
+    test('an address edit mid-setup keeps the old server out', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      await h.coordinator.setTargetOptedOut(_hermes.scope, true);
+      final held = Completer<void>();
+      h.gateway
+        ..pluginVersion = '1.1.1'
+        ..helloHeld = held.future;
+      unawaited(h.coordinator.setTargetOptedOut(_hermes.scope, false));
+      await h.until(() => h.gateway.ops.last == 'hello');
+      // The new address can't be reached, so nothing learns its version.
+      h.factory.openErrors[_hermes.scope] = const PushBackendException(
+        PushFailure(PushFailureReason.serverUnreachable),
+      );
+      const moved = HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home Hermes',
+        baseUrl: 'https://hermes-new.test',
+        mode: HermesBackendMode.responsesApi,
+        credentialsRevision: 'rev-1',
+      );
+      h.setTargets([moved]);
+      held.complete();
+      await h.until(() {
+        final now = h.target(_hermes.scope);
+        return now.target == moved && now.status == PushStatus.failed;
+      });
+      check(h.target(_hermes.scope).pluginVersion).isNull();
+    });
+
     test('an edit from a legacy dashboard forgets its wire', () async {
       const legacy = HermesPushTarget(
         connectionId: 'conn-1',

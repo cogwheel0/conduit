@@ -2310,6 +2310,8 @@ class PushCoordinator extends _$PushCoordinator {
     PushServerDiagnostics? diagnostics,
   }) {
     final scope = target.scope;
+    // About a server an edit has since moved the connection away from.
+    if (_target(scope)?.serverIdentity != target.serverIdentity) return;
     final record = _record(scope);
     final lastError = status == PushStatus.failed ? failure : null;
     if (record.lastError != lastError) {
