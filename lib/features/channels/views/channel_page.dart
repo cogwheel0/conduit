@@ -62,18 +62,29 @@ import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
 
 part 'channel_page_message_bubble.dart';
+part 'channel_page_thread_target.dart';
 
 /// Full-screen view for a single channel with messaging,
 /// reactions, and channel management actions.
 class ChannelPage extends ConsumerStatefulWidget {
   /// Creates a channel page for the given [channelId].
-  const ChannelPage({super.key, required this.channelId, this.openThreadId});
+  const ChannelPage({
+    super.key,
+    required this.channelId,
+    this.openThreadId,
+    this.openThreadTap,
+  });
 
   /// The identifier of the channel to display.
   final String channelId;
 
   /// The message whose thread to open on arrival: a tapped notification's.
+  /// A page already up opens it when it or [openThreadTap] changes.
   final String? openThreadId;
+
+  /// Which tap asked for [openThreadId], so tapping the same thread again
+  /// opens it again.
+  final String? openThreadTap;
 
   @override
   ConsumerState<ChannelPage> createState() => _ChannelPageState();
@@ -94,6 +105,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
   int _channelLoadGeneration = 0;
+  int _threadTargetGeneration = 0;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
   bool _channelReloadScheduled = false;
@@ -248,6 +260,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             .subscribe(widget.channelId);
       });
     }
+    _openNewThreadTarget(oldWidget);
   }
 
   @override
@@ -266,23 +279,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (!mounted) return;
       _socketHandler.subscribe(widget.channelId);
     });
-  }
-
-  /// Opens the thread under message [parentId], read from the server, as a
-  /// tap on its "Thread" row would; nothing when it can't be read.
-  Future<void> _openThreadOnArrival(String parentId) async {
-    final api = ref.read(apiServiceProvider);
-    try {
-      final json = await api?.getChannelMessage(widget.channelId, parentId);
-      if (!mounted || json == null) return;
-      _openThread(ChannelMessage.fromJson(json));
-    } catch (error) {
-      DebugLogger.warning(
-        'thread-open-failed',
-        scope: 'channels/page',
-        data: {'error': error.runtimeType.toString()},
-      );
-    }
   }
 
   void _scheduleChannelReloadForOwnerChange() {

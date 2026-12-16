@@ -212,6 +212,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                   child: ChannelPage(
                     channelId: channelId,
                     openThreadId: state.uri.queryParameters['thread'],
+                    openThreadTap: state.uri.queryParameters['tap'],
                   ),
                 );
               },

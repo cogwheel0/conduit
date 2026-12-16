@@ -256,11 +256,17 @@ class NavigationService {
 
   /// Opens channel [channelId], at the thread under message [threadId] when
   /// given.
+  /// Each tap's own number, so a channel page already showing a thread
+  /// opens it again when the same one is tapped.
+  static int _threadTaps = 0;
+
   static void navigateToChannel(String channelId, {String? threadId}) {
     router.go(
       Uri(
         path: '/channel/$channelId',
-        queryParameters: threadId == null ? null : {'thread': threadId},
+        queryParameters: threadId == null
+            ? null
+            : {'thread': threadId, 'tap': '${++_threadTaps}'},
       ).toString(),
     );
   }
