@@ -784,12 +784,21 @@ void main() {
       }
     }
 
-    final outcomes = await Future.wait([
+    // Each answer is held until both sends went or were refused: one that
+    // ended before the other was admitted would be that send's history.
+    for (final endpoint in [provider, other]) {
+      for (final key in ['heron', 'egret']) {
+        addTearDown(() => endpoint.release(key));
+      }
+    }
+    final heronAsked = provider.asked('hold:heron');
+    final egretAsked = other.asked('hold:egret');
+    final sends = [
       wentOrRefused(
         SendTurn(
           chatId: chatId,
           model: model,
-          text: 'Look at the heron',
+          text: 'hold:heron Look at the heron',
           fileIds: <String>[mine.id],
         ),
       ),
@@ -797,11 +806,19 @@ void main() {
         SendTurn(
           chatId: chatId,
           model: otherModel,
-          text: 'Look at the egret',
+          text: 'hold:egret Look at the egret',
           fileIds: <String>[theirs.id],
         ),
       ),
+    ];
+    // Decided: gone as far as its endpoint, or come back either way.
+    await Future.wait([
+      Future.any([sends[0], heronAsked]),
+      Future.any([sends[1], egretAsked]),
     ]);
+    provider.release('heron');
+    other.release('egret');
+    final outcomes = await Future.wait(sends);
     for (final sent in outcomes.nonNulls) {
       await answered(sent.assistantMessageId);
     }
