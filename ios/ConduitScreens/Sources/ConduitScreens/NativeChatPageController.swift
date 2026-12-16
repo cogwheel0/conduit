@@ -457,8 +457,10 @@
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
     let transcript: ChatTranscriptController?
-    private let notice = UILabel()
-    private let noticeBar = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    let noticeBar = ChatNoticeCapsule()
+    /// When the passing notice goes, and the words VoiceOver last heard.
+    var noticeTimer: Timer?
+    var noticeHeard: String?
     /// Stops a reading of an answer the page does not show (another chat's,
     /// or one deleted): the answer's own Stop is out of reach.
     private let stopReading = UIButton(configuration: .gray())
@@ -501,7 +503,7 @@
     /// The dictation's state VoiceOver last heard of.
     private var announced: DictationFace.Status?
     /// The notices to say here, each once it can be seen.
-    private var notices = PageNotices()
+    var notices = PageNotices()
     /// The messages queued behind the answer, their line and their sheet.
     lazy var queue: ChatQueueModel? = client.map { client in
       ChatQueueModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
@@ -574,21 +576,7 @@
       }
       model?.onMergeFailed = { [weak self] in self?.mergeFailed($0) }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
-      notice.numberOfLines = 0
-      notice.textAlignment = .center
-      notice.font = .preferredFont(forTextStyle: .footnote)
-      notice.adjustsFontForContentSizeCategory = true
-      noticeBar.layer.cornerRadius = 14
-      noticeBar.layer.cornerCurve = .continuous
-      noticeBar.clipsToBounds = true
-      notice.translatesAutoresizingMaskIntoConstraints = false
-      noticeBar.contentView.addSubview(notice)
-      NSLayoutConstraint.activate([
-        notice.topAnchor.constraint(equalTo: noticeBar.contentView.topAnchor, constant: 6),
-        notice.bottomAnchor.constraint(equalTo: noticeBar.contentView.bottomAnchor, constant: -6),
-        notice.leadingAnchor.constraint(equalTo: noticeBar.contentView.leadingAnchor, constant: 12),
-        notice.trailingAnchor.constraint(equalTo: noticeBar.contentView.trailingAnchor, constant: -12),
-      ])
+      noticeBar.onAction = { [weak self] in self?.noticeActed() }
 
       composer.onEdit = { [weak self] text in self?.edited(text) }
       composer.onPrimary = { [weak self] in self?.primary() }
@@ -686,6 +674,9 @@
         queueRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         recordingsRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+        // At most a third of the page's height, whatever it becomes (a turn
+        // to landscape, Split View), so the message box stays in sight.
+        noticeBar.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 1.0 / 3),
         stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
       wirePrompt()
@@ -701,6 +692,7 @@
       transcript?.stop()
       recordingClock?.invalidate()
       recordingClock = nil
+      stopNoticeClock()
     }
 
     func dictationLevel(_ level: Int) {
@@ -733,7 +725,7 @@
       ink = text
       paper = page
       fade.color = page
-      notice.textColor = text.withAlphaComponent(0.7)
+      noticeBar.label.textColor = text.withAlphaComponent(0.7)
       status = content.status
       // A chat shared by another user, or another app's Hermes session:
       // nothing can be sent, as Flutter's composer becomes a notice.
@@ -1043,19 +1035,22 @@
       showStatus()
     }
 
-    /// The capsule: the dictation's state while it runs, else the chat's.
-    private func showStatus() {
-      let said: String?
+    /// The capsule: the composer's passing notice, else the dictation's
+    /// state while it runs, else the chat's state (`PageNotices.capsule`).
+    func showStatus() {
+      let dictating: String?
       switch DictationFace(facts.dictation).status {
       case .recording:
         let elapsed = DictationFace.elapsed(Date().timeIntervalSince(recordingSince ?? Date()))
-        said = "\(strings.recordingAudio) \(elapsed)"
+        dictating = "\(strings.recordingAudio) \(elapsed)"
       case .transcribing:
-        said = strings.transcribingAudio
+        dictating = strings.transcribingAudio
       case nil:
-        said = status
+        dictating = nil
       }
-      notice.text = said
+      let says = notices.capsule(dictation: dictating, status: status)
+      let said = says.text
+      noticeBar.show(said, action: says.action, wide: says.wide)
       let hidden = said == nil
       if noticeBar.isHidden != hidden {
         noticeBar.isHidden = hidden
@@ -1073,10 +1068,11 @@
     private func sayNotice() {
       let before = notices
       notices.composer(
-        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision)
+        facts.composerNotice, action: facts.composerNoticeAction, revision: facts.composerNoticeRevision,
+        chat: facts.chatId, conversation: model?.conversation)
       guard notices != before else { return }
       PageLog.log.notice("composer-notice")
-      sayWaiting()
+      sayPassing()
     }
 
     /// What the app says about acting on the messages, for the model's

@@ -708,9 +708,12 @@ public enum ChipSize {
   }
 }
 
-/// The notices the page says in alerts, each once and only once it can be
-/// seen: one that arrives while a picker or an alert is still going away
-/// waits for it, so none is lost.
+/// The notices the page says, each once. The page's own wait for an alert,
+/// shown only once it can be seen: one that arrives while a picker or an
+/// alert is still going away waits for it, so none is lost. The composer's
+/// pass over the message box instead ([passing]), with their action, as
+/// Flutter's page shows them in a snack bar: nothing takes the keyboard
+/// from someone typing.
 public struct PageNotices: Equatable, Sendable {
   public struct Notice: Equatable, Sendable {
     public var text: String
@@ -732,17 +735,86 @@ public struct PageNotices: Equatable, Sendable {
   /// The last of the composer's notices taken to be said.
   private var said = 0
   private var waiting: [Notice] = []
+  /// The composer's latest notice, passing over the message box until its
+  /// time is up, its action is pressed, or a newer one takes its place.
+  public private(set) var passing: Notice?
+  /// How much longer it passes, counting only time it can be seen: 4 seconds,
+  /// as Flutter's snack bar, or 8 with an action, to reach it.
+  public private(set) var passingLeft: TimeInterval = 0
+  /// The app's chat and the page's conversation it came in.
+  private struct From: Equatable, Sendable {
+    var chat: String?
+    var conversation: Int?
+  }
+  private var passingFrom: From?
 
   public init() {}
 
+  /// No alert waits.
   public var isEmpty: Bool { waiting.isEmpty }
 
   /// The composer's notice `revision`, said once.
-  public mutating func composer(_ text: String?, action: String?, revision: Int) {
+  /// The composer's notice `revision`, said once, for the app's `chat` (nil
+  /// on a new chat) and the page's `conversation` it came in.
+  public mutating func composer(
+    _ text: String?, action: String?, revision: Int, chat: String? = nil, conversation: Int? = nil
+  ) {
     guard revision > said else { return }
     said = revision
     guard let text else { return }
-    waiting.append(Notice(text: text, action: action, revision: revision))
+    passing = Notice(text: text, action: action, revision: revision)
+    passingFrom = From(chat: chat, conversation: conversation)
+    passingLeft = action == nil ? 4 : 8
+  }
+
+  /// The passing notice's action pressed: the revision to hand back, once.
+  public mutating func act() -> Int? {
+    guard let notice = passing, notice.action != nil else { return nil }
+    passing = nil
+    return notice.revision
+  }
+
+  /// `elapsed` seconds went by: they count only if the notice could be
+  /// `seen` (no sheet, picker or alert over the page, the page and the app in
+  /// front); VoiceOver on it (`held`) keeps it at least two seconds more;
+  /// and it goes when the page shows another chat: the app's `chat` and the
+  /// page's `conversation` both changed. Neither alone says so: the counter
+  /// moves as the chat shown first opens, and a new chat gets its id on its
+  /// first send. True when it went.
+  public mutating func passed(
+    _ elapsed: TimeInterval, seen: Bool, held: Bool, chat: String? = nil, conversation: Int?
+  ) -> Bool {
+    guard passing != nil else { return false }
+    if let from = passingFrom, let was = from.conversation, let conversation, was != conversation, chat != from.chat {
+      passing = nil
+      return true
+    }
+    if held {
+      passingLeft = max(passingLeft, 2)
+      return false
+    }
+    guard seen else { return false }
+    passingLeft -= elapsed
+    guard passingLeft <= 0 else { return false }
+    passing = nil
+    return true
+  }
+
+  /// What the capsule over the message box says.
+  public struct Capsule: Equatable, Sendable {
+    public var text: String?
+    public var action: String?
+    /// The composer's sentence, across the page; else a few words, hugged.
+    public var wide: Bool
+  }
+
+  /// The capsule: the composer's passing notice while it passes, over
+  /// dictation's state too (one that comes while dictation records is about
+  /// the recording or the draft being lost, and its time runs only while it
+  /// shows), else `dictation`'s state, else the chat's `status`.
+  public func capsule(dictation: String?, status: String?) -> Capsule {
+    if let passing { return Capsule(text: passing.text, action: passing.action, wide: true) }
+    return Capsule(text: dictation ?? status, action: nil, wide: false)
   }
 
   /// One of the page's own, about `conversation` when it is one's only.

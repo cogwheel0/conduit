@@ -5,30 +5,111 @@ import XCTest
 @testable import ConduitScreens
 
 final class PageNoticesTests: XCTestCase {
-  func testANoticeThatArrivesWhileAPickerGoesWaitsAndIsSaidOnce() {
+  /// The composer's notice passes over the message box and never waits for
+  /// an alert: the person keeps typing. The same facts again change nothing.
+  func testTheComposersNoticePassesAndIsNeverAnAlert() {
     var notices = PageNotices()
     notices.composer("Voice input is not available", action: nil, revision: 1)
-    // A picker is still going away: nothing can be presented yet.
-    XCTAssertNil(notices.next(canPresent: false))
-    // The same facts come again meanwhile.
+    XCTAssertEqual(notices.passing, PageNotices.Notice(text: "Voice input is not available", revision: 1))
+    XCTAssertNil(notices.next(canPresent: true), "no alert")
+    XCTAssertTrue(notices.isEmpty)
+    XCTAssertTrue(notices.passed(4, seen: true, held: false, conversation: nil))
+    XCTAssertNil(notices.passing)
     notices.composer("Voice input is not available", action: nil, revision: 1)
-    XCTAssertEqual(
-      notices.next(canPresent: true), PageNotices.Notice(text: "Voice input is not available", revision: 1))
-    XCTAssertNil(notices.next(canPresent: true))
+    XCTAssertNil(notices.passing, "said once")
   }
 
-  func testTheComposersRetryAndThePagesOwnNoticesWaitInTurn() {
+  func testRetrySendsItsNoticeOnceAndANewerNoticeTakesItsPlace() {
+    var notices = PageNotices()
+    notices.composer("The draft could not be saved", action: "Retry", revision: 4)
+    notices.composer("The draft could not be saved", action: "Retry", revision: 5)
+    XCTAssertEqual(notices.passing?.revision, 5)
+    XCTAssertEqual(notices.act(), 5)
+    XCTAssertNil(notices.act(), "once")
+    XCTAssertNil(notices.passing)
+    // One without an action does nothing when pressed.
+    notices.composer("Voice input is not available", action: nil, revision: 6)
+    XCTAssertNil(notices.act())
+    // Gone with the page (no words): what passes stays until its time is up.
+    notices.composer(nil, action: nil, revision: 7)
+    XCTAssertEqual(notices.passing?.revision, 6)
+  }
+
+  /// A notice's time runs only while it can be seen: not under a sheet, a
+  /// picker or an alert, not while the page has stepped aside or the app is
+  /// in the background. VoiceOver on it holds it at least two seconds more,
+  /// and it goes when the page shows another chat than the one it came in.
+  func testANoticesTimeRunsOnlyWhileItCanBeSeen() {
+    var notices = PageNotices()
+    notices.composer("The draft could not be saved", action: "Retry", revision: 1, conversation: 3)
+    XCTAssertFalse(notices.passed(100, seen: false, held: false, conversation: 3), "covered: its time waits")
+    XCTAssertFalse(notices.passed(7.9, seen: true, held: false, conversation: 3))
+    XCTAssertTrue(notices.passed(0.2, seen: true, held: false, conversation: 3), "8 seconds seen, with an action")
+    XCTAssertNil(notices.passing)
+
+    notices.composer("Voice input is not available", action: nil, revision: 2, conversation: 3)
+    XCTAssertFalse(notices.passed(3.9, seen: true, held: false, conversation: 3))
+    XCTAssertFalse(notices.passed(5, seen: true, held: true, conversation: 3), "VoiceOver on it")
+    XCTAssertFalse(notices.passed(1.9, seen: true, held: false, conversation: 3), "two seconds more once it leaves")
+    XCTAssertTrue(notices.passed(0.2, seen: true, held: false, conversation: 3))
+
+    notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: "chat-a", conversation: 3)
+    XCTAssertTrue(notices.passed(0, seen: false, held: false, chat: "chat-b", conversation: 4), "another chat: it goes")
+    XCTAssertNil(notices.passing)
+  }
+
+  /// A notice belongs to the app's chat it came in, not to the page's
+  /// counter alone: the counter moves as the chat shown first opens (and
+  /// stays when a new chat gets its id on its first send). It goes only
+  /// when the page shows another chat, where both change.
+  func testANoticeStaysWithItsChatThroughTheFirstOpenAndANewChatsId() {
+    var notices = PageNotices()
+    // Came while the first open was out: the counter moves, the chat does not.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 1, chat: "chat-a", conversation: 0)
+    XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-a", conversation: 1))
+    XCTAssertNotNil(notices.passing, "the same chat")
+    // A new chat gets its id: the chat changes, the counter does not.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 2, chat: nil, conversation: 2)
+    XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-b", conversation: 2))
+    XCTAssertNotNil(notices.passing, "the same new chat, now stored")
+    // From a new chat to a stored one: both change.
+    notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: nil, conversation: 3)
+    XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: "chat-c", conversation: 4))
+  }
+
+  func testThePagesOwnNoticesStillWaitForAnAlert() {
     var notices = PageNotices()
     notices.page("2 files you picked couldn't be attached.")
     notices.composer("The draft could not be read", action: "Retry", revision: 4)
     XCTAssertEqual(notices.next(canPresent: true)?.text, "2 files you picked couldn't be attached.")
-    XCTAssertEqual(
-      notices.next(canPresent: true),
-      PageNotices.Notice(text: "The draft could not be read", action: "Retry", revision: 4))
-    // Gone with the page (no words): nothing to say, nothing waits.
-    notices.composer(nil, action: nil, revision: 5)
-    XCTAssertTrue(notices.isEmpty)
+    XCTAssertNil(notices.next(canPresent: true))
+    XCTAssertEqual(notices.passing?.text, "The draft could not be read")
   }
+
+  /// A notice from the composer takes the capsule at once, over dictation's
+  /// state (a recording that could not be saved comes while it records), and
+  /// dictation's state comes back when it goes; the chat's state shows only
+  /// when neither does.
+  func testTheComposersNoticeShowsOverDictationAndTheChatsState() {
+    var notices = PageNotices()
+    notices.composer("Your recording could not be saved", action: nil, revision: 1)
+    XCTAssertEqual(
+      notices.capsule(dictation: "Recording 0:05", status: "Responding"),
+      PageNotices.Capsule(text: "Your recording could not be saved", action: nil, wide: true))
+    _ = notices.passed(4, seen: true, held: false, conversation: nil)
+    XCTAssertEqual(
+      notices.capsule(dictation: "Recording 0:09", status: "Responding"),
+      PageNotices.Capsule(text: "Recording 0:09", action: nil, wide: false))
+    notices.composer("The draft could not be saved", action: "Retry", revision: 2)
+    XCTAssertEqual(
+      notices.capsule(dictation: nil, status: "Responding"),
+      PageNotices.Capsule(text: "The draft could not be saved", action: "Retry", wide: true))
+    _ = notices.act()
+    XCTAssertEqual(
+      notices.capsule(dictation: nil, status: "Responding"), PageNotices.Capsule(text: "Responding", action: nil, wide: false))
+    XCTAssertEqual(notices.capsule(dictation: nil, status: nil), PageNotices.Capsule(text: nil, action: nil, wide: false))
+  }
+
   /// A notice for one conversation (an edit's refusal) is not said once the
   /// page shows another, however long it waited for a sheet or an alert.
   func testANoticeForAConversationThePageLeftIsNotSaid() {
