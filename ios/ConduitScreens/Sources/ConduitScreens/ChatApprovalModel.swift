@@ -43,6 +43,11 @@ public final class ChatApprovalModel {
     /// spend limit may not have. None when Hermes offered none.
     public var choices: [String]
     public var cost: Cost?
+    /// A folder (`access`) or a site (`network`) Hermes asks to reach, whose
+    /// [summary] it is; nil for a command.
+    public var kind: String? = nil
+    /// A folder's access: `read` or `read_write`.
+    public var access: String? = nil
 
     /// The buttons, as Flutter's card has them: Approve and Deny when no
     /// choice is offered, else one a choice, in order.
@@ -673,9 +678,15 @@ public final class ChatApprovalModel {
         price: text("price"), approximate: flag("approximate"), note: text("note"), spent: text("spent"),
         limit: text("limit"), server: text("server"), overLimit: flag("overLimit"))
     }
+    var kind: String?
+    if case .string(let value) = request.detail["approvalKind"], value == "access" || value == "network" { kind = value }
+    var access: String?
+    if kind == "access", case .string(let value) = request.detail["access"], value == "read" || value == "read_write" {
+      access = value
+    }
     return Approval(
       requestId: request.requestId, chatId: chatId, summary: request.messageArgs["summary"] ?? "",
-      choices: choices, cost: cost)
+      choices: choices, cost: cost, kind: kind, access: access)
   }
 
   /// A Hermes question for the app's open chat, as the request puts it.

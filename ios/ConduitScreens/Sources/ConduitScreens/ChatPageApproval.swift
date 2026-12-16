@@ -7,7 +7,9 @@
   /// "Approval Required", what Hermes wants to do, a paid tool's price and
   /// the chat's spend (and a warning past the spend limit), what went wrong
   /// if the last answer failed, and the choices Hermes offers (Allow Once,
-  /// Allow for Session, Always Allow, Deny). Plain, in the prompt card's
+  /// Allow for Session, Always Allow, Deny). A folder or a site says it as
+  /// one: its access, Allow Until the Sandbox Is Off for `once`, and what
+  /// Always Allow saves. Plain, in the prompt card's
   /// language; the summary and cost scroll in a window when the room is
   /// short, with the choices always below.
   final class ChatHermesApprovalView: UIView {
@@ -15,6 +17,8 @@
 
     private let title = UILabel()
     private let summary = UILabel()
+    private let access = UILabel()
+    private let alwaysNote = UILabel()
     private let price = UILabel()
     private let spend = UILabel()
     private let overLimit = UILabel()
@@ -26,7 +30,7 @@
     private var windowHeight: NSLayoutConstraint!
     private var windowAtLeast: NSLayoutConstraint!
     /// The buttons made, in the language they were.
-    private var made: (buttons: [ChatApprovalModel.Button], language: String?)?
+    private var made: (buttons: [ChatApprovalModel.Button], language: String?, kind: String?)?
     /// One button a choice.
     private var choiceButtons: [(choice: String, button: UIButton)] = []
     /// The choice pressed for the request shown, whose button shows it
@@ -40,19 +44,19 @@
       title.adjustsFontForContentSizeCategory = true
       title.numberOfLines = 0
       title.accessibilityTraits = .header
-      for label in [summary, price, spend, overLimit, problem] {
+      for label in [summary, access, alwaysNote, price, spend, overLimit, problem] {
         label.font = .preferredFont(forTextStyle: .footnote)
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
       }
-      summary.textColor = .secondaryLabel
+      for label in [summary, access, alwaysNote] { label.textColor = .secondaryLabel }
       price.textColor = .label
       overLimit.textColor = .systemOrange
       problem.textColor = .systemRed
       body.axis = .vertical
       body.spacing = 4
       body.translatesAutoresizingMaskIntoConstraints = false
-      for view in [summary, price, spend, overLimit] { body.addArrangedSubview(view) }
+      for view in [summary, access, alwaysNote, price, spend, overLimit] { body.addArrangedSubview(view) }
       scrollWindow.addSubview(body)
       // The keyboard can resize the page's stack without this view's own
       // layout running: the window says when its height changes.
@@ -88,6 +92,19 @@
       shown = (approval, deciding, failed, strings)
       title.text = strings.hermesApprovalRequired
       summary.text = approval.summary.isEmpty ? strings.hermesApprovalFallback : approval.summary
+      access.text =
+        switch approval.access {
+        case "read": strings.hermesApprovalAccessReadOnly
+        case "read_write": strings.hermesApprovalAccessReadWrite
+        default: nil
+        }
+      access.isHidden = access.text == nil
+      // A sandbox's folder or site: Always Allow saves it for good.
+      alwaysNote.text =
+        approval.kind == nil || !approval.answers.contains("always")
+        ? nil
+        : approval.kind == "network" ? strings.hermesApprovalAlwaysSiteNote : strings.hermesApprovalAlwaysFolderNote
+      alwaysNote.isHidden = alwaysNote.text == nil
       let cost = approval.cost
       if let cost, let amount = cost.price {
         let words = [cost.approximate ? "≈ \(amount)" : amount, cost.note].compactMap { $0 }
@@ -111,7 +128,7 @@
       overLimit.isHidden = cost?.overLimit != true
       problem.text = strings.errorMessage
       problem.isHidden = !failed
-      makeButtons(approval.buttons, strings: strings)
+      makeButtons(approval.buttons, kind: approval.kind, strings: strings)
       for (choice, button) in choiceButtons {
         button.isEnabled = !deciding
         button.configuration?.showsActivityIndicator =
@@ -123,16 +140,18 @@
 
     /// One button a choice, in Hermes's order (Approve and Deny when none
     /// was offered); Deny in the secondary colour.
-    private func makeButtons(_ offered: [ChatApprovalModel.Button], strings: ConduitStrings) {
-      guard made.map({ $0.buttons != offered || $0.language != strings.localization }) ?? true else { return }
-      made = (offered, strings.localization)
+    private func makeButtons(_ offered: [ChatApprovalModel.Button], kind: String?, strings: ConduitStrings) {
+      guard made.map({ $0.buttons != offered || $0.language != strings.localization || $0.kind != kind }) ?? true
+      else { return }
+      made = (offered, strings.localization, kind)
       buttons?.removeFromSuperview()
       choiceButtons = offered.map { kind in
         let button = UIButton(configuration: .plain())
         button.configuration?.title =
           switch kind {
           case .approve: strings.hermesApprovalApproveAction
-          case .allowOnce: strings.hermesApprovalAllowOnce
+          // A folder or site is allowed until the sandbox is switched off.
+          case .allowOnce: kind == nil ? strings.hermesApprovalAllowOnce : strings.hermesApprovalAllowUntilSandboxOff
           case .allowSession: strings.hermesApprovalAllowSession
           case .alwaysAllow: strings.hermesApprovalAlwaysAllow
           case .deny: strings.hermesApprovalDenyAction
