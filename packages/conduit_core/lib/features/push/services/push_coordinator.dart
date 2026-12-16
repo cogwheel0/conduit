@@ -2131,7 +2131,7 @@ class PushCoordinator extends _$PushCoordinator {
         if (app.notificationChannelEnabled) 'channel',
         if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
         'test',
-        'waiting',
+        if (app.notificationWaitingEnabled) 'waiting',
       ],
       disabledScopes: [
         for (final target in targets)

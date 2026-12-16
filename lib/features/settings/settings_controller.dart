@@ -786,6 +786,12 @@ class SettingsController {
                 .read(appSettingsProvider.notifier)
                 .setNotificationScheduledEnabled(value);
           }
+        case nativeNotificationWaitingId:
+          if (value is bool) {
+            await ref
+                .read(appSettingsProvider.notifier)
+                .setNotificationWaitingEnabled(value);
+          }
         case 'notification-owui-scheduled':
           if (value is bool) {
             await ref

@@ -3172,6 +3172,8 @@
   "notificationViewAction": "檢視",
   "notificationReplyFailedBody": "回覆未能完成。",
   "notificationWaitingBody": "正在等待你的回答",
+  "notificationWaitingTitle": "等待你處理",
+  "notificationWaitingDescription": "在 Conduit 執行時，當聊天需要你的核准或回答時通知。",
   "notificationTargetUnavailable": "此通知所屬的帳號或連線已不在此裝置上。",
   "notificationsEnabledDescription": "當應用程式在背景時以及在應用程式內接收提醒。",
   "notificationsEnabledTitle": "啟用通知",

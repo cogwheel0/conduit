@@ -353,6 +353,12 @@ void closeHermesDecision(dynamic ref, String messageId, String requestId) {
       .where((message) => message.id == messageId)
       .firstOrNull;
   final session = asked == null ? null : _decisionSession(asked);
+  // The run asking it settles its prompt, whichever row was answered.
+  final store =
+      ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
+  for (final prompts in store.promptsAsking(requestId, session)) {
+    prompts.settle(requestId);
+  }
   for (final message in messages) {
     final decision = message.metadata?[kHermesDecisionMeta];
     if (decision is! Map ||

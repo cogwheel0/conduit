@@ -1710,30 +1710,6 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
       );
 }
 
-/// What a finished turn's notification calls the chat of [sessionId]: a Bot
-/// Chat its bot, as its header does; otherwise the title Hermes has given the
-/// session by now, as the open chat has it, else the latest title known for
-/// the session ([remembered], from [hermesKnownSessionTitles]), else the
-/// title the chat had as the turn began ([began]). Only what is in memory:
-/// the session list is not read, as reading it fetches it again after an
-/// invalidation. A title Hermes gives a moment later does not reach this
-/// notification.
-String? _hermesChatTitleAtFinish(
-  dynamic ref,
-  Conversation? began,
-  String sessionId,
-  String? remembered,
-) {
-  final bot = chatHermesBotPresentation(began);
-  if (bot != null) return bot.title;
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (isNativeHermesConversation(active) &&
-      active!.metadata['hermesSessionId'] == sessionId) {
-    return active.title;
-  }
-  return remembered ?? began?.title;
-}
-
 void _deleteLateHermesSessionBestEffort(
   HermesBackendService service,
   String sessionId, {
@@ -1797,6 +1773,22 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // The connection this turn runs on. A switch cancels the run before it
   // changes, so a turn that ends unstopped ended here.
   final runConnectionId = ref.read(hermesActiveConnectionIdProvider) as String?;
+  Map<String, String>? knownTitles;
+  if (!owner.usesOpenWebUiBackend &&
+      runConnectionId != null &&
+      runConnectionId.isNotEmpty) {
+    projection.prompts = HermesPromptWatch(
+      ref,
+      connectionId: runConnectionId,
+      fallbackSessionId: capturedSessionId,
+      title: (sessionId) => _hermesChatTitleAtFinish(
+        ref,
+        owner._conversationSnapshot,
+        sessionId,
+        knownTitles?[sessionId],
+      ),
+    );
+  }
   HermesRunKey currentRunKey() => owner.runKey(assistantMessageId);
   bool ownsRun() => registry.owns(currentRunKey(), cancelToken: cancelToken);
   bool cancelled() =>
@@ -1933,7 +1925,6 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   final turnRunId = const Uuid().v4();
   // The titles known for this connection's sessions; set once the turn has
   // its service.
-  Map<String, String>? knownTitles;
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;

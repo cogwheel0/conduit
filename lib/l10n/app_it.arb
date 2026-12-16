@@ -3172,6 +3172,8 @@
   "notificationViewAction": "Visualizza",
   "notificationReplyFailedBody": "Non è stato possibile completare la risposta.",
   "notificationWaitingBody": "In attesa della tua risposta",
+  "notificationWaitingTitle": "In attesa di te",
+  "notificationWaitingDescription": "Avvisa quando una chat ha bisogno della tua approvazione o di una risposta, mentre Conduit è in esecuzione.",
   "notificationTargetUnavailable": "L'account o la connessione di questa notifica non è più su questo dispositivo.",
   "notificationsEnabledDescription": "Ricevi avvisi quando l'app è in background e all'interno dell'app.",
   "notificationsEnabledTitle": "Abilita le notifiche",

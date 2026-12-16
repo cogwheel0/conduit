@@ -1,0 +1,262 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageIdentity, ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+
+import '../models/app_notification.dart';
+import '../models/notification_scope.dart';
+
+/// A prompt a run waits on the person for (an approval, a question, a
+/// form), as it opens or settles. [key] tells one prompt from every other.
+sealed class WaitingPromptChange {
+  const WaitingPromptChange(this.key);
+
+  final String key;
+}
+
+/// Prompt [key] opened in chat [chatId] of [scope]: an Open WebUI or Direct
+/// chat's id, a Hermes session's id. [group] is the chat's notification
+/// group, so an alert threads with its replies.
+final class WaitingPromptOpened extends WaitingPromptChange {
+  const WaitingPromptOpened(
+    super.key, {
+    required this.scope,
+    required this.chatId,
+    required this.group,
+    this.title,
+  });
+
+  final NotificationScope scope;
+  final String chatId;
+  final String group;
+
+  /// The chat's title, when known.
+  final String? title;
+}
+
+/// Prompt [key] was answered, here or elsewhere, withdrawn, or timed out.
+final class WaitingPromptSettled extends WaitingPromptChange {
+  const WaitingPromptSettled(super.key);
+}
+
+/// Every backend's prompts as they open and settle, from every chat scope:
+/// a chat session scope never overrides it.
+final waitingPromptChangesProvider =
+    Provider<StreamController<WaitingPromptChange>>((ref) {
+      final changes = StreamController<WaitingPromptChange>.broadcast(
+        sync: true,
+      );
+      ref.onDispose(changes.close);
+      return changes;
+    });
+
+/// Tells [waitingPromptChangesProvider] about [change]. [ref] is a `Ref` or
+/// a `ProviderContainer`.
+void announceWaitingPrompt(dynamic ref, WaitingPromptChange change) {
+  final changes =
+      ref.read(waitingPromptChangesProvider)
+          as StreamController<WaitingPromptChange>;
+  if (!changes.isClosed) changes.add(change);
+}
+
+/// The alert for [prompt], the [sequence]th this process raised. Its text is
+/// the chat's title and the device's own line: a prompt's words never reach
+/// a notification. No push shares its key (the app cannot know the server's
+/// request id), so in the background a push that covers the chat stands in
+/// for it.
+AppNotification appNotificationForWaitingPrompt(
+  WaitingPromptOpened prompt,
+  int sequence,
+) => AppNotification(
+  kind: NotificationKind.chatWaiting,
+  scope: prompt.scope.value,
+  title: prompt.title ?? '',
+  body: '',
+  sourceId: prompt.chatId,
+  dedupKey: prompt.scope.dedupKey('waiting:local:$sequence:${prompt.key}'),
+  group: prompt.group,
+  sharesPushDedupKey: false,
+);
+
+/// Raises a "waiting for you" alert for each prompt still open [grace]
+/// after it opened, and takes the alert back once the prompt settles. A
+/// prompt answered within [grace] raises nothing. Whether and how the alert
+/// shows (the switch, the chat on screen, the app in front) is the
+/// notification router's to decide.
+final class WaitingAlerts {
+  WaitingAlerts({
+    required this.raise,
+    required this.withdraw,
+    this.grace = defaultGrace,
+  });
+
+  /// How long a prompt waits before it alerts. The Hermes plugin waits as
+  /// long before it pushes.
+  static const Duration defaultGrace = Duration(seconds: 10);
+
+  /// Settled keys remembered, so a prompt announced after it settled (its
+  /// title still being read) stays quiet.
+  static const int settledMemory = 200;
+
+  final void Function(AppNotification alert) raise;
+
+  /// Takes back the alert with this dedup key.
+  final void Function(String dedupKey) withdraw;
+  final Duration grace;
+
+  final Map<String, Timer> _waiting = <String, Timer>{};
+  final Map<String, String> _raised = <String, String>{};
+  final LinkedHashSet<String> _settled = LinkedHashSet<String>();
+  int _sequence = 0;
+
+  void onChange(WaitingPromptChange change) {
+    final key = change.key;
+    switch (change) {
+      case WaitingPromptOpened():
+        if (_settled.contains(key) ||
+            _waiting.containsKey(key) ||
+            _raised.containsKey(key)) {
+          return;
+        }
+        _waiting[key] = Timer(grace, () {
+          _waiting.remove(key);
+          final alert = appNotificationForWaitingPrompt(change, ++_sequence);
+          _raised[key] = alert.dedupKey;
+          raise(alert);
+        });
+      case WaitingPromptSettled():
+        _settled
+          ..remove(key)
+          ..add(key);
+        if (_settled.length > settledMemory) _settled.remove(_settled.first);
+        _waiting.remove(key)?.cancel();
+        final raised = _raised.remove(key);
+        if (raised != null) withdraw(raised);
+    }
+  }
+
+  void dispose() {
+    for (final timer in _waiting.values) {
+      timer.cancel();
+    }
+    _waiting.clear();
+  }
+}
+
+/// Announces the prompts Open WebUI chats of the account in use wait in, as
+/// they join and leave what the chat list marks waiting: a tool call paused
+/// for approval (Open WebUI 0.13 and newer reports it), an MCP server's form,
+/// and a question in the app's own chat. What the account already waits in
+/// when it comes into use (at launch, or after a switch) is not announced:
+/// the chat list shows it, and it did not just open. That includes the
+/// approvals of the server's first list, which comes a moment later. The
+/// host keeps it alive from startup.
+final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
+  String? account;
+  var waiting = <String>{};
+  var listed = false;
+  // The approvals listed when the set was last seen, whether it was loaded
+  // then, and those a clear for the same account dropped: still waiting,
+  // until the next list says.
+  var approvalsSeen = <String>{};
+  var wasLoaded = false;
+  var held = <String>{};
+  // Each opening of a chat's prompt is a prompt of its own.
+  var openings = 0;
+  final keys = <String, String>{};
+
+  Set<String> now() => {
+    ...ref.read(pendingApprovalChatIdsProvider),
+    ...ref.read(openWebUiWaitingFormsProvider).keys,
+    ?ref.read(openWebUiLivePromptProvider)?.conversationId,
+  };
+
+  // Only a chat of the account names the alert, matched in Open WebUI's
+  // store before its id: the list also holds chats kept on this device
+  // alone, which may share an id, and while it reloads it is still the last
+  // account's. None, the generic title.
+  String? titleOf(String chatId) {
+    final listed = ref.read(conversationsProvider);
+    if (listed.isLoading) return null;
+    final scoped = ChatStorageIdentity(
+      rawId: chatId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
+    for (final chat in listed.value ?? const <Conversation>[]) {
+      if (conversationScopedId(chat) == scoped) return chat.title;
+    }
+    return null;
+  }
+
+  void settleAll() {
+    for (final key in keys.values) {
+      announceWaitingPrompt(ref, WaitingPromptSettled(key));
+    }
+    keys.clear();
+  }
+
+  void follow() {
+    final accountNow = ref.read(settledActiveAccountIdProvider);
+    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
+    final approvalsNow = ref.read(pendingApprovalChatIdsProvider);
+    final cleared = wasLoaded && !approvals.loaded;
+    wasLoaded = approvals.loaded;
+    final before = approvalsSeen;
+    approvalsSeen = approvalsNow;
+    // A list still loaded as the account changes may be the last one's,
+    // cleared after the switch: the first list is taken as what already
+    // waited once one comes after the account does, or after any clear.
+    if (accountNow != account || !approvals.loaded) listed = false;
+    if (accountNow != account) {
+      settleAll();
+      account = accountNow;
+      waiting = now();
+      held = <String>{};
+      return;
+    }
+    if (accountNow == null) return;
+    // A clear for the same account (a new client or session) answers
+    // nothing: what it dropped stays waiting, its alert too, until the next
+    // list keeps or leaves it.
+    if (cleared) held = {...held, ...before};
+    final next = {...now(), if (!approvals.loaded) ...held};
+    if (!listed && approvals.loaded) {
+      listed = true;
+      held = <String>{};
+      waiting = {...waiting, ...approvalsNow};
+    }
+    final scope = NotificationScope.openWebUi(accountNow);
+    for (final chatId in waiting.difference(next)) {
+      final key = keys.remove(chatId);
+      if (key != null) announceWaitingPrompt(ref, WaitingPromptSettled(key));
+    }
+    for (final chatId in next.difference(waiting)) {
+      final key = '${scope.value}:$chatId:${++openings}';
+      keys[chatId] = key;
+      announceWaitingPrompt(
+        ref,
+        WaitingPromptOpened(
+          key,
+          scope: scope,
+          chatId: chatId,
+          group: 'chat:$chatId',
+          title: titleOf(chatId),
+        ),
+      );
+    }
+    waiting = next;
+  }
+
+  ref.listen(pendingApprovalChatIdsProvider, (_, _) => follow());
+  ref.listen(openWebUiWaitingFormsProvider, (_, _) => follow());
+  ref.listen(openWebUiLivePromptProvider, (_, _) => follow());
+  ref.listen(settledActiveAccountIdProvider, (_, _) => follow());
+  follow();
+});

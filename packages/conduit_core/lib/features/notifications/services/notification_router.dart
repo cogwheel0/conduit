@@ -18,6 +18,10 @@ abstract interface class NotificationDeliveryPort {
     required bool playSound,
     required int id,
   });
+
+  /// Removes the notification [show] posted under [id] for [tag], its
+  /// dedup key: Android tells a posted notification by both.
+  Future<void> cancel(int id, {required String tag});
 }
 
 abstract interface class NotificationSoundPort {
@@ -141,6 +145,27 @@ class NotificationRouter {
   /// the same message's frame to take if it names no message and comes
   /// later, by then perhaps with the app in the background.
   late final _CountedMessages _countedByPush = _CountedMessages(_now);
+
+  /// The system notification each waiting prompt's alert posted, by dedup
+  /// key, and the alerts taken back before they were posted.
+  final Map<String, int> _waitingPosted = <String, int>{};
+  final Set<String> _waitingWithdrawn = <String>{};
+
+  /// Takes back the alert [dedupKey] raised for a prompt that is answered:
+  /// its system notification, or the one still on its way. A banner is
+  /// left to go by itself. A reply's notification in the same chat stays.
+  Future<void> withdrawWaiting(String dedupKey) async {
+    final id = _waitingPosted.remove(dedupKey);
+    if (id == null) {
+      _waitingWithdrawn.add(dedupKey);
+      // One shown as a banner, or not at all, never posts.
+      if (_waitingWithdrawn.length > 200) {
+        _waitingWithdrawn.remove(_waitingWithdrawn.first);
+      }
+      return;
+    }
+    await _localNotifications.cancel(id, tag: dedupKey);
+  }
 
   /// Sign-outs so far, of everything and by scope.
   int _allSignOuts = 0;
@@ -282,7 +307,11 @@ class NotificationRouter {
     if (!alert || !alerts) return NotificationSurface.suppressed;
     if (settings.notificationSound && settings.notificationSoundAlways) {
       await _sound.play();
-      if (signedOutSince()) return NotificationSurface.suppressed;
+    }
+    // A waiting prompt answered meanwhile, while the sound played or before
+    // this was routed, alerts nowhere.
+    if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
+      return NotificationSurface.suppressed;
     }
 
     // 7. Exactly one primary surface, chosen by lifecycle as it stands after
@@ -302,7 +331,13 @@ class NotificationRouter {
       if (!alreadyClaimed && !await _claim(notification.dedupKey, '$id')) {
         return NotificationSurface.suppressed;
       }
-      if (signedOutSince()) return NotificationSurface.suppressed;
+      if (signedOutSince() ||
+          _waitingWithdrawn.remove(notification.dedupKey)) {
+        return NotificationSurface.suppressed;
+      }
+      if (notification.kind == NotificationKind.chatWaiting) {
+        _waitingPosted[notification.dedupKey] = id;
+      }
       await _localNotifications.show(
         notification,
         playSound: settings.notificationSound,

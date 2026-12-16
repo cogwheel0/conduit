@@ -4997,6 +4997,8 @@
   "notificationViewAction": "表示",
   "notificationReplyFailedBody": "返信を完了できませんでした。",
   "notificationWaitingBody": "あなたの回答を待っています",
+  "notificationWaitingTitle": "あなたの対応待ち",
+  "notificationWaitingDescription": "Conduit の実行中に、チャットがあなたの承認や回答を必要としているときに通知します。",
   "notificationTargetUnavailable": "この通知のアカウントまたは接続は、このデバイスにもうありません。",
   "notificationsEnabledDescription": "アプリがバックグラウンドにあるときやアプリ内で通知を受け取ります。",
   "notificationsEnabledTitle": "通知を有効にする",

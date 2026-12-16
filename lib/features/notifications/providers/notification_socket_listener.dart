@@ -100,6 +100,10 @@ bool pushCoversNotification(
   bool? Function(String connectionId)? sessionAuthority,
 }) {
   if (push == null || !push.enabled) return false;
+  // No server pushes that a chat waits yet: the app subscribes Hermes to it
+  // once the plugin can send it (#1798, stage 4), and Open WebUI has no
+  // event for it.
+  if (notification.kind == NotificationKind.chatWaiting) return false;
   final target = push.targets[notification.scope];
   if (target == null ||
       target.optedOut ||

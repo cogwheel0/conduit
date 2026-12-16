@@ -18,6 +18,7 @@ import 'tts_speed.dart';
 
 export 'tts_speed.dart';
 
+part 'settings_service_host_defaults.dart';
 part 'settings_service.g.dart';
 
 /// Speech-to-text preference selection.
@@ -105,6 +106,8 @@ class SettingsService {
       PreferenceKeys.notificationChannelEnabled;
   static const String _notificationScheduledEnabledKey =
       PreferenceKeys.notificationScheduledEnabled;
+  static const String _notificationWaitingEnabledKey =
+      PreferenceKeys.notificationWaitingEnabled;
   static const String _notificationOpenWebUiScheduledKey =
       PreferenceKeys.notificationOpenWebUiScheduledEnabled;
   static const String _notificationChannelMentionsOnlyKey =
@@ -376,9 +379,9 @@ class SettingsService {
       _notificationChannelEnabledKey: settings.notificationChannelEnabled,
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
-      // Mentions only and an account's scheduled tasks have their own
-      // setters, so a stale bulk snapshot (another setting's save waiting
-      // its turn) cannot undo them.
+      // Mentions only, an account's scheduled tasks and Waiting for You have
+      // their own setters, so a stale bulk snapshot (another setting's save
+      // waiting its turn) cannot undo them.
     };
 
     // Resolve every account-scoped key now, before the first write yields: a
@@ -901,6 +904,8 @@ class SettingsService {
           get<bool>(_notificationChannelEnabledKey) ?? true,
       notificationScheduledEnabled:
           get<bool>(_notificationScheduledEnabledKey) ?? true,
+      notificationWaitingEnabled:
+          get<bool>(_notificationWaitingEnabledKey) ?? true,
       notificationOpenWebUiScheduledEnabled:
           get<bool>(_notificationOpenWebUiScheduledKey) ?? false,
       notificationChannelMentionsOnly:
@@ -1020,6 +1025,10 @@ class AppSettings {
   final bool notificationScheduledEnabled;
   final bool notificationOpenWebUiScheduledEnabled;
 
+  /// Whether a chat waiting for the user's approval or answer notifies.
+  /// Device-wide, on by default.
+  final bool notificationWaitingEnabled;
+
   /// With [notificationChannelEnabled], only messages that mention the user
   /// or arrive in a direct message alert.
   final bool notificationChannelMentionsOnly;
@@ -1083,6 +1092,7 @@ class AppSettings {
     this.notificationChatEnabled = true,
     this.notificationChannelEnabled = true,
     this.notificationScheduledEnabled = true,
+    this.notificationWaitingEnabled = true,
     this.notificationOpenWebUiScheduledEnabled = false,
     this.notificationChannelMentionsOnly = false,
     this.notificationCalendarEnabled = true,
@@ -1141,6 +1151,7 @@ class AppSettings {
     bool? notificationChatEnabled,
     bool? notificationChannelEnabled,
     bool? notificationScheduledEnabled,
+    bool? notificationWaitingEnabled,
     bool? notificationOpenWebUiScheduledEnabled,
     bool? notificationChannelMentionsOnly,
     bool? notificationCalendarEnabled,
@@ -1229,6 +1240,8 @@ class AppSettings {
           notificationChannelEnabled ?? this.notificationChannelEnabled,
       notificationScheduledEnabled:
           notificationScheduledEnabled ?? this.notificationScheduledEnabled,
+      notificationWaitingEnabled:
+          notificationWaitingEnabled ?? this.notificationWaitingEnabled,
       notificationOpenWebUiScheduledEnabled:
           notificationOpenWebUiScheduledEnabled ??
           this.notificationOpenWebUiScheduledEnabled,
@@ -1299,6 +1312,7 @@ class AppSettings {
         other.notificationChatEnabled == notificationChatEnabled &&
         other.notificationChannelEnabled == notificationChannelEnabled &&
         other.notificationScheduledEnabled == notificationScheduledEnabled &&
+        other.notificationWaitingEnabled == notificationWaitingEnabled &&
         other.notificationOpenWebUiScheduledEnabled ==
             notificationOpenWebUiScheduledEnabled &&
         other.notificationChannelMentionsOnly ==
@@ -1360,6 +1374,7 @@ class AppSettings {
       notificationChatEnabled,
       notificationChannelEnabled,
       notificationScheduledEnabled,
+      notificationWaitingEnabled,
       notificationOpenWebUiScheduledEnabled,
       notificationChannelMentionsOnly,
       notificationCalendarEnabled,
@@ -1387,42 +1402,6 @@ bool _listEquals(List<String> a, List<String> b) {
   }
   return true;
 }
-
-/// What a host uses for a setting the user has never set, in place of
-/// [AppSettings]' own default. A stored value always wins, so turning a
-/// setting off on a host whose default is on sticks.
-///
-/// Mobile keeps every default as it is. The desktop daemon overrides
-/// [appSettingsHostDefaultsProvider]: a Mac always has a hardware keyboard,
-/// so Enter sends there unless the user turns it off, and a Mac app asks for
-/// notification permission the first time one would show, so notifications
-/// start on there.
-final class AppSettingsHostDefaults {
-  const AppSettingsHostDefaults({
-    this.sendOnEnter = false,
-    this.notificationsEnabled = false,
-  });
-
-  /// `sendOnEnter` while the user has never set it.
-  final bool sendOnEnter;
-
-  /// `notificationsEnabled` while neither the user nor the server has set it.
-  final bool notificationsEnabled;
-
-  @override
-  bool operator ==(Object other) =>
-      other is AppSettingsHostDefaults &&
-      other.sendOnEnter == sendOnEnter &&
-      other.notificationsEnabled == notificationsEnabled;
-
-  @override
-  int get hashCode => Object.hash(sendOnEnter, notificationsEnabled);
-}
-
-/// The host's [AppSettingsHostDefaults]: none unless the host overrides it.
-final appSettingsHostDefaultsProvider = Provider<AppSettingsHostDefaults>(
-  (ref) => const AppSettingsHostDefaults(),
-);
 
 /// Provider for app settings
 @Riverpod(keepAlive: true)
@@ -1535,6 +1514,14 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   Future<void> setNotificationScheduledEnabled(bool value) async {
     state = state.copyWith(notificationScheduledEnabled: value);
     await SettingsService.setNotificationScheduledEnabled(value);
+  }
+
+  Future<void> setNotificationWaitingEnabled(bool value) async {
+    state = state.copyWith(notificationWaitingEnabled: value);
+    await SettingsService._putPreference(
+      SettingsService._notificationWaitingEnabledKey,
+      value,
+    );
   }
 
   Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
@@ -1983,6 +1970,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       null,
     );
     await SettingsService.setNotificationOpenWebUiScheduledEnabled(false);
+    await SettingsService._putPreference(
+      SettingsService._notificationWaitingEnabledKey,
+      null,
+    );
     await SettingsService.setSlidingSidebarEnabled(
       defaultSettings.slidingSidebarEnabled,
     );
