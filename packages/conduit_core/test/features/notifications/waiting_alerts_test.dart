@@ -262,6 +262,17 @@ void main() {
       check((changes.last as WaitingPromptOpened).chatId).equals('chat-3');
     });
 
+    test('a list cleared for the same account (a new session or client) is '
+        'followed by one taken as what already waited', () {
+      final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+      pending.setAll({'chat-1'}, since: pending.mark());
+      pending.setAll(const {});
+      pending.setAll({'chat-1', 'chat-2'}, since: pending.mark());
+      check(changes).isEmpty();
+      pending.set('chat-3', pending: true);
+      check((changes.single as WaitingPromptOpened).chatId).equals('chat-3');
+    });
+
     for (final clearedFirst in [true, false]) {
       test('the account switched to takes its own first list as what already '
           'waited, the old list cleared ${clearedFirst ? 'before' : 'after'} '
