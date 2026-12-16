@@ -883,6 +883,7 @@ final class HermesCardsService {
         // brings the answers another surface locked, which [answer] leaves
         // out. Its deadline and turn stay.
         offer.decision = decision;
+        _refreshQuestions(offer);
       }
     }
     if (decision == null) return;
@@ -936,6 +937,7 @@ final class HermesCardsService {
       // As it stands now: what another surface locked meanwhile is left out
       // of the answer ([answer]). Its deadline and turn stay.
       offer.decision = decision;
+      _refreshQuestions(offer);
       return true;
     }
     if (hermesDecisionsAskTheSame(offer.decision, decision) &&
@@ -987,11 +989,7 @@ final class HermesCardsService {
         <String, String>{'prompt': prompt},
       ),
     };
-    final detail = <String, dynamic>{
-      'chatId': chatId,
-      if (decision.kind == HermesDecisionKind.clarification)
-        'questions': _questions(decision),
-    };
+    final detail = _detail(chatId, decision);
     final opened = ask.open(
       kind,
       messageCode: code,
@@ -1035,6 +1033,15 @@ final class HermesCardsService {
     );
     return offer;
   }
+
+  static Map<String, dynamic> _detail(
+    String chatId,
+    HermesPendingDecision decision,
+  ) => <String, dynamic>{
+    'chatId': chatId,
+    if (decision.kind == HermesDecisionKind.clarification)
+      'questions': _questions(decision),
+  };
 
   /// The questions a `hermesClarify` card asks: a form's, or the one a
   /// plain reply asks (its prompt, with its choices).
@@ -1184,6 +1191,17 @@ final class HermesCardsService {
     offer.decision = decision;
     offer.turn++;
     _offered[offer.key] = offer.requestId;
+    _refreshQuestions(offer);
+  }
+
+  /// Puts [offer]'s form again, as the same request, when its questions
+  /// changed: one locked on another surface is shown read only.
+  void _refreshQuestions(_Offer offer) {
+    if (offer.decision.kind != HermesDecisionKind.clarification) return;
+    _uiRequests?.refresh(
+      offer.requestId,
+      _detail(offer.chatId, offer.decision),
+    );
   }
 
   void _settle(_Offer offer, {required String choice}) {
