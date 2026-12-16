@@ -733,7 +733,9 @@ def test_api_server_reply_without_lineage_columns_behaves_as_before(env, state):
     assert env.relay.requests == []
 
 
-def test_lineage_lookup_stops_after_its_hop_bound(env):
+def test_lineage_lookup_stops_after_its_hop_bound(env, monkeypatch):
+    # The hop bound alone: the time budget has its own test.
+    monkeypatch.setattr(env.hooks, "LINEAGE_BUDGET", 60.0)
     device = Device("a")
     env.subscribe(device)
     bound = env.hooks.MAX_LINEAGE_HOPS
@@ -916,7 +918,8 @@ def test_lineage_lookup_walks_a_store_from_before_created_source(env):
     assert device.open(request)["ids"]["session"] == "api-0"
 
 
-def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env):
+def test_lineage_lookup_reaches_a_root_far_up_a_long_chat(env, monkeypatch):
+    monkeypatch.setattr(env.hooks, "LINEAGE_BUDGET", 60.0)
     # An app that watches the chat's first session, in a chat Hermes compressed
     # some 180 times.
     device = Device("a")
