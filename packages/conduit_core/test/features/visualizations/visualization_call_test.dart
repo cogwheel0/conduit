@@ -222,6 +222,23 @@ void main() {
             ['call_1', streaming],
           ),
           (
+            'a preview of the stream, ahead of part of it in its output',
+            _content([_call(arguments: streamed, status: 'in_progress')]),
+            [
+              _call(
+                arguments: _arguments.substring(0, _arguments.indexOf('html')),
+                status: 'in_progress',
+              ),
+            ],
+            ['call_1', streaming],
+          ),
+          (
+            'a preview of the stream, behind its output',
+            _content([_call(arguments: '', status: 'in_progress')]),
+            [_call(arguments: streamed, status: 'in_progress')],
+            ['call_1', streaming],
+          ),
+          (
             'written text, no output',
             written('call_1'),
             null,

@@ -113,7 +113,7 @@ VisualizationCall? visualizationCallOf({
   VisualizationArgumentDecoder? decoder,
 }) {
   if (toolId != kRenderVisualizationToolId) return null;
-  final raw = _argumentsText(arguments);
+  final raw = visualizationArgumentsText(arguments);
   final decoded = (decoder ?? VisualizationArgumentDecoder()).update(raw);
   // Only text that ends an object can parse; streamed text is not tried.
   final complete = raw.trimRight().endsWith('}')
@@ -146,8 +146,9 @@ VisualizationCall? visualizationCallOf({
 }
 
 /// The arguments' own text: [arguments] itself, or the text a JSON string
-/// holds, as Conduit writes arguments that were still streaming.
-String _argumentsText(String arguments) {
+/// holds, as Conduit writes a call's text arguments into the answer's
+/// content.
+String visualizationArgumentsText(String arguments) {
   if (!arguments.trimLeft().startsWith('"')) return arguments;
   try {
     final decoded = jsonDecode(arguments);

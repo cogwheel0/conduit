@@ -37,14 +37,20 @@ final class RecordedVisualization {
   late final bool _argumentsComplete = _isObject(arguments);
 
   /// The arguments to read for the call whose content carries
-  /// [shownArguments]: the recorded ones, or [shownArguments] until those
-  /// are a whole object and the server has answered. On Open WebUI's
-  /// Responses stream `output` takes a call's arguments only at the stream's
+  /// [shownArguments]: [shownArguments] while the recorded ones are not yet
+  /// a whole object, the server has not answered, and [shownArguments]
+  /// extend them; otherwise the recorded ones. On Open WebUI's Responses
+  /// stream `output` takes a call's arguments only at the stream's
   /// structural events, so the content written from the stream runs ahead
-  /// of it. Without a result nothing reads as accepted, so arguments from
-  /// the content are only ever previewed, never run.
+  /// of it; the content is shown on a cadence of its own, so it can also
+  /// fall behind. Without a result nothing reads as accepted, so arguments
+  /// from the content are only ever previewed, never run.
   String argumentsFor(String shownArguments) =>
-      result.isEmpty && !_argumentsComplete ? shownArguments : arguments;
+      result.isEmpty &&
+          !_argumentsComplete &&
+          visualizationArgumentsText(shownArguments).startsWith(arguments)
+      ? shownArguments
+      : arguments;
 
   /// The visualization the call whose content carries [shownArguments]
   /// draws.
