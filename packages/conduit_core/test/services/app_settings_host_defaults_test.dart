@@ -102,27 +102,31 @@ void main() {
     });
   }
 
-  test('mentions only is off until set, and is stored', () async {
-    final container = launch();
-    check(
-      container.read(appSettingsProvider).notificationChannelMentionsOnly,
-    ).isFalse();
-    await container
-        .read(appSettingsProvider.notifier)
-        .setNotificationChannelMentionsOnly(true);
-    check(
-      launch().read(appSettingsProvider).notificationChannelMentionsOnly,
-    ).isTrue();
+  for (final (name, read, set) in [
+    (
+      'mentions only',
+      (AppSettings s) => s.notificationChannelMentionsOnly,
+      (AppSettingsNotifier n) => n.setNotificationChannelMentionsOnly(true),
+    ),
+    (
+      'an account\'s scheduled tasks',
+      (AppSettings s) => s.notificationOpenWebUiScheduledEnabled,
+      (AppSettingsNotifier n) =>
+          n.setNotificationOpenWebUiScheduledEnabled(true),
+    ),
+  ]) {
+    test('$name is off until set, and is stored', () async {
+      final container = launch();
+      check(read(container.read(appSettingsProvider))).isFalse();
+      await set(container.read(appSettingsProvider.notifier));
+      check(read(launch().read(appSettingsProvider))).isTrue();
 
-    // A bulk save of an older snapshot (another setting's) leaves it.
-    await SettingsService.saveSettings(const AppSettings());
-    check(
-      launch().read(appSettingsProvider).notificationChannelMentionsOnly,
-    ).isTrue();
-    // A reset clears it.
-    await container.read(appSettingsProvider.notifier).resetToDefaults();
-    check(
-      launch().read(appSettingsProvider).notificationChannelMentionsOnly,
-    ).isFalse();
-  });
+      // A bulk save of an older snapshot (another setting's) leaves it.
+      await SettingsService.saveSettings(const AppSettings());
+      check(read(launch().read(appSettingsProvider))).isTrue();
+      // A reset clears it.
+      await container.read(appSettingsProvider.notifier).resetToDefaults();
+      check(read(launch().read(appSettingsProvider))).isFalse();
+    });
+  }
 }

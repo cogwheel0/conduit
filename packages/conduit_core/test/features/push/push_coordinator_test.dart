@@ -533,11 +533,11 @@ void main() {
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
 
       // The account's own scheduled tasks, off until turned on.
+      await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
       h.settings.set(
         h.settings.state.copyWith(
           notificationChatEnabled: false,
           notificationChannelEnabled: false,
-          notificationOpenWebUiScheduledEnabled: true,
         ),
       );
       List<String> events(PushTarget t) =>

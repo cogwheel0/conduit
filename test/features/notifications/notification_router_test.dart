@@ -7,6 +7,7 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -1064,18 +1065,21 @@ void main() {
   // per-account switches), but the gating it shares with other hosts must
   // answer as decideNotification does.
   test('routes as the shared gating chain decides', () async {
-    // The account in use, whose own Scheduled Tasks choice the settings hold.
+    // acct-1 turned its own scheduled tasks on.
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
-    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
+    await PreferencesStore.put(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+        'acct-1',
+      ),
+      true,
+    );
     final variants = <String, AppSettings>{
       'all on': allOn,
       'master off': allOn.copyWith(notificationsEnabled: false),
       'chats off': allOn.copyWith(notificationChatEnabled: false),
       'channels off': allOn.copyWith(notificationChannelEnabled: false),
-      'account tasks on': allOn.copyWith(
-        notificationOpenWebUiScheduledEnabled: true,
-      ),
       'Hermes tasks off': allOn.copyWith(notificationScheduledEnabled: false),
       'no banner': allOn.copyWith(notificationInAppBanner: false),
       'no system': allOn.copyWith(notificationSystem: false),

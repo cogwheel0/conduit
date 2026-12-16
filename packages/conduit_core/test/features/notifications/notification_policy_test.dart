@@ -92,33 +92,31 @@ void main() {
       NotificationDecision.suppressed,
     );
 
-    // An Open WebUI account's scheduled tasks are its own choice, off until
-    // made; a Hermes connection's follow the device-wide switch.
+    // An Open WebUI account's scheduled tasks are its own stored choice, off
+    // until made, whichever account the settings were loaded for; a Hermes
+    // connection's follow the device-wide switch.
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
-    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-a');
     bool scheduled(AppSettings settings, String scope) =>
         notificationAlertsEnabled(
           settings,
           NotificationKind.scheduledTask,
           scope: scope,
         );
+    String key(String accountId) => accountScopedPreferenceKey(
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+      accountId,
+    );
     expect(scheduled(on, 'owui:acct-a'), isFalse);
-    expect(
-      scheduled(
-        on.copyWith(notificationOpenWebUiScheduledEnabled: true),
-        'owui:acct-a',
-      ),
-      isTrue,
-    );
-    expect(scheduled(on, 'owui:acct-b'), isFalse);
-    await PreferencesStore.put(
-      accountScopedPreferenceKey(
-        PreferenceKeys.notificationOpenWebUiScheduledEnabled,
-        'acct-b',
-      ),
-      true,
-    );
+    await PreferencesStore.put(key('acct-a'), true);
+    expect(scheduled(on, 'owui:acct-a'), isTrue);
+    // Switched to acct-b, whose choice is off, while the settings still hold
+    // acct-a's.
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-b');
+    final stale = on.copyWith(notificationOpenWebUiScheduledEnabled: true);
+    expect(scheduled(stale, 'owui:acct-b'), isFalse);
+    expect(scheduled(stale, 'owui:acct-a'), isTrue);
+    await PreferencesStore.put(key('acct-b'), true);
     expect(scheduled(on, 'owui:acct-b'), isTrue);
     expect(scheduled(on, 'hermes:conn-1'), isTrue);
     expect(

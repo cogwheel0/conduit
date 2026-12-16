@@ -374,11 +374,10 @@ class SettingsService {
       _notificationChatEnabledKey: settings.notificationChatEnabled,
       _notificationChannelEnabledKey: settings.notificationChannelEnabled,
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
-      _notificationOpenWebUiScheduledKey:
-          settings.notificationOpenWebUiScheduledEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
-      // Mentions only has its own setter, so a stale bulk snapshot (another
-      // setting's save waiting its turn) cannot undo it.
+      // Mentions only and an account's scheduled tasks have their own
+      // setters, so a stale bulk snapshot (another setting's save waiting
+      // its turn) cannot undo them.
     };
 
     // Resolve every account-scoped key now, before the first write yields: a
@@ -1536,8 +1535,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   }
 
   Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
-    state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
+    // Stored first: notifications read the stored choice, as soon as the
+    // change is seen.
     await SettingsService.setNotificationOpenWebUiScheduledEnabled(value);
+    state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {
@@ -1973,11 +1974,12 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       PreferenceKeys.notificationsEnabled,
       null,
     );
-    // Written only by its own setter, so the bulk save leaves it.
+    // Written only by their own setters, so the bulk save leaves them.
     await SettingsService._putOrRemove(
       PreferenceKeys.notificationChannelMentionsOnly,
       null,
     );
+    await SettingsService.setNotificationOpenWebUiScheduledEnabled(false);
     await SettingsService.setSlidingSidebarEnabled(
       defaultSettings.slidingSidebarEnabled,
     );

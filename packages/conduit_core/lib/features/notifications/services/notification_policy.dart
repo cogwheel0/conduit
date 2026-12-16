@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
-    show currentPreferenceAccountId, openWebUiAccountScheduledTasksEnabled;
+    show openWebUiAccountScheduledTasksEnabled;
 import 'package:conduit_core/services/settings_service.dart';
 
 /// The visible surface a notification was routed to (or why it was dropped).
@@ -70,8 +70,9 @@ class NotificationDecision {
 /// shown.
 ///
 /// A scheduled task of an Open WebUI account follows that account's own
-/// choice, which [settings] hold only for the account in use; any other
-/// follows the Hermes switch. Push subscribes to `cron` by the same rule.
+/// stored choice, never [settings]: during a switch they still hold the
+/// previous account's. Any other follows the Hermes switch. Push subscribes
+/// to `cron` by the same rule.
 bool notificationKindEnabled(
   NotificationKind kind,
   AppSettings settings, {
@@ -82,9 +83,7 @@ bool notificationKindEnabled(
   NotificationKind.channelMessage => settings.notificationChannelEnabled,
   NotificationKind.scheduledTask => switch (NotificationScope.tryParse(scope)) {
     OpenWebUiNotificationScope(:final accountId) =>
-      accountId == currentPreferenceAccountId()
-          ? settings.notificationOpenWebUiScheduledEnabled
-          : openWebUiAccountScheduledTasksEnabled(accountId),
+      openWebUiAccountScheduledTasksEnabled(accountId),
     _ => settings.notificationScheduledEnabled,
   },
   NotificationKind.pushTest => false,
