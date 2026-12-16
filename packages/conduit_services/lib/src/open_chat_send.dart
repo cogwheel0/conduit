@@ -11,7 +11,7 @@ extension OpenChatSend on TurnsService {
   /// may not.
   void _admitOpenChat(SendTurn request) {
     // The app composer's tray is the root's alone, and it is the message's
-    // only files and context then; a follow-up takes only its context.
+    // only files and context then; a follow-up takes nothing from it.
     final ownTray =
         request.fileIds.isNotEmpty ||
         request.context.isNotEmpty ||
