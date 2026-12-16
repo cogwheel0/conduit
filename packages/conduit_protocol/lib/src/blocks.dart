@@ -351,10 +351,59 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// [name] is a title the model wrote (a sub-agent's task): shown as
     /// written, where a tool's id is read as words.
     @Default(false) bool nameIsTitle,
+
+    /// The call is Open WebUI's `render_visualization` (0.13.4+): what to
+    /// draw inline in its place. Null for any other call. A host that does
+    /// not draw visualizations shows the call as any other.
+    VisualizationDto? visualization,
   }) = _ToolCallDto;
 
   factory ToolCallDto.fromJson(Map<String, dynamic> json) =>
       _$ToolCallDtoFromJson(json);
+}
+
+/// Where a [VisualizationDto] stands.
+enum VisualizationStateDto {
+  /// Its arguments may still stream, or the server has not accepted it:
+  /// show [VisualizationDto.html] with scripts off. Once the answer is no
+  /// longer running, it stays incomplete.
+  streaming,
+
+  /// The server accepted it: run [VisualizationDto.html] once.
+  accepted,
+
+  /// Its arguments cannot be read: say so, with no frame.
+  invalid,
+}
+
+/// A visualization the model drew with Open WebUI's `render_visualization`
+/// tool, read by the core (its decoder, safe cut and validation, as Open
+/// WebUI's web client reads one).
+@freezed
+abstract class VisualizationDto with _$VisualizationDto {
+  const factory VisualizationDto({
+    /// The model's title, as written; empty until it streams in. It names
+    /// the region; hosts fall back to their word for a visualization.
+    @Default('') String title,
+
+    /// [VisualizationStateDto.accepted]: the whole HTML fragment to run.
+    /// [VisualizationStateDto.streaming]: the part safe to show so far,
+    /// never to run. Empty when [state] is [VisualizationStateDto.invalid].
+    /// Untrusted: shown only in an isolated frame.
+    @Default('') String html,
+
+    /// It runs with Chart.js.
+    @Default(false) bool chartjs,
+
+    @Default(VisualizationStateDto.streaming) VisualizationStateDto state,
+
+    /// Show the call's tool row above it: it waits on the user's approval,
+    /// or it ended without running.
+    @Default(false) bool showsToolRow,
+  }) = _VisualizationDto;
+
+  factory VisualizationDto.fromJson(Map<String, dynamic> json) =>
+      _$VisualizationDtoFromJson(json);
 }
 
 /// The status lines core words itself (the core's `ChatStatusPhrase`).

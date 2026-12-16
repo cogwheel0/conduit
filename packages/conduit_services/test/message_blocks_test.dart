@@ -283,6 +283,64 @@ void main() {
       expect((dtos[2].type, dtos[2].markdown), ('tip', 'Leave early.'));
     });
 
+    test('Open WebUI\'s visualization tool says what to draw in its row', () {
+      final output = <Map<String, dynamic>>[
+        {
+          'type': 'function_call',
+          'call_id': 'call_s1',
+          'name': 'search',
+          'status': 'completed',
+          'arguments': '{}',
+        },
+        {
+          'type': 'function_call',
+          'call_id': 'call_v1',
+          'name': 'render_visualization',
+          'tool_type': 'builtin',
+          'tool_id': 'builtin:render_visualization',
+          'status': 'completed',
+          'arguments': jsonEncode({
+            'title': 'Tide heights',
+            'html': '<svg><rect width="4"/></svg>',
+          }),
+        },
+        {
+          'type': 'function_call_output',
+          'call_id': 'call_v1',
+          'status': 'completed',
+          'output': [
+            {'type': 'input_text', 'text': '{"status": "accepted"}'},
+          ],
+        },
+      ];
+      final dtos = MessageBlocks().forMessage(
+        ChatMessage(
+          id: 'msg-chart',
+          role: 'assistant',
+          content: renderStructuredOutputBlocks(
+            parseOpenWebUIStructuredOutput(output),
+          ),
+          output: output,
+          timestamp: DateTime.utc(2026, 11, 8),
+        ),
+      );
+      // Still one group of calls, as hosts that do not draw it show it.
+      final calls = dtos.single.calls!;
+      expect(calls.map((call) => call.name), [
+        'search',
+        'render_visualization',
+      ]);
+      expect(calls.first.visualization, isNull);
+      expect(
+        calls.last.visualization,
+        const VisualizationDto(
+          title: 'Tide heights',
+          html: '<svg><rect width="4"/></svg>',
+          state: VisualizationStateDto.accepted,
+        ),
+      );
+    });
+
     test('a citation reads as the source\'s site, or its title', () {
       final sources = chatSourceDtos(const <ChatSourceReference>[
         ChatSourceReference(

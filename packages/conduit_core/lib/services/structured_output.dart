@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../features/visualizations/visualization_call.dart'
+    show kRenderVisualizationToolId;
+import '../features/visualizations/visualization_dispatch.dart';
 import '../utils/structured_json.dart';
 import '../utils/unicode_prefix.dart';
 
@@ -143,6 +146,20 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
         );
       case 'function_call':
       case 'custom_tool_call':
+        if (itemType == 'function_call') {
+          for (final preview in dispatchedVisualizations(item)) {
+            blocks.add(
+              StructuredOutputToolCallBlock(
+                id: preview.id,
+                name: preview.name,
+                arguments: preview.arguments,
+                status: preview.status ?? '',
+                done: _isDoneStatus(preview.status, includeCompleted: false),
+                toolId: kRenderVisualizationToolId,
+              ),
+            );
+          }
+        }
         if (itemType == 'function_call' &&
             item['name'] == 'ask_user' &&
             (item['status'] == 'pending' || item['status'] == 'in_progress')) {

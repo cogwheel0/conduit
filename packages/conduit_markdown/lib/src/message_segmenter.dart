@@ -428,6 +428,7 @@ final class _BlockListBuilder {
       runningLabel: _decode(attributes['running_label']).trim(),
       completedLabel: _decode(attributes['display_label']).trim(),
       nameIsTitle: attributes['name_is_title'] == 'true',
+      toolId: _decode(attributes['tool_id']).trim(),
     );
   }
 

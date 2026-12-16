@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesDesktopModel;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError, isMessageNotSentError;
@@ -362,6 +363,7 @@ final class MessageBlocks {
             ),
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
             nameIsTitle: call.nameIsTitle,
+            visualization: _visualizationDto(call),
           ),
       ],
     ),
@@ -396,6 +398,27 @@ final class MessageBlocks {
       pending: block.pending,
     ),
   };
+
+  static VisualizationDto? _visualizationDto(md.MessageToolCall call) {
+    final visualization = visualizationCallOf(
+      toolId: call.toolId,
+      arguments: call.arguments,
+      result: call.result,
+      status: call.status,
+    );
+    if (visualization == null) return null;
+    return VisualizationDto(
+      title: visualization.title,
+      html: visualization.html,
+      chartjs: visualization.chartjs,
+      state: switch (visualization.state) {
+        VisualizationState.streaming => VisualizationStateDto.streaming,
+        VisualizationState.accepted => VisualizationStateDto.accepted,
+        VisualizationState.invalid => VisualizationStateDto.invalid,
+      },
+      showsToolRow: visualization.showsToolRow,
+    );
+  }
 
   static MessageBlockDto _reasoningDto(md.ReasoningMessageBlock block) {
     final title = block.title;

@@ -1,0 +1,18 @@
+{
+  "id": "call_v1",
+  "name": "render_visualization",
+  "arguments": "{}",
+  "result": "{}",
+  "done": true,
+  "pending": false,
+  "isError": false,
+  "shownEmbeds": [],
+  "nameIsTitle": false,
+  "visualization": {
+    "title": "Tide heights",
+    "html": "<svg viewBox='0 0 10 10'><rect width='4' height='8'/></svg>",
+    "chartjs": true,
+    "state": "accepted",
+    "showsToolRow": false
+  }
+}

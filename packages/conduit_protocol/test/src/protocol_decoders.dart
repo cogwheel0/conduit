@@ -830,6 +830,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatSourceFile': ChatSourceDto.fromJson,
       'messageBlockAlert': MessageBlockDto.fromJson,
       'messageBlockEmbeds': MessageBlockDto.fromJson,
+      'toolCallWithVisualization': ToolCallDto.fromJson,
+      'visualization': VisualizationDto.fromJson,
       'toolCallWithEmbeds': ToolCallDto.fromJson,
       'embed': EmbedDto.fromJson,
       'embedDocumentQuery': EmbedDocumentQuery.fromJson,

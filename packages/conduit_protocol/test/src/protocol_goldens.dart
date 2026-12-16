@@ -9045,6 +9045,35 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'toolCallWithVisualization': r'''
+{
+  "id": "call_v1",
+  "name": "render_visualization",
+  "arguments": "{}",
+  "result": "{}",
+  "done": true,
+  "pending": false,
+  "isError": false,
+  "shownEmbeds": [],
+  "nameIsTitle": false,
+  "visualization": {
+    "title": "Tide heights",
+    "html": "<svg viewBox='0 0 10 10'><rect width='4' height='8'/></svg>",
+    "chartjs": true,
+    "state": "accepted",
+    "showsToolRow": false
+  }
+}''',
+
+  'visualization': r'''
+{
+  "title": "Tide heights",
+  "html": "<p>High tide at 06:12</p><svg viewBox='0 0 10",
+  "chartjs": false,
+  "state": "streaming",
+  "showsToolRow": true
+}''',
+
   'toolCallWithEmbeds': r'''
 {
   "id": "call_b1",
