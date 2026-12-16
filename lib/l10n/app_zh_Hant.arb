@@ -5575,5 +5575,13 @@
   "chatShareUnavailableTemporary": "臨時聊天不會被儲存，因此沒有可分享的連結。",
   "chatShareUnavailableHermes": "Hermes 聊天沒有可分享的連結。",
   "chatShareUnavailableReadOnly": "此聊天屬於其他人，因此你無法分享。",
-  "chatContextNotTaken": "此模型無法使用筆記、知識或網頁。請將其移除後再傳送。"
+  "chatContextNotTaken": "此模型無法使用筆記、知識或網頁。請將其移除後再傳送。",
+  "visualizationFallbackTitle": "視覺化",
+  "visualizationDrawingPreview": "正在繪製預覽…",
+  "visualizationPreparing": "正在準備視覺化…",
+  "visualizationIncomplete": "視覺化未完成。",
+  "visualizationInvalidArguments": "視覺化參數不完整或無效。",
+  "visualizationCouldNotStart": "視覺化無法啟動。",
+  "visualizationLibrariesUnavailable": "無法載入圖表程式庫，因此無法繪製此視覺化。",
+  "visualizationSendMessageTitle": "要從視覺化傳送這則訊息嗎？"
 }

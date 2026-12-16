@@ -5,6 +5,7 @@ import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
 import 'protocol_fixtures_settings_pages.dart';
+import 'protocol_fixtures_visualizations.dart';
 export 'protocol_decoders.dart';
 
 /// An example, not `kConduitProtocolVersion`: that one changes with every
@@ -4167,6 +4168,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ],
   ),
+  ...visualizationFixtures,
   'toolCallWithEmbeds': const ToolCallDto(
     id: 'call_b1',
     name: 'tide_board',

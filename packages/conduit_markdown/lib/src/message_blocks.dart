@@ -275,6 +275,7 @@ final class MessageToolCall {
     this.runningLabel = '',
     this.completedLabel = '',
     this.nameIsTitle = false,
+    this.toolId = '',
   });
 
   /// The `id` attribute; may be empty.
@@ -325,6 +326,10 @@ final class MessageToolCall {
   /// written, not a tool's id to read as words (`name_is_title="true"`).
   final bool nameIsTitle;
 
+  /// The server's id for one of its own tools (`tool_id`, such as
+  /// `builtin:render_visualization`); empty for any other call.
+  final String toolId;
+
   /// The label Open WebUI's `ToolCallDisplay.svelte` heads the call with,
   /// in place of its name: none while the call waits on the user or was
   /// refused or cut off, else [completedLabel] once done and
@@ -348,6 +353,24 @@ final class MessageToolCall {
   /// result as written.
   String get shownResult => toolResultText(result, status: status);
 
+  /// This call, read as having [toolId].
+  MessageToolCall withToolId(String toolId) => MessageToolCall(
+    id: id,
+    name: name,
+    arguments: arguments,
+    result: result,
+    done: done,
+    pending: pending,
+    isError: isError,
+    status: status,
+    files: files,
+    embeds: embeds,
+    runningLabel: runningLabel,
+    completedLabel: completedLabel,
+    nameIsTitle: nameIsTitle,
+    toolId: toolId,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
@@ -362,6 +385,7 @@ final class MessageToolCall {
     if (runningLabel.isNotEmpty) 'runningLabel': runningLabel,
     if (completedLabel.isNotEmpty) 'completedLabel': completedLabel,
     if (nameIsTitle) 'nameIsTitle': true,
+    if (toolId.isNotEmpty) 'toolId': toolId,
   };
 
   @override
@@ -379,7 +403,8 @@ final class MessageToolCall {
       other.embeds == embeds &&
       other.runningLabel == runningLabel &&
       other.completedLabel == completedLabel &&
-      other.nameIsTitle == nameIsTitle;
+      other.nameIsTitle == nameIsTitle &&
+      other.toolId == toolId;
 
   @override
   int get hashCode => Object.hash(
@@ -396,6 +421,7 @@ final class MessageToolCall {
     runningLabel,
     completedLabel,
     nameIsTitle,
+    toolId,
   );
 
   @override

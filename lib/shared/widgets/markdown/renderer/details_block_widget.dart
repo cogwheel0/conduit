@@ -15,6 +15,7 @@ import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_render_gate.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import '../markdown_config.dart';
 import 'details_group_widget.dart';
@@ -136,6 +137,24 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   @override
   Widget build(BuildContext context) {
+    final recorded = _detailsData.isVisualization
+        ? VisualizationMessageScope.recorded(context, _toolCallData.callId)
+        : null;
+    if (recorded != null) {
+      return VisualizationToolCall(
+        arguments: recorded.argumentsFor(_toolCallData.argumentsText),
+        result: recorded.result,
+        resultStatus: recorded.resultStatus,
+        status: recorded.status,
+        callDone: _detailsData.isDone,
+        heightKey: widget.mcpAppCacheId,
+        toolRow: _buildDetails,
+      );
+    }
+    return _buildDetails(context);
+  }
+
+  Widget _buildDetails(BuildContext context) {
     final groupRenderMode = MarkdownDetailsGroupRenderScope.maybeOf(context);
     if (groupRenderMode == MarkdownDetailsGroupRenderMode.previewsOnly) {
       if (!_canRenderToolCallEmbeds) {

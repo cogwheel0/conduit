@@ -102,12 +102,17 @@ int appendGroupedCompiledBlock(
   return blocks.length - 1;
 }
 
+/// The sections [block] adds to a run, or null when it ends one. A
+/// visualization's block stands alone, as Open WebUI draws one outside any
+/// group: it is drawn only as a display part of its own
+/// (`VisualizationSlot.around`).
 List<CompiledMarkdownDetailsBlock>? _sectionItems(
   CompiledMarkdownBlock block,
 ) => switch (block) {
   CompiledMarkdownDetailsGroup(:final items) => items,
   CompiledMarkdownDetailsBlock(:final detailsData)
-      when detailsData.kind != CompiledMarkdownDetailsKind.generic =>
+      when detailsData.kind != CompiledMarkdownDetailsKind.generic &&
+          !detailsData.isVisualization =>
     [block],
   _ => null,
 };

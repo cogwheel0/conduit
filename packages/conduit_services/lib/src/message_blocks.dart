@@ -12,6 +12,9 @@ import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesDesktopModel;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/features/visualizations/visualization_recorded.dart'
+    show recordedVisualizations;
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError, isMessageNotSentError;
@@ -269,10 +272,13 @@ final class MessageBlocks {
           ),
       ],
     ),
-    AssistantMarkdownBlock(:final block, :final group) =>
+    AssistantMarkdownBlock(:final block, :final visualizations, :final group) =>
       group == null
-          ? _markdownDto(block)
-          : _markdownDto(block).copyWith(group: _groupDto(group)),
+          ? _markdownDto(block, visualizations)
+          : _markdownDto(
+              block,
+              visualizations,
+            ).copyWith(group: _groupDto(group)),
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
@@ -334,7 +340,10 @@ final class MessageBlocks {
     ),
   };
 
-  static MessageBlockDto _markdownDto(md.MessageBlock block) => switch (block) {
+  static MessageBlockDto _markdownDto(
+    md.MessageBlock block,
+    Map<String, VisualizationCall> visualizations,
+  ) => switch (block) {
     md.TextMessageBlock(:final markdown) => MessageBlockDto(
       kind: MessageBlockKind.text,
       markdown: markdown,
@@ -366,6 +375,9 @@ final class MessageBlocks {
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
             nameIsTitle: call.nameIsTitle,
             waiting: md.toolCallWaitsOnUser(call.status, done: call.done),
+            visualization: call.toolId == kRenderVisualizationToolId
+                ? _visualizationDto(visualizations[call.id])
+                : null,
           ),
       ],
     ),
@@ -413,6 +425,21 @@ final class MessageBlocks {
       analyses: summary.analyses,
       failed: summary.failed,
       denied: summary.denied,
+    );
+  }
+
+  static VisualizationDto? _visualizationDto(VisualizationCall? visualization) {
+    if (visualization == null) return null;
+    return VisualizationDto(
+      title: visualization.title,
+      html: visualization.html,
+      chartjs: visualization.chartjs,
+      state: switch (visualization.state) {
+        VisualizationState.streaming => VisualizationStateDto.streaming,
+        VisualizationState.accepted => VisualizationStateDto.accepted,
+        VisualizationState.invalid => VisualizationStateDto.invalid,
+      },
+      showsToolRow: visualization.showsToolRow,
     );
   }
 
@@ -473,8 +500,9 @@ int _structuredHash(Object? value) =>
 
 /// A hash of everything besides the content that [message]'s blocks are
 /// made from: whether it is still streaming, its files, status timeline,
-/// error, code executions, sources and follow-ups. Two messages with the
-/// same content and the same hash have the same blocks.
+/// error, code executions, sources, follow-ups and the visualizations its
+/// output records. Two messages with the same content and the same hash
+/// have the same blocks.
 int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   message.isStreaming,
   message.metadata?['responseDone'],
@@ -483,6 +511,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
   _compactionInputsHash(message.output),
+  _deep.hash(recordedVisualizations(message.output)),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -505,6 +534,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
   _compactionInputsHash(version.output),
+  _deep.hash(recordedVisualizations(version.output)),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),

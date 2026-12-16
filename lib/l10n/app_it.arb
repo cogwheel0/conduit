@@ -5575,5 +5575,13 @@
   "chatShareUnavailableTemporary": "Una chat temporanea non viene salvata, quindi non ha un link da condividere.",
   "chatShareUnavailableHermes": "Le chat di Hermes non hanno link da condividere.",
   "chatShareUnavailableReadOnly": "Questa chat appartiene a qualcun altro, quindi non puoi condividerla.",
-  "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare."
+  "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare.",
+  "visualizationFallbackTitle": "Visualizzazione",
+  "visualizationDrawingPreview": "Disegno dell’anteprima…",
+  "visualizationPreparing": "Preparazione della visualizzazione…",
+  "visualizationIncomplete": "Visualizzazione incompleta.",
+  "visualizationInvalidArguments": "Gli argomenti della visualizzazione sono incompleti o non validi.",
+  "visualizationCouldNotStart": "Impossibile avviare la visualizzazione.",
+  "visualizationLibrariesUnavailable": "Impossibile caricare le librerie dei grafici, quindi questa visualizzazione non può essere disegnata.",
+  "visualizationSendMessageTitle": "Inviare questo messaggio dalla visualizzazione?"
 }

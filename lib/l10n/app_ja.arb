@@ -7400,5 +7400,13 @@
   "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
-  "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。"
+  "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
+  "visualizationFallbackTitle": "ビジュアライゼーション",
+  "visualizationDrawingPreview": "プレビューを描画中…",
+  "visualizationPreparing": "ビジュアライゼーションを準備中…",
+  "visualizationIncomplete": "ビジュアライゼーションが未完了です。",
+  "visualizationInvalidArguments": "ビジュアライゼーションの引数が不完全か無効です。",
+  "visualizationCouldNotStart": "ビジュアライゼーションを開始できませんでした。",
+  "visualizationLibrariesUnavailable": "グラフライブラリを読み込めなかったため、このビジュアライゼーションを描画できません。",
+  "visualizationSendMessageTitle": "ビジュアライゼーションからこのメッセージを送信しますか？"
 }
