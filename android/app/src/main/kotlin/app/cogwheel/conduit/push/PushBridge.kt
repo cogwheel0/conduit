@@ -186,6 +186,7 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
                 sound = config.sound,
                 enabledKinds = config.enabledKinds.toSet(),
                 disabledScopes = config.disabledScopes.toSet(),
+                scopeDisabledKinds = config.scopeDisabledKinds.mapValues { (_, kinds) -> kinds.toSet() },
                 scopeLabels = config.scopeLabels,
                 showScopeLabel = config.showScopeLabel,
                 strings = config.strings,

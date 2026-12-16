@@ -419,8 +419,7 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   /// Open Computer, as the top bar's button does: Flutter's page over the
   /// chat, which the native page leaves the screen to while it is up.
   case openComputer = 5
-  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
-  /// does.
+  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar does.
   case openChat = 6
   /// Show Flutter's chat page for the same chat until the next chat opens.
   case stepAside = 7
@@ -4554,9 +4553,8 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   var readAloudUsable: Bool
   /// The composer's dictation.
   var dictation: PlatformNativeChatDictation
-  /// What Flutter's composer would say in a passing notice, which it would
-  /// draw under the page: the page says it once per
-  /// [composerNoticeRevision].
+  /// What Flutter's composer would say in a passing notice, which it would draw
+  /// under the page: the page says it once per [composerNoticeRevision].
   var composerNotice: String? = nil
   var composerNoticeRevision: Int64
   /// What the composer's notice offers to do about it, as its button's
@@ -5080,6 +5078,8 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
   /// `cp/1` kinds the user wants shown: reply, reply_failed, channel, cron, test.
   var enabledKinds: [String]
   var disabledScopes: [String]
+  /// Kinds of [enabledKinds] that a scope itself has off, by scope.
+  var scopeDisabledKinds: [String: [String]]
   /// Account or connection name per scope, shown as the subtitle.
   var scopeLabels: [String: String]
   var showScopeLabel: Bool
@@ -5095,15 +5095,17 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
     let sound = pigeonVar_list[1] as! Bool
     let enabledKinds = pigeonVar_list[2] as! [String]
     let disabledScopes = pigeonVar_list[3] as! [String]
-    let scopeLabels = pigeonVar_list[4] as! [String: String]
-    let showScopeLabel = pigeonVar_list[5] as! Bool
-    let strings = pigeonVar_list[6] as! [String: String]
+    let scopeDisabledKinds = pigeonVar_list[4] as! [String: [String]]
+    let scopeLabels = pigeonVar_list[5] as! [String: String]
+    let showScopeLabel = pigeonVar_list[6] as! Bool
+    let strings = pigeonVar_list[7] as! [String: String]
 
     return PlatformPushConfig(
       enabled: enabled,
       sound: sound,
       enabledKinds: enabledKinds,
       disabledScopes: disabledScopes,
+      scopeDisabledKinds: scopeDisabledKinds,
       scopeLabels: scopeLabels,
       showScopeLabel: showScopeLabel,
       strings: strings
@@ -5115,6 +5117,7 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
       sound,
       enabledKinds,
       disabledScopes,
+      scopeDisabledKinds,
       scopeLabels,
       showScopeLabel,
       strings,
@@ -5124,7 +5127,7 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sound, rhs.sound) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabledKinds, rhs.enabledKinds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.disabledScopes, rhs.disabledScopes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scopeLabels, rhs.scopeLabels) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showScopeLabel, rhs.showScopeLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.strings, rhs.strings)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabled, rhs.enabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sound, rhs.sound) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.enabledKinds, rhs.enabledKinds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.disabledScopes, rhs.disabledScopes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scopeDisabledKinds, rhs.scopeDisabledKinds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.scopeLabels, rhs.scopeLabels) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showScopeLabel, rhs.showScopeLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.strings, rhs.strings)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -5133,13 +5136,14 @@ struct PlatformPushConfig: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: sound, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: enabledKinds, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: disabledScopes, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: scopeDisabledKinds, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: scopeLabels, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: showScopeLabel, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: strings, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformPushConfig(enabled: \(String(describing: enabled)), sound: \(String(describing: sound)), enabledKinds: \(String(describing: enabledKinds)), disabledScopes: \(String(describing: disabledScopes)), scopeLabels: \(String(describing: scopeLabels)), showScopeLabel: \(String(describing: showScopeLabel)), strings: \(String(describing: strings)))"
+    return "PlatformPushConfig(enabled: \(String(describing: enabled)), sound: \(String(describing: sound)), enabledKinds: \(String(describing: enabledKinds)), disabledScopes: \(String(describing: disabledScopes)), scopeDisabledKinds: \(String(describing: scopeDisabledKinds)), scopeLabels: \(String(describing: scopeLabels)), showScopeLabel: \(String(describing: showScopeLabel)), strings: \(String(describing: strings)))"
   }
 }
 
@@ -5237,8 +5241,7 @@ struct PlatformPushTap: Hashable, CustomStringConvertible {
 
 /// A sign-in page to open in the system browser, and the redirect that ends
 /// it. The redirect is matched exactly: scheme, host (empty when the redirect
-/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
-/// path.
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does), path.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformBrowserAuthRequest: Hashable, CustomStringConvertible {
@@ -7695,8 +7698,7 @@ protocol NativeSheetFlutterApiProtocol {
   func onReasoningEffortChanged(event eventArg: PlatformNativeSheetReasoningEffortChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main
-  /// frame.
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
   func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should
   /// run its check.
@@ -7875,8 +7877,7 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main
-  /// frame.
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
   func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
