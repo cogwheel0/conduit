@@ -38,7 +38,8 @@ enum NotificationKind {
   @JsonValue('reply_failed')
   replyFailed,
 
-  /// A Hermes scheduled task (cron job) delivered its result.
+  /// A scheduled task finished: a Hermes cron job delivered its result, or an
+  /// Open WebUI automation run completed.
   @JsonValue('scheduled_task')
   scheduledTask,
 
@@ -96,7 +97,7 @@ sealed class AppNotification with _$AppNotification {
 
     /// What this notification points at, within [scope]: the chat id for an
     /// Open WebUI or Direct reply, the channel id for a channel message, the
-    /// session id for a Hermes reply, the job id for a scheduled task. Used
+    /// session id for a Hermes reply, the task's id for a scheduled task. Used
     /// both for active-view suppression and to build the tap deep link.
     required String sourceId,
 

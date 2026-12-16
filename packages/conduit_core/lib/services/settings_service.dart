@@ -241,7 +241,7 @@ class SettingsService {
     return _putPreference(_notificationChannelEnabledKey, value);
   }
 
-  /// Whether Hermes scheduled-task results notify. Device-wide.
+  /// Whether scheduled tasks (Open WebUI and Hermes) notify. Device-wide.
   static Future<bool> getNotificationScheduledEnabled() {
     return Future.value(
       _getPreference<bool>(_notificationScheduledEnabledKey) ?? true,
