@@ -1951,12 +1951,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     required String value,
     String? mcpServer,
     String? mcpAction,
+    bool Function()? stillValid,
   }) async {
     if (storedSessionId != null) {
       runtimeId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
     if (kind == HermesDecisionKind.mcpSetup) {
+      _sendOnlyIf(stillValid);
       await _administration.respondToConnection(
         runtimeId: runtimeId,
         cardId: requestId,
@@ -1967,19 +1969,29 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         runtimeId,
         requestId,
         answers: {kHermesSingleClarifyQuestionId: value},
+        stillValid: stillValid,
       );
     } else if (_canonical) {
       // A session authority takes a sudo or secret answer only as the
       // request's response, from a socket attached to its session; one
       // whose request is gone settles nothing.
       await _resume(_storedIdForRuntime(runtimeId) ?? runtimeId);
+      _sendOnlyIf(stillValid);
       if (!_rpc.answerServerRequest(requestId, {'value': value})) {
         throw StateError('Hermes gateway disconnected.');
       }
     } else if (!await _answerServerRequest(runtimeId, requestId, {
       'value': value,
-    })) {
+    }, stillValid: stillValid)) {
       throw const HermesDecisionAlreadySettled();
+    }
+    // Its turn may be another chat's by now: the question closes there too.
+    if (kind != HermesDecisionKind.mcpSetup) {
+      _rpc.settleAnswered(
+        requestId,
+        kind == HermesDecisionKind.clarification ? 'clarify' : kind.name,
+        runtimeId,
+      );
     }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
@@ -1996,8 +2008,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
   Future<bool> _answerServerRequest(
     String runtimeId,
     String requestId,
-    Map<String, Object?> result,
-  ) async {
+    Map<String, Object?> result, {
+    bool Function()? stillValid,
+  }) async {
+    _sendOnlyIf(stillValid);
     final reply = await _rpc.request<Object?>(
       'request.answer',
       params: {'id': requestId, 'result': result, ..._runtimeScope(runtimeId)},
@@ -2019,6 +2033,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     String? storedSessionId,
     required String requestId,
     required Map<String, String?> answers,
+    bool Function()? stillValid,
   }) async {
     if (storedSessionId != null) {
       runtimeId = (await _resume(storedSessionId)).runtimeId;
@@ -2026,7 +2041,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     await _ensureConnected();
     // A form Hermes had settled throws HermesDecisionAlreadySettled, its
     // saved card dropped where that was found.
-    await _answerClarify(runtimeId, requestId, answers: answers);
+    await _answerClarify(
+      runtimeId,
+      requestId,
+      answers: answers,
+      stillValid: stillValid,
+    );
+    _rpc.settleAnswered(requestId, 'clarify', runtimeId);
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,

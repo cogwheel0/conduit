@@ -184,7 +184,8 @@ enum HermesDecisionAnswerOutcome {
   settled,
 
   /// The answer did not arrive, or the chat changed under it: the question
-  /// stays open to be answered again.
+  /// stays open to be answered again, unless Hermes took it as the chat
+  /// changed, which closes it in its turn.
   failed,
 }
 
@@ -194,8 +195,8 @@ enum HermesDecisionAnswerOutcome {
 ///
 /// The answer goes only while the chat that asked is still the one open in
 /// [ref] on the same connection, and [isCurrent] (the card still shown)
-/// holds; once Hermes takes it, the question is marked resolved, which
-/// closes its card.
+/// holds, read again just before it is sent; once Hermes takes it, the
+/// question is marked resolved, which closes its card.
 Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   dynamic ref,
   HermesPendingDecision decision, {
@@ -247,6 +248,9 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
             storedSessionId: storedSessionId,
             requestId: decision.requestId,
             answers: sent,
+            stillValid: () =>
+                configController.sessionActionAdmissionIsCurrent(admission) &&
+                owns(),
           );
         case final HermesApiService rest
             when decision.executionGeneration != null:
@@ -267,6 +271,8 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
         closeHermesDecision(ref, decision.messageId, decision.requestId);
         return HermesDecisionAnswerOutcome.settled;
       }
+      return HermesDecisionAnswerOutcome.failed;
+    } on HermesDecisionAnswerWithdrawn {
       return HermesDecisionAnswerOutcome.failed;
     } catch (_) {
       DebugLogger.warning(
@@ -303,6 +309,9 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
       value: value ?? '',
       mcpServer: decision.mcpServer,
       mcpAction: decision.mcpAction,
+      stillValid: () =>
+          configController.sessionActionAdmissionIsCurrent(admission) &&
+          ownsDesktop(service),
     );
   } on HermesDecisionAlreadySettled {
     if (!ownsDesktop(service)) return HermesDecisionAnswerOutcome.failed;

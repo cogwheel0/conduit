@@ -253,6 +253,15 @@ final class HermesDecisionAlreadySettled implements Exception {
   String toString() => 'Hermes already settled this request.';
 }
 
+/// An answer was held back just before it was sent: the chat or card it
+/// was given in had gone. Nothing reached Hermes.
+final class HermesDecisionAnswerWithdrawn implements Exception {
+  const HermesDecisionAnswerWithdrawn();
+
+  @override
+  String toString() => 'The answer was withdrawn before it was sent.';
+}
+
 final class HermesDesktopGatewayStartingException implements Exception {
   const HermesDesktopGatewayStartingException();
 

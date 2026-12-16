@@ -120,6 +120,12 @@ String hermesCanonicalMutationSummary(
   return '$operation: ok';
 }
 
+/// Holds an answer back, after the last wait and just before it is sent,
+/// once [stillValid] says the chat or card it was given in has gone.
+void _sendOnlyIf(bool Function()? stillValid) {
+  if (stillValid?.call() == false) throw const HermesDecisionAnswerWithdrawn();
+}
+
 extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Whether this socket speaks the canonical wire.
   bool get _canonical => _rpc.sessionAuthority;
@@ -466,6 +472,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
     String runtimeId,
     String promptId, {
     required String value,
+    bool Function()? stillValid,
   }) async {
     var prompt = _rpc.canonicalPrompt(promptId);
     if (prompt == null) {
@@ -477,6 +484,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       prompt = _rpc.canonicalPrompt(promptId);
       if (prompt == null) return false;
     }
+    _sendOnlyIf(stillValid);
     final reply = await _rpc.request<Object?>(
       '${prompt.kind}.respond',
       params: {
@@ -507,12 +515,14 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
     String runtimeId,
     String requestId, {
     required Map<String, String?> answers,
+    bool Function()? stillValid,
   }) async {
     if (!_canonical) {
       final taken = await _answerServerRequest(
         runtimeId,
         requestId,
         hermesClarifySubmission(answers),
+        stillValid: stillValid,
       );
       if (!taken) throw const HermesDecisionAlreadySettled();
       return;
@@ -523,12 +533,14 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         runtimeId,
         requestId,
         value: answers.values.firstOrNull ?? '',
+        stillValid: stillValid,
       );
       // Answered elsewhere, or expired.
       if (!sent) throw const HermesDecisionAlreadySettled();
       return;
     }
     await _resume(_storedIdForRuntime(runtimeId) ?? runtimeId);
+    _sendOnlyIf(stillValid);
     // A socket lost since the resume sent nothing: the form stays open.
     if (!_rpc.answerServerRequest(
       requestId,
