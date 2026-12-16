@@ -368,6 +368,32 @@ const List<CorpusCase> assistantMessageCases = [
     '$_reasoningWithDuration\n$_toolCallWeather\n\nThe wind is twel',
     streaming: true,
   ),
+
+  // Sections with nothing between them show as one group (`groupSectionsOf`).
+  CorpusCase(
+    'reasoning between tool calls',
+    '$_reasoningWithDuration\n\n$_toolCallWeather\n\n'
+        '$_reasoningWithDuration\n\n$_toolCallTides\n\nClear and calm.',
+  ),
+  CorpusCase(
+    'a code-interpreter run between reasoning and a tool call',
+    '$_reasoningWithDuration\n\n'
+        '<details type="code_interpreter" done="true">\n'
+        '<summary>Analyzed</summary>\n```python\nprint(12 * 2)\n```\n'
+        '24\n</details>\n\n$_toolCallTides',
+  ),
+  CorpusCase(
+    'an empty finished reasoning section before a tool call',
+    '<details type="reasoning" done="true" duration="1">\n'
+        '<summary>Thought for 1 second</summary>\n</details>\n\n'
+        '$_toolCallWeather\n\nClear.',
+  ),
+  CorpusCase(
+    'a running section at the end of a run while streaming',
+    '$_toolCallWeather\n\n<details type="reasoning" done="false">\n'
+        '<summary>Thinking…</summary>\nComparing the tides\n</details>',
+    streaming: true,
+  ),
   CorpusCase(
     'unterminated generic details while streaming stays text',
     'Look:\n\n<details>\n<summary>Open me</summary>\nstill going',
