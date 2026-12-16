@@ -400,21 +400,174 @@ void main() {
         title: const Value('Draft'),
         enqueue: true,
       );
+      DataDeleteAll discard(ChatDataSummary summary) => DataDeleteAll(
+        discardUnsent: true,
+        confirmationId: summary.confirmationId,
+      );
       await edit('seed');
-      const discard = DataDeleteAll(discardUnsent: true);
-      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect((await data.deleteAll(discard(shown))).failure, 'pendingWork');
       expect(api.requests, isEmpty);
-      expect((await data.summary()).unsent, 1);
-      // Approval to discard one chat's edit is not approval for another's.
+      final first = await data.summary();
+      expect(first.unsent, 1);
+      // Approval to discard one chat's edit is not approval for another's;
+      // once a later summary has shown both, the first is not the one shown.
       await edit('sprout');
-      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect((await data.deleteAll(discard(first))).failure, 'pendingWork');
+      final second = await data.summary();
+      expect(second.unsent, 2);
+      expect((await data.deleteAll(discard(first))).failure, 'failed');
       expect(api.requests, isEmpty);
-      expect((await data.summary()).unsent, 2);
-      expect((await data.deleteAll(discard)).count, 2);
+      expect((await data.deleteAll(discard(second))).count, 2);
       expect(await db.chatsDao.getChat('seed'), isNull);
       expect(api.requests, ['delete']);
     },
   );
+
+  test('a discard names the summary this caller was shown last, or is '
+      'refused and asked again, for its own reason', () async {
+    final data = DataService(container);
+    final window = Object();
+    final other = Object();
+    await db.chatsDao.upsertServerChat(
+      rows: parseChatRowsWorker({
+        'id': 'seed',
+        'user_id': 'owner',
+        'chat': {'title': 'Seed'},
+        'created_at': 1,
+        'updated_at': 1,
+      }),
+      userId: 'owner',
+    );
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'seed',
+      title: const Value('Draft'),
+      enqueue: true,
+    );
+    final older = await data.summary(caller: window);
+    final elsewhere = await data.summary(caller: other);
+    final latest = await data.summary(caller: window);
+    expect(latest.unsent, 1);
+    DataDeleteAll discard(ChatDataSummary summary) => DataDeleteAll(
+      discardUnsent: true,
+      confirmationId: summary.confirmationId,
+    );
+    for (final id in [
+      null,
+      'never-shown',
+      older.confirmationId,
+      elsewhere.confirmationId,
+    ]) {
+      expect(
+        (await data.deleteAll(
+          DataDeleteAll(discardUnsent: true, confirmationId: id),
+          caller: window,
+        )).failure,
+        // Nothing moved: a plain failure, never a chat that changed.
+        'failed',
+        reason: '$id',
+      );
+    }
+    // A window shown no summary, or forgotten since: nothing it may name.
+    final forgotten = Object();
+    final shownThere = await data.summary(caller: forgotten);
+    data.forgetWindow(forgotten);
+    for (final (caller, summary) in [
+      (Object(), latest),
+      (forgotten, shownThere),
+    ]) {
+      expect(
+        (await data.deleteAll(discard(summary), caller: caller)).failure,
+        'failed',
+      );
+    }
+    // A window shown only the summary of no account (signed out): it holds
+    // none, and no account changed.
+    final signedOut = ProviderContainer(
+      parent: container,
+      overrides: [openWebUiAccountAvailableProvider.overrideWithValue(false)],
+    );
+    addTearDown(signedOut.dispose);
+    final away = DataService(signedOut);
+    expect((await away.summary()).available, isFalse);
+    expect((await away.deleteAll(const DataDeleteAll())).failure, 'failed');
+    expect((await away.archiveAll()).failure, 'failed');
+    // A summary still held, whose work changed since.
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'seed',
+      title: const Value('Second draft'),
+      enqueue: true,
+    );
+    expect(
+      (await data.deleteAll(discard(latest), caller: window)).failure,
+      'pendingWork',
+    );
+    expect(api.requests, isEmpty);
+    expect(await db.chatsDao.getChat('seed'), isNotNull);
+    final again = await data.summary(caller: window);
+    expect((await data.deleteAll(discard(again), caller: window)).count, 1);
+    expect(api.requests, ['delete']);
+    // The account changed since the window's last summary: said as that.
+    final beforeSwitch = await data.summary(caller: window);
+    switchAccount();
+    expect(
+      (await data.deleteAll(discard(beforeSwitch), caller: window)).failure,
+      'ownerChanged',
+    );
+    expect(api.requests, ['delete']);
+  });
+
+  test('an older confirmation never loses a device-only chat a newer '
+      'summary showed kept', () async {
+    final data = DataService(container);
+    Future<void> store(String id) => db.chatsDao.upsertServerChat(
+      rows: parseChatRowsWorker({
+        'id': id,
+        'user_id': 'owner',
+        'chat': {'title': 'Seed'},
+        'created_at': 1,
+        'updated_at': 1,
+      }),
+      userId: 'owner',
+    );
+    await store('seed');
+    final first = await data.summary();
+    // A chat made on this device only, then shown as kept.
+    await store('local:sketch');
+    final second = await data.summary();
+    expect(second.localOnly, 1);
+    // It reaches the server whole: nothing of it is unsent.
+    await db.customStatement("DELETE FROM chats WHERE id = 'local:sketch'");
+    await store('sketch');
+    final result = await data.deleteAll(
+      DataDeleteAll(confirmationId: first.confirmationId),
+    );
+    expect(result.failure, 'failed');
+    expect(api.requests, isEmpty);
+    expect(await db.chatsDao.getChat('sketch'), isNotNull);
+  });
+
+  test('Sync Now, then Delete All with what it showed', () async {
+    final data = DataService(container);
+    await db.chatsDao.upsertServerChat(
+      rows: parseChatRowsWorker({
+        'id': 'seed',
+        'user_id': 'owner',
+        'chat': {'title': 'Seed'},
+        'created_at': 1,
+        'updated_at': 1,
+      }),
+      userId: 'owner',
+    );
+    await data.summary();
+    final synced = await data.sync();
+    expect(synced.confirmationId, isNotNull);
+    final result = await data.deleteAll(
+      DataDeleteAll(confirmationId: synced.confirmationId),
+    );
+    expect(result.failure, isNull);
+    expect(result.count, 1);
+    expect(api.requests, ['delete']);
+  });
 
   for (final action in [
     'restore',

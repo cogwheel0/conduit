@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-24504d00460d";
+pub const PROTOCOL_VERSION: &str = "wire-4e9c140f6b55";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8106,6 +8106,11 @@ pub struct ChatDataSummary {
     pub can_import: bool,
     #[serde(default)]
     pub can_delete: bool,
+    /// Names this summary for `data.deleteAll`: the unsent work it counted
+    /// is what a confirmation built from it may discard. Only the window's
+    /// latest summary is held, and only while its account stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
 }
 
 /// Params for `data.export`: the file the whole library is written to (an
@@ -8132,6 +8137,17 @@ pub struct DataDeleteAll {
     /// their presence refuses the action (failure `pendingWork`).
     #[serde(default)]
     pub discard_unsent: bool,
+    /// The `confirmationId` of the summary the confirmation showed, which
+    /// must be this window's latest: only the unsent work it counted may be
+    /// discarded. The action is refused with `ownerChanged` when the account
+    /// changed since this window last asked for a summary; with `failed`
+    /// when this window otherwise holds no summary (it asked for none, or
+    /// only while signed out), when the id names another (an older one, an
+    /// unknown one, or another window's), or when no id comes with
+    /// `discardUnsent`; and with `pendingWork` when the work that summary
+    /// counted changed since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
 }
 
 /// Reply to the `data.*` actions. `failure` is null when the action did what
