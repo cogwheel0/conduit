@@ -725,6 +725,17 @@ void main() {
       sharesPushDedupKey: false,
     );
 
+    // A desktop-mode chat on a session authority runs as a `local` session
+    // the plugin pushes only while it is watched, as on the API server.
+    for (final mode in HermesBackendMode.values) {
+      test('a $mode session pushes only while its watch lasts', () {
+        final push = pushWith(hermes(mode));
+        check(pushCoversNotification(push, turn, watches: watches)).isFalse();
+        watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+        check(pushCoversNotification(push, turn, watches: watches)).isTrue();
+      });
+    }
+
     test('an API server session pushes only while its watch lasts', () {
       final push = pushWith(hermes(HermesBackendMode.responsesApi));
       check(pushCoversNotification(push, turn, watches: watches)).isFalse();
@@ -742,16 +753,6 @@ void main() {
 
       now = now.add(const Duration(hours: 6));
       check(pushCoversNotification(push, turn, watches: watches)).isFalse();
-    });
-
-    test('a desktop session pushes without a watch', () {
-      check(
-        pushCoversNotification(
-          pushWith(hermes(HermesBackendMode.desktopGateway)),
-          turn,
-          watches: watches,
-        ),
-      ).isTrue();
     });
 
     test('nothing pushes unless push is on for the scope', () {

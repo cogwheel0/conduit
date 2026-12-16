@@ -20,8 +20,6 @@ import 'package:conduit_core/features/channels/providers/channel_socket_handler.
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart'
-    show HermesBackendMode;
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
@@ -78,10 +76,9 @@ NotificationRouter notificationRouter(Ref ref) {
 
 /// Whether a push will report [notification]'s event: push is on for its
 /// scope (turned on, not opted out, and a test push decrypted on this
-/// device), and for a Hermes reply, the plugin pushes its session's turns.
-/// It does for a Hermes dashboard (desktop) session on its own, and for an
-/// API server session only while a watch this app registered lasts
-/// ([watches]). An Open WebUI reply pushes only when the account notifies
+/// device), and for a Hermes reply, the plugin pushes its session's turns:
+/// only while a watch this app registered lasts ([watches]), on the API
+/// server and the dashboard alike. An Open WebUI reply pushes only when the account notifies
 /// for all chats: with [PushOrigin.conduit] the server pushes a reply only
 /// to a request Conduit sent, which the app cannot tell from the event.
 @visibleForTesting
@@ -99,9 +96,10 @@ bool pushCoversNotification(
     return false;
   }
   return switch (target.target) {
-    HermesPushTarget(:final connectionId, :final mode) =>
-      mode == HermesBackendMode.desktopGateway ||
-          watches.isWatched(connectionId, notification.sourceId),
+    HermesPushTarget(:final connectionId) => watches.isWatched(
+      connectionId,
+      notification.sourceId,
+    ),
     OpenWebUiPushTarget() =>
       notification.kind == NotificationKind.channelMessage ||
           target.origin == PushOrigin.any,

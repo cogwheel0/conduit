@@ -383,10 +383,16 @@ void main() {
         profile: 'work',
       );
       await backend.unsubscribe('AAAAAAAAAAAAAAAAAAAAAA');
-      check(dashboard.calls.single)
-          .equals('POST /api/plugins/conduit/v1/events?profile=work');
-      check(dashboard.bodies.single as Map)
-          .deepEquals({'op': 'unsubscribe', 'sid': 'AAAAAAAAAAAAAAAAAAAAAA'});
+      // A desktop-mode chat's watch goes the same way.
+      await backend.watch('session-7');
+      check(dashboard.calls).deepEquals([
+        'POST /api/plugins/conduit/v1/events?profile=work',
+        'POST /api/plugins/conduit/v1/events?profile=work',
+      ]);
+      check(dashboard.bodies).deepEquals([
+        {'op': 'unsubscribe', 'sid': 'AAAAAAAAAAAAAAAAAAAAAA'},
+        {'op': 'watch', 'session_id': 'session-7', 'ttl': 21600},
+      ]);
     });
 
     test('install never forces, then restarts a running gateway', () async {

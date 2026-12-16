@@ -417,14 +417,13 @@ class PushCoordinator extends _$PushCoordinator {
   }
 
   /// Tells the Hermes plugin that Conduit started a reply in [sessionId], so
-  /// it pushes when the reply finishes. Only for API server connections with
-  /// push on; the dashboard's own sessions push without it.
+  /// it pushes when the reply finishes. For any Hermes connection with push
+  /// on, through its API server or its dashboard.
   void watchHermesSession(String connectionId, String sessionId) {
     if (!state.enabled) return;
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
     if (target is! HermesPushTarget ||
-        target.mode != HermesBackendMode.responsesApi ||
         !_isOn(scope) ||
         _record(scope).optedOut) {
       return;

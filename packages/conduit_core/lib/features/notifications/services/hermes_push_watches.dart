@@ -1,10 +1,10 @@
 import 'package:riverpod/riverpod.dart';
 
-/// The Hermes API server sessions the push plugin was told to watch, and
-/// until when.
+/// The Hermes sessions the push plugin was told to watch, and until when.
 ///
-/// The plugin pushes a reply in an API server session only while a watch
-/// for it lasts, so a turn that started before push was on, whose watch
+/// The plugin pushes a reply in a session only while a watch for it lasts
+/// (bar a `mobile` session of a dashboard without a session authority, which
+/// it always pushes), so a turn that started before push was on, whose watch
 /// failed, or that outlasted it, gets no push. Push records each watch the
 /// plugin accepted here; the notification router then leaves the
 /// background alert of such a session's reply to the push, and posts its

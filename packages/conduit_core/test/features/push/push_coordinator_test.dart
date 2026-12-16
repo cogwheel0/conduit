@@ -1824,32 +1824,32 @@ void main() {
   });
 
   group('Hermes', () {
-    test('a started reply is watched on an API server connection', () async {
-      h = await _Harness.start(targets: [_hermes], realHermes: true);
-      await h.coordinator.setEnabled(true);
-      check(h.status(_hermes.scope)).equals(PushStatus.on);
-
-      h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
-      await h.until(() => h.gateway.ops.contains('watch'));
-      check(h.gateway.bodies.last)
-          .deepEquals({'op': 'watch', 'session_id': 'session-7', 'ttl': 21600});
-    });
+    for (final mode in HermesBackendMode.values) {
+      test('a started reply is watched on a $mode connection', () async {
+        final target = HermesPushTarget(
+          connectionId: 'conn-1',
+          label: 'Home',
+          baseUrl: 'https://hermes.test',
+          mode: mode,
+          credentialsRevision: 'r',
+        );
+        h = await _Harness.start(targets: [target], realHermes: true);
+        await h.coordinator.setEnabled(true);
+        final watches = h.container.read(hermesPushWatchesProvider);
+        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
+        await h.until(() => watches.isWatched('conn-1', 'session-7'));
+        check(
+          h.gateway.bodies.last,
+        ).deepEquals({'op': 'watch', 'session_id': 'session-7', 'ttl': 21600});
+        check(watches.isWatched('conn-1', 'session-8')).isFalse();
+      });
+    }
 
     test('nothing is watched while push is off', () async {
       h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
       await pumpEventQueue();
       check(h.gateway.ops).isEmpty();
-    });
-
-    test('a watch the plugin accepted is recorded', () async {
-      h = await _Harness.start(targets: [_hermes], realHermes: true);
-      await h.coordinator.setEnabled(true);
-      final watches = h.container.read(hermesPushWatchesProvider);
-
-      h.coordinator.watchHermesSession('conn-1', 'session-7');
-      await h.until(() => watches.isWatched('conn-1', 'session-7'));
-      check(watches.isWatched('conn-1', 'session-8')).isFalse();
     });
 
     test('no watch is recorded that the plugin did not take', () async {
