@@ -245,8 +245,12 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   func cancelScope(scope: String) throws {
     let center = UNUserNotificationCenter.current()
     center.getDeliveredNotifications { notifications in
+      // A thread's (`<scope>|<group>`) are listed under it.
       let identifiers = notifications
-        .filter { Self.notification($0.request.content.userInfo, belongsTo: scope) }
+        .filter {
+          $0.request.content.threadIdentifier == scope
+            || Self.notification($0.request.content.userInfo, belongsTo: scope)
+        }
         .map(\.request.identifier)
       guard !identifiers.isEmpty else { return }
       center.removeDeliveredNotifications(withIdentifiers: identifiers)

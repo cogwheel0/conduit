@@ -2,7 +2,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -65,9 +67,14 @@ void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
-  ProviderContainer container(_Server server) {
+  ProviderContainer container(_Server server, {_Delivered? delivered}) {
     final container = ProviderContainer(
-      overrides: [hermesApiServiceProvider.overrideWithValue(server)],
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(server),
+        deliveredNotificationsPortProvider.overrideWithValue(
+          delivered ?? _Delivered(),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     return container;
@@ -82,8 +89,10 @@ void main() {
     },
   });
 
-  test('an archived session marked read reads as read in Archived', () async {
-    final c = container(archivedUnread());
+  test('an archived session marked read reads as read in Archived, and '
+      'takes its notifications with it', () async {
+    final delivered = _Delivered();
+    final c = container(archivedUnread(), delivered: delivered);
     final session = (await c.read(hermesArchivedSessionsProvider.future))
         .single;
 
@@ -91,6 +100,13 @@ void main() {
 
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.unread).equals(false);
+    check(delivered.cleared).deepEquals([
+      ['hermes:conn-1|hermes:arch-1'],
+    ]);
+
+    // Marked unread again, it keeps whatever comes next.
+    await c.read(hermesSessionsProvider.notifier).setUnread(session, true);
+    check(delivered.cleared).length.equals(1);
   });
 
   test('an archived session renamed has its new title in Archived', () async {
@@ -105,4 +121,12 @@ void main() {
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.title).equals('Lakeside lunch');
   });
+}
+
+final class _Delivered implements DeliveredNotificationsPort {
+  final cleared = <List<String>>[];
+
+  @override
+  Future<void> cancelThreads(List<String> threads) async =>
+      cleared.add(threads);
 }

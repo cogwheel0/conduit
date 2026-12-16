@@ -19,6 +19,7 @@ export 'clipboard_port.dart';
 export 'connectivity_port.dart';
 export 'cookie_jar_port.dart';
 export 'database_opener.dart';
+export 'delivered_notifications_port.dart';
 export 'external_url_port.dart';
 export 'audio_capture_port.dart';
 export 'audio_playback_port.dart';

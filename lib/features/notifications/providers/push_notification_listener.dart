@@ -5,6 +5,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -21,6 +22,8 @@ part 'push_notification_listener.g.dart';
 ///
 /// Alive from app start, whichever backends are in use: a push belongs to
 /// any account or connection, and the active one changing must not drop it.
+/// It keeps alive what removes the notifications of what was read, pushed
+/// or the app's own.
 @Riverpod(keepAlive: true)
 class PushNotificationListener extends _$PushNotificationListener {
   Future<PushTap?>? _launchTap;
@@ -40,6 +43,7 @@ class PushNotificationListener extends _$PushNotificationListener {
           ),
         );
     ref.onDispose(subscription.cancel);
+    ref.listen(notificationThreadClearerProvider, (_, _) {});
   }
 
   void _onEvent(PushPlatformEvent event) {

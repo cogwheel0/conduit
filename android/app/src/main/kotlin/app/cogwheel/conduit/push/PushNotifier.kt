@@ -67,8 +67,9 @@ internal class PushNotifier(context: Context) {
     /**
      * Removes this scope's notifications: pushes and the app's own, which
      * flutter_local_notifications tags with their dedup key, so both are
-     * tagged `scope|…`. [localNotifications] are the (dedup key, id) pairs
-     * the app claimed, cancelled exactly even if listing fails. Nothing is
+     * tagged `scope|…`. For a thread (`scope|group`), those grouped under
+     * it. [localNotifications] are the (dedup key, id) pairs the app
+     * claimed, cancelled exactly even if listing fails. Nothing is
      * cancelled by id alone: untagged ids such as the voice call's belong to
      * other features.
      */
@@ -77,7 +78,9 @@ internal class PushNotifier(context: Context) {
         val prefix = "$scope|"
         try {
             manager.activeNotifications
-                .filter { it.tag?.startsWith(prefix) == true }
+                .filter {
+                    it.tag?.startsWith(prefix) == true || it.notification.group == scope
+                }
                 .forEach { manager.cancel(it.tag, it.id) }
         } catch (error: RuntimeException) {
             Log.w(TAG, "Could not list active notifications", error)
