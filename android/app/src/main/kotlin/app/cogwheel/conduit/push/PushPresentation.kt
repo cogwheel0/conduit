@@ -11,6 +11,11 @@ data class PushNotificationContent(
     /** The account or connection name, when the user has several. */
     val subtitle: String?,
     val silent: Boolean,
+    /**
+     * A waiting prompt too old to answer (PROTOCOL section 7): posted without
+     * sound or heads-up, and never handed to Dart, which would alert.
+     */
+    val quiet: Boolean = false,
     /** The lock-screen stand-in when the user hides sensitive content. */
     val publicTitle: String,
     val publicBody: String,
@@ -55,6 +60,7 @@ object PushPresenter {
                     null
                 },
                 silent = !config.sound || lateWaiting,
+                quiet = lateWaiting,
                 publicTitle = config.string(PushDisplayConfig.FALLBACK_TITLE),
                 publicBody = config.string(PushDisplayConfig.FALLBACK_BODY),
                 timestampMillis = payload.timestamp.takeIf { it > 0 }?.let { it * 1000 },

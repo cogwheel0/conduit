@@ -111,9 +111,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
       onMain { self.flutterApi?.onTestReceived(sid: sid, nonce: nonce) { _ in } }
     }
     let present = PresentationOnce(completionHandler)
-    // A repeat replaces a notification the user already got: keep it in
-    // Notification Center, without asking Dart to alert again.
-    if content.userInfo[PushUserInfoKey.repeated] as? Bool == true {
+    if Self.listedOnly(content) {
       present([.list])
       return true
     }
@@ -389,6 +387,15 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   /// it: as a banner, with sound only if the extension left it one. It
   /// already applied the sound setting, and silenced a push that replaced
   /// the app's own notification.
+  /// Whether a foreground push is only listed, with no banner or sound and
+  /// without asking Dart, which would alert: a repeat, which replaces a
+  /// notification the user already got, or one the extension made quiet (a
+  /// waiting prompt too old to answer, PROTOCOL section 7).
+  static func listedOnly(_ content: UNNotificationContent) -> Bool {
+    content.userInfo[PushUserInfoKey.repeated] as? Bool == true
+      || content.interruptionLevel == .passive
+  }
+
   static func fallbackPresentation(
     for content: UNNotificationContent
   ) -> UNNotificationPresentationOptions {

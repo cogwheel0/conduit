@@ -48,7 +48,9 @@ class PushReceiverCoreTest {
     // Vector cases reuse sids with different keys, so each case installs its
     // own subscription when its body is taken.
     private val subscriptions = HashMap<String, PushSubscriptionRecord>()
-    private val core = PushReceiverCore(subscriptions::get, config, ledger, delivery)
+    /** The device clock the receiver reads: the shared vectors' `ts` by default. */
+    private var nowMillis = VECTOR_TS_MILLIS
+    private val core = PushReceiverCore(subscriptions::get, config, ledger, delivery) { nowMillis }
 
     private fun body(name: String): Pair<String, ByteArray> {
         val case = PushVectors.cases().first { it.getString("name") == name }
@@ -104,6 +106,28 @@ class PushReceiverCoreTest {
         // Claimed before Dart saw it, as Dart assumes (alreadyClaimed), so
         // the app's own notification for the same reply loses.
         assertFalse(ledger.claim("owui:acct-1|chat:4f1c2a7e:b9d0e3f1", "9"))
+    }
+
+    @Test
+    fun aLateWaitingPushInTheForegroundIsPostedQuietlyNotHandedToDart() {
+        delivery.foreground = true
+        nowMillis = VECTOR_TS_MILLIS + PushPresenter.WAITING_FRESH_FOR_MILLIS + 1
+        val (sid, body) = body("hermes_waiting")
+        core.handle(sid, body)
+        // Dart would banner it and, with Sound Always, cue it.
+        assertTrue(delivery.forwarded.isEmpty())
+        assertTrue(delivery.posted.single().quiet)
+        assertTrue(delivery.posted.single().silent)
+    }
+
+    @Test
+    fun aFreshWaitingPushInTheForegroundGoesToDart() {
+        delivery.foreground = true
+        nowMillis = VECTOR_TS_MILLIS + 60_000
+        val (sid, body) = body("hermes_waiting")
+        core.handle(sid, body)
+        assertEquals(sid, delivery.forwarded.single().first)
+        assertTrue(delivery.posted.isEmpty())
     }
 
     @Test
@@ -234,5 +258,10 @@ class PushReceiverCoreTest {
         assertEquals(listOf("Nn3wq0Xk"), config.takeNonces(sid))
         assertTrue(config.takeNonces(sid).isEmpty())
         assertTrue(delivery.posted.isEmpty())
+    }
+
+    private companion object {
+        /** `ts` of every shared cp/1 vector, in milliseconds. */
+        const val VECTOR_TS_MILLIS = 1_760_000_000_000L
     }
 }

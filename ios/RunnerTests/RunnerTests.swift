@@ -587,13 +587,13 @@ class RunnerTests: XCTestCase {
     XCTAssertNotNil(delegate as? NativeSttCallKitAppDelegate)
   }
 
-  func testAForegroundPushDartDoesNotTakeKeepsTheExtensionsSound() {
-    let silent = UNMutableNotificationContent()
-    XCTAssertEqual(PushBridge.fallbackPresentation(for: silent), [.banner, .list])
-
-    let sounding = UNMutableNotificationContent()
-    sounding.sound = .default
-    XCTAssertEqual(PushBridge.fallbackPresentation(for: sounding), [.banner, .list, .sound])
+  func testAForegroundPushKeepsTheExtensionsSoundAndQuiet() {
+    let content = UNMutableNotificationContent()
+    XCTAssertEqual(PushBridge.fallbackPresentation(for: content), [.banner, .list])
+    content.sound = .default
+    XCTAssertEqual(PushBridge.fallbackPresentation(for: content), [.banner, .list, .sound])
+    content.interruptionLevel = .passive
+    XCTAssertTrue(PushBridge.listedOnly(content))
   }
 
   func testPccSnapshotDeltaEmitsOnlyNewContent() throws {
