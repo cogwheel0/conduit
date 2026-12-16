@@ -7377,6 +7377,6 @@
   "visualizationIncomplete": "ビジュアライゼーションが未完了です。",
   "visualizationInvalidArguments": "ビジュアライゼーションの引数が不完全か無効です。",
   "visualizationCouldNotStart": "ビジュアライゼーションを開始できませんでした。",
-  "visualizationLibrariesUnavailable": "Open WebUI サーバーがグラフライブラリを提供しなかったため、このビジュアライゼーションを描画できません。",
+  "visualizationLibrariesUnavailable": "グラフライブラリを読み込めなかったため、このビジュアライゼーションを描画できません。",
   "visualizationSendMessageTitle": "ビジュアライゼーションからこのメッセージを送信しますか？"
 }

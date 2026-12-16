@@ -7683,6 +7683,6 @@
   "visualizationIncomplete": "Vizualizace je neúplná.",
   "visualizationInvalidArguments": "Argumenty vizualizace jsou neúplné nebo neplatné.",
   "visualizationCouldNotStart": "Vizualizaci se nepodařilo spustit.",
-  "visualizationLibrariesUnavailable": "Váš server Open WebUI neposkytl knihovny grafů, takže tuto vizualizaci nelze vykreslit.",
+  "visualizationLibrariesUnavailable": "Knihovny grafů se nepodařilo načíst, takže tuto vizualizaci nelze vykreslit.",
   "visualizationSendMessageTitle": "Odeslat tuto zprávu z vizualizace?"
 }

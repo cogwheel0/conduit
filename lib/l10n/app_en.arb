@@ -12813,9 +12813,9 @@
   "@visualizationCouldNotStart": {
     "description": "Under a chart or diagram in an answer whose frame did not start within a few seconds."
   },
-  "visualizationLibrariesUnavailable": "Your Open WebUI server didn't provide the chart libraries, so this visualization can't be drawn.",
+  "visualizationLibrariesUnavailable": "Couldn't load the chart libraries, so this visualization can't be drawn.",
   "@visualizationLibrariesUnavailable": {
-    "description": "In place of a chart or diagram in an answer when the user's Open WebUI server did not give the scripts it is drawn with (an older or unusual server). The tool call row stays above it."
+    "description": "In place of a chart or diagram in an answer when the scripts it is drawn with could not be loaded from the user's Open WebUI server: the connection failed, or the server does not serve them. The tool call row stays above it. They are tried again when the chart comes back on screen."
   },
   "visualizationSendMessageTitle": "Send this message from the visualization?",
   "@visualizationSendMessageTitle": {

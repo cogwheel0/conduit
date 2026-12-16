@@ -10229,6 +10229,6 @@
   "visualizationIncomplete": "Wizualizacja niekompletna.",
   "visualizationInvalidArguments": "Argumenty wizualizacji są niekompletne lub nieprawidłowe.",
   "visualizationCouldNotStart": "Nie udało się uruchomić wizualizacji.",
-  "visualizationLibrariesUnavailable": "Twój serwer Open WebUI nie udostępnił bibliotek wykresów, więc nie można narysować tej wizualizacji.",
+  "visualizationLibrariesUnavailable": "Nie udało się wczytać bibliotek wykresów, więc nie można narysować tej wizualizacji.",
   "visualizationSendMessageTitle": "Wysłać tę wiadomość z wizualizacji?"
 }

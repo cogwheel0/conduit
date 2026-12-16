@@ -5552,6 +5552,6 @@
   "visualizationIncomplete": "可视化未完成。",
   "visualizationInvalidArguments": "可视化参数不完整或无效。",
   "visualizationCouldNotStart": "可视化无法启动。",
-  "visualizationLibrariesUnavailable": "你的 Open WebUI 服务器未提供图表库，因此无法绘制此可视化。",
+  "visualizationLibrariesUnavailable": "无法加载图表库，因此无法绘制此可视化。",
   "visualizationSendMessageTitle": "要从可视化发送这条消息吗？"
 }

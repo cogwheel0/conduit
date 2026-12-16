@@ -5552,6 +5552,6 @@
   "visualizationIncomplete": "視覺化未完成。",
   "visualizationInvalidArguments": "視覺化參數不完整或無效。",
   "visualizationCouldNotStart": "視覺化無法啟動。",
-  "visualizationLibrariesUnavailable": "你的 Open WebUI 伺服器未提供圖表程式庫，因此無法繪製此視覺化。",
+  "visualizationLibrariesUnavailable": "無法載入圖表程式庫，因此無法繪製此視覺化。",
   "visualizationSendMessageTitle": "要從視覺化傳送這則訊息嗎？"
 }

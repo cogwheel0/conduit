@@ -5589,6 +5589,6 @@
   "visualizationIncomplete": "Визуализация не завершена.",
   "visualizationInvalidArguments": "Аргументы визуализации неполны или недействительны.",
   "visualizationCouldNotStart": "Не удалось запустить визуализацию.",
-  "visualizationLibrariesUnavailable": "Ваш сервер Open WebUI не предоставил библиотеки диаграмм, поэтому эту визуализацию нельзя нарисовать.",
+  "visualizationLibrariesUnavailable": "Не удалось загрузить библиотеки диаграмм, поэтому эту визуализацию нельзя нарисовать.",
   "visualizationSendMessageTitle": "Отправить это сообщение из визуализации?"
 }

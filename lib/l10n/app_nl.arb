@@ -5551,6 +5551,6 @@
   "visualizationIncomplete": "Visualisatie onvolledig.",
   "visualizationInvalidArguments": "De argumenten van de visualisatie zijn onvolledig of ongeldig.",
   "visualizationCouldNotStart": "De visualisatie kon niet starten.",
-  "visualizationLibrariesUnavailable": "Je Open WebUI-server heeft de grafiekbibliotheken niet geleverd, dus deze visualisatie kan niet worden getekend.",
+  "visualizationLibrariesUnavailable": "De grafiekbibliotheken konden niet worden geladen, dus deze visualisatie kan niet worden getekend.",
   "visualizationSendMessageTitle": "Dit bericht vanuit de visualisatie versturen?"
 }

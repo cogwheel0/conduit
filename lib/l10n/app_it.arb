@@ -5552,6 +5552,6 @@
   "visualizationIncomplete": "Visualizzazione incompleta.",
   "visualizationInvalidArguments": "Gli argomenti della visualizzazione sono incompleti o non validi.",
   "visualizationCouldNotStart": "Impossibile avviare la visualizzazione.",
-  "visualizationLibrariesUnavailable": "Il tuo server Open WebUI non ha fornito le librerie dei grafici, quindi questa visualizzazione non può essere disegnata.",
+  "visualizationLibrariesUnavailable": "Impossibile caricare le librerie dei grafici, quindi questa visualizzazione non può essere disegnata.",
   "visualizationSendMessageTitle": "Inviare questo messaggio dalla visualizzazione?"
 }
