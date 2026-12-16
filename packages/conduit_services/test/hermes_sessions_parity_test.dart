@@ -1140,6 +1140,132 @@ void main() {
       expect(pinned.sessions.single.pinned, isTrue);
     });
 
+    /// A list read held from before a change: it reads [rows] when
+    /// released, and every other list read fails.
+    ({Future<void> arrived, void Function() release}) heldListRead(
+      List<Map<String, Object?>> rows,
+    ) {
+      var answering = false;
+      gateway.rest['GET /api/sessions'] = (uri, _) {
+        if (uri.queryParameters['archived'] == 'only') {
+          return (200, {'sessions': <Object?>[]});
+        }
+        if (!answering) return (503, {'detail': 'Gateway away'});
+        answering = false;
+        return (200, {'sessions': rows});
+      };
+      final hold = gateway.holds['GET /api/sessions'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      return (
+        arrived: hold.arrived.future,
+        release: () {
+          answering = true;
+          hold.release.complete();
+        },
+      );
+    }
+
+    /// Ordering: Mark All as Read's list read is out when a rename lands.
+    /// The older row it read never puts the old title back, in its own
+    /// answer or in the lists a later change answers with.
+    test('a list read begun before a rename keeps the new title', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      final (:arrived, :release) = heldListRead([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final marking = hermes.markAllRead();
+      await arrived;
+
+      await hermes.rename(
+        const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+      );
+      release();
+      final marked = await marking;
+      final pinned = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', pinned: true),
+      );
+
+      expect(marked.sessions.sessions.single.title, 'Ferry timetable');
+      expect(pinned.sessions.single.title, 'Ferry timetable');
+    });
+
+    /// Ordering: Mark All as Read's list read is out when a hidden session
+    /// is shown again. Its page, read while the session was hidden, does not
+    /// drop it from the lists a later change answers with.
+    test('a list read that began before a session was shown again keeps it '
+        'listed', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-7', 'title': 'Buoy colours'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listFails();
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: true),
+      );
+      final (:arrived, :release) = heldListRead([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final marking = hermes.markAllRead();
+      await arrived;
+
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: false),
+      );
+      release();
+      await marking;
+      final pinned = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', pinned: true),
+      );
+
+      expect(ids(pinned.sessions), ['stored-1', 'stored-7']);
+    });
+
+    /// Ordering: a pin is out when the same session is deleted. The pin's
+    /// late answer, and the page read before the delete, never list the
+    /// deleted session again.
+    test('a change that answers after a delete of the same session does not '
+        'put it back', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listFails();
+      final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      final pinning = hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', pinned: true),
+      );
+      await hold.arrived.future;
+
+      final deleted = await hermes.delete('stored-1');
+      expect(ids(deleted.sessions), ['stored-2']);
+      hold.release.complete();
+      final pinned = await pinning;
+      final after = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-2', pinned: true),
+      );
+
+      expect(ids(pinned.sessions), ['stored-2']);
+      expect(ids(after.sessions), ['stored-2']);
+    });
+
     test('with no list read yet, there is no list to answer with: the '
         "read's failure stands", () async {
       listFails();
