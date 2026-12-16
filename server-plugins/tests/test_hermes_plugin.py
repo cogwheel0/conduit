@@ -1139,6 +1139,41 @@ def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeyp
     assert list(later.pending) == ["m-1", "o-2", "o-3"]
 
 
+def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, later, monkeypatch):
+    # The lane's one worker is busy: a full queue would drop a prompt that
+    # comes due next.
+    lane = env.hooks.Dispatcher(workers=0, maxsize=8)
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    for index in range(8):
+        _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    later.fire()
+    assert lane._queue.qsize() == 0
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1", request="w-1")
+    later.fire()
+    fn, args = lane._queue.get_nowait()
+    fn(*args)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def test_a_full_prompt_list_gives_up_only_prompts_nobody_watched(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_PROMPTS_MAX", 3)
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env, platform="mobile", session="m-0", request="m-0")
+    _ask(env, platform="local", session="other-0", request="o-0")
+    _ask(env, platform="mobile", session="m-1", request="m-1")
+    # A watched or `mobile` prompt takes the place of one nobody watched first.
+    _ask(env, platform="mobile", session="m-2", request="m-2")
+    assert list(env.hooks._prompts) == ["m-0", "m-1", "m-2"]
+    # With none of those left, a prompt nobody watched gets no place.
+    _ask(env, platform="local", session="other-1", request="o-1")
+    assert list(env.hooks._prompts) == ["m-0", "m-1", "m-2"]
+    assert list(later.pending) == ["m-0", "m-1", "m-2"]
+
+
 def test_waiting_is_never_sent_to_a_subscription_that_did_not_ask_for_it(env, later):
     # An app that names no events, and every subscription from before `waiting`,
     # keep the kinds they had.

@@ -435,10 +435,28 @@ def _send_waiting(request_id: str) -> None:
     sender.deliver(prompt.home, push, now=now)
 
 
+def _may_queue(prompt: _Prompt, now: float) -> bool:
+    """Whether a due prompt may take a place on the waiting lane, from one small read: its own session
+    is watched, or, unless it came before any watch, the profile watches some session its lineage may
+    reach (the send walks it). The lane's few places stay for prompts that may push."""
+    if prompt.platform in ALWAYS_PUSH:
+        return True
+    try:
+        watched = Store(prompt.home).watched(now)
+    except Exception:
+        return False
+    return prompt.session_id in watched or (bool(watched) and not prompt.first)
+
+
 def _prompt_due(request_id: str) -> None:
     with _prompts_lock:
-        due = request_id in _prompts
-    if due and not waiting_dispatcher.submit(_send_waiting, request_id):
+        prompt = _prompts.get(request_id)
+    if prompt is None:
+        return
+    queued = _may_queue(prompt, time.time())
+    if not queued:
+        logger.info("conduit push: kind=waiting skipped=unwatched")
+    if not queued or not waiting_dispatcher.submit(_send_waiting, request_id):
         with _prompts_lock:
             _prompts.pop(request_id, None)
 
@@ -460,10 +478,17 @@ def on_human_input_request(
         first = platform not in ALWAYS_PUSH and not store.watched(now)
         key = str(request_id)
         with _prompts_lock:
-            firsts = [other for other, prompt in _prompts.items() if prompt.first] if first else []
-            for oldest in firsts[:max(0, len(firsts) + 1 - _FIRST_TURNS_MAX)]:
+            # Prompts that came before any watch give up their places first, and only to each other,
+            # never a watched or `mobile` prompt's.
+            firsts = [other for other, prompt in _prompts.items() if prompt.first]
+            over = len(firsts) + 1 - _FIRST_TURNS_MAX if first else 0
+            if len(_prompts) >= _PROMPTS_MAX:
+                over = max(over, 1)
+            for oldest in firsts[:max(0, over)]:
                 del _prompts[oldest]
                 scheduler.cancel(oldest)
+            if first and len(_prompts) >= _PROMPTS_MAX:
+                return None
             while len(_prompts) >= _PROMPTS_MAX:
                 oldest = next(iter(_prompts))
                 del _prompts[oldest]
