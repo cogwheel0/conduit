@@ -34,43 +34,53 @@ int visualizationSafeCut(String source) {
       safe = ++cursor;
       continue;
     }
-    if (source.startsWith('<!--', cursor)) {
-      final end = _commentEnd(source, cursor);
-      if (end < 0) break;
-      cursor = safe = end;
-      continue;
-    }
-    if (source.startsWith('<![CDATA[', cursor)) {
-      final end = source.indexOf(']]>', cursor + 9);
-      if (end < 0) break;
-      cursor = safe = end + 3;
-      continue;
-    }
-    var end = cursor + 1;
-    String? quote;
-    for (; end < source.length; end++) {
-      final c = source[end];
-      if (quote != null) {
-        if (c == quote) quote = null;
-      } else if (c == '"' || c == "'") {
-        quote = c;
-      } else if (c == '>') {
-        break;
-      }
-    }
-    if (end == source.length) break;
-    final tag = _rawTextTag.firstMatch(source.substring(cursor, end + 1));
-    if (tag != null) {
-      final close = RegExp(
-        '</${tag.group(1)}\\s*>',
-        caseSensitive: false,
-      ).allMatches(source, end + 1).firstOrNull;
-      if (close == null) break;
-      end = close.end - 1;
-    }
-    cursor = safe = end + 1;
+    final end = _markupEnd(source, cursor);
+    if (end < 0) break;
+    cursor = safe = end;
   }
   return safe;
+}
+
+/// Where the markup that opens at [start], a `<` that opens a tag
+/// ([_opensTag]), ends, just past it: a comment, a CDATA section, a tag
+/// with its quoted attributes, or a raw-text element (`script`, `style`,
+/// `textarea`, `title`) through its closing tag; -1 while it is still open.
+/// [onScript] is told where a script element's text starts and where its
+/// closing tag does.
+int _markupEnd(
+  String source,
+  int start, {
+  void Function(int text, int close)? onScript,
+}) {
+  if (source.startsWith('<!--', start)) return _commentEnd(source, start);
+  if (source.startsWith('<![CDATA[', start)) {
+    final end = source.indexOf(']]>', start + 9);
+    return end < 0 ? -1 : end + 3;
+  }
+  var end = start + 1;
+  String? quote;
+  for (; end < source.length; end++) {
+    final c = source[end];
+    if (quote != null) {
+      if (c == quote) quote = null;
+    } else if (c == '"' || c == "'") {
+      quote = c;
+    } else if (c == '>') {
+      break;
+    }
+  }
+  if (end == source.length) return -1;
+  final tag = _rawTextTag.firstMatch(source.substring(start, end + 1));
+  if (tag == null) return end + 1;
+  final close = RegExp(
+    '</${tag.group(1)}\\s*>',
+    caseSensitive: false,
+  ).allMatches(source, end + 1).firstOrNull;
+  if (close == null) return -1;
+  if (tag.group(1)!.toLowerCase() == 'script') {
+    onScript?.call(end + 1, close.start);
+  }
+  return close.end;
 }
 
 /// Whether a `<` followed by [next] opens a tag: an ASCII letter, `/`, `!`
@@ -83,15 +93,16 @@ bool _opensTag(int next) {
       next == 0x3F /* ? */;
 }
 
+final RegExp _commentClose = RegExp('--!?>');
+
 /// Where the comment that opens at [start] (`<!--`) ends, just past it; -1
-/// while it is still open. `<!-->` and `<!--->` end at once, as HTML reads
-/// them.
+/// while it is still open. As HTML reads one, `<!-->` and `<!--->` end at
+/// once, and `--!>` ends one as `-->` does.
 int _commentEnd(String source, int start) {
   final body = start + 4;
   if (source.startsWith('>', body)) return body + 1;
   if (source.startsWith('->', body)) return body + 2;
-  final end = source.indexOf('-->', body);
-  return end < 0 ? -1 : end + 3;
+  return _commentClose.allMatches(source, body).firstOrNull?.end ?? -1;
 }
 
 /// [html] up to its [visualizationSafeCut].
@@ -102,12 +113,6 @@ final RegExp _htmlFence = RegExp(
   r'^\s*```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$',
   caseSensitive: false,
 );
-final RegExp _scriptOrComment = RegExp(r'<script\b|<!--', caseSensitive: false);
-final RegExp _scriptOpener = RegExp(
-  r'''<script\b(?:[^>"']|"[^"]*"|'[^']*')*>''',
-  caseSensitive: false,
-);
-final RegExp _scriptCloser = RegExp(r'</script\s*>', caseSensitive: false);
 final RegExp _scriptFence = RegExp(
   r'^\s*```(?:javascript|js)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$',
   caseSensitive: false,
@@ -118,40 +123,42 @@ final RegExp _scriptFence = RegExp(
 /// stray or missing delimiter in a script with a JavaScript parser, which is
 /// not done here: such a script fails in the frame and says so.
 ///
-/// Script elements are read once, in order, past comments, and reading
-/// stops at the first comment or opening tag that never ends, or script
-/// that is never closed: trying each later tag again, as one pattern over
-/// the whole HTML does, takes time that grows with the square of the HTML's
-/// length.
+/// Script elements are found in one forward read of the markup, as the
+/// safe cut reads it ([visualizationSafeCut]): past comments, tags with
+/// their quoted attributes, and the other raw-text elements. Reading stops
+/// at the first of these that never ends: trying each later tag again, as
+/// one pattern over the whole HTML does, takes time that grows with the
+/// square of the HTML's length.
 String repairVisualizationHtml(String html) {
   final source = html.replaceFirstMapped(
     _htmlFence,
     (match) => match.group(1)!,
   );
   final repaired = StringBuffer();
+  var written = 0;
   var cursor = 0;
-  var scan = 0;
   while (true) {
-    final start = _scriptOrComment.allMatches(source, scan).firstOrNull;
-    if (start == null) break;
-    if (start[0] == '<!--') {
-      scan = _commentEnd(source, start.start);
-      if (scan < 0) break;
+    cursor = source.indexOf('<', cursor);
+    if (cursor < 0 || cursor + 1 == source.length) break;
+    if (!_opensTag(source.codeUnitAt(cursor + 1))) {
+      cursor++;
       continue;
     }
-    final opener = _scriptOpener.matchAsPrefix(source, start.start);
-    if (opener == null) break;
-    final closer = _scriptCloser.allMatches(source, opener.end).firstOrNull;
-    if (closer == null) break;
-    repaired
-      ..write(source.substring(cursor, opener.end))
-      ..write(
-        source
-            .substring(opener.end, closer.start)
-            .replaceFirstMapped(_scriptFence, (fence) => fence.group(1)!),
-      )
-      ..write(closer[0]);
-    cursor = scan = closer.end;
+    cursor = _markupEnd(
+      source,
+      cursor,
+      onScript: (text, close) {
+        repaired
+          ..write(source.substring(written, text))
+          ..write(
+            source
+                .substring(text, close)
+                .replaceFirstMapped(_scriptFence, (fence) => fence.group(1)!),
+          );
+        written = close;
+      },
+    );
+    if (cursor < 0) break;
   }
-  return (repaired..write(source.substring(cursor))).toString();
+  return (repaired..write(source.substring(written))).toString();
 }
