@@ -2310,7 +2310,7 @@ abstract class PushHostApi {
   /// notification the app posted itself.
   bool claimNotification(String dedupKey, String? localNotificationId);
 
-  /// Removes delivered notifications that belong to [scope].
+  /// Removes delivered notifications of [scope], or of the thread it names.
   void cancelScope(String scope);
 
   /// The push notification that launched the app, once.

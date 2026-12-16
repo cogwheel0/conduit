@@ -8516,7 +8516,7 @@ interface PushHostApi {
    * notification the app posted itself.
    */
   fun claimNotification(dedupKey: String, localNotificationId: String?): Boolean
-  /** Removes delivered notifications that belong to [scope]. */
+  /** Removes delivered notifications of [scope], or of the thread it names. */
   fun cancelScope(scope: String)
   /** The push notification that launched the app, once. */
   fun takeLaunchTap(): PlatformPushTap?
