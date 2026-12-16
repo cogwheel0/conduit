@@ -346,6 +346,11 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
 /// session. A chat reopened while its turn waits holds it twice, as saved
 /// and as the running turn's row the resume replays it onto.
 void closeHermesDecision(dynamic ref, String messageId, String requestId) {
+  final store =
+      ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
+  for (final prompts in store.promptsOf(messageId)) {
+    prompts.settle(requestId);
+  }
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;

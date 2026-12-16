@@ -139,6 +139,12 @@ final class _HermesRunProjectionStore {
     return projection;
   }
 
+  /// The prompt watches of the runs answering in message [messageId].
+  Iterable<HermesPromptWatch> promptsOf(String messageId) => [
+    for (final projection in _byKey.values)
+      if (projection.message.id == messageId) ?projection.prompts,
+  ];
+
   bool isCurrent(_HermesRunProjection projection) =>
       identical(_byKey[projection.key], projection);
 

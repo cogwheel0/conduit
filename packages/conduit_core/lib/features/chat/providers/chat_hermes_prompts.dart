@@ -88,11 +88,17 @@ final class HermesPromptWatch {
   Set<String> _open = const <String>{};
   bool _ended = false;
 
+  /// Questions answered here: the answer closes only the chat's row, and
+  /// the run's projection names them open until Hermes says otherwise.
+  final Set<String> _answered = <String>{};
+
   String _key(String promptId) => 'hermes:$connectionId:$promptId';
 
   void observe(ChatMessage message) {
     if (_ended) return;
-    final now = _hermesOpenPromptIds(message.metadata);
+    final now = _hermesOpenPromptIds(
+      message.metadata,
+    ).difference(_answered);
     for (final id in _open.difference(now)) {
       announceWaitingPrompt(_ref, WaitingPromptSettled(_key(id)));
     }
@@ -118,6 +124,15 @@ final class HermesPromptWatch {
       );
     }
     _open = now;
+  }
+
+  /// Settles the question [promptId], answered here.
+  void settle(String promptId) {
+    if (_ended || !_answered.add(promptId) || !_open.contains(promptId)) {
+      return;
+    }
+    _open = _open.difference({promptId});
+    announceWaitingPrompt(_ref, WaitingPromptSettled(_key(promptId)));
   }
 
   void end() {

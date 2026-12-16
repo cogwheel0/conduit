@@ -19,6 +19,7 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -505,7 +506,13 @@ void main() {
     // still running, which closed the question while the answer was being
     // confirmed: an ordinary answer came back as settled elsewhere.
     test('a password a running turn asks, answered on the page with its '
-        'chat open, comes back answered', () async {
+        'chat open, comes back answered, and is no longer waiting', () async {
+      final prompts = <WaitingPromptChange>[];
+      final watching = runtime.container
+          .read(waitingPromptChangesProvider)
+          .stream
+          .listen(prompts.add);
+      addTearDown(watching.cancel);
       // The saved question's write takes a turn of the event loop, as a
       // platform write does: the turn hears what the answer sends meanwhile.
       PreferencesStore.debugOverride(
@@ -549,6 +556,12 @@ void main() {
 
       check(took.status).equals(HermesDecisionStatus.answered);
       check(answersSent()).length.equals(1);
+      // Settled now, while the turn runs on: not at its end.
+      final opened = prompts.whereType<WaitingPromptOpened>().single;
+      check(prompts.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
     });
 
     test('an MCP set-up waiting in the app\'s chat is put to the page as a '
@@ -945,6 +958,7 @@ final class _ChangingConfig extends HermesConfigController {
     enabled: true,
     baseUrl: 'https://hermes.example',
     mode: HermesBackendMode.desktopGateway,
+    connectionId: 'conn-demo',
   );
 
   @override
