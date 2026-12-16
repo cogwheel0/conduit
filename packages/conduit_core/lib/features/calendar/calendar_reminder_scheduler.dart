@@ -20,15 +20,14 @@ const Duration calendarReminderHorizon = Duration(days: 14);
 /// notification plugin refuses a time that has passed by the moment it checks.
 const Duration _dueMargin = Duration(seconds: 5);
 
-/// The signed-in account a sync schedules reminders for.
-typedef CalendarReminderAccount = ({String scope, String userId});
-
-/// What a sync needs to know about the app when it runs: whether the device
-/// lets reminders through ([enabled]), whether the active account's own
-/// notifications are on ([accountEnabled]), and that account's sound setting.
-typedef CalendarReminderSettings = ({
+/// A signed-in account a sync schedules reminders for: its scope, its user
+/// (reminders are for the events it organizes), whether its reminders are on
+/// (its own notifications and Calendar Reminders switches) and its sound
+/// setting.
+typedef CalendarReminderAccount = ({
+  String scope,
+  String userId,
   bool enabled,
-  bool accountEnabled,
   bool playSound,
 });
 
@@ -168,8 +167,8 @@ abstract interface class CalendarReminderPort {
   Future<void> cancelScope(String scope);
 }
 
-/// Keeps the device's scheduled calendar reminders in line with the active
-/// Open WebUI account's calendar.
+/// Keeps the device's scheduled calendar reminders in line with the calendar
+/// of every signed-in Open WebUI account.
 ///
 /// Open WebUI raises `calendar:alert` over the socket only, so nothing reaches
 /// a phone whose app is in the background. Instead, every [sync] reads the
@@ -181,16 +180,18 @@ abstract interface class CalendarReminderPort {
 /// started yet is posted at once. What was handed to the OS is remembered, so
 /// no occurrence is posted twice.
 ///
-/// Reminders belong to the account they were scheduled for: a sync only
-/// touches the active account's, and signing out of an account takes back its
-/// own ([signedOut]).
+/// Reminders belong to the account they were scheduled for: a sync goes
+/// through each signed-in account in turn, unschedules those of an account no
+/// longer signed in, and signing out of an account takes back its own
+/// ([signedOut]).
 class CalendarReminderScheduler {
   CalendarReminderScheduler({
     required CalendarReminderPort notifications,
-    required CalendarReminderSettings Function() settings,
-    required CalendarReminderAccount? Function() account,
-    required bool? Function() access,
+    required bool Function() enabled,
+    required List<CalendarReminderAccount>? Function() accounts,
+    required bool? Function(String scope) access,
     required Future<List<CalendarAgendaItem>> Function(
+      String scope,
       DateTime start,
       DateTime end,
     )
@@ -198,23 +199,32 @@ class CalendarReminderScheduler {
     required ({String title, String body}) Function(CalendarReminder reminder)
     text,
   }) : _notifications = notifications,
-       _settings = settings,
-       _account = account,
+       _enabled = enabled,
+       _accounts = accounts,
        _access = access,
        _fetchAgenda = fetchAgenda,
        _text = text;
 
   final CalendarReminderPort _notifications;
-  final CalendarReminderSettings Function() _settings;
-  final CalendarReminderAccount? Function() _account;
 
-  /// Whether the active account can use the calendar; null while that is not
-  /// known, which leaves the reminders scheduled so far in place.
-  final bool? Function() _access;
+  /// Whether the device lets reminders through (System Notifications).
+  final bool Function() _enabled;
 
-  /// The agenda between two instants. Throws when it could not be read, which
-  /// leaves the reminders scheduled so far in place.
-  final Future<List<CalendarAgendaItem>> Function(DateTime start, DateTime end)
+  /// The signed-in accounts; null while they are not known, which leaves
+  /// every reminder in place.
+  final List<CalendarReminderAccount>? Function() _accounts;
+
+  /// Whether the account of a scope can use the calendar; null while that is
+  /// not known, which leaves its reminders scheduled so far in place.
+  final bool? Function(String scope) _access;
+
+  /// The agenda of the account of a scope between two instants. Throws when
+  /// it could not be read, which leaves its reminders in place.
+  final Future<List<CalendarAgendaItem>> Function(
+    String scope,
+    DateTime start,
+    DateTime end,
+  )
   _fetchAgenda;
   final ({String title, String body}) Function(CalendarReminder reminder) _text;
 
@@ -255,18 +265,41 @@ class CalendarReminderScheduler {
 
   Future<void> _syncOnce() async {
     _signedOut.clear();
-    final settings = _settings();
-    if (!settings.enabled) {
+    if (!_enabled()) {
       await _cancelScheduled();
       return;
     }
-    final account = _account();
-    if (account == null) return;
-    if (!settings.accountEnabled) {
+    final accounts = _accounts();
+    if (accounts == null) return;
+    final signedIn = {for (final account in accounts) account.scope};
+    for (final reminder in await _notifications.scheduledCalendarReminders()) {
+      if (signedIn.contains(reminder.scope)) continue;
+      await _notifications.cancelScheduled(reminder.id);
+      await _forgetDelivered(reminder.scope, reminder.key);
+    }
+    for (final account in accounts) {
+      if (_disposed || !_enabled()) return;
+      try {
+        await _syncAccount(account);
+      } catch (error, stackTrace) {
+        // One account's failed read leaves its reminders in place and the
+        // other accounts still sync.
+        DebugLogger.error(
+          'calendar-reminder-account-sync-failed',
+          scope: 'notifications/calendar',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
+
+  Future<void> _syncAccount(CalendarReminderAccount account) async {
+    if (!account.enabled) {
       await _cancelScheduled(account.scope);
       return;
     }
-    final access = _access();
+    final access = _access(account.scope);
     if (access == null) return;
     if (!access) {
       await _cancelScheduled(account.scope);
@@ -279,11 +312,15 @@ class CalendarReminderScheduler {
         _disposed ||
         _signedOut.contains(null) ||
         _signedOut.contains(account.scope) ||
-        _account() != account ||
-        _settings() != settings;
+        !_enabled() ||
+        !(_accounts()?.contains(account) ?? false);
 
     final start = clock.now().toUtc();
-    final items = await _fetchAgenda(start, start.add(calendarReminderHorizon));
+    final items = await _fetchAgenda(
+      account.scope,
+      start,
+      start.add(calendarReminderHorizon),
+    );
     if (stale()) return;
 
     // Planned after the read, so an event that started meanwhile gets none.
@@ -308,7 +345,7 @@ class CalendarReminderScheduler {
           title: text.title,
           body: text.body,
           exact: exact,
-          playSound: settings.playSound,
+          playSound: account.playSound,
         ),
       );
     }
@@ -393,14 +430,14 @@ class CalendarReminderScheduler {
               scope: account.scope,
               title: title,
               body: body,
-              playSound: settings.playSound,
+              playSound: account.playSound,
             )
           : await _notifications.scheduleCalendarReminder(
               reminder,
               scope: account.scope,
               title: title,
               body: body,
-              playSound: settings.playSound,
+              playSound: account.playSound,
               exact: exact,
             );
       if (!handedOver) await _forgetDelivered(account.scope, reminder.key);

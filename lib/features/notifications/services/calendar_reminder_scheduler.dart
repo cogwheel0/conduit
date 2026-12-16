@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -13,11 +14,19 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
+import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/push/services/push_coordinator.dart'
+    show notificationsEnabledForScope;
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_account_client.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 part 'calendar_reminder_scheduler.g.dart';
@@ -38,48 +47,81 @@ part 'calendar_reminder_scheduler.g.dart';
   } else {
     final start = instantFromNanoseconds(reminder.startAtNs).toLocal();
     final twentyFour =
-        use24HourClock ??
-        ui.PlatformDispatcher.instance.alwaysUse24HourFormat;
-    final clock = (twentyFour ? DateFormat.Hm : DateFormat.jm)(
-      l10n.localeName,
-    ).format(start);
+        use24HourClock ?? ui.PlatformDispatcher.instance.alwaysUse24HourFormat;
+    final clock = (twentyFour ? DateFormat.Hm : DateFormat.jm)(l10n.localeName)
+        .format(start);
     when = l10n.calendarReminderStartsAt(clock);
   }
   final location = reminder.location?.trim() ?? '';
-  return (
-    title: title,
-    body: location.isEmpty ? when : '$when · $location',
+  return (title: title, body: location.isEmpty ? when : '$when · $location');
+}
+
+/// System Notifications and Calendar Reminders are the device's own switches.
+bool _remindersEnabled(AppSettings app) =>
+    app.notificationSystem && app.notificationCalendarEnabled;
+
+/// Every signed-in Open WebUI account of [entries], each with its own
+/// notifications switch ([enabled]) and sound ([playSound]). An account whose
+/// user is not known (one saved before the app kept it, and not the active
+/// one, whose user is [activeUserId]) gets no reminders until it is used.
+@visibleForTesting
+List<CalendarReminderAccount> calendarReminderAccounts(
+  List<OpenWebUiAccountEntry> entries, {
+  required String? activeId,
+  required String? activeUserId,
+  required bool Function(String scope) enabled,
+  required bool Function(String accountId) playSound,
+}) => [
+  for (final entry in entries)
+    if (entry.hasSession)
+      if ((entry.id == activeId ? activeUserId : null) ?? entry.account.userId
+          case final userId? when userId.isNotEmpty)
+        (
+          scope: NotificationScope.openWebUi(entry.id).value,
+          userId: userId,
+          enabled: enabled(NotificationScope.openWebUi(entry.id).value),
+          playSound: playSound(entry.id),
+        ),
+];
+
+/// [calendarReminderAccounts] as the app has them now; null while the
+/// accounts are not known yet.
+List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
+  final entries = ref.read(openWebUiAccountsProvider).value;
+  if (entries == null) return null;
+  final app = ref.read(appSettingsProvider);
+  final activeId = ref.read(settledActiveAccountIdProvider);
+  return calendarReminderAccounts(
+    entries,
+    activeId: activeId,
+    activeUserId: ref.read(currentUserProvider2)?.id,
+    enabled: (scope) => notificationsEnabledForScope(
+      scope,
+      activeValue: app.notificationsEnabled,
+    ),
+    playSound: (accountId) => accountId == activeId
+        ? app.notificationSound
+        : PreferencesStore.getBool(
+                accountScopedPreferenceKey(
+                  PreferenceKeys.notificationSound,
+                  accountId,
+                ),
+              ) ??
+              app.notificationSound,
   );
 }
 
-/// System Notifications and Calendar Reminders are the device's own switches;
-/// the master switch and Sound are the active account's.
-CalendarReminderSettings _reminderSettings(AppSettings app) => (
-  enabled: app.notificationSystem && app.notificationCalendarEnabled,
-  accountEnabled: app.notificationsEnabled,
-  playSound: app.notificationSound,
-);
-
-@Riverpod(keepAlive: true)
-CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
-  final scheduler = CalendarReminderScheduler(
-    notifications: ref.read(localNotificationServiceProvider),
-    settings: () => _reminderSettings(ref.read(appSettingsProvider)),
-    account: () {
-      final accountId = ref.read(settledActiveAccountIdProvider);
-      final user = ref.read(currentUserProvider2);
-      if (accountId == null || accountId.isEmpty || user == null) return null;
-      return (
-        scope: NotificationScope.openWebUi(accountId).value,
-        userId: user.id,
-      );
-    },
-    access: () => ref.read(calendarAccessProvider),
-    fetchAgenda: (start, end) async {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw StateError('No Open WebUI connection');
-      const zone = DeviceCalendarZone();
-      return api.getCalendarEvents(
+/// The agenda of [accountId] between [start] and [end]: through the live
+/// client for the active account, and a client of its own for any other.
+Future<List<CalendarAgendaItem>> _agendaOf(
+  Ref ref,
+  String accountId,
+  DateTime start,
+  DateTime end,
+) async {
+  const zone = DeviceCalendarZone();
+  Future<List<CalendarAgendaItem>> read(ApiService api) =>
+      api.getCalendarEvents(
         startIso: isoWithOffset(
           start.microsecondsSinceEpoch * nanosPerMicrosecond,
           zone,
@@ -90,6 +132,38 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
         ),
         authSnapshot: api.captureAuthSnapshot(),
       );
+  final live = liveOpenWebUiClient(ref, accountId);
+  if (live != null) return read(live);
+  final api = await openWebUiClientForAccount(ref, accountId);
+  if (api == null) throw StateError('No Open WebUI session');
+  try {
+    return await read(api);
+  } finally {
+    api.dispose();
+  }
+}
+
+String? _accountIdOf(String scope) =>
+    switch (NotificationScope.tryParse(scope)) {
+      OpenWebUiNotificationScope(:final accountId) => accountId,
+      _ => null,
+    };
+
+@Riverpod(keepAlive: true)
+CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
+  final scheduler = CalendarReminderScheduler(
+    notifications: ref.read(localNotificationServiceProvider),
+    enabled: () => _remindersEnabled(ref.read(appSettingsProvider)),
+    accounts: () => _reminderAccounts(ref),
+    // Known for the active account; another's read says whether it can.
+    access: (scope) =>
+        _accountIdOf(scope) == ref.read(settledActiveAccountIdProvider)
+        ? ref.read(calendarAccessProvider)
+        : true,
+    fetchAgenda: (scope, start, end) {
+      final accountId = _accountIdOf(scope);
+      if (accountId == null) throw StateError('Not an Open WebUI account');
+      return _agendaOf(ref, accountId, start, end);
     },
     text: (reminder) =>
         calendarReminderText(reminder, currentAppLocalizations()),
@@ -99,11 +173,19 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   void resync() => unawaited(scheduler.sync());
 
   // Turning reminders on or off, or a sound change, applies right away.
-  ref.listen<CalendarReminderSettings>(
-    appSettingsProvider.select(_reminderSettings),
+  ref.listen<({bool enabled, bool accountEnabled, bool playSound})>(
+    appSettingsProvider.select(
+      (app) => (
+        enabled: _remindersEnabled(app),
+        accountEnabled: app.notificationsEnabled,
+        playSound: app.notificationSound,
+      ),
+    ),
     (_, _) => resync(),
   );
-  // Another account, or the calendar becoming available or going away.
+  // An account signed in to, out of, added or removed; another one active;
+  // or the calendar becoming available or going away.
+  ref.listen(openWebUiAccountsProvider, (_, _) => resync());
   ref.listen<String?>(settledActiveAccountIdProvider, (_, _) => resync());
   ref.listen<String?>(
     currentUserProvider2.select((user) => user?.id),

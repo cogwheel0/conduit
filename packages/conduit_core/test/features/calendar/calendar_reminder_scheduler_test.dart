@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 const _scope = 'owui:acct-1';
 const _otherScope = 'owui:acct-2';
 const _me = 'user-me';
+const _them = 'user-them';
 const _minuteNs = 60 * 1000 * 1000 * 1000;
 
 final _now = DateTime.utc(2026, 11, 13, 12);
@@ -22,10 +23,11 @@ CalendarEventModel _event(
   int startInMinutes = 60,
   String title = 'Standup',
   Map<String, dynamic>? meta,
+  String userId = _me,
 }) => CalendarEventModel(
   id: id,
   calendarId: 'cal',
-  userId: _me,
+  userId: userId,
   title: title,
   startAtNs: _nowNs + startInMinutes * _minuteNs,
   meta: meta,
@@ -149,23 +151,36 @@ class _Harness {
   void restart() {
     scheduler = CalendarReminderScheduler(
       notifications: notifications,
-      settings: () => (
-        enabled: enabled,
-        accountEnabled: accountEnabled,
-        playSound: playSound,
-      ),
-      account: () => account,
-      access: () => access,
-      fetchAgenda: (start, end) async {
+      enabled: () => enabled,
+      accounts: () => accounts,
+      access: (scope) => access,
+      fetchAgenda: (scope, start, end) async {
         fetches++;
+        fetchedScopes.add(scope);
         lastRange = (start, end);
         onFetch?.call();
         final error = fetchError;
         if (error != null) throw error;
-        return agenda;
+        return scope == _scope ? agenda : otherAgenda;
       },
       text: (reminder) => (title: reminder.title, body: 'body'),
     );
+  }
+
+  /// The signed-in accounts as the app reports them: each with its user,
+  /// whether its reminders are on, and the sound setting.
+  List<CalendarReminderAccount>? get accounts {
+    final accounts = signedIn;
+    if (accounts == null) return null;
+    return [
+      for (final (:scope, :userId) in accounts)
+        (
+          scope: scope,
+          userId: userId,
+          enabled: !off.contains(scope),
+          playSound: playSound,
+        ),
+    ];
   }
 
   Future<void> sync() => withClock(Clock(() => now), scheduler.sync);
@@ -175,17 +190,24 @@ class _Harness {
   DateTime now = _now;
   void Function()? onFetch;
 
-  /// The device's switches: System Notifications and Calendar Reminders.
+  /// The device's System Notifications switch.
   bool enabled = true;
 
-  /// The active account's own notifications switch.
-  bool accountEnabled = true;
+  /// The accounts whose reminders are off (their own notifications or
+  /// Calendar Reminders switch).
+  final off = <String>{};
   bool playSound = true;
-  CalendarReminderAccount? account = (scope: _scope, userId: _me);
+  List<({String scope, String userId})>? signedIn = [
+    (scope: _scope, userId: _me),
+  ];
   bool? access = true;
   List<CalendarAgendaItem> agenda = const [];
+
+  /// The other account's agenda.
+  List<CalendarAgendaItem> otherAgenda = const [];
   Object? fetchError;
   int fetches = 0;
+  final fetchedScopes = <String>[];
   (DateTime, DateTime)? lastRange;
 }
 
@@ -333,21 +355,60 @@ void main() {
       check(h.notifications.keysIn(_scope)).isEmpty();
     });
 
-    test('leaves the reminders of other accounts alone', () async {
-      final h = _Harness()..agenda = [_event('a')];
-      h.notifications.scheduled.add(
-        const ScheduledCalendarReminder(
-          id: 1,
-          key: 'other|',
-          scope: _otherScope,
-          fingerprint: 'x',
-        ),
-      );
+    test('schedules the reminders of every signed-in account, each for the '
+        'events its own user organizes', () async {
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..agenda = [_event('a'), _event('in-mine', userId: _them)]
+        ..otherAgenda = [_event('b', userId: _them), _event('in-theirs')];
 
       await h.sync();
 
-      check(h.notifications.keysIn(_otherScope)).deepEquals({'other|'});
+      check(h.fetchedScopes).deepEquals([_scope, _otherScope]);
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
+    });
+
+    test('unschedules the reminders of an account no longer signed in',
+        () async {
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..agenda = [_event('a')]
+        ..otherAgenda = [_event('b', userId: _them)];
+      await h.sync();
+
+      h.signedIn = [(scope: _scope, userId: _me)];
+      await h.sync();
+
+      check(h.notifications.keysIn(_otherScope)).isEmpty();
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+    });
+
+    test('one account\'s failed read leaves its reminders and still syncs '
+        'the others', () async {
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..agenda = [_event('a')];
+      await h.sync();
+
+      h.otherAgenda = [_event('b', userId: _them)];
+      h.onFetch = () {
+        final first = h.fetchedScopes.last == _scope;
+        h.fetchError = first ? StateError('offline') : null;
+      };
+      await h.sync();
+
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      check(h.notifications.keysIn(_otherScope)).deepEquals({'b|'});
     });
 
     test('shares the limit with other accounts\' reminders, soonest first, '
@@ -362,11 +423,15 @@ void main() {
       final h = _Harness()..agenda = first;
       await h.sync();
 
-      // Another account's alerts at 12:30 take the places of the later ones.
+      // Another account, signed in, whose alerts at 12:30 take the places of
+      // the later ones.
       h
         ..now = _now.add(const Duration(seconds: 30))
-        ..account = (scope: _otherScope, userId: _me)
-        ..agenda = [
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _me),
+        ]
+        ..otherAgenda = [
           for (var i = 0; i < calendarReminderLimit; i++)
             _event('other$i', startInMinutes: 40),
         ];
@@ -376,12 +441,9 @@ void main() {
       check(h.notifications.keysIn(_scope))
           .deepEquals({for (var i = 0; i < soon; i++) 'soon$i|'});
 
-      // Back on the first account, its 12:01 alerts are about to fire and
-      // still pending.
-      h
-        ..now = _now.add(const Duration(seconds: 56))
-        ..account = (scope: _scope, userId: _me)
-        ..agenda = first;
+      // Later, the first account's 12:01 alerts are about to fire and still
+      // pending.
+      h.now = _now.add(const Duration(seconds: 56));
       await h.sync();
 
       check(h.notifications.scheduled).length.equals(calendarReminderLimit);
@@ -400,21 +462,21 @@ void main() {
 
     test('an account with notifications off unschedules only its own '
         'reminders', () async {
-      final h = _Harness()..agenda = [_event('a')];
+      final h = _Harness()
+        ..signedIn = [
+          (scope: _scope, userId: _me),
+          (scope: _otherScope, userId: _them),
+        ]
+        ..agenda = [_event('a')]
+        ..otherAgenda = [_event('b', userId: _them)];
       await h.sync();
 
-      h
-        ..account = (scope: _otherScope, userId: _me)
-        ..accountEnabled = false;
+      h.off.add(_otherScope);
       await h.sync();
 
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
-
-      h.account = (scope: _scope, userId: _me);
-      await h.sync();
-
-      check(h.notifications.keysIn(_scope)).isEmpty();
-      check(h.fetches).equals(1);
+      check(h.notifications.keysIn(_otherScope)).isEmpty();
+      check(h.fetchedScopes).deepEquals([_scope, _otherScope, _scope]);
     });
 
     test('reminders turned off while the agenda is read are not handed '
@@ -456,9 +518,9 @@ void main() {
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
     });
 
-    test('does nothing before an account is signed in', () async {
+    test('does nothing while the signed-in accounts are not known', () async {
       final h = _Harness()
-        ..account = null
+        ..signedIn = null
         ..agenda = [_event('a')];
 
       await h.sync();
@@ -467,22 +529,12 @@ void main() {
       check(h.notifications.scheduled).isEmpty();
     });
 
-    test('an agenda read for an account that switched away is dropped', () async {
-      final h = _Harness();
-      h.agenda = [_event('a')];
-      final scheduler = CalendarReminderScheduler(
-        notifications: h.notifications,
-        settings: () => (enabled: true, accountEnabled: true, playSound: true),
-        account: () => h.account,
-        access: () => true,
-        fetchAgenda: (start, end) async {
-          h.account = (scope: _otherScope, userId: 'someone-else');
-          return h.agenda;
-        },
-        text: (reminder) => (title: reminder.title, body: 'body'),
-      );
+    test('an agenda read for an account signed out meanwhile is dropped',
+        () async {
+      final h = _Harness()..agenda = [_event('a')];
+      h.onFetch = () => h.signedIn = [];
 
-      await withClock(Clock.fixed(_now), scheduler.sync);
+      await h.sync();
 
       check(h.notifications.scheduled).isEmpty();
     });
@@ -496,7 +548,7 @@ void main() {
 
       final syncing = h.sync();
       await h.notifications.enteredSchedule.future;
-      h.account = null;
+      h.signedIn = [];
       await h.scheduler.signedOut(_scope);
       hold.complete();
       await syncing;
@@ -505,19 +557,19 @@ void main() {
       check(h.notifications.onScreen).isEmpty();
     });
 
-    test('an account switch during a sync keeps that account\'s reminders',
-        () async {
+    test('another account signing in during a sync keeps this one\'s '
+        'reminders coming', () async {
       final h = _Harness()..agenda = [_event('a'), _event('b')];
       final hold = Completer<void>();
       h.notifications.holdSchedule = hold;
 
       final syncing = h.sync();
       await h.notifications.enteredSchedule.future;
-      h.account = (scope: _otherScope, userId: 'someone-else');
+      h.signedIn = [...h.signedIn!, (scope: _otherScope, userId: _them)];
       hold.complete();
       await syncing;
 
-      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|', 'b|'});
     });
 
     test('calls during a sync fold into one more run', () async {

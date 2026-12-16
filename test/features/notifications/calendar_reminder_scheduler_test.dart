@@ -3,7 +3,10 @@ import 'package:conduit/features/notifications/services/calendar_reminder_schedu
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -58,6 +61,55 @@ void main() {
         calendarReminderText(reminder(title: ' ', allDay: true), l10n),
       ).equals((title: l10n.calendarUntitledEvent, body: l10n.calendarAllDay));
     });
+  });
+
+  test('every signed-in account gets reminders, with its own switch and '
+      'sound', () {
+    final server = OpenWebUiServer(
+      id: 'server-1',
+      name: 'Garden',
+      endpoints: [OpenWebUiEndpoint(id: 'e1', url: 'https://garden.invalid')],
+    );
+    OpenWebUiAccountEntry entry(String id, {String? userId, bool? session}) =>
+        OpenWebUiAccountEntry(
+          account: OpenWebUiAccount(
+            id: id,
+            serverId: server.id,
+            userId: userId,
+          ),
+          server: server,
+          summary: const OpenWebUiAccountSummary(),
+          isActive: id == 'active',
+          hasSession: session ?? true,
+        );
+
+    final accounts = calendarReminderAccounts(
+      [
+        entry('active'),
+        entry('other', userId: 'user-other'),
+        entry('signed-out', userId: 'user-out', session: false),
+        entry('never-used'),
+      ],
+      activeId: 'active',
+      activeUserId: 'user-active',
+      enabled: (scope) => scope != 'owui:other',
+      playSound: (accountId) => accountId == 'active',
+    );
+
+    check(accounts).deepEquals([
+      (
+        scope: 'owui:active',
+        userId: 'user-active',
+        enabled: true,
+        playSound: true,
+      ),
+      (
+        scope: 'owui:other',
+        userId: 'user-other',
+        enabled: false,
+        playSound: false,
+      ),
+    ]);
   });
 
   test('a reminder\'s payload opens the app without deep-linking', () {
