@@ -262,7 +262,9 @@ class _RecordingNavigator implements NotificationTapNavigator {
       calls.add('chat:$chatId');
 
   @override
-  void openChannel(String channelId) => calls.add('channel:$channelId');
+  void openChannel(String channelId, {String? threadId}) => calls.add(
+    threadId == null ? 'channel:$channelId' : 'channel:$channelId/$threadId',
+  );
 
   @override
   Future<void> openHermesSession(
@@ -412,7 +414,13 @@ void main() {
     NotificationKind kind,
     String sourceId, {
     String? scope,
-  }) => NotificationTap(kind: kind, sourceId: sourceId, scope: scope);
+    String? thread,
+  }) => NotificationTap(
+    kind: kind,
+    sourceId: sourceId,
+    scope: scope,
+    thread: thread,
+  );
 
   group('Open WebUI', () {
     test('a chat in the active account opens without switching', () async {
@@ -463,6 +471,20 @@ void main() {
       check(accounts.switches).deepEquals([('acct-2', false)]);
       // The occurrence the reminder was for, in its own account.
       check(navigator.calls).deepEquals(['event:event-1@5/acct-2']);
+    });
+
+    test('a reply in a channel thread opens the channel at that thread',
+        () async {
+      final router = build(results: [OpenWebUiAccountChangeResult.done]);
+      await router.openTap(
+        tap(
+          NotificationKind.channelMessage,
+          'ch-9',
+          scope: 'owui:acct-2',
+          thread: 'm-40',
+        ),
+      );
+      check(navigator.calls).deepEquals(['channel:ch-9/m-40']);
     });
 
     test('a reply in the way asks first; keeping it stays put', () async {
@@ -986,6 +1008,21 @@ void main() {
       check(tap.sourceId).equals('s-1');
       check(tap.scope).equals('hermes:conn-home');
       check(tap.group).equals('hermes:s-1');
+      check(tap.thread).isNull();
+      final inThread = NotificationTap.tryDecode(
+        NotificationTap.encode(
+          const AppNotification(
+            kind: NotificationKind.channelMessage,
+            scope: 'owui:acct-1',
+            title: '',
+            body: '',
+            sourceId: 'ch-9',
+            dedupKey: 'owui:acct-1|channel:ch-9:m-43',
+            threadId: 'm-40',
+          ),
+        ),
+      )!;
+      check(inThread.thread).equals('m-40');
     });
 
     test('version 1 still parses, without a scope', () {

@@ -254,8 +254,15 @@ class NavigationService {
     return result;
   }
 
-  static void navigateToChannel(String channelId) {
-    router.go('/channel/$channelId');
+  /// Opens channel [channelId], at the thread under message [threadId] when
+  /// given.
+  static void navigateToChannel(String channelId, {String? threadId}) {
+    router.go(
+      Uri(
+        path: '/channel/$channelId',
+        queryParameters: threadId == null ? null : {'thread': threadId},
+      ).toString(),
+    );
   }
 
   static Future<void> navigateToChat() => navigateTo(Routes.chat);

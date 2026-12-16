@@ -139,8 +139,9 @@ abstract interface class NotificationTapNavigator {
   /// Opens chat [chatId] of the active Open WebUI account.
   Future<void> openOpenWebUiChat(String chatId);
 
-  /// Opens channel [channelId] of the active Open WebUI account.
-  void openChannel(String channelId);
+  /// Opens channel [channelId] of the active Open WebUI account, at the
+  /// thread under message [threadId] when given.
+  void openChannel(String channelId, {String? threadId});
 
   /// Opens scheduled task [taskId] of the active Open WebUI account.
   void openOpenWebUiScheduledTask(String taskId);
@@ -214,6 +215,7 @@ class NotificationTapRouter {
     kind: tap.kind,
     scope: tap.scope,
     sourceId: tap.sourceId,
+    threadId: tap.thread,
     title: '',
   );
 
@@ -222,6 +224,7 @@ class NotificationTapRouter {
     kind: notification.kind,
     scope: notification.scope,
     sourceId: notification.sourceId,
+    threadId: notification.threadId,
     title: notification.title,
   );
 
@@ -240,6 +243,7 @@ class NotificationTapRouter {
     required String? scope,
     required String sourceId,
     required String title,
+    String? threadId,
   }) async {
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
@@ -262,7 +266,7 @@ class NotificationTapRouter {
       if (!_ref.mounted) return;
       switch (target.destination) {
         case NotificationDestination.channel:
-          _navigator.openChannel(sourceId);
+          _navigator.openChannel(sourceId, threadId: threadId);
         case NotificationDestination.task:
           _navigator.openOpenWebUiScheduledTask(sourceId);
         case NotificationDestination.calendarEvent:
