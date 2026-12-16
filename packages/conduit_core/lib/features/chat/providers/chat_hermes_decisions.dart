@@ -237,6 +237,17 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     _ => false,
   };
 
+  // Hermes took the answer, but the chat or card that gave it has gone: the
+  // question closes in its turn, not here, so it is not open on return.
+  // Only then: the turn closing it would end the card a caller still reads.
+  void settleTaken(HermesDesktopApiService desktop) =>
+      desktop.settleAnsweredDecision(
+        runtimeId: decision.runtimeId,
+        storedSessionId: storedSessionId,
+        requestId: decision.requestId,
+        kind: decision.kind,
+      );
+
   if (decision.isForm) {
     if (admission == null || !owns()) return HermesDecisionAnswerOutcome.failed;
     final sent = answers ?? const <String, String?>{};
@@ -283,6 +294,7 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     }
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !owns()) {
+      if (service is HermesDesktopApiService) settleTaken(service);
       return HermesDecisionAnswerOutcome.failed;
     }
     closeHermesDecision(ref, decision.messageId, decision.requestId);
@@ -322,6 +334,7 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   }
   if (!configController.sessionActionAdmissionIsCurrent(admission) ||
       !ownsDesktop(service)) {
+    settleTaken(service);
     return HermesDecisionAnswerOutcome.failed;
   }
   closeHermesDecision(ref, decision.messageId, decision.requestId);

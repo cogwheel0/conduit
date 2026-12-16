@@ -126,6 +126,26 @@ void _sendOnlyIf(bool Function()? stillValid) {
   if (stillValid?.call() == false) throw const HermesDecisionAnswerWithdrawn();
 }
 
+/// For an answer Hermes took after the chat that asked had changed.
+extension HermesDesktopAnsweredDecisions on HermesDesktopApiService {
+  /// Closes the question [requestId] in its turn, wherever its chat is
+  /// shown, so it is not offered again on return. An MCP set-up follows
+  /// Hermes's own connection updates.
+  void settleAnsweredDecision({
+    required String runtimeId,
+    String? storedSessionId,
+    required String requestId,
+    required HermesDecisionKind kind,
+  }) {
+    if (kind == HermesDecisionKind.mcpSetup) return;
+    _rpc.settleAnswered(
+      requestId,
+      kind == HermesDecisionKind.clarification ? 'clarify' : kind.name,
+      _bindings[storedSessionId]?.runtimeId ?? runtimeId,
+    );
+  }
+}
+
 extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Whether this socket speaks the canonical wire.
   bool get _canonical => _rpc.sessionAuthority;

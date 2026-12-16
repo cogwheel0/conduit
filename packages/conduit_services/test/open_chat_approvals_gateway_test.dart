@@ -21,6 +21,8 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart'
     show LogLevel, LogSink, NullLogSink;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -487,6 +489,56 @@ void main() {
         check(answersSent()).length.equals(1);
       });
     }
+
+    // The settled event an answer sent once Hermes took it reached a turn
+    // still running, which closed the question while the answer was being
+    // confirmed: an ordinary answer came back as settled elsewhere.
+    test('a password a running turn asks, answered on the page with its '
+        'chat open, comes back answered', () async {
+      // The saved question's write takes a turn of the event loop, as a
+      // platform write does: the turn hears what the answer sends meanwhile.
+      PreferencesStore.debugOverride(
+        PreferencesStore.instance,
+        writeInterceptor: (_, key, _) async {
+          if (key == PreferenceKeys.hermesPendingDesktopDecisions) {
+            await Future<void>(() {});
+          }
+          return null;
+        },
+      );
+      gateway.answers['config.get'] = (_) => <String, Object?>{
+        'value': 'medium',
+      };
+      final submitted = Completer<void>();
+      gateway.answers['prompt.submit'] = (_) {
+        if (!submitted.isCompleted) submitted.complete();
+        return <String, Object?>{'status': 'streaming'};
+      };
+      gateway.answers['request.answer'] = (_) => <String, Object?>{
+        'status': 'ok',
+      };
+      subscribeWindow(events, turns, 'window', <String>[chat.id]);
+      await turns.send(SendTurn(chatId: chat.id, text: 'Tidy the shed'));
+      await submitted.future;
+      await pumpEventQueue();
+      gateway
+        ..event('rt-stored-1', 'message.start', const <String, Object?>{})
+        ..serverRequest('srq-9', 'sudo', const <String, Object?>{
+          'session_id': 'rt-stored-1',
+          'command': 'Password for the demo box',
+        });
+      await hears((e) => requests(e, 1));
+
+      final took = await cards.answer(
+        HermesDecisionAnswer(
+          requestId: asked().single.requestId,
+          value: 'demo-pass-41',
+        ),
+      );
+
+      check(took.status).equals(HermesDecisionStatus.answered);
+      check(answersSent()).length.equals(1);
+    });
 
     test('an MCP set-up waiting in the app\'s chat is put to the page as a '
         'Hermes decision naming it', () async {

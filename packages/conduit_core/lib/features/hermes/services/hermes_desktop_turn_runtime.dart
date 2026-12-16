@@ -1985,14 +1985,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     }, stillValid: stillValid)) {
       throw const HermesDecisionAlreadySettled();
     }
-    // Its turn may be another chat's by now: the question closes there too.
-    if (kind != HermesDecisionKind.mcpSetup) {
-      _rpc.settleAnswered(
-        requestId,
-        kind == HermesDecisionKind.clarification ? 'clarify' : kind.name,
-        runtimeId,
-      );
-    }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
@@ -2047,7 +2039,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       answers: answers,
       stillValid: stillValid,
     );
-    _rpc.settleAnswered(requestId, 'clarify', runtimeId);
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
