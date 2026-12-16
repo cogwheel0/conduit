@@ -1364,6 +1364,8 @@ CompiledMarkdownToolCallData _compileToolCallData(
     imageUrls: imageUrls,
     runningLabel: _decodeDetailAttribute(attributes['running_label']).trim(),
     completedLabel: _decodeDetailAttribute(attributes['display_label']).trim(),
+    toolId: _decodeDetailAttribute(attributes['tool_id']).trim(),
+    callId: _decodeDetailAttribute(attributes['id']),
   );
 }
 

@@ -10251,5 +10251,13 @@
   "chatShareUnavailableTemporary": "Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia.",
   "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
   "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
-  "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać."
+  "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać.",
+  "visualizationFallbackTitle": "Wizualizacja",
+  "visualizationDrawingPreview": "Rysowanie podglądu…",
+  "visualizationPreparing": "Przygotowywanie wizualizacji…",
+  "visualizationIncomplete": "Wizualizacja niekompletna.",
+  "visualizationInvalidArguments": "Argumenty wizualizacji są niekompletne lub nieprawidłowe.",
+  "visualizationCouldNotStart": "Nie udało się uruchomić wizualizacji.",
+  "visualizationLibrariesUnavailable": "Nie udało się wczytać bibliotek wykresów, więc nie można narysować tej wizualizacji.",
+  "visualizationSendMessageTitle": "Wysłać tę wiadomość z wizualizacji?"
 }

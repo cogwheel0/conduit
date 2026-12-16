@@ -134,6 +134,60 @@ void main() {
       expect((cached.hits, cached.misses), (0, 2));
     });
 
+    test('a visualization whose recording changes, with the same text, is '
+        'read again', () {
+      const call = {
+        'type': 'function_call',
+        'call_id': 'call_v1',
+        'name': 'render_visualization',
+        'tool_type': 'builtin',
+        'tool_id': 'builtin:render_visualization',
+        'status': 'completed',
+        'arguments': '{"title": "Tide heights", "html": "<p>06:12</p>"}',
+      };
+      const accepted = {
+        'type': 'function_call_output',
+        'call_id': 'call_v1',
+        'status': 'completed',
+        'output': [
+          {'type': 'input_text', 'text': '{"status": "accepted"}'},
+        ],
+      };
+      final content = renderStructuredOutputBlocks(
+        parseOpenWebUIStructuredOutput([call, accepted]),
+      );
+      final recordings = <List<Map<String, dynamic>>?>[
+        [call, accepted],
+        [call],
+        null,
+      ];
+      const expected = [
+        VisualizationStateDto.accepted,
+        VisualizationStateDto.streaming,
+        null,
+      ];
+      VisualizationStateDto? drawn(List<MessageBlockDto> blocks) =>
+          blocks.first.calls!.single.visualization?.state;
+
+      final blocks = MessageBlocks();
+      final message = answer(content: content);
+      final entries = <int>{};
+      for (final (index, output) in recordings.indexed) {
+        final recorded = message.copyWith(output: output);
+        final version = ChatMessageVersion(
+          id: 'msg-v0',
+          content: content,
+          timestamp: DateTime.utc(2026, 11, 7),
+          output: output,
+        );
+        expect(drawn(blocks.forMessage(recorded)), expected[index]);
+        expect(drawn(blocks.forVersion(message, version)), expected[index]);
+        entries.add(MessageBlocks.entryForMessage(recorded).inputs);
+      }
+      expect((blocks.hits, blocks.misses), (0, 6));
+      expect(entries, hasLength(3));
+    });
+
     test('keeps versions apart from the message they hang on', () {
       final blocks = MessageBlocks();
       final message = answer();
@@ -281,6 +335,63 @@ void main() {
         ),
       ]);
       expect((dtos[2].type, dtos[2].markdown), ('tip', 'Leave early.'));
+    });
+
+    test('Open WebUI\'s visualization tool says what to draw in its row', () {
+      final output = <Map<String, dynamic>>[
+        {
+          'type': 'function_call',
+          'call_id': 'call_s1',
+          'name': 'search',
+          'status': 'completed',
+          'arguments': '{}',
+        },
+        {
+          'type': 'function_call',
+          'call_id': 'call_v1',
+          'name': 'render_visualization',
+          'tool_type': 'builtin',
+          'tool_id': 'builtin:render_visualization',
+          'status': 'completed',
+          'arguments': jsonEncode({
+            'title': 'Tide heights',
+            'html': '<svg><rect width="4"/></svg>',
+          }),
+        },
+        {
+          'type': 'function_call_output',
+          'call_id': 'call_v1',
+          'status': 'completed',
+          'output': [
+            {'type': 'input_text', 'text': '{"status": "accepted"}'},
+          ],
+        },
+      ];
+      final dtos = MessageBlocks().forMessage(
+        ChatMessage(
+          id: 'msg-chart',
+          role: 'assistant',
+          content: renderStructuredOutputBlocks(
+            parseOpenWebUIStructuredOutput(output),
+          ),
+          output: output,
+          timestamp: DateTime.utc(2026, 11, 8),
+        ),
+      );
+      final calls = [for (final dto in dtos) ...?dto.calls];
+      expect(calls.map((call) => call.name), [
+        'search',
+        'render_visualization',
+      ]);
+      expect(calls.first.visualization, isNull);
+      expect(
+        calls.last.visualization,
+        const VisualizationDto(
+          title: 'Tide heights',
+          html: '<svg><rect width="4"/></svg>',
+          state: VisualizationStateDto.accepted,
+        ),
+      );
     });
 
     test('a citation reads as the source\'s site, or its title', () {
