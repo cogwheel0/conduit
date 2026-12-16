@@ -3172,7 +3172,7 @@
   "notificationReplyFailedBody": "No se pudo completar la respuesta.",
   "notificationWaitingBody": "Esperando tu respuesta",
   "notificationWaitingTitle": "Esperándote",
-  "notificationWaitingDescription": "Avisar cuando un chat necesite tu aprobación o una respuesta. Hermes puede avisar aunque Conduit esté cerrado; los demás backends solo mientras está en ejecución.",
+  "notificationWaitingDescription": "Avisar cuando un chat necesite tu aprobación o una respuesta, mientras Conduit está en ejecución.",
   "notificationTargetUnavailable": "La cuenta o la conexión de esta notificación ya no está en este dispositivo.",
   "notificationsEnabledDescription": "Recibir alertas cuando la app está en segundo plano y dentro de la app.",
   "notificationsEnabledTitle": "Activar notificaciones",

@@ -5163,9 +5163,9 @@
   "@notificationWaitingTitle": {
     "description": "Title of the notifications switch for chats waiting for the user: an approval, a question or a form a run stops for."
   },
-  "notificationWaitingDescription": "Notify when a chat needs your approval or an answer. Hermes can notify while Conduit is closed; other backends only while it is running.",
+  "notificationWaitingDescription": "Notify when a chat needs your approval or an answer, while Conduit is running.",
   "@notificationWaitingDescription": {
-    "description": "Subtitle of the Waiting for You switch. Says which backends can notify while the app is closed (Hermes) and which only while it runs."
+    "description": "Subtitle of the Waiting for You switch. Interim wording: alerts come only while the app runs. Stage 4 of #1798 (Hermes push for waiting chats) brings back a sentence saying Hermes can notify while the app is closed."
   },
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {

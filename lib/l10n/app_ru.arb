@@ -3191,7 +3191,7 @@
   "notificationReplyFailedBody": "Не удалось завершить ответ.",
   "notificationWaitingBody": "Ждёт вашего ответа",
   "notificationWaitingTitle": "Ждёт вас",
-  "notificationWaitingDescription": "Уведомлять, когда чату нужно ваше подтверждение или ответ. Hermes может уведомлять, даже когда Conduit закрыт; другие бэкенды — только пока он запущен.",
+  "notificationWaitingDescription": "Уведомлять, когда чату нужно ваше подтверждение или ответ, пока Conduit запущен.",
   "notificationTargetUnavailable": "Аккаунта или подключения из этого уведомления больше нет на этом устройстве.",
   "notificationsEnabledDescription": "Получать уведомления, когда приложение работает в фоне и внутри приложения.",
   "notificationsEnabledTitle": "Включить уведомления",
