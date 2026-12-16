@@ -1795,9 +1795,8 @@ class PlatformNativeChatPageState {
   /// The composer's dictation.
   PlatformNativeChatDictation dictation;
 
-  /// What Flutter's composer would say in a passing notice, which it would
-  /// draw under the page: the page says it once per
-  /// [composerNoticeRevision].
+  /// What Flutter's composer would say in a passing notice, which it would draw
+  /// under the page: the page says it once per [composerNoticeRevision].
   String? composerNotice;
   int composerNoticeRevision;
 
@@ -1834,8 +1833,7 @@ enum PlatformNativeChatPageHandOffKind {
   /// chat, which the native page leaves the screen to while it is up.
   openComputer,
 
-  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
-  /// does.
+  /// Open the chat `chatId` (a copy just made), as a tap in the sidebar does.
   openChat,
 
   /// Show Flutter's chat page for the same chat until the next chat opens.
@@ -2149,8 +2147,7 @@ abstract class NativeSheetFlutterApi {
   void onModelControlChanged(PlatformNativeSheetModelControlChangedEvent event);
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event);
 
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main
-  /// frame.
+  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
   @async
   bool webSignInAllowsNavigation(String sessionId, String url);
 
@@ -2238,6 +2235,7 @@ class PlatformPushConfig {
     required this.sound,
     required this.enabledKinds,
     required this.disabledScopes,
+    required this.scopeDisabledKinds,
     required this.scopeLabels,
     required this.showScopeLabel,
     required this.strings,
@@ -2249,6 +2247,9 @@ class PlatformPushConfig {
   /// `cp/1` kinds the user wants shown: reply, reply_failed, channel, cron, test.
   List<String> enabledKinds;
   List<String> disabledScopes;
+
+  /// Kinds of [enabledKinds] that a scope itself has off, by scope.
+  Map<String, List<String>> scopeDisabledKinds;
 
   /// Account or connection name per scope, shown as the subtitle.
   Map<String, String> scopeLabels;
@@ -2352,8 +2353,7 @@ enum PlatformBrowserAuthOutcome { success, cancelled, unavailable, failed }
 
 /// A sign-in page to open in the system browser, and the redirect that ends
 /// it. The redirect is matched exactly: scheme, host (empty when the redirect
-/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does) and
-/// path.
+/// has none, as `com.googleusercontent.apps.<id>:/oauth2redirect` does), path.
 class PlatformBrowserAuthRequest {
   PlatformBrowserAuthRequest({
     required this.authorizationUrl,
