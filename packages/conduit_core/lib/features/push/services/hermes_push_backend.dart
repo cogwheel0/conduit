@@ -197,8 +197,8 @@ sealed class HermesPushBackend implements PushBackend {
   @override
   Future<PushServerDiagnostics?> diagnose(String sid) async => null;
 
-  /// Marks [sessionId] as Conduit's, so the plugin pushes its reply even
-  /// though the session runs on the API server.
+  /// Marks [sessionId] as Conduit's, so the plugin pushes its reply whatever
+  /// platform the session runs as (an API server or a `local` one).
   Future<void> watch(
     String sessionId, {
     int ttl = kConduitHermesWatchTtlSeconds,

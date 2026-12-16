@@ -9,13 +9,14 @@ first hook only remembers the reply; the second decides what it was:
 * interrupted -> nothing.
 
 Only sessions Conduit started push. A ``mobile`` session is a Conduit desktop
-chat (``source: "mobile"`` over the dashboard socket). An ``api_server``
-session pushes only while Conduit holds a ``watch`` on it, so Open WebUI and
-other API clients sharing the gateway stay quiet. Hermes moves a compressed
-chat to a new session, mid-turn too, so a reply in a compression continuation
-of a watched session pushes as that session, the chat Conduit knows. Cron
-runs, Telegram and everything else never push replies; cron reaches devices
-only through ``deliver: conduit``.
+chat on a dashboard without a session authority (``source: "mobile"``). Any
+other session, whatever platform it runs as (``api_server``, or ``local`` for a
+desktop-mode chat on a session authority), pushes only while Conduit holds a
+``watch`` on it, so Open WebUI, Hermes Desktop's own chats and other clients
+sharing the server stay quiet. Hermes moves a compressed chat to a new session,
+mid-turn too, so a reply in a compression continuation of a watched session
+pushes as that session, the chat Conduit knows. Cron runs reach devices only
+through ``deliver: conduit``.
 
 When a run in such a session stops to wait for the person (an approval, a
 question, a password), Hermes fires ``on_human_input_request`` and, once the
@@ -43,8 +44,10 @@ from .store import Store
 
 logger = logging.getLogger(__name__)
 
-PUSH_PLATFORMS = ("mobile", "api_server")
-WATCHED_ONLY = ("api_server",)
+ALWAYS_PUSH = ("mobile",)
+# An API server turn always reaches the send, which logs a skipped one. Any other platform does only
+# while Conduit watches some session, so Hermes Desktop's and other surfaces' turns cost one small read.
+ALWAYS_CHECKED = ("api_server",)
 _PENDING_MAX = 256
 _PENDING_TTL = 900.0
 _MISSING: Any = object()
@@ -308,9 +311,20 @@ def watched_session(home: Path, session_id: str, store: Store, now: float) -> Op
     return None
 
 
+def _may_push(platform: Any, home: Path) -> bool:
+    """A cheap check on the agent thread: a ``mobile`` session always may push, any other only while
+    Conduit watches some session on this profile. The send decides which, lineage included."""
+    if platform in ALWAYS_PUSH or platform in ALWAYS_CHECKED:
+        return True
+    try:
+        return bool(Store(home).watched(time.time()))
+    except Exception:
+        return False
+
+
 def _pushed_session(home: Path, platform: str, session_id: str, kind: str, now: float) -> Optional[str]:
     """The session a push for ``session_id`` names, or None when Conduit doesn't watch it."""
-    if platform not in WATCHED_ONLY:
+    if platform in ALWAYS_PUSH:
         return session_id
     watched = watched_session(home, session_id, Store(home), now)
     if watched is None:
@@ -343,10 +357,11 @@ def on_post_llm_call(
 ) -> None:
     """Remembers a finished reply until ``on_session_end`` says how the turn ended."""
     try:
-        if platform not in PUSH_PLATFORMS or not session_id:
+        home = _hermes_home()
+        if not session_id or not _may_push(platform, home):
             return None
         reply = _Reply(time.time(), str(platform), assistant_response if isinstance(assistant_response, str) else "",
-                       _hermes_home())
+                       home)
         with _pending_lock:
             _prune(reply.at)
             _pending[(str(session_id), str(turn_id or ""))] = reply
@@ -369,7 +384,8 @@ def on_session_end(
         if interrupted:
             return None
         platform = reply.platform if reply else platform
-        if platform not in PUSH_PLATFORMS:
+        home = reply.home if reply else _hermes_home()
+        if not _may_push(platform, home):
             return None
         if failed:
             kind, text = "reply_failed", (reply.text if reply else "")
@@ -377,7 +393,6 @@ def on_session_end(
             kind, text = "reply", reply.text
         else:
             return None
-        home = reply.home if reply else _hermes_home()
         dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text))
     except Exception as error:
         logger.warning("conduit push: on_session_end hook failed (%s)", type(error).__name__)
@@ -413,15 +428,16 @@ def on_human_input_request(
 ) -> None:
     """Remembers a prompt the run now waits on, and checks on it after the grace period."""
     try:
-        if platform not in PUSH_PLATFORMS or not session_id or not request_id:
+        home = _hermes_home()
+        if not session_id or not request_id or not _may_push(platform, home):
             return None
-        home, now = _hermes_home(), time.time()
-        # Cheap checks before anything is scheduled: a device asked for `waiting`, and an API server
-        # session can be watched at all (the send checks which session, lineage included).
+        now = time.time()
+        # Cheap checks before anything is scheduled: a device asked for `waiting`, and a session that is
+        # not `mobile` can be watched at all (the send checks which session, lineage included).
         store = Store(home)
         if not any(sender.wants(sub, "waiting") for sub in store.subscriptions(now)):
             return None
-        if platform in WATCHED_ONLY and not store.watched(now):
+        if platform not in ALWAYS_PUSH and not store.watched(now):
             logger.info("conduit push: kind=waiting skipped=unwatched")
             return None
         key = str(request_id)
