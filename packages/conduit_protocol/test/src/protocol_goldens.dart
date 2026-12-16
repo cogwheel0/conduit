@@ -6897,7 +6897,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "isError": false,
       "files": "[]",
       "shownEmbeds": [],
-      "nameIsTitle": false
+      "nameIsTitle": false,
+      "waiting": false
     },
     {
       "id": "call_a2",
@@ -6909,9 +6910,56 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "pending",
       "isError": false,
       "shownEmbeds": [],
-      "nameIsTitle": false
+      "nameIsTitle": false,
+      "waiting": true
     }
   ]
+}''',
+
+  'messageBlockGrouped': r'''
+{
+  "kind": "reasoning",
+  "title": "thinking",
+  "pending": true,
+  "body": "Comparing the two tide tables.",
+  "group": {
+    "id": "1",
+    "step": 2,
+    "tools": [
+      {
+        "name": "tide_table",
+        "count": 1
+      }
+    ],
+    "analyses": 0,
+    "failed": 0,
+    "denied": 0
+  }
+}''',
+
+  'sectionGroup': r'''
+{
+  "id": "0",
+  "step": 3,
+  "tools": [
+    {
+      "name": "web_search",
+      "count": 2
+    },
+    {
+      "name": "fetch_page",
+      "count": 1
+    }
+  ],
+  "analyses": 1,
+  "failed": 1,
+  "denied": 1
+}''',
+
+  'toolCount': r'''
+{
+  "name": "web_search",
+  "count": 2
 }''',
 
   'messageBlockCodeInterpreter': r'''
@@ -7062,7 +7110,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "status": "failed",
   "isError": true,
   "shownEmbeds": [],
-  "nameIsTitle": false
+  "nameIsTitle": false,
+  "waiting": false
 }''',
 
   'messageStatus': r'''
@@ -9061,7 +9110,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "argsText": "{}"
     }
   ],
-  "nameIsTitle": false
+  "nameIsTitle": false,
+  "waiting": false
 }''',
 
   'embed': r'''

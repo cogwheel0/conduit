@@ -85,8 +85,9 @@ String prepareAssistantMarkdown(String content, {required bool streaming}) {
 /// bodies hold the original markdown.
 ///
 /// Field values follow the mobile renderer's, including its entity decoding
-/// of attributes and bodies. Adjacent tool-call blocks merge into one
-/// [ToolCallsMessageBlock], as the mobile renderer groups them.
+/// of attributes and bodies. Tool calls directly next to each other merge
+/// into one [ToolCallsMessageBlock]; `groupSectionsOf` and
+/// `sectionsFormGroup` say which sections show as one group.
 ///
 /// While [streaming], a top-level semantic `<details>` block that has not
 /// closed yet is dropped with everything after it, nested sections included;
@@ -142,8 +143,8 @@ List<MessageBlock> segmentAssistantMessage(
     if (node is md.Element && node.tag == 'div') {
       // `</details>` followed by more text on its line: the syntax returns
       // the section plus the trailing text, entity-decoded and re-parsed.
-      // The mobile renderer does not group a section from this shape with
-      // its neighbours.
+      // The mobile renderer parses this shape as a block around the section,
+      // so never groups the section with its neighbours.
       final details = node.children!.first as md.Element;
       builder.addDetails(details, groupable: false);
       final raw = _joinLines(lines, record.start, record.end);
@@ -310,6 +311,7 @@ final class _BlockListBuilder {
   final MathTokenizer _tokenizer;
   final List<MessageBlock> _blocks = <MessageBlock>[];
   List<MessageToolCall>? _openGroup;
+  bool _openGroupStandalone = false;
 
   void addText(String tokenized) {
     final text = _tidyText(_tokenizer.restore(tokenized));
@@ -348,7 +350,7 @@ final class _BlockListBuilder {
     if (type == 'tool_calls') {
       final call = _toolCall(attributes, isDone: isDone, isPending: isPending);
       final run = attributes['tool_id'] == 'builtin:execute_code'
-          ? _executeCodeBlock(call)
+          ? _executeCodeBlock(call, standalone: !groupable)
           : null;
       if (run != null) {
         _closeGroup();
@@ -356,12 +358,13 @@ final class _BlockListBuilder {
         return;
       }
       final group = _openGroup;
-      if (groupable && group != null) {
+      if (groupable && group != null && !_openGroupStandalone) {
         group.add(call);
         return;
       }
       _closeGroup();
       _openGroup = <MessageToolCall>[call];
+      _openGroupStandalone = !groupable;
       return;
     }
 
@@ -378,6 +381,7 @@ final class _BlockListBuilder {
             done: isDone,
             pending: isPending,
             body: body,
+            standalone: !groupable,
           ),
         );
       case 'code_interpreter':
@@ -390,6 +394,7 @@ final class _BlockListBuilder {
             done: isDone,
             pending: isPending,
             run: codeInterpreterRunOf(parts.output),
+            standalone: !groupable,
           ),
         );
       default:
@@ -439,7 +444,10 @@ final class _BlockListBuilder {
   /// not a run; and, without a result, unless it is running: a call that
   /// waits on the user, was refused, failed or was cut off keeps the row,
   /// which says so as the web's `ToolCallDisplay.svelte` does.
-  CodeInterpreterMessageBlock? _executeCodeBlock(MessageToolCall call) {
+  CodeInterpreterMessageBlock? _executeCodeBlock(
+    MessageToolCall call, {
+    required bool standalone,
+  }) {
     final arguments = parseToolResultJson(call.arguments);
     final code = arguments is Map ? arguments['code'] : null;
     if (code is! String) return null;
@@ -460,14 +468,16 @@ final class _BlockListBuilder {
       done: call.done,
       pending: call.pending,
       run: run,
+      standalone: standalone,
     );
   }
 
   void _closeGroup() {
     final group = _openGroup;
     if (group == null) return;
-    _blocks.add(ToolCallsMessageBlock(group));
+    _blocks.add(ToolCallsMessageBlock(group, standalone: _openGroupStandalone));
     _openGroup = null;
+    _openGroupStandalone = false;
   }
 
   List<MessageBlock> build() {

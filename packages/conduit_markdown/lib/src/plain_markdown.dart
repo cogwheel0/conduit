@@ -134,6 +134,7 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
           done: block.done,
           pending: block.pending,
           body: plain(block.body),
+          standalone: block.standalone,
         ),
         // A run read from the server's output is plain text already.
         CodeInterpreterMessageBlock(run: _?) => block,
@@ -143,6 +144,7 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
           output: plain(block.output),
           done: block.done,
           pending: block.pending,
+          standalone: block.standalone,
         ),
         DetailsMessageBlock() => DetailsMessageBlock(
           type: block.type,

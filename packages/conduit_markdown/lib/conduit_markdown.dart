@@ -28,6 +28,7 @@ export 'src/message_segmenter.dart'
 export 'src/message_segments.dart';
 export 'src/plain_markdown.dart';
 export 'src/reasoning_parser.dart';
+export 'src/section_groups.dart';
 export 'src/semantic_details.dart';
 export 'src/speech_text.dart';
 export 'src/streaming_markdown_completion.dart';

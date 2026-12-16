@@ -8,7 +8,8 @@ List<Object> _sectionsOf(List<MessageBlock> blocks) => <Object>[
     if (block is ToolCallsMessageBlock)
       ...block.calls
     else if (block is! TextMessageBlock && block is! AlertMessageBlock)
-      block,
+      // Standing alone comes from the words after a section on its line.
+      block.toJson()..remove('standalone'),
 ];
 
 const _reasoning =

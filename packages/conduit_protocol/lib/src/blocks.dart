@@ -17,7 +17,8 @@ part 'blocks.g.dart';
 /// 3. [status] -- at most one;
 /// 4. the content, in the order it was written: [text], [alert],
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
-///    of each;
+///    of each; reasoning, tool calls and code-interpreter runs with nothing
+///    between them may show as one group ([MessageBlockDto.group]);
 /// 5. [error] -- at most one;
 /// 6. [codeExecution] -- one per execution;
 /// 7. [sources] -- at most one;
@@ -34,7 +35,7 @@ enum MessageBlockKind {
   /// [MessageBlockDto.body]. Collapsed by default.
   reasoning,
 
-  /// Tool calls that sit next to each other, shown as one group:
+  /// Tool calls that sit directly next to each other:
   /// [MessageBlockDto.calls].
   toolCalls,
 
@@ -294,10 +295,63 @@ abstract class MessageBlockDto with _$MessageBlockDto {
 
     /// `error`: a Hermes failure as Hermes classified it, for its card.
     HermesErrorDto? hermesError,
+
+    /// `reasoning`, `toolCalls`, `codeInterpreter`: the group the block
+    /// shows in, under one header with the blocks next to it that carry the
+    /// same group; absent when it shows on its own.
+    SectionGroupDto? group,
   }) = _MessageBlockDto;
 
   factory MessageBlockDto.fromJson(Map<String, dynamic> json) =>
       _$MessageBlockDtoFromJson(json);
+}
+
+/// Reasoning, tool calls and code-interpreter runs with nothing between
+/// them, shown as one group under one header that opens to them, as Open
+/// WebUI 0.14 shows them (its `ConsecutiveDetailsGroup`). Closed at first; a
+/// call that [ToolCallDto.waiting] shows under the header while it is
+/// closed. Every block of a group carries the same value.
+@freezed
+abstract class SectionGroupDto with _$SectionGroupDto {
+  const factory SectionGroupDto({
+    /// The same while the answer grows: a key for the group's open state.
+    required String id,
+
+    /// Which section still runs, for the header to name it (a reasoning
+    /// section's or a call's own title): its place among the group's
+    /// sections, each tool call counted on its own. Absent when none runs:
+    /// the header then sums the group up.
+    int? step,
+
+    /// The tools called that ran or run (not waiting, not refused), by name,
+    /// in the order first called.
+    @Default(<ToolCountDto>[]) List<ToolCountDto> tools,
+
+    /// Code-interpreter runs in the group.
+    @Default(0) int analyses,
+
+    /// Tool calls that failed.
+    @Default(0) int failed,
+
+    /// Tool calls the user refused.
+    @Default(0) int denied,
+  }) = _SectionGroupDto;
+
+  factory SectionGroupDto.fromJson(Map<String, dynamic> json) =>
+      _$SectionGroupDtoFromJson(json);
+}
+
+/// A tool a [SectionGroupDto] called, and how many times.
+@freezed
+abstract class ToolCountDto with _$ToolCountDto {
+  const factory ToolCountDto({
+    /// The tool's name; may be empty (hosts say "tool").
+    @Default('') String name,
+    @Default(1) int count,
+  }) = _ToolCountDto;
+
+  factory ToolCountDto.fromJson(Map<String, dynamic> json) =>
+      _$ToolCountDtoFromJson(json);
 }
 
 /// One tool call in a `toolCalls` block.
@@ -351,6 +405,10 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// [name] is a title the model wrote (a sub-agent's task): shown as
     /// written, where a tool's id is read as words.
     @Default(false) bool nameIsTitle,
+
+    /// Waits on the user to allow or answer it ([status] `pending`, `queued`
+    /// or `requires_approval`): kept in sight while its group is closed.
+    @Default(false) bool waiting,
   }) = _ToolCallDto;
 
   factory ToolCallDto.fromJson(Map<String, dynamic> json) =>
