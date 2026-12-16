@@ -178,6 +178,7 @@ import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_contro
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -268,6 +269,7 @@ part 'chat_headless_completion.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
 part 'chat_hermes_projection_store.dart';
+part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_turns.dart';

@@ -596,6 +596,7 @@ Future<void> dispatchHermesRun({
   updateMessage,
   void Function(ChatMessageError error)? reportStopError,
   void Function(String code)? onSessionRefused,
+  void Function(String sessionId)? onRunSession,
   required void Function() finishStreaming,
   required void Function() completeStreamingUi,
 }) async {
@@ -715,6 +716,17 @@ Future<void> dispatchHermesRun({
     meta['hermesRunId'] = runId;
     return m.copyWith(metadata: meta);
   });
+  if (onRunSession != null) {
+    unawaited(
+      service.getRun(runId, cancelToken: runCancelToken).then((run) {
+        final id = _validatedHermesOpaqueIdentifier(
+          run['session_id'],
+          sensitiveValues: sensitiveProviderValues,
+        );
+        if (id != null) onRunSession(id);
+      }, onError: (Object _) {}),
+    );
+  }
 
   var sawTerminal = false;
   var gotContent = false;

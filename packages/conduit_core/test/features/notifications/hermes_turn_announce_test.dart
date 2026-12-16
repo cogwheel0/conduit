@@ -17,6 +17,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -58,6 +59,9 @@ final class _ScriptedHermesApi extends HermesApiService {
 
   final List<HermesRunEvent>? events;
   final Completer<void> started = Completer<void>();
+
+  /// The session Hermes reports it runs the turn in, when not the one asked.
+  String? runSession;
 
   /// The open run's events, once it streams, when [events] is null.
   final Completer<StreamController<HermesRunEvent>> streaming = Completer();
@@ -101,6 +105,16 @@ final class _ScriptedHermesApi extends HermesApiService {
 
   @override
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async => <String, dynamic>{
+    'run_id': runId,
+    'status': 'running',
+    'session_id': runSession ?? 's-1',
+  };
 
   @override
   Future<void> renameSession(String id, String title) async {}
@@ -449,6 +463,27 @@ void main() {
 
     check(watched).isNotEmpty();
     check(watched.first).startsWith('conn-1 ');
+  });
+
+  // Hermes runs a compressed chat's turn in the session it continues in,
+  // and its push plugin reports that one: a watch of the chat's own id
+  // promised a push that never came, and kept the app's own alert back.
+  test('a turn Hermes runs in another session is watched there, and the chat '
+      'counts as watched only once that is', () async {
+    final watched = <String>[];
+    final service = _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()])
+      ..runSession = 's-1-tip';
+    final container = _container(service, watched: watched);
+    addTearDown(container.dispose);
+    final watches = container.read(hermesPushWatchesProvider)
+      ..record('conn-1', 's-1', ttl: const Duration(hours: 1));
+
+    await _runTurn(container);
+
+    check(watched).contains('conn-1 s-1-tip');
+    check(watches.isWatched('conn-1', 's-1')).isFalse();
+    watches.record('conn-1', 's-1-tip', ttl: const Duration(hours: 1));
+    check(watches.isWatched('conn-1', 's-1')).isTrue();
   });
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
