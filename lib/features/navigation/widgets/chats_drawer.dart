@@ -1123,7 +1123,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       onToggle: collapsible
           ? () => ref.read(showFoldersProvider.notifier).toggle()
           : null,
-      chevronKey: const ValueKey<String>('folders-section-leading'),
+      chevronKey: const ValueKey<String>('folders-section-chevron'),
       trailing: ConduitIconButton(
         tooltip: l10n.newFolder,
         icon: Platform.isIOS

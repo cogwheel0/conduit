@@ -1,11 +1,8 @@
 import 'package:clock/clock.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
-import 'package:conduit/features/navigation/widgets/sidebar_section_header.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
-import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
-import 'package:flutter/services.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -119,8 +116,9 @@ void main() {
     });
   });
 
-  testWidgets('section titles share one edge after the chevron column, and '
-      'chat titles start on the row content edge', (tester) async {
+  testWidgets('section titles and chat titles start on the row content edge', (
+    tester,
+  ) async {
     await withClock(Clock.fixed(_noon), () async {
       await tester.pumpWidget(
         sidebarTestBuildHarness(
@@ -135,14 +133,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    for (final text in [l10n.pinned, l10n.today]) {
-      expect(
-        tester.getTopLeft(find.text(text)).dx,
-        kSidebarSectionHeaderInset + IconSize.listItem + Spacing.xxs,
-        reason: text,
-      );
-    }
-    for (final text in ['Pinned chat', 'Recent chat']) {
+    for (final text in [l10n.pinned, l10n.today, 'Pinned chat', 'Recent chat']) {
       expect(
         tester.getTopLeft(find.text(text)).dx,
         kSidebarRowContentInset,
@@ -193,7 +184,7 @@ void main() {
     // Nothing to collapse yet, so no chevron, but the title keeps its
     // column and starts where the other section titles do.
     expect(
-      find.byKey(const ValueKey<String>('folders-section-leading')),
+      find.byKey(const ValueKey<String>('folders-section-chevron')),
       findsNothing,
     );
     expect(
@@ -216,7 +207,7 @@ void main() {
     expect(find.byTooltip(l10n.newFolder), findsOneWidget);
     expect(find.text('Trips'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('folders-section-leading')),
+      find.byKey(const ValueKey<String>('folders-section-chevron')),
       findsOneWidget,
     );
   });
