@@ -1,6 +1,7 @@
 package app.cogwheel.conduit.push
 
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -64,6 +65,7 @@ object PushPresenter {
         nowMillis: Long = System.currentTimeMillis(),
         zone: TimeZone = TimeZone.getDefault(),
         locale: Locale = Locale.getDefault(),
+        use24Hour: Boolean = false,
     ): PushDecision {
         if (!config.enabled) return PushDecision.Drop("push disabled")
         if (payload.kind !in config.enabledKinds) return PushDecision.Drop("kind ${payload.kind} disabled")
@@ -85,7 +87,7 @@ object PushPresenter {
                 title = if (isTest) config.string(PushDisplayConfig.TEST_TITLE) else title(payload, config),
                 body = when {
                     isTest -> config.string(PushDisplayConfig.TEST_BODY)
-                    calendar -> startsAt(payload, config, zone, locale)
+                    calendar -> startsAt(payload, config, zone, locale, use24Hour)
                     else -> body(payload, config)
                 },
                 subtitle = if (config.showScopeLabel) {
@@ -140,9 +142,21 @@ object PushPresenter {
     }
 
     /** Never the server's text for a calendar alert: the device writes when it starts. */
-    private fun startsAt(payload: PushPayload, config: PushDisplayConfig, zone: TimeZone, locale: Locale): String {
+    /**
+     * As the app's own reminder writes it: `HH:mm` when the device uses a
+     * 24-hour clock, else the locale's short time.
+     */
+    private fun startsAt(
+        payload: PushPayload,
+        config: PushDisplayConfig,
+        zone: TimeZone,
+        locale: Locale,
+        use24Hour: Boolean,
+    ): String {
         val start = payload.ids["start"]?.toLongOrNull() ?: return ""
-        val format = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = zone }
+        val format = (
+            if (use24Hour) SimpleDateFormat("HH:mm", locale) else DateFormat.getTimeInstance(DateFormat.SHORT, locale)
+            ).apply { timeZone = zone }
         val time = format.format(Date(start / 1_000_000))
         return config.string(PushDisplayConfig.CALENDAR_STARTS_AT).replace("{time}", time)
     }

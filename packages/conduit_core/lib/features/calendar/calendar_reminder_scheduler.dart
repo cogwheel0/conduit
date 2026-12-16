@@ -580,9 +580,9 @@ class CalendarReminderScheduler {
     final alert = calendarPushAlert(
       dedupKey,
       handedOver: {
-        // One whose time is not known yet is still waiting.
-        for (final reminder in waiting)
-          dedupKey: reminder.fireAt ?? DateTime.utc(9999),
+        // Still pending, so not alerted, even past its time: the OS has not
+        // posted it yet.
+        for (final _ in waiting) dedupKey: DateTime.utc(9999),
         // Shown wins over waiting: it has alerted.
         if (shown.contains(dedupKey))
           dedupKey: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
@@ -592,6 +592,9 @@ class CalendarReminderScheduler {
     if (alert == CalendarPushAlert.showAndCancelReminder) {
       for (final reminder in waiting) {
         await _notifications.cancelScheduled(reminder.id);
+        // Forgotten, so a sync claims it again and finds the push's claim
+        // (or this device's own) rather than taking it for handed over.
+        await _forgetDelivered(scope, reminder.key);
       }
     }
     return alert;

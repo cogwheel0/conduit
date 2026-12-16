@@ -183,9 +183,11 @@ class _Harness {
         return scope == _scope ? agenda : otherAgenda;
       },
       text: (reminder) => (title: reminder.title, body: 'body'),
+      // As the ledger: a key is claimed once, by a push or by the app.
       claimAlert: (key, notificationId) async {
+        final first = !claims.contains(key) && !pushed.contains(key);
         claims.add(key);
-        return !pushed.contains(key);
+        return first;
       },
     );
   }
@@ -294,26 +296,42 @@ void main() {
 
     test('a pushed alert takes back the reminder still waiting for it, and is '
         'quiet once the reminder went off', () async {
-      final h = _Harness()..agenda = [_event('a'), _event('b')];
+      final h = _Harness()
+        ..agenda = [
+          _event('a'),
+          _event('b', startInMinutes: 90),
+          _event('c', startInMinutes: 120),
+        ];
       await h.sync();
-      final a = h.notifications.scheduled.singleWhere((r) => r.key == 'a|');
-      final b = h.notifications.scheduled.singleWhere((r) => r.key == 'b|');
+      ScheduledCalendarReminder reminder(String key) =>
+          h.notifications.scheduled.singleWhere((r) => r.key == key);
+      final a = reminder('a|'), b = reminder('b|'), c = reminder('c|');
 
-      // The push came first: shown, and this device's reminder taken back.
+      // The push came first: shown, and this device's reminder taken back,
+      // for good: a sync after that does not hand it over again.
       check(
         await h.settle(_scope, a.dedupKey!),
       ).equals(CalendarPushAlert.showAndCancelReminder);
-      check(h.notifications.keysIn(_scope)).deepEquals({'b|'});
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'b|', 'c|'});
       // Another account's reminder for the same key is not this one's.
       check(
         await h.settle(_otherScope, b.dedupKey!),
       ).equals(CalendarPushAlert.show);
 
-      // The reminder went off first: the push does not alert again.
-      h.notifications.fireDue(_now.add(const Duration(hours: 1)));
+      // Past its time but not posted yet by the OS, it has not alerted.
+      h.now = _now.add(const Duration(minutes: 85));
       check(
         await h.settle(_scope, b.dedupKey!),
+      ).equals(CalendarPushAlert.showAndCancelReminder);
+      check(h.notifications.keysIn(_scope)).deepEquals({'c|'});
+
+      // The reminder went off first: the push does not alert again.
+      h.notifications.fireDue(_now.add(const Duration(hours: 2)));
+      check(
+        await h.settle(_scope, c.dedupKey!),
       ).equals(CalendarPushAlert.quiet);
+      check(h.notifications.delivered).deepEquals(['c|']);
     });
 
     test('schedules the upcoming alerts of the agenda', () async {

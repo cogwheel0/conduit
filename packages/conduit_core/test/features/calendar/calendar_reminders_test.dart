@@ -194,10 +194,14 @@ void main() {
   group('one alert per event start', () {
     test('a reminder and a push for one start share a notification id, as '
         'the native receivers compute it', () {
+      // From the repo root or this package; stops at the filesystem root.
       var directory = Directory.current;
       while (!File(
         '${directory.path}/push/test-vectors/calendar_notification_ids.json',
       ).existsSync()) {
+        if (directory.parent.path == directory.path) {
+          fail('push/test-vectors/calendar_notification_ids.json not found');
+        }
         directory = directory.parent;
       }
       final cases =

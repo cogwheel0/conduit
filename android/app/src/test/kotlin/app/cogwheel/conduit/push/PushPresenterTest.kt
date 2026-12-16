@@ -115,6 +115,13 @@ class PushPresenterTest {
         val content = decision.content
         assertEquals("Design review", content.title)
         assertEquals("Commence à 09:53", content.body)
+        // The device's 24-hour choice, as the app's own reminder reads it.
+        fun startsAt(use24Hour: Boolean) = (PushPresenter.decide(
+            scope, payload, config,
+            zone = java.util.TimeZone.getTimeZone("UTC"), locale = java.util.Locale.US, use24Hour = use24Hour,
+        ) as PushDecision.Show).content.body
+        assertEquals("Commence à 09:53", startsAt(use24Hour = true))
+        assertTrue(startsAt(use24Hour = false), startsAt(use24Hour = false).contains("AM"))
         assertEquals("owui:acct-1|calendar:e5a9c1d0:1760003600000000000", content.tag)
         // The app's own reminder posts under the same tag and id, and neither
         // alerts a second time.

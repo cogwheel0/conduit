@@ -66,6 +66,7 @@ internal object PushRuntime {
             config = config(appContext),
             ledger = ledger(appContext),
             delivery = AndroidPushDelivery(appContext),
+            use24Hour = { android.text.format.DateFormat.is24HourFormat(appContext) },
         ).also { receiver = it }
     }
 

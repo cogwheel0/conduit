@@ -43,6 +43,8 @@ class PushReceiverCore(
     private val config: PushConfigStore,
     private val ledger: PushLedger,
     private val delivery: PushDelivery,
+    /** The device's 24-hour clock choice, for a calendar alert's start. */
+    private val use24Hour: () -> Boolean = { false },
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     fun handle(sid: String, body: ByteArray) {
@@ -103,7 +105,9 @@ class PushReceiverCore(
             delivery.dropped("subscription removed")
             return null
         }
-        return when (val decision = PushPresenter.decide(scope, payload, config.config(), nowMillis())) {
+        return when (
+            val decision = PushPresenter.decide(scope, payload, config.config(), nowMillis(), use24Hour = use24Hour())
+        ) {
             is PushDecision.Drop -> {
                 delivery.dropped(decision.reason)
                 null
