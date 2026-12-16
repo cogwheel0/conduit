@@ -2,7 +2,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -65,9 +67,14 @@ void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
-  ProviderContainer container(_Server server) {
+  ProviderContainer container(_Server server, {_Delivered? delivered}) {
     final container = ProviderContainer(
-      overrides: [hermesApiServiceProvider.overrideWithValue(server)],
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(server),
+        deliveredNotificationsPortProvider.overrideWithValue(
+          delivered ?? _Delivered(),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     return container;
@@ -105,4 +112,32 @@ void main() {
     final after = await c.read(hermesArchivedSessionsProvider.future);
     check(after.single.title).equals('Lakeside lunch');
   });
+
+  test('a session marked read takes its notifications with it; one marked '
+      'unread keeps them', () async {
+    final delivered = _Delivered();
+    final c = container(
+      _Server({
+        's1': {'id': 's1', 'title': 'Synthetic tide table', 'unread': true},
+      }),
+      delivered: delivered,
+    );
+    final session = (await c.read(hermesSessionsProvider.future)).single;
+
+    await c.read(hermesSessionsProvider.notifier).setUnread(session, false);
+    check(delivered.cleared).deepEquals([
+      ['hermes:conn-1|hermes:s1'],
+    ]);
+
+    await c.read(hermesSessionsProvider.notifier).setUnread(session, true);
+    check(delivered.cleared).length.equals(1);
+  });
+}
+
+final class _Delivered implements DeliveredNotificationsPort {
+  final cleared = <List<String>>[];
+
+  @override
+  Future<void> cancelThreads(List<String> threads) async =>
+      cleared.add(threads);
 }

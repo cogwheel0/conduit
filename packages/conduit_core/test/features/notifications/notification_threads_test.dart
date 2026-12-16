@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
@@ -7,6 +8,7 @@ import 'package:conduit_core/features/notifications/services/cp1_notification_ma
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/notifications/services/notification_threads.dart';
+import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
@@ -101,9 +103,12 @@ void main() {
     });
   });
 
-  group('notificationThreadsOnScreen', () {
-    test('holds the thread of every notification the view counts as on '
-        'screen, and no other', () {
+  group('notificationThreadsOfShownChat', () {
+    String shown(String id, ChatStorageKind? storage) =>
+        ChatStorageIdentity(rawId: id, storage: storage).scopedId;
+
+    test('holds the thread of each notification for the chat shown, in its '
+        'own account or connection, and no other', () {
       final notifications = [
         _owuiReply,
         _owuiChannel,
@@ -112,37 +117,46 @@ void main() {
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-a'),
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-b'),
       ];
-      const views = [
-        ActiveView(),
-        ActiveView(chatId: 'c1', openWebUiAccountId: 'acct-a'),
-        ActiveView(chatId: 'c1', openWebUiAccountId: 'acct-b'),
-        ActiveView(chatId: 'c2', openWebUiAccountId: 'acct-a'),
-        ActiveView(channelId: 'ch1', openWebUiAccountId: 'acct-a'),
-        ActiveView(channelId: 'ch1', openWebUiAccountId: 'acct-b'),
-        ActiveView(
-          chatId: 'local:hermes_s1',
-          hermesConnectionId: 'conn-1',
-          hermesSessionId: 's1',
+      final cases = <(String, String?, String?, Set<String>)>[
+        // (shown id, account, connection, dedup keys whose thread it holds)
+        (
+          shown('c1', ChatStorageKind.openWebUi),
+          'acct-a',
+          'conn-1',
+          {_owuiReply.dedupKey, 'owui:acct-a|direct:c1:assistant-1:run-1'},
         ),
-        ActiveView(
-          chatId: 'local:hermes_s1',
-          hermesConnectionId: 'conn-2',
-          hermesSessionId: 's1',
+        (
+          shown('c1', ChatStorageKind.openWebUi),
+          'acct-b',
+          null,
+          {'owui:acct-b|direct:c1:assistant-1:run-1'},
         ),
+        (
+          shown('c1', ChatStorageKind.directLocal),
+          'acct-a',
+          null,
+          {'direct|direct:c1:assistant-1:run-1'},
+        ),
+        (
+          shown('local:hermes_s1', null),
+          'acct-a',
+          'conn-1',
+          {_hermesReply.dedupKey},
+        ),
+        (shown('local:hermes_s1', null), 'acct-a', 'conn-2', <String>{}),
+        (shown('c1', ChatStorageKind.libreChat), 'acct-a', null, <String>{}),
       ];
-      var onScreen = 0;
-      for (final view in views) {
-        final threads = notificationThreadsOnScreen(view);
-        for (final notification in notifications) {
-          final viewing = view.isViewing(notification);
-          if (viewing) onScreen++;
-          check(
-            because: '${notification.dedupKey} in $threads',
-            threads.contains(notificationThreadOf(notification)),
-          ).equals(viewing);
-        }
+      for (final (id, account, connection, expected) in cases) {
+        final threads = notificationThreadsOfShownChat(
+          id,
+          openWebUiAccountId: account,
+          hermesConnectionId: connection,
+        );
+        check(because: '$id in $account/$connection', {
+          for (final n in notifications)
+            if (threads.contains(notificationThreadOf(n))) n.dedupKey,
+        }).deepEquals(expected);
       }
-      check(onScreen).equals(7);
     });
   });
 
@@ -242,6 +256,8 @@ void main() {
           deliveredNotificationsPortProvider.overrideWithValue(port),
           appLifecycleProvider.overrideWithValue(lifecycle),
           activeViewProvider.overrideWith((ref) => ref.watch(_view)),
+          shownChatsProvider.overrideWith(_Shown.new),
+          activeChannelProvider.overrideWith(_Channel.new),
           conversationsProvider.overrideWith(_Chats.new),
           settledActiveAccountIdProvider.overrideWith(_Account.new),
         ],
@@ -251,31 +267,74 @@ void main() {
       container.listen(notificationThreadClearerProvider, (_, _) {});
     });
 
-    test(
-      'clears what comes on screen, once, and again on coming back',
-      () async {
-        Future<void> show(ActiveView view) {
-          container.read(_view.notifier).show(view);
-          return container.pump();
-        }
+    /// The chat page's report: [chatId] shows on the phone's chat page, or
+    /// nothing does (covered, or the app away).
+    Future<void> report(String? chatId) {
+      (container.read(shownChatsProvider.notifier) as _Shown).put(
+        'phone/chat-page',
+        chatId == null
+            ? null
+            : ChatStorageIdentity(
+                rawId: chatId,
+                storage: ChatStorageKind.openWebUi,
+              ).scopedId,
+      );
+      return container.pump();
+    }
 
-        await show(_onChat('c1'));
-        check(port.cleared).deepEquals([
-          {'owui:acct-a|chat:c1', 'direct|chat:c1'},
-        ]);
+    Future<void> select(String chatId) {
+      container.read(_view.notifier).show(_onChat(chatId));
+      return container.pump();
+    }
 
-        // The same chat, rebuilt as its messages change.
-        await show(_onChat('c1'));
-        check(port.cleared).length.equals(1);
+    test('a chat clears as it comes to show, and again when it shows after '
+        'the app comes back', () async {
+      await select('c1');
+      await report('c1');
+      check(port.cleared).deepEquals([
+        {'owui:acct-a|chat:c1'},
+      ]);
 
-        lifecycle.emit(AppLifecyclePhase.paused);
-        await show(_onChannel('ch1'));
-        check(port.cleared).length.equals(1);
+      // Redrawn as its messages change, it still shows: nothing more.
+      await report('c1');
+      check(port.cleared).length.equals(1);
 
-        lifecycle.emit(AppLifecyclePhase.resumed);
-        check(port.cleared.last).deepEquals({'owui:acct-a|channel:ch1'});
-      },
-    );
+      lifecycle.emit(AppLifecyclePhase.paused);
+      await report(null);
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await report('c1');
+      check(port.cleared).length.equals(2);
+    });
+
+    for (final cover in ['a Settings page', 'a native screen']) {
+      test(
+        'a chat behind $cover keeps what came while the app was away',
+        () async {
+          await select('c1');
+          await report('c1');
+          check(port.cleared).length.equals(1);
+
+          // $cover goes over the chat, which stays the one selected.
+          await report(null);
+          lifecycle.emit(AppLifecyclePhase.paused);
+          // A reply notification for c1 arrives here.
+          lifecycle.emit(AppLifecyclePhase.resumed);
+          await container.pump();
+          check(port.cleared).length.equals(1);
+        },
+      );
+    }
+
+    test('a channel clears as it is opened, once', () async {
+      final channels = container.read(activeChannelProvider.notifier);
+      channels.set(_channelNamed('ch1'));
+      await container.pump();
+      channels.set(_channelNamed('ch1'));
+      await container.pump();
+      check(port.cleared).deepEquals([
+        {'owui:acct-a|channel:ch1'},
+      ]);
+    });
 
     test('clears a chat the list shows read', () async {
       await container.read(conversationsProvider.future);
@@ -301,8 +360,23 @@ final class _Port implements DeliveredNotificationsPort {
 ActiveView _onChat(String id) =>
     ActiveView(chatId: id, openWebUiAccountId: 'acct-a');
 
-ActiveView _onChannel(String id) =>
-    ActiveView(channelId: id, openWebUiAccountId: 'acct-a');
+final class _Shown extends ShownChats {
+  @override
+  Map<String, String> build() => const {};
+
+  void put(String view, String? chatId) => state = {
+    for (final entry in state.entries)
+      if (entry.key != view) entry.key: entry.value,
+    view: ?chatId,
+  };
+}
+
+final class _Channel extends ActiveChannel {
+  @override
+  Channel? build() => null;
+}
+
+Channel _channelNamed(String id) => Channel(id: id, name: 'garden-club');
 
 final _view = NotifierProvider<_View, ActiveView>(_View.new);
 
