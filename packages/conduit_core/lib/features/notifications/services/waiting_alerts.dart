@@ -189,11 +189,14 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     final accountNow = ref.read(settledActiveAccountIdProvider);
     final next = now();
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
+    // A list still loaded as the account changes may be the last one's,
+    // cleared after the switch: the first list is taken as what already
+    // waited once one comes after the account does, or after any clear.
+    if (accountNow != account || !approvals.loaded) listed = false;
     if (accountNow != account) {
       settleAll();
       account = accountNow;
       waiting = next;
-      listed = approvals.loaded;
       return;
     }
     if (accountNow == null) return;

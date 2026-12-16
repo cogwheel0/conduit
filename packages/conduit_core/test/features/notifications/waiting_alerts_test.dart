@@ -238,6 +238,27 @@ void main() {
       pending.setAll({'chat-1', 'chat-2', 'chat-3'}, since: pending.mark());
       check((changes.last as WaitingPromptOpened).chatId).equals('chat-3');
     });
+
+    for (final clearedFirst in [true, false]) {
+      test('the account switched to takes its own first list as what already '
+          'waited, the old list cleared ${clearedFirst ? 'before' : 'after'} '
+          'the switch', () {
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        if (clearedFirst) pending.setAll(const {});
+        (container.read(settledActiveAccountIdProvider.notifier) as _Account)
+            .use('acct-b');
+        if (!clearedFirst) pending.setAll(const {});
+        changes.clear();
+
+        pending.setAll({'chat-b1', 'chat-b2'}, since: pending.mark());
+        check(changes).isEmpty();
+        pending.set('chat-b3', pending: true);
+        final opened = changes.single as WaitingPromptOpened;
+        check(opened.chatId).equals('chat-b3');
+        check(opened.scope).equals(const NotificationScope.openWebUi('acct-b'));
+      });
+    }
   });
 
   group('the Hermes prompts', () {
@@ -354,6 +375,8 @@ final class _Sound implements NotificationSoundPort {
 final class _Account extends SettledActiveAccountId {
   @override
   String? build() => 'acct-a';
+
+  void use(String id) => state = id;
 }
 
 final class _NoForms extends OpenWebUiWaitingForms {
