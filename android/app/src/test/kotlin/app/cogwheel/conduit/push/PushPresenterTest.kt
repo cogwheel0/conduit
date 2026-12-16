@@ -114,7 +114,8 @@ class PushPresenterTest {
         // Never a server's text, and a generic title for an unnamed task.
         val unnamed = PushPayload.parse("""{"v":1,"k":"cron_failed","dk":"c","b":"secret"}""".toByteArray())!!
         val decision = PushPresenter.decide("s", unnamed, PushDisplayConfig.DEFAULT) as PushDecision.Show
-        assertEquals("Conduit", decision.content.title)
+        // An unnamed task is titled as a finished one is.
+        assertEquals("Scheduled task", decision.content.title)
         assertEquals("The scheduled task failed.", decision.content.body)
         // Gated with the scheduled tasks it belongs to.
         drop("owui_cron_failed", config.copy(enabledKinds = PushPayload.KINDS - PushPayload.KIND_CRON_FAILED))

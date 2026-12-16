@@ -62,7 +62,7 @@ data class PushDisplayConfig(
             REPLY_FAILED_TITLE to "Reply failed",
             REPLY_FAILED_BODY to "The response could not be completed.",
             CHANNEL_TITLE to "New channel message",
-            CRON_TITLE to "Scheduled task finished",
+            CRON_TITLE to "Scheduled task",
             CRON_FAILED_BODY to "The scheduled task failed.",
             TEST_TITLE to "Push notifications work",
             TEST_BODY to "This test notification was end-to-end encrypted.",
