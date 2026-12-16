@@ -253,19 +253,17 @@ class BlockRenderer {
   List<CompiledMarkdownBlock> _compiledBlocksFromNodes(
     List<CompiledMarkdownNode> nodes,
   ) {
-    final blocks = <CompiledMarkdownBlock>[];
-    for (var index = 0; index < nodes.length; index++) {
-      final node = nodes[index];
-      final nodePath = _nodePathFor(index);
-      appendGroupedCompiledBlock(
-        blocks,
-        _compiledDetailsBlockFromNode(node, fallbackBlockId: nodePath) ??
+    final blocks = groupCompiledBlocks([
+      for (final (index, node) in nodes.indexed)
+        _compiledDetailsBlockFromNode(
+              node,
+              fallbackBlockId: _nodePathFor(index),
+            ) ??
             CompiledMarkdownNodeBlock.fromNode(
-              blockId: node.nodeId.isEmpty ? nodePath : node.nodeId,
+              blockId: node.nodeId.isEmpty ? _nodePathFor(index) : node.nodeId,
               node: node,
             ),
-      );
-    }
+    ]);
     return List<CompiledMarkdownBlock>.unmodifiable(blocks);
   }
 

@@ -23,11 +23,53 @@ GroupSection? groupSectionOfDetails(CompiledMarkdownDetailsData data) =>
       CompiledMarkdownDetailsKind.generic => null,
     };
 
+/// [blocks] with each run of sections joined into one group when the core's
+/// rule groups it ([sectionsFormGroup]), in one pass: the list
+/// [appendGroupedCompiledBlock] builds block by block, without copying a
+/// growing run on every append.
+List<CompiledMarkdownBlock> groupCompiledBlocks(
+  Iterable<CompiledMarkdownBlock> blocks,
+) {
+  final grouped = <CompiledMarkdownBlock>[];
+  final runBlocks = <CompiledMarkdownBlock>[];
+  final runItems = <CompiledMarkdownDetailsBlock>[];
+  void endRun() {
+    if (runItems.isNotEmpty &&
+        sectionsFormGroup(
+          runItems.map((item) => groupSectionOfDetails(item.detailsData)!),
+        )) {
+      grouped.add(
+        CompiledMarkdownDetailsGroup(
+          blockId: 'group:${runItems.first.blockId}:${runItems.first.type}',
+          items: List.of(runItems),
+        ),
+      );
+    } else {
+      grouped.addAll(runBlocks);
+    }
+    runBlocks.clear();
+    runItems.clear();
+  }
+
+  for (final block in blocks) {
+    final items = _sectionItems(block);
+    if (items == null) {
+      endRun();
+      grouped.add(block);
+    } else {
+      runBlocks.add(block);
+      runItems.addAll(items);
+    }
+  }
+  endRun();
+  return grouped;
+}
+
 /// Adds [block] after [blocks], joined with the sections at their end into
 /// one group when the core's rule groups them ([sectionsFormGroup]). Only
 /// the end of [blocks] changes, so building a list block by block gives the
-/// same groups as building it whole. Returns the index of the block that
-/// holds [block].
+/// same groups as building it whole ([groupCompiledBlocks]). Returns the
+/// index of the block that holds [block].
 int appendGroupedCompiledBlock(
   List<CompiledMarkdownBlock> blocks,
   CompiledMarkdownBlock block,

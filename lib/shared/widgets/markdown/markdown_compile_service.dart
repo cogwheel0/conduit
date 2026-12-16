@@ -1204,18 +1204,16 @@ int _countHeavyBlocksInCompiledNode(CompiledMarkdownNode node) {
 List<CompiledMarkdownBlock> _compileDocumentBlocks(
   List<CompiledMarkdownNode> nodes,
 ) {
-  final blocks = <CompiledMarkdownBlock>[];
-  for (var index = 0; index < nodes.length; index++) {
-    final node = nodes[index];
-    appendGroupedCompiledBlock(
-      blocks,
-      _tryBuildCompiledDetailsBlock(node) ??
+  final blocks = groupCompiledBlocks([
+    for (var index = 0; index < nodes.length; index++)
+      _tryBuildCompiledDetailsBlock(nodes[index]) ??
           CompiledMarkdownNodeBlock.fromNode(
-            blockId: node.nodeId.isEmpty ? 'node:$index' : node.nodeId,
-            node: node,
+            blockId: nodes[index].nodeId.isEmpty
+                ? 'node:$index'
+                : nodes[index].nodeId,
+            node: nodes[index],
           ),
-    );
-  }
+  ]);
   return List<CompiledMarkdownBlock>.unmodifiable(blocks);
 }
 
