@@ -164,7 +164,7 @@ Widget _buildAssistantHarness(
   String Function()? resolveGroupedResponseText,
   VoidCallback? onCopy,
   VoidCallback? onRegenerate,
-  FutureOr<void> Function(String suggestion)? onFollowUpSelected,
+  FutureOr<bool> Function(String suggestion)? onFollowUpSelected,
   Locale? locale,
   List<Override> overrides = const [],
   bool deletable = true,
@@ -1971,7 +1971,10 @@ void main() {
       _buildAssistantHarness(
         message,
         showFollowUps: true,
-        onFollowUpSelected: selected.add,
+        onFollowUpSelected: (suggestion) {
+          selected.add(suggestion);
+          return true;
+        },
       ),
     );
     await tester.pumpAndSettle();
