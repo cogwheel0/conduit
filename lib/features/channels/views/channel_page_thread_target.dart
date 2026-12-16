@@ -1,8 +1,16 @@
 part of 'channel_page.dart';
 
-/// The thread sheet a page has open on a phone: its parent message, and the
-/// sheet's context once it is built (to close it).
-final _threadSheets = Expando<({String parentId, BuildContext? sheet})>();
+/// The thread sheet a page has open on a phone, from the moment it is asked
+/// for: its parent message, and the sheet's context once it is built (to
+/// close it).
+final _threadSheets = Expando<_ThreadSheet>();
+
+class _ThreadSheet {
+  _ThreadSheet(this.parentId);
+
+  final String parentId;
+  BuildContext? sheet;
+}
 
 /// The thread a tapped notification asks the page to open.
 extension _ChannelThreadTarget on _ChannelPageState {
@@ -40,15 +48,28 @@ extension _ChannelThreadTarget on _ChannelPageState {
     final open = _threadSheets[this];
     if (open?.parentId == message.id) return;
     ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
-    if (open?.sheet case final sheet? when sheet.mounted) Navigator.pop(sheet);
-    _threadSheets[this] = (parentId: message.id, sheet: null);
+    if (open?.sheet case final sheet? when sheet.mounted) {
+      _closeThreadSheet(sheet);
+    }
+    final presented = _threadSheets[this] = _ThreadSheet(message.id);
     unawaited(
       ThemedSheets.showCustom<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (ctx) {
-          _threadSheets[this] = (parentId: message.id, sheet: ctx);
+          // Replaced before it was first built: it can't be closed until now.
+          if (presented.sheet == null &&
+              !identical(_threadSheets[this], presented)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final route = ModalRoute.of(ctx);
+              if (route != null && route.isActive) {
+                route.navigator?.removeRoute(route);
+              }
+            });
+            return const SizedBox.shrink();
+          }
+          presented.sheet = ctx;
           return SizedBox(
             height: MediaQuery.of(ctx).size.height * 0.85,
             child: ThreadPanel(
@@ -62,11 +83,23 @@ extension _ChannelThreadTarget on _ChannelPageState {
           );
         },
       ).whenComplete(() {
-        if (_threadSheets[this]?.parentId == message.id) {
+        if (identical(_threadSheets[this], presented)) {
           _threadSheets[this] = null;
         }
       }),
     );
+  }
+
+  /// Closes the thread sheet built at [sheet], with anything opened over it
+  /// on its navigator, such as the reaction picker: left open, that would
+  /// sit under the sheet that replaces it.
+  void _closeThreadSheet(BuildContext sheet) {
+    final route = ModalRoute.of(sheet);
+    final navigator = route?.navigator;
+    if (route == null || navigator == null || !route.isActive) return;
+    navigator
+      ..popUntil((top) => top == route)
+      ..pop();
   }
 
   /// Opens the thread under message [parentId], read from the server, as a

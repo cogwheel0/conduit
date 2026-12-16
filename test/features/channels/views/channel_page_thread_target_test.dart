@@ -108,7 +108,8 @@ void main() {
   });
 
   testWidgets('on a phone, one thread sheet at most: the same thread tapped '
-      'again keeps it, another replaces it', (tester) async {
+      'again keeps it, another replaces it, with what was opened over it, '
+      'even before it is shown', (tester) async {
     tester.view
       ..physicalSize = const Size(400, 800)
       ..devicePixelRatio = 1;
@@ -116,6 +117,9 @@ void main() {
     Iterable<ThreadPanel> sheets() => tester.widgetList<ThreadPanel>(
       find.byType(ThreadPanel, skipOffstage: false),
     );
+    api.messages = [
+      {..._message('root-5', 'channel-1'), 'reply_count': 1},
+    ];
 
     await tester.pumpWidget(page('channel-1', thread: 'root-1', tap: '1'));
     await settle(tester);
@@ -129,6 +133,33 @@ void main() {
     // The first sheet's exit, then the second's entry.
     await settle(tester, frames: 20);
     check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-2']);
+
+    // A modal opened over the sheet, such as the reaction picker, goes with
+    // it: left open, it would sit under the new sheet.
+    unawaited(
+      showModalBottomSheet<void>(
+        context: tester.element(find.byType(ThreadPanel)),
+        builder: (_) => const Text('Opened over the thread'),
+      ),
+    );
+    await settle(tester);
+    await tester.pumpWidget(page('channel-1', thread: 'root-3', tap: '4'));
+    await settle(tester, frames: 20);
+    check(find.text('Opened over the thread').evaluate()).isEmpty();
+    check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-3']);
+    shown(tester)!.onClose();
+    await settle(tester, frames: 20);
+    check(sheets()).isEmpty();
+
+    // A target's read and a tap on another thread land in one frame: the
+    // first sheet is not shown yet when the second replaces it.
+    final held = api.hold('root-4');
+    await tester.pumpWidget(page('channel-1', thread: 'root-4', tap: '5'));
+    await settle(tester);
+    held.complete(_message('root-4', 'channel-1'));
+    await tester.tap(find.text('1 reply'));
+    await settle(tester, frames: 20);
+    check(sheets().map((p) => p.parentMessage.id)).deepEquals(['root-5']);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
