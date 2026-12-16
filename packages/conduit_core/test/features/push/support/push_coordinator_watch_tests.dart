@@ -46,7 +46,7 @@ void _hermesWatchClientTests() {
       // Upgraded, and Hermes restarted: the next turn reads it.
       h.gateway.pluginVersion = '1.1.1';
       await turn('session-1');
-      check(version()).equals('1.1.1');
+      await h.until(() => version() == '1.1.1');
       // Rolled back: not read again within ten minutes, then read.
       h.gateway.pluginVersion = '1.1.0';
       now = now.add(const Duration(minutes: 9));
@@ -54,7 +54,7 @@ void _hermesWatchClientTests() {
       check(version()).equals('1.1.1');
       now = now.add(const Duration(minutes: 1));
       await turn('session-3');
-      check(version()).equals('1.1.0');
+      await h.until(() => version() == '1.1.0');
     });
 
     // Waited for only when the plugin will act on it and none is held yet.
@@ -110,6 +110,21 @@ void _hermesWatchClientTests() {
           .read(hermesPushWatchesProvider)
           .sessionAuthority('conn-1', live: false);
       check(h.coordinator.watchHermesSession('conn-1', 'session-3')).isNull();
+    });
+
+    // A reply ending while the plugin's version is read already counts as
+    // watched, and a first turn's wait doesn't include that read.
+    test('a watch counts as held while the version is still read', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      final held = Completer<void>();
+      h.gateway.helloHeld = held.future;
+      final acknowledged = h.coordinator.watchHermesSession('conn-1', 's-1');
+      await h.until(() => h.gateway.ops.last == 'hello');
+      check(watches.isWatched('conn-1', 's-1')).isTrue();
+      await acknowledged;
+      held.complete();
     });
 
     const moved = HermesPushTarget(

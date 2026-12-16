@@ -665,6 +665,9 @@ final class _Gateway implements HttpClientAdapter {
   /// The version the plugin's `hello` reports.
   String pluginVersion = '1.0.0';
 
+  /// When set, `hello` answers only once it completes.
+  Future<void>? helloHeld;
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -675,6 +678,7 @@ final class _Gateway implements HttpClientAdapter {
   ) async {
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
+    if (body['op'] == 'hello') await helloHeld;
     final result = switch (body['op']) {
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},

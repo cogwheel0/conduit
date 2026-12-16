@@ -40,7 +40,6 @@ extension on PushCoordinator {
       final backend = await _watchClients.forTarget(target);
       if (backend is! HermesPushBackend) return;
       await backend.watch(sessionId);
-      await _readHermesPluginVersion(target, backend);
       // The plugin's watch runs out on the server's clock, counted from when
       // the request reached it: the minute's margin keeps this one inside it.
       _hermesWatches.record(
@@ -48,6 +47,9 @@ extension on PushCoordinator {
         sessionId,
         ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
       );
+      // Not awaited: a reply ending meanwhile already counts as watched, and
+      // a first turn's wait ends with the watch.
+      unawaited(_readHermesPluginVersion(target, backend));
     } catch (error) {
       PushCoordinator._log('push-hermes-watch-failed', error);
     }
