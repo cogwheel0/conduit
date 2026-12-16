@@ -336,18 +336,29 @@ final class UiRequestsService implements UiRequestPort {
   /// run a command, write a file. [choices] are the agent's own -- `once`,
   /// `session`, `always`, `deny` -- and unanswered it is denied. A paid
   /// tool's [cost] (`{price, approximate, note, spent, limit, server,
-  /// overLimit}`) shows as chips on the card.
+  /// overLimit}`) shows as chips on the card. A folder or a site Hermes
+  /// asks to reach comes with its [approvalKind] (`access`, `network`) and,
+  /// for a folder, its [access] (`read`, `read_write`), as the core
+  /// validated them, so the card words it as one: its [summary] is the
+  /// folder or site.
   Future<String> askHermesApproval({
     required String summary,
     required List<String> choices,
     Map<String, dynamic>? cost,
+    String? approvalKind,
+    String? access,
     Duration? timeout,
   }) async {
     final response = await _ask(
       UiRequestKind.hermesDecision,
       messageCode: 'hermes.approval',
       args: <String, String>{'summary': summary},
-      detail: <String, dynamic>{'choices': choices, 'cost': ?cost},
+      detail: <String, dynamic>{
+        'choices': choices,
+        'cost': ?cost,
+        'approvalKind': ?approvalKind,
+        'access': ?access,
+      },
       timeout: timeout,
     );
     return choices.contains(response.choice) ? response.choice : 'deny';
@@ -364,6 +375,8 @@ final class UiRequestsService implements UiRequestPort {
     required String summary,
     required List<String> choices,
     Map<String, dynamic>? cost,
+    String? approvalKind,
+    String? access,
     required Future<void> until,
   }) async {
     final choice = await _askForAppChat(
@@ -371,7 +384,12 @@ final class UiRequestsService implements UiRequestPort {
       chatId: chatId,
       messageCode: 'hermes.approval',
       args: <String, String>{'summary': summary},
-      detail: <String, dynamic>{'choices': choices, 'cost': ?cost},
+      detail: <String, dynamic>{
+        'choices': choices,
+        'cost': ?cost,
+        'approvalKind': ?approvalKind,
+        'access': ?access,
+      },
       until: until,
     );
     if (choice == null) return null;

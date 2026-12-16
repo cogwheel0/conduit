@@ -298,6 +298,45 @@ void main() {
       }
     });
 
+    test('a folder or a site carries its kind and access to the card, a '
+        'scope\'s and the app\'s; a command carries neither', () async {
+      openWindow();
+      unawaited(
+        broker.askHermesApproval(
+          summary: '/srv/garden',
+          choices: const <String>['once', 'always', 'deny'],
+          approvalKind: 'access',
+          access: 'read_write',
+        ),
+      );
+      await pumpEventQueue();
+      expect(lastRequest().detail['approvalKind'], 'access');
+      expect(lastRequest().detail['access'], 'read_write');
+      unawaited(
+        broker.askAppHermesApproval(
+          chatId: 'chat-kiln',
+          summary: 'docs.example.test',
+          choices: const <String>['once', 'always', 'deny'],
+          approvalKind: 'network',
+          until: Completer<void>().future,
+        ),
+      );
+      await pumpEventQueue();
+      expect(lastRequest().detail['approvalKind'], 'network');
+      expect(lastRequest().detail.containsKey('access'), isFalse);
+      unawaited(
+        broker.askAppHermesApproval(
+          chatId: 'chat-kiln',
+          summary: 'rm -r build',
+          choices: const <String>['once', 'deny'],
+          until: Completer<void>().future,
+        ),
+      );
+      await pumpEventQueue();
+      expect(lastRequest().detail.containsKey('approvalKind'), isFalse);
+      expect(lastRequest().detail.containsKey('access'), isFalse);
+    });
+
     test('beside a scope\'s approvals, which still take their default when '
         'the last window goes', () async {
       openWindow();
