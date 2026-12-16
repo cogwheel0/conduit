@@ -454,13 +454,19 @@ final class HermesRoomsService implements HermesBotChats {
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
+    // What was shown when it was asked for: a message said while it waits
+    // for another has not been seen, and stays news.
+    final targets = <String, int>{
+      for (final room in _rooms.values)
+        if (room.latestSeq != null) room.id: room.latestSeq!,
+    };
     final previous = _marking;
     final done = Completer<void>();
     _marking = done.future;
     try {
       await previous;
       connection.stillCurrent(key);
-      await _markAllSeen(key);
+      await _markAllSeen(key, targets);
     } finally {
       done.complete();
     }
@@ -468,16 +474,15 @@ final class HermesRoomsService implements HermesBotChats {
 
   Future<void> _marking = Future<void>.value();
 
-  Future<void> _markAllSeen(String key) async {
+  Future<void> _markAllSeen(String key, Map<String, int> targets) async {
     // What this marks, and what each was before: a failed write takes back
     // only these, and none read again meanwhile.
     final before = <String, int?>{};
     _readSince.clear();
-    for (final room in _rooms.values) {
-      final latest = room.latestSeq;
-      if (latest == null || (_seen[room.id] ?? -1) >= latest) continue;
-      before[room.id] = _seen[room.id];
-      _seen[room.id] = latest;
+    for (final MapEntry(key: id, value: latest) in targets.entries) {
+      if ((_seen[id] ?? -1) >= latest) continue;
+      before[id] = _seen[id];
+      _seen[id] = latest;
     }
     final waiting = _seenWrite?.isActive ?? false;
     _seenWrite?.cancel();

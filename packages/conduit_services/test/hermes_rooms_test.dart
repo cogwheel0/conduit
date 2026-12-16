@@ -850,6 +850,39 @@ void main() {
     });
   });
 
+  test('a Mark All as Read that waited for another leaves a message said '
+      'meanwhile unread', () async {
+    final persisting = Completer<void>();
+    final hold = Completer<void>();
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (_, key, _) async {
+        if (key == 'desktop_hermes_room_seen_v1' && !hold.isCompleted) {
+          if (!persisting.isCompleted) persisting.complete();
+          await hold.future;
+        }
+        return null;
+      },
+    );
+    addTearDown(PreferencesStore.debugReset);
+    await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7);
+    await rooms.rooms('w1');
+
+    // The first window's write is held; the second asks while it is.
+    final first = rooms.markAllSeen();
+    await persisting.future;
+    final second = rooms.markAllSeen();
+    // Room 8 is said, and listed, before the second gets its turn.
+    script.state = _roomJson(latest: 8);
+    await rooms.rooms('w1');
+    hold.complete();
+    await Future.wait(<Future<void>>[first, second]);
+
+    final list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isTrue, reason: '8 was not shown');
+  });
+
   /// The phone's room page reads the room itself, through the shared
   /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
   test('the room the app shows is read for its row', () async {
