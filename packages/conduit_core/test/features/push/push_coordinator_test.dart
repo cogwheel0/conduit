@@ -1806,13 +1806,13 @@ void main() {
       await pumpEventQueue();
       // The account's scheduled tasks are off until turned on, Hermes's on.
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_owui.scope: ['cron'], _hermes.scope: ['channel']});
+          .deepEquals({_owui.scope: ['cron'], _hermes.scope: _openWebUiOnly});
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
       await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
       h.settings.set(h.settings.state.copyWith(notificationScheduledEnabled: false));
       await pumpEventQueue();
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_hermes.scope: ['channel', 'cron']});
+          .deepEquals({_hermes.scope: ['channel', 'cron', 'calendar']});
     });
 
     test('one target shows no label', () async {

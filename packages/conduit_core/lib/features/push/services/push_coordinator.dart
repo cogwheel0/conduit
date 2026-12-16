@@ -2132,8 +2132,8 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
-        if (targets.any((t) => _eventsFor(t).contains('calendar'))) 'calendar',
+        for (final kind in ['cron', 'calendar'])
+          if (targets.any((t) => _eventsFor(t).contains(kind))) kind,
         'test',
         'waiting',
       ],
@@ -2153,26 +2153,15 @@ class PushCoordinator extends _$PushCoordinator {
 
   List<String> _eventsFor(PushTarget target) {
     final app = ref.read(appSettingsProvider);
+    final openWebUi = target.kind == PushTargetKind.openWebUi;
+    bool on(NotificationKind kind) =>
+        notificationKindEnabled(kind, app, scope: target.scope);
     return [
       if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
-      if (target.kind == PushTargetKind.openWebUi &&
-          app.notificationChannelEnabled)
-        'channel',
-      if (notificationKindEnabled(
-        NotificationKind.scheduledTask,
-        app,
-        scope: target.scope,
-      ))
-        'cron',
-      // The account's own Calendar Reminders choice: its alerts and this
-      // device's reminders for them come and go together.
-      if (target.kind == PushTargetKind.openWebUi &&
-          notificationKindEnabled(
-            NotificationKind.calendarAlert,
-            app,
-            scope: target.scope,
-          ))
-        'calendar',
+      if (openWebUi && app.notificationChannelEnabled) 'channel',
+      if (on(NotificationKind.scheduledTask)) 'cron',
+      // The account's Calendar Reminders choice, as its reminders follow.
+      if (openWebUi && on(NotificationKind.calendarAlert)) 'calendar',
     ];
   }
 

@@ -23,6 +23,10 @@ const _hermes = HermesPushTarget(
 /// A subscription's reply events, which every target lists by default.
 const _replies = ['reply', 'reply_failed'];
 
+/// The kinds only an Open WebUI account subscribes to, which a Hermes
+/// connection always holds back.
+const _openWebUiOnly = ['channel', 'calendar'];
+
 final _sessionProvider = NotifierProvider<_Session, String?>(_Session.new);
 
 final class _Session extends Notifier<String?> {
