@@ -558,6 +558,56 @@ void main() {
       });
     }
 
+    /// Ordering: an unarchive lands between the two page reads, so neither
+    /// holds the session: the conversations were read while it was still
+    /// archived, the archived after it no longer was. It is listed, as the
+    /// unarchive left it.
+    test('a session unarchived between the two page reads is listed', () async {
+      var archivedOnServer = true;
+      gateway.rest['GET /api/sessions'] = (uri, _) {
+        final inArchived = uri.queryParameters['archived'] == 'only';
+        return (
+          200,
+          {
+            'sessions': [
+              if (inArchived == archivedOnServer)
+                {
+                  'id': 'stored-1',
+                  'title': 'Ferry times',
+                  'archived': archivedOnServer,
+                },
+              if (!inArchived) {'id': 'stored-2', 'title': 'Tide tables'},
+            ],
+          },
+        );
+      };
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) {
+        archivedOnServer = false;
+        return (200, <String, Object?>{});
+      };
+      final (_, hermes) = await listedOnce(phone: false);
+      final hold = gateway.holds['GET /api/sessions?archived=only'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      final reading = hermes.sessions();
+      await hold.arrived.future;
+
+      final unarchived = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', archived: false),
+      );
+      hold.release.complete();
+      final listed = await reading;
+
+      expect(ids(unarchived.sessions), ['stored-1', 'stored-2']);
+      expect(ids(listed.sessions), unorderedEquals(['stored-1', 'stored-2']));
+      expect(ids(listed.archived), isEmpty);
+    });
+
     test('with no list read yet, there is no list to answer with: the '
         "read's failure stands", () async {
       listFails();

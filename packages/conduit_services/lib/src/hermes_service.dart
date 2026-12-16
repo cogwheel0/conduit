@@ -477,9 +477,21 @@ final class HermesService {
   }
 
   /// What a list read must not undo, taken as it begins: each session's
-  /// count of changes made here, and the sessions shown again so far.
-  ({Map<String, int> changes, Map<String, int> shownAgain}) _listBegins() =>
-      (changes: Map.of(_rowChanges), shownAgain: Map.of(_shownAgain));
+  /// count of changes made here, the sessions shown again so far, and the
+  /// ones archived.
+  ({
+    Map<String, int> changes,
+    Map<String, int> shownAgain,
+    Set<String> archived,
+  })
+  _listBegins() => (
+    changes: Map.of(_rowChanges),
+    shownAgain: Map.of(_shownAgain),
+    archived: {
+      for (final MapEntry(:key, :value) in _known.entries)
+        if (value.archived) key,
+    },
+  );
 
   /// The windows' lists from [read], the connection in use's: its rows,
   /// and the sessions opened past its page ([_opened]) as [_known] has
@@ -493,7 +505,12 @@ final class HermesService {
       bool archivedFailed,
     })
     read,
-    ({Map<String, int> changes, Map<String, int> shownAgain}) began,
+    ({
+      Map<String, int> changes,
+      Map<String, int> shownAgain,
+      Set<String> archived,
+    })
+    began,
   ) {
     final (:sessions, :archived, :archivedFailed) = read;
     _archivedFailed = archivedFailed;
@@ -522,6 +539,22 @@ final class HermesService {
         _known[session.id] = session;
         (inArchived ? archivedRows : active).add(session);
       }
+    }
+    // And neither page holds one brought back from the archive in between:
+    // the conversations were read before, the archived after.
+    for (final id in began.archived) {
+      final known = _known[id];
+      if (known == null ||
+          known.archived ||
+          known.hidden ||
+          _onPage.contains(id) ||
+          _opened.contains(id) ||
+          _deleted.contains(id) ||
+          (_rowChanges[id] ?? 0) == (began.changes[id] ?? 0)) {
+        continue;
+      }
+      _onPage.add(id);
+      active.add(known);
     }
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));
