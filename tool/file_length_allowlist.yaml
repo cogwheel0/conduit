@@ -71,7 +71,7 @@ files:
   ios/RunnerTests/RunnerTests.swift: 4932
   lib/core/providers/app_startup_providers.dart: 1582
   lib/core/services/native_sheet_bridge.dart: 2214
-  lib/core/services/native_sheet_hydration_service.dart: 2458
+  lib/core/services/native_sheet_hydration_service.dart: 2307
   lib/core/utils/native_sheet_utils.dart: 2591
   lib/features/auth/views/authentication_page.dart: 1633
   lib/features/auth/views/proxy_auth_page.dart: 1783

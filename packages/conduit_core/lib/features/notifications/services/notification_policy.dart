@@ -3,7 +3,10 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
-    show currentPreferenceAccountId, openWebUiAccountCalendarRemindersEnabled;
+    show
+        currentPreferenceAccountId,
+        openWebUiAccountCalendarRemindersEnabled,
+        openWebUiAccountScheduledTasksEnabled;
 import 'package:conduit_core/services/settings_service.dart';
 
 /// The visible surface a notification was routed to (or why it was dropped).
@@ -69,6 +72,11 @@ class NotificationDecision {
 /// follows the chat toggle; a test push only proves delivery and is never
 /// shown.
 ///
+/// A scheduled task of an Open WebUI account follows that account's own
+/// stored choice, never [settings]: during a switch they still hold the
+/// previous account's. Any other follows the Hermes switch. Push subscribes
+/// to `cron` by the same rule.
+///
 /// A calendar alert follows the Calendar Reminders switch of the account its
 /// [scope] names, which [settings] hold only for the account in use.
 bool notificationKindEnabled(
@@ -79,7 +87,11 @@ bool notificationKindEnabled(
   NotificationKind.chatCompletion ||
   NotificationKind.replyFailed => settings.notificationChatEnabled,
   NotificationKind.channelMessage => settings.notificationChannelEnabled,
-  NotificationKind.scheduledTask => settings.notificationScheduledEnabled,
+  NotificationKind.scheduledTask => switch (NotificationScope.tryParse(scope)) {
+    OpenWebUiNotificationScope(:final accountId) =>
+      openWebUiAccountScheduledTasksEnabled(accountId),
+    _ => settings.notificationScheduledEnabled,
+  },
   NotificationKind.calendarAlert => switch (NotificationScope.tryParse(scope)) {
     OpenWebUiNotificationScope(:final accountId)
         when accountId != currentPreferenceAccountId() =>
@@ -125,7 +137,8 @@ NotificationSurface notificationSurface(
 /// there.
 ///
 /// In order:
-/// 1. the master toggle, then the toggle for [kind]: off, nothing alerts,
+/// 1. the master toggle, then the toggle for [kind] (a scheduled task's by
+///    its [scope], see [notificationKindEnabled]): off, nothing alerts,
 ///    though a channel message goes on to be counted (Open WebUI counts
 ///    before it reads any notification setting);
 /// 2. content the user is looking at, but only in the foreground (in the
@@ -144,6 +157,7 @@ NotificationSurface notificationSurface(
 NotificationDecision decideNotification({
   required AppSettings settings,
   required NotificationKind kind,
+  String? scope,
   required bool foreground,
   required bool viewing,
   bool alert = true,
@@ -151,7 +165,7 @@ NotificationDecision decideNotification({
   bool direct = false,
 }) {
   final countsUnread = kind == NotificationKind.channelMessage;
-  final alerts = notificationAlertsEnabled(settings, kind);
+  final alerts = notificationAlertsEnabled(settings, kind, scope: scope);
   if (!alerts && !countsUnread) return NotificationDecision.suppressed;
   if (foreground && viewing) return NotificationDecision.suppressed;
 

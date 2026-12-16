@@ -132,13 +132,17 @@ final class PreferenceKeys {
   static const String notificationChannelEnabled =
       'notification_channel_enabled';
 
-  /// Device-wide, not per account: scheduled tasks come from Hermes.
+  /// Device-wide: the scheduled tasks of every Hermes connection.
   static const String notificationScheduledEnabled =
       'notification_scheduled_enabled';
 
   /// Device-wide: a chat waiting for the person's approval or answer.
   static const String notificationWaitingEnabled =
       'notification_waiting_enabled';
+
+  /// Per Open WebUI account, off until turned on there: its scheduled tasks.
+  static const String notificationOpenWebUiScheduledEnabled =
+      'notification_owui_scheduled_enabled';
 
   /// Device-wide: reminders of the Open WebUI calendar events.
   static const String notificationCalendarEnabled =

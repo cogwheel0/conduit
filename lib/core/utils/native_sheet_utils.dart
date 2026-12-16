@@ -1910,35 +1910,6 @@ const nativePushDistributorsRetryId = 'push-distributors-retry';
 /// Control id of the Notifications page's Waiting for You switch.
 const nativeNotificationWaitingId = 'notification-waiting';
 
-/// The Waiting for You switch of the Notifications page: a chat that waits
-/// for the user's approval or answer notifies.
-NativeSheetItemConfig buildNativeWaitingItem(
-  AppLocalizations l10n,
-  AppSettings s,
-) => NativeSheetItemConfig(
-  id: nativeNotificationWaitingId,
-  title: l10n.notificationWaitingTitle,
-  subtitle: l10n.notificationWaitingDescription,
-  sfSymbol: 'hand.raised',
-  kind: NativeSheetItemKind.toggle,
-  value: s.notificationWaitingEnabled,
-);
-
-/// The Scheduled Tasks switch of the Notifications page.
-NativeSheetItemConfig buildNativeScheduledItem(
-  AppLocalizations l10n,
-  AppSettings s,
-) => NativeSheetItemConfig(
-  id: 'notification-scheduled',
-  title: l10n.notificationScheduledTitle,
-  subtitle: l10n.notificationScheduledDescription,
-  sfSymbol: 'clock',
-  kind: s.notificationsEnabled
-      ? NativeSheetItemKind.toggle
-      : NativeSheetItemKind.info,
-  value: s.notificationScheduledEnabled,
-);
-
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the
 /// privacy explainer. Android without a relay points at UnifiedPush; with

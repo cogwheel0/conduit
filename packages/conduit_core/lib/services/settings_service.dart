@@ -108,6 +108,8 @@ class SettingsService {
       PreferenceKeys.notificationScheduledEnabled;
   static const String _notificationWaitingEnabledKey =
       PreferenceKeys.notificationWaitingEnabled;
+  static const String _notificationOpenWebUiScheduledKey =
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled;
   static const String _notificationChannelMentionsOnlyKey =
       PreferenceKeys.notificationChannelMentionsOnly;
   static const String _notificationCalendarEnabledKey =
@@ -234,25 +236,17 @@ class SettingsService {
     return _putPreference(_notificationChatEnabledKey, value);
   }
 
-  static Future<bool> getNotificationChannelEnabled() {
-    return Future.value(
-      _getPreference<bool>(_notificationChannelEnabledKey) ?? true,
-    );
-  }
-
   static Future<void> setNotificationChannelEnabled(bool value) {
     return _putPreference(_notificationChannelEnabledKey, value);
   }
 
-  /// Whether Hermes scheduled-task results notify. Device-wide.
-  static Future<bool> getNotificationScheduledEnabled() {
-    return Future.value(
-      _getPreference<bool>(_notificationScheduledEnabledKey) ?? true,
-    );
-  }
-
+  /// Whether Hermes scheduled tasks notify. Device-wide.
   static Future<void> setNotificationScheduledEnabled(bool value) {
     return _putPreference(_notificationScheduledEnabledKey, value);
+  }
+
+  static Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) {
+    return _putPreference(_notificationOpenWebUiScheduledKey, value);
   }
 
   static Future<void> setNotificationChannelMentionsOnly(bool value) {
@@ -386,8 +380,9 @@ class SettingsService {
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
       _notificationWaitingEnabledKey: settings.notificationWaitingEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
-      // Mentions only has its own setter, so a stale bulk snapshot (another
-      // setting's save waiting its turn) cannot undo it.
+      // Mentions only and an account's scheduled tasks have their own
+      // setters, so a stale bulk snapshot (another setting's save waiting
+      // its turn) cannot undo them.
     };
 
     // Resolve every account-scoped key now, before the first write yields: a
@@ -912,6 +907,8 @@ class SettingsService {
           get<bool>(_notificationScheduledEnabledKey) ?? true,
       notificationWaitingEnabled:
           get<bool>(_notificationWaitingEnabledKey) ?? true,
+      notificationOpenWebUiScheduledEnabled:
+          get<bool>(_notificationOpenWebUiScheduledKey) ?? false,
       notificationChannelMentionsOnly:
           get<bool>(_notificationChannelMentionsOnlyKey) ?? false,
       notificationCalendarEnabled:
@@ -1027,6 +1024,7 @@ class AppSettings {
   final bool notificationChatEnabled;
   final bool notificationChannelEnabled;
   final bool notificationScheduledEnabled;
+  final bool notificationOpenWebUiScheduledEnabled;
 
   /// Whether a chat waiting for the user's approval or answer notifies.
   /// Device-wide, on by default.
@@ -1096,6 +1094,7 @@ class AppSettings {
     this.notificationChannelEnabled = true,
     this.notificationScheduledEnabled = true,
     this.notificationWaitingEnabled = true,
+    this.notificationOpenWebUiScheduledEnabled = false,
     this.notificationChannelMentionsOnly = false,
     this.notificationCalendarEnabled = true,
     this.webSearchEngine = WebSearchEngineChoice.auto,
@@ -1154,6 +1153,7 @@ class AppSettings {
     bool? notificationChannelEnabled,
     bool? notificationScheduledEnabled,
     bool? notificationWaitingEnabled,
+    bool? notificationOpenWebUiScheduledEnabled,
     bool? notificationChannelMentionsOnly,
     bool? notificationCalendarEnabled,
     WebSearchEngineChoice? webSearchEngine,
@@ -1243,6 +1243,9 @@ class AppSettings {
           notificationScheduledEnabled ?? this.notificationScheduledEnabled,
       notificationWaitingEnabled:
           notificationWaitingEnabled ?? this.notificationWaitingEnabled,
+      notificationOpenWebUiScheduledEnabled:
+          notificationOpenWebUiScheduledEnabled ??
+          this.notificationOpenWebUiScheduledEnabled,
       notificationChannelMentionsOnly:
           notificationChannelMentionsOnly ??
           this.notificationChannelMentionsOnly,
@@ -1311,6 +1314,8 @@ class AppSettings {
         other.notificationChannelEnabled == notificationChannelEnabled &&
         other.notificationScheduledEnabled == notificationScheduledEnabled &&
         other.notificationWaitingEnabled == notificationWaitingEnabled &&
+        other.notificationOpenWebUiScheduledEnabled ==
+            notificationOpenWebUiScheduledEnabled &&
         other.notificationChannelMentionsOnly ==
             notificationChannelMentionsOnly &&
         other.notificationCalendarEnabled == notificationCalendarEnabled &&
@@ -1371,6 +1376,7 @@ class AppSettings {
       notificationChannelEnabled,
       notificationScheduledEnabled,
       notificationWaitingEnabled,
+      notificationOpenWebUiScheduledEnabled,
       notificationChannelMentionsOnly,
       notificationCalendarEnabled,
       webSearchEngine,
@@ -1517,6 +1523,13 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       SettingsService._notificationWaitingEnabledKey,
       value,
     );
+  }
+
+  Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
+    // Stored first: notifications read the stored choice, as soon as the
+    // change is seen.
+    await SettingsService.setNotificationOpenWebUiScheduledEnabled(value);
+    state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {
@@ -1952,11 +1965,12 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       PreferenceKeys.notificationsEnabled,
       null,
     );
-    // Written only by its own setter, so the bulk save leaves it.
+    // Written only by their own setters, so the bulk save leaves them.
     await SettingsService._putOrRemove(
       PreferenceKeys.notificationChannelMentionsOnly,
       null,
     );
+    await SettingsService.setNotificationOpenWebUiScheduledEnabled(false);
     await SettingsService.setSlidingSidebarEnabled(
       defaultSettings.slidingSidebarEnabled,
     );
