@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -54,15 +57,21 @@ class CalendarGate extends ConsumerWidget {
 /// of days. The server owns every event and expands recurring ones; this page
 /// only reads them and sends the user's changes.
 class CalendarPage extends StatelessWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({super.key, this.openEventId});
+
+  /// An event to open once the agenda holds it: the one a tapped reminder
+  /// is for.
+  final String? openEventId;
 
   @override
   Widget build(BuildContext context) =>
-      const CalendarGate(child: _CalendarAgenda());
+      CalendarGate(child: _CalendarAgenda(openEventId: openEventId));
 }
 
 class _CalendarAgenda extends ConsumerStatefulWidget {
-  const _CalendarAgenda();
+  const _CalendarAgenda({this.openEventId});
+
+  final String? openEventId;
 
   @override
   ConsumerState<_CalendarAgenda> createState() => _CalendarAgendaState();
@@ -213,6 +222,24 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     }
   }
 
+  /// Whether [_CalendarAgenda.openEventId] was looked for in an agenda.
+  bool _openedEvent = false;
+
+  /// Opens [_CalendarAgenda.openEventId] once, from the first agenda that
+  /// holds its next occurrence, or not at all when the first one does not.
+  void _openEventIn(CalendarAgendaData data) {
+    final eventId = widget.openEventId;
+    if (eventId == null || _openedEvent) return;
+    _openedEvent = true;
+    final event = data.items.whereType<CalendarEventModel>().firstWhereOrNull(
+      (item) => item.id == eventId,
+    );
+    if (event == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_open(event, data));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -220,6 +247,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     ref.watch(calendarClockProvider);
     final state = ref.watch(calendarAgendaProvider);
     final data = state.asData?.value;
+    if (data != null) _openEventIn(data);
     final range = data?.range ?? _requested;
     final today = _todayIn(zone);
 

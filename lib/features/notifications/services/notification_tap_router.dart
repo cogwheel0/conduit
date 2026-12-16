@@ -175,6 +175,14 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       _ref.read(hermesApiServiceProvider)?.config.connectionId == connectionId;
 
   @override
+  void openCalendarEvent(String eventId) => unawaited(
+    NavigationService.router.pushNamed<void>(
+      RouteNames.calendar,
+      queryParameters: {'event': eventId},
+    ),
+  );
+
+  @override
   void openHermesJobs() => unawaited(
     NavigationService.router.pushNamed<void>(RouteNames.hermesJobs),
   );

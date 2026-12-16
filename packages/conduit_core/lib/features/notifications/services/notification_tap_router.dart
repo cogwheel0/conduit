@@ -54,7 +54,14 @@ NotificationAdmission notificationAdmission(
   };
 }
 
-enum NotificationDestination { chat, channel, session, jobs, direct }
+enum NotificationDestination {
+  chat,
+  channel,
+  calendarEvent,
+  session,
+  jobs,
+  direct,
+}
 
 /// Validate the kind before switching account. Only legacy taps omit scope.
 ({NotificationScope? scope, NotificationDestination destination})?
@@ -70,6 +77,8 @@ notificationDestination(NotificationKind kind, String? rawScope) {
     OpenWebUiNotificationScope() || null
         when kind == NotificationKind.channelMessage =>
       NotificationDestination.channel,
+    OpenWebUiNotificationScope() when kind == NotificationKind.calendarAlert =>
+      NotificationDestination.calendarEvent,
     HermesNotificationScope() when reply => NotificationDestination.session,
     HermesNotificationScope() when kind == NotificationKind.scheduledTask =>
       NotificationDestination.jobs,
@@ -113,6 +122,9 @@ abstract interface class NotificationTapNavigator {
 
   /// Opens channel [channelId] of the active Open WebUI account.
   void openChannel(String channelId);
+
+  /// Opens calendar event [eventId] of the active Open WebUI account.
+  void openCalendarEvent(String eventId);
 
   /// Opens session [sessionId] of the Hermes connection [connectionId], which
   /// was just put in use; nothing, when another connection took its place
@@ -205,6 +217,8 @@ class NotificationTapRouter {
       switch (target.destination) {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId);
+        case NotificationDestination.calendarEvent:
+          _navigator.openCalendarEvent(sourceId);
         case NotificationDestination.chat:
           await _navigator.openOpenWebUiChat(sourceId);
         case NotificationDestination.jobs:

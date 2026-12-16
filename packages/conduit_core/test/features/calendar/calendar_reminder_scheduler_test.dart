@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:test/test.dart';
@@ -611,6 +612,32 @@ void main() {
         ..has((r) => r.dedupKey, 'dedupKey').equals('calendar:a:$_nowNs')
         ..has((r) => r.fireAt, 'fireAt').equals(_now)
         ..has((r) => r.fingerprint, 'fingerprint').equals('f');
+    });
+
+    test('a tap on one opens its event in its account', () {
+      final reminder = ScheduledCalendarReminder.tryDecode(
+        7,
+        ScheduledCalendarReminder.encode(
+          key: 'a|',
+          scope: _scope,
+          eventId: 'a',
+          startAtNs: _nowNs,
+          fireAt: _now,
+          fingerprint: 'f',
+        ),
+      )!;
+
+      check(reminder.tap).isNotNull()
+        ..has((t) => t.kind, 'kind').equals(NotificationKind.calendarAlert)
+        ..has((t) => t.sourceId, 'sourceId').equals('a')
+        ..has((t) => t.scope, 'scope').equals(_scope);
+      // One from before it named its event opens the app only.
+      check(
+        ScheduledCalendarReminder.tryDecode(
+          7,
+          '{"calendarReminder":"a|","scope":"$_scope"}',
+        )!.tap,
+      ).isNull();
     });
 
     test('ignores message notifications and garbage', () {

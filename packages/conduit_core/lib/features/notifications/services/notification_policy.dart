@@ -71,6 +71,7 @@ bool notificationKindEnabled(NotificationKind kind, AppSettings settings) =>
       NotificationKind.replyFailed => settings.notificationChatEnabled,
       NotificationKind.channelMessage => settings.notificationChannelEnabled,
       NotificationKind.scheduledTask => settings.notificationScheduledEnabled,
+      NotificationKind.calendarAlert => settings.notificationCalendarEnabled,
       NotificationKind.pushTest => false,
     };
 

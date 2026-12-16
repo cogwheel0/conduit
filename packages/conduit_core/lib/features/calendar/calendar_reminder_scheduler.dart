@@ -5,7 +5,9 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/models/notification_tap.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -37,8 +39,8 @@ typedef CalendarReminderAccount = ({
 /// `calendarReminder`, its account under `scope`, its event and start under
 /// `event` and `start` (nanoseconds since the epoch), when it fires under
 /// `fireAt` (milliseconds since the epoch) and what it was scheduled as under
-/// `fingerprint`. It carries no `kind`, so the app's notification-tap decoder
-/// ignores it and a tap just opens the app.
+/// `fingerprint`. It carries no `kind`: the app's notification-tap decoder
+/// ignores it, and [tap] says what a tap on it opens.
 @immutable
 class ScheduledCalendarReminder {
   const ScheduledCalendarReminder({
@@ -64,6 +66,17 @@ class ScheduledCalendarReminder {
   /// were written.
   final String? eventId;
   final int? startAtNs;
+
+  /// What a tap on it opens: its event, in its account. Null when the
+  /// payload did not say which event, which opens the app only.
+  NotificationTap? get tap => switch (eventId) {
+    final String eventId => NotificationTap(
+      kind: NotificationKind.calendarAlert,
+      sourceId: eventId,
+      scope: scope,
+    ),
+    null => null,
+  };
 
   /// The key its alert is known by ([calendarAlertDedupKey]); null when the
   /// payload did not say which event and start.

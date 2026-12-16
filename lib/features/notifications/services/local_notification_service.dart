@@ -145,7 +145,7 @@ class LocalNotificationService
     // The plugin singleton keeps this callback registered after dispose(), so a
     // late tap could otherwise add to a closed controller and throw.
     if (_taps.isClosed) return;
-    final tap = NotificationTap.tryDecode(response.payload);
+    final tap = _tapOf(response.payload);
     if (tap != null) {
       _taps.add(tap);
     }
@@ -157,8 +157,14 @@ class LocalNotificationService
     if (!Platform.isAndroid && !Platform.isIOS) return null;
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details?.didNotificationLaunchApp != true) return null;
-    return NotificationTap.tryDecode(details?.notificationResponse?.payload);
+    return _tapOf(details?.notificationResponse?.payload);
   }
+
+  /// What a tapped notification of this app opens: a message's target, or a
+  /// calendar reminder's event.
+  static NotificationTap? _tapOf(String? payload) =>
+      NotificationTap.tryDecode(payload) ??
+      ScheduledCalendarReminder.tryDecode(0, payload)?.tap;
 
   Future<bool> requestPermissions() async {
     if (Platform.isAndroid) {

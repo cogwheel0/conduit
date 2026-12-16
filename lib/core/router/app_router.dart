@@ -593,8 +593,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: Routes.calendar,
       name: RouteNames.calendar,
-      pageBuilder: (context, state) =>
-          _buildPlatformPage(state: state, child: const CalendarPage()),
+      pageBuilder: (context, state) => _buildPlatformPage(
+        state: state,
+        child: CalendarPage(openEventId: state.uri.queryParameters['event']),
+      ),
     ),
     // Onboarding sets Direct up in pages of its own; afterwards Direct is
     // Settings's, in its pages.
