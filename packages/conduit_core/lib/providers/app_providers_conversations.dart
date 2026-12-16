@@ -1452,6 +1452,8 @@ Future<bool> markConversationRead(
     }
   }
   if (failure == null) {
+    // Stored: what it covers no longer needs its notifications.
+    if (explicit) clearReadChatThreads(ref, [resolvedSelectionId]);
     if (explicit && onServer) {
       unawaited(_pullTextMarkedRead(ref, resolvedSelectionId, id));
     }

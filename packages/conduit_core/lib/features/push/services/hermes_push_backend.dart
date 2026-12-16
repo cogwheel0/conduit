@@ -35,11 +35,9 @@ const String kConduitHermesPluginRepo = 'cogwheel0/conduit-hermes-push';
 /// the user's server. The copyable command is offered instead, and says that
 /// it installs the latest published version.
 ///
-/// This one is the plugin as of #840. The mirror's first push, it carried
-/// the directory's history along: its parent `f0bd2908` is the plugin as of
-/// #834, which was never installable on its own.
+/// This one is the plugin as of #1806.
 const String kConduitHermesPluginRef =
-    '1afccf8a06c5db3a105bbf5b266a5bb7209945f4';
+    '622a032b3745f762df8aad6ea3fc515a5770dc83';
 
 /// Whether [ref] pins one mirror commit: exactly 40 lowercase hex
 /// characters.

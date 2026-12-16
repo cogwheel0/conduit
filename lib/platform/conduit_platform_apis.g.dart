@@ -9787,7 +9787,7 @@ class PushHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  /// Removes delivered notifications that belong to [scope].
+  /// Removes delivered notifications of [scope], or of the thread it names.
   Future<void> cancelScope(String scope) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.PushHostApi.cancelScope$pigeonVar_messageChannelSuffix';

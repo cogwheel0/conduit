@@ -11,9 +11,11 @@ first hook only remembers the reply; the second decides what it was:
 Only sessions Conduit started push. A ``mobile`` session is a Conduit desktop
 chat (``source: "mobile"`` over the dashboard socket). An ``api_server``
 session pushes only while Conduit holds a ``watch`` on it, so Open WebUI and
-other API clients sharing the gateway stay quiet. Cron runs, Telegram and
-everything else never push replies; cron reaches devices only through
-``deliver: conduit``.
+other API clients sharing the gateway stay quiet. Hermes moves a compressed
+chat to a new session, mid-turn too, so a reply in a compression continuation
+of a watched session pushes as that session, the chat Conduit knows. Cron
+runs, Telegram and everything else never push replies; cron reaches devices
+only through ``deliver: conduit``.
 
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
@@ -40,6 +42,75 @@ WATCHED_ONLY = ("api_server",)
 _PENDING_MAX = 256
 _PENDING_TTL = 900.0
 _MISSING: Any = object()
+# How far up a compressed chat's lineage a reply's session is matched to a watch: Hermes's own
+# bound for the same walks (real lineages run some 180 deep).
+MAX_LINEAGE_HOPS = 1000
+# The lookup runs on the send threads every profile in the process shares, for replies nobody may
+# watch: a busy `state.db` (seconds) or a walk past its budget reads as no watch, never as a wait.
+LINEAGE_BUSY_TIMEOUT = 0.05
+LINEAGE_BUDGET = 0.1
+
+
+# The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
+# that admits a `/v1/runs` turn and lists the chat (`_CHAIN_STEP_SQL`, through `get_compression_tip`
+# and `get_compression_chain`). The parent ended by compression, and the child is the one child the
+# step picks: no tool session and no fork marker at all (a worker's compression copies its parent's
+# onto the continuation), not a row a subagent created under a chat, ranked as the step ranks them.
+def _config(alias: str, key: str) -> str:
+    return (f"json_extract(CASE WHEN json_valid({alias}.model_config) THEN {alias}.model_config"
+            f" ELSE json_object() END, '$.{key}')")
+
+
+def _continues(child: str) -> str:
+    return "".join(
+        f" AND {_config(child, marker)} IS NULL"
+        for marker in ("_branched_from", "_delegate_from", "_reset_from")
+    ) + f" AND COALESCE({child}.source, '') != 'tool'"
+
+
+# Hermes's `_SUBAGENT_CHILD_CLAUSE` at its pin: a chat's continuation is never a row its subagent
+# created, unless the chat adopted it (`_chat_adopted`); a worker's own segments continue each other.
+def _not_a_subagent_row(child: str, parent: str) -> str:
+    worker_parent = (
+        f"((COALESCE({parent}.created_source, '') = 'subagent' OR COALESCE({parent}.source, '') = 'subagent'"
+        f" OR COALESCE({_config(parent, '_delegate_from')}, '') <> '')"
+        f" AND {_config(parent, '_chat_adopted')} IS NULL)")
+    delegate_child = (
+        f"((COALESCE({_config(child, '_delegate_from')}, '') <> ''"
+        f" OR COALESCE({child}.created_source, '') = 'subagent')"
+        f" AND {_config(child, '_reset_from')} IS NULL AND {_config(child, '_chat_adopted')} IS NULL)")
+    return f" AND NOT (NOT {worker_parent} AND {delegate_child})"
+
+
+# Hermes's `_sql_session_last_active` at its pin: the freshest of `last_activity_at` and the newest
+# message, else `started_at`, each only inside its epoch window.
+_EPOCH_WINDOW = "BETWEEN 0.0 AND 4200000000.0"
+
+
+def _last_active(alias: str) -> str:
+    newest_message = (f"(SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = {alias}.id"
+                      f" AND m.timestamp {_EPOCH_WINDOW})")
+    return (f"COALESCE((SELECT MAX(a.v) FROM (SELECT {alias}.last_activity_at AS v UNION ALL"
+            f" SELECT {newest_message}) a WHERE a.v {_EPOCH_WINDOW}),"
+            f" (SELECT w.v FROM (SELECT {alias}.started_at AS v) w WHERE w.v {_EPOCH_WINDOW}))")
+
+
+def _compression_parent_sql(subagent_clause: bool) -> str:
+    return (
+        "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
+        " WHERE c.id = ? AND p.end_reason = 'compression' AND c.id = ("
+        "SELECT s.id FROM sessions s WHERE s.parent_session_id = p.id" + _continues("s")
+        + (_not_a_subagent_row("s", "p") if subagent_clause else "")
+        + " ORDER BY CASE WHEN s.end_reason = 'compression' THEN 0 WHEN s.ended_at IS NULL THEN 1"
+        f" ELSE 2 END, {_last_active('s')} DESC, s.started_at DESC, s.id DESC LIMIT 1)"
+    )
+
+
+_COMPRESSION_PARENT_SQL = _compression_parent_sql(True)
+# A store from before `created_source` (Hermes 0.21.x) has no subagent-created row without the
+# `_delegate_from` marker already refused, so Hermes drops the clause there too
+# (`_CHAIN_STEP_SQL_WITHOUT_CREATED`).
+_COMPRESSION_PARENT_SQL_WITHOUT_CREATED = _compression_parent_sql(False)
 
 
 def _hermes_home() -> Path:
@@ -130,12 +201,58 @@ def session_title(home: Path, session_id: str) -> str:
     return str(row[0]) if row and row[0] else ""
 
 
+def watched_session(home: Path, session_id: str, store: Store, now: float) -> Optional[str]:
+    """``session_id``, or the nearest compression ancestor of it Conduit watches, else None.
+
+    Reads ``state.db`` read-only; a missing file, an older schema or any error reads as no lineage.
+    """
+    watched = store.watched(now)
+    if session_id in watched:
+        return session_id
+    path = Path(home) / "state.db"
+    if not path.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
+        try:
+            # One indexed lookup per hop, stopping at the first watched ancestor; `seen` guards a cycle.
+            current, seen = session_id, {session_id}
+            deadline = time.monotonic() + LINEAGE_BUDGET
+            sql = _COMPRESSION_PARENT_SQL
+            for _ in range(MAX_LINEAGE_HOPS):
+                if time.monotonic() > deadline:
+                    return None
+                try:
+                    row = conn.execute(sql, (current,)).fetchone()
+                except sqlite3.OperationalError as error:
+                    if sql is _COMPRESSION_PARENT_SQL_WITHOUT_CREATED or "created_source" not in str(error):
+                        raise
+                    sql = _COMPRESSION_PARENT_SQL_WITHOUT_CREATED
+                    row = conn.execute(sql, (current,)).fetchone()
+                if row is None or row[0] in seen:
+                    return None
+                current = str(row[0])
+                if current in watched:
+                    return current
+                seen.add(current)
+        finally:
+            conn.close()
+    except Exception:
+        return None
+    return None
+
+
 def _send_reply(job: _Job) -> None:
     now = time.time()
-    if job.platform in WATCHED_ONLY and not Store(job.home).is_watched(job.session_id, now):
-        return
+    session_id = job.session_id
+    if job.platform in WATCHED_ONLY:
+        watched = watched_session(job.home, job.session_id, Store(job.home), now)
+        if watched is None:
+            logger.info("conduit push: kind=%s skipped=unwatched", job.kind)
+            return
+        session_id = watched
     push = sender.reply_payload(
-        job.kind, job.session_id, job.turn_id, session_title(job.home, job.session_id), job.text,
+        job.kind, session_id, job.turn_id, session_title(job.home, session_id), job.text,
     )
     sender.deliver(job.home, push, now=now)
 

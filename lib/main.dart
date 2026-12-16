@@ -251,7 +251,9 @@ void main() {
   if (!kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android)) {
-    PushPlatformPort.hostDefault = MobilePushPlatform();
+    final push = MobilePushPlatform();
+    PushPlatformPort.hostDefault = push;
+    DeliveredNotificationsPort.hostDefault = push;
   }
   // The preference store is a host capability too; installed
   // before bootstrap awaits its first synchronous read.
