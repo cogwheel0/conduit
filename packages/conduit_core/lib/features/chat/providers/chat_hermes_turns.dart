@@ -2192,6 +2192,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
+  void noteRunStart(String? id) => _noteHermesRunStart(
+    ref,
+    service,
+    id,
+    usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+  );
   if (sessionId != null && sessionId.isNotEmpty) {
     _bindHermesSessionToConversation(
       ref,
@@ -2273,6 +2279,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
     if (cancelled()) return;
     // Past its preflight, the turn goes to its run.
+    noteRunStart(sessionId);
     onRunStarting?.call();
     await dispatchHermesTurn(
       startTurn: (turnCancelToken) => switch (service) {
@@ -2408,6 +2415,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
               usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
             ),
           );
+          noteRunStart(establishedSessionId);
         }
       },
       onSessionRefused: markSessionRefused,
@@ -2580,6 +2588,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
 
   // Past its preflight, the turn goes to its run.
+  noteRunStart(sessionId);
   onRunStarting?.call();
   await dispatchHermesRun(
     service: service,

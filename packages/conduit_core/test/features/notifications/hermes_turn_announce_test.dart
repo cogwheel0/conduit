@@ -105,6 +105,23 @@ final class _ScriptedHermesApi extends HermesApiService {
   @override
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
 
+  /// How long the first check of a run takes: the turn's check of an
+  /// earlier one.
+  Duration getRunDelay = Duration.zero;
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) {
+    final delay = getRunDelay;
+    getRunDelay = Duration.zero;
+    return Future<Map<String, dynamic>>.delayed(
+      delay,
+      () => <String, dynamic>{'id': runId, 'status': 'completed'},
+    );
+  }
+
   @override
   Future<void> renameSession(String id, String title) async {}
 
@@ -541,13 +558,18 @@ void main() {
     /// Whether a session authority's reply of a turn counts as pushed, when
     /// its watch is acknowledged (and recorded, as push does) at [ackAt]
     /// and, with [readingVersion], the plugin's version is read again from
-    /// the watch until 200 ms after that.
-    bool covered(Duration ackAt, {bool readingVersion = false}) {
+    /// the watch until 200 ms after that. With [preflightUntil], the turn
+    /// first checks an earlier unknown run of the session until then.
+    bool covered(
+      Duration ackAt, {
+      bool readingVersion = false,
+      Duration? preflightUntil,
+    }) {
       late bool covered;
       fakeAsync((async) {
         final service = _ScriptedHermesApi(const <HermesRunEvent>[
           HermesRunDone(),
-        ]);
+        ])..getRunDelay = preflightUntil ?? Duration.zero;
         final watches = HermesPushWatches();
         final container = _container(
           service,
@@ -566,8 +588,13 @@ void main() {
           },
           watches: watches,
         );
+        if (preflightUntil != null) {
+          container
+              .read(hermesUnsettledRunsProvider.notifier)
+              .remember('s-1', 'run-0');
+        }
         unawaited(_runTurn(container));
-        async.elapse(const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 10));
         covered = hermesPushCovers(
           mode: HermesBackendMode.desktopGateway,
           watched: watches.watchedForTurn('conn-1', 's-1'),
@@ -589,6 +616,17 @@ void main() {
     // local alert stays.
     test('a watch acknowledged after the cap covers only later turns', () {
       check(covered(const Duration(seconds: 3))).isFalse();
+    });
+
+    // Covered when the run is sent, however long the turn's other checks
+    // took after the wait: the plugin then pushes, and the app stays quiet.
+    test('a watch acknowledged after the cap but before the run covers it', () {
+      check(
+        covered(
+          const Duration(seconds: 3),
+          preflightUntil: const Duration(seconds: 4),
+        ),
+      ).isTrue();
     });
 
     test('a version read under way as the run starts leaves the alert', () {

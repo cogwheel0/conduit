@@ -16,10 +16,6 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// `PushCoordinator.watchHermesSession`): the plugin decides a reply or a
 /// prompt against the watches it holds when it happens. A Stop ends the
 /// wait at once; a failed watch ends it too. It never throws.
-///
-/// The turn's reply then counts only on what holds as it returns, when the
-/// run starts (`HermesPushWatches.startTurn`): a watch acknowledged later
-/// counts from the next turn.
 Future<void> _watchHermesSessionForPush(
   dynamic ref,
   HermesBackendService service,
@@ -37,11 +33,29 @@ Future<void> _watchHermesSessionForPush(
     connectionId,
     live: hermesDashboardSessionAuthority(service, connectionId),
   );
-  try {
-    await _waitForHermesWatch(ref, connectionId, sessionId, cancelToken);
-  } finally {
-    watches.startTurn(connectionId, sessionId);
+  await _waitForHermesWatch(ref, connectionId, sessionId, cancelToken);
+}
+
+/// Notes that a Hermes turn in [sessionId] sends its run now, after every
+/// other check: its reply counts as pushed only on the watch and plugin
+/// version known at this point (`HermesPushWatches.startTurn`), so a watch
+/// acknowledged later counts from the next turn.
+void _noteHermesRunStart(
+  dynamic ref,
+  HermesBackendService service,
+  String? sessionId, {
+  required bool usesOpenWebUiBackend,
+}) {
+  final connectionId = service.config.connectionId;
+  if (usesOpenWebUiBackend ||
+      connectionId == null ||
+      connectionId.isEmpty ||
+      sessionId == null ||
+      sessionId.isEmpty) {
+    return;
   }
+  final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);
+  watches.startTurn(connectionId, sessionId);
 }
 
 Future<void> _waitForHermesWatch(
