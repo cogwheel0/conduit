@@ -27,12 +27,25 @@ class PushConfigStoreTest {
             sound = false,
             enabledKinds = setOf("reply", "test"),
             disabledScopes = setOf("hermes:x"),
+            scopeDisabledKinds = mapOf("owui:a" to setOf("cron")),
             scopeLabels = mapOf("owui:a" to "Work · ünï"),
             showScopeLabel = true,
             strings = mapOf(PushDisplayConfig.TEST_TITLE to "Ça marche"),
         )
         PushConfigStore(values).save(saved)
         assertEquals(saved, PushConfigStore(values).config())
+    }
+
+    @Test
+    fun aConfigStoredBeforePerScopeKindsHasNone() {
+        values.putString(
+            "config",
+            """{"enabled":true,"sound":true,"enabledKinds":["reply","cron"],"disabledScopes":[],""" +
+                """"scopeLabels":{},"showScopeLabel":false,"strings":{}}""",
+        )
+        val config = PushConfigStore(values).config()
+        assertEquals(setOf("reply", "cron"), config.enabledKinds)
+        assertTrue(config.scopeDisabledKinds.isEmpty())
     }
 
     @Test

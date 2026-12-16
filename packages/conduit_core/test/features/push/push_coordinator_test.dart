@@ -30,22 +30,6 @@ import 'package:test/test.dart';
 
 part 'support/push_coordinator_harness.dart';
 
-const _owui = OpenWebUiPushTarget(
-  accountId: 'acct-1',
-  label: 'ada@example.com',
-);
-const _owui2 = OpenWebUiPushTarget(
-  accountId: 'acct-2',
-  label: 'bob@example.com',
-);
-const _hermes = HermesPushTarget(
-  connectionId: 'conn-1',
-  label: 'Home Hermes',
-  baseUrl: 'https://hermes.test',
-  mode: HermesBackendMode.responsesApi,
-  credentialsRevision: 'rev-1',
-);
-
 void main() {
   late _Harness h;
 
@@ -1814,6 +1798,21 @@ void main() {
       });
       check(config.showScopeLabel).isTrue();
       check(config.strings['cronTitle']).equals('Scheduled task');
+    });
+
+    test('each scope holds back the kinds it has off itself', () async {
+      h = await _Harness.start(targets: [_owui, _hermes]);
+      await h.coordinator.setEnabled(true);
+      await pumpEventQueue();
+      // The account's scheduled tasks are off until turned on, Hermes's on.
+      check(h.platform.config!.scopeDisabledKinds)
+          .deepEquals({_owui.scope: ['cron'], _hermes.scope: ['channel']});
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
+      await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
+      h.settings.set(h.settings.state.copyWith(notificationScheduledEnabled: false));
+      await pumpEventQueue();
+      check(h.platform.config!.scopeDisabledKinds)
+          .deepEquals({_hermes.scope: ['channel', 'cron']});
     });
 
     test('one target shows no label', () async {

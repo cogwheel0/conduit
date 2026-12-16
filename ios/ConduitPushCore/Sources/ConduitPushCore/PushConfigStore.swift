@@ -8,6 +8,8 @@ public struct PushConfig: Equatable {
   /// `cp/1` kinds the user wants shown.
   public var enabledKinds: [String]
   public var disabledScopes: [String]
+  /// Kinds of `enabledKinds` that a scope itself has off, by scope.
+  public var scopeDisabledKinds: [String: [String]]
   /// Account or connection name per scope.
   public var scopeLabels: [String: String]
   public var showScopeLabel: Bool
@@ -19,6 +21,7 @@ public struct PushConfig: Equatable {
     sound: Bool,
     enabledKinds: [String],
     disabledScopes: [String],
+    scopeDisabledKinds: [String: [String]] = [:],
     scopeLabels: [String: String],
     showScopeLabel: Bool,
     strings: [String: String]
@@ -27,6 +30,7 @@ public struct PushConfig: Equatable {
     self.sound = sound
     self.enabledKinds = enabledKinds
     self.disabledScopes = disabledScopes
+    self.scopeDisabledKinds = scopeDisabledKinds
     self.scopeLabels = scopeLabels
     self.showScopeLabel = showScopeLabel
     self.strings = strings
@@ -45,15 +49,17 @@ public struct PushConfig: Equatable {
   )
 
   /// False when the user switched push, this kind, or this account off on
-  /// this device.
+  /// this device, or this kind for this account alone.
   public func allows(_ kind: PushPayload.Kind, scope: String) -> Bool {
     enabled && enabledKinds.contains(kind.rawValue) && !disabledScopes.contains(scope)
+      && !(scopeDisabledKinds[scope]?.contains(kind.rawValue) ?? false)
   }
 }
 
 extension PushConfig: Codable {
   private enum CodingKeys: String, CodingKey {
-    case enabled, sound, enabledKinds, disabledScopes, scopeLabels, showScopeLabel, strings
+    case enabled, sound, enabledKinds, disabledScopes, scopeDisabledKinds, scopeLabels
+    case showScopeLabel, strings
   }
 
   public init(from decoder: Decoder) throws {
@@ -66,6 +72,9 @@ extension PushConfig: Codable {
         ?? fallback.enabledKinds,
       disabledScopes: try container.decodeIfPresent([String].self, forKey: .disabledScopes)
         ?? fallback.disabledScopes,
+      // A config stored before this field holds none: as it behaved then.
+      scopeDisabledKinds: try container.decodeIfPresent(
+        [String: [String]].self, forKey: .scopeDisabledKinds) ?? [:],
       scopeLabels: try container.decodeIfPresent([String: String].self, forKey: .scopeLabels)
         ?? fallback.scopeLabels,
       showScopeLabel: try container.decodeIfPresent(Bool.self, forKey: .showScopeLabel)
