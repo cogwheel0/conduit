@@ -65,7 +65,18 @@ final class NotificationService: UNNotificationServiceExtension {
         // posted its copy yet, it removes it after posting.
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [localId])
       }
-      finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+      let content = Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup))
+      guard delivery.payload.kind == .calendar else {
+        finish(with: content)
+        return
+      }
+      Self.settleCalendarReminder(for: delivery) { alreadyAlerted in
+        if alreadyAlerted {
+          content.sound = nil
+          content.interruptionLevel = .passive
+        }
+        self.finish(with: content)
+      }
     case .duplicate(let delivery):
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")
       finish(
@@ -93,6 +104,32 @@ final class NotificationService: UNNotificationServiceExtension {
       return contentHandler
     }
     handler?(content)
+  }
+
+  /// The device's own reminder for the occurrence a calendar push alerts:
+  /// one already shown makes the push quiet and is replaced by it; one still
+  /// waiting is taken back. Either way the occurrence alerts once.
+  private static func settleCalendarReminder(
+    for delivery: PushDelivery,
+    done: @escaping (_ alreadyAlerted: Bool) -> Void
+  ) {
+    let center = UNUserNotificationCenter.current()
+    func mine(_ userInfo: [AnyHashable: Any]) -> Bool {
+      CalendarReminderMatch.isReminder(for: delivery.payload, scope: delivery.scope, userInfo: userInfo)
+    }
+    center.getDeliveredNotifications { shown in
+      let alerted = shown.filter { mine($0.request.content.userInfo) }.map(\.request.identifier)
+      if !alerted.isEmpty {
+        center.removeDeliveredNotifications(withIdentifiers: alerted)
+        done(true)
+        return
+      }
+      center.getPendingNotificationRequests { pending in
+        let waiting = pending.filter { mine($0.content.userInfo) }.map(\.identifier)
+        if !waiting.isEmpty { center.removePendingNotificationRequests(withIdentifiers: waiting) }
+        done(false)
+      }
+    }
   }
 
   /// The key taps are signed with. Without it the notification has no tap.

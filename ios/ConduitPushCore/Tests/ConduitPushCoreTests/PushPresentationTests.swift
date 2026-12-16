@@ -68,6 +68,42 @@ final class PushPresentationTests: XCTestCase {
     XCTAssertEqual(shown.threadIdentifier, "hermes:x|cron:a1b2c3d4e5f6")
   }
 
+  func testACalendarAlertShowsItsTitleAndWhenItStarts() throws {
+    var config = PushConfig.default
+    config.strings = [PushStrings.calendarStartsAt: "Commence à {time}"]
+    let shown = PushPresentation.make(
+      payload: try payload("owui_calendar"), scope: "owui:acct-1", config: config,
+      timeZone: TimeZone(identifier: "UTC")!, locale: Locale(identifier: "en_GB"))
+
+    XCTAssertEqual(shown.title, "Design review")
+    XCTAssertEqual(shown.body, "Commence à 09:53")
+    XCTAssertEqual(shown.threadIdentifier, "owui:acct-1|calendar:e5a9c1d0")
+
+    // Never the server's text; an untitled event, and one without a start.
+    let bare = try payload(json: #"{"v":1,"k":"calendar","dk":"c","b":"Room 4"}"#)
+    let plain = PushPresentation.make(payload: bare, scope: "s", config: .default)
+    XCTAssertEqual(plain.title, "Untitled Event")
+    XCTAssertEqual(plain.body, "")
+  }
+
+  func testACalendarAlertFindsTheDevicesOwnReminderForTheSameStart() throws {
+    let alert = try payload("owui_calendar")
+    func reminder(scope: String = "owui:acct-1", event: String = "e5a9c1d0", start: Int = 1_760_003_600_000_000_000)
+      -> [AnyHashable: Any]
+    {
+      let json = #"{"calendarReminder":"k","scope":"\#(scope)","event":"\#(event)","start":\#(start)}"#
+      return ["payload": json, "NotificationId": 7]
+    }
+
+    XCTAssertTrue(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder()))
+    XCTAssertFalse(
+      CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(scope: "owui:acct-2")))
+    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(event: "x")))
+    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(start: 1)))
+    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: ["payload": "{}"]))
+    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: [:]))
+  }
+
   func testThreadsAreKeptApartPerAccount() throws {
     let reply = try payload("owui_reply")
 

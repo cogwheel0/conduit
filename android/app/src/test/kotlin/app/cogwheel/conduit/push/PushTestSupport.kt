@@ -13,6 +13,8 @@ internal object PushVectors {
     val cp1: JSONObject by lazy { load("cp1_vectors.json") }
     val rfc8291: JSONObject by lazy { load("rfc8291.json") }
 
+    fun json(name: String): JSONObject = load(name)
+
     private fun load(name: String): JSONObject {
         val stream = checkNotNull(PushVectors::class.java.classLoader?.getResourceAsStream(name)) {
             "$name is missing from the test classpath (push/test-vectors)"

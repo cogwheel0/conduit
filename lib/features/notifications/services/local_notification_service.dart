@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -13,6 +15,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
+import 'package:conduit_core/features/calendar/calendar_time.dart'
+    show instantFromNanoseconds;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 
@@ -335,7 +339,7 @@ class LocalNotificationService
 
     try {
       await _plugin.zonedSchedule(
-        id: nextNotificationId(),
+        id: _calendarId(scope, reminder),
         title: title,
         body: body,
         scheduledDate: tz.TZDateTime.from(reminder.fireAt, tz.UTC),
@@ -386,7 +390,7 @@ class LocalNotificationService
     if (!_initialized) await initialize();
     try {
       await _plugin.show(
-        id: nextNotificationId(),
+        id: _calendarId(scope, reminder),
         title: title,
         body: body,
         notificationDetails: _calendarDetails(
@@ -432,8 +436,11 @@ class LocalNotificationService
         icon: '@mipmap/ic_launcher',
         playSound: playSound,
         // Android lists posted notifications without their payload; the tag
-        // is what [cancelScope] finds them by.
-        tag: '$scope|calendar|${reminder.key}',
+        // is what [cancelScope] and [shownCalendarAlerts] find them by. A
+        // push for the same start posts under the same tag and id, and
+        // whichever comes second replaces the first without alerting again.
+        tag: '$scope|${calendarAlertDedupKey(reminder.eventId, reminder.startAtNs)}',
+        onlyAlertOnce: true,
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -442,6 +449,39 @@ class LocalNotificationService
         threadIdentifier: '$scope|calendar',
       ),
     );
+  }
+
+  static int _calendarId(String scope, CalendarReminder reminder) =>
+      calendarAlertNotificationId(
+        '$scope|${calendarAlertDedupKey(reminder.eventId, reminder.startAtNs)}',
+      );
+
+  /// The alert keys of [scope]'s calendar notifications still in the list:
+  /// Android tags them `scope|calendar:…`, and iOS keeps the payload.
+  @override
+  Future<Set<String>> shownCalendarAlerts(String scope) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return const {};
+    if (!_initialized) await initialize();
+    try {
+      final shown = await _plugin.getActiveNotifications();
+      final prefix = '$scope|calendar:';
+      return {
+        for (final notification in shown)
+          if (notification.tag case final tag? when tag.startsWith(prefix))
+            tag.substring(scope.length + 1)
+          else if (ScheduledCalendarReminder.tryDecode(
+                notification.id ?? 0,
+                notification.payload,
+              )
+              case ScheduledCalendarReminder(
+                scope: final owner,
+                :final dedupKey?,
+              ) when owner == scope)
+            dedupKey,
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// The calendar reminders scheduled and not yet posted, for every account.
@@ -537,6 +577,17 @@ LocalNotificationService localNotificationService(Ref ref) {
   return service;
 }
 
+/// A pushed calendar alert's line, written here from the start it names.
+String _calendarStartsAt(AppNotification notification, AppLocalizations l10n) {
+  final alert = calendarAlertOf(notification.sourceId);
+  if (alert == null) return '';
+  final start = instantFromNanoseconds(alert.startAtNs).toLocal();
+  final clock = (ui.PlatformDispatcher.instance.alwaysUse24HourFormat
+      ? DateFormat.Hm
+      : DateFormat.jm)(l10n.localeName).format(start);
+  return l10n.calendarReminderStartsAt(clock);
+}
+
 /// The title a notification is shown with: its own, or when it has none, a
 /// waiting chat's line or the generic one, as the push receivers write them.
 String notificationDisplayTitle(
@@ -545,6 +596,7 @@ String notificationDisplayTitle(
 ) => switch (notification.kind) {
   _ when notification.title.isNotEmpty => notification.title,
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
+  NotificationKind.calendarAlert => l10n.calendarUntitledEvent,
   _ => l10n.notificationDefaultTitle,
 };
 
@@ -557,6 +609,7 @@ String notificationDisplayBody(
   AppLocalizations l10n,
 ) => switch (notification.kind) {
   NotificationKind.chatWaiting => l10n.notificationWaitingBody,
+  NotificationKind.calendarAlert => _calendarStartsAt(notification, l10n),
   NotificationKind.replyFailed when notification.body.isEmpty =>
     l10n.notificationReplyFailedBody,
   _ => notification.body,

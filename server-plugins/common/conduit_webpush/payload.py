@@ -13,9 +13,9 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
+KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting", "calendar")
 SOURCES = ("owui", "hermes")
-ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run", "event", "start")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64

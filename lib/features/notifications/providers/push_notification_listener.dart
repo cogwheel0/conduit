@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/calendar/calendar_reminders.dart'
+    show CalendarPushAlert;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
@@ -10,6 +12,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../services/calendar_reminder_scheduler.dart';
 import '../services/notification_router.dart';
 import '../services/notification_tap_router.dart';
 import 'notification_socket_listener.dart';
@@ -73,22 +76,34 @@ class PushNotificationListener extends _$PushNotificationListener {
         notification.kind == NotificationKind.pushTest) {
       return;
     }
-    unawaited(
-      ref
-          .read(notificationRouterProvider)
-          // The platform claimed it before handing it over: the iOS
-          // notification service extension, or the Android receiver.
-          .route(notification, alreadyClaimed: true)
-          .catchError((Object error, StackTrace stackTrace) {
-            DebugLogger.error(
-              'push-routing-failed',
-              scope: 'notifications/push',
-              error: error,
-              stackTrace: stackTrace,
-            );
-            return NotificationSurface.suppressed;
-          }),
-    );
+    unawaited(_routeAlert(notification));
+  }
+
+  Future<void> _routeAlert(AppNotification notification) async {
+    // This device's own reminder for the same calendar start: one already
+    // shown leaves the push quiet, one still waiting is taken back.
+    if (notification.kind == NotificationKind.calendarAlert &&
+        await ref
+                .read(calendarReminderSchedulerProvider)
+                .settlePushedAlert(notification.scope, notification.sourceId)
+                .catchError((Object _) => CalendarPushAlert.show) ==
+            CalendarPushAlert.quiet) {
+      return;
+    }
+    await ref
+        .read(notificationRouterProvider)
+        // The platform claimed it before handing it over: the iOS
+        // notification service extension, or the Android receiver.
+        .route(notification, alreadyClaimed: true)
+        .catchError((Object error, StackTrace stackTrace) {
+          DebugLogger.error(
+            'push-routing-failed',
+            scope: 'notifications/push',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          return NotificationSurface.suppressed;
+        });
   }
 
   Future<void> _open(PushTap tap) async {

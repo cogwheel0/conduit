@@ -19,6 +19,7 @@ class PushPresenterTest {
         PushDisplayConfig.TEST_BODY to "Chiffré de bout en bout.",
         PushDisplayConfig.WAITING_TITLE to "Une discussion attend",
         PushDisplayConfig.WAITING_BODY to "Votre réponse est attendue",
+        PushDisplayConfig.CALENDAR_STARTS_AT to "Commence à {time}",
     )
     private val config = PushDisplayConfig.DEFAULT.copy(
         scopeLabels = mapOf("owui:acct-1" to "Work", "owui:acct-2" to "Home"),
@@ -102,6 +103,40 @@ class PushPresenterTest {
         assertEquals("Échec", titleOf("reply_failed"))
         assertEquals("Canal", titleOf("channel"))
         assertEquals("Tâche planifiée", titleOf("cron"))
+    }
+
+    @Test
+    fun aCalendarAlertShowsItsTitleAndWhenItStartsAndSharesTheRemindersNotification() {
+        val (scope, payload) = case("owui_calendar")
+        val decision = PushPresenter.decide(
+            scope, payload, config,
+            zone = java.util.TimeZone.getTimeZone("UTC"), locale = java.util.Locale.UK,
+        ) as PushDecision.Show
+        val content = decision.content
+        assertEquals("Design review", content.title)
+        assertEquals("Commence à 09:53", content.body)
+        assertEquals("owui:acct-1|calendar:e5a9c1d0:1760003600000000000", content.tag)
+        // The app's own reminder posts under the same tag and id, and neither
+        // alerts a second time.
+        assertEquals(PushPresenter.calendarNotificationId(content.tag), content.notificationId)
+        assertTrue(content.onlyAlertOnce)
+        assertNull(show("owui_reply").notificationId)
+        assertFalse(show("owui_reply").onlyAlertOnce)
+        // Never the server's text; an untitled event, and one without a start.
+        val bare = PushPayload.parse("""{"v":1,"k":"calendar","dk":"c","b":"Room 4"}""".toByteArray())!!
+        val plain = (PushPresenter.decide("s", bare, PushDisplayConfig.DEFAULT) as PushDecision.Show).content
+        assertEquals("Untitled Event", plain.title)
+        assertEquals("", plain.body)
+    }
+
+    @Test
+    fun calendarNotificationIdsMatchTheSharedCases() {
+        val cases = PushVectors.json("calendar_notification_ids.json").getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val key = case.getString("scope") + "|" + case.getString("dedupKey")
+            assertEquals(key, case.getInt("id"), PushPresenter.calendarNotificationId(key))
+        }
     }
 
     @Test

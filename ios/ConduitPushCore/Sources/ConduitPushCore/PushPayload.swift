@@ -21,6 +21,7 @@ public struct PushPayload: Equatable {
     case cron
     case test
     case waiting
+    case calendar
   }
 
   public static let version = 1

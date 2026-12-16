@@ -130,7 +130,9 @@ class PushCoordinator extends _$PushCoordinator {
               previous.notificationScheduledEnabled !=
                   next.notificationScheduledEnabled ||
               previous.notificationOpenWebUiScheduledEnabled !=
-                  next.notificationOpenWebUiScheduledEnabled)) {
+                  next.notificationOpenWebUiScheduledEnabled ||
+              previous.notificationCalendarEnabled !=
+                  next.notificationCalendarEnabled)) {
         _onEventsChanged();
       }
       _scheduleDisplayConfig();
@@ -2131,6 +2133,7 @@ class PushCoordinator extends _$PushCoordinator {
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
         if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
+        if (targets.any((t) => _eventsFor(t).contains('calendar'))) 'calendar',
         'test',
         'waiting',
       ],
@@ -2158,6 +2161,15 @@ class PushCoordinator extends _$PushCoordinator {
         scope: target.scope,
       ))
         'cron',
+      // The account's own Calendar Reminders choice: its alerts and this
+      // device's reminders for them come and go together.
+      if (target.kind == PushTargetKind.openWebUi &&
+          notificationKindEnabled(
+            NotificationKind.calendarAlert,
+            app,
+            scope: target.scope,
+          ))
+        'calendar',
     ];
   }
 

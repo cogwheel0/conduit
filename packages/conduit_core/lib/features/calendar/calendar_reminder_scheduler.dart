@@ -189,6 +189,10 @@ abstract interface class CalendarReminderPort {
   /// The calendar reminders scheduled and not yet posted, for every account.
   Future<List<ScheduledCalendarReminder>> scheduledCalendarReminders();
 
+  /// The dedup keys ([calendarAlertDedupKey]) of [scope]'s calendar alerts
+  /// still in the notification list.
+  Future<Set<String>> shownCalendarAlerts(String scope);
+
   /// Schedules [reminder] for [scope] to be posted at its
   /// [CalendarReminder.fireAt], also while the app is not running. Returns
   /// false when it could not be scheduled.
@@ -533,6 +537,39 @@ class CalendarReminderScheduler {
         return;
       }
     }
+  }
+
+  /// What a calendar alert pushed for [scope], known by [dedupKey], does on
+  /// this device, decided by its own reminder for the same occurrence
+  /// ([calendarPushAlert]): one already shown makes the push quiet, and one
+  /// still waiting is taken back.
+  Future<CalendarPushAlert> settlePushedAlert(
+    String scope,
+    String dedupKey,
+  ) async {
+    final shown = await _notifications.shownCalendarAlerts(scope);
+    final waiting = [
+      for (final reminder in await _notifications.scheduledCalendarReminders())
+        if (reminder.scope == scope && reminder.dedupKey == dedupKey) reminder,
+    ];
+    final alert = calendarPushAlert(
+      dedupKey,
+      handedOver: {
+        // One whose time is not known yet is still waiting.
+        for (final reminder in waiting)
+          dedupKey: reminder.fireAt ?? DateTime.utc(9999),
+        // Shown wins over waiting: it has alerted.
+        if (shown.contains(dedupKey))
+          dedupKey: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      },
+      now: clock.now(),
+    );
+    if (alert == CalendarPushAlert.showAndCancelReminder) {
+      for (final reminder in waiting) {
+        await _notifications.cancelScheduled(reminder.id);
+      }
+    }
+    return alert;
   }
 
   /// Takes back the reminders of [scope], or of every account when null,

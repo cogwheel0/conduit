@@ -4,6 +4,9 @@ part of '../push_coordinator_test.dart';
 // Harness
 // ---------------------------------------------------------------------------
 
+/// A subscription's reply events, which every target lists by default.
+const _replies = ['reply', 'reply_failed'];
+
 final _sessionProvider = NotifierProvider<_Session, String?>(_Session.new);
 
 final class _Session extends Notifier<String?> {

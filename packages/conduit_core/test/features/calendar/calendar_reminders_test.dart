@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -189,6 +192,32 @@ void main() {
   });
 
   group('one alert per event start', () {
+    test('a reminder and a push for one start share a notification id, as '
+        'the native receivers compute it', () {
+      var directory = Directory.current;
+      while (!File(
+        '${directory.path}/push/test-vectors/calendar_notification_ids.json',
+      ).existsSync()) {
+        directory = directory.parent;
+      }
+      final cases =
+          (jsonDecode(
+                    File(
+                      '${directory.path}/push/test-vectors/'
+                      'calendar_notification_ids.json',
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, dynamic>)['cases']
+              as List<dynamic>;
+      for (final raw in cases) {
+        final c = raw as Map<String, dynamic>;
+        check(
+          because: '${c['scope']}',
+          calendarAlertNotificationId('${c['scope']}|${c['dedupKey']}'),
+        ).equals(c['id'] as int);
+      }
+    });
+
     test('a pushed alert shows unless this device\'s own reminder for it '
         'has gone off', () {
       final handedOver = {

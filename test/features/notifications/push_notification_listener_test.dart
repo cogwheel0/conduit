@@ -4,11 +4,13 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
 import 'package:conduit/features/notifications/providers/push_notification_listener.dart';
+import 'package:conduit/features/notifications/services/calendar_reminder_scheduler.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show AuthNavigationState, authNavigationStateProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
@@ -45,6 +47,32 @@ String _hermesReply() => jsonEncode({
   'g': 'hermes:s1',
 });
 
+String _calendar() => jsonEncode({
+  'v': 1,
+  'k': 'calendar',
+  'src': 'owui',
+  'ids': {'event': 'ev1', 'start': '1760003600000000000'},
+  't': 'Design review',
+  'b': '',
+  'ts': 1760000000,
+  'dk': 'calendar:ev1:1760003600000000000',
+  'g': 'calendar:ev1',
+});
+
+/// The device's notifications as the reminder scheduler sees them: only
+/// which calendar alerts are on screen matters here.
+class _Reminders extends Fake implements CalendarReminderPort {
+  final shown = <String, Set<String>>{};
+
+  @override
+  Future<Set<String>> shownCalendarAlerts(String scope) async =>
+      shown[scope] ?? const {};
+
+  @override
+  Future<List<ScheduledCalendarReminder>> scheduledCalendarReminders() async =>
+      const [];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -55,6 +83,7 @@ void main() {
   // Read when a launch tap first asks; a test sets them before that.
   late AuthNavigationState authNavigation;
   late String? activeAccountId;
+  late _Reminders reminders;
 
   setUp(() {
     port = _Port();
@@ -62,8 +91,19 @@ void main() {
     opened = [];
     authNavigation = AuthNavigationState.loading;
     activeAccountId = 'acct-1';
+    reminders = _Reminders();
     container = ProviderContainer(
       overrides: [
+        calendarReminderSchedulerProvider.overrideWithValue(
+          CalendarReminderScheduler(
+            notifications: reminders,
+            enabled: () => true,
+            accounts: () => const [],
+            access: (_) => true,
+            fetchAgenda: (_, _, _) async => const [],
+            text: (_) => (title: '', body: ''),
+          ),
+        ),
         pushPlatformPortProvider.overrideWithValue(port),
         notificationRouterProvider.overrideWithValue(router),
         notificationTapRouterProvider.overrideWith(
@@ -94,6 +134,24 @@ void main() {
     check(notification.scope).equals('owui:acct-2');
     check(notification.kind).equals(NotificationKind.chatCompletion);
     check(notification.dedupKey).equals('owui:acct-2|chat:c1:m1');
+  });
+
+  test('a foreground calendar push this device already alerted for is not '
+      'shown again', () async {
+    void alert() => port.emit(
+      PushForegroundEvent(
+        PushMessage(sid: 'sid', scope: 'owui:acct-1', payloadJson: _calendar()),
+      ),
+    );
+    alert();
+    await pumpEventQueue();
+    check(router.routed).length.equals(1);
+    check(router.routed.single.$1.kind).equals(NotificationKind.calendarAlert);
+
+    reminders.shown['owui:acct-1'] = {'calendar:ev1:1760003600000000000'};
+    alert();
+    await pumpEventQueue();
+    check(router.routed).length.equals(1);
   });
 
   test('a foreground test push is not shown', () async {

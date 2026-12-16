@@ -159,6 +159,18 @@ def cp1() -> dict:
                 dedup_key="cron:a1b2c3d4e5f6:1760000000", group="cron:a1b2c3d4e5f6", ts=TS,
             ),
         ),
+        # The device writes the start time from ids.start, in nanoseconds as Open WebUI stores it.
+        _case(
+            "owui_calendar",
+            "owui_calendar",
+            "owui:acct-1",
+            cp.build(
+                "calendar", "owui",
+                ids={"event": "e5a9c1d0", "start": 1760003600000000000},
+                title="Design review", body="",
+                dedup_key="calendar:e5a9c1d0:1760003600000000000", group="calendar:e5a9c1d0", ts=TS,
+            ),
+        ),
         # Encrypted to the debug subscription (the `test` case's keys), so a Debug build decrypts it
         # where the notification service extension runs: a device, not the simulator.
         _case(

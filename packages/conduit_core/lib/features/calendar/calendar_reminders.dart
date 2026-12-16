@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:meta/meta.dart';
@@ -71,6 +73,20 @@ final class CalendarReminder {
 /// start reaches the person.
 String calendarAlertDedupKey(String eventId, int startAtNs) =>
     'calendar:$eventId:$startAtNs';
+
+/// The notification id a calendar alert posts under, from its app dedup key
+/// (`<scope>|<calendarAlertDedupKey>`): FNV-1a 32-bit over its UTF-8 bytes,
+/// the low 30 bits with bit 30 set. This device's reminder and a push for the
+/// same occurrence share it (and, on Android, the tag), so whichever comes
+/// second replaces the first. Native receivers compute the same
+/// (push/test-vectors/calendar_notification_ids.json).
+int calendarAlertNotificationId(String appDedupKey) {
+  var hash = 0x811c9dc5;
+  for (final byte in utf8.encode(appDedupKey)) {
+    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+  }
+  return 0x40000000 | (hash & 0x3fffffff);
+}
 
 /// The event and start a [calendarAlertDedupKey] names; null for any other
 /// text. A tap on an alert carries this key, so it opens that occurrence.

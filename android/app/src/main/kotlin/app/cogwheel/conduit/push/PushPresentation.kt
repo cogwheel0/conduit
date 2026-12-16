@@ -1,5 +1,10 @@
 package app.cogwheel.conduit.push
 
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
 /** What a shown push looks like. Plain data, so the rules are unit-testable. */
 data class PushNotificationContent(
     /** `scope|dk`: a repeat of the same message replaces the notification. */
@@ -16,6 +21,13 @@ data class PushNotificationContent(
      * sound or heads-up, and never handed to Dart, which would alert.
      */
     val quiet: Boolean = false,
+    /**
+     * A calendar alert's id, shared with the app's own reminder for the same
+     * occurrence (same [tag] too), so whichever comes second replaces the
+     * first without alerting again. Null: the usual push id.
+     */
+    val notificationId: Int? = null,
+    val onlyAlertOnce: Boolean = false,
     /** The lock-screen stand-in when the user hides sensitive content. */
     val publicTitle: String,
     val publicBody: String,
@@ -39,6 +51,8 @@ object PushPresenter {
         payload: PushPayload,
         config: PushDisplayConfig,
         nowMillis: Long = System.currentTimeMillis(),
+        zone: TimeZone = TimeZone.getDefault(),
+        locale: Locale = Locale.getDefault(),
     ): PushDecision {
         if (!config.enabled) return PushDecision.Drop("push disabled")
         if (payload.kind !in config.enabledKinds) return PushDecision.Drop("kind ${payload.kind} disabled")
@@ -48,12 +62,18 @@ object PushPresenter {
         val lateWaiting = payload.kind == PushPayload.KIND_WAITING &&
             payload.timestamp > 0 &&
             nowMillis - payload.timestamp * 1000 > WAITING_FRESH_FOR_MILLIS
+        val tag = tag(scope, payload.dedupKey)
+        val calendar = payload.kind == PushPayload.KIND_CALENDAR
         return PushDecision.Show(
             PushNotificationContent(
-                tag = tag(scope, payload.dedupKey),
+                tag = tag,
                 group = payload.group?.let { "$scope|$it" },
                 title = if (isTest) config.string(PushDisplayConfig.TEST_TITLE) else title(payload, config),
-                body = if (isTest) config.string(PushDisplayConfig.TEST_BODY) else body(payload, config),
+                body = when {
+                    isTest -> config.string(PushDisplayConfig.TEST_BODY)
+                    calendar -> startsAt(payload, config, zone, locale)
+                    else -> body(payload, config)
+                },
                 subtitle = if (config.showScopeLabel) {
                     config.scopeLabels[scope]?.takeIf { it.isNotBlank() }
                 } else {
@@ -61,6 +81,8 @@ object PushPresenter {
                 },
                 silent = !config.sound || lateWaiting,
                 quiet = lateWaiting,
+                notificationId = if (calendar) calendarNotificationId(tag) else null,
+                onlyAlertOnce = calendar,
                 publicTitle = config.string(PushDisplayConfig.FALLBACK_TITLE),
                 publicBody = config.string(PushDisplayConfig.FALLBACK_BODY),
                 timestampMillis = payload.timestamp.takeIf { it > 0 }?.let { it * 1000 },
@@ -83,9 +105,31 @@ object PushPresenter {
                 PushPayload.KIND_CHANNEL -> PushDisplayConfig.CHANNEL_TITLE
                 PushPayload.KIND_CRON -> PushDisplayConfig.CRON_TITLE
                 PushPayload.KIND_WAITING -> PushDisplayConfig.WAITING_TITLE
+                PushPayload.KIND_CALENDAR -> PushDisplayConfig.CALENDAR_TITLE
                 else -> PushDisplayConfig.FALLBACK_TITLE
             }
         )
+    }
+
+    /**
+     * The id a calendar alert posts under, from its `scope|dk` tag (FNV-1a
+     * 32-bit, low 30 bits with bit 30 set); the app computes the same for its
+     * reminder (push/test-vectors/calendar_notification_ids.json).
+     */
+    fun calendarNotificationId(tag: String): Int {
+        var hash = 0x811c9dc5.toInt()
+        for (byte in tag.toByteArray(Charsets.UTF_8)) {
+            hash = (hash xor (byte.toInt() and 0xff)) * 0x01000193
+        }
+        return 0x40000000 or (hash and 0x3fffffff)
+    }
+
+    /** Never the server's text for a calendar alert: the device writes when it starts. */
+    private fun startsAt(payload: PushPayload, config: PushDisplayConfig, zone: TimeZone, locale: Locale): String {
+        val start = payload.ids["start"]?.toLongOrNull() ?: return ""
+        val format = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = zone }
+        val time = format.format(Date(start / 1_000_000))
+        return config.string(PushDisplayConfig.CALENDAR_STARTS_AT).replace("{time}", time)
     }
 
     private fun body(payload: PushPayload, config: PushDisplayConfig): String {

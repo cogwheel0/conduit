@@ -57,9 +57,9 @@ The plaintext is compact UTF-8 JSON:
 | Key | Type | Meaning |
 |---|---|---|
 | `v` | int | Always `1`. Devices drop any other version. |
-| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `test`, or `waiting` (a chat waits for the user's answer; `b` is always empty) |
+| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `test`, `waiting` (a chat waits for the user's answer; `b` is always empty), or `calendar` (an Open WebUI calendar event's alert; `b` is always empty) |
 | `src` | string | `owui` or `hermes` |
-| `ids` | object | Any of `chat`, `msg`, `channel`, `session`, `turn`, `job`, `run` (strings) |
+| `ids` | object | Any of `chat`, `msg`, `channel`, `session`, `turn`, `job`, `run`, `event`, `start` (strings). `event` names a calendar event and `start` its occurrence's start, in Unix nanoseconds as the server stores it. |
 | `t` | string | Title, at most 100 code points. May be empty. |
 | `b` | string | Plain-text preview, at most 200 code points. May be empty. |
 | `a` | string | Optional author (channel messages), at most 64 code points |
@@ -83,6 +83,7 @@ then collapse whitespace, then cut on code points and append `…`.
 | Hermes reply or failure | `hermes:<sessionId>:<turnId>` | `hermes:<sessionId>` |
 | Hermes waiting prompt | `hermes:<sessionId>:waiting:<requestId>` | `hermes:<sessionId>` |
 | Hermes scheduled task | `cron:<jobId>:<runId>` | `cron:<jobId>` |
+| Open WebUI calendar alert | `calendar:<eventId>:<startAtNs>` (Open WebUI's own id for the alert) | `calendar:<eventId>` |
 | Open WebUI scheduled task (automation) | `cron:<automationId>:<runId>` | `cron:<automationId>` |
 | Test | `test:<nonce>` | none |
 
@@ -118,7 +119,7 @@ bytes.
 |---|---|
 | `Content-Encoding` | `aes128gcm` |
 | `Content-Type` | `application/octet-stream` |
-| `TTL` | seconds: `reply`, `reply_failed`, `channel` and `waiting` 86400; `cron` 259200; `test` 300 |
+| `TTL` | seconds: `reply`, `reply_failed`, `channel` and `waiting` 86400; `cron` 259200; `calendar` 3600; `test` 300 |
 | `Urgency` | `high`, or `normal` for `cron` |
 | `Topic` | first 22 chars of `base64url(HMAC-SHA256(auth, dk))` |
 
@@ -244,6 +245,10 @@ the same body to it. The connector instance is the `sid`.
    `waiting` push shows a fixed line written on the device instead of `b`, and
    when its `ts` is more than 15 minutes old it is shown quietly (no sound or
    banner), because the prompt has most likely expired.
+   A `calendar` push shows its title and a line the device writes with the
+   start time from `ids.start`. The device's own reminder for the same
+   occurrence (it schedules them itself) shares its key, and whichever of
+   the two comes second does not alert again.
    The thread or group is `<scope>|<g>`, so one server can't merge its
    notifications into another account's. A tap opens the item in that account;
    on iOS the extension signs the tap so the app only acts on taps it wrote.

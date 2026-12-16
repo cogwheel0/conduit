@@ -103,6 +103,9 @@ def test_headers():
     waiting = wp.headers("waiting", b"\x00" * 16, "hermes:s:waiting:r")
     assert (waiting["TTL"], waiting["Urgency"]) == (reply["TTL"], reply["Urgency"])
     assert wp.TTL["waiting"] == wp.TTL["reply"]
+    # A calendar alert is useless after its meeting: an hour, and high.
+    calendar = wp.headers("calendar", b"\x00" * 16, "calendar:e:1")
+    assert (calendar["TTL"], calendar["Urgency"]) == ("3600", "high")
 
 
 @pytest.mark.parametrize("case", _load("preview_cases.json")["cases"], ids=lambda c: c["name"])
@@ -198,6 +201,9 @@ def test_build_validates_and_caps():
     leaky = cp.build("waiting", "hermes", ids={"session": "s"}, title="Plan", body="rm -rf ~/work",
                      dedup_key="hermes:s:waiting:r", group="hermes:s")
     assert leaky["b"] == ""
+    alert = cp.build("calendar", "owui", ids={"event": "e", "start": 1791320967123456789}, title="Standup",
+                     body="", dedup_key="calendar:e:1791320967123456789", group="calendar:e")
+    assert alert["ids"] == {"event": "e", "start": "1791320967123456789"}
     with pytest.raises(ValueError):
         cp.build("reply", "telegram", ids={}, title="", body="", dedup_key="x")
     for dedup_key in ("", None, 7):
