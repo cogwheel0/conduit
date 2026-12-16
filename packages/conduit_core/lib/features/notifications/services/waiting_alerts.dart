@@ -4,7 +4,7 @@ import 'dart:collection';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind;
+    show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -172,17 +172,19 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     ?ref.read(openWebUiLivePromptProvider)?.conversationId,
   };
 
-  // Only a chat of the account names the alert: the list also holds chats
-  // kept on this device alone, which may share an id. None, the generic
-  // title.
+  // Only a chat of the account names the alert, matched in Open WebUI's
+  // store before its id: the list also holds chats kept on this device
+  // alone, which may share an id, and while it reloads it is still the last
+  // account's. None, the generic title.
   String? titleOf(String chatId) {
-    final chats = ref.read(conversationsProvider).value ?? <Conversation>[];
-    for (final chat in chats) {
-      final storage = chatStorageKindOf(chat);
-      if (chat.id == chatId &&
-          (storage == null || storage == ChatStorageKind.openWebUi)) {
-        return chat.title;
-      }
+    final listed = ref.read(conversationsProvider);
+    if (listed.isLoading) return null;
+    final scoped = ChatStorageIdentity(
+      rawId: chatId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
+    for (final chat in listed.value ?? const <Conversation>[]) {
+      if (conversationScopedId(chat) == scoped) return chat.title;
     }
     return null;
   }

@@ -262,6 +262,16 @@ void main() {
           .deepEquals(['Tide tables', null]);
     });
 
+    test('a chat listed while the list reloads (the last account\'s, still '
+        'held) lends no title', () async {
+      await container.read(conversationsProvider.future);
+      container.invalidate(conversationsProvider);
+      container
+          .read(pendingApprovalChatIdsProvider.notifier)
+          .set('chat-1', pending: true);
+      check((changes.single as WaitingPromptOpened).title).isNull();
+    });
+
     test('the first list the server gives is what already waited: a chat it '
         'names is not announced, and one that comes to wait after is', () {
       final pending = container.read(pendingApprovalChatIdsProvider.notifier);
