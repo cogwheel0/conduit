@@ -583,6 +583,12 @@ impl DataControlsPane {
         let l10n = cx.l10n().clone();
         let (account, server) = self.owner(cx);
         let unsent = self.summary.as_ref().map_or(0, |s| s.unsent);
+        // What the sheet shows: Delete All may discard only what this summary
+        // counted, whatever a refresh shows meanwhile.
+        let confirmation_id = self
+            .summary
+            .as_ref()
+            .and_then(|s| s.confirmation_id.clone());
         let spec = match action {
             Bulk::Archive => SheetSpec::new(
                 l10n.chat_data_controls_archive_all(),
@@ -656,6 +662,7 @@ impl DataControlsPane {
                     Bulk::Delete => {
                         rpc.call::<methods::DataDeleteAll>(&DataDeleteAll {
                             discard_unsent: unsent > 0,
+                            confirmation_id,
                         })
                         .await
                     }
@@ -1140,6 +1147,58 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(listed(vcx), None, "Avery's links shown to Blake");
+    }
+
+    /// Delete All names the summary its sheet showed, even when a refresh
+    /// shows more unsent work while the sheet is up.
+    #[gpui_kit::test]
+    fn delete_all_names_the_summary_its_sheet_showed(cx: &mut TestAppContext) {
+        let shown = |id: &str, unsent: u32| -> ChatDataSummary {
+            serde_json::from_value(serde_json::json!({
+                "available": true, "canDelete": true, "unsent": unsent,
+                "confirmationId": id,
+            }))
+            .unwrap()
+        };
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::DataSummary>(Ok(shown("summary-1", 1)));
+        daemon.returns::<methods::DataSummary>(shown("summary-2", 2));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::HeldAnswers::default());
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| DataControlsPane::new(s, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |p, window, cx| p.bulk(Bulk::Delete, window, cx));
+        view.update_in(vcx, |p, window, cx| p.refresh(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| {
+            assert_eq!(
+                p.summary
+                    .as_ref()
+                    .and_then(|s| s.confirmation_id.as_deref()),
+                Some("summary-2")
+            )
+        });
+        vcx.update(|_, cx| {
+            for answer in std::mem::take(&mut cx.global_mut::<crate::shell::sheet::HeldAnswers>().0)
+            {
+                let _ = answer.send(true);
+            }
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::DataDeleteAll>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["confirmationId"], "summary-1");
+        assert_eq!(sent[0]["discardUnsent"], true);
     }
 
     #[gpui_kit::test]
