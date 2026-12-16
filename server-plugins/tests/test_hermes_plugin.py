@@ -666,14 +666,25 @@ def test_api_server_reply_pushes_only_while_watched(env):
 
 
 def _make_lineage_db(home: Path, rows) -> None:
-    """``state.db`` with Hermes's lineage columns: rows of ``(id, parent, end_reason, model_config)``."""
+    """``state.db`` with Hermes's lineage and recency columns: rows of ``(id, parent, end_reason,
+    model_config)``, and optionally a dict of ``started_at``, ``ended_at``, ``last_activity_at`` and
+    ``messages`` (their timestamps). By default each row starts after the one before it, and a row
+    with an ``end_reason`` has ended."""
     conn = sqlite3.connect(home / "state.db")
     conn.execute(
         "CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, source TEXT, model_config TEXT,"
-        " parent_session_id TEXT, end_reason TEXT)")
-    for sid, parent, end_reason, model_config in rows:
-        conn.execute("INSERT INTO sessions VALUES (?, ?, 'api_server', ?, ?, ?)",
-                     (sid, f"Title of {sid}", model_config, parent, end_reason))
+        " parent_session_id TEXT, end_reason TEXT, started_at REAL, ended_at REAL,"
+        " last_activity_at REAL)")
+    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, timestamp REAL)")
+    for index, (sid, parent, end_reason, model_config, *more) in enumerate(rows):
+        times = more[0] if more else {}
+        started = times.get("started_at", 1_760_000_000.0 + index)
+        ended = times.get("ended_at", started + 0.5 if end_reason else None)
+        conn.execute("INSERT INTO sessions VALUES (?, ?, 'api_server', ?, ?, ?, ?, ?, ?)",
+                     (sid, f"Title of {sid}", model_config, parent, end_reason, started, ended,
+                      times.get("last_activity_at")))
+        for stamp in times.get("messages", ()):
+            conn.execute("INSERT INTO messages (session_id, timestamp) VALUES (?, ?)", (sid, stamp))
     conn.commit()
     conn.close()
 
@@ -795,6 +806,45 @@ def test_lineage_lookup_skips_a_sibling_the_chain_does_not_go_through(env):
     _turn(env, platform="api_server", session="api-2")
     [request] = env.relay.requests
     assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("reply_in, pushed", [("api-live", True), ("api-reaped", False)])
+def test_lineage_lookup_prefers_the_live_continuation_to_a_closed_one(env, reply_in, pushed):
+    # A closed sibling (a late websocket's, reaped) ranks below the open
+    # continuation in Hermes's tip walk, however recently it was active.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-live", "api-0", None, None, {"last_activity_at": 1_760_000_100.0}),
+        ("api-reaped", "api-0", "ws_orphan_reap", None, {"last_activity_at": 1_760_000_900.0}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session=reply_in)
+    assert len(env.relay.requests) == (1 if pushed else 0)
+
+
+@pytest.mark.parametrize("times, pushed", [
+    # The other live child was active more recently.
+    ({"last_activity_at": 1_760_000_100.0}, False),
+    # Its heartbeat lags; the reply's newest message is newer.
+    ({"last_activity_at": 1_760_000_100.0, "messages": [1_760_000_950.0]}, True),
+    # Nothing recorded: the later start wins, as `started_at` breaks the tie.
+    ({"started_at": 1_760_000_500.0}, True),
+])
+def test_lineage_lookup_ranks_live_continuations_by_last_activity(env, times, pushed):
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, [
+        ("api-0", None, "compression", None),
+        ("api-reply", "api-0", None, None, times),
+        ("api-other", "api-0", None, None, {"started_at": 1_760_000_200.0,
+                                             "last_activity_at": 1_760_000_900.0}
+         if "last_activity_at" in times else {"started_at": 1_760_000_200.0}),
+    ])
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-reply")
+    assert len(env.relay.requests) == (1 if pushed else 0)
 
 
 def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(env):

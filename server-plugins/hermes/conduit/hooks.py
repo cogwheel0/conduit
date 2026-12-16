@@ -49,9 +49,9 @@ MAX_LINEAGE_HOPS = 1000
 
 # The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
 # that admits a `/v1/runs` turn and lists the chat (`_CHAIN_STEP_SQL`, through `get_compression_tip`
-# and `get_compression_chain`). The parent ended by compression, the child is no tool session and
-# carries no fork marker at all (a worker's compression copies its parent's onto the continuation,
-# and the tip walk stops there), and no sibling that also continued the parent outranks it.
+# and `get_compression_chain`). The parent ended by compression, and the child is the one child the
+# step picks: no tool session and no fork marker at all (a worker's compression copies its parent's
+# onto the continuation), ranked as the step ranks them.
 def _continues(child: str) -> str:
     return "".join(
         f" AND json_extract(CASE WHEN json_valid({child}.model_config) THEN {child}.model_config"
@@ -60,12 +60,25 @@ def _continues(child: str) -> str:
     ) + f" AND COALESCE({child}.source, '') != 'tool'"
 
 
+# Hermes's `_sql_session_last_active` at its pin: the freshest of `last_activity_at` and the newest
+# message, else `started_at`, each only inside its epoch window.
+_EPOCH_WINDOW = "BETWEEN 0.0 AND 4200000000.0"
+
+
+def _last_active(alias: str) -> str:
+    newest_message = (f"(SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = {alias}.id"
+                      f" AND m.timestamp {_EPOCH_WINDOW})")
+    return (f"COALESCE((SELECT MAX(a.v) FROM (SELECT {alias}.last_activity_at AS v UNION ALL"
+            f" SELECT {newest_message}) a WHERE a.v {_EPOCH_WINDOW}),"
+            f" (SELECT w.v FROM (SELECT {alias}.started_at AS v) w WHERE w.v {_EPOCH_WINDOW}))")
+
+
 _COMPRESSION_PARENT_SQL = (
     "SELECT p.id FROM sessions c JOIN sessions p ON p.id = c.parent_session_id"
-    " WHERE c.id = ? AND p.end_reason = 'compression'" + _continues("c")
-    + " AND (c.end_reason = 'compression' OR NOT EXISTS (SELECT 1 FROM sessions s"
-    " WHERE s.parent_session_id = p.id AND s.id != c.id AND s.end_reason = 'compression'"
-    + _continues("s") + "))"
+    " WHERE c.id = ? AND p.end_reason = 'compression' AND c.id = ("
+    "SELECT s.id FROM sessions s WHERE s.parent_session_id = p.id" + _continues("s")
+    + " ORDER BY CASE WHEN s.end_reason = 'compression' THEN 0 WHEN s.ended_at IS NULL THEN 1"
+    f" ELSE 2 END, {_last_active('s')} DESC, s.started_at DESC, s.id DESC LIMIT 1)"
 )
 
 
