@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -152,7 +153,7 @@ void main() {
     );
   });
 
-  testWidgets('collapsed paginated chat sections do not consume hidden pages', (
+  testWidgets('collapsed archived chats do not consume hidden pages', (
     tester,
   ) async {
     final controllers = SidebarTestSidebarHarnessControllers();
@@ -164,12 +165,6 @@ void main() {
         controllers: controllers,
         conversations: [
           Conversation(
-            id: 'recent-1',
-            title: 'Hidden recent',
-            createdAt: timestamp,
-            updatedAt: timestamp,
-          ),
-          Conversation(
             id: 'archived-1',
             title: 'Hidden archived',
             createdAt: timestamp,
@@ -178,14 +173,12 @@ void main() {
           ),
         ],
         pagination: pagination,
-        showRecent: false,
         showArchived: false,
       ),
     );
     await tester.pumpAndSettle();
 
     check(pagination.loadMoreCalls).equals(0);
-    expect(find.text('Hidden recent'), findsNothing);
     expect(find.text('Hidden archived'), findsNothing);
   });
 
@@ -338,34 +331,55 @@ void main() {
     },
   );
 
-  testWidgets('visible end of expanded recent chats requests the next page', (
-    tester,
-  ) async {
+  testWidgets('visible end of the recent chats requests the next page, which '
+      'carries on the last date section under its one header', (tester) async {
     final controllers = SidebarTestSidebarHarnessControllers();
     final pagination = SidebarTestTestConversationPagination(remainingPages: 1);
     final timestamp = DateTime(2026, 1, 1);
+    final today = DateTime(2026, 3, 15, 9);
 
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: controllers,
-        conversations: [
-          Conversation(
-            id: 'recent-1',
-            title: 'Visible recent',
-            createdAt: timestamp,
-            updatedAt: timestamp,
-          ),
-        ],
-        pagination: pagination,
-        showRecent: true,
-        showArchived: false,
-      ),
-    );
-    await tester.pumpAndSettle();
+    await withClock(Clock.fixed(DateTime(2026, 3, 15, 12)), () async {
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: controllers,
+          conversations: [
+            Conversation(
+              id: 'today-1',
+              title: 'Today chat',
+              createdAt: today,
+              updatedAt: today,
+            ),
+            Conversation(
+              id: 'recent-1',
+              title: 'Visible recent',
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            ),
+          ],
+          pagination: pagination,
+          showArchived: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
 
     check(pagination.loadMoreCalls).equals(1);
-    expect(find.text('Visible recent'), findsOneWidget);
     expect(find.text('Paged 1'), findsOneWidget);
+    const january = ValueKey<String>('chats-section-2026-01');
+    expect(find.byKey(january), findsOneWidget);
+    final order = [
+      find.byKey(const ValueKey<String>('chats-section-today')),
+      find.text('Today chat'),
+      find.byKey(january),
+      find.text('Visible recent'),
+      find.text('Paged 1'),
+    ];
+    for (var i = 1; i < order.length; i++) {
+      check(
+        because: '${order[i]} below ${order[i - 1]}',
+        tester.getTopLeft(order[i]).dy,
+      ).isGreaterThan(tester.getTopLeft(order[i - 1]).dy);
+    }
   });
 
   testWidgets(
@@ -392,7 +406,6 @@ void main() {
             ),
           ],
           pagination: pagination,
-          showRecent: true,
           showArchived: false,
         ),
       );
@@ -435,7 +448,6 @@ void main() {
         ],
         pagination: pagination,
         showPinned: true,
-        showRecent: false,
         showArchived: false,
       ),
     );
