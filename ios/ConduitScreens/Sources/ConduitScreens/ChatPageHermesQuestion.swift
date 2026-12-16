@@ -74,6 +74,8 @@
     private var picked: [String: [Int]] = [:]
     /// A form's answers as given so far, by question.
     private var drafts: [String: HermesClarifyDraft] = [:]
+    /// A LibreChat question's kept answer, put in once as it comes.
+    private var againFill = LibreChatAgainFill()
     /// Each open question's controls, by question: made once for the
     /// request, and only updated after, so a field keeps the keyboard.
     private var controls: [String: Controls] = [:]
@@ -187,7 +189,17 @@
         picked = [:]
         builtFor = nil
         scrollWindow.contentOffset = .zero
-        refill(question)
+        againFill = LibreChatAgainFill()
+      }
+      // What was kept for it, as it comes (with the card, or later, to the
+      // card shown), never over what was picked or typed since.
+      if case .clarify(let questions) = question.kind, let asked = questions.first, question.libreChat != nil {
+        let draft = drafts[asked.id] ?? HermesClarifyDraft()
+        if let again = againFill.take(
+          question.libreChat?.again, touched: !draft.choices.isEmpty || !draft.text.isEmpty)
+        {
+          refill(asked, with: again)
+        }
       }
       // Taken: nothing typed for it stays.
       if sent { secure.text = "" }
@@ -242,12 +254,9 @@
       refreshButtons()
     }
 
-    /// A LibreChat question put again with the answer last sent to it: its
-    /// picks or its words, back where they were.
-    private func refill(_ question: ChatApprovalModel.Question) {
-      guard let again = question.libreChat?.again, case .clarify(let questions) = question.kind,
-        let asked = questions.first
-      else { return }
+    /// A LibreChat question's kept answer: its picks or its words, back
+    /// where they were.
+    private func refill(_ asked: ChatApprovalModel.ClarifyQuestion, with again: ChatApprovalModel.LibreChatAgain) {
       var draft = HermesClarifyDraft()
       if again.choice == "options", let data = again.text.data(using: .utf8),
         let places = try? JSONDecoder().decode([Int].self, from: data)
