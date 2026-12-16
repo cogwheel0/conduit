@@ -76,4 +76,79 @@ void main() {
     );
     check(unchanged.text).equals(oneLeft);
   });
+
+  test('an emoji replaced by one sharing its first surrogate is never cut '
+      'in half', () {
+    final before = 'a' * (limit - 1);
+
+    final replaced = formatter.formatEditUpdate(
+      TextEditingValue(
+        text: '$before\u{1F600}',
+        selection: TextSelection(
+          baseOffset: before.length,
+          extentOffset: before.length + 2,
+        ),
+      ),
+      at('$before\u{1F601}x', before.length + 3),
+    );
+
+    check(replaced.text).equals('$before\u{1F601}');
+  });
+
+  // An insertion that joins the grapheme beside it: only what was inserted
+  // is cut, never the letter or emoji it joins.
+  group('an insertion joining the grapheme beside it', () {
+    const accent = '\u0301';
+    // Joins the woman to the boy after it: one family grapheme.
+    const woman = '\u{1F469}\u200D';
+    const boy = '\u{1F466}';
+
+    test('is refused when it does not fit, keeping the letter before it', () {
+      final full = 'a' * limit;
+
+      final refused = formatter.formatEditUpdate(
+        at(full, 100),
+        at('${full.substring(0, 100)}$accent${full.substring(100)}', 101),
+      );
+
+      check(refused.text).equals(full);
+    });
+
+    test('is refused when it does not fit, keeping the emoji after it', () {
+      final full = '${'a' * (limit - 2)}$boy';
+      final before = 'a' * (limit - 2);
+
+      final refused = formatter.formatEditUpdate(
+        at(full, before.length),
+        at('$before$woman$boy', before.length + woman.length),
+      );
+
+      check(refused.text).equals(full);
+    });
+
+    test('keeps what fits of it, joined to the letter before it', () {
+      final before = 'a' * 99;
+      final after = 'a' * (limit - 2 - 99);
+
+      final kept = formatter.formatEditUpdate(
+        at('$before$after', before.length),
+        at('$before${accent}bc$after', before.length + 3),
+      );
+
+      check(kept.text).equals('$before${accent}b$after');
+      check(kept.selection)
+          .equals(TextSelection.collapsed(offset: before.length + 2));
+    });
+
+    test('keeps what fits of it before the emoji it would join', () {
+      final before = 'a' * (limit - 3);
+
+      final kept = formatter.formatEditUpdate(
+        at('$before$boy', before.length),
+        at('${before}x$woman$boy', before.length + 1 + woman.length),
+      );
+
+      check(kept.text).equals('${before}x$boy');
+    });
+  });
 }

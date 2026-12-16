@@ -52,42 +52,45 @@ final class HermesCodePointLengthFormatter extends TextInputFormatter {
       start = composed.start;
       kept = old.length - composed.end;
     } else {
-      final shorter = text.length < old.length ? text.length : old.length;
-      while (start < shorter &&
-          text.codeUnitAt(start) == old.codeUnitAt(start)) {
-        start++;
+      // By code points, so neither end stops inside a surrogate pair.
+      final now = text.runes.toList();
+      final was = old.runes.toList();
+      final shorter = now.length < was.length ? now.length : was.length;
+      var head = 0;
+      while (head < shorter && now[head] == was[head]) {
+        start += now[head] > 0xFFFF ? 2 : 1;
+        head++;
       }
-      while (kept < shorter - start &&
-          text.codeUnitAt(text.length - 1 - kept) ==
-              old.codeUnitAt(old.length - 1 - kept)) {
-        kept++;
+      var tail = 0;
+      while (tail < shorter - head &&
+          now[now.length - 1 - tail] == was[was.length - 1 - tail]) {
+        kept += now[now.length - 1 - tail] > 0xFFFF ? 2 : 1;
+        tail++;
       }
     }
-    // Widened to whole graphemes: the inserted run starts at the last
-    // boundary at or before [start] and ends at the first at or after the
-    // kept suffix's start.
-    var from = 0;
-    var to = text.length;
+    final end = text.length - kept;
+    final prefix = text.substring(0, start);
+    final suffix = text.substring(end);
+    final room = maxCodePoints - prefix.runes.length - suffix.runes.length;
+    if (room < 0) return _truncated(text);
+    // Cut only at a grapheme boundary inside the insertion, so a cluster is
+    // never split; one it shares with the text beside it is kept whole or
+    // not at all, and that text always stays.
+    var cut = 0;
+    var used = 0;
     var offset = 0;
     for (final grapheme in text.characters) {
-      if (offset <= start) from = offset;
-      if (offset >= text.length - kept) {
-        to = offset;
-        break;
+      final next = offset + grapheme.length;
+      if (next > start) {
+        final from = offset < start ? start : offset;
+        final to = next < end ? next : end;
+        if (to > from) used += text.substring(from, to).runes.length;
+        if (used > room || next >= end) break;
+        cut = next - start;
       }
-      offset += grapheme.length;
+      offset = next;
     }
-    final prefix = text.substring(0, from);
-    final suffix = text.substring(to);
-    var room = maxCodePoints - prefix.runes.length - suffix.runes.length;
-    if (room < 0) return _truncated(text);
-    final inserted = StringBuffer();
-    for (final grapheme in text.substring(from, to).characters) {
-      final size = grapheme.runes.length;
-      if (size > room) break;
-      inserted.write(grapheme);
-      room -= size;
-    }
+    final inserted = text.substring(start, start + cut);
     final limited = '$prefix$inserted$suffix';
     if (limited == old) return oldValue.copyWith(composing: TextRange.empty);
     return TextEditingValue(
