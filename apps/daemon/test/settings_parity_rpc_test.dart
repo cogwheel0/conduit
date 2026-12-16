@@ -529,7 +529,8 @@ void main() {
                 ? null
                 : {'path': '${tempDir.path}/unused.json'},
           );
-          expect(result.failure, 'ownerChanged', reason: method);
+          // No summary was shown, and no account changed: a plain failure.
+          expect(result.failure, 'failed', reason: method);
         }
       },
     );
