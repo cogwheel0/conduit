@@ -93,6 +93,20 @@ final class FakeHermesGateway {
     }
   }
 
+  /// Asks the client [method] (`sudo`, `secret`, `clarify`…) as a server
+  /// request [id], as Hermes does once the client takes them.
+  void serverRequest(String id, String method, Map<String, Object?> params) {
+    final frame = jsonEncode({
+      'jsonrpc': '2.0',
+      'id': id,
+      'method': method,
+      'params': params,
+    });
+    for (final socket in _sockets) {
+      socket.add(frame);
+    }
+  }
+
   Future<void> _handle(HttpRequest request) async {
     if (request.uri.path == '/api/ws' && refuseSockets) {
       request.response.statusCode = HttpStatus.serviceUnavailable;
