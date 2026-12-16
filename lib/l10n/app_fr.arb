@@ -3172,6 +3172,8 @@
   "notificationViewAction": "Afficher",
   "notificationReplyFailedBody": "La réponse n'a pas pu être terminée.",
   "notificationWaitingBody": "En attente de votre réponse",
+  "notificationWaitingTitle": "En attente de vous",
+  "notificationWaitingDescription": "Avertir quand une conversation attend votre approbation ou une réponse, tant que Conduit est en cours d’exécution.",
   "notificationTargetUnavailable": "Le compte ou la connexion de cette notification n'est plus sur cet appareil.",
   "notificationsEnabledDescription": "Recevoir des alertes lorsque l'application est en arrière-plan et dans l'application.",
   "notificationsEnabledTitle": "Activer les notifications",

@@ -93,6 +93,14 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
         kind: NativeSheetItemKind.toggle,
         value: s.notificationChatEnabled,
       ),
+      NativeSheetItemConfig(
+        id: nativeNotificationWaitingId,
+        title: l10n.notificationWaitingTitle,
+        subtitle: l10n.notificationWaitingDescription,
+        sfSymbol: 'hand.raised',
+        kind: NativeSheetItemKind.toggle,
+        value: s.notificationWaitingEnabled,
+      ),
       // Channels are Open WebUI's; without an account there are none.
       if (_ref.read(openWebUiAccountAvailableProvider))
         NativeSheetItemConfig(

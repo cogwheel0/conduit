@@ -102,31 +102,40 @@ void main() {
     });
   }
 
-  for (final (name, read, set) in [
+  for (final (name, read, set, byDefault) in [
     (
       'mentions only',
       (AppSettings s) => s.notificationChannelMentionsOnly,
       (AppSettingsNotifier n) => n.setNotificationChannelMentionsOnly(true),
+      false,
     ),
     (
       'an account\'s scheduled tasks',
       (AppSettings s) => s.notificationOpenWebUiScheduledEnabled,
       (AppSettingsNotifier n) =>
           n.setNotificationOpenWebUiScheduledEnabled(true),
+      false,
+    ),
+    (
+      'Waiting for You',
+      (AppSettings s) => s.notificationWaitingEnabled,
+      (AppSettingsNotifier n) => n.setNotificationWaitingEnabled(false),
+      true,
     ),
   ]) {
-    test('$name is off until set, and is stored', () async {
+    test('$name is ${byDefault ? 'on' : 'off'} until set, and is '
+        'stored', () async {
       final container = launch();
-      check(read(container.read(appSettingsProvider))).isFalse();
+      check(read(container.read(appSettingsProvider))).equals(byDefault);
       await set(container.read(appSettingsProvider.notifier));
-      check(read(launch().read(appSettingsProvider))).isTrue();
+      check(read(launch().read(appSettingsProvider))).equals(!byDefault);
 
       // A bulk save of an older snapshot (another setting's) leaves it.
       await SettingsService.saveSettings(const AppSettings());
-      check(read(launch().read(appSettingsProvider))).isTrue();
+      check(read(launch().read(appSettingsProvider))).equals(!byDefault);
       // A reset clears it.
       await container.read(appSettingsProvider.notifier).resetToDefaults();
-      check(read(launch().read(appSettingsProvider))).isFalse();
+      check(read(launch().read(appSettingsProvider))).equals(byDefault);
     });
   }
 }

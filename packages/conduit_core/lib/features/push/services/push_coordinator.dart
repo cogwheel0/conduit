@@ -2134,7 +2134,7 @@ class PushCoordinator extends _$PushCoordinator {
           'cron_failed',
         ],
         'test',
-        'waiting',
+        if (app.notificationWaitingEnabled) 'waiting',
       ],
       disabledScopes: [
         for (final target in targets)

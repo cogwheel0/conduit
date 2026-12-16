@@ -5163,6 +5163,14 @@
   "@notificationWaitingBody": {
     "description": "Notification body for a chat that is waiting for the user's answer, such as an approval. Shown instead of the server's text."
   },
+  "notificationWaitingTitle": "Waiting for You",
+  "@notificationWaitingTitle": {
+    "description": "Title of the notifications switch for chats waiting for the user: an approval, a question or a form a run stops for."
+  },
+  "notificationWaitingDescription": "Notify when a chat needs your approval or an answer, while Conduit is running.",
+  "@notificationWaitingDescription": {
+    "description": "Subtitle of the Waiting for You switch. Interim wording: alerts come only while the app runs. Stage 4 of #1798 (Hermes push for waiting chats) brings back a sentence saying Hermes can notify while the app is closed."
+  },
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
