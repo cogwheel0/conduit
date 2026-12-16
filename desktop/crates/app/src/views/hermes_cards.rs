@@ -452,8 +452,6 @@ pub fn typed(input: Option<&Entity<InputState>>, cx: &App) -> String {
     input.map(|i| forms::raw(i, cx)).unwrap_or_default()
 }
 
-/// A paid tool's price and the chat's spend so far, as chips, with a
-/// warning line when the call goes past the chat's limit.
 /// A Hermes approval's choice as its button says it: a folder or site
 /// (`sandbox`) is allowed until the sandbox is switched off.
 pub fn approval_label(choice: &str, sandbox: bool, l10n: &L10n) -> String {
@@ -504,6 +502,8 @@ pub fn sandbox_wording(
     (detail, note)
 }
 
+/// A paid tool's price and the chat's spend so far, as chips, with a
+/// warning line when the call goes past the chat's limit.
 pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
     let t = cx.conduit();
     let r = t.roles;
@@ -618,6 +618,92 @@ mod tests {
             multi,
             locked: false,
             locked_answer: None,
+        }
+    }
+
+    /// Which words each approval gets: a command keeps Allow Once and its
+    /// name (or the fallback), a folder its access line, a folder or a site
+    /// Allow Until the Sandbox Is Off and, only with Always offered, its note.
+    #[test]
+    fn an_approval_is_worded_by_its_target() {
+        use crate::stores::ui_requests::{FolderAccess, SandboxTarget};
+        let l = L10n::new("en");
+        let with_always = vec!["once".to_string(), "always".into(), "deny".into()];
+        let without = vec!["once".to_string(), "deny".into()];
+        let folder = |access| Some(SandboxTarget::Folder(access));
+        let cases = [
+            (
+                "rm -r build",
+                None,
+                &with_always,
+                l.desktop_allow_once(),
+                "rm -r build".to_string(),
+                None,
+            ),
+            (
+                " ",
+                None,
+                &without,
+                l.desktop_allow_once(),
+                l.hermes_approval_fallback(),
+                None,
+            ),
+            (
+                "/srv/garden",
+                folder(Some(FolderAccess::Read)),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                format!("/srv/garden\n{}", l.hermes_approval_access_read_only()),
+                Some(l.hermes_approval_always_folder_note()),
+            ),
+            (
+                "/srv/garden",
+                folder(Some(FolderAccess::ReadWrite)),
+                &without,
+                l.hermes_approval_allow_until_sandbox_off(),
+                format!("/srv/garden\n{}", l.hermes_approval_access_read_write()),
+                None,
+            ),
+            (
+                "/srv/garden",
+                folder(None),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "/srv/garden".to_string(),
+                Some(l.hermes_approval_always_folder_note()),
+            ),
+            (
+                "docs.example.test",
+                Some(SandboxTarget::Site),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "docs.example.test".to_string(),
+                Some(l.hermes_approval_always_site_note()),
+            ),
+            (
+                "docs.example.test",
+                Some(SandboxTarget::Site),
+                &without,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "docs.example.test".to_string(),
+                None,
+            ),
+        ];
+        for (summary, target, choices, once, detail, note) in cases {
+            assert_eq!(
+                approval_label("once", target.is_some(), &l),
+                once,
+                "{summary} {target:?}"
+            );
+            assert_eq!(
+                approval_label("always", target.is_some(), &l),
+                l.desktop_always_allow()
+            );
+            assert_eq!(
+                sandbox_wording(summary.to_string(), target, choices, &l),
+                (detail, note),
+                "{summary} {target:?} {choices:?}"
+            );
         }
     }
 
