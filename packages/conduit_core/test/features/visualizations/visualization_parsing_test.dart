@@ -52,7 +52,7 @@ void main() {
         args('T', 'x' * kVisualizationMaxHtmlBytes),
         (title: 'T', chartjs: false),
       ),
-      ('HTML past the limit', args('T', 'x' * (256 * 1024 + 1)), null),
+      ('HTML past the limit', args('T', 'é' * 131073), null),
       ('a number for a title', args(7, 'h'), null),
       ('no title', jsonEncode({'html': 'h'}), null),
       ('an array', jsonEncode(['T', 'h']), null),
@@ -106,7 +106,7 @@ void main() {
       ('{"title":"a" "html":"b"}', (title: 'a', html: '', malformed: true)),
       ('{"x":[1,2}],"title":"t"}', (title: null, html: '', malformed: true)),
       (
-        '{"title":"T","html":"${'x' * (256 * 1024 + 1)}',
+        '{"title":"T","html":"${'é' * 131073}',
         (title: 'T', html: '', malformed: true),
       ),
     ];

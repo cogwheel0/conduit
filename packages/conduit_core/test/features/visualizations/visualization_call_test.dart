@@ -111,37 +111,6 @@ void main() {
       );
     });
 
-    test('while Tool Search\'s hidden dispatcher still writes it', () {
-      final batch = jsonEncode({
-        'calls': [
-          {'tool_name': 'render_visualization', 'params': _arguments},
-        ],
-      });
-      final dispatcher = {
-        'type': 'function_call',
-        'call_id': 'call_9',
-        'name': 'call_tool',
-        'tool_type': 'builtin',
-        'tool_id': 'builtin:call_tool',
-        'hidden': true,
-        'status': 'in_progress',
-        'tool_targets': {
-          'render_visualization': {
-            'tool_id': kRenderVisualizationToolId,
-            'tool_type': 'builtin',
-          },
-        },
-        'arguments': batch.substring(0, batch.indexOf('canvas')),
-      };
-      final call = _calls(_content([dispatcher])).single;
-      expect(call.id, 'call_9');
-      expect(
-        _visualization(call, [dispatcher])?.state,
-        VisualizationState.streaming,
-      );
-      expect(_visualization(call, [dispatcher])?.title, 'Tide heights');
-    });
-
     test('not for any other call, nor a tool of the same name', () {
       final other = [_call(toolId: 'builtin:execute_code'), _result(_accepted)];
       expect(_visualization(_calls(_content(other)).single, other), isNull);
@@ -365,6 +334,9 @@ void main() {
       expect(ids, expected, reason: name);
       if (name.startsWith('a preview of the stream')) {
         expect(shown.single?.html, '<div class="chart-container">');
+      }
+      if (name == 'a Tool Search preview') {
+        expect(shown.single?.title, 'Tide heights');
       }
       for (final visualization in shown.nonNulls) {
         expect(visualization.html, isNot(contains(forged)), reason: name);
