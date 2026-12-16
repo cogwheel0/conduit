@@ -870,7 +870,10 @@ class _StreamingMarkdownWidgetState
       );
     }
 
-    final drawnVisualizations = VisualizationSlot.drawnIn(context);
+    final visualizationRows = VisualizationSlot.rowsIn(
+      context,
+      stableParts.map((part) => part.document),
+    );
     final partWidgets = <Widget>[
       for (var index = 0; index < stableParts.length; index += 1)
         KeyedSubtree(
@@ -880,7 +883,7 @@ class _StreamingMarkdownWidgetState
           child: VisualizationSlot.around(
             context,
             stableParts[index].document,
-            drawnVisualizations,
+            visualizationRows,
             _buildMarkdownWithCitations(
               document: stableParts[index].document,
               stateScopeId: _stateScopeIdForPart(stableParts[index]),
@@ -911,7 +914,7 @@ class _StreamingMarkdownWidgetState
     // never trail the pin/extent math), and that progress is monotonic, so
     // the streaming→settled flip re-inflates nothing.
     return VisualizationSlot.owning(
-      drawnVisualizations,
+      visualizationRows,
       ChunkedBlockColumn(
         revealImmediately: widget.isStreaming,
         children: partWidgets,
