@@ -145,10 +145,10 @@
       else { return }
       made = (offered, strings.localization, kind)
       buttons?.removeFromSuperview()
-      choiceButtons = offered.map { kind in
+      choiceButtons = offered.map { offer in
         let button = UIButton(configuration: .plain())
         button.configuration?.title =
-          switch kind {
+          switch offer {
           case .approve: strings.hermesApprovalApproveAction
           // A folder or site is allowed until the sandbox is switched off.
           case .allowOnce: kind == nil ? strings.hermesApprovalAllowOnce : strings.hermesApprovalAllowUntilSandboxOff
@@ -156,9 +156,9 @@
           case .alwaysAllow: strings.hermesApprovalAlwaysAllow
           case .deny: strings.hermesApprovalDenyAction
           }
-        if kind == .deny { button.configuration?.baseForegroundColor = .secondaryLabel }
+        if offer == .deny { button.configuration?.baseForegroundColor = .secondaryLabel }
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        let choice = kind.choice
+        let choice = offer.choice
         button.addAction(UIAction { [weak self] _ in self?.chose(choice) }, for: .primaryActionTriggered)
         return (choice, button)
       }
