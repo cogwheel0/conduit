@@ -272,10 +272,13 @@ final class MessageBlocks {
           ),
       ],
     ),
-    AssistantMarkdownBlock(:final block, :final visualizations) => _markdownDto(
-      block,
-      visualizations,
-    ),
+    AssistantMarkdownBlock(:final block, :final visualizations, :final group) =>
+      group == null
+          ? _markdownDto(block, visualizations)
+          : _markdownDto(
+              block,
+              visualizations,
+            ).copyWith(group: _groupDto(group)),
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
@@ -371,6 +374,7 @@ final class MessageBlocks {
             ),
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
             nameIsTitle: call.nameIsTitle,
+            waiting: md.toolCallWaitsOnUser(call.status, done: call.done),
             visualization: call.toolId == kRenderVisualizationToolId
                 ? _visualizationDto(visualizations[call.id])
                 : null,
@@ -408,6 +412,21 @@ final class MessageBlocks {
       pending: block.pending,
     ),
   };
+
+  static SectionGroupDto _groupDto(AssistantSectionGroup group) {
+    final summary = group.summary;
+    return SectionGroupDto(
+      id: group.id,
+      step: summary.step,
+      tools: <ToolCountDto>[
+        for (final tool in summary.tools)
+          ToolCountDto(name: tool.name, count: tool.count),
+      ],
+      analyses: summary.analyses,
+      failed: summary.failed,
+      denied: summary.denied,
+    );
+  }
 
   static VisualizationDto? _visualizationDto(VisualizationCall? visualization) {
     if (visualization == null) return null;

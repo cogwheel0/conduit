@@ -1,0 +1,17 @@
+{
+  "id": "0",
+  "step": 3,
+  "tools": [
+    {
+      "name": "web_search",
+      "count": 2
+    },
+    {
+      "name": "fetch_page",
+      "count": 1
+    }
+  ],
+  "analyses": 1,
+  "failed": 1,
+  "denied": 1
+}

@@ -8,5 +8,6 @@
   "status": "failed",
   "isError": true,
   "shownEmbeds": [],
-  "nameIsTitle": false
+  "nameIsTitle": false,
+  "waiting": false
 }
