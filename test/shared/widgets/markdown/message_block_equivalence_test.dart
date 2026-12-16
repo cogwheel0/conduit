@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
+import 'package:conduit/shared/widgets/markdown/details_grouping.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -65,6 +66,11 @@ void main() {
       expect(
         _segmenterView(blocks),
         _appView(appContent, streaming: streaming),
+      );
+      expect(
+        _segmenterGroups(blocks),
+        _appGroups(appContent, streaming: streaming),
+        reason: 'the app groups sections as the core does',
       );
     });
 
@@ -132,11 +138,18 @@ List<Object?> _appView(String content, {required bool streaming}) {
   for (final block in document.blocks) {
     switch (block) {
       case CompiledMarkdownDetailsGroup(:final items):
-        view.add({
-          'toolCalls': [
-            for (final item in items) _appToolCall(item.detailsData, plain),
-          ],
-        });
+        // Calls directly next to each other are one block to the segmenter.
+        List<Object?>? calls;
+        for (final item in items) {
+          final entry = _appDetails(item.detailsData, plain);
+          final itemCalls = entry['toolCalls'] as List<Object?>?;
+          if (itemCalls != null && calls != null) {
+            calls.addAll(itemCalls);
+          } else {
+            view.add(entry);
+            calls = itemCalls;
+          }
+        }
       case CompiledMarkdownDetailsBlock(:final detailsData):
         view.add(_appDetails(detailsData, plain));
       case CompiledMarkdownNodeBlock(:final node):
@@ -222,7 +235,41 @@ Map<String, Object?> _appToolCall(
   };
 }
 
+/// The app's top-level groups, each as its sections' kinds.
+List<List<String>> _appGroups(String content, {required bool streaming}) => [
+  for (final group in compilePreparedMarkdownSync(
+    prepareMarkdownContent(content, streaming: streaming),
+  ).blocks.whereType<CompiledMarkdownDetailsGroup>())
+    [
+      for (final item in group.items)
+        groupSectionOfDetails(item.detailsData)!.kind.name,
+    ],
+];
+
 // --- the segmenter's view ---------------------------------------------------
+
+/// The groups the core's rule makes of [blocks], each as its sections' kinds.
+List<List<String>> _segmenterGroups(List<MessageBlock> blocks) {
+  final groups = <List<String>>[];
+  var run = <GroupSection>[];
+  void close() {
+    if (sectionsFormGroup(run)) {
+      groups.add([for (final section in run) section.kind.name]);
+    }
+    run = <GroupSection>[];
+  }
+
+  for (final block in blocks) {
+    final sections = groupSectionsOf(block);
+    if (sections == null) {
+      close();
+    } else {
+      run.addAll(sections);
+    }
+  }
+  close();
+  return groups;
+}
 
 List<Object?> _segmenterView(List<MessageBlock> blocks) {
   final view = _View();
