@@ -5545,5 +5545,13 @@
   "chatShareUnavailableTemporary": "Un chat temporal no se guarda, así que no tiene un enlace para compartir.",
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
   "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
-  "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar."
+  "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar.",
+  "visualizationFallbackTitle": "Visualización",
+  "visualizationDrawingPreview": "Dibujando vista previa…",
+  "visualizationPreparing": "Preparando la visualización…",
+  "visualizationIncomplete": "Visualización incompleta.",
+  "visualizationInvalidArguments": "Los argumentos de la visualización están incompletos o no son válidos.",
+  "visualizationCouldNotStart": "No se pudo iniciar la visualización.",
+  "visualizationLibrariesUnavailable": "Tu servidor de Open WebUI no proporcionó las bibliotecas de gráficos, así que esta visualización no se puede dibujar.",
+  "visualizationSendMessageTitle": "¿Enviar este mensaje desde la visualización?"
 }

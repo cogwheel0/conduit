@@ -272,7 +272,7 @@ class BlockRenderer {
         continue;
       }
 
-      final shouldGroup = detailsBlock.type == 'tool_calls';
+      final shouldGroup = detailsBlock.groupsAsToolCall;
       if (!shouldGroup) {
         blocks.add(detailsBlock);
         index += 1;
@@ -286,8 +286,7 @@ class BlockRenderer {
           nodes[lookahead],
           fallbackBlockId: _nodePathFor(lookahead),
         );
-        if (nextDetailsBlock == null ||
-            nextDetailsBlock.type != detailsBlock.type) {
+        if (nextDetailsBlock == null || !nextDetailsBlock.groupsAsToolCall) {
           break;
         }
         groupedItems.add(nextDetailsBlock);

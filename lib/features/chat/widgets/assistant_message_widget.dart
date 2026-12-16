@@ -118,6 +118,8 @@ import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
 
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
+    show VisualizationMessageScope;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
     show webEmbedCameFromOpenWebUiChat;
@@ -2008,7 +2010,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final bodyTreatsAsStreaming = _uiTreatsAsStreaming;
 
     Widget buildDefault(BuildContext context) {
-      return StreamingMarkdownWidget(
+      final markdown = StreamingMarkdownWidget(
         content: processedContent,
         isStreaming: bodyTreatsAsStreaming,
         // Tokens should appear on the frame they arrive. The surrounding body
@@ -2020,6 +2022,13 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         onTapLink: _markdownLinkTapCallback,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
+      );
+      // A visualization in the answer sends as a suggested follow-up does.
+      final canSend =
+          !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
+      return VisualizationMessageScope(
+        send: canSend ? _handleFollowUpTap : null,
+        child: markdown,
       );
     }
 

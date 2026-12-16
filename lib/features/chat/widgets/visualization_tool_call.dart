@@ -1,0 +1,722 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.dart'
+    show directMcpAppBridgeMessageAllowed, directMcpAppWebViewSettings;
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
+import 'package:conduit/shared/widgets/themed_dialogs.dart';
+import 'package:conduit_core/features/visualizations/visualization_arguments.dart';
+import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/features/visualizations/visualization_frame.dart';
+import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
+
+/// How often a streaming preview is redrawn at most.
+const Duration kVisualizationPreviewInterval = Duration(milliseconds: 100);
+
+/// How long the frame may take to start before it is said not to.
+const Duration _startTimeout = Duration(seconds: 10);
+
+const double _defaultHeight = 160;
+const double _maxHeight = 2400;
+
+/// Heights measured for visualizations, by their place in a message, so one
+/// that comes back on screen takes the room it had.
+final LinkedHashMap<String, double> _measuredHeights =
+    LinkedHashMap<String, double>();
+const int _measuredHeightsKept = 256;
+
+void _rememberHeight(String? key, double height) {
+  if (key == null) return;
+  _measuredHeights
+    ..remove(key)
+    ..[key] = height;
+  while (_measuredHeights.length > _measuredHeightsKept) {
+    _measuredHeights.remove(_measuredHeights.keys.first);
+  }
+}
+
+/// Whether a visualization between [top] and [bottom] (global coordinates)
+/// is on a screen [viewportHeight] tall, or within half a screen of it: its
+/// web view exists only then.
+@visibleForTesting
+bool visualizationFrameNearViewport({
+  required double top,
+  required double bottom,
+  required double viewportHeight,
+}) {
+  final margin = viewportHeight / 2;
+  return bottom >= -margin && top <= viewportHeight + margin;
+}
+
+/// How the answer around a visualization sends the user's next message, as
+/// its suggested follow-ups do: null where none may be sent (a read-only
+/// chat, or while the answer is still being written).
+class VisualizationMessageScope extends InheritedWidget {
+  const VisualizationMessageScope({
+    super.key,
+    required this.send,
+    required super.child,
+  });
+
+  final Future<void> Function(String text)? send;
+
+  static Future<void> Function(String text)? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<VisualizationMessageScope>()?.send;
+
+  @override
+  bool updateShouldNotify(VisualizationMessageScope oldWidget) =>
+      oldWidget.send != send;
+}
+
+/// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),
+/// as the user's next message, only once [confirm] says the user agreed, and
+/// only into the chat that was open when it asked ([currentChat]) while it
+/// may take one ([sender]). Whether it was sent.
+@visibleForTesting
+Future<bool> sendVisualizationMessage({
+  required String? text,
+  required String? Function() currentChat,
+  required Future<void> Function(String text)? Function() sender,
+  required Future<bool> Function(String text) confirm,
+}) async {
+  if (text == null) return false;
+  final chat = currentChat();
+  if (chat == null || sender() == null) return false;
+  if (!await confirm(text)) return false;
+  final send = sender();
+  if (currentChat() != chat || send == null) return false;
+  unawaited(send(text));
+  return true;
+}
+
+/// The host page's bridge to Conduit: hands each message to the handler
+/// [handlerName] with [token], holding them until the plugin's bridge is up.
+@visibleForTesting
+String visualizationBridgeScript({
+  required String handlerName,
+  required String token,
+}) =>
+    '''
+(() => {
+  const name = ${jsonEncode(handlerName)};
+  const token = ${jsonEncode(token)};
+  const queue = [];
+  const bridge = () => window.flutter_inappwebview;
+  const ready = () => bridge() && typeof bridge().callHandler === 'function';
+  window.addEventListener('flutterInAppWebViewPlatformReady', () => {
+    while (queue.length) bridge().callHandler(name, token, queue.shift());
+  }, { once: true });
+  return (payload) => {
+    if (ready()) bridge().callHandler(name, token, payload);
+    else queue.push(payload);
+  };
+})()''';
+
+/// A chart, diagram or explainer the model drew with Open WebUI's
+/// `render_visualization` tool, in its place in the answer, as the web
+/// client's `VisualizationToolCall.svelte` draws it.
+///
+/// It runs in a web view only while it is on screen or about to be; off
+/// screen it keeps the height it last had. The model's HTML runs in a
+/// sandboxed frame with no network, storage or navigation, given the
+/// libraries the user's own server serves; the frame can only report its
+/// height and errors and ask to send a message, which the user confirms.
+class VisualizationToolCall extends ConsumerStatefulWidget {
+  const VisualizationToolCall({
+    super.key,
+    required this.arguments,
+    required this.result,
+    required this.status,
+    required this.callDone,
+    required this.toolRow,
+    this.heightKey,
+  });
+
+  /// The call's arguments and result as written, and its status.
+  final String arguments;
+  final String result;
+  final String? status;
+
+  /// The call ended: a preview that was never accepted is incomplete.
+  final bool callDone;
+
+  /// The call's tool row, shown above it when the call waits on the user or
+  /// ended without running, and in its place when it cannot be drawn.
+  final WidgetBuilder toolRow;
+
+  /// Its place in the message, under which its height is kept.
+  final String? heightKey;
+
+  @override
+  ConsumerState<VisualizationToolCall> createState() =>
+      _VisualizationToolCallState();
+}
+
+/// One web view's page: an origin of its own under `.invalid`, and the
+/// names its bridge goes by.
+final class _Page {
+  _Page()
+    : url = Uri.parse(
+        'https://visualization-${_randomHex(18)}.invalid/index.html',
+      ),
+      handlerName = 'conduit_visualization_${_randomHex(12)}',
+      token = _randomHex(24),
+      deliverName = '__conduitVisualization_${_randomHex(12)}';
+
+  final Uri url;
+  final String handlerName;
+  final String token;
+  final String deliverName;
+
+  String get origin => url.origin;
+}
+
+class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
+  final VisualizationArgumentDecoder _decoder = VisualizationArgumentDecoder();
+  late VisualizationCall _call = _read();
+  late double _height =
+      _measuredHeights[widget.heightKey ?? ''] ?? _defaultHeight;
+
+  final Set<Factory<OneSequenceGestureRecognizer>> _gestures = {
+    Factory<OneSequenceGestureRecognizer>(HorizontalDragGestureRecognizer.new),
+  };
+
+  ScrollPosition? _scrollPosition;
+  bool _checkScheduled = false;
+  bool _near = false;
+  bool _opening = false;
+  VisualizationContext? _context;
+
+  _Page? _page;
+  InAppWebViewController? _controller;
+  String? _purifier;
+  bool _documentLoaded = false;
+  bool _connected = false;
+  bool _ready = false;
+  String? _submittedKey;
+  Timer? _previewTimer;
+  Timer? _startTimer;
+
+  /// Bumped whenever the page goes, so late answers for it are dropped.
+  int _generation = 0;
+  bool _confirming = false;
+
+  bool _everInitialized = false;
+  bool _didNotStart = false;
+  bool _librariesUnavailable = false;
+  String? _runtimeError;
+
+  VisualizationCall _read() => visualizationCallOf(
+    toolId: kRenderVisualizationToolId,
+    arguments: widget.arguments,
+    result: widget.result,
+    status: widget.status,
+    decoder: _decoder,
+  )!;
+
+  bool get _shows =>
+      !kIsWeb &&
+      !_librariesUnavailable &&
+      _call.state != VisualizationState.invalid &&
+      _call.html.isNotEmpty;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (!identical(position, _scrollPosition)) {
+      _scrollPosition?.removeListener(_scheduleCheck);
+      _scrollPosition = position?..addListener(_scheduleCheck);
+    }
+    final next = _contextOf(context);
+    if (next != _context) {
+      _context = next;
+      if (_ready) _deliver(VisualizationHostMessage.context(next));
+    }
+    _scheduleCheck();
+  }
+
+  @override
+  void didUpdateWidget(covariant VisualizationToolCall oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.arguments == widget.arguments &&
+        oldWidget.result == widget.result &&
+        oldWidget.status == widget.status) {
+      return;
+    }
+    final previousHtml = _call.html;
+    _call = _read();
+    if (_call.html != previousHtml) _runtimeError = null;
+    final submitted = _submittedKey;
+    if (submitted != null && submitted != _finalKey(_call)) {
+      // Accepted content that changed runs in a frame of its own.
+      _closePage(rebuild: false);
+    } else {
+      _push();
+    }
+    _scheduleCheck();
+  }
+
+  @override
+  void dispose() {
+    _scrollPosition?.removeListener(_scheduleCheck);
+    _previewTimer?.cancel();
+    _startTimer?.cancel();
+    _generation++;
+    super.dispose();
+  }
+
+  VisualizationContext _contextOf(BuildContext context) {
+    final theme = context.conduitTheme;
+    return VisualizationContext(
+      dark: theme.isDark,
+      language: Localizations.maybeLocaleOf(context)?.toLanguageTag() ?? 'en',
+      rightToLeft: Directionality.of(context) == TextDirection.rtl,
+      reducedMotion: MediaQuery.disableAnimationsOf(context),
+      textScale: MediaQuery.textScalerOf(context).scale(1),
+      colors: VisualizationColors(
+        background: theme.surfaceBackground.toARGB32(),
+        surface: theme.surfaceContainer.toARGB32(),
+        text: theme.textPrimary.toARGB32(),
+        muted: theme.textSecondary.toARGB32(),
+        border: theme.cardBorder.toARGB32(),
+        accent: theme.buttonPrimary.toARGB32(),
+      ),
+    );
+  }
+
+  // -- On screen or not --
+
+  void _scheduleCheck() {
+    if (_checkScheduled || !mounted) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      if (mounted) _checkViewport();
+    });
+  }
+
+  void _checkViewport() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    _near =
+        TickerMode.valuesOf(context).enabled &&
+        visualizationFrameNearViewport(
+          top: top,
+          bottom: top + box.size.height,
+          viewportHeight: MediaQuery.sizeOf(context).height,
+        );
+    if (_near && _page == null && !_opening && _shows) {
+      unawaited(_openPage());
+    } else if (!_near && _page != null && !_confirming) {
+      _closePage();
+    }
+  }
+
+  Future<void> _openPage() async {
+    _opening = true;
+    final generation = _generation;
+    try {
+      _purifier ??= await ref
+          .read(visualizationLibrariesProvider)
+          .load(VisualizationLibrary.purifier);
+    } on VisualizationLibraryUnavailable catch (error) {
+      _opening = false;
+      _unavailable(error);
+      return;
+    }
+    _opening = false;
+    if (!mounted || generation != _generation) return;
+    if (!_near || !_shows) {
+      _scheduleCheck();
+      return;
+    }
+    final page = _Page();
+    setState(() {
+      _page = page;
+      _controller = null;
+      _documentLoaded = false;
+      _connected = false;
+      _ready = false;
+      _submittedKey = null;
+      _didNotStart = false;
+    });
+    _startTimer?.cancel();
+    _startTimer = Timer(_startTimeout, () {
+      if (mounted && _page == page && !_ready) {
+        setState(() => _didNotStart = true);
+      }
+    });
+  }
+
+  void _closePage({bool rebuild = true}) {
+    _generation++;
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _startTimer?.cancel();
+    void reset() {
+      _page = null;
+      _controller = null;
+      _connected = false;
+      _ready = false;
+      _submittedKey = null;
+    }
+
+    rebuild ? setState(reset) : reset();
+  }
+
+  void _unavailable(VisualizationLibraryUnavailable error) {
+    DebugLogger.warning(
+      'libraries-unavailable',
+      scope: 'chat/visualization',
+      data: {'library': error.library.name},
+    );
+    if (!mounted) return;
+    _closePage(rebuild: false);
+    setState(() => _librariesUnavailable = true);
+  }
+
+  // -- The page --
+
+  void _onWebViewCreated(InAppWebViewController controller, _Page page) {
+    if (page != _page) return;
+    _controller = controller;
+    controller.addJavaScriptHandler(
+      handlerName: page.handlerName,
+      // Typed: the plugin hands a handler that takes any argument only the
+      // bare arguments, without the origin the bridge checks.
+      callback: (JavaScriptHandlerFunctionData data) {
+        if (page != _page ||
+            !directMcpAppBridgeMessageAllowed(
+              data,
+              expectedOrigin: page.origin,
+              expectedToken: page.token,
+            )) {
+          return false;
+        }
+        final message = VisualizationFrameMessage.parse(data.args[1] as String);
+        if (message == null) return false;
+        _receive(message);
+        return true;
+      },
+    );
+  }
+
+  void _receive(VisualizationFrameMessage message) {
+    switch (message) {
+      case VisualizationConnected():
+        final purifier = _purifier;
+        final context = _context;
+        if (_connected || purifier == null || context == null) return;
+        _connected = true;
+        _deliver(
+          VisualizationHostMessage.init(
+            purifierSource: purifier,
+            context: context,
+          ),
+        );
+      case VisualizationReady():
+        _startTimer?.cancel();
+        _ready = true;
+        _push();
+      case VisualizationInitialized():
+        if (!_everInitialized) setState(() => _everInitialized = true);
+      case VisualizationHeight(:final value):
+        _resize(value);
+      case VisualizationError(:final message):
+        setState(() => _runtimeError = message);
+      case VisualizationSendMessage():
+        unawaited(_requestSend(message));
+    }
+  }
+
+  String _finalKey(VisualizationCall call) => '${call.chartjs}:${call.html}';
+
+  /// Sends the frame what it should show now: the accepted HTML once, or the
+  /// latest preview at most every [kVisualizationPreviewInterval].
+  void _push() {
+    if (!_ready) return;
+    if (_call.state == VisualizationState.accepted) {
+      _previewTimer?.cancel();
+      _previewTimer = null;
+      unawaited(_finalize(_call));
+      return;
+    }
+    if (_submittedKey != null) return;
+    _previewTimer ??= Timer(kVisualizationPreviewInterval, () {
+      _previewTimer = null;
+      if (_ready &&
+          _submittedKey == null &&
+          _call.state == VisualizationState.streaming) {
+        _deliver(VisualizationHostMessage.preview(_call.html));
+      }
+    });
+  }
+
+  Future<void> _finalize(VisualizationCall call) async {
+    final key = _finalKey(call);
+    if (_submittedKey == key) return;
+    _submittedKey = key;
+    final generation = _generation;
+    String? chart;
+    if (call.chartjs) {
+      try {
+        chart = await ref
+            .read(visualizationLibrariesProvider)
+            .load(VisualizationLibrary.chartjs);
+      } on VisualizationLibraryUnavailable catch (error) {
+        if (mounted && generation == _generation) _unavailable(error);
+        return;
+      }
+    }
+    if (!mounted || generation != _generation || _submittedKey != key) return;
+    _deliver(
+      VisualizationHostMessage.finalize(html: call.html, chartSource: chart),
+    );
+  }
+
+  void _deliver(String message) {
+    final controller = _controller;
+    final page = _page;
+    if (controller == null || page == null) return;
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source: '${page.deliverName}(${jsonEncode(message)});',
+          )
+          .catchError((Object _) => null),
+    );
+  }
+
+  void _resize(double value) {
+    final next = value.clamp(1.0, _maxHeight).ceilToDouble();
+    if ((next - _height).abs() <= 1) return;
+    ChatTimelineViewport.preserveMcpAppScrollPosition(context, next - _height);
+    setState(() => _height = next);
+    _rememberHeight(widget.heightKey, next);
+  }
+
+  Future<void> _requestSend(VisualizationSendMessage request) async {
+    final generation = _generation;
+    var sent = false;
+    if (_everInitialized && !_confirming) {
+      _confirming = true;
+      final container = ProviderScope.containerOf(context, listen: false);
+      final l10n = AppLocalizations.of(context)!;
+      try {
+        sent = await sendVisualizationMessage(
+          text: request.text,
+          currentChat: () => mounted && generation == _generation
+              ? container.read(activeConversationProvider)?.id
+              : null,
+          sender: () => mounted ? VisualizationMessageScope.of(context) : null,
+          confirm: (text) async =>
+              mounted &&
+              await ThemedDialogs.confirm(
+                context,
+                title: l10n.visualizationSendMessageTitle,
+                message: text,
+                confirmText: l10n.send,
+              ),
+        );
+      } finally {
+        _confirming = false;
+      }
+    }
+    if (generation == _generation) {
+      _deliver(
+        VisualizationHostMessage.sendResult(
+          requestId: request.requestId,
+          sent: sent,
+        ),
+      );
+    }
+    _scheduleCheck();
+  }
+
+  // -- Drawing --
+
+  ({String text, bool isError})? _statusLine(AppLocalizations l10n) {
+    if (_librariesUnavailable) {
+      return (text: l10n.visualizationLibrariesUnavailable, isError: true);
+    }
+    if (_call.state == VisualizationState.invalid) {
+      return (text: l10n.visualizationInvalidArguments, isError: true);
+    }
+    if (_runtimeError case final error?) return (text: error, isError: true);
+    if (_didNotStart) {
+      return (text: l10n.visualizationCouldNotStart, isError: true);
+    }
+    if (_call.state == VisualizationState.accepted) {
+      return _everInitialized
+          ? null
+          : (text: l10n.visualizationPreparing, isError: false);
+    }
+    return (
+      text: widget.callDone
+          ? l10n.visualizationIncomplete
+          : l10n.visualizationDrawingPreview,
+      isError: false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (kIsWeb) return widget.toolRow(context);
+    final l10n = AppLocalizations.of(context)!;
+    final theme = context.conduitTheme;
+    final title = _call.title.trim().isEmpty
+        ? l10n.visualizationFallbackTitle
+        : _call.title.trim();
+    final status = _statusLine(l10n);
+    final page = _page;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: title,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: Spacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.labelSmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
+              ),
+            ),
+            if (_call.showsToolRow || _librariesUnavailable)
+              widget.toolRow(context),
+            if (_shows)
+              Padding(
+                padding: const EdgeInsets.only(top: Spacing.xs),
+                child: SizedBox(
+                  key: const ValueKey<String>('visualization-frame'),
+                  height: _height,
+                  child: page == null
+                      ? const SizedBox.expand()
+                      : _webView(page, title),
+                ),
+              ),
+            if (status != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Spacing.xs),
+                child: Text(
+                  status.text,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: status.isError ? theme.error : theme.textSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _webView(_Page page, String title) {
+    final origin = page.origin;
+    return HorizontalGestureExclusion(
+      excludePrioritizedGestures: true,
+      child: InAppWebView(
+        key: ValueKey<String>(origin),
+        gestureRecognizers: _gestures,
+        initialData: InAppWebViewInitialData(
+          data: visualizationHostPage(
+            title: title,
+            bridge: visualizationBridgeScript(
+              handlerName: page.handlerName,
+              token: page.token,
+            ),
+            deliverName: page.deliverName,
+          ),
+          baseUrl: WebUri(page.url.toString()),
+        ),
+        initialSettings: directMcpAppWebViewSettings(origin)
+          ..transparentBackground = true,
+        onWebViewCreated: (controller) => _onWebViewCreated(controller, page),
+        // Android loads the page without asking shouldOverrideUrlLoading, so
+        // its start is what marks it loaded there.
+        onLoadStart: (_, url) {
+          if (page == _page && url?.uriValue == page.url) {
+            _documentLoaded = true;
+          }
+        },
+        shouldOverrideUrlLoading: (_, action) async {
+          final url = action.request.url?.uriValue;
+          if (action.isForMainFrame == true) {
+            if (page == _page && url == page.url && !_documentLoaded) {
+              _documentLoaded = true;
+              return NavigationActionPolicy.ALLOW;
+            }
+            return NavigationActionPolicy.CANCEL;
+          }
+          // The sandboxed frame's own srcdoc document; it may go nowhere.
+          return url?.scheme == 'about'
+              ? NavigationActionPolicy.ALLOW
+              : NavigationActionPolicy.CANCEL;
+        },
+        shouldInterceptRequest: (_, request) async {
+          final url = request.url.uriValue;
+          if (url == page.url ||
+              const {'about', 'data', 'blob'}.contains(url.scheme)) {
+            return null;
+          }
+          return WebResourceResponse(
+            statusCode: 403,
+            reasonPhrase: 'Blocked',
+            headers: const {},
+            contentType: 'text/plain',
+            contentEncoding: 'utf-8',
+            data: Uint8List(0),
+          );
+        },
+        shouldInterceptAjaxRequest: (_, request) async {
+          request.action = AjaxRequestAction.ABORT;
+          return request;
+        },
+        shouldInterceptFetchRequest: (_, request) async {
+          request.action = FetchRequestAction.ABORT;
+          return request;
+        },
+        onCreateWindow: (_, _) async => false,
+        onPermissionRequest: (_, _) async =>
+            PermissionResponse(action: PermissionResponseAction.DENY),
+        onShowFileChooser: (_, _) async =>
+            ShowFileChooserResponse(handledByClient: true, filePaths: null),
+        onDownloadStarting: (_, _) async => DownloadStartResponse(
+          action: DownloadStartResponseAction.CANCEL,
+          handled: true,
+        ),
+      ),
+    );
+  }
+}
+
+String _randomHex(int bytes) {
+  final random = Random.secure();
+  return [
+    for (var i = 0; i < bytes; i++)
+      random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
+}

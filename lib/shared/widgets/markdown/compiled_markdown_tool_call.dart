@@ -51,6 +51,7 @@ class CompiledMarkdownToolCallData {
     List<Map<String, Object?>> mcpApps = const [],
     this.runningLabel = '',
     this.completedLabel = '',
+    this.toolId = '',
   }) : argumentEntries =
            List<CompiledMarkdownToolCallArgumentEntry>.unmodifiable(
              argumentEntries,
@@ -76,6 +77,9 @@ class CompiledMarkdownToolCallData {
   /// what it is doing and what it did, or empty without one.
   final String runningLabel;
   final String completedLabel;
+
+  /// The server's id for one of its own tools (`tool_id`), or empty.
+  final String toolId;
 
   /// [mcpApps] encoded once, for equality and weight: an app carries its whole
   /// tool result.
@@ -103,7 +107,8 @@ class CompiledMarkdownToolCallData {
       imageUrls.fold<int>(0, (sum, entry) => sum + entry.length) +
       _mcpAppsSignature.length +
       runningLabel.length +
-      completedLabel.length;
+      completedLabel.length +
+      toolId.length;
 
   Map<String, Object?> toMap() => <String, Object?>{
     'argumentsText': argumentsText,
@@ -120,6 +125,7 @@ class CompiledMarkdownToolCallData {
     'mcpApps': mcpApps,
     'runningLabel': runningLabel,
     'completedLabel': completedLabel,
+    'toolId': toolId,
   };
 
   factory CompiledMarkdownToolCallData.fromMap(Map<String, Object?> map) {
@@ -153,6 +159,7 @@ class CompiledMarkdownToolCallData {
       ],
       runningLabel: (map['runningLabel'] ?? '') as String,
       completedLabel: (map['completedLabel'] ?? '') as String,
+      toolId: (map['toolId'] ?? '') as String,
     );
   }
 
@@ -170,7 +177,8 @@ class CompiledMarkdownToolCallData {
         listEquals(other.imageUrls, imageUrls) &&
         other._mcpAppsSignature == _mcpAppsSignature &&
         other.runningLabel == runningLabel &&
-        other.completedLabel == completedLabel;
+        other.completedLabel == completedLabel &&
+        other.toolId == toolId;
   }
 
   @override
@@ -187,5 +195,6 @@ class CompiledMarkdownToolCallData {
     _mcpAppsSignature,
     runningLabel,
     completedLabel,
+    toolId,
   );
 }

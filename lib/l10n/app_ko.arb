@@ -5317,5 +5317,13 @@
   "chatShareUnavailableTemporary": "임시 채팅은 저장되지 않아 공유할 링크가 없습니다.",
   "chatShareUnavailableHermes": "Hermes 채팅에는 공유할 링크가 없습니다.",
   "chatShareUnavailableReadOnly": "이 채팅은 다른 사람의 것이므로 공유할 수 없습니다.",
-  "chatContextNotTaken": "이 모델은 노트, 지식, 웹 페이지를 사용할 수 없습니다. 보내려면 제거하세요."
+  "chatContextNotTaken": "이 모델은 노트, 지식, 웹 페이지를 사용할 수 없습니다. 보내려면 제거하세요.",
+  "visualizationFallbackTitle": "시각화",
+  "visualizationDrawingPreview": "미리보기를 그리는 중…",
+  "visualizationPreparing": "시각화를 준비하는 중…",
+  "visualizationIncomplete": "시각화가 완료되지 않았습니다.",
+  "visualizationInvalidArguments": "시각화 인수가 불완전하거나 잘못되었습니다.",
+  "visualizationCouldNotStart": "시각화를 시작할 수 없습니다.",
+  "visualizationLibrariesUnavailable": "Open WebUI 서버가 차트 라이브러리를 제공하지 않아 이 시각화를 그릴 수 없습니다.",
+  "visualizationSendMessageTitle": "시각화에서 이 메시지를 보낼까요?"
 }

@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
+import 'package:conduit_core/features/visualizations/visualization_call.dart'
+    show kRenderVisualizationToolId;
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:flutter/foundation.dart';
 
@@ -545,22 +547,16 @@ void _appendComposedCompiledMarkdownBlock(
 List<CompiledMarkdownDetailsBlock>? _groupableCompiledMarkdownDetailsItems(
   CompiledMarkdownBlock block,
 ) {
-  if (block is CompiledMarkdownDetailsBlock &&
-      _shouldGroupComposedCompiledMarkdownDetailsType(block.type)) {
+  if (block is CompiledMarkdownDetailsBlock && block.groupsAsToolCall) {
     return <CompiledMarkdownDetailsBlock>[block];
   }
   if (block is CompiledMarkdownDetailsGroup &&
       block.items.isNotEmpty &&
-      block.items.every(
-        (item) => _shouldGroupComposedCompiledMarkdownDetailsType(item.type),
-      )) {
+      block.items.every((item) => item.groupsAsToolCall)) {
     return block.items;
   }
   return null;
 }
-
-bool _shouldGroupComposedCompiledMarkdownDetailsType(String type) =>
-    type == 'tool_calls';
 
 CompiledMarkdownDetailsGroup _buildCompiledMarkdownDetailsGroup(
   List<CompiledMarkdownDetailsBlock> items,
@@ -972,6 +968,10 @@ class CompiledMarkdownDetailsData {
 
   bool get usesInlineExpansion => supportsInlineExpansion && isPending;
 
+  /// A call to Open WebUI's `render_visualization`, drawn in its place.
+  bool get isVisualization =>
+      toolCallData?.toolId == kRenderVisualizationToolId;
+
   bool get canExpand {
     if (kind != CompiledMarkdownDetailsKind.toolCall) {
       return hasBody;
@@ -1178,6 +1178,11 @@ class CompiledMarkdownDetailsBlock extends CompiledMarkdownBlock {
   bool get usesInlineExpansion => detailsData.usesInlineExpansion;
 
   CompiledMarkdownToolCallData? get toolCallData => detailsData.toolCallData;
+
+  /// Sits in a group with the tool calls next to it; a visualization stands
+  /// alone, as the web client shows it.
+  bool get groupsAsToolCall =>
+      type == 'tool_calls' && !detailsData.isVisualization;
 
   @override
   int get weight => blockId.length + detailsData.weight;

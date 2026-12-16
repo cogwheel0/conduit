@@ -22,7 +22,6 @@ const int markdownSynchronousCompileThreshold = 384;
 const int markdownSynchronousPrepareThreshold = 768;
 const Duration markdownWorkerIdleTimeout = Duration(seconds: 30);
 const int _markdownPrewarmPrepareBatchSize = 8;
-const Set<String> _groupableCompiledDetailTypes = {'tool_calls'};
 final _detailsAttributeUnescape = HtmlUnescape();
 
 enum MarkdownPrepareExecutionPath {
@@ -1221,10 +1220,7 @@ List<CompiledMarkdownBlock> _compileDocumentBlocks(
       continue;
     }
 
-    final shouldGroup = _groupableCompiledDetailTypes.contains(
-      detailBlock.type,
-    );
-    if (!shouldGroup) {
+    if (!detailBlock.groupsAsToolCall) {
       blocks.add(detailBlock);
       index += 1;
       continue;
@@ -1234,7 +1230,7 @@ List<CompiledMarkdownBlock> _compileDocumentBlocks(
     var lookahead = index + 1;
     while (lookahead < nodes.length) {
       final nextDetailBlock = _tryBuildCompiledDetailsBlock(nodes[lookahead]);
-      if (nextDetailBlock == null || nextDetailBlock.type != detailBlock.type) {
+      if (nextDetailBlock == null || !nextDetailBlock.groupsAsToolCall) {
         break;
       }
       groupedItems.add(nextDetailBlock);
@@ -1404,6 +1400,7 @@ CompiledMarkdownToolCallData _compileToolCallData(
     imageUrls: imageUrls,
     runningLabel: _decodeDetailAttribute(attributes['running_label']).trim(),
     completedLabel: _decodeDetailAttribute(attributes['display_label']).trim(),
+    toolId: _decodeDetailAttribute(attributes['tool_id']).trim(),
   );
 }
 
