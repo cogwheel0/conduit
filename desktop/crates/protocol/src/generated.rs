@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a2314e509ed1";
+pub const PROTOCOL_VERSION: &str = "wire-24504d00460d";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3280,6 +3280,74 @@ pub struct ToolCallDto {
     /// or `requires_approval`): kept in sight while its group is closed.
     #[serde(default)]
     pub waiting: bool,
+    /// The call is Open WebUI's `render_visualization` (0.13.4+): what to
+    /// draw inline in its place. Null for any other call. A host that does
+    /// not draw visualizations shows the call as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visualization: Option<VisualizationDto>,
+}
+
+/// Where a `VisualizationDto` stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VisualizationStateDto {
+    /// Its arguments may still stream, or the server has not accepted it:
+    /// show `VisualizationDto.html` with scripts off. Once the answer is no
+    /// longer running, it stays incomplete.
+    #[serde(rename = "streaming")]
+    Streaming,
+    /// The server accepted it: run `VisualizationDto.html` once.
+    #[serde(rename = "accepted")]
+    Accepted,
+    /// Its arguments cannot be read: say so, with no frame.
+    #[serde(rename = "invalid")]
+    Invalid,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A visualization the model drew with Open WebUI's `render_visualization`
+/// tool, read by the core (its decoder, safe cut and validation, as Open
+/// WebUI's web client reads one).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationDto {
+    /// The model's title, as written; empty until it streams in. It names
+    /// the region; hosts fall back to their word for a visualization.
+    #[serde(default)]
+    pub title: String,
+    /// `VisualizationStateDto.accepted`: the whole HTML fragment to run.
+    /// `VisualizationStateDto.streaming`: the part safe to show so far,
+    /// never to run. Empty when `state` is `VisualizationStateDto.invalid`.
+    /// Untrusted: shown only in an isolated frame.
+    #[serde(default)]
+    pub html: String,
+    /// It runs with Chart.js.
+    #[serde(default)]
+    pub chartjs: bool,
+    #[serde(default = "default_visualization_dto_state")]
+    pub state: VisualizationStateDto,
+    /// Show the call's tool row above it: it waits on the user's approval,
+    /// or it ended without running.
+    #[serde(default)]
+    pub shows_tool_row: bool,
+}
+
+impl Default for VisualizationDto {
+    fn default() -> Self {
+        Self {
+            title: Default::default(),
+            html: Default::default(),
+            chartjs: Default::default(),
+            state: default_visualization_dto_state(),
+            shows_tool_row: Default::default(),
+        }
+    }
+}
+
+fn default_visualization_dto_state() -> VisualizationStateDto {
+    VisualizationStateDto::Streaming
 }
 
 /// The status lines core words itself (the core's `ChatStatusPhrase`).
@@ -31249,6 +31317,7 @@ pub mod conformance {
         "ValvesDocument",
         "ValvesRef",
         "ValvesSave",
+        "VisualizationDto",
         "VoiceModel",
         "VoiceModelRef",
         "VoiceModels",
@@ -32112,6 +32181,7 @@ pub mod conformance {
             "ValvesDocument" => roundtrip::<super::ValvesDocument>(json),
             "ValvesRef" => roundtrip::<super::ValvesRef>(json),
             "ValvesSave" => roundtrip::<super::ValvesSave>(json),
+            "VisualizationDto" => roundtrip::<super::VisualizationDto>(json),
             "VoiceModel" => roundtrip::<super::VoiceModel>(json),
             "VoiceModelRef" => roundtrip::<super::VoiceModelRef>(json),
             "VoiceModels" => roundtrip::<super::VoiceModels>(json),

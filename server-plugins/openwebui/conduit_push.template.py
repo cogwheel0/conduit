@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.1.0
+version: 1.2.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -12,9 +12,10 @@ conduit_protocol: 1
 # Conduit Push for Open WebUI
 #
 # Sends Conduit push notifications when a reply finishes or fails, when
-# someone posts in a channel, and when a scheduled task finishes. Every
-# notification is encrypted here, on this server, to the receiving device's
-# own P-256 key (Web Push, RFC 8291). It is
+# someone posts in a channel, when a channel thread reply is addressed to
+# someone, and when a scheduled task finishes. Every notification is encrypted
+# here, on this server, to the receiving device's own P-256 key (Web Push,
+# RFC 8291). It is
 # then posted to that device's push endpoint: either the Conduit relay, which
 # forwards the ciphertext to Apple or Google, or the user's own UnifiedPush
 # distributor. Nothing between this server and the device can read it.
@@ -783,15 +784,21 @@ class Event:
         from open_webui.models.channels import Channels
         from open_webui.models.messages import Messages
 
+        async def read_message(id: str) -> Any:
+            try:
+                return await Messages.get_message_by_id(id, include_thread_replies=False)
+            except TypeError:
+                return await Messages.get_message_by_id(id)
+
         channel_id = _text(data.get("channel_id"))
-        try:
-            message = await Messages.get_message_by_id(message_id, include_thread_replies=False)
-        except TypeError:
-            message = await Messages.get_message_by_id(message_id)
+        message = await read_message(message_id)
         if message is None or _attr(message, "channel_id") != channel_id:
             return
-        if _attr(message, "parent_id"):
-            return  # Thread replies don't notify.
+        if _attr(_attr(message, "meta"), "model_id"):
+            # A model's reply: Open WebUI inserts it empty, as a message of
+            # whoever asked for it, and fills it in later. The message that
+            # asked has notified those it addressed already.
+            return
         channel = await Channels.get_channel_by_id(channel_id)
         if channel is None or _attr(channel, "deleted_at") or _attr(channel, "archived_at"):
             return
@@ -803,11 +810,21 @@ class Event:
         mentioned = {
             m.group(1) for m in _USER_MENTION.finditer(_text(_attr(message, "content")))
         }
+        addressed = None
+        thread = _text(_attr(message, "parent_id"))
+        if thread:
+            # A thread reply notifies whom Open WebUI's own channel.replied and
+            # channel.mentioned do: the author of the message it replies to, or
+            # else of the one the thread is under, and everyone it mentions.
+            addressed = set(mentioned)
+            target = await read_message(_text(_attr(message, "reply_to_id")) or thread)
+            if target is not None and _attr(target, "channel_id") == channel_id:
+                addressed.add(_text(_attr(target, "user_id")))
         recipients = list(
             dict.fromkeys(
                 uid
                 for uid, muted in ((_text(_attr(m, "user_id")), _attr(m, "is_channel_muted")) for m in members)
-                if not muted or uid in mentioned
+                if (addressed is None or uid in addressed) and (not muted or uid in mentioned)
             )
         )
         kind = _attr(channel, "type")

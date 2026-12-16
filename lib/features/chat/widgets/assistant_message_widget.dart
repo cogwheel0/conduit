@@ -118,6 +118,8 @@ import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
 
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
+    show VisualizationMessageScope;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
     show webEmbedCameFromOpenWebUiChat;
@@ -179,7 +181,13 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onLike;
   final VoidCallback? onDislike;
-  final FutureOr<void> Function(String suggestion)? onFollowUpSelected;
+
+  /// Sends a suggested follow-up, and says whether the chat took it.
+  final FutureOr<bool> Function(String suggestion)? onFollowUpSelected;
+
+  /// Sends what a visualization in the answer asks to, with nothing from the
+  /// composer, and says whether the chat took it.
+  final Future<bool> Function(String text)? onVisualizationMessage;
 
   /// The chat's citation numbering, which finds the sources of earlier turns
   /// this answer cites; without it, the answer shows only its own.
@@ -214,6 +222,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.onLike,
     this.onDislike,
     this.onFollowUpSelected,
+    this.onVisualizationMessage,
     this.citations,
     this.debugOnShellBuild,
     this.debugOnStreamingContentBuild,
@@ -342,28 +351,30 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   // press state handled by shared ChatActionButton
 
-  Future<void> _handleFollowUpTap(String suggestion) async {
+  /// Whether the chat took [suggestion].
+  Future<bool> _handleFollowUpTap(String suggestion) async {
     final trimmed = suggestion.trim();
     if (trimmed.isEmpty ||
         widget.readOnly ||
         _uiTreatsAsStreaming ||
         !_responseCompleted) {
-      return;
+      return false;
     }
     try {
       final onFollowUpSelected = widget.onFollowUpSelected;
       if (onFollowUpSelected != null) {
-        await onFollowUpSelected(trimmed);
-        return;
+        return await onFollowUpSelected(trimmed);
       }
       final container = ProviderScope.containerOf(context, listen: false);
       await sendMessageWithContainer(container, trimmed, null);
+      return true;
     } catch (err, stack) {
       DebugLogger.log(
         'Failed to send follow-up: $err',
         scope: 'chat/assistant',
       );
       debugPrintStack(stackTrace: stack);
+      return false;
     }
   }
 
@@ -942,6 +953,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         displayedContent,
         responseBuilder: responseBuilder,
         activeSources: activeSources,
+        output: _resolveActiveOutput(),
       );
       children.add(RepaintBoundary(child: markdownWidget));
     }
@@ -1556,6 +1568,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                       merged.content,
                       responseBuilder: null,
                       activeSources: const <ChatSourceReference>[],
+                      output: null,
                     ),
                   ),
                 ],
@@ -1997,6 +2010,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     String content, {
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> activeSources,
+    required List<Map<String, dynamic>>? output,
   }) {
     if (content.trim().isEmpty) {
       return const SizedBox.shrink();
@@ -2008,7 +2022,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final bodyTreatsAsStreaming = _uiTreatsAsStreaming;
 
     Widget buildDefault(BuildContext context) {
-      return StreamingMarkdownWidget(
+      final markdown = StreamingMarkdownWidget(
         content: processedContent,
         isStreaming: bodyTreatsAsStreaming,
         // Tokens should appear on the frame they arrive. The surrounding body
@@ -2020,6 +2034,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         onTapLink: _markdownLinkTapCallback,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,
+      );
+      // A visualization in the answer may send when a follow-up may.
+      final canSend =
+          !widget.readOnly && !bodyTreatsAsStreaming && _responseCompleted;
+      return VisualizationMessageScope(
+        output: output,
+        send: canSend ? widget.onVisualizationMessage : null,
+        child: markdown,
       );
     }
 
@@ -2068,6 +2090,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
     return embeds;
   }
+
+  List<Map<String, dynamic>>? _resolveActiveOutput() =>
+      _activeVersionIndex >= 0 &&
+          _activeVersionIndex < widget.message.versions.length
+      ? widget.message.versions[_activeVersionIndex].output
+      : widget.message.output;
 
   List<ChatSourceReference> _resolveActiveSources() {
     if (_activeVersionIndex >= 0 &&

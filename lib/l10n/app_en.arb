@@ -12815,5 +12815,37 @@
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {
     "description": "Shown when a message is not sent because notes, knowledge or web pages are attached (with #, the + menu, Share or Shortcuts) and the model it goes to cannot use them: a LibreChat model, a Hermes agent, or a Direct or Apple model on the device. The draft and its attachments stay. Not tied to one screen: any send that is refused for this reason shows it."
+  },
+  "visualizationFallbackTitle": "Visualization",
+  "@visualizationFallbackTitle": {
+    "description": "Names a chart or diagram the model drew inline in an answer (Open WebUI's render_visualization tool) while its title has not arrived; also its accessible name then."
+  },
+  "visualizationDrawingPreview": "Drawing preview…",
+  "@visualizationDrawingPreview": {
+    "description": "Under a chart or diagram in an answer while the model is still writing it: what has arrived is shown, without running it yet."
+  },
+  "visualizationPreparing": "Preparing visualization…",
+  "@visualizationPreparing": {
+    "description": "Under a chart or diagram in an answer once the server accepted it, while it starts."
+  },
+  "visualizationIncomplete": "Visualization incomplete.",
+  "@visualizationIncomplete": {
+    "description": "Under a chart or diagram in an answer whose call ended without the server accepting it: only the part that arrived is shown."
+  },
+  "visualizationInvalidArguments": "Visualization arguments are incomplete or invalid.",
+  "@visualizationInvalidArguments": {
+    "description": "Under a chart or diagram in an answer whose content from the model cannot be read."
+  },
+  "visualizationCouldNotStart": "Visualization could not start.",
+  "@visualizationCouldNotStart": {
+    "description": "Under a chart or diagram in an answer whose frame did not start within a few seconds."
+  },
+  "visualizationLibrariesUnavailable": "Couldn't load the chart libraries, so this visualization can't be drawn.",
+  "@visualizationLibrariesUnavailable": {
+    "description": "In place of a chart or diagram in an answer when the scripts it is drawn with could not be loaded from the user's Open WebUI server: the connection failed, or the server does not serve them. The tool call row stays above it. They are tried again when the chart comes back on screen."
+  },
+  "visualizationSendMessageTitle": "Send this message from the visualization?",
+  "@visualizationSendMessageTitle": {
+    "description": "Title of the confirmation shown when a chart or diagram in an answer asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
   }
 }
