@@ -70,6 +70,25 @@ void main() {
       });
     });
 
+    // The device's notification ledger outlives the app: an alert that reused
+    // an earlier run's key would be refused as already shown.
+    test('a prompt that opens again after a restart alerts under a key of '
+        'its own', () {
+      fakeAsync((async) {
+        start();
+        alerts.onChange(_session);
+        async.elapse(WaitingAlerts.defaultGrace);
+        final before = raised.single.dedupKey;
+        alerts.dispose();
+        async.elapse(const Duration(minutes: 3));
+        start();
+        alerts.onChange(_session);
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised.single.dedupKey).not((it) => it.equals(before));
+        check(raised.single.dedupKey).startsWith('hermes:conn-1|waiting:');
+      });
+    });
+
     test('a prompt answered within the grace raises nothing', () {
       fakeAsync((async) {
         start();
@@ -145,7 +164,7 @@ void main() {
       );
     }
 
-    AppNotification alert() => appNotificationForWaitingPrompt(_session, 1);
+    AppNotification alert() => appNotificationForWaitingPrompt(_session, '1');
 
     test('is held back while its chat shows', () async {
       final shown = router(
@@ -198,12 +217,42 @@ void main() {
       final taken = ['post:1', 'cancel:1:${first.dedupKey}'];
       check(effects).deepEquals(taken);
 
-      final second = appNotificationForWaitingPrompt(_session, 2);
+      final second = appNotificationForWaitingPrompt(_session, '2');
       await background.withdrawWaiting(second.dedupKey);
       check(await background.route(second))
           .equals(NotificationSurface.suppressed);
       check(effects).deepEquals(taken);
     });
+  });
+
+  test('a notification whose take-back failed is taken back with the next '
+      'one', () async {
+    final effects = <String>[];
+    final delivery = _Delivery(effects);
+    final background = NotificationRouter(
+      readSettings: () => _settings,
+      readActiveView: () => const ActiveView(),
+      isAppForeground: () => false,
+      localNotifications: delivery,
+      sound: _Sound(),
+      showInAppBanner: (_) {},
+      onChannelUnread: (_) {},
+      scopeNotificationsEnabled: (_) => true,
+    );
+    final first = appNotificationForWaitingPrompt(_session, '1');
+    final second = appNotificationForWaitingPrompt(_session, '2');
+    await background.route(first);
+    await background.route(second);
+    delivery.failingCancels = 1;
+    await background.withdrawWaiting(first.dedupKey);
+    check(effects).deepEquals(['post:1', 'post:2']);
+    await background.withdrawWaiting(second.dedupKey);
+    check(effects).deepEquals([
+      'post:1',
+      'post:2',
+      'cancel:2:${second.dedupKey}',
+      'cancel:1:${first.dedupKey}',
+    ]);
   });
 
   group('the Open WebUI prompts', () {
@@ -477,6 +526,9 @@ final class _Delivery implements NotificationDeliveryPort {
   final List<String> effects;
   var _id = 0;
 
+  /// How many cancels fail from now on.
+  var failingCancels = 0;
+
   @override
   int nextNotificationId() => ++_id;
 
@@ -488,8 +540,13 @@ final class _Delivery implements NotificationDeliveryPort {
   }) async => effects.add('post:$id');
 
   @override
-  Future<void> cancel(int id, {required String tag}) async =>
-      effects.add('cancel:$id:$tag');
+  Future<void> cancel(int id, {required String tag}) async {
+    if (failingCancels > 0) {
+      failingCancels--;
+      throw StateError('not taken back');
+    }
+    effects.add('cancel:$id:$tag');
+  }
 }
 
 final class _Sound implements NotificationSoundPort {

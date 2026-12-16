@@ -91,7 +91,10 @@ NotificationRouter notificationRouter(Ref ref) {
 /// ([hermesPushCovers]: the watch and the plugin's version as the turn
 /// started, and on a dashboard its wire, from [sessionAuthority]). An Open WebUI reply pushes only when the account notifies
 /// for all chats: with [PushOrigin.conduit] the server pushes a reply only
-/// to a request Conduit sent, which the app cannot tell from the event.
+/// to a request Conduit sent, which the app cannot tell from the event. A
+/// chat waiting for the user pushes only where the subscription asks for
+/// `waiting` (a Hermes plugin that sends it), and then exactly when a reply
+/// in that session would.
 @visibleForTesting
 bool pushCoversNotification(
   PushState? push,
@@ -100,15 +103,13 @@ bool pushCoversNotification(
   bool? Function(String connectionId)? sessionAuthority,
 }) {
   if (push == null || !push.enabled) return false;
-  // No server pushes that a chat waits yet: the app subscribes Hermes to it
-  // once the plugin can send it (#1798, stage 4), and Open WebUI has no
-  // event for it.
-  if (notification.kind == NotificationKind.chatWaiting) return false;
   final target = push.targets[notification.scope];
   if (target == null ||
       target.optedOut ||
       (target.status != PushStatus.on &&
-          target.status != PushStatus.updateAvailable)) {
+          target.status != PushStatus.updateAvailable) ||
+      (notification.kind == NotificationKind.chatWaiting &&
+          !target.events.contains('waiting'))) {
     return false;
   }
   return switch (target.target) {

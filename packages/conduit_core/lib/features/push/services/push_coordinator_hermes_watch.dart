@@ -98,6 +98,16 @@ extension on PushCoordinator {
       final version = (await backend.probe()).pluginVersion;
       if (version == null || stale()) return;
       _setTarget(target.scope, (t) => t.copyWith(pluginVersion: version));
+      // An upgrade may push a kind more (`waiting`), a rollback one less.
+      final record = _record(target.scope);
+      if (record.sid != null &&
+          !record.optedOut &&
+          !const ListEquality<String>().equals(
+            record.events,
+            _eventsFor(target),
+          )) {
+        unawaited(_reconcile(target));
+      }
     } catch (error) {
       PushCoordinator._log('push-hermes-version-read-failed', error);
     } finally {

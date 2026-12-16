@@ -8,11 +8,7 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
-import 'package:conduit_core/features/notifications/models/app_notification.dart'
-    show NotificationKind;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
-import 'package:conduit_core/features/notifications/services/notification_policy.dart'
-    show notificationKindEnabled;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_subscription_record.dart';
@@ -21,6 +17,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
+import 'package:conduit_core/features/push/services/push_events.dart';
 import 'package:conduit_core/features/push/services/hermes_watch_clients.dart';
 import 'package:conduit_core/features/push/services/push_relay_client.dart';
 import 'package:conduit_core/features/push/services/push_settings_store.dart';
@@ -133,7 +130,9 @@ class PushCoordinator extends _$PushCoordinator {
               previous.notificationScheduledEnabled !=
                   next.notificationScheduledEnabled ||
               previous.notificationOpenWebUiScheduledEnabled !=
-                  next.notificationOpenWebUiScheduledEnabled)) {
+                  next.notificationOpenWebUiScheduledEnabled ||
+              previous.notificationWaitingEnabled !=
+                  next.notificationWaitingEnabled)) {
         _onEventsChanged();
       }
       _scheduleDisplayConfig();
@@ -1115,7 +1114,7 @@ class PushCoordinator extends _$PushCoordinator {
       if (!probe.isReady) {
         throw _Stop(probe.status, failure: probe.failure, probe: probe);
       }
-      final events = _eventsFor(target);
+      final events = _eventsFor(target, pluginVersion: probe.pluginVersion);
       final needTest = forceTest || record.verifiedAt == null;
       final needSubscribe =
           needTest ||
@@ -2147,21 +2146,13 @@ class PushCoordinator extends _$PushCoordinator {
     );
   }
 
-  List<String> _eventsFor(PushTarget target) {
-    final app = ref.read(appSettingsProvider);
-    return [
-      if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
-      if (target.kind == PushTargetKind.openWebUi &&
-          app.notificationChannelEnabled)
-        'channel',
-      if (notificationKindEnabled(
-        NotificationKind.scheduledTask,
-        app,
-        scope: target.scope,
-      ))
-        'cron',
-    ];
-  }
+  List<String> _eventsFor(PushTarget target, {String? pluginVersion}) =>
+      pushSubscriptionEvents(
+        target,
+        ref.read(appSettingsProvider),
+        pluginVersion:
+            pluginVersion ?? state.targets[target.scope]?.pluginVersion,
+      );
 
   /// Whether [target]'s notifications switch is off: an Open WebUI
   /// account's own, or the device-level one for a Hermes connection (see
@@ -2339,6 +2330,7 @@ class PushCoordinator extends _$PushCoordinator {
         notificationsOff: t.notificationsOff,
         verifiedAt: record.verifiedAt,
         transport: record.transport,
+        events: record.events ?? const <String>[],
         serverVersion: probe?.serverVersion ?? t.serverVersion,
         pluginVersion: probe?.pluginVersion ?? t.pluginVersion,
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
@@ -2392,6 +2384,7 @@ class PushCoordinator extends _$PushCoordinator {
       optedOut: record.optedOut,
       verifiedAt: record.verifiedAt,
       transport: record.transport,
+      events: record.events ?? const <String>[],
     );
   }
 

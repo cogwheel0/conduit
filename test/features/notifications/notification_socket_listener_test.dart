@@ -696,6 +696,7 @@ void main() {
       bool enabled = true,
       PushOrigin origin = PushOrigin.conduit,
       String pluginVersion = '1.1.1',
+      List<String> events = const ['reply', 'reply_failed'],
     }) => PushState(
       enabled: enabled,
       targets: {
@@ -705,6 +706,7 @@ void main() {
           optedOut: optedOut,
           origin: origin,
           pluginVersion: pluginVersion,
+          events: events,
         ),
       },
     );
@@ -748,6 +750,49 @@ void main() {
       watches.startTurn('conn-1', 's-3');
       watches.record('conn-1', 's-3', ttl: const Duration(hours: 6));
       check(covers(authority: true, id: 's-3')).isFalse();
+    });
+
+    // The plugin decides the prompt against the watch it held as the turn's
+    // run started, as it does the reply: one of the two alerts, never none.
+    test('a waiting Hermes chat counts as pushed exactly as its reply', () {
+      final target = hermes(HermesBackendMode.desktopGateway);
+      final waiting = turn.copyWith(
+        kind: NotificationKind.chatWaiting,
+        dedupKey: 'hermes:conn-1|waiting:local:1:hermes:conn-1:approval-1',
+      );
+      bool covers(String session, {List<String>? events}) =>
+          pushCoversNotification(
+            pushWith(
+              target,
+              events: events ?? const ['reply', 'reply_failed', 'waiting'],
+            ),
+            waiting.copyWith(sourceId: session),
+            watches: watches,
+            sessionAuthority: (_) => true,
+          );
+      // Watched before its run started: the push stands in for the alert.
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.startTurn('conn-1', 's-1');
+      check(covers('s-1')).isTrue();
+      // Watched only after: the app alerts by itself.
+      watches.startTurn('conn-1', 's-2');
+      watches.record('conn-1', 's-2', ttl: const Duration(hours: 6));
+      check(covers('s-2')).isFalse();
+      // Not subscribed (an older plugin, or the switch was off then).
+      check(covers('s-1', events: const ['reply', 'reply_failed'])).isFalse();
+    });
+
+    test('an Open WebUI chat waiting is never left to a push', () {
+      final push = pushWith(
+        const OpenWebUiPushTarget(accountId: 'acct-1', label: 'Ada'),
+        origin: PushOrigin.any,
+      );
+      final frame = turn.copyWith(
+        kind: NotificationKind.chatWaiting,
+        scope: 'owui:acct-1',
+        sourceId: 'c1',
+      );
+      check(pushCoversNotification(push, frame, watches: watches)).isFalse();
     });
 
     test('nothing pushes unless push is on for the scope', () {

@@ -143,13 +143,23 @@ bool hermesPushCovers({
 
 /// Whether a plugin reporting [pluginVersion] pushes a watched session
 /// whatever platform Hermes runs it as ([kHermesPluginWatchesAnySession]).
-bool hermesPluginWatchesAnySession(String? pluginVersion) {
+bool hermesPluginWatchesAnySession(String? pluginVersion) =>
+    _hermesPluginAtLeast(pluginVersion, kHermesPluginWatchesAnySession);
+
+/// The first plugin version that pushes `waiting`, a chat waiting for the
+/// person's answer. Older ones drop a kind they don't know.
+const String kHermesPluginPushesWaiting = '1.1.0';
+
+/// Whether a plugin reporting [pluginVersion] pushes `waiting`
+/// ([kHermesPluginPushesWaiting]).
+bool hermesPluginPushesWaiting(String? pluginVersion) =>
+    _hermesPluginAtLeast(pluginVersion, kHermesPluginPushesWaiting);
+
+bool _hermesPluginAtLeast(String? pluginVersion, String first) {
   final version = pluginVersion == null
       ? null
       : ReleaseVersion.tryParse(pluginVersion);
-  return version != null &&
-      version.compareTo(ReleaseVersion.parse(kHermesPluginWatchesAnySession)) >=
-          0;
+  return version != null && version.compareTo(ReleaseVersion.parse(first)) >= 0;
 }
 
 /// What [connectionId]'s dashboard socket said in its `gateway.ready` about a

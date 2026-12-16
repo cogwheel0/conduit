@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -66,21 +67,23 @@ void announceWaitingPrompt(dynamic ref, WaitingPromptChange change) {
   if (!changes.isClosed) changes.add(change);
 }
 
-/// The alert for [prompt], the [sequence]th this process raised. Its text is
-/// the chat's title and the device's own line: a prompt's words never reach
-/// a notification. No push shares its key (the app cannot know the server's
-/// request id), so in the background a push that covers the chat stands in
-/// for it.
+/// The alert for [prompt], raised as its [opening]: a key no other alert
+/// had, in this run or an earlier one, since the device's notification
+/// ledger outlives the app and refuses a key it holds. Its text is the
+/// chat's title and the device's own line: a prompt's words never reach a
+/// notification. No push shares its key (Hermes names a waiting push by an
+/// id only its plugin sees), so in the background a push that covers the
+/// chat stands in for it.
 AppNotification appNotificationForWaitingPrompt(
   WaitingPromptOpened prompt,
-  int sequence,
+  String opening,
 ) => AppNotification(
   kind: NotificationKind.chatWaiting,
   scope: prompt.scope.value,
   title: prompt.title ?? '',
   body: '',
   sourceId: prompt.chatId,
-  dedupKey: prompt.scope.dedupKey('waiting:local:$sequence:${prompt.key}'),
+  dedupKey: prompt.scope.dedupKey('waiting:local:$opening:${prompt.key}'),
   group: prompt.group,
   sharesPushDedupKey: false,
 );
@@ -127,7 +130,10 @@ final class WaitingAlerts {
         }
         _waiting[key] = Timer(grace, () {
           _waiting.remove(key);
-          final alert = appNotificationForWaitingPrompt(change, ++_sequence);
+          final alert = appNotificationForWaitingPrompt(
+            change,
+            '${clock.now().microsecondsSinceEpoch}.${++_sequence}',
+          );
           _raised[key] = alert.dedupKey;
           raise(alert);
         });

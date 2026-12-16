@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
@@ -151,20 +152,42 @@ class NotificationRouter {
   final Map<String, int> _waitingPosted = <String, int>{};
   final Set<String> _waitingWithdrawn = <String>{};
 
+  /// Posted waiting alerts to take back: each stays until the platform has
+  /// taken it, and one that failed is tried again with the next.
+  final Set<String> _waitingToCancel = <String>{};
+
   /// Takes back the alert [dedupKey] raised for a prompt that is answered:
   /// its system notification, or the one still on its way. A banner is
   /// left to go by itself. A reply's notification in the same chat stays.
   Future<void> withdrawWaiting(String dedupKey) async {
-    final id = _waitingPosted.remove(dedupKey);
-    if (id == null) {
+    if (_waitingPosted.containsKey(dedupKey)) {
+      _waitingToCancel.add(dedupKey);
+    } else {
       _waitingWithdrawn.add(dedupKey);
       // One shown as a banner, or not at all, never posts.
       if (_waitingWithdrawn.length > 200) {
         _waitingWithdrawn.remove(_waitingWithdrawn.first);
       }
-      return;
     }
-    await _localNotifications.cancel(id, tag: dedupKey);
+    for (final key in [
+      dedupKey,
+      ..._waitingToCancel.difference({dedupKey}),
+    ]) {
+      final id = _waitingPosted[key];
+      if (id == null || !_waitingToCancel.contains(key)) continue;
+      try {
+        await _localNotifications.cancel(id, tag: key);
+      } catch (error) {
+        DebugLogger.warning(
+          'waiting-alert-cancel-failed',
+          scope: 'notifications/router',
+          data: <String, Object?>{'errorType': error.runtimeType.toString()},
+        );
+        continue;
+      }
+      _waitingPosted.remove(key);
+      _waitingToCancel.remove(key);
+    }
   }
 
   /// Sign-outs so far, of everything and by scope.

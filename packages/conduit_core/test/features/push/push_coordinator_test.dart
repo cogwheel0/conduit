@@ -30,6 +30,7 @@ import 'package:test/test.dart';
 
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
+part 'support/push_coordinator_waiting_tests.dart';
 
 void main() {
   late _Harness h;
@@ -1825,6 +1826,7 @@ void main() {
   });
 
   _hermesWatchClientTests();
+  _hermesWaitingTests();
 
   group('Hermes', () {
     test('nothing is watched while push is off', () async {

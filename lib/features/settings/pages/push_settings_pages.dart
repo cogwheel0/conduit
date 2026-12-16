@@ -9,8 +9,12 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
     show kConduitHermesPluginPinned;
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
     show kConduitPushFunctionId;
+import 'package:conduit_core/features/push/services/push_events.dart'
+    show pushHermesPluginNeedsWaitingUpdate;
 import 'package:conduit_core/ports/push_platform_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -48,11 +52,13 @@ class PushTargetPageState {
 String _encoded(String scope) => Uri.encodeComponent(scope);
 
 /// The rows of one push target's status: what it means, and for Hermes the
-/// command to run.
+/// command to run, or the update its plugin needs to push a chat waiting
+/// for the user while [waitingEnabled].
 NativeSheetSectionConfig _statusSection(
   AppLocalizations l10n,
-  PushTargetState target,
-) {
+  PushTargetState target, {
+  required bool waitingEnabled,
+}) {
   final scope = _encoded(target.scope);
   final command = target.status == PushStatus.needsHermesPlugin
       ? target.hermesInstallCommand
@@ -62,6 +68,11 @@ NativeSheetSectionConfig _statusSection(
     // repository publishes now.
     footer: command != null && !kConduitHermesPluginPinned
         ? l10n.pushHermesCommandLatest
+        : pushHermesPluginNeedsWaitingUpdate(
+            target,
+            waitingEnabled: waitingEnabled,
+          )
+        ? l10n.pushHermesPluginUpdateForWaiting
         : null,
     items: [
       NativeSheetItemConfig(
@@ -244,6 +255,7 @@ NativeSheetDetailConfig buildPushTargetPage(
   required PushTargetState target,
   required String title,
   required bool pushEnabled,
+  bool waitingEnabled = false,
   PushTargetPageState page = const PushTargetPageState(),
 }) {
   final scope = _encoded(target.scope);
@@ -261,7 +273,7 @@ NativeSheetDetailConfig buildPushTargetPage(
     title: title,
     announcement: testResult ?? page.notice,
     sections: [
-      _statusSection(l10n, target),
+      _statusSection(l10n, target, waitingEnabled: waitingEnabled),
       ?action,
       NativeSheetSectionConfig(
         // A test that went through says so; one that didn't, in its group.
@@ -533,6 +545,9 @@ class PushSettingsPages extends SettingsPageModule {
           target: target,
           title: pushTargetTitle(l10n, target.target, _accounts),
           pushEnabled: push.enabled,
+          waitingEnabled: _ref
+              .read(appSettingsProvider)
+              .notificationWaitingEnabled,
           page: _pages[scope] ?? const PushTargetPageState(),
         ),
         detailSheets: _unknown([
