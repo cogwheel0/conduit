@@ -15,6 +15,7 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -197,8 +198,14 @@ class _RecordingNavigator implements NotificationTapNavigator {
   Future<PrimarySwitchResult> useLibreChatForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   }) async {
     libreChatSwitches.add((accountId, force));
+    // As the switcher does: a switch waits its turn behind the ones queued
+    // before it, then asks whether the account it was asked over is still
+    // in charge.
+    if (force) await forcedTurn?.future;
+    if (!(stillFrom?.call() ?? true)) throw const AccountChangeSuperseded();
     final result = libreChatResults.removeAt(0);
     if (result == PrimarySwitchResult.done) onLibreChatDone(accountId);
     return result;
@@ -224,6 +231,10 @@ class _RecordingNavigator implements NotificationTapNavigator {
   /// When set, the confirmation waits for it, as the dialog waits for the
   /// person.
   Completer<bool>? confirmGate;
+
+  /// When set, a forced switch's turn waits for it, as one queued behind
+  /// another switch does.
+  Completer<void>? forcedTurn;
 
   @override
   Future<bool> confirmSwitchStopsReply() async {
@@ -839,6 +850,35 @@ void main() {
       check(navigator.libreChatSwitches)
           .deepEquals([('lc-2', false), ('lc-3', false)]);
       check(navigator.calls).deepEquals(['confirm', 'librechat:conv-3']);
+    });
+
+    test('a forced switch queued behind another tap\'s switch stops at its '
+        'turn when the account in charge changed', () async {
+      final router = build(
+        libreChat: true,
+        activeLibreChatId: 'lc-1',
+        libreChatResults: [
+          PrimarySwitchResult.blockedByActiveReply,
+          PrimarySwitchResult.done,
+        ],
+      );
+      navigator
+        ..confirmAnswer = true
+        ..forcedTurn = Completer<void>();
+      final first = router.openTap(
+        tap(NotificationKind.chatCompletion, 'conv-2', scope: 'librechat:lc-2'),
+      );
+      await pumpEventQueue();
+      // Confirmed, and queued: another tap's switch takes the tab first.
+      container.read(_libreChatAccount.notifier).use('lc-3');
+      navigator.forcedTurn!.complete();
+      await first;
+
+      check(navigator.libreChatSwitches)
+          .deepEquals([('lc-2', false), ('lc-2', true)]);
+      // It stopped quietly: no chat opened, no error shown.
+      check(navigator.calls).deepEquals(['confirm']);
+      check(container.read(_libreChatAccount)?.id).equals('lc-3');
     });
 
     test('an account no longer here says so', () async {

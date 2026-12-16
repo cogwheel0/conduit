@@ -17,6 +17,7 @@ import 'package:conduit_core/features/notifications/services/cp1_notification_ma
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -145,9 +146,12 @@ abstract interface class NotificationTapNavigator {
 
   /// Gives the Chats tab to LibreChat with [accountId] in use, as the
   /// Accounts page does. [force] stops a reply still being written.
+  /// [stillFrom] is asked at the switch's turn, as
+  /// [PrimaryAccountSwitcher.useLibreChat] asks it.
   Future<PrimarySwitchResult> useLibreChatForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   });
 
   /// Opens chat [conversationId] of the LibreChat account in use.
@@ -431,8 +435,16 @@ class NotificationTapRouter {
         if (!_ref.mounted || _ref.read(primaryAccountProvider) != from) {
           return false;
         }
-        result = await _navigator.useLibreChatForChats(accountId, force: true);
+        // Asked again at the switch's turn: one queued or running ahead of
+        // it may still change the account in charge.
+        result = await _navigator.useLibreChatForChats(
+          accountId,
+          force: true,
+          stillFrom: () => _ref.read(primaryAccountProvider) == from,
+        );
       }
+    } on AccountChangeSuperseded {
+      return false;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'primary-switch-failed',

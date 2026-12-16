@@ -1512,7 +1512,7 @@ class NativeSheetHydrationService {
     final pushSections = buildNativePushSections(
       l10n,
       _ref.read(pushStateIfUsedProvider),
-      localAlerts: _ref.read(localAlertsBackendsProvider),
+      localAlerts: drawLocalAlerts(_ref),
       android: defaultTargetPlatform == TargetPlatform.android,
       advanced: s.advancedFeaturesEnabled,
       distributors: _pushDistributors,

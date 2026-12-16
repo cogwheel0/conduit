@@ -219,9 +219,10 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   Future<PrimarySwitchResult> useLibreChatForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   }) => _ref
       .read(primaryAccountSwitcherProvider)
-      .useLibreChat(accountId, force: force);
+      .useLibreChat(accountId, force: force, stillFrom: stillFrom);
 
   @override
   Future<void> openLibreChatConversation(

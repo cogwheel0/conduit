@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -90,25 +91,34 @@ void main() {
     ]);
   });
 
-  test('a page drawn while the accounts still load is told to draw again '
-      'once they have', () async {
-    final accounts = Completer<LibreChatRegistry>();
-    final container = ProviderContainer(
-      overrides: [
-        effectiveDirectConnectionProfilesProvider.overrideWithValue(
-          const AsyncData([]),
-        ),
-        deviceDirectConnectionProfilesFutureProvider.overrideWith(
-          (ref) async => const [],
-        ),
-        libreChatRegistryProvider.overrideWith(() => _Loading(accounts)),
-      ],
-    );
-    addTearDown(container.dispose);
-    check(container.read(localAlertsBackendsProvider)).isEmpty();
+  group('a Notifications page drawn while things load', () {
+    late Completer<LibreChatRegistry> accounts;
+    late Completer<OpenWebUiDirectConnectionsSnapshot?> serverSaved;
+    late ProviderContainer container;
 
-    final loaded = localAlertsLoaded(container);
-    accounts.complete(
+    setUp(() {
+      accounts = Completer<LibreChatRegistry>();
+      serverSaved = Completer<OpenWebUiDirectConnectionsSnapshot?>();
+      container = ProviderContainer(
+        overrides: [
+          effectiveDirectConnectionProfilesProvider.overrideWith(
+            (ref) => AsyncData(ref.watch(_effective)),
+          ),
+          deviceDirectConnectionProfilesFutureProvider.overrideWith(
+            (ref) async => const [],
+          ),
+          openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionsProvider.overrideWith(
+            () => _ServerSaved(serverSaved),
+          ),
+          libreChatRegistryProvider.overrideWith(() => _Loading(accounts)),
+        ],
+      );
+      addTearDown(container.dispose);
+      serverSaved.complete(null);
+    });
+
+    void accountsLoad() => accounts.complete(
       const LibreChatRegistry(
         accounts: [
           LibreChatAccount(
@@ -119,13 +129,77 @@ void main() {
         ],
       ),
     );
-    check(await loaded).isTrue();
-    check(container.read(localAlertsBackendsProvider))
-        .deepEquals([LocalAlertsBackend.libreChat]);
 
-    // Loaded already: nothing to draw again.
-    check(await localAlertsLoaded(container)).isFalse();
+    test('is told to draw again once they have', () async {
+      check(drawLocalAlerts(container)).isEmpty();
+      final loaded = localAlertsLoaded(container);
+      accountsLoad();
+      check(await loaded).isTrue();
+      check(drawLocalAlerts(container))
+          .deepEquals([LocalAlertsBackend.libreChat]);
+
+      // Drawn with them already: nothing to draw again.
+      check(await localAlertsLoaded(container)).isFalse();
+    });
+
+    test('draws again for what loaded before the wait began', () async {
+      check(drawLocalAlerts(container)).isEmpty();
+      // Loaded while the page was being sent, before the wait.
+      accountsLoad();
+      await pumpEventQueue();
+      check(await localAlertsLoaded(container)).isTrue();
+    });
   });
+
+  test('a page drawn before the server-saved Direct connections arrive '
+      'waits for them', () async {
+    final serverSaved = Completer<OpenWebUiDirectConnectionsSnapshot?>();
+    final container = ProviderContainer(
+      overrides: [
+        effectiveDirectConnectionProfilesProvider.overrideWith(
+          (ref) => AsyncData(ref.watch(_effective)),
+        ),
+        deviceDirectConnectionProfilesFutureProvider.overrideWith(
+          (ref) async => const [],
+        ),
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+        openWebUiDirectConnectionsProvider.overrideWith(
+          () => _ServerSaved(serverSaved),
+        ),
+        libreChatRegistryProvider.overrideWith(() => _Registry(const [])),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(container.read(localAlertsBackendsProvider)).isEmpty();
+
+    final loaded = localAlertsLoaded(container);
+    await pumpEventQueue();
+    // The account's server answers with a saved Direct connection.
+    container.read(_effective.notifier).show([_ollama()]);
+    serverSaved.complete(null);
+    check(await loaded).isTrue();
+  });
+}
+
+/// The effective Direct profiles, which a test fills in.
+final _effective = NotifierProvider<_Effective, List<DirectConnectionProfile>>(
+  _Effective.new,
+);
+
+final class _Effective extends Notifier<List<DirectConnectionProfile>> {
+  @override
+  List<DirectConnectionProfile> build() => const [];
+
+  void show(List<DirectConnectionProfile> profiles) => state = profiles;
+}
+
+final class _ServerSaved extends OpenWebUiDirectConnectionsController {
+  _ServerSaved(this.snapshot);
+
+  final Completer<OpenWebUiDirectConnectionsSnapshot?> snapshot;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() => snapshot.future;
 }
 
 final class _Loading extends LibreChatRegistryController {
