@@ -503,7 +503,7 @@ void main() {
           }),
         );
 
-        // The same card, the same request.
+        // The same card, the same request, put again with the lock.
         show(
           waitingOn(<String, Object?>{
             'kind': 'clarification',
@@ -513,9 +513,17 @@ void main() {
           }),
         );
         await pumpEventQueue();
-        check(asked()).length.equals(1);
+        check(asked().map((r) => r.requestId))
+            .deepEquals(<String>[put.requestId, put.requestId]);
+        check(
+          ((asked().last.detail['questions'] as List).first as Map)['locked'],
+        ).equals(true);
+        check(
+          ((ui.pending.single.detail['questions'] as List).first
+              as Map)['locked'],
+        ).equals(true);
 
-        // The page still shows the question as it was asked, and answers it.
+        // A page that has not drawn the lock yet still answers it.
         final took = await cards.answer(
           HermesDecisionAnswer(
             requestId: put.requestId,
