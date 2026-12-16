@@ -161,6 +161,53 @@ void main() {
     expect(published, ['Ash']);
   });
 
+  // A save starts during every read: none can be trusted, and the refresh
+  // says it ran out, unlike one whose session or note changed.
+  test('a refresh whose every read overlaps a save says it ran out', () async {
+    final state = NoteEditorPersistence()..savedMarkdown = 'seed';
+    Future<NoteSaveResult> saveTyped(String text) {
+      final draft = (title: title, markdown: text);
+      return state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: draft,
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => true,
+        currentPage: () => true,
+        readDraft: () => draft,
+        persist: (_) async => note,
+        accept: (_) {},
+        readStored: () async => null,
+        missing: (_) {},
+      );
+    }
+
+    final saves = <Future<NoteSaveResult>>[];
+    final result = await state.refresh(
+      hadDraft: false,
+      session: () => true,
+      target: () => null,
+      save: () async {},
+      pull: () async {},
+      reconcile: () async {},
+      read: () async {
+        saves.add(saveTyped('typed ${saves.length}'));
+        return note;
+      },
+      recover: () async => fail('nothing to recover'),
+      publish: (_) => fail('nothing is reloaded'),
+    );
+    await Future.wait(saves);
+
+    expect(result, NoteRefreshResult.exhausted);
+    expect(saves, hasLength(3));
+  });
+
   // A save in flight across the refresh read: the read may predate its
   // commit, so it is read again once the save settles. [purged]: sync
   // removed the row, so the save stores nothing and the draft is recovered.
@@ -267,6 +314,7 @@ void main() {
       var session = true;
       var draft = (title: title, markdown: 'bud');
       final commits = {'bud': Completer<Note?>(), 'leaf': Completer<Note?>()};
+      final entered = {'bud': Completer<void>(), 'leaf': Completer<void>()};
       final started = <String>[];
       final accepted = <String>[];
       Future<NoteSaveResult> start(String text) => state.save(
@@ -284,6 +332,7 @@ void main() {
         readDraft: () => draft,
         persist: (_) {
           started.add(text);
+          entered[text]!.complete();
           return commits[text]!.future;
         },
         accept: (_) => accepted.add(text),
@@ -298,7 +347,7 @@ void main() {
       commits['bud']!.complete(note);
       expect((await first).name, expected[0]);
       if (second != 'session') {
-        await pumpEventQueue();
+        await entered['leaf']!.future;
         expect(started, ['bud', 'leaf']);
         commits['leaf']!.complete(second == 'fails' ? null : note);
       }
@@ -326,6 +375,7 @@ void main() {
     var maxConcurrentPersists = 0;
     final started = <String>[];
     final releaseBud = Completer<void>();
+    final budEntered = Completer<void>();
 
     Future<NoteSaveResult> start(String text) => state.save(
       write: NoteEditorWrite(
@@ -342,6 +392,7 @@ void main() {
       readDraft: () => draft,
       persist: (write) async {
         started.add(write.draft.markdown);
+        if (write.draft.markdown == 'bud') budEntered.complete();
         activePersists++;
         if (activePersists > maxConcurrentPersists) {
           maxConcurrentPersists = activePersists;
@@ -366,7 +417,7 @@ void main() {
     final first = start('bud');
     draft = (title: title, markdown: 'leaf');
     final next = start('leaf');
-    await pumpEventQueue();
+    await budEntered.future;
     expect(started, ['bud']);
     releaseBud.complete();
 
@@ -571,6 +622,8 @@ void main() {
         var draft = (title: title, markdown: 'B');
         var storedText = 'A';
         final releaseB = Completer<void>();
+        final bEntered = Completer<void>();
+        final order = <String>[];
 
         NoteEditorWrite snapshot() => NoteEditorWrite(
           pageId: kNoteMainPageId,
@@ -589,7 +642,9 @@ void main() {
           readDraft: () => draft,
           persist: (write) async {
             if (write.draft.markdown == 'B') {
+              bEntered.complete();
               await releaseB.future;
+              order.add('B stored');
             }
             storedText = write.draft.markdown;
             return note;
@@ -601,7 +656,7 @@ void main() {
 
         // Save of B starts and stays in flight.
         final savingB = autoSave();
-        await pumpEventQueue();
+        await bEntered.future;
 
         // User restores the original text A while B is still in flight.
         draft = (title: title, markdown: 'A');
@@ -611,7 +666,6 @@ void main() {
         }
 
         // User leaves the editor while B is still in flight.
-        var left = false;
         final leaving = state
             .flush(
               open: () => true,
@@ -622,16 +676,9 @@ void main() {
               retry: () => fail('should save restored text before leaving'),
             )
             .then((value) {
-              left = value;
+              order.add('left');
               return value;
             });
-
-        await pumpEventQueue();
-        expect(
-          left,
-          isFalse,
-          reason: 'cannot leave while the in-flight save of B has not settled',
-        );
 
         releaseB.complete();
         expect(await savingB, NoteSaveResult.saved);
@@ -639,12 +686,66 @@ void main() {
           expect(await autosaveA, NoteSaveResult.saved);
         }
         expect(await leaving, isTrue);
+        expect(
+          order,
+          ['B stored', 'left'],
+          reason: 'cannot leave while the in-flight save of B has not settled',
+        );
         expect(storedText, 'A');
         expect(state.savedMarkdown, 'A');
         expect(state.dirty, isFalse);
       },
     );
   }
+
+  // The editor takes stored content renamed elsewhere after its own save
+  // committed another title; a write then fails while a deferred autosave
+  // waits behind it. The title shown is the stored one: nothing to write.
+  test('taking stored content moves the saved title too', () async {
+    final state = NoteEditorPersistence()
+      ..dirty = true
+      ..savedMarkdown = 'seed';
+    var draft = (title: 'Kite plans', markdown: 'bud');
+    final written = <String>[];
+    final failing = Completer<Note?>();
+    Future<NoteSaveResult> autoSave({required String storedTitle}) =>
+        state.save(
+          write: NoteEditorWrite(
+            pageId: kNoteMainPageId,
+            draft: draft,
+            linkBase: state.savedMarkdown,
+            untitled: 'Untitled',
+          ),
+          storedTitle: storedTitle,
+          auto: true,
+          access: NoteWriteAccess.allowed,
+          currentSession: () => true,
+          currentPage: () => true,
+          readDraft: () => draft,
+          persist: (write) {
+            written.add('${write.title}: ${write.draft.markdown}');
+            return write.draft.markdown == 'leaf'
+                ? failing.future
+                : Future<Note?>.value(note);
+          },
+          accept: (_) {},
+          readStored: () async => null,
+          missing: (_) {},
+        );
+
+    expect(await autoSave(storedTitle: title), NoteSaveResult.saved);
+    // Renamed elsewhere; the editor takes the stored note.
+    state.tookStored('bud', title: 'Kite festival');
+    draft = (title: 'Kite festival', markdown: 'leaf');
+    final failed = autoSave(storedTitle: 'Kite festival');
+    draft = (title: 'Kite festival', markdown: 'bud');
+    final deferred = autoSave(storedTitle: 'Kite festival');
+    failing.complete(null);
+
+    expect(await failed, NoteSaveResult.failed);
+    expect(await deferred, NoteSaveResult.unchanged);
+    expect(written, ['Kite plans: bud', 'Kite festival: leaf']);
+  });
 
   test('a deferred unchanged autosave does not overwrite B with A after the user types B again', () async {
     final state = NoteEditorPersistence()
@@ -653,6 +754,7 @@ void main() {
     var draft = (title: title, markdown: 'B');
     var storedText = 'A';
     final releaseB = Completer<void>();
+    final bEntered = Completer<void>();
 
     NoteEditorWrite snapshot() => NoteEditorWrite(
       pageId: kNoteMainPageId,
@@ -671,6 +773,7 @@ void main() {
       readDraft: () => draft,
       persist: (write) async {
         if (write.draft.markdown == 'B') {
+          bEntered.complete();
           await releaseB.future;
         }
         storedText = write.draft.markdown;
@@ -683,7 +786,7 @@ void main() {
 
     // Save of B is in flight.
     final savingB = autoSave();
-    await pumpEventQueue();
+    await bEntered.future;
 
     // User briefly restores A (queuing the deferred unchanged autosave),
     // then types B again before B commits.

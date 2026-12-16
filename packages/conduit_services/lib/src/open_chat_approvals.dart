@@ -322,6 +322,8 @@ extension OpenChatApprovals on TurnsService {
       // the cards show as Approve (`once`) and Deny.
       choices: approval.choices,
       cost: _hermesApprovalCost(approval),
+      approvalKind: approval.kind,
+      access: approval.access,
       until: until,
     );
     if (choice == null || !_appHolds(session, account)) return;

@@ -87,29 +87,15 @@ struct PromptAnswers: Equatable {
 /// How a prompt card's buttons fill their width: in order, as many to a
 /// row as fit, a new row when the next does not. One row at the usual text
 /// sizes; at the largest, two short rows rather than one button a row, so
-/// the options above keep room. A title is one line, unless it is wider
-/// than a whole row even at the smallest shrink: then it wraps, never cut.
+/// the options above keep room. A title is one line at the text size's
+/// own font, unless it is wider than a whole row: then it has a row of its
+/// own and wraps between words, at the same font, never shrunk or cut.
 enum PromptButtonRows {
-  /// How far a title wider than a whole row may shrink.
-  static let minimumScale = 0.6
-
-  struct Layout: Equatable {
-    /// The rows, as indexes into the titles.
-    var rows: [[Int]]
-    /// Each title's font scale: 1, or less for one wider than a whole row.
-    var scales: [Double]
-  }
-
   /// The rows for titles whose one-line widths at the current font are
   /// `textWidths`, each button `insets` wider than its title, in a row
-  /// `width` wide.
-  static func layout(textWidths: [Double], width: Double, insets: Double, spacing: Double) -> Layout {
-    let natural = textWidths.map { $0.rounded(.up) + insets }
-    let scales = textWidths.indices.map { index in
-      natural[index] > width && textWidths[index] > 0
-        ? max(minimumScale, (width - insets) / textWidths[index]) : 1
-    }
-    return Layout(rows: pack(natural, width: width, spacing: spacing), scales: scales)
+  /// `width` wide, as indexes into the titles.
+  static func layout(textWidths: [Double], width: Double, insets: Double, spacing: Double) -> [[Int]] {
+    pack(textWidths.map { $0.rounded(.up) + insets }, width: width, spacing: spacing)
   }
 
   /// The rows, as indexes into `widths`. A button wider than the row has a
@@ -135,9 +121,9 @@ enum PromptButtonRows {
   import UIKit
 
   /// A prompt card's buttons, at the trailing edge, on as few rows as the
-  /// width takes (`PromptButtonRows`), each title on one line at the text
-  /// size's own font: only a title wider than a whole row shrinks, and one
-  /// still wider at the smallest shrink wraps.
+  /// width takes (`PromptButtonRows`), each title at the text size's own
+  /// font: on one line, or, wider than a whole row, wrapped between words on
+  /// a row of its own, its lines at the trailing edge too.
   final class PromptButtons: UIView {
     /// Each button's own room around its title: the measure adds it.
     static let insets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
@@ -145,7 +131,6 @@ enum PromptButtonRows {
     private let buttons: [UIButton]
     private var packed: [[Int]] = []
     private var measured: (width: CGFloat, titles: [String], size: UIContentSizeCategory)?
-    private var scales: [ObjectIdentifier: Double] = [:]
     /// Each button at least its title's one-line width (or the row's, when
     /// wider), so a row never squeezes a title that fits it.
     private var floors: [ObjectIdentifier: NSLayoutConstraint] = [:]
@@ -156,12 +141,12 @@ enum PromptButtonRows {
       for button in buttons {
         button.configuration?.contentInsets = Self.insets
         button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-          [weak self, weak button] in
           var attributes = $0
-          let scale = button.flatMap { self?.scales[ObjectIdentifier($0)] } ?? 1
-          attributes.font = Self.titleFont(scale: scale)
+          attributes.font = Self.titleFont()
           return attributes
         }
+        button.configuration?.titleAlignment = .trailing
+        button.contentHorizontalAlignment = .trailing
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
         button.setContentCompressionResistancePriority(UILayoutPriority(800), for: .vertical)
@@ -182,12 +167,8 @@ enum PromptButtonRows {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// The titles' font: the body text style at the current size, scaled
-    /// down only for a title wider than a whole row.
-    static func titleFont(scale: Double) -> UIFont {
-      let body = UIFont.preferredFont(forTextStyle: .body)
-      return scale < 1 ? body.withSize(body.pointSize * scale) : body
-    }
+    /// The titles' font: the body text style at the current size.
+    static func titleFont() -> UIFont { UIFont.preferredFont(forTextStyle: .body) }
 
     /// A button was shown, hidden or retitled: the rows are worked out again.
     func refresh() {
@@ -207,41 +188,25 @@ enum PromptButtonRows {
       guard measured.map({ $0.width != bounds.width || $0.titles != titles || $0.size != size }) ?? true
       else { return }
       measured = (bounds.width, titles, size)
-      let font = Self.titleFont(scale: 1)
+      let font = Self.titleFont()
       // The room a button takes around its title as this system lays it out,
       // its own padding included, which can be more than the insets it was
-      // given: a title measured to fit with less would be cut, not shrunk.
+      // given: a title measured to fit with less would be cut.
       var insets = Double(Self.insets.leading + Self.insets.trailing)
+      let widths = titles.map { Double(($0 as NSString).size(withAttributes: [.font: font]).width) }
       for (place, index) in shown.enumerated() {
         let button = buttons[index]
-        let drawn = Self.titleFont(scale: scales[ObjectIdentifier(button)] ?? 1)
-        let title = Double((titles[place] as NSString).size(withAttributes: [.font: drawn]).width)
+        let title = widths[place]
         let whole = button.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
         insets = max(insets, (Double(whole.width) - title).rounded(.up))
       }
-      let layout = PromptButtonRows.layout(
-        textWidths: titles.map { Double(($0 as NSString).size(withAttributes: [.font: font]).width) },
-        width: Double(bounds.width), insets: insets, spacing: 8)
-      let room = Double(bounds.width) - insets
+      let layout = PromptButtonRows.layout(textWidths: widths, width: Double(bounds.width), insets: insets, spacing: 8)
       for (place, index) in shown.enumerated() {
-        // The system font's tracking changes with its size, so a title
-        // shrunk by its width at full size can still be a point too wide:
-        // measured again, smaller, until it fits.
-        var scale = layout.scales[place]
-        while scale < 1, scale > PromptButtonRows.minimumScale,
-          Double((titles[place] as NSString).size(withAttributes: [.font: Self.titleFont(scale: scale)]).width)
-            .rounded(.up) > room
-        {
-          scale = max(PromptButtonRows.minimumScale, scale - 0.01)
-        }
         let id = ObjectIdentifier(buttons[index])
-        scales[id] = scale
-        buttons[index].setNeedsUpdateConfiguration()
-        let oneLine = Double((titles[place] as NSString).size(withAttributes: [.font: Self.titleFont(scale: scale)]).width)
-          .rounded(.up) + insets
-        // Only a title wider than a whole row, even shrunk, wraps: a wrapping
-        // title's own width follows its button's, so a row it fits could
-        // squeeze it and break a word.
+        let oneLine = widths[place].rounded(.up) + insets
+        // Only a title wider than a whole row wraps: a wrapping title's own
+        // width follows its button's, so a row it fits could squeeze it and
+        // break a word.
         let wraps = oneLine > Double(bounds.width)
         let mode: NSLineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         if buttons[index].configuration?.titleLineBreakMode != mode {
@@ -253,7 +218,7 @@ enum PromptButtonRows {
         floor.isActive = true
         floors[id] = floor
       }
-      let packing = layout.rows.map { $0.map { shown[$0] } }
+      let packing = layout.map { $0.map { shown[$0] } }
       guard packing != packed else { return }
       packed = packing
       rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
