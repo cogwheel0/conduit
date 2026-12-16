@@ -390,6 +390,11 @@ final class _Server {
   PushBackendException? installError;
   bool unsubscribeHangs = false;
 
+  /// While set, a removal comes back: the subscription stays, and the
+  /// unsubscribe fails as Open WebUI's does once its read-back finds it
+  /// again.
+  bool unsubscribeComesBack = false;
+
   /// While set, a subscribe waits for it before it lands on the server.
   Completer<void>? subscribeGate;
 
@@ -494,6 +499,11 @@ final class _Backend implements PushBackend {
     }
     log.add('unsubscribe ${server.scope} $sid');
     server.unsubscribes.add(sid);
+    if (server.unsubscribeComesBack) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.subscriptionLost),
+      );
+    }
     server.subscriptions.remove(sid);
   }
 

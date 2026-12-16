@@ -900,6 +900,24 @@ void main() {
       check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
     });
 
+    // Open WebUI's unsubscribe reads back and removes the device again; when
+    // it keeps coming back, it fails. The keys still go, and the removal is
+    // kept to retry.
+    test('a sign-out whose removal keeps coming back keeps it to retry', () async {
+      h = await _Harness.start(targets: [_owui]);
+      await h.coordinator.setEnabled(true);
+      final sid = h.record(_owui.scope).sid!;
+      h.server(_owui).unsubscribeComesBack = true;
+
+      await h.container
+          .read(pushSignOutHookProvider)
+          .beforeOpenWebUiSignOut('acct-1');
+
+      check(h.server(_owui).unsubscribes).deepEquals([sid]);
+      check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
+      check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
+    });
+
     test('turning push off removes everything', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
@@ -950,6 +968,27 @@ void main() {
 
       // The server is back; the next full pass removes it.
       h.factory.openErrors.remove(_owui.scope);
+      await h.coordinator.setEnabled(true);
+
+      check(h.server(_owui).subscriptions).isEmpty();
+      check(h.settingsStore.tombstones()).isEmpty();
+      check(h.status(_owui.scope)).equals(PushStatus.off);
+    });
+
+    test('an opt-out whose removal kept coming back is removed later', () async {
+      h = await _Harness.start(targets: [_owui, _hermes]);
+      await h.coordinator.setEnabled(true);
+      final sid = h.record(_owui.scope).sid!;
+      h.server(_owui).unsubscribeComesBack = true;
+      await h.coordinator.setTargetOptedOut(_owui.scope, true);
+
+      check(h.status(_owui.scope)).equals(PushStatus.off);
+      check(h.server(_owui).subscriptions.keys).contains(sid);
+      check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
+      check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
+
+      // The next full pass removes it once it stays removed.
+      h.server(_owui).unsubscribeComesBack = false;
       await h.coordinator.setEnabled(true);
 
       check(h.server(_owui).subscriptions).isEmpty();
