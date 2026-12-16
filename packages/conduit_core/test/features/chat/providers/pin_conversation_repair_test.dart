@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -11,8 +15,9 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -24,14 +29,11 @@ void main() {
   late _PinApi api;
   late ProviderContainer container;
 
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    api = _PinApi();
-    addTearDown(api.dispose);
-    container = ProviderContainer(
+  ProviderContainer signedIn(AppDatabase database, [Override? manager]) {
+    final container = ProviderContainer(
       overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
+        ...openWebUiStorageOpenOverrides(database: database),
+        ?manager,
         directLocalDatabaseProvider.overrideWithValue(
           AppDatabase(NativeDatabase.memory()),
         ),
@@ -42,6 +44,11 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    return container;
+  }
+
+  /// The chat, pinned, with the update that puts the pin back queued.
+  Future<void> repairPending(AppDatabase db) async {
     // Not in the loaded list (an archived chat not shown, say): its row is
     // all there is to write.
     await db.chatsDao.upsertServerChat(
@@ -61,6 +68,15 @@ void main() {
       pinned: const Value(true),
       enqueue: true,
     );
+  }
+
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    api = _PinApi();
+    addTearDown(api.dispose);
+    container = signedIn(db);
+    await repairPending(db);
   });
 
   final scoped = const ChatStorageIdentity(
@@ -88,6 +104,50 @@ void main() {
     expect((await db.chatsDao.getChat('chat-kite'))!.pinned, isTrue);
     expect(await db.outboxDao.pendingForChat('chat-kite'), hasLength(1));
   });
+
+  test('an unpin the server takes as another account is signed in to is '
+      'stored with the chats it was made in', () async {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    // The account's database is opened again once it has closed.
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
+    final folder = Directory.systemTemp.createTempSync('conduit_pin');
+    final databases = DatabaseManager(
+      databaseDirectory: () async => folder,
+      openDatabase: (name) =>
+          AppDatabase(NativeDatabase(File('${folder.path}/$name.sqlite'))),
+    );
+    addTearDown(() async {
+      await databases.closeAll();
+      folder.deleteSync(recursive: true);
+    });
+    final accountA = databases.openForServerId('account-a');
+    await repairPending(accountA);
+    final switching = signedIn(
+      accountA,
+      databaseManagerProvider.overrideWithValue(databases),
+    );
+    final held = api.held = Completer<void>();
+
+    final unpinning = pinConversation(switching, scoped, false);
+    await api.asked.future;
+    databases.openForServerId('account-b');
+    // No milestone to wait for: room for a database closed under the
+    // write, were it not leased, to finish closing first.
+    await pumpEventQueue();
+    held.complete();
+    await unpinning;
+
+    if (databases.openForServerIdIfReady('account-a') case DatabaseOpenDeferred(
+      :final retryAfter,
+    )) {
+      await retryAfter;
+    }
+    final reopened = databases.openForServerId('account-a');
+    expect((await reopened.chatsDao.getChat('chat-kite'))!.pinned, isFalse);
+  });
 }
 
 final class _PinApi extends ApiService {
@@ -106,8 +166,14 @@ final class _PinApi extends ApiService {
   /// Thrown by the next pin when set.
   Object? refused;
 
+  /// Completes as the server is asked for a pin, which waits for [held].
+  final Completer<void> asked = Completer<void>();
+  Completer<void>? held;
+
   @override
   Future<void> pinConversation(String id, bool pinned) async {
+    if (!asked.isCompleted) asked.complete();
+    await held?.future;
     if (refused case final error?) throw error;
     pins.add(pinned);
   }

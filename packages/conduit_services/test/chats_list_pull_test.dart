@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -10,8 +11,12 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
+import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show appDatabaseProvider, directLocalDatabaseProvider;
+    show
+        appDatabaseProvider,
+        databaseManagerProvider,
+        directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
@@ -1018,6 +1023,75 @@ void main() {
     expect(queued.single.payload, contains('pinEdit'));
   });
 
+  test('a pin the server takes as another account is signed in to is '
+      'stored with the chats it was made in', () async {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    // The account's database is opened again once it has closed.
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
+    final folder = Directory.systemTemp.createTempSync('conduit_pin');
+    final databases = DatabaseManager(
+      databaseDirectory: () async => folder,
+      openDatabase: (name) =>
+          AppDatabase(NativeDatabase(File('${folder.path}/$name.sqlite'))),
+    );
+    addTearDown(() async {
+      await databases.closeAll();
+      folder.deleteSync(recursive: true);
+    });
+    final accountA = databases.openForServerId('account-a');
+    await accountA.chatsDao.upsertServerChat(
+      rows: const ChatRows(
+        chat: ChatRowData(
+          id: 'srv-chat',
+          title: 'Seed packets',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        blobHadTitle: true,
+        blobHadHistory: false,
+      ),
+    );
+    final owui = _OwuiApi();
+    addTearDown(owui.dispose);
+    final scoped = ProviderContainer(
+      overrides: [
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(_Conversations.new),
+        foldersProvider.overrideWith(_Folders.new),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        appDatabaseProvider.overrideWithValue(accountA),
+        databaseManagerProvider.overrideWithValue(databases),
+        apiServiceProvider.overrideWithValue(owui),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    final service = ChatsService(scoped, now: () => now);
+    final held = owui.pinHeld = Completer<void>();
+
+    final pinning = service.setPinned('srv-chat', value: true);
+    await owui.pinAsked.future;
+    databases.openForServerId('account-b');
+    // No milestone to wait for: room for a database closed under the
+    // write, were it not leased, to finish closing first.
+    await pumpEventQueue();
+    held.complete();
+    await pinning;
+
+    if (databases.openForServerIdIfReady('account-a') case DatabaseOpenDeferred(
+      :final retryAfter,
+    )) {
+      await retryAfter;
+    }
+    final reopened = databases.openForServerId('account-a');
+    expect((await reopened.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+  });
+
   test('archiving the Open WebUI chat the app shows leaves it once the '
       'server has taken it, as the sidebar\'s archive does; another chat '
       'shown, or an unarchive, stays', () async {
@@ -1161,8 +1235,15 @@ final class _OwuiApi extends ApiService {
   /// Thrown by a pin when set.
   Object? pinRefused;
 
+  /// Completes as the server is asked for a pin, which waits for
+  /// [pinHeld].
+  final Completer<void> pinAsked = Completer<void>();
+  Completer<void>? pinHeld;
+
   @override
   Future<void> pinConversation(String id, bool pinned) async {
+    if (!pinAsked.isCompleted) pinAsked.complete();
+    await pinHeld?.future;
     whileWriting?.call(id);
     if (pinRefused case final refused?) throw refused;
     toggles.add('pin $id');

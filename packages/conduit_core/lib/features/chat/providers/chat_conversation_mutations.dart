@@ -1045,15 +1045,23 @@ Future<void> pinConversation(
     // the server answers.
     final db = _readProvider(ref, appDatabaseProvider);
     final locks = _readProvider(ref, chatLocksProvider);
-
-    await api.pinConversation(rawId, pinned);
-    // The pin a queued update would put back (after a folder move cleared
-    // it) is the one the server took last, listed here or not.
-    if (db != null) {
-      await locks.runExclusive(
-        rawId,
-        () => db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
-      );
+    // The lease keeps that database open through an account switch until
+    // the pin the server took is stored in it.
+    final lease = db == null
+        ? null
+        : _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
+    try {
+      await api.pinConversation(rawId, pinned);
+      // The pin a queued update would put back (after a folder move cleared
+      // it) is the one the server took last, listed here or not.
+      if (db != null) {
+        await locks.runExclusive(
+          rawId,
+          () => db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+        );
+      }
+    } finally {
+      await lease?.release();
     }
 
     _readProvider(

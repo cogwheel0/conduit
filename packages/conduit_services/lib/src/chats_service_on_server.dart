@@ -11,7 +11,8 @@ extension _ChatsServiceOnServer on ChatsService {
   /// It goes as the account that asked, to its server and its database: one
   /// that another account replaced while the chat was busy is refused.
   /// [taken] then writes, still under the lock, what the server took to
-  /// that database.
+  /// that database, which a lease keeps open through an account switch
+  /// until it has.
   Future<void> _onServer(
     String id,
     Future<void> Function(ApiService api) change, {
@@ -20,22 +21,29 @@ extension _ChatsServiceOnServer on ChatsService {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _api;
     final database = _container.read(appDatabaseProvider);
-    await _container.read(chatLocksProvider).runExclusive(id, () async {
-      if (!identical(
-        session,
-        _container.read(openWebUiAuthSessionEpochProvider),
-      )) {
-        throw const RpcError(
-          code: ConduitErrorCodes.sessionExpired,
-          debugMessage: 'the account changed',
-        );
-      }
-      try {
-        await change(api);
-        if (database != null) await taken?.call(database);
-      } finally {
-        database?.chatsDao.noteEnvelopeChanged(id);
-      }
-    });
+    final lease = database == null
+        ? null
+        : _container.read(databaseManagerProvider).tryAcquireLease(database);
+    try {
+      await _container.read(chatLocksProvider).runExclusive(id, () async {
+        if (!identical(
+          session,
+          _container.read(openWebUiAuthSessionEpochProvider),
+        )) {
+          throw const RpcError(
+            code: ConduitErrorCodes.sessionExpired,
+            debugMessage: 'the account changed',
+          );
+        }
+        try {
+          await change(api);
+          if (database != null) await taken?.call(database);
+        } finally {
+          database?.chatsDao.noteEnvelopeChanged(id);
+        }
+      });
+    } finally {
+      await lease?.release();
+    }
   }
 }
