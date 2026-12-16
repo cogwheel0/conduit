@@ -541,6 +541,7 @@ String notificationDisplayTitle(
 ) => switch (notification.kind) {
   _ when notification.title.isNotEmpty => notification.title,
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
+  NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,
   _ => l10n.notificationDefaultTitle,
 };
 

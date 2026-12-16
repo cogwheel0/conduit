@@ -5204,7 +5204,7 @@
   "notificationScheduledTitle": "Tâches planifiées",
   "notificationScheduledDescription": "Avertir quand une tâche planifiée Hermes livre son résultat.",
   "notificationOpenWebUiScheduledTitle": "Tâches planifiées de ce compte",
-  "notificationOpenWebUiScheduledDescription": "Avertir quand une tâche planifiée de ce compte s'exécute avec succès.",
+  "notificationOpenWebUiScheduledDescription": "Avertir quand une tâche planifiée de ce compte se termine ou échoue.",
   "hermesJobNotifyTitle": "M'avertir",
   "hermesJobNotifyDescription": "Envoyer une notification push quand cette tâche livre un résultat.",
   "pushAskAdminMessage": "Pourriez-vous installer Conduit Push sur notre serveur Open WebUI ? Cela permet à Conduit d'envoyer des notifications push chiffrées de bout en bout. Dans Panneau d'administration → Fonctions, importez {url} et définissez l'ID de la fonction sur {functionId}. Guide : {guide}",

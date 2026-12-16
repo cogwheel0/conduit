@@ -5204,7 +5204,7 @@
   "notificationScheduledTitle": "Attività pianificate",
   "notificationScheduledDescription": "Avvisa quando un'attività pianificata di Hermes consegna il risultato.",
   "notificationOpenWebUiScheduledTitle": "Attività pianificate di questo account",
-  "notificationOpenWebUiScheduledDescription": "Avvisa quando un'attività pianificata di questo account viene eseguita correttamente.",
+  "notificationOpenWebUiScheduledDescription": "Avvisa quando un'attività pianificata di questo account termina o non riesce.",
   "hermesJobNotifyTitle": "Avvisami",
   "hermesJobNotifyDescription": "Invia una notifica push quando questo job consegna un risultato.",
   "pushAskAdminMessage": "Potresti configurare Conduit Push sul nostro server Open WebUI? Permette a Conduit di inviare notifiche push con crittografia end-to-end. In Pannello di amministrazione → Funzioni, importa {url} e imposta l'ID della funzione su {functionId}. Guida: {guide}",

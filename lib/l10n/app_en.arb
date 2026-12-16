@@ -12133,9 +12133,9 @@
   "@notificationOpenWebUiScheduledTitle": {
     "description": "Toggle title for notifications of the active Open WebUI account's own scheduled tasks. Each account has its own choice, off until turned on."
   },
-  "notificationOpenWebUiScheduledDescription": "Notify when one of this account's scheduled tasks runs successfully.",
+  "notificationOpenWebUiScheduledDescription": "Notify when one of this account's scheduled tasks finishes or fails.",
   "@notificationOpenWebUiScheduledDescription": {
-    "description": "Toggle description for the Open WebUI account's scheduled task notifications. Only a successful run notifies."
+    "description": "Toggle description for the Open WebUI account's scheduled task notifications. Both a finished run and a failed one notify."
   },
   "hermesJobNotifyTitle": "Notify Me",
   "@hermesJobNotifyTitle": {
