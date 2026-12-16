@@ -154,7 +154,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   func requestPermission(completion: @escaping (Result<Bool, Error>) -> Void) {
     // Asking again is harmless: iOS prompts once, and flutter_local_notifications
     // keeps working because the notification center delegate is untouched.
-    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) {
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
       granted, error in
       DispatchQueue.main.async {
         if let error {
