@@ -21,6 +21,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
+import 'package:conduit_core/features/push/services/hermes_watch_clients.dart';
 import 'package:conduit_core/features/push/services/push_relay_client.dart';
 import 'package:conduit_core/features/push/services/push_settings_store.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -103,6 +104,7 @@ class PushCoordinator extends _$PushCoordinator {
   late final PushBackendFactory _factory;
   late final PushRelayClient? _relay;
   late final HermesPushWatches _hermesWatches;
+  late final _watchClients = HermesWatchClients((t) => _factory.open(t));
   DateTime _now() => _clock();
 
   @override
@@ -162,6 +164,7 @@ class PushCoordinator extends _$PushCoordinator {
       }
     });
     ref.onDispose(() {
+      _watchClients.close();
       unawaited(_events?.cancel());
       unawaited(_lifecycle?.cancel());
       for (final pending in _pendingTests.values) {
@@ -429,7 +432,7 @@ class PushCoordinator extends _$PushCoordinator {
       return;
     }
     unawaited(
-      _withBackend(target, (backend) async {
+      _watchClients.forTarget(target).then((backend) async {
         if (backend is! HermesPushBackend) return;
         await backend.watch(sessionId);
         // The plugin's watch runs out on the server's clock, counted from

@@ -453,29 +453,23 @@ void main() {
   // A desktop-mode chat on a session authority runs as a `local` session the
   // plugin can't tell from Hermes Desktop's own: the watch is what says it
   // is Conduit's.
-  test('a turn in a desktop-mode chat is watched for push too', () async {
-    final watched = <String>[];
-    final container = _container(_DesktopTurns(), watched: watched);
-    addTearDown(container.dispose);
+  for (final desktop in [false, true]) {
+    test('a turn in a native Hermes chat is watched for push '
+        '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
+      final watched = <String>[];
+      final container = _container(
+        desktop
+            ? _DesktopTurns()
+            : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+        watched: watched,
+      );
+      addTearDown(container.dispose);
 
-    await _runTurn(container);
+      await _runTurn(container);
 
-    check(watched).deepEquals(['conn-1 s-1']);
-  });
-
-  test('a turn in a native Hermes chat is watched for push', () async {
-    final watched = <String>[];
-    final container = _container(
-      _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
-      watched: watched,
-    );
-    addTearDown(container.dispose);
-
-    await _runTurn(container);
-
-    check(watched).isNotEmpty();
-    check(watched.first).startsWith('conn-1 ');
-  });
+      check(watched).deepEquals(['conn-1 s-1']);
+    });
+  }
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
       'that chat answering until it ends', () async {

@@ -1,3 +1,7 @@
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/release_notes/models/release_version.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The Hermes sessions the push plugin was told to watch, and until when.
@@ -39,3 +43,49 @@ class HermesPushWatches {
 final hermesPushWatchesProvider = Provider<HermesPushWatches>(
   (ref) => HermesPushWatches(),
 );
+
+/// The first plugin version that pushes a watched session whatever platform
+/// Hermes runs it as. Older ones answer a watch but push only an API server
+/// session's.
+const String kHermesPluginWatchesAnySession = '1.1.1';
+
+/// Whether the push plugin is sure to push a Hermes reply, so the app can
+/// leave the background alert to it.
+///
+/// An API server session pushes only while [watched]. On a dashboard, the
+/// wire decides ([sessionAuthority], from its `gateway.ready`; null when not
+/// known yet): without a session authority Conduit's chats are `mobile`
+/// sessions, which every plugin pushes, watched or not. With one they are
+/// `local` sessions, which a plugin from [kHermesPluginWatchesAnySession]
+/// pushes only while [watched]; [pluginVersion] is what the plugin reported.
+bool hermesPushCovers({
+  required HermesBackendMode mode,
+  required bool watched,
+  required String? pluginVersion,
+  required bool? sessionAuthority,
+}) {
+  if (mode == HermesBackendMode.responsesApi) return watched;
+  if (sessionAuthority == false) return true;
+  final version = pluginVersion == null
+      ? null
+      : ReleaseVersion.tryParse(pluginVersion);
+  return watched &&
+      version != null &&
+      version.compareTo(ReleaseVersion.parse(kHermesPluginWatchesAnySession)) >=
+          0;
+}
+
+/// What [connectionId]'s dashboard socket said in its `gateway.ready` about a
+/// session authority: null when [service] is not that connection's dashboard
+/// service, or has not heard one since it last connected.
+bool? hermesDashboardSessionAuthority(
+  HermesBackendService? service,
+  String connectionId,
+) {
+  if (service is! HermesDesktopApiService ||
+      service.config.connectionId != connectionId) {
+    return null;
+  }
+  final ready = service.rpc.readyPayload;
+  return ready.isEmpty ? null : ready['session_authority'] == true;
+}

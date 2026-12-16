@@ -1838,10 +1838,10 @@ void main() {
         final watches = h.container.read(hermesPushWatchesProvider);
         h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
         await h.until(() => watches.isWatched('conn-1', 'session-7'));
-        check(
-          h.gateway.bodies.last,
-        ).deepEquals({'op': 'watch', 'session_id': 'session-7', 'ttl': 21600});
-        check(watches.isWatched('conn-1', 'session-8')).isFalse();
+        final opened = h.factory.opens;
+        h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-8');
+        await h.until(() => watches.isWatched('conn-1', 'session-8'));
+        check(h.factory.opens).equals(opened);
       });
     }
 

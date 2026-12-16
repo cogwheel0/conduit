@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:test/test.dart';
 
@@ -37,5 +38,47 @@ void main() {
 
     now = now.add(const Duration(minutes: 5));
     check(watches.isWatched('conn-1', 's-1')).isTrue();
+  });
+
+  group('hermesPushCovers', () {
+    const api = HermesBackendMode.responsesApi;
+    const desk = HermesBackendMode.desktopGateway;
+    bool covers(
+      HermesBackendMode mode, {
+      bool watched = false,
+      String? plugin = '1.1.1',
+      bool? authority,
+    }) => hermesPushCovers(
+      mode: mode,
+      watched: watched,
+      pluginVersion: plugin,
+      sessionAuthority: authority,
+    );
+
+    test('an API server session, only while watched, on any plugin', () {
+      check(covers(api, watched: true, plugin: '1.0.0')).isTrue();
+      check(covers(api)).isFalse();
+    });
+
+    // A dashboard without a session authority runs Conduit's chats as
+    // `mobile`, which every plugin pushes: a failed watch adds no alert.
+    test('a legacy dashboard session, watched or not, on any plugin', () {
+      check(covers(desk, authority: false)).isTrue();
+      check(covers(desk, authority: false, plugin: '1.0.0')).isTrue();
+    });
+
+    // A session authority runs them as `local`, which only plugin 1.1.1 and
+    // newer pushes, and only while watched.
+    test('a session authority session, watched, from plugin 1.1.1', () {
+      check(covers(desk, authority: true, watched: true)).isTrue();
+      check(covers(desk, authority: true)).isFalse();
+      check(covers(desk, authority: true, watched: true, plugin: '1.1.0'))
+          .isFalse();
+      check(covers(desk, authority: true, watched: true, plugin: null))
+          .isFalse();
+      // A wire not known yet counts as a session authority.
+      check(covers(desk, watched: true)).isTrue();
+      check(covers(desk, watched: true, plugin: '1.1.0')).isFalse();
+    });
   });
 }

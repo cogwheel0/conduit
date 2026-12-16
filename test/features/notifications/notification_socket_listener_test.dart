@@ -695,6 +695,7 @@ void main() {
       bool optedOut = false,
       bool enabled = true,
       PushOrigin origin = PushOrigin.conduit,
+      String pluginVersion = '1.1.1',
     }) => PushState(
       enabled: enabled,
       targets: {
@@ -703,6 +704,7 @@ void main() {
           status: status,
           optedOut: optedOut,
           origin: origin,
+          pluginVersion: pluginVersion,
         ),
       },
     );
@@ -730,29 +732,52 @@ void main() {
     for (final mode in HermesBackendMode.values) {
       test('a $mode session pushes only while its watch lasts', () {
         final push = pushWith(hermes(mode));
-        check(pushCoversNotification(push, turn, watches: watches)).isFalse();
+        bool covers(AppNotification notification) => pushCoversNotification(
+          push,
+          notification,
+          watches: watches,
+          sessionAuthority: (_) => true,
+        );
+        check(covers(turn)).isFalse();
+
         watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
-        check(pushCoversNotification(push, turn, watches: watches)).isTrue();
+        check(covers(turn)).isTrue();
+        // Another session of the connection was never watched.
+        check(covers(turn.copyWith(sourceId: 's-2'))).isFalse();
+
+        now = now.add(const Duration(hours: 6));
+        check(covers(turn)).isFalse();
       });
     }
 
-    test('an API server session pushes only while its watch lasts', () {
-      final push = pushWith(hermes(HermesBackendMode.responsesApi));
-      check(pushCoversNotification(push, turn, watches: watches)).isFalse();
-
+    // Plugin 1.1.0 answers a watch but pushes only an API server session's:
+    // the app's own alert must still fire for a session authority's chat.
+    test('an older plugin covers no session authority reply', () {
       watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
-      check(pushCoversNotification(push, turn, watches: watches)).isTrue();
-      // Another session of the connection was never watched.
       check(
         pushCoversNotification(
-          push,
-          turn.copyWith(sourceId: 's-2'),
+          pushWith(
+            hermes(HermesBackendMode.desktopGateway),
+            pluginVersion: '1.1.0',
+          ),
+          turn,
           watches: watches,
+          sessionAuthority: (_) => true,
         ),
       ).isFalse();
+    });
 
-      now = now.add(const Duration(hours: 6));
-      check(pushCoversNotification(push, turn, watches: watches)).isFalse();
+    // On a dashboard without a session authority the plugin pushes Conduit's
+    // `mobile` chats unwatched: a failed watch must not add the app's alert.
+    test('a legacy dashboard reply is covered even when its watch failed', () {
+      check(
+        pushCoversNotification(
+          pushWith(hermes(HermesBackendMode.desktopGateway)),
+          turn,
+          watches: watches,
+          sessionAuthority: (_) => false,
+        ),
+      ).isTrue();
     });
 
     test('nothing pushes unless push is on for the scope', () {

@@ -570,8 +570,12 @@ final class _Factory implements PushBackendFactory {
   void addServer(PushTarget target) =>
       servers.putIfAbsent(_serverKey(target), () => _Server(target.scope));
 
+  /// Backends opened, each a new client (and for a dashboard, a new service).
+  int opens = 0;
+
   @override
   Future<PushBackend> open(PushTarget target) async {
+    opens++;
     final error = openErrors[target.scope];
     if (error != null) throw error;
     if (target is HermesPushTarget) {
