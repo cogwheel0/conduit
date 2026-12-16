@@ -241,6 +241,22 @@ void main() {
       check(result.sourceId).equals('chan-1');
       check(result.dedupKey).equals('owui:acct-1|channel:chan-1:msg-1');
       check(result.group).equals('channel:chan-1');
+      check(result.threadId).isNull();
+
+      // A reply in a thread names it, as its push does, so a tap opens it.
+      final reply = classifier.classifyChannelEvent(
+        channelEvent(
+          inner: const {
+            'id': 'msg-2',
+            'parent_id': 'msg-1',
+            'content': 'Here',
+            'user': {'id': 'other-456', 'name': 'Ada'},
+          },
+        ),
+        currentUserId: currentUserId,
+        scope: scope,
+      );
+      check(reply!.threadId).equals('msg-1');
     });
 
     test('DM channel title omits the channel-name suffix', () {

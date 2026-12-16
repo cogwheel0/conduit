@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.2.0
+version: 1.3.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -257,7 +257,7 @@ from . import webpush
 
 KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
 SOURCES = ("owui", "hermes")
-ID_KEYS = ("chat", "msg", "channel", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64
@@ -1285,7 +1285,7 @@ class Event:
         note = cp.build(
             "channel",
             SOURCE,
-            ids={"channel": channel_id, "msg": message_id},
+            ids={"channel": channel_id, "msg": message_id, "thread": thread or None},
             title=title,
             body=_preview(_attr(message, "content") or data.get("content_preview")),
             author=sender or None,
