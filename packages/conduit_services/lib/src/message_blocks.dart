@@ -270,7 +270,10 @@ final class MessageBlocks {
           ),
       ],
     ),
-    AssistantMarkdownBlock(:final block) => _markdownDto(block),
+    AssistantMarkdownBlock(:final block, :final visualizations) => _markdownDto(
+      block,
+      visualizations,
+    ),
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
@@ -332,7 +335,10 @@ final class MessageBlocks {
     ),
   };
 
-  static MessageBlockDto _markdownDto(md.MessageBlock block) => switch (block) {
+  static MessageBlockDto _markdownDto(
+    md.MessageBlock block,
+    Map<String, VisualizationCall> visualizations,
+  ) => switch (block) {
     md.TextMessageBlock(:final markdown) => MessageBlockDto(
       kind: MessageBlockKind.text,
       markdown: markdown,
@@ -363,7 +369,9 @@ final class MessageBlocks {
             ),
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
             nameIsTitle: call.nameIsTitle,
-            visualization: _visualizationDto(call),
+            visualization: call.toolId == kRenderVisualizationToolId
+                ? _visualizationDto(visualizations[call.id])
+                : null,
           ),
       ],
     ),
@@ -399,13 +407,7 @@ final class MessageBlocks {
     ),
   };
 
-  static VisualizationDto? _visualizationDto(md.MessageToolCall call) {
-    final visualization = visualizationCallOf(
-      toolId: call.toolId,
-      arguments: call.arguments,
-      result: call.result,
-      status: call.status,
-    );
+  static VisualizationDto? _visualizationDto(VisualizationCall? visualization) {
     if (visualization == null) return null;
     return VisualizationDto(
       title: visualization.title,

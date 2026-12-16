@@ -1,34 +1,136 @@
-/// Which visualizations may run: only those Open WebUI's server recorded in
-/// the answer's structured `output`.
+/// Which visualizations may run, and what they run: only the calls Open
+/// WebUI's server recorded in the answer's structured `output`, read from
+/// there.
 library;
 
+import 'dart:convert';
+
+import 'package:meta/meta.dart';
+
+import '../../utils/structured_json.dart' show encodeStructuredJson;
+import 'visualization_arguments.dart';
 import 'visualization_call.dart';
 import 'visualization_dispatch.dart';
 
-/// The ids of the visualizations [output], an answer's Open WebUI `output`,
-/// records: each builtin [kRenderVisualizationToolId] call under its
-/// `call_id` (or `id`), and each one Tool Search's dispatcher asks for under
-/// its preview's id ([dispatchedVisualizations]).
+/// A visualization call as an answer's `output` records it.
+@immutable
+final class RecordedVisualization {
+  RecordedVisualization({
+    required this.arguments,
+    required this.result,
+    required this.status,
+  });
+
+  /// The call's arguments so far.
+  final String arguments;
+
+  /// The server's answer to the call, as Conduit writes a result into the
+  /// answer's content; empty before one.
+  final String result;
+
+  final String status;
+
+  late final bool _argumentsComplete = _isObject(arguments);
+
+  /// The arguments to read for the call whose content carries
+  /// [shownArguments]: the recorded ones, or [shownArguments] until those
+  /// are a whole object and the server has answered. On Open WebUI's
+  /// Responses stream `output` takes a call's arguments only at the stream's
+  /// structural events, so the content written from the stream runs ahead
+  /// of it. Without a result nothing reads as accepted, so arguments from
+  /// the content are only ever previewed, never run.
+  String argumentsFor(String shownArguments) =>
+      result.isEmpty && !_argumentsComplete ? shownArguments : arguments;
+
+  /// The visualization the call whose content carries [shownArguments]
+  /// draws.
+  VisualizationCall read(
+    String shownArguments, {
+    VisualizationArgumentDecoder? decoder,
+  }) => visualizationCallOf(
+    toolId: kRenderVisualizationToolId,
+    arguments: argumentsFor(shownArguments),
+    result: result,
+    status: status,
+    decoder: decoder,
+  )!;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecordedVisualization &&
+      other.arguments == arguments &&
+      other.result == result &&
+      other.status == status;
+
+  @override
+  int get hashCode => Object.hash(arguments, result, status);
+}
+
+/// The visualizations [output], an answer's Open WebUI `output`, records,
+/// by call id: each builtin [kRenderVisualizationToolId] call under its
+/// `call_id` (or `id`) with the result answering it, and each one Tool
+/// Search's dispatcher asks for under its preview's id
+/// ([dispatchedVisualizations]).
 ///
-/// Only these run. A `tool_calls` section with the same `tool_id` that a
-/// model wrote into its text is an ordinary tool call: Open WebUI's web
-/// client reads visualizations only from `output`, whose tool ids the server
-/// sets itself.
-Set<String> recordedVisualizationCallIds(List<Map<String, dynamic>>? output) {
-  if (output == null || output.isEmpty) return const <String>{};
-  final ids = <String>{};
+/// Only these run, and only as recorded here. A `tool_calls` section with
+/// the same `tool_id` that a model wrote into its text is an ordinary tool
+/// call, even under a recorded id: Open WebUI's web client reads
+/// visualizations only from `output`, whose tool ids the server sets
+/// itself.
+Map<String, RecordedVisualization> recordedVisualizations(
+  List<Map<String, dynamic>>? output,
+) {
+  if (output == null || output.isEmpty) {
+    return const <String, RecordedVisualization>{};
+  }
+  final recorded = <String, RecordedVisualization>{};
+  Map<String, Map<String, dynamic>>? answers;
   for (final item in output) {
     if (item['type'] != 'function_call') continue;
-    final id = item['call_id']?.toString() ?? item['id']?.toString();
-    if (item['tool_type'] == 'builtin' &&
-        item['tool_id'] == kRenderVisualizationToolId &&
-        id != null &&
-        id.isNotEmpty) {
-      ids.add(id);
-    }
     for (final preview in dispatchedVisualizations(item)) {
-      ids.add(preview.id);
+      recorded.putIfAbsent(
+        preview.id,
+        () => RecordedVisualization(
+          arguments: preview.arguments,
+          result: '',
+          status: preview.status ?? '',
+        ),
+      );
     }
+    final id = item['call_id']?.toString() ?? item['id']?.toString();
+    if (item['tool_type'] != 'builtin' ||
+        item['tool_id'] != kRenderVisualizationToolId ||
+        id == null ||
+        id.isEmpty) {
+      continue;
+    }
+    final answer = (answers ??= _answers(output))[id];
+    recorded[id] = RecordedVisualization(
+      arguments: switch (item['arguments'] ?? '') {
+        final String text => text,
+        final other => encodeStructuredJson(other) ?? '',
+      },
+      result: answer == null
+          ? ''
+          : encodeStructuredJson(answer['output'] ?? answer['content']) ?? '',
+      status: item['status']?.toString() ?? '',
+    );
   }
-  return ids;
+  return recorded;
+}
+
+Map<String, Map<String, dynamic>> _answers(List<Map<String, dynamic>> output) =>
+    {
+      for (final item in output)
+        if (item['type'] == 'function_call_output')
+          ?(item['call_id'] ?? item['id'])?.toString(): item,
+    };
+
+bool _isObject(String text) {
+  if (!text.trimRight().endsWith('}')) return false;
+  try {
+    return jsonDecode(text) is Map;
+  } on FormatException {
+    return false;
+  }
 }

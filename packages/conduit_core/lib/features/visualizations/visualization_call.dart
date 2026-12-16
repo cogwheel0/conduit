@@ -97,8 +97,9 @@ final class VisualizationCall {
 /// that Conduit's rendering of Open WebUI's structured `output` wrote:
 /// [toolId] is `tool_id`, [arguments] and [result] are as written (either
 /// may be a JSON string holding the text), and [status] is the call's
-/// status. Read only a call whose id `recordedVisualizationCallIds` holds;
-/// one written into the answer's text is an ordinary tool call.
+/// status. Read a call only through `RecordedVisualization.read`, from
+/// what the answer's `output` recorded; one written into the answer's text
+/// is an ordinary tool call.
 ///
 /// A [decoder] kept for the same call reads streamed arguments
 /// incrementally; without one they are read from the start.
