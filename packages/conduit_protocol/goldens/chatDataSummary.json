@@ -6,5 +6,6 @@
   "running": 0,
   "canExport": true,
   "canImport": true,
-  "canDelete": false
+  "canDelete": false,
+  "confirmationId": "summary-7"
 }

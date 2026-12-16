@@ -13,6 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
 import 'event_bus.dart';
@@ -46,10 +47,16 @@ final class DataService {
 
   /// No file selection, preview or delete confirmation crosses windows.
   final _shown = Map<Object, _Shown>.identity();
+
+  /// Callers whose summary an account switch took away, until they are
+  /// shown another: what they ask is refused as the account's change.
+  final _switchedAway = Set<Object>.identity();
   ProviderSubscription<int>? _switches;
 
   /// The key for a caller that names no window (one window, or a test).
   static final Object _anyCaller = Object();
+
+  static const Uuid _uuid = Uuid();
 
   void _follow(SocketService? service) {
     unawaited(_health?.cancel());
@@ -64,12 +71,16 @@ final class DataService {
   Future<void> dispose() async {
     _switches?.close();
     _shown.clear();
+    _switchedAway.clear();
     _socket?.close();
     _socket = null;
     await _health?.cancel();
   }
 
-  void forgetWindow(Object caller) => _shown.remove(caller);
+  void forgetWindow(Object caller) {
+    _shown.remove(caller);
+    _switchedAway.remove(caller);
+  }
 
   Future<ChatDataSummary> summary({Object? caller}) =>
       _load(caller ?? _anyCaller);
@@ -91,10 +102,10 @@ final class DataService {
 
   Future<ChatDataSummary> _load(Object key, {bool sync = false}) async {
     // Release even an abandoned preview as soon as its account leaves.
-    _switches ??= _container.listen(
-      accountSwitchCountProvider,
-      (_, _) => _shown.clear(),
-    );
+    _switches ??= _container.listen(accountSwitchCountProvider, (_, _) {
+      _switchedAway.addAll(_shown.keys);
+      _shown.clear();
+    });
     // A refresh for the same account only updates the counts: an action in
     // flight and a preview not yet restored stay this caller's.
     final kept = _shown[key];
@@ -109,6 +120,8 @@ final class DataService {
       final canDelete = await session.allowed('delete');
       session.requireCurrent();
       shown.scope = scope;
+      final confirmationId = _uuid.v4();
+      shown.confirmationId = confirmationId;
       return ChatDataSummary(
         available: true,
         serverChats: scope.serverChats,
@@ -118,6 +131,7 @@ final class DataService {
         canExport: canExport,
         canImport: canImport,
         canDelete: canDelete,
+        confirmationId: confirmationId,
       );
     } on ChatDataControlsException catch (error) {
       if (error.failure == ChatDataControlsFailure.ownerChanged) throw _expired;
@@ -137,19 +151,27 @@ final class DataService {
         stillCurrent: () => identical(_shown[key], shown) && account.isCurrent,
       ),
     );
+    _switchedAway.remove(key);
     return _shown[key] = shown;
   }
 
   Future<DataActionResult> _act(
     Object? caller,
-    Future<DataActionResult> Function(_Shown shown) action, {
-    bool deleting = false,
-  }) async {
-    final shown = _shown[caller ?? _anyCaller];
-    if (shown == null || shown.scope == null || !shown.session.current) {
-      return DataActionResult(
-        failure: deleting ? 'localWorkChanged' : 'ownerChanged',
-      );
+    Future<DataActionResult> Function(_Shown shown) action,
+  ) async {
+    final key = caller ?? _anyCaller;
+    final shown = _shown[key];
+    // The account changed since this caller asked for its summary: say so.
+    // Holding none otherwise (none asked for, forgotten, or asked for while
+    // signed out, which has no account to change): a plain failure.
+    if (_switchedAway.contains(key) ||
+        shown != null &&
+            shown.session.owner != null &&
+            !shown.session.current) {
+      return const DataActionResult(failure: 'ownerChanged');
+    }
+    if (shown == null || shown.scope == null) {
+      return const DataActionResult(failure: 'failed');
     }
     if (shown.busy) return const DataActionResult(failure: 'failed');
     shown.busy = true;
@@ -228,23 +250,37 @@ final class DataService {
       _bulk(caller, ChatBulkChange.unarchive);
   Future<DataActionResult> unshareAll({Object? caller}) =>
       _bulk(caller, ChatBulkChange.unshare);
-  Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
-      _bulk(caller, ChatBulkChange.delete, discard: request.discardUnsent);
 
-  Future<DataActionResult> _bulk(
-    Object? caller,
-    ChatBulkChange change, {
-    bool discard = false,
-  }) => _act(
+  /// Acts only on this caller's latest summary, the one
+  /// [DataDeleteAll.confirmationId] must name: any other id, or none with a
+  /// discard, refuses (`failed`), so the person is asked again with what
+  /// holds now. An older summary is never used: it would discard work a
+  /// newer one did not show, or drop a device-only chat a newer one showed
+  /// kept. Work that changed since refuses too (`pendingWork`), in core,
+  /// before anything is sent.
+  Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
+      _act(caller, (shown) async {
+        final id = request.confirmationId;
+        final confirmed = id != null && id == shown.confirmationId;
+        if (!confirmed && (id != null || request.discardUnsent)) {
+          // Nothing moved: the summary is gone or another window's. Said
+          // as a plain failure, not as a chat that changed.
+          return const DataActionResult(failure: 'failed');
+        }
+        return DataActionResult(
+          count: await shown.session.change(
+            ChatBulkChange.delete,
+            shown: shown.scope!,
+            discardUnsent: request.discardUnsent,
+          ),
+        );
+      });
+
+  Future<DataActionResult> _bulk(Object? caller, ChatBulkChange change) => _act(
     caller,
     (shown) async => DataActionResult(
-      count: await shown.session.change(
-        change,
-        shown: shown.scope!,
-        discardUnsent: discard,
-      ),
+      count: await shown.session.change(change, shown: shown.scope!),
     ),
-    deleting: change == ChatBulkChange.delete,
   );
 
   /// Live Updates › Retry: asks the realtime socket to connect now, as the
@@ -296,6 +332,10 @@ final class _Shown {
   _Shown(this.session);
   final ChatDataSession session;
   ServerChatBulkScope? scope;
+
+  /// Names [scope], the latest summary shown: the only one a Delete All
+  /// may act on.
+  String? confirmationId;
   ({String path, ChatImportPreview file})? preview;
   bool busy = false;
 }

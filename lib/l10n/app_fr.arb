@@ -5572,5 +5572,13 @@
   "chatShareUnavailableTemporary": "Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager.",
   "chatShareUnavailableHermes": "Les conversations Hermes n'ont pas de liens à partager.",
   "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager.",
-  "chatContextNotTaken": "Ce modèle ne peut pas utiliser de notes, de connaissances ni de pages web. Retirez-les pour envoyer."
+  "chatContextNotTaken": "Ce modèle ne peut pas utiliser de notes, de connaissances ni de pages web. Retirez-les pour envoyer.",
+  "visualizationFallbackTitle": "Visualisation",
+  "visualizationDrawingPreview": "Dessin de l’aperçu…",
+  "visualizationPreparing": "Préparation de la visualisation…",
+  "visualizationIncomplete": "Visualisation incomplète.",
+  "visualizationInvalidArguments": "Les arguments de la visualisation sont incomplets ou non valides.",
+  "visualizationCouldNotStart": "La visualisation n’a pas pu démarrer.",
+  "visualizationLibrariesUnavailable": "Impossible de charger les bibliothèques de graphiques, cette visualisation ne peut donc pas être dessinée.",
+  "visualizationSendMessageTitle": "Envoyer ce message depuis la visualisation ?"
 }
