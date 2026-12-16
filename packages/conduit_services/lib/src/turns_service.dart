@@ -2801,6 +2801,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       claim = await _requireIdle(session, saving: true);
       account.require('the temporary chat was read');
+      // The app's temporary chat is gone once the app opens another, which
+      // it may have done during any wait above.
+      if (appChat && chatId != _appChatId()) {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          args: <String, String>{'reason': 'closed'},
+          debugMessage: 'the chat closed before this could be done',
+        );
+      }
       final messages = session.scope.messages;
       if (messages.isEmpty) {
         throw const RpcError(
