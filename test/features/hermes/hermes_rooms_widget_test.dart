@@ -356,28 +356,17 @@ void main() {
       check(entered).equals(heart * 100);
       check(entered.runes.length).equals(kMaxHermesRoomNameInput);
       check(submit().onPressed).isNotNull();
-    });
 
-    // Android's counter comes with maxLength, whose own limit, enforced by
-    // default there, would cut a composition the code-point limit keeps.
-    testWidgets(
-      'a composition past the name limit is typed through the field whole',
-      (tester) async {
-        await pumpSection(
-          tester,
-          capabilities: const HermesRoomCapabilities(driver: true),
-        );
-        await tester.tap(find.byKey(const ValueKey('hermes-rooms-create')));
-        await tester.pumpAndSettle();
-
+      // Android's counter comes with maxLength, whose own limit, enforced by
+      // default there, would cut a composition the code-point limit keeps.
+      if (defaultTargetPlatform == TargetPlatform.android) {
         await _composePastLimit(
           tester,
           find.byKey(const ValueKey('hermes-room-create-name')),
           kMaxHermesRoomNameInput,
         );
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-    );
+      }
+    });
 
     testWidgets('a picked bot the roster drops is not seated', (tester) async {
       final roster = [..._bots];

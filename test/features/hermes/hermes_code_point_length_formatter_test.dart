@@ -75,6 +75,18 @@ void main() {
       at('a$heart${oneLeft.substring(1)}', 1 + heart.length),
     );
     check(unchanged.text).equals(oneLeft);
+
+    // Pasted over a selection, ending in the text after it: the selection
+    // says what was replaced, so both pasted letters that fit are kept.
+    final full = 'a' * limit;
+    final overSelection = formatter.formatEditUpdate(
+      TextEditingValue(
+        text: full,
+        selection: const TextSelection(baseOffset: 0, extentOffset: 2),
+      ),
+      at('ZZa${full.substring(2)}', 3),
+    );
+    check(overSelection.text).equals('ZZ${full.substring(2)}');
   });
 
   test('an emoji replaced by one sharing its first surrogate is never cut '

@@ -39,18 +39,29 @@ final class HermesCodePointLengthFormatter extends TextInputFormatter {
     final text = newValue.text;
     if (text.runes.length <= maxCodePoints) return newValue;
     final old = oldValue.text;
-    // What was inserted: a committed composition's range, or else what lies
-    // between the text the edit left alone at either end.
+    // What was inserted: over a committed composition's range or the
+    // selection, when the text either side of it is as it was; or else what
+    // lies between the text the edit left alone at either end.
     var start = 0;
     var kept = 0;
-    final composed = oldValue.composing;
-    if (composed.isValid &&
-        !composed.isCollapsed &&
-        composed.end <= old.length &&
-        text.startsWith(composed.textBefore(old)) &&
-        text.endsWith(composed.textAfter(old))) {
-      start = composed.start;
-      kept = old.length - composed.end;
+    final replaced =
+        [
+          if (!oldValue.composing.isCollapsed) oldValue.composing,
+          TextRange(
+            start: oldValue.selection.start,
+            end: oldValue.selection.end,
+          ),
+        ].where(
+          (range) =>
+              range.isValid &&
+              range.end <= old.length &&
+              old.length - (range.end - range.start) <= text.length &&
+              text.startsWith(range.textBefore(old)) &&
+              text.endsWith(range.textAfter(old)),
+        );
+    if (replaced.firstOrNull case final range?) {
+      start = range.start;
+      kept = old.length - range.end;
     } else {
       // By code points, so neither end stops inside a surrogate pair.
       final now = text.runes.toList();
