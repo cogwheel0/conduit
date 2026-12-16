@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 
@@ -18,16 +16,14 @@ const double kSidebarSectionTopSpacing = 20;
 /// Space between a section header and its first row.
 const double kSidebarSectionHeaderBottomSpacing = Spacing.xs;
 
-/// Where a section header starts and ends: on the list's 16 pt margin,
-/// outside its rows' content edge ([kSidebarRowContentInset]).
+/// Where a section header ends: on the list's 16 pt margin, outside its
+/// rows' content edge ([kSidebarRowContentInset]).
 const double kSidebarSectionHeaderInset = Spacing.md;
 
-/// Section header of a sidebar list: a disclosure chevron on the list's
-/// margin, pointing down while the section is open, then the title, with
-/// any control (New Folder) at the trailing end.
-///
-/// A section that cannot collapse keeps the chevron's column empty, so every
-/// section title starts on one edge.
+/// Section header of a sidebar list: the title on the rows' content edge
+/// ([kSidebarRowContentInset]), where chat titles start, then, for a section
+/// that collapses, a small disclosure chevron beside it, pointing down while
+/// the section is open; any control (New Folder) sits at the trailing end.
 ///
 /// A trailing control sits in the column of the rows' own trailing controls
 /// (a folder's disclosure button), centred on the title's line, and leaves
@@ -103,32 +99,26 @@ class SidebarSectionHeader extends StatelessWidget {
         : kSidebarSectionTopSpacing;
     final row = Padding(
       padding: EdgeInsetsDirectional.only(
-        start: kSidebarSectionHeaderInset,
+        start: kSidebarRowContentInset,
         end: kSidebarSectionHeaderInset,
         top: topSpacing,
         bottom: kSidebarSectionHeaderBottomSpacing,
       ),
       child: Row(
         children: [
-          // Main's icon column, wider should the chevron outgrow it.
-          SizedBox(
-            width: math.max(
-              MediaQuery.textScalerOf(context).scale(IconSize.listItem),
-              _sectionChevronExtent(context),
-            ),
-            child: expanded == null
-                ? null
-                : Center(
-                    child: ExcludeSemantics(
-                      child: _SectionChevron(
-                        key: chevronKey,
-                        expanded: expanded,
-                      ),
-                    ),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(child: titleText),
+                if (expanded != null) ...[
+                  const SizedBox(width: Spacing.xs),
+                  ExcludeSemantics(
+                    child: _SectionChevron(key: chevronKey, expanded: expanded),
                   ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(width: Spacing.xxs),
-          Expanded(child: titleText),
           // Room for the trailing control, which the stack below lays over
           // the row so that it does not make the row taller.
           if (trailing != null)
@@ -225,12 +215,12 @@ Color sidebarSectionHeaderColor(ConduitThemeExtension theme) {
 }
 
 /// The disclosure chevron of a collapsible section header, drawn as the SF
-/// Symbol chevron set in the header's font would be: as tall and heavy as
-/// its semibold title (SF chevron.down at 16 pt semibold is 14.7 by 8.7 pt,
-/// with the 2 pt stroke of the title's stems), in the title's tone, centred
-/// on the title's line before it. It points down while the section is open
-/// and toward the trailing edge while it is closed, turning between the two
-/// as UIKit's outline disclosure does.
+/// Symbol chevron set a size below the header's font would be (SF
+/// chevron.down at 16 pt semibold is 14.7 by 8.7 pt, with the 2 pt stroke
+/// of the title's stems), in the title's tone, centred on the title's line
+/// after it. It points down while the section is open and toward the
+/// trailing edge while it is closed, turning between the two as UIKit's
+/// outline disclosure does.
 class _SectionChevron extends StatelessWidget {
   const _SectionChevron({super.key, required this.expanded});
 
@@ -261,11 +251,18 @@ class _SectionChevron extends StatelessWidget {
   }
 }
 
-/// The header title's font size under the current text scale: the chevron
-/// scales with the title under Dynamic Type, as a symbol in text would.
+/// The chevron's font size under the current text scale, a size below the
+/// header title's ([_kSectionChevronFontScale]): the chevron scales with the
+/// title under Dynamic Type, as a symbol in text would, and reads as quieter
+/// than it.
 double _sectionChevronFontSize(BuildContext context) =>
-    MediaQuery.textScalerOf(context)
-        .scale(sidebarSectionHeaderStyle(context.conduitTheme).fontSize ?? 16);
+    MediaQuery.textScalerOf(context).scale(
+      (sidebarSectionHeaderStyle(context.conduitTheme).fontSize ?? 16) *
+          _kSectionChevronFontScale,
+    );
+
+/// The chevron's font size per point of the header title's.
+const double _kSectionChevronFontScale = 0.75;
 
 /// The side of the chevron's square.
 double _sectionChevronExtent(BuildContext context) =>

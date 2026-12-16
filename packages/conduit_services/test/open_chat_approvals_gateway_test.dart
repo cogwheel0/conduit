@@ -21,6 +21,8 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart'
     show LogLevel, LogSink, NullLogSink;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -263,6 +265,27 @@ void main() {
         if (method == 'request.answer') params,
     ];
 
+    /// The server request method of a question card's kind.
+    String method(UiRequestKind kind) => switch (kind) {
+      UiRequestKind.hermesSudo => 'sudo',
+      UiRequestKind.hermesSecret => 'secret',
+      _ => 'clarify',
+    };
+
+    /// Another of the person's chats.
+    final other = markNativeHermesConversation(
+      Conversation(
+        id: '${kHermesSessionConversationIdPrefix}stored-2',
+        title: 'Window boxes',
+        createdAt: now,
+        updatedAt: now,
+        metadata: const <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': 'stored-2',
+        },
+      ),
+    );
+
     String? stateOf() =>
         (runtime.container
                     .read(chatMessagesProvider)
@@ -403,7 +426,119 @@ void main() {
         check(answersSent()).length.equals(1);
         check(stateOf()).equals('resolved');
       });
+
+      // The answer was checked against the open chat only before and after
+      // the service's waits, so it still went once the chat had changed.
+      test('a $name whose chat is left while Hermes\'s session resumes is '
+          'not sent', () async {
+        final put = await askedOf(waitingOn(decision));
+        final arrived = Completer<void>();
+        final held = Completer<void>();
+        gateway.answers['session.resume'] = (params) {
+          if (!arrived.isCompleted) arrived.complete();
+          return held.future.then(
+            (_) => <String, Object?>{
+              'session_id': 'rt-${params['session_id']}',
+              'stored_session_id': params['session_id'],
+              'running': false,
+              'info': <String, Object?>{'desktop_contract': gateway.contract},
+            },
+          );
+        };
+
+        final taking = cards.answer(answer.copyWith(requestId: put.requestId));
+        await arrived.future;
+        runtime.container.read(activeConversationProvider.notifier).set(other);
+        held.complete();
+        final took = await taking;
+
+        check(took.status)
+            .not((it) => it.equals(HermesDecisionStatus.answered));
+        check(answersSent()).isEmpty();
+      });
+
+      // Sent and taken, but the chat changed before the answer's result
+      // came back: the question stayed open in its turn, shown again on
+      // return.
+      test('a $name Hermes takes after its chat was left is settled in its '
+          'turn', () async {
+        final put = await askedOf(waitingOn(decision));
+        final service = runtime.container.read(
+          hermesApiServiceProvider,
+        ) as HermesDesktopApiService;
+        final closed = <String>[];
+        final listening = service.rpc.events.listen(
+          (e) => closed.add('${e.type} ${e.payload['request_id']}'),
+        );
+        addTearDown(listening.cancel);
+        final arrived = Completer<void>();
+        final held = Completer<void>();
+        gateway.answers['request.answer'] = (_) {
+          arrived.complete();
+          return held.future.then((_) => <String, Object?>{'status': 'ok'});
+        };
+
+        final taking = cards.answer(answer.copyWith(requestId: put.requestId));
+        await arrived.future;
+        runtime.container.read(activeConversationProvider.notifier).set(other);
+        held.complete();
+        await taking;
+
+        await pumpEventQueue();
+        check(closed).contains('${method(kind)}.expire srq-1');
+        check(answersSent()).length.equals(1);
+      });
     }
+
+    // The settled event an answer sent once Hermes took it reached a turn
+    // still running, which closed the question while the answer was being
+    // confirmed: an ordinary answer came back as settled elsewhere.
+    test('a password a running turn asks, answered on the page with its '
+        'chat open, comes back answered', () async {
+      // The saved question's write takes a turn of the event loop, as a
+      // platform write does: the turn hears what the answer sends meanwhile.
+      PreferencesStore.debugOverride(
+        PreferencesStore.instance,
+        writeInterceptor: (_, key, _) async {
+          if (key == PreferenceKeys.hermesPendingDesktopDecisions) {
+            await Future<void>(() {});
+          }
+          return null;
+        },
+      );
+      gateway.answers['config.get'] = (_) => <String, Object?>{
+        'value': 'medium',
+      };
+      final submitted = Completer<void>();
+      gateway.answers['prompt.submit'] = (_) {
+        if (!submitted.isCompleted) submitted.complete();
+        return <String, Object?>{'status': 'streaming'};
+      };
+      gateway.answers['request.answer'] = (_) => <String, Object?>{
+        'status': 'ok',
+      };
+      subscribeWindow(events, turns, 'window', <String>[chat.id]);
+      await turns.send(SendTurn(chatId: chat.id, text: 'Tidy the shed'));
+      await submitted.future;
+      await pumpEventQueue();
+      gateway
+        ..event('rt-stored-1', 'message.start', const <String, Object?>{})
+        ..serverRequest('srq-9', 'sudo', const <String, Object?>{
+          'session_id': 'rt-stored-1',
+          'command': 'Password for the demo box',
+        });
+      await hears((e) => requests(e, 1));
+
+      final took = await cards.answer(
+        HermesDecisionAnswer(
+          requestId: asked().single.requestId,
+          value: 'demo-pass-41',
+        ),
+      );
+
+      check(took.status).equals(HermesDecisionStatus.answered);
+      check(answersSent()).length.equals(1);
+    });
 
     test('an MCP set-up waiting in the app\'s chat is put to the page as a '
         'Hermes decision naming it', () async {

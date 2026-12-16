@@ -1456,6 +1456,7 @@ final class HermesDesktopApiService
     required String value,
     String? mcpServer,
     String? mcpAction,
+    bool Function()? stillValid,
   }) => _runtimeRespondToDecision(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
@@ -1464,6 +1465,7 @@ final class HermesDesktopApiService
     value: value,
     mcpServer: mcpServer,
     mcpAction: mcpAction,
+    stillValid: stillValid,
   );
 
   /// Answers a whole clarify form [requestId] at once: [answers] holds the
@@ -1473,11 +1475,13 @@ final class HermesDesktopApiService
     String? storedSessionId,
     required String requestId,
     required Map<String, String?> answers,
+    bool Function()? stillValid,
   }) => _runtimeRespondToClarifyForm(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
     requestId: requestId,
     answers: answers,
+    stillValid: stillValid,
   );
   @override
   void close() {

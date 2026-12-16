@@ -12,7 +12,6 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/features/navigation/widgets/chats_drawer.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
-import 'package:conduit/features/navigation/widgets/sidebar_section_header.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -243,7 +242,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey<String>('folders-section-leading')),
+      find.byKey(const ValueKey<String>('folders-section-chevron')),
       findsNothing,
     );
     expect(find.text('Folder'), findsNothing);
@@ -425,21 +424,22 @@ void main() {
     expect(chatRect.left, 0);
     expect(chatRect.left, folderRect.left);
     expect(chatRect.right, folderRect.right);
-    // Folder symbols start where chat titles do; the section title follows
-    // its chevron on the list's margin.
+    // Folder symbols and the section title start where chat titles do; the
+    // chevron follows the title.
     expect(folderIconLeft, kSidebarRowContentInset);
     expect(
       tester.getTopLeft(find.text('Active Chat')).dx,
       kSidebarRowContentInset,
     );
     final chevron = tester.getRect(
-      find.byKey(const ValueKey<String>('folders-section-leading')),
+      find.byKey(const ValueKey<String>('folders-section-chevron')),
     );
-    expect(chevron.left, greaterThanOrEqualTo(kSidebarSectionHeaderInset));
-    expect(chevron.right, lessThan(sectionTitleLeft));
+    expect(sectionTitleLeft, kSidebarRowContentInset);
     expect(
-      sectionTitleLeft,
-      kSidebarSectionHeaderInset + IconSize.listItem + Spacing.xxs,
+      chevron.left,
+      greaterThan(
+        tester.getTopRight(find.text(AppLocalizationsEn().folders)).dx,
+      ),
     );
     // New Folder's symbol stands over the folders' own disclosure buttons,
     // on the section title's line.

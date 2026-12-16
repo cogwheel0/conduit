@@ -641,7 +641,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _persistence.savedMarkdown = _contentMarkdown;
+      _persistence.tookStored(_contentMarkdown, title: note.title);
       _linkBase = _pageMarkdown(note);
       _persistence.dirty = false;
       _updateWordCount();
@@ -741,7 +741,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _installContentDocument(
             noteDocumentFromMarkdown(_pageMarkdown(note)),
           );
-          _persistence.savedMarkdown = _contentMarkdown;
+          _persistence.tookStored(_contentMarkdown, title: note.title);
           _linkBase = _pageMarkdown(note);
           _updateWordCount();
           _isLoading = false;
@@ -2411,7 +2411,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     var id = currentId();
     var resolvedId = id;
     try {
-      await _persistence.refresh(
+      final refreshed = await _persistence.refresh(
         hadDraft:
             note != null && _persistence.changed(_draftSnapshot(), note.title),
         session: () => mounted && db != null && _isOpenSessionCurrent,
@@ -2443,7 +2443,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             _dropDictation();
             final text = stored == null ? '' : _pageMarkdown(stored);
             _installContentDocument(noteDocumentFromMarkdown(text));
-            _persistence.savedMarkdown = _contentMarkdown;
+            _persistence.tookStored(
+              _contentMarkdown,
+              title: stored?.title ?? '',
+            );
             _linkBase = text;
             _persistence.dirty = false;
             _persistence.cancel();
@@ -2458,6 +2461,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           }
         },
       );
+      if (refreshed == NoteRefreshResult.exhausted && mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.errorMessage,
+          type: AdaptiveSnackBarType.warning,
+        );
+      }
     } catch (e) {
       if (mounted) _showError(e.toString());
     }
