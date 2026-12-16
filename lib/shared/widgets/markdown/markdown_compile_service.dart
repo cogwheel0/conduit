@@ -17,6 +17,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import 'compiled_markdown_document.dart';
+import 'details_grouping.dart';
 
 const int markdownSynchronousCompileThreshold = 384;
 const int markdownSynchronousPrepareThreshold = 768;
@@ -1203,53 +1204,16 @@ int _countHeavyBlocksInCompiledNode(CompiledMarkdownNode node) {
 List<CompiledMarkdownBlock> _compileDocumentBlocks(
   List<CompiledMarkdownNode> nodes,
 ) {
-  final blocks = <CompiledMarkdownBlock>[];
-  var index = 0;
-  while (index < nodes.length) {
-    final detailBlock = _tryBuildCompiledDetailsBlock(nodes[index]);
-    if (detailBlock == null) {
-      blocks.add(
-        CompiledMarkdownNodeBlock.fromNode(
-          blockId: nodes[index].nodeId.isEmpty
-              ? 'node:$index'
-              : nodes[index].nodeId,
-          node: nodes[index],
-        ),
-      );
-      index += 1;
-      continue;
-    }
-
-    if (!detailBlock.groupsAsToolCall) {
-      blocks.add(detailBlock);
-      index += 1;
-      continue;
-    }
-
-    final groupedItems = <CompiledMarkdownDetailsBlock>[detailBlock];
-    var lookahead = index + 1;
-    while (lookahead < nodes.length) {
-      final nextDetailBlock = _tryBuildCompiledDetailsBlock(nodes[lookahead]);
-      if (nextDetailBlock == null || !nextDetailBlock.groupsAsToolCall) {
-        break;
-      }
-      groupedItems.add(nextDetailBlock);
-      lookahead += 1;
-    }
-
-    if (groupedItems.length == 1) {
-      blocks.add(detailBlock);
-    } else {
-      blocks.add(
-        CompiledMarkdownDetailsGroup(
-          blockId:
-              'group:${groupedItems.first.blockId}:${groupedItems.first.type}',
-          items: groupedItems,
-        ),
-      );
-    }
-    index = lookahead;
-  }
+  final blocks = groupCompiledBlocks([
+    for (var index = 0; index < nodes.length; index++)
+      _tryBuildCompiledDetailsBlock(nodes[index]) ??
+          CompiledMarkdownNodeBlock.fromNode(
+            blockId: nodes[index].nodeId.isEmpty
+                ? 'node:$index'
+                : nodes[index].nodeId,
+            node: nodes[index],
+          ),
+  ]);
   return List<CompiledMarkdownBlock>.unmodifiable(blocks);
 }
 

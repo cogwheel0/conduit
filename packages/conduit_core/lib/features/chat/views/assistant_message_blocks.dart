@@ -676,8 +676,11 @@ List<AssistantBlock> _withSectionGroups(List<AssistantBlock> blocks) {
 }
 
 /// Reads the visualization calls in [blocks] from what [output] records
-/// ([recordedVisualizations]): the first call with a recorded id draws what
-/// was recorded for it; any other is an ordinary tool call.
+/// ([recordedVisualizations]): the first call with a recorded id and the
+/// arguments recorded for it ([RecordedVisualization.matches]) draws what
+/// was recorded, in a block of its own, so the calls before and after it
+/// can still group as Open WebUI groups them around one (`flushDetails`);
+/// any other is an ordinary tool call.
 void _keepOnlyRecordedVisualizations(
   List<AssistantBlock> blocks,
   List<Map<String, dynamic>>? output,
@@ -691,27 +694,43 @@ void _keepOnlyRecordedVisualizations(
         )
         when calls.any((call) => call.toolId == kRenderVisualizationToolId)) {
       recorded ??= recordedVisualizations(output);
-      final visualizations = <String, VisualizationCall>{};
-      final read = <MessageToolCall>[];
+      final pieces = <AssistantMarkdownBlock>[];
+      var ordinary = <MessageToolCall>[];
+      void endOrdinary() {
+        if (ordinary.isEmpty) return;
+        pieces.add(
+          AssistantMarkdownBlock(
+            ToolCallsMessageBlock(ordinary, standalone: standalone),
+          ),
+        );
+        ordinary = <MessageToolCall>[];
+      }
+
       for (final call in calls) {
         final record = call.toolId == kRenderVisualizationToolId
             ? recorded[call.id]
             : null;
-        if (record != null && drawn.add(call.id)) {
-          visualizations[call.id] = record.read(call.arguments);
-          read.add(call);
+        if (record != null &&
+            record.matches(call.arguments) &&
+            drawn.add(call.id)) {
+          endOrdinary();
+          pieces.add(
+            AssistantMarkdownBlock(
+              ToolCallsMessageBlock([call], standalone: standalone),
+              visualizations: {call.id: record.read(call.arguments)},
+            ),
+          );
         } else {
-          read.add(
+          ordinary.add(
             call.toolId == kRenderVisualizationToolId
                 ? call.withToolId('')
                 : call,
           );
         }
       }
-      blocks[index] = AssistantMarkdownBlock(
-        ToolCallsMessageBlock(read, standalone: standalone),
-        visualizations: visualizations,
-      );
+      endOrdinary();
+      blocks.replaceRange(index, index + 1, pieces);
+      index += pieces.length - 1;
     }
   }
 }

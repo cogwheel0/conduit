@@ -214,15 +214,18 @@ class VisualizationToolCall extends ConsumerStatefulWidget {
     super.key,
     required this.arguments,
     required this.result,
+    required this.resultStatus,
     required this.status,
     required this.callDone,
     required this.toolRow,
     this.heightKey,
   });
 
-  /// The call's arguments and result as written, and its status.
+  /// The call's arguments and result as written, the status of the item
+  /// holding that result, and the call's status.
   final String arguments;
   final String result;
+  final String resultStatus;
   final String? status;
 
   /// The call ended: a preview that was never accepted is incomplete.
@@ -310,6 +313,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     toolId: kRenderVisualizationToolId,
     arguments: widget.arguments,
     result: widget.result,
+    resultStatus: widget.resultStatus,
     status: widget.status,
     decoder: _decoder,
   )!;
@@ -341,6 +345,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.arguments == widget.arguments &&
         oldWidget.result == widget.result &&
+        oldWidget.resultStatus == widget.resultStatus &&
         oldWidget.status == widget.status) {
       return;
     }

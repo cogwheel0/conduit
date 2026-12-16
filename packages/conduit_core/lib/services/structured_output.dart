@@ -445,16 +445,16 @@ bool _isHiddenToolCall(Map<String, dynamic> item) =>
 /// Arguments Open WebUI 0.13.1 adds to every tool for itself when tool call
 /// labels or Auto approval are on. The server takes them out of a call before
 /// it runs, but they stream with the call until then.
-const _serverToolArgumentKeys = {'__labels__', '__approval__'};
+const kServerToolArgumentKeys = {'__labels__', '__approval__'};
 
-/// [arguments] without [_serverToolArgumentKeys], once they are complete
+/// [arguments] without [kServerToolArgumentKeys], once they are complete
 /// JSON. A fragment still streaming is left as it is.
 Object? _shownToolArguments(Object? arguments) {
   if (arguments is! String) {
     final shown = arguments is Map ? _visibleArguments(arguments) : arguments;
     return isBoundedJson(shown) ? shown : const <String, dynamic>{};
   }
-  if (!_serverToolArgumentKeys.any(arguments.contains)) {
+  if (!kServerToolArgumentKeys.any(arguments.contains)) {
     return arguments;
   }
   final Object? decoded;
@@ -469,10 +469,10 @@ Object? _shownToolArguments(Object? arguments) {
 }
 
 Map<dynamic, dynamic> _visibleArguments(Map<dynamic, dynamic> arguments) {
-  if (!arguments.keys.any(_serverToolArgumentKeys.contains)) return arguments;
+  if (!arguments.keys.any(kServerToolArgumentKeys.contains)) return arguments;
   return {
     for (final entry in arguments.entries)
-      if (!_serverToolArgumentKeys.contains(entry.key)) entry.key: entry.value,
+      if (!kServerToolArgumentKeys.contains(entry.key)) entry.key: entry.value,
   };
 }
 

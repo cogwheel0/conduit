@@ -6,6 +6,7 @@ import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:flutter/foundation.dart';
 
 import 'compiled_markdown_tool_call.dart';
+import 'details_grouping.dart';
 
 export 'compiled_markdown_tool_call.dart';
 export 'package:conduit_core/features/chat/views/code_block.dart'
@@ -271,11 +272,11 @@ class CompiledMarkdownDocument {
     final inlineLatexExpressions = <String, String>{};
 
     // `mutableBlockStartIndex` is supplied as a block index into the naive
-    // concatenation of the segments. _appendComposedCompiledMarkdownBlock can
-    // merge a groupable tool_calls block into the previous block — collapsing
-    // the boundary between the frozen prefix and the mutable tail — which
-    // shifts composed indices. Recompute the effective index from the composed
-    // list so the mutable tail block keeps its streaming-fade classification.
+    // concatenation of the segments. appendGroupedCompiledBlock can merge a
+    // tail block into a group with frozen blocks before it — collapsing the
+    // boundary between the frozen prefix and the mutable tail — which shifts
+    // composed indices. Recompute the effective index from the composed list
+    // so the mutable tail keeps its streaming-fade classification.
     final tracksMutableTail = mutableBlockStartIndex >= 0;
     var naiveBlockIndex = 0;
     var effectiveMutableBlockStartIndex = mutableBlockStartIndex;
@@ -283,16 +284,12 @@ class CompiledMarkdownDocument {
     for (final segment in segmentList) {
       nodes.addAll(segment.nodes);
       for (final block in segment.blocks) {
-        final blockCountBeforeAppend = blocks.length;
-        _appendComposedCompiledMarkdownBlock(blocks, block);
-        if (tracksMutableTail && naiveBlockIndex == mutableBlockStartIndex) {
-          // First block of the mutable tail. If it merged into the preceding
-          // (frozen) block, that merged block is the mutable boundary;
-          // otherwise it sits at its freshly appended position.
-          final merged = blocks.length == blockCountBeforeAppend;
-          effectiveMutableBlockStartIndex = merged
-              ? blockCountBeforeAppend - 1
-              : blockCountBeforeAppend;
+        final at = appendGroupedCompiledBlock(blocks, block);
+        if (tracksMutableTail &&
+            (naiveBlockIndex == mutableBlockStartIndex ||
+                (naiveBlockIndex > mutableBlockStartIndex &&
+                    at < effectiveMutableBlockStartIndex))) {
+          effectiveMutableBlockStartIndex = at;
         }
         naiveBlockIndex += 1;
       }
@@ -515,57 +512,6 @@ void _mergeLatexExpressions(
     }
     target[entry.key] = entry.value;
   }
-}
-
-void _appendComposedCompiledMarkdownBlock(
-  List<CompiledMarkdownBlock> blocks,
-  CompiledMarkdownBlock block,
-) {
-  final groupableItems = _groupableCompiledMarkdownDetailsItems(block);
-  if (groupableItems == null || groupableItems.isEmpty) {
-    blocks.add(block);
-    return;
-  }
-
-  final previousItems = blocks.isEmpty
-      ? null
-      : _groupableCompiledMarkdownDetailsItems(blocks.last);
-  if (previousItems == null ||
-      previousItems.isEmpty ||
-      previousItems.first.type != groupableItems.first.type) {
-    blocks.add(block);
-    return;
-  }
-
-  final mergedItems = <CompiledMarkdownDetailsBlock>[
-    ...previousItems,
-    ...groupableItems,
-  ];
-  blocks[blocks.length - 1] = _buildCompiledMarkdownDetailsGroup(mergedItems);
-}
-
-List<CompiledMarkdownDetailsBlock>? _groupableCompiledMarkdownDetailsItems(
-  CompiledMarkdownBlock block,
-) {
-  if (block is CompiledMarkdownDetailsBlock && block.groupsAsToolCall) {
-    return <CompiledMarkdownDetailsBlock>[block];
-  }
-  if (block is CompiledMarkdownDetailsGroup &&
-      block.items.isNotEmpty &&
-      block.items.every((item) => item.groupsAsToolCall)) {
-    return block.items;
-  }
-  return null;
-}
-
-CompiledMarkdownDetailsGroup _buildCompiledMarkdownDetailsGroup(
-  List<CompiledMarkdownDetailsBlock> items,
-) {
-  assert(items.isNotEmpty, 'Cannot build a details group without items.');
-  return CompiledMarkdownDetailsGroup(
-    blockId: 'group:${items.first.blockId}:${items.first.type}',
-    items: items,
-  );
 }
 
 @immutable
@@ -1178,11 +1124,6 @@ class CompiledMarkdownDetailsBlock extends CompiledMarkdownBlock {
   bool get usesInlineExpansion => detailsData.usesInlineExpansion;
 
   CompiledMarkdownToolCallData? get toolCallData => detailsData.toolCallData;
-
-  /// Sits in a group with the tool calls next to it; a visualization stands
-  /// alone, as the web client shows it.
-  bool get groupsAsToolCall =>
-      type == 'tool_calls' && !detailsData.isVisualization;
 
   @override
   int get weight => blockId.length + detailsData.weight;

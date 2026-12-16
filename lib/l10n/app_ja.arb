@@ -3738,6 +3738,33 @@
   "@markdownDetailsGroupUnnamedTool": {
     "description": "Fallback label used when a grouped tool call has no tool name."
   },
+  "markdownDetailsGroupAnalyses": "分析 {count} 件",
+  "@markdownDetailsGroupAnalyses": {
+    "description": "Part of a grouped activity header: how many code-interpreter runs the group holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupFailed": "失敗 {count} 件",
+  "@markdownDetailsGroupFailed": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls failed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupDenied": "拒否 {count} 件",
+  "@markdownDetailsGroupDenied": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls the user refused.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "folderIconFolder": "フォルダー",
   "@folderIconFolder": {
     "description": "Accessibility label for the folder icon option."

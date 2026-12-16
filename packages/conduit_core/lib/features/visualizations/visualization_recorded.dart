@@ -5,8 +5,10 @@ library;
 
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:meta/meta.dart';
 
+import '../../services/structured_output.dart' show kServerToolArgumentKeys;
 import '../../utils/structured_json.dart' show encodeStructuredJson;
 import 'visualization_arguments.dart';
 import 'visualization_call.dart';
@@ -18,6 +20,7 @@ final class RecordedVisualization {
   RecordedVisualization({
     required this.arguments,
     required this.result,
+    required this.resultStatus,
     required this.status,
   });
 
@@ -28,19 +31,48 @@ final class RecordedVisualization {
   /// answer's content; empty before one.
   final String result;
 
+  /// The status of the item that holds [result]; empty before one.
+  final String resultStatus;
+
   final String status;
 
-  late final bool _argumentsComplete = _isObject(arguments);
+  /// [arguments] as an object ([_visibleObject]); null until they are a
+  /// whole one.
+  late final Map<Object?, Object?>? _object = _visibleObject(arguments);
+
+  bool get _argumentsComplete => _object != null;
+
+  /// Whether the call whose content carries [shownArguments] is this one:
+  /// the two agree as far as both go. Once the recorded arguments are a
+  /// whole object, [shownArguments] must decode to that object (apart from
+  /// [kServerToolArgumentKeys], which the content leaves out), or be the
+  /// start of its text, as content shown before it caught up. A call the
+  /// model wrote under a recorded id with other arguments is not this one.
+  bool matches(String shownArguments) {
+    final shown = visualizationArgumentsText(shownArguments);
+    if (arguments.startsWith(shown)) return true;
+    if (!_argumentsComplete) return shown.startsWith(arguments);
+    return const DeepCollectionEquality().equals(
+      _visibleObject(shown),
+      _object,
+    );
+  }
 
   /// The arguments to read for the call whose content carries
-  /// [shownArguments]: the recorded ones, or [shownArguments] until those
-  /// are a whole object and the server has answered. On Open WebUI's
-  /// Responses stream `output` takes a call's arguments only at the stream's
+  /// [shownArguments]: [shownArguments] while the recorded ones are not yet
+  /// a whole object, the server has not answered, and [shownArguments]
+  /// extend them; otherwise the recorded ones. On Open WebUI's Responses
+  /// stream `output` takes a call's arguments only at the stream's
   /// structural events, so the content written from the stream runs ahead
-  /// of it. Without a result nothing reads as accepted, so arguments from
-  /// the content are only ever previewed, never run.
+  /// of it; the content is shown on a cadence of its own, so it can also
+  /// fall behind. Without a result nothing reads as accepted, so arguments
+  /// from the content are only ever previewed, never run.
   String argumentsFor(String shownArguments) =>
-      result.isEmpty && !_argumentsComplete ? shownArguments : arguments;
+      result.isEmpty &&
+          !_argumentsComplete &&
+          visualizationArgumentsText(shownArguments).startsWith(arguments)
+      ? shownArguments
+      : arguments;
 
   /// The visualization the call whose content carries [shownArguments]
   /// draws.
@@ -51,6 +83,7 @@ final class RecordedVisualization {
     toolId: kRenderVisualizationToolId,
     arguments: argumentsFor(shownArguments),
     result: result,
+    resultStatus: resultStatus,
     status: status,
     decoder: decoder,
   )!;
@@ -60,10 +93,11 @@ final class RecordedVisualization {
       other is RecordedVisualization &&
       other.arguments == arguments &&
       other.result == result &&
+      other.resultStatus == resultStatus &&
       other.status == status;
 
   @override
-  int get hashCode => Object.hash(arguments, result, status);
+  int get hashCode => Object.hash(arguments, result, resultStatus, status);
 }
 
 /// The visualizations [output], an answer's Open WebUI `output`, records,
@@ -93,6 +127,7 @@ Map<String, RecordedVisualization> recordedVisualizations(
         () => RecordedVisualization(
           arguments: preview.arguments,
           result: '',
+          resultStatus: '',
           status: preview.status ?? '',
         ),
       );
@@ -113,6 +148,7 @@ Map<String, RecordedVisualization> recordedVisualizations(
       result: answer == null
           ? ''
           : encodeStructuredJson(answer['output'] ?? answer['content']) ?? '',
+      resultStatus: answer?['status']?.toString() ?? '',
       status: item['status']?.toString() ?? '',
     );
   }
@@ -126,11 +162,19 @@ Map<String, Map<String, dynamic>> _answers(List<Map<String, dynamic>> output) =>
           ?(item['call_id'] ?? item['id'])?.toString(): item,
     };
 
-bool _isObject(String text) {
-  if (!text.trimRight().endsWith('}')) return false;
+/// [text] as a JSON object, without the arguments Open WebUI adds to a call
+/// for itself ([kServerToolArgumentKeys]); null when it is not one.
+Map<Object?, Object?>? _visibleObject(String text) {
+  if (!text.trimRight().endsWith('}')) return null;
+  final Object? decoded;
   try {
-    return jsonDecode(text) is Map;
+    decoded = jsonDecode(text);
   } on FormatException {
-    return false;
+    return null;
   }
+  if (decoded is! Map) return null;
+  return {
+    for (final MapEntry(:key, :value) in decoded.entries)
+      if (!kServerToolArgumentKeys.contains(key)) key: value,
+  };
 }

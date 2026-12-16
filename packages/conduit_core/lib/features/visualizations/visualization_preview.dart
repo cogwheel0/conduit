@@ -74,10 +74,12 @@ final RegExp _htmlFence = RegExp(
   r'^\s*```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$',
   caseSensitive: false,
 );
-final RegExp _scriptElement = RegExp(
-  r'''(<script\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/script\s*>)''',
+final RegExp _scriptStart = RegExp(r'<script\b', caseSensitive: false);
+final RegExp _scriptOpener = RegExp(
+  r'''<script\b(?:[^>"']|"[^"]*"|'[^']*')*>''',
   caseSensitive: false,
 );
+final RegExp _scriptCloser = RegExp(r'</script\s*>', caseSensitive: false);
 final RegExp _scriptFence = RegExp(
   r'^\s*```(?:javascript|js)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$',
   caseSensitive: false,
@@ -87,12 +89,34 @@ final RegExp _scriptFence = RegExp(
 /// or a script in it (`repairVisualizationHtml`). Open WebUI also mends one
 /// stray or missing delimiter in a script with a JavaScript parser, which is
 /// not done here: such a script fails in the frame and says so.
-String repairVisualizationHtml(String html) => html
-    .replaceFirstMapped(_htmlFence, (match) => match.group(1)!)
-    .replaceAllMapped(
-      _scriptElement,
-      (match) =>
-          '${match.group(1)}'
-          '${match.group(2)!.replaceFirstMapped(_scriptFence, (fence) => fence.group(1)!)}'
-          '${match.group(3)}',
-    );
+///
+/// Script elements are read once, in order, and reading stops at the first
+/// opening tag that never ends or is never closed: trying each later tag
+/// again, as one pattern over the whole HTML does, takes time that grows
+/// with the square of the HTML's length.
+String repairVisualizationHtml(String html) {
+  final source = html.replaceFirstMapped(
+    _htmlFence,
+    (match) => match.group(1)!,
+  );
+  final repaired = StringBuffer();
+  var cursor = 0;
+  while (true) {
+    final start = _scriptStart.allMatches(source, cursor).firstOrNull;
+    if (start == null) break;
+    final opener = _scriptOpener.matchAsPrefix(source, start.start);
+    if (opener == null) break;
+    final closer = _scriptCloser.allMatches(source, opener.end).firstOrNull;
+    if (closer == null) break;
+    repaired
+      ..write(source.substring(cursor, opener.end))
+      ..write(
+        source
+            .substring(opener.end, closer.start)
+            .replaceFirstMapped(_scriptFence, (fence) => fence.group(1)!),
+      )
+      ..write(closer[0]);
+    cursor = closer.end;
+  }
+  return (repaired..write(source.substring(cursor))).toString();
+}

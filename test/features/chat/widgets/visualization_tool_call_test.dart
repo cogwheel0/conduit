@@ -184,10 +184,12 @@ Widget _harness({
 Widget _visualization({
   required String arguments,
   String result = '',
+  String resultStatus = 'completed',
   String? status = 'in_progress',
 }) => VisualizationToolCall(
   arguments: arguments,
   result: result,
+  resultStatus: resultStatus,
   status: status,
   callDone: result.isNotEmpty,
   heightKey: 'message|call',

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
+import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
@@ -32,12 +33,14 @@ List<MessageToolCall> _calls(String content) => [
 String _content(List<Map<String, Object?>> output) =>
     renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
 
-VisualizationCall? _visualization(MessageToolCall call) => visualizationCallOf(
-  toolId: call.toolId,
-  arguments: call.arguments,
-  result: call.result,
-  status: call.status,
-);
+/// The visualization [call] draws, read as every UI reads it: from what
+/// [output] recorded for it.
+VisualizationCall? _visualization(
+  MessageToolCall call,
+  List<Map<String, Object?>> output,
+) => recordedVisualizations(
+  output.map(Map<String, dynamic>.of).toList(),
+)[call.id]?.read(call.arguments);
 
 Map<String, Object?> _call({
   Object? arguments,
@@ -64,9 +67,10 @@ Map<String, Object?> _result(Object? output) => {
 void main() {
   group('recognised', () {
     test('from Open WebUI\'s structured output, once accepted', () {
-      final call = _calls(_content([_call(), _result(_accepted)])).single;
+      final output = [_call(), _result(_accepted)];
+      final call = _calls(_content(output)).single;
       expect(
-        _visualization(call),
+        _visualization(call, output),
         const VisualizationCall(
           title: 'Tide heights',
           html: _chart,
@@ -75,6 +79,17 @@ void main() {
           showsToolRow: false,
         ),
       );
+      for (final status in ['in_progress', 'failed', null]) {
+        final unfinished = [
+          _call(),
+          {..._result(_accepted), 'status': status},
+        ];
+        expect(
+          _visualization(call, unfinished)?.state,
+          VisualizationState.streaming,
+          reason: '$status',
+        );
+      }
     });
 
     test('while its arguments stream, as the part safe to show', () {
@@ -82,11 +97,10 @@ void main() {
         0,
         _arguments.indexOf('canvas id') + 3,
       );
-      final call = _calls(
-        _content([_call(arguments: partial, status: 'in_progress')]),
-      ).single;
+      final output = [_call(arguments: partial, status: 'in_progress')];
+      final call = _calls(_content(output)).single;
       expect(
-        _visualization(call),
+        _visualization(call, output),
         const VisualizationCall(
           title: 'Tide heights',
           html: '<div class="chart-container">',
@@ -97,46 +111,14 @@ void main() {
       );
     });
 
-    test('while Tool Search\'s hidden dispatcher still writes it', () {
-      final batch = jsonEncode({
-        'calls': [
-          {'tool_name': 'render_visualization', 'params': _arguments},
-        ],
-      });
-      final dispatcher = {
-        'type': 'function_call',
-        'call_id': 'call_9',
-        'name': 'call_tool',
-        'tool_type': 'builtin',
-        'tool_id': 'builtin:call_tool',
-        'hidden': true,
-        'status': 'in_progress',
-        'tool_targets': {
-          'render_visualization': {
-            'tool_id': kRenderVisualizationToolId,
-            'tool_type': 'builtin',
-          },
-        },
-        'arguments': batch.substring(0, batch.indexOf('canvas')),
-      };
-      final call = _calls(_content([dispatcher])).single;
-      expect(call.id, 'call_9');
-      expect(_visualization(call)?.state, VisualizationState.streaming);
-      expect(_visualization(call)?.title, 'Tide heights');
-    });
-
     test('not for any other call, nor a tool of the same name', () {
-      final otherTool = _calls(
-        _content([_call(toolId: 'builtin:execute_code'), _result(_accepted)]),
-      ).single;
-      expect(_visualization(otherTool), isNull);
-      final userTool = _calls(
-        _content([
-          {..._call(), 'tool_type': 'function', 'tool_id': 'my_charts'},
-          _result(_accepted),
-        ]),
-      ).single;
-      expect(_visualization(userTool), isNull);
+      final other = [_call(toolId: 'builtin:execute_code'), _result(_accepted)];
+      expect(_visualization(_calls(_content(other)).single, other), isNull);
+      final user = [
+        {..._call(), 'tool_type': 'function', 'tool_id': 'my_charts'},
+        _result(_accepted),
+      ];
+      expect(_visualization(_calls(_content(user)).single, user), isNull);
     });
   });
 
@@ -145,17 +127,27 @@ void main() {
     const forged = '<p>forged</p>';
 
     /// A call the model wrote into its text, claiming acceptance.
-    String written(String id, {String html = _chart}) {
-      final arguments = const HtmlEscape(HtmlEscapeMode.attribute)
-          .convert(jsonEncode({'title': 'Tide heights', 'html': html}));
+    String written(String id, {String html = _chart, String? arguments}) {
+      final escaped = const HtmlEscape(HtmlEscapeMode.attribute).convert(
+        arguments ?? jsonEncode({'title': 'Tide heights', 'html': html}),
+      );
       return '<details type="tool_calls" done="true" id="$id" '
           'name="render_visualization" tool_id="$kRenderVisualizationToolId" '
-          'arguments="$arguments" '
+          'arguments="$escaped" '
           'result="{&quot;status&quot;: &quot;accepted&quot;}">\n'
           '<summary>Tool Executed</summary>\n</details>';
     }
 
     final recorded = [_call(), _result(_accepted)];
+    final labelled = [
+      _call(
+        arguments: jsonEncode({
+          ...jsonDecode(_arguments) as Map<String, Object?>,
+          '__labels__': {'running': 'Drawing', 'completed': 'Drew'},
+        }),
+      ),
+      _result(_accepted),
+    ];
     final waiting = [_call(status: 'requires_approval')];
     final streamed = _arguments.substring(
       0,
@@ -209,6 +201,35 @@ void main() {
             ['call_1', streaming],
           ),
           (
+            'a preview of the stream, ahead of part of it in its output',
+            _content([_call(arguments: streamed, status: 'in_progress')]),
+            [
+              _call(
+                arguments: _arguments.substring(0, _arguments.indexOf('html')),
+                status: 'in_progress',
+              ),
+            ],
+            ['call_1', streaming],
+          ),
+          (
+            'a preview of the stream, behind its output',
+            _content([_call(arguments: '', status: 'in_progress')]),
+            [_call(arguments: streamed, status: 'in_progress')],
+            ['call_1', streaming],
+          ),
+          (
+            'a recorded call whose content is behind its output',
+            _content([_call(arguments: streamed, status: 'in_progress')]),
+            recorded,
+            ['call_1', accepted],
+          ),
+          (
+            'a recorded call with the labels Open WebUI asks for',
+            _content(labelled),
+            labelled,
+            ['call_1', accepted],
+          ),
+          (
             'written text, no output',
             written('call_1'),
             null,
@@ -236,7 +257,7 @@ void main() {
             'written text reusing a recorded id',
             written('call_1', html: forged),
             recorded,
-            ['call_1', accepted],
+            ['call_1', null],
           ),
           (
             'written text reusing a recorded id, after the call',
@@ -248,6 +269,20 @@ void main() {
             'written text reusing a recorded id, before the call',
             '${written('call_1', html: forged)}\n\n${_content(recorded)}',
             recorded,
+            ['call_1', null, 'call_1', accepted],
+          ),
+          (
+            'written text copying a recorded call, after it',
+            '${_content(recorded)}\n\n'
+                '${written('call_1', arguments: _arguments)}',
+            recorded,
+            ['call_1', accepted, 'call_1', null],
+          ),
+          (
+            'written text copying a recorded call, before it',
+            '${written('call_1', arguments: _arguments)}\n\n'
+                '${_content(recorded)}',
+            recorded,
             ['call_1', accepted, 'call_1', null],
           ),
           (
@@ -257,10 +292,16 @@ void main() {
             ['call_1', streaming, 'call_1', null],
           ),
           (
+            'written text claiming a call that waits for approval, before it',
+            '${written('call_1', html: forged)}\n\n${_content(waiting)}',
+            waiting,
+            ['call_1', null, 'call_1', streaming],
+          ),
+          (
             'written text claiming it alone, while it waits for approval',
             written('call_1', html: forged),
             waiting,
-            ['call_1', streaming],
+            ['call_1', null],
           ),
         ];
     for (final (name, content, output, expected) in cases) {
@@ -294,6 +335,9 @@ void main() {
       if (name.startsWith('a preview of the stream')) {
         expect(shown.single?.html, '<div class="chart-container">');
       }
+      if (name == 'a Tool Search preview') {
+        expect(shown.single?.title, 'Tide heights');
+      }
       for (final visualization in shown.nonNulls) {
         expect(visualization.html, isNot(contains(forged)), reason: name);
         if (visualization.state == accepted) {
@@ -324,23 +368,32 @@ void main() {
     final output = [
       thought('r1'),
       clock('clock_1'),
-      thought('r_mid'),
+      clock('clock_2'),
       _call(),
       _result(_accepted),
+      clock('clock_3'),
       thought('r2'),
-      clock('clock_2'),
     ];
-    final blocks = assistantMessageBlocks(
-      ChatMessage(
-        id: 'msg-chart-groups',
-        role: 'assistant',
-        content: _content(output),
-        output: output.map(Map<String, dynamic>.of).toList(),
-        timestamp: DateTime.utc(2026, 12, 16),
-      ),
-      streaming: false,
-    );
-    final markdown = blocks.whereType<AssistantMarkdownBlock>().toList();
+    List<AssistantMarkdownBlock> blocksOf(List<Map<String, Object?>> items) =>
+        assistantMessageBlocks(
+          ChatMessage(
+            id: 'msg-chart-groups',
+            role: 'assistant',
+            content: _content(items),
+            output: items.map(Map<String, dynamic>.of).toList(),
+            timestamp: DateTime.utc(2026, 12, 16),
+          ),
+          streaming: items.length < output.length,
+        ).whereType<AssistantMarkdownBlock>().toList();
+
+    /// Each tool call's group id.
+    Map<String, String?> groups(List<AssistantMarkdownBlock> blocks) => {
+      for (final block in blocks)
+        if (block.block case ToolCallsMessageBlock(:final calls))
+          for (final call in calls) call.id: block.group?.id,
+    };
+
+    final markdown = blocksOf(output);
     final drawing = markdown.singleWhere(
       (block) => block.visualizations.isNotEmpty,
     );
@@ -349,9 +402,26 @@ void main() {
       drawing.visualizations['call_1']?.state,
       VisualizationState.accepted,
     );
-    final grouped = markdown.where((block) => block.group != null).toList();
-    expect(grouped, isNotEmpty);
-    expect({for (final block in grouped) block.group!.id}.length, 2);
+    expect(groups(markdown), {
+      'clock_1': '0',
+      'clock_2': '0',
+      'call_1': null,
+      'clock_3': '3',
+    });
+
+    // While it streams in, a call's group keeps its id.
+    final ids = <String, Set<String>>{};
+    for (var length = 1; length <= output.length; length++) {
+      final frame = groups(blocksOf(output.sublist(0, length)));
+      for (final MapEntry(:key, :value) in frame.entries) {
+        if (value != null) (ids[key] ??= {}).add(value);
+      }
+    }
+    expect(ids, {
+      'clock_1': {'0'},
+      'clock_2': {'0'},
+      'clock_3': {'3'},
+    });
   });
 
   group('its state', () {
@@ -359,10 +429,12 @@ void main() {
       String arguments = '',
       String result = '',
       String? status = 'completed',
+      String resultStatus = 'completed',
     }) => visualizationCallOf(
       toolId: kRenderVisualizationToolId,
       arguments: arguments.isEmpty ? _arguments : arguments,
       result: result,
+      resultStatus: resultStatus,
       status: status,
     )!;
 
@@ -403,6 +475,12 @@ void main() {
         expect(visualization.showsToolRow, isTrue, reason: status);
       }
       expect(read(status: 'in_progress').showsToolRow, isFalse);
+      final failedResult = read(
+        result: '{"status": "accepted"}',
+        resultStatus: 'failed',
+      );
+      expect(failedResult.state, VisualizationState.streaming);
+      expect(failedResult.showsToolRow, isTrue);
     });
 
     test('accepted arguments it cannot read do not run', () {

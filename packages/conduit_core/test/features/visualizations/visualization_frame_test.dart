@@ -1,9 +1,45 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html;
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+final _activeApiProvider = NotifierProvider<_ActiveApi, ApiService?>(
+  _ActiveApi.new,
+);
+
+final class _ActiveApi extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+
+  void set(ApiService? api) => state = api;
+}
+
+/// Answers every request with a script naming the address it was sent to.
+final class _Scripts implements HttpClientAdapter {
+  final List<String> asked = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked.add('${options.uri}');
+    return ResponseBody.fromString('/* ${options.uri} */', 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   group('the pages', () {
@@ -229,6 +265,48 @@ void main() {
         'window.DOMPurify = {};',
       );
       expect(attempts, 2);
+    });
+
+    test('start again when the account\'s address changes', () async {
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      final scripts = _Scripts();
+      ApiService at(String url) {
+        final api = ApiService(
+          serverConfig: ServerConfig(id: 'server-1', name: 'Home', url: url),
+          workerManager: workers,
+          authToken: 'session-token',
+        )..dio.httpClientAdapter = scripts;
+        addTearDown(api.dispose);
+        return api;
+      }
+
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith(
+            (ref) => ref.watch(_activeApiProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final active = container.read(_activeApiProvider.notifier);
+      Future<String> purifier() => container
+          .read(visualizationLibrariesProvider)
+          .load(VisualizationLibrary.purifier);
+
+      active.set(at('https://charts.example'));
+      await purifier();
+      active.set(at('https://charts.example'));
+      await purifier();
+      active.set(at('https://charts.example:8443'));
+      expect(
+        await purifier(),
+        '/* https://charts.example:8443/visualizations/purify.min.js */',
+      );
+      expect(scripts.asked, [
+        'https://charts.example/visualizations/purify.min.js',
+        'https://charts.example:8443/visualizations/purify.min.js',
+      ]);
     });
 
     test('without a server there are none', () async {
