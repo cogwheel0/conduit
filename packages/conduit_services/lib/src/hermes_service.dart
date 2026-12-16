@@ -483,9 +483,9 @@ final class HermesService {
 
   /// The windows' lists from [read], the connection in use's: its rows,
   /// and the sessions opened past its page ([_opened]) as [_known] has
-  /// them now, through the same filter. A session changed here since the
-  /// read [began] keeps the row the change left, and one deleted here is
-  /// not listed: what was read may be older.
+  /// them now, through the same filter. A session a change here landed on
+  /// since the read [began] keeps the row the change left, listed once, and
+  /// one deleted here is not listed: what was read may be older.
   HermesSessions _listed(
     ({
       List<HermesSessionSummary> sessions,
@@ -501,6 +501,9 @@ final class HermesService {
     _onPage.clear();
     final active = <HermesSessionSummary>[];
     final archivedRows = <HermesSessionSummary>[];
+    // Read one after the other, both pages can hold a session changed in
+    // between: its own row stands for both.
+    final kept = <String>{};
     for (final (rows, inArchived) in [(sessions, false), (archived, true)]) {
       for (final session in rows) {
         if (_deleted.contains(session.id)) continue;
@@ -509,10 +512,9 @@ final class HermesService {
         _opened.remove(session.id);
         final known = _known[session.id];
         if (known != null &&
-            ((_rowChanges[session.id] ?? 0) !=
-                    (began.changes[session.id] ?? 0) ||
-                _rowsChanging.containsKey(session.id))) {
-          if (!known.hidden) {
+            (_rowChanges[session.id] ?? 0) !=
+                (began.changes[session.id] ?? 0)) {
+          if (kept.add(session.id) && !known.hidden) {
             (known.archived ? archivedRows : active).add(known);
           }
           continue;
@@ -857,6 +859,8 @@ final class HermesService {
     _stillServer(generation);
     if (!_deleted.contains(session.id)) {
       _known[session.id] = _keptChange(request, session);
+      // Landed: a list read begun before now is older than this row.
+      _rowChanged(session.id);
       if (request.hidden == false) {
         _shownAgain[session.id] = ++_shownAgainCount;
       }
@@ -937,6 +941,7 @@ final class HermesService {
     // A session opened past the list keeps its row here.
     if (_known[request.id] case final known?) {
       _known[request.id] = known.copyWith(title: title);
+      _rowChanged(request.id);
     }
     _announce();
     return _sessionsAfterChange(generation);
