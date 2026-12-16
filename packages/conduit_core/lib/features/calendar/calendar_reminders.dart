@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:meta/meta.dart';
@@ -74,20 +72,6 @@ final class CalendarReminder {
 String calendarAlertDedupKey(String eventId, int startAtNs) =>
     'calendar:$eventId:$startAtNs';
 
-/// The notification id a calendar alert posts under, from its app dedup key
-/// (`<scope>|<calendarAlertDedupKey>`): FNV-1a 32-bit over its UTF-8 bytes,
-/// the low 30 bits with bit 30 set. This device's reminder and a push for the
-/// same occurrence share it (and, on Android, the tag), so whichever comes
-/// second replaces the first. Native receivers compute the same
-/// (push/test-vectors/calendar_notification_ids.json).
-int calendarAlertNotificationId(String appDedupKey) {
-  var hash = 0x811c9dc5;
-  for (final byte in utf8.encode(appDedupKey)) {
-    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
-  }
-  return 0x40000000 | (hash & 0x3fffffff);
-}
-
 /// The event and start a [calendarAlertDedupKey] names; null for any other
 /// text. A tap on an alert carries this key, so it opens that occurrence.
 ({String eventId, int startAtNs})? calendarAlertOf(String key) {
@@ -100,34 +84,6 @@ int calendarAlertNotificationId(String appDedupKey) {
   if (eventId.isEmpty || startAtNs == null) return null;
   return (eventId: eventId, startAtNs: startAtNs);
 }
-
-/// What a device does with a pushed calendar alert.
-enum CalendarPushAlert {
-  /// Nothing of this device's has alerted it: shown.
-  show,
-
-  /// This device's own reminder for it is still waiting: the push is shown,
-  /// and the reminder taken back.
-  showAndCancelReminder,
-
-  /// This device's own reminder already alerted it: not shown again (posted
-  /// quietly where a push cannot be dropped).
-  quiet,
-}
-
-/// What to do with a pushed alert known by [dedupKey], given the reminders
-/// this device handed over for the same account, by dedup key with when each
-/// fires ([handedOver]).
-CalendarPushAlert calendarPushAlert(
-  String dedupKey, {
-  required Map<String, DateTime> handedOver,
-  required DateTime now,
-}) => switch (handedOver[dedupKey]) {
-  null => CalendarPushAlert.show,
-  final fireAt when fireAt.isAfter(now) =>
-    CalendarPushAlert.showAndCancelReminder,
-  _ => CalendarPushAlert.quiet,
-};
 
 /// How many minutes before [event] it should be alerted, or null for no alert.
 ///

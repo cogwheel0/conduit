@@ -324,6 +324,7 @@ class LocalNotificationService
   @override
   Future<bool> scheduleCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -335,7 +336,7 @@ class LocalNotificationService
 
     try {
       await _plugin.zonedSchedule(
-        id: _calendarId(scope, reminder),
+        id: id,
         title: title,
         body: body,
         scheduledDate: tz.TZDateTime.from(reminder.fireAt, tz.UTC),
@@ -377,6 +378,7 @@ class LocalNotificationService
   @override
   Future<bool> postCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -386,7 +388,7 @@ class LocalNotificationService
     if (!_initialized) await initialize();
     try {
       await _plugin.show(
-        id: _calendarId(scope, reminder),
+        id: id,
         title: title,
         body: body,
         notificationDetails: _calendarDetails(
@@ -432,11 +434,8 @@ class LocalNotificationService
         icon: '@mipmap/ic_launcher',
         playSound: playSound,
         // Android lists posted notifications without their payload; the tag
-        // is what [cancelScope] and [shownCalendarAlerts] find them by. A
-        // push for the same start posts under the same tag and id, and
-        // whichever comes second replaces the first without alerting again.
-        tag: '$scope|${calendarAlertDedupKey(reminder.eventId, reminder.startAtNs)}',
-        onlyAlertOnce: true,
+        // is what [cancelScope] finds them by.
+        tag: '$scope|calendar|${reminder.key}',
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -445,39 +444,6 @@ class LocalNotificationService
         threadIdentifier: '$scope|calendar',
       ),
     );
-  }
-
-  static int _calendarId(String scope, CalendarReminder reminder) =>
-      calendarAlertNotificationId(
-        '$scope|${calendarAlertDedupKey(reminder.eventId, reminder.startAtNs)}',
-      );
-
-  /// The alert keys of [scope]'s calendar notifications still in the list:
-  /// Android tags them `scope|calendar:…`, and iOS keeps the payload.
-  @override
-  Future<Set<String>> shownCalendarAlerts(String scope) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return const {};
-    if (!_initialized) await initialize();
-    try {
-      final shown = await _plugin.getActiveNotifications();
-      final prefix = '$scope|calendar:';
-      return {
-        for (final notification in shown)
-          if (notification.tag case final tag? when tag.startsWith(prefix))
-            tag.substring(scope.length + 1)
-          else if (ScheduledCalendarReminder.tryDecode(
-                notification.id ?? 0,
-                notification.payload,
-              )
-              case ScheduledCalendarReminder(
-                scope: final owner,
-                :final dedupKey?,
-              ) when owner == scope)
-            dedupKey,
-      };
-    } catch (_) {
-      return const {};
-    }
   }
 
   /// The calendar reminders scheduled and not yet posted, for every account.

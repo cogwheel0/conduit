@@ -163,6 +163,11 @@ void main() {
         'b': 'Room 4',
         'dk': 'calendar:e:1',
       };
+      // A body a server sent anyway is not shown: the device writes the line.
+      check(
+        appNotificationFromCp1(alert('owui', const {'event': 'e', 'start': '1'}),
+            scope: 'owui:a'),
+      ).isNotNull().has((n) => n.body, 'body').equals('');
       check(
         appNotificationFromCp1(alert('hermes', const {'event': 'e', 'start': '1'}),
             scope: 'hermes:h'),

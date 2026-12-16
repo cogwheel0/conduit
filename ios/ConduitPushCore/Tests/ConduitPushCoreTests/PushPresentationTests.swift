@@ -86,24 +86,6 @@ final class PushPresentationTests: XCTestCase {
     XCTAssertEqual(plain.body, "")
   }
 
-  func testACalendarAlertFindsTheDevicesOwnReminderForTheSameStart() throws {
-    let alert = try payload("owui_calendar")
-    func reminder(scope: String = "owui:acct-1", event: String = "e5a9c1d0", start: Int = 1_760_003_600_000_000_000)
-      -> [AnyHashable: Any]
-    {
-      let json = #"{"calendarReminder":"k","scope":"\#(scope)","event":"\#(event)","start":\#(start)}"#
-      return ["payload": json, "NotificationId": 7]
-    }
-
-    XCTAssertTrue(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder()))
-    XCTAssertFalse(
-      CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(scope: "owui:acct-2")))
-    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(event: "x")))
-    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: reminder(start: 1)))
-    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: ["payload": "{}"]))
-    XCTAssertFalse(CalendarReminderMatch.isReminder(for: alert, scope: "owui:acct-1", userInfo: [:]))
-  }
-
   func testThreadsAreKeptApartPerAccount() throws {
     let reply = try payload("owui_reply")
 

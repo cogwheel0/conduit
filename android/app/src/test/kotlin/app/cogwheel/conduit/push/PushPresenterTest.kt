@@ -106,7 +106,7 @@ class PushPresenterTest {
     }
 
     @Test
-    fun aCalendarAlertShowsItsTitleAndWhenItStartsAndSharesTheRemindersNotification() {
+    fun aCalendarAlertShowsItsTitleAndWhenItStartsOnTheCalendarChannel() {
         val (scope, payload) = case("owui_calendar")
         val decision = PushPresenter.decide(
             scope, payload, config,
@@ -123,12 +123,6 @@ class PushPresenterTest {
         assertEquals("Commence à 09:53", startsAt(use24Hour = true))
         assertTrue(startsAt(use24Hour = false), startsAt(use24Hour = false).contains("AM"))
         assertEquals("owui:acct-1|calendar:e5a9c1d0:1760003600000000000", content.tag)
-        // The app's own reminder posts under the same tag and id, and neither
-        // alerts a second time.
-        assertEquals(PushPresenter.calendarNotificationId(content.tag), content.notificationId)
-        assertTrue(content.onlyAlertOnce)
-        assertNull(show("owui_reply").notificationId)
-        assertFalse(show("owui_reply").onlyAlertOnce)
         // On the calendar's own channel, as the reminders, so its system
         // settings govern both.
         assertEquals(PushNotificationContent.CALENDAR_CHANNEL_ID, content.channelId)
@@ -138,16 +132,6 @@ class PushPresenterTest {
         val plain = (PushPresenter.decide("s", bare, PushDisplayConfig.DEFAULT) as PushDecision.Show).content
         assertEquals("Untitled Event", plain.title)
         assertEquals("", plain.body)
-    }
-
-    @Test
-    fun calendarNotificationIdsMatchTheSharedCases() {
-        val cases = PushVectors.json("calendar_notification_ids.json").getJSONArray("cases")
-        for (i in 0 until cases.length()) {
-            val case = cases.getJSONObject(i)
-            val key = case.getString("scope") + "|" + case.getString("dedupKey")
-            assertEquals(key, case.getInt("id"), PushPresenter.calendarNotificationId(key))
-        }
     }
 
     @Test

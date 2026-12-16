@@ -15,8 +15,6 @@
 		284F807E32C41844B7E2BD78 /* PushReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777A99194FE38EF75FABCA66 /* PushReceiver.swift */; };
 		2F196864DFB068C87509FBF6 /* PushConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAE9782FF2DE370E5BD733C /* PushConfigStore.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
-		BAB4A7B86A8CBBBB1D1BD071 /* CalendarReminderMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4308DEE0BC98FB9D267E205A /* CalendarReminderMatch.swift */; };
-		329053CA8A9B6522B18B60FC /* CalendarReminderMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4308DEE0BC98FB9D267E205A /* CalendarReminderMatch.swift */; };
 		335B2768FCE10D53754C5E77 /* PushPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04921B42167D44E7743CEF7 /* PushPresentation.swift */; };
 		3ED7B9BC7DFFCE33907D0BD5 /* PushBase64URL.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD151D748CDB1AB6792944AE /* PushBase64URL.swift */; };
 		62004469A729072830B10273 /* WebPushDecryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1E707D21CDB673A00C1713 /* WebPushDecryptor.swift */; };
@@ -176,7 +174,6 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9DAE9782FF2DE370E5BD733C /* PushConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushConfigStore.swift; sourceTree = "<group>"; };
-		4308DEE0BC98FB9D267E205A /* CalendarReminderMatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarReminderMatch.swift; sourceTree = "<group>"; };
 		A04921B42167D44E7743CEF7 /* PushPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPresentation.swift; sourceTree = "<group>"; };
 		A617F3027B9E43159B000002 /* NativeTextMagnifierBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTextMagnifierBridge.swift; sourceTree = "<group>"; };
 		A617F3027B9E43159B000022 /* NativeTextSelectionMenuBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTextSelectionMenuBridge.swift; sourceTree = "<group>"; };
@@ -381,7 +378,6 @@
 		20FEDEFB1B6A709D8EF440C1 /* ConduitPushCore */ = {
 			isa = PBXGroup;
 			children = (
-				4308DEE0BC98FB9D267E205A /* CalendarReminderMatch.swift */,
 				FD151D748CDB1AB6792944AE /* PushBase64URL.swift */,
 				9DAE9782FF2DE370E5BD733C /* PushConfigStore.swift */,
 				1CD6A218BBAF5DF5034F206D /* PushKeyStore.swift */,
@@ -868,7 +864,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BAB4A7B86A8CBBBB1D1BD071 /* CalendarReminderMatch.swift in Sources */,
 				3ED7B9BC7DFFCE33907D0BD5 /* PushBase64URL.swift in Sources */,
 				2F196864DFB068C87509FBF6 /* PushConfigStore.swift in Sources */,
 				71912060210142D8DBA2FB83 /* PushKeyStore.swift in Sources */,
@@ -893,7 +888,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				329053CA8A9B6522B18B60FC /* CalendarReminderMatch.swift in Sources */,
 				D2A0B1F42F5E4D6C7B8A9012 /* NativeDropdownBridge.swift in Sources */,
 				E6C41A0C2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift in Sources */,
 				D2A0B1F62F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift in Sources */,

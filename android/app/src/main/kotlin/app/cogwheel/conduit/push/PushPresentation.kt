@@ -23,13 +23,6 @@ data class PushNotificationContent(
      */
     val quiet: Boolean = false,
     /**
-     * A calendar alert's id, shared with the app's own reminder for the same
-     * occurrence (same [tag] too), so whichever comes second replaces the
-     * first without alerting again. Null: the usual push id.
-     */
-    val notificationId: Int? = null,
-    val onlyAlertOnce: Boolean = false,
-    /**
      * The channel to post on, when not the messages one: a calendar alert
      * goes on the calendar reminders' channel, so its system settings govern
      * both.
@@ -97,8 +90,6 @@ object PushPresenter {
                 },
                 silent = !config.sound || lateWaiting,
                 quiet = lateWaiting,
-                notificationId = if (calendar) calendarNotificationId(tag) else null,
-                onlyAlertOnce = calendar,
                 channelId = if (calendar) PushNotificationContent.CALENDAR_CHANNEL_ID else null,
                 publicTitle = config.string(PushDisplayConfig.FALLBACK_TITLE),
                 publicBody = config.string(PushDisplayConfig.FALLBACK_BODY),
@@ -128,20 +119,6 @@ object PushPresenter {
         )
     }
 
-    /**
-     * The id a calendar alert posts under, from its `scope|dk` tag (FNV-1a
-     * 32-bit, low 30 bits with bit 30 set); the app computes the same for its
-     * reminder (push/test-vectors/calendar_notification_ids.json).
-     */
-    fun calendarNotificationId(tag: String): Int {
-        var hash = 0x811c9dc5.toInt()
-        for (byte in tag.toByteArray(Charsets.UTF_8)) {
-            hash = (hash xor (byte.toInt() and 0xff)) * 0x01000193
-        }
-        return 0x40000000 or (hash and 0x3fffffff)
-    }
-
-    /** Never the server's text for a calendar alert: the device writes when it starts. */
     /**
      * As the app's own reminder writes it: `HH:mm` when the device uses a
      * 24-hour clock, else the locale's short time.

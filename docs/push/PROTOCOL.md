@@ -246,9 +246,11 @@ the same body to it. The connector instance is the `sid`.
    when its `ts` is more than 15 minutes old it is shown quietly (no sound or
    banner), because the prompt has most likely expired.
    A `calendar` push shows its title and a line the device writes with the
-   start time from `ids.start`. The device's own reminder for the same
-   occurrence (it schedules them itself) shares its key, and whichever of
-   the two comes second does not alert again.
+   start time from `ids.start`. The device schedules its own reminders too,
+   and claims each one's key in the shared ledger when it schedules it, so a
+   push for that occurrence finds the claim (step 5) and does not alert
+   again, even after the reminder was dismissed. A reminder whose key a push
+   claimed first is not scheduled. Calendar claims are kept 15 days.
    The thread or group is `<scope>|<g>`, so one server can't merge its
    notifications into another account's. A tap opens the item in that account;
    on iOS the extension signs the tap so the app only acts on taps it wrote.

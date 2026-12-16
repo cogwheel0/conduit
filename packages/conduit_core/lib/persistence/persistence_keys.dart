@@ -149,6 +149,10 @@ final class PreferenceKeys {
   static const String calendarRemindersDelivered =
       'calendar_reminders_delivered';
 
+  /// Device-wide: the accounts whose reminders, scheduled before the app
+  /// claimed each one in the push ledger, have been claimed there once.
+  static const String calendarRemindersClaimed = 'calendar_reminders_claimed';
+
   // Push notifications. Device-wide, never account-scoped: one toggle covers
   // every account and connection, and no key or token is stored here.
   /// The master push toggle.

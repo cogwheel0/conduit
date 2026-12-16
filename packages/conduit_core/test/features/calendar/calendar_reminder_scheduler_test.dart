@@ -9,6 +9,7 @@ import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -54,9 +55,6 @@ class _FakeNotifications implements CalendarReminderPort {
   /// The posted reminders still in the notification list, by account.
   final onScreen = <({String scope, String key})>{};
 
-  /// The dedup keys of the reminders on screen, by account.
-  final alertsOnScreen = <({String scope, String dedupKey})>{};
-
   /// Reminders handed to the plugin with a time that had passed.
   final rejected = <String>[];
   int _nextId = 100;
@@ -75,8 +73,12 @@ class _FakeNotifications implements CalendarReminderPort {
       List.of(scheduled);
 
   @override
+  int nextNotificationId() => _nextId++;
+
+  @override
   Future<bool> scheduleCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -91,7 +93,7 @@ class _FakeNotifications implements CalendarReminderPort {
     }
     scheduled.add(
       ScheduledCalendarReminder(
-        id: _nextId++,
+        id: id,
         key: reminder.key,
         scope: scope,
         eventId: reminder.eventId,
@@ -115,6 +117,7 @@ class _FakeNotifications implements CalendarReminderPort {
   @override
   Future<bool> postCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -138,16 +141,9 @@ class _FakeNotifications implements CalendarReminderPort {
     scheduled.removeWhere((r) {
       if (scheduledAt[r.key]!.isAfter(now)) return false;
       delivered.add(r.key);
-      alertsOnScreen.add((scope: r.scope, dedupKey: r.dedupKey!));
       return true;
     });
   }
-
-  @override
-  Future<Set<String>> shownCalendarAlerts(String scope) async => {
-    for (final shown in alertsOnScreen)
-      if (shown.scope == scope) shown.dedupKey,
-  };
 
   @override
   Future<void> cancelScheduled(int id) async {
@@ -184,13 +180,22 @@ class _Harness {
       },
       text: (reminder) => (title: reminder.title, body: 'body'),
       // As the ledger: a key is claimed once, by a push or by the app.
-      claimAlert: (key, notificationId) async {
-        final first = !claims.contains(key) && !pushed.contains(key);
-        claims.add(key);
-        return first;
-      },
+      claimAlert: claiming
+          ? (key, notificationId) async {
+              final first = !claims.contains(key) && !pushed.contains(key);
+              claims.add(key);
+              if (first) claimIds[key] = notificationId;
+              return first;
+            }
+          : null,
     );
   }
+
+  /// Whether this version claims alerts; an older one did not.
+  bool claiming = true;
+
+  /// The notification id each alert key was claimed under.
+  final claimIds = <String, int>{};
 
   /// Alert keys claimed in the push ledger, in order.
   final claims = <String>[];
@@ -215,11 +220,6 @@ class _Harness {
   }
 
   Future<void> sync() => withClock(Clock(() => now), scheduler.sync);
-
-  Future<CalendarPushAlert> settle(String scope, String dedupKey) => withClock(
-    Clock(() => now),
-    () => scheduler.settlePushedAlert(scope, dedupKey),
-  );
 
   final notifications = _FakeNotifications();
   late CalendarReminderScheduler scheduler;
@@ -277,6 +277,9 @@ void main() {
         key('later', 120),
         key('gone', 180),
       });
+      // Under the reminder's own id, so a push can replace that copy.
+      check(h.claimIds[key('later', 120)])
+          .equals(h.notifications.scheduled.single.id);
 
       // Renamed, a reminder is handed over again without a second claim; a
       // pushed one is asked about again and stays without a reminder.
@@ -294,44 +297,36 @@ void main() {
       check(h.notifications.keysIn(_scope)).deepEquals({'later|'});
     });
 
-    test('a pushed alert takes back the reminder still waiting for it, and is '
-        'quiet once the reminder went off', () async {
+    test('reminders scheduled before alerts were claimed are claimed once, '
+        'and one whose start a push claimed is taken back', () async {
+      String key(String id, int minutes) =>
+          '$_scope|${calendarAlertDedupKey(id, _nowNs + minutes * _minuteNs)}';
       final h = _Harness()
+        ..claiming = false
         ..agenda = [
-          _event('a'),
-          _event('b', startInMinutes: 90),
-          _event('c', startInMinutes: 120),
+          _event('kept', startInMinutes: 120),
+          _event('pushed', startInMinutes: 180),
         ];
+      h.restart();
       await h.sync();
-      ScheduledCalendarReminder reminder(String key) =>
-          h.notifications.scheduled.singleWhere((r) => r.key == key);
-      final a = reminder('a|'), b = reminder('b|'), c = reminder('c|');
+      // As a version that never claimed left it.
+      await PreferencesStore.remove(PreferenceKeys.calendarRemindersClaimed);
+      check(h.notifications.keysIn(_scope)).deepEquals({'kept|', 'pushed|'});
 
-      // The push came first: shown, and this device's reminder taken back,
-      // for good: a sync after that does not hand it over again.
-      check(
-        await h.settle(_scope, a.dedupKey!),
-      ).equals(CalendarPushAlert.showAndCancelReminder);
+      h
+        ..claiming = true
+        ..pushed.add(key('pushed', 180))
+        ..restart();
       await h.sync();
-      check(h.notifications.keysIn(_scope)).deepEquals({'b|', 'c|'});
-      // Another account's reminder for the same key is not this one's.
-      check(
-        await h.settle(_otherScope, b.dedupKey!),
-      ).equals(CalendarPushAlert.show);
+      check(h.claims).deepEquals([key('kept', 120), key('pushed', 180)]);
+      check(h.claimIds[key('kept', 120)])
+          .equals(h.notifications.scheduled.single.id);
+      check(h.notifications.keysIn(_scope)).deepEquals({'kept|'});
 
-      // Past its time but not posted yet by the OS, it has not alerted.
-      h.now = _now.add(const Duration(minutes: 85));
-      check(
-        await h.settle(_scope, b.dedupKey!),
-      ).equals(CalendarPushAlert.showAndCancelReminder);
-      check(h.notifications.keysIn(_scope)).deepEquals({'c|'});
-
-      // The reminder went off first: the push does not alert again.
-      h.notifications.fireDue(_now.add(const Duration(hours: 2)));
-      check(
-        await h.settle(_scope, c.dedupKey!),
-      ).equals(CalendarPushAlert.quiet);
-      check(h.notifications.delivered).deepEquals(['c|']);
+      // Once: a later sync claims nothing more.
+      await h.sync();
+      check(h.claims).length.equals(3);
+      check(h.notifications.keysIn(_scope)).deepEquals({'kept|'});
     });
 
     test('schedules the upcoming alerts of the agenda', () async {

@@ -47,7 +47,6 @@ internal class PushNotifier(context: Context) {
             .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setSilent(content.silent)
-            .setOnlyAlertOnce(content.onlyAlertOnce)
             .setContentIntent(PushTaps.pendingIntent(context, content.tag, scope, payloadJson))
         if (content.body.isNotEmpty()) {
             builder.setContentText(content.body)
@@ -58,8 +57,7 @@ internal class PushNotifier(context: Context) {
         content.timestampMillis?.let { builder.setWhen(it).setShowWhen(true) }
 
         return try {
-            NotificationManagerCompat.from(context)
-                .notify(content.tag, content.notificationId ?: NOTIFICATION_ID, builder.build())
+            NotificationManagerCompat.from(context).notify(content.tag, NOTIFICATION_ID, builder.build())
             true
         } catch (error: SecurityException) {
             Log.w(TAG, "Notification permission revoked; push not shown", error)

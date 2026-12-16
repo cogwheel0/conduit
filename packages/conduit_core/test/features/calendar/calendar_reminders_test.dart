@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -192,53 +189,6 @@ void main() {
   });
 
   group('one alert per event start', () {
-    test('a reminder and a push for one start share a notification id, as '
-        'the native receivers compute it', () {
-      // From the repo root or this package; stops at the filesystem root.
-      var directory = Directory.current;
-      while (!File(
-        '${directory.path}/push/test-vectors/calendar_notification_ids.json',
-      ).existsSync()) {
-        if (directory.parent.path == directory.path) {
-          fail('push/test-vectors/calendar_notification_ids.json not found');
-        }
-        directory = directory.parent;
-      }
-      final cases =
-          (jsonDecode(
-                    File(
-                      '${directory.path}/push/test-vectors/'
-                      'calendar_notification_ids.json',
-                    ).readAsStringSync(),
-                  )
-                  as Map<String, dynamic>)['cases']
-              as List<dynamic>;
-      for (final raw in cases) {
-        final c = raw as Map<String, dynamic>;
-        check(
-          because: '${c['scope']}',
-          calendarAlertNotificationId('${c['scope']}|${c['dedupKey']}'),
-        ).equals(c['id'] as int);
-      }
-    });
-
-    test('a pushed alert shows unless this device\'s own reminder for it '
-        'has gone off', () {
-      final handedOver = {
-        'calendar:fired:1': _now.subtract(const Duration(minutes: 1)),
-        'calendar:pending:2': _now.add(const Duration(minutes: 1)),
-      };
-      CalendarPushAlert arrival(String key) =>
-          calendarPushAlert(key, handedOver: handedOver, now: _now);
-
-      check(arrival('calendar:fired:1')).equals(CalendarPushAlert.quiet);
-      // The push is first: shown, and the reminder waiting for it taken back.
-      check(
-        arrival('calendar:pending:2'),
-      ).equals(CalendarPushAlert.showAndCancelReminder);
-      check(arrival('calendar:other:3')).equals(CalendarPushAlert.show);
-    });
-
     test('an alert key reads back to its event and start; anything else, '
         'malformed included, to null', () {
       check(calendarAlertOf(calendarAlertDedupKey('a:b', 5)))
