@@ -5103,6 +5103,10 @@
   "@notificationSystemDescription": {
     "description": "Toggle description for system notifications."
   },
+  "notificationNoAppBadge": "Conduit doesn't use the app icon badge.",
+  "@notificationNoAppBadge": {
+    "description": "Footer under the in-app banner and system notification switches, on iOS only: Conduit never asks for or sets a count on its app icon."
+  },
   "notificationChatTitle": "Chat Responses",
   "@notificationChatTitle": {
     "description": "Toggle title for notifications when an assistant response finishes."
