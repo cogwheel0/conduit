@@ -12,6 +12,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -29,11 +30,11 @@ void main() {
   late _PinApi api;
   late ProviderContainer container;
 
-  ProviderContainer signedIn(AppDatabase database, [Override? manager]) {
+  ProviderContainer signedIn(AppDatabase database, [Override? extra]) {
     final container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: database),
-        ?manager,
+        ?extra,
         directLocalDatabaseProvider.overrideWithValue(
           AppDatabase(NativeDatabase.memory()),
         ),
@@ -105,6 +106,31 @@ void main() {
     expect(await db.outboxDao.pendingForChat('chat-kite'), hasLength(1));
   });
 
+  // The repair holds the chat's lock while it reads the stored pin and puts
+  // it back on the server. An unpin that reached the server meanwhile would
+  // be put back over, then stored as taken.
+  test('an unpin made while the repair runs is what both the server and the '
+      'chat keep', () async {
+    final locks = _LockRequests(ConversationLocks());
+    final repairing = signedIn(db, chatLocksProvider.overrideWithValue(locks));
+    api.serverPinned = true;
+    final unpinned = Completer<Future<void>>();
+
+    await locks.runExclusive('chat-kite', () async {
+      final restore = (await db.chatsDao.getChat('chat-kite'))!.pinned;
+      final queued = locks.askedFor('chat-kite');
+      unpinned.complete(pinConversation(repairing, scoped, false));
+      // Whichever comes first: the unpin at the server, or at the lock.
+      await Future.any([api.asked.future, queued]);
+      api.serverPinned = restore;
+    });
+    await (await unpinned.future);
+
+    final stored = (await db.chatsDao.getChat('chat-kite'))!.pinned;
+    expect(api.serverPinned, isFalse);
+    expect(stored, isFalse);
+  });
+
   test('an unpin the server takes as another account is signed in to is '
       'stored with the chats it was made in', () async {
     final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
@@ -166,20 +192,62 @@ final class _PinApi extends ApiService {
   /// Thrown by the next pin when set.
   Object? refused;
 
-  /// Completes as the server is asked for a pin, which waits for [held].
+  /// Completes once the server has taken a pin, whose answer then waits
+  /// for [held].
   final Completer<void> asked = Completer<void>();
   Completer<void>? held;
 
+  /// The server's pin, as the pins it took left it.
+  bool? serverPinned;
+
   @override
   Future<void> pinConversation(String id, bool pinned) async {
+    if (refused case final error?) throw error;
+    serverPinned = pinned;
+    pins.add(pinned);
     if (!asked.isCompleted) asked.complete();
     await held?.future;
-    if (refused case final error?) throw error;
-    pins.add(pinned);
   }
 }
 
 final class _IdleSyncEngine extends SyncEngine {
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
+}
+
+/// [inner], noting when a chat's lock is asked for: a test waits for the
+/// moment a writer queues on a chat, not for turns of the event loop.
+final class _LockRequests implements ConversationLocks {
+  _LockRequests(this.inner);
+
+  final ConversationLocks inner;
+  final _asked = <String, Completer<void>>{};
+
+  /// Completes once the lock of [chatId] is next asked for.
+  Future<void> askedFor(String chatId) =>
+      (_asked[chatId] ??= Completer<void>()).future;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
+    final queued = inner.runExclusive(chatId, action);
+    _asked.remove(chatId)?.complete();
+    return queued;
+  }
+
+  @override
+  int get generation => inner.generation;
+
+  @override
+  bool get barrierActive => inner.barrierActive;
+
+  @override
+  bool get isIdle => inner.isIdle;
+
+  @override
+  Future<T> runBarrier<T>(Future<T> Function() action) =>
+      inner.runBarrier(action);
+
+  @override
+  void remapKeyInPlace({required String fromId, required String toId}) =>
+      inner.remapKeyInPlace(fromId: fromId, toId: toId);
 }

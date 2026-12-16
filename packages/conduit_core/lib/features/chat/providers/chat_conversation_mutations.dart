@@ -1049,15 +1049,13 @@ Future<void> pinConversation(
         ? null
         : _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
     try {
-      await api.pinConversation(rawId, pinned);
       // The pin a queued update would put back (after a folder move cleared
-      // it) is the one the server took last, listed here or not.
-      if (db != null) {
-        await locks.runExclusive(
-          rawId,
-          () => db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
-        );
-      }
+      // it) is the one the server took last, listed here or not: asked and
+      // stored under the lock that update's push takes.
+      await locks.runExclusive(rawId, () async {
+        await api.pinConversation(rawId, pinned);
+        await db?.chatsDao.updateEnvelope(rawId, pinned: Value(pinned));
+      });
     } finally {
       await lease?.release();
     }
