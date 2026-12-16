@@ -98,7 +98,6 @@ files:
   lib/shared/theme/theme_extensions.dart: 1844
   lib/shared/widgets/adaptive_toolbar_components.dart: 3239
   lib/shared/widgets/conduit_components.dart: 1635
-  lib/shared/widgets/markdown/compiled_markdown_document.dart: 1524
   lib/shared/widgets/markdown/markdown_compile_service.dart: 2450
   lib/shared/widgets/markdown/markdown_config.dart: 3522
   lib/shared/widgets/markdown/renderer/block_renderer.dart: 1858
