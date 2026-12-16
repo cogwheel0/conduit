@@ -93,6 +93,19 @@ def reply_payload(kind: str, session_id: str, turn_id: str, title: str, body: st
     )
 
 
+def waiting_payload(session_id: str, request_id: str, title: str) -> Dict[str, Any]:
+    """A ``waiting`` push: the chat's title only. The prompt's text never leaves this server; the
+    device writes its own line (PROTOCOL.md section 2)."""
+    return cp.build(
+        "waiting", SOURCE,
+        ids={"session": session_id},
+        title=title, body="",
+        dedup_key=f"hermes:{session_id}:waiting:{request_id}",
+        group=f"hermes:{session_id}",
+        clean=False,
+    )
+
+
 def cron_payload(job_id: str, run_id: str, title: str, body: str) -> Dict[str, Any]:
     """A ``cron`` push. Text that names no job, such as the agent's
     ``send_message`` or unwrapped output from Hermes's standalone lane, which

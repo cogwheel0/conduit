@@ -17,6 +17,12 @@ of a watched session pushes as that session, the chat Conduit knows. Cron
 runs, Telegram and everything else never push replies; cron reaches devices
 only through ``deliver: conduit``.
 
+When a run in such a session stops to wait for the person (an approval, a
+question, a password), Hermes fires ``on_human_input_request`` and, once the
+wait ends, ``on_human_input_resolved`` with the same ``request_id``. A prompt
+still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
+that asked for that kind, with the chat's title and none of the prompt's text.
+
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
 """
@@ -48,6 +54,9 @@ MAX_LINEAGE_HOPS = 1000
 # The lookup runs on the send threads every profile in the process shares, for replies nobody may
 # watch: a busy `state.db` (seconds) or a walk past its budget reads as no watch, never as a wait.
 LINEAGE_BUSY_TIMEOUT = 0.05
+# A prompt answered within this many seconds (on any device) pushes nothing.
+WAITING_GRACE_SECONDS = 10.0
+_PROMPTS_MAX = 256
 LINEAGE_BUDGET = 0.1
 
 
@@ -135,8 +144,16 @@ class _Job(NamedTuple):
     text: str
 
 
+class _Prompt(NamedTuple):
+    platform: str
+    session_id: str
+    home: Path
+
+
 _pending: Dict[Tuple[str, str], _Reply] = {}
 _pending_lock = threading.Lock()
+_prompts: Dict[str, _Prompt] = {}
+_prompts_lock = threading.Lock()
 
 
 class Dispatcher:
@@ -183,6 +200,18 @@ class Dispatcher:
 
 
 dispatcher = Dispatcher()
+
+
+class _Scheduler:
+    """Runs ``fn(*args)`` once, ``delay`` seconds from now, on a daemon timer thread."""
+
+    def call_later(self, delay: float, fn: Callable[..., Any], *args: Any) -> None:
+        timer = threading.Timer(delay, fn, args)
+        timer.daemon = True
+        timer.start()
+
+
+scheduler = _Scheduler()
 
 
 def session_title(home: Path, session_id: str) -> str:
@@ -242,15 +271,21 @@ def watched_session(home: Path, session_id: str, store: Store, now: float) -> Op
     return None
 
 
+def _pushed_session(home: Path, platform: str, session_id: str, kind: str, now: float) -> Optional[str]:
+    """The session a push for ``session_id`` names, or None when Conduit doesn't watch it."""
+    if platform not in WATCHED_ONLY:
+        return session_id
+    watched = watched_session(home, session_id, Store(home), now)
+    if watched is None:
+        logger.info("conduit push: kind=%s skipped=unwatched", kind)
+    return watched
+
+
 def _send_reply(job: _Job) -> None:
     now = time.time()
-    session_id = job.session_id
-    if job.platform in WATCHED_ONLY:
-        watched = watched_session(job.home, job.session_id, Store(job.home), now)
-        if watched is None:
-            logger.info("conduit push: kind=%s skipped=unwatched", job.kind)
-            return
-        session_id = watched
+    session_id = _pushed_session(job.home, job.platform, job.session_id, job.kind, now)
+    if session_id is None:
+        return
     push = sender.reply_payload(
         job.kind, session_id, job.turn_id, session_title(job.home, session_id), job.text,
     )
@@ -312,6 +347,52 @@ def on_session_end(
     return None
 
 
+def _send_waiting(request_id: str, prompt: _Prompt) -> None:
+    now = time.time()
+    session_id = _pushed_session(prompt.home, prompt.platform, prompt.session_id, "waiting", now)
+    if session_id is None:
+        return
+    push = sender.waiting_payload(session_id, request_id, session_title(prompt.home, session_id))
+    sender.deliver(prompt.home, push, now=now)
+
+
+def _prompt_due(request_id: str) -> None:
+    with _prompts_lock:
+        prompt = _prompts.pop(request_id, None)
+    if prompt is not None:
+        dispatcher.submit(_send_waiting, request_id, prompt)
+
+
+def on_human_input_request(
+    request_id: Any = None, session_id: Any = None, platform: Any = None, **_: Any,
+) -> None:
+    """Remembers a prompt the run now waits on, and checks on it after the grace period."""
+    try:
+        if platform not in PUSH_PLATFORMS or not session_id or not request_id:
+            return None
+        prompt = _Prompt(str(platform), str(session_id), _hermes_home())
+        with _prompts_lock:
+            while len(_prompts) >= _PROMPTS_MAX:
+                _prompts.pop(next(iter(_prompts)))
+            _prompts[str(request_id)] = prompt
+        scheduler.call_later(WAITING_GRACE_SECONDS, _prompt_due, str(request_id))
+    except Exception as error:
+        logger.warning("conduit push: on_human_input_request hook failed (%s)", type(error).__name__)
+    return None
+
+
+def on_human_input_resolved(request_id: Any = None, **_: Any) -> None:
+    """A prompt that was answered, timed out or withdrawn no longer pushes."""
+    try:
+        with _prompts_lock:
+            _prompts.pop(str(request_id), None)
+    except Exception as error:
+        logger.warning("conduit push: on_human_input_resolved hook failed (%s)", type(error).__name__)
+    return None
+
+
 def register(ctx) -> None:
     ctx.register_hook("post_llm_call", on_post_llm_call)
     ctx.register_hook("on_session_end", on_session_end)
+    ctx.register_hook("on_human_input_request", on_human_input_request)
+    ctx.register_hook("on_human_input_resolved", on_human_input_resolved)

@@ -3,7 +3,7 @@
   "label": "Conduit push",
   "description": "Encrypted push notifications for the Conduit app. Managed from Conduit; no dashboard page.",
   "icon": "Bell",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "tab": {
     "path": "/conduit",
     "position": "end",
