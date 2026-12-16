@@ -347,10 +347,17 @@ def on_session_end(
     return None
 
 
-def _send_waiting(request_id: str, prompt: _Prompt) -> None:
+def _send_waiting(request_id: str) -> None:
+    with _prompts_lock:
+        prompt = _prompts.get(request_id)
+    if prompt is None:
+        return
     now = time.time()
     session_id = _pushed_session(prompt.home, prompt.platform, prompt.session_id, "waiting", now)
-    if session_id is None:
+    # Answered while this push waited for a send thread, or for the lineage read: nothing to say.
+    with _prompts_lock:
+        still_open = _prompts.pop(request_id, None) is not None
+    if session_id is None or not still_open:
         return
     push = sender.waiting_payload(session_id, request_id, session_title(prompt.home, session_id))
     sender.deliver(prompt.home, push, now=now)
@@ -358,9 +365,10 @@ def _send_waiting(request_id: str, prompt: _Prompt) -> None:
 
 def _prompt_due(request_id: str) -> None:
     with _prompts_lock:
-        prompt = _prompts.pop(request_id, None)
-    if prompt is not None:
-        dispatcher.submit(_send_waiting, request_id, prompt)
+        due = request_id in _prompts
+    if due and not dispatcher.submit(_send_waiting, request_id):
+        with _prompts_lock:
+            _prompts.pop(request_id, None)
 
 
 def on_human_input_request(

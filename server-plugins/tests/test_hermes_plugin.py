@@ -1009,6 +1009,32 @@ def test_a_prompt_answered_inside_its_grace_pushes_nothing(env, later):
     assert env.relay.requests == []
 
 
+def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing(env, later, monkeypatch):
+    # Both send threads were busy: the timer had queued the push, and the
+    # answer then came before a thread took it.
+    class _Busy:
+        def __init__(self) -> None:
+            self.queued: list = []
+
+        def submit(self, fn: Any, *args: Any) -> bool:
+            self.queued.append((fn, args))
+            return True
+
+        def join(self) -> None:
+            pass
+
+    busy = _Busy()
+    monkeypatch.setattr(env.hooks, "dispatcher", busy)
+    env.subscribe(Device("wants", events=["waiting"]))
+    _ask(env)
+    later.run_due(env)
+    assert len(busy.queued) == 1
+    _answer(env)
+    for fn, args in busy.queued:
+        fn(*args)
+    assert env.relay.requests == []
+
+
 def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
     device = Device("wants", events=["waiting"])
     env.subscribe(device)

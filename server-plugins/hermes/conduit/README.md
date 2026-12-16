@@ -14,6 +14,13 @@ Replies to chats started anywhere else (Telegram, Open WebUI, the CLI, other API
 clients) never trigger a push, and cron runs only reach your phone through
 `deliver: conduit`.
 
+A chat counts as started from Conduit when Conduit runs it through the
+gateway's API server (while it watches that session), or when Conduit created
+it over a dashboard without a session authority (`hermes serve` on its own),
+which names it a `mobile` session. On a dashboard that runs inside
+`hermes gateway run`, Conduit's chats are created like Hermes Desktop's own and
+can't be told apart yet, so they notify for neither replies nor prompts.
+
 This repository is a read-only mirror of `server-plugins/hermes/conduit/` in the
 Conduit repository. Changes and issues belong there.
 
