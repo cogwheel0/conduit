@@ -177,6 +177,13 @@ final class NoteEditorPersistence {
     pageMissing = false;
   }
 
+  /// The editor took stored content, [markdown] under [title]: both are
+  /// what is saved now, so a later save compares against them together.
+  void tookStored(String markdown, {required String title}) {
+    savedMarkdown = markdown;
+    _savedTitle = title;
+  }
+
   bool changed(NoteDraftSnapshot draft, String storedTitle) =>
       draft.title != storedTitle || draft.markdown != savedMarkdown;
 

@@ -641,7 +641,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _persistence.savedMarkdown = _contentMarkdown;
+      _persistence.tookStored(_contentMarkdown, title: note.title);
       _linkBase = _pageMarkdown(note);
       _persistence.dirty = false;
       _updateWordCount();
@@ -741,7 +741,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _installContentDocument(
             noteDocumentFromMarkdown(_pageMarkdown(note)),
           );
-          _persistence.savedMarkdown = _contentMarkdown;
+          _persistence.tookStored(_contentMarkdown, title: note.title);
           _linkBase = _pageMarkdown(note);
           _updateWordCount();
           _isLoading = false;
@@ -2443,7 +2443,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             _dropDictation();
             final text = stored == null ? '' : _pageMarkdown(stored);
             _installContentDocument(noteDocumentFromMarkdown(text));
-            _persistence.savedMarkdown = _contentMarkdown;
+            _persistence.tookStored(
+              _contentMarkdown,
+              title: stored?.title ?? '',
+            );
             _linkBase = text;
             _persistence.dirty = false;
             _persistence.cancel();
