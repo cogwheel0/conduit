@@ -237,6 +237,50 @@ void main() {
       );
     });
 
+    testWidgets('follows content above it that grows or shrinks, with no '
+        'scroll', (tester) async {
+      final webViews = _installWebViews();
+      final above = ValueNotifier<double>(3000);
+      addTearDown(above.dispose);
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                ValueListenableBuilder<double>(
+                  valueListenable: above,
+                  builder: (_, height, _) => SizedBox(height: height),
+                ),
+                _visualization(
+                  arguments: _arguments('<svg><rect width="4"/></svg>'),
+                  result: _accepted,
+                  status: 'completed',
+                ),
+                const SizedBox(height: 3000),
+              ],
+            ),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump();
+        }
+      }
+
+      await settle();
+      expect(find.byType(InAppWebView), findsNothing);
+
+      above.value = 0;
+      await settle();
+      expect(find.byType(InAppWebView), findsOneWidget);
+
+      above.value = 3000;
+      await settle();
+      expect(find.byType(InAppWebView), findsNothing);
+    });
+
     testWidgets('runs an accepted visualization once, with the server\'s '
         'Chart.js', (tester) async {
       final webViews = _installWebViews();

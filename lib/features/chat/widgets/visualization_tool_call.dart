@@ -252,8 +252,6 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     Factory<OneSequenceGestureRecognizer>(HorizontalDragGestureRecognizer.new),
   };
 
-  ScrollPosition? _scrollPosition;
-  bool _checkScheduled = false;
   bool _near = false;
   bool _opening = false;
   VisualizationContext? _context;
@@ -292,19 +290,19 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _call.html.isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    _watchViewport();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final position = Scrollable.maybeOf(context)?.position;
-    if (!identical(position, _scrollPosition)) {
-      _scrollPosition?.removeListener(_scheduleCheck);
-      _scrollPosition = position?..addListener(_scheduleCheck);
-    }
     final next = _contextOf(context);
     if (next != _context) {
       _context = next;
       if (_ready) _deliver(VisualizationHostMessage.context(next));
     }
-    _scheduleCheck();
   }
 
   @override
@@ -325,12 +323,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     } else {
       _push();
     }
-    _scheduleCheck();
   }
 
   @override
   void dispose() {
-    _scrollPosition?.removeListener(_scheduleCheck);
     _previewTimer?.cancel();
     _startTimer?.cancel();
     _generation++;
@@ -358,12 +354,16 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
 
   // -- On screen or not --
 
-  void _scheduleCheck() {
-    if (_checkScheduled || !mounted) return;
-    _checkScheduled = true;
+  /// Checks where it is after every frame while it is mounted, which asks
+  /// for no frame of its own: a scroll moves it, and so does content around
+  /// it growing or shrinking with no scroll at all, such as a chart above
+  /// that measured itself or a section opening. No scroll notification
+  /// reaches a scrollable's content when only its extent changes.
+  void _watchViewport() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkScheduled = false;
-      if (mounted) _checkViewport();
+      if (!mounted) return;
+      _checkViewport();
+      _watchViewport();
     });
   }
 
@@ -398,11 +398,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       return;
     }
     _opening = false;
-    if (!mounted || generation != _generation) return;
-    if (!_near || !_shows) {
-      _scheduleCheck();
-      return;
-    }
+    if (!mounted || generation != _generation || !_near || !_shows) return;
     final page = _Page();
     setState(() {
       _page = page;
@@ -603,7 +599,6 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         ),
       );
     }
-    _scheduleCheck();
   }
 
   // -- Drawing --
