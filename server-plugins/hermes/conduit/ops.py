@@ -34,7 +34,7 @@ _TOKEN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _SESSION = re.compile(r"^[^\s\x00-\x1f]{1,256}$")
 MAX_ENDPOINT = 2048
 DEFAULT_WATCH_TTL = 3600
-SUBSCRIBABLE_EVENTS = ("reply", "reply_failed", "cron")
+SUBSCRIBABLE_EVENTS = ("reply", "reply_failed", "cron", "waiting")
 
 
 class OpError(Exception):
@@ -92,7 +92,8 @@ def _validate_subscription(raw: Any) -> Dict[str, Any]:
     proto = raw.get("proto", PROTO)
     if proto != PROTO:
         raise OpError("unsupported_proto")
-    events = raw.get("events", list(SUBSCRIBABLE_EVENTS))
+    # An app that names no events gets the kinds every app knows; `waiting` is only ever asked for.
+    events = raw.get("events", list(sender.DEFAULT_EVENTS))
     if not isinstance(events, list) or len(events) > 16 or not all(isinstance(e, str) for e in events):
         raise OpError("invalid_events")
     return {
