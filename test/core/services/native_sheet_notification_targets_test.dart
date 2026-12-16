@@ -289,6 +289,7 @@ const _localToggles = [
   'notification-chat',
   'notification-channel',
   'notification-scheduled',
+  'notification-owui-scheduled',
 ];
 
 void main() {

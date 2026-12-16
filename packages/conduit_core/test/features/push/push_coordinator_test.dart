@@ -82,8 +82,7 @@ void main() {
       check(h.relay.registrations).length.equals(2);
       final owuiSub = h.server(_owui).subscriptions.values.single;
       check(owuiSub.endpoint).startsWith('https://relay.test/v1/push/');
-      check(owuiSub.events)
-          .deepEquals(['reply', 'reply_failed', 'channel', 'cron']);
+      check(owuiSub.events).deepEquals(['reply', 'reply_failed', 'channel']);
       check(owuiSub.origin).equals(PushOrigin.conduit);
       check(h.server(_hermes).subscriptions.values.single.events)
           .deepEquals(['reply', 'reply_failed', 'cron']);
@@ -529,20 +528,21 @@ void main() {
     test('kind toggles upload new events without a new test', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
 
+      // The account's own scheduled tasks, off until turned on.
       h.settings.set(
         h.settings.state.copyWith(
           notificationChatEnabled: false,
           notificationChannelEnabled: false,
+          notificationOpenWebUiScheduledEnabled: true,
         ),
       );
-      await h.until(
-        () =>
-            h.server(_owui).subscriptions.values.single.events.length == 1 &&
-            h.server(_hermes).subscriptions.values.single.events.length == 1,
-      );
-      check(h.server(_hermes).subscriptions.values.single.events)
-          .deepEquals(['cron']);
+      List<String> events(PushTarget t) =>
+          h.server(t).subscriptions.values.single.events;
+      await h.until(() => [_owui, _hermes].every((t) => events(t).length == 1));
+      check(events(_owui)).deepEquals(['cron']);
+      check(events(_hermes)).deepEquals(['cron']);
       check(h.server(_owui).tests).equals(1);
       check(h.record(_owui.scope).events).isNotNull().deepEquals(['cron']);
     });
@@ -1429,7 +1429,7 @@ void main() {
             h.status(_owui.scope) == PushStatus.on,
       );
       check(h.server(_owui).subscriptions.values.single.events)
-          .deepEquals(['reply', 'reply_failed', 'cron']);
+          .deepEquals(['reply', 'reply_failed']);
     });
 
     test('an endpoint reported gone during a setup is not saved back', () async {

@@ -12095,11 +12095,19 @@
   },
   "notificationScheduledTitle": "Scheduled Tasks",
   "@notificationScheduledTitle": {
-    "description": "Toggle title for notifications when a scheduled task (Open WebUI or Hermes) finishes or delivers."
+    "description": "Toggle title for notifications when a Hermes scheduled task delivers."
   },
-  "notificationScheduledDescription": "Notify when a scheduled task finishes or delivers its result.",
+  "notificationScheduledDescription": "Notify when a Hermes scheduled task delivers its result.",
   "@notificationScheduledDescription": {
-    "description": "Toggle description for scheduled task notifications, from Open WebUI and Hermes."
+    "description": "Toggle description for scheduled task notifications."
+  },
+  "notificationOpenWebUiScheduledTitle": "This Account's Scheduled Tasks",
+  "@notificationOpenWebUiScheduledTitle": {
+    "description": "Toggle title for notifications of the active Open WebUI account's own scheduled tasks. Each account has its own choice, off until turned on."
+  },
+  "notificationOpenWebUiScheduledDescription": "Notify when one of this account's scheduled tasks runs successfully.",
+  "@notificationOpenWebUiScheduledDescription": {
+    "description": "Toggle description for the Open WebUI account's scheduled task notifications. Only a successful run notifies."
   },
   "hermesJobNotifyTitle": "Notify Me",
   "@hermesJobNotifyTitle": {

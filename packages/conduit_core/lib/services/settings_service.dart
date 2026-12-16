@@ -105,6 +105,8 @@ class SettingsService {
       PreferenceKeys.notificationChannelEnabled;
   static const String _notificationScheduledEnabledKey =
       PreferenceKeys.notificationScheduledEnabled;
+  static const String _notificationOpenWebUiScheduledKey =
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled;
   static const String _notificationChannelMentionsOnlyKey =
       PreferenceKeys.notificationChannelMentionsOnly;
   static const String _notificationCalendarEnabledKey =
@@ -231,25 +233,17 @@ class SettingsService {
     return _putPreference(_notificationChatEnabledKey, value);
   }
 
-  static Future<bool> getNotificationChannelEnabled() {
-    return Future.value(
-      _getPreference<bool>(_notificationChannelEnabledKey) ?? true,
-    );
-  }
-
   static Future<void> setNotificationChannelEnabled(bool value) {
     return _putPreference(_notificationChannelEnabledKey, value);
   }
 
-  /// Whether scheduled tasks (Open WebUI and Hermes) notify. Device-wide.
-  static Future<bool> getNotificationScheduledEnabled() {
-    return Future.value(
-      _getPreference<bool>(_notificationScheduledEnabledKey) ?? true,
-    );
-  }
-
+  /// Whether Hermes scheduled tasks notify. Device-wide.
   static Future<void> setNotificationScheduledEnabled(bool value) {
     return _putPreference(_notificationScheduledEnabledKey, value);
+  }
+
+  static Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) {
+    return _putPreference(_notificationOpenWebUiScheduledKey, value);
   }
 
   static Future<void> setNotificationChannelMentionsOnly(bool value) {
@@ -380,6 +374,8 @@ class SettingsService {
       _notificationChatEnabledKey: settings.notificationChatEnabled,
       _notificationChannelEnabledKey: settings.notificationChannelEnabled,
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
+      _notificationOpenWebUiScheduledKey:
+          settings.notificationOpenWebUiScheduledEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
       // Mentions only has its own setter, so a stale bulk snapshot (another
       // setting's save waiting its turn) cannot undo it.
@@ -905,6 +901,8 @@ class SettingsService {
           get<bool>(_notificationChannelEnabledKey) ?? true,
       notificationScheduledEnabled:
           get<bool>(_notificationScheduledEnabledKey) ?? true,
+      notificationOpenWebUiScheduledEnabled:
+          get<bool>(_notificationOpenWebUiScheduledKey) ?? false,
       notificationChannelMentionsOnly:
           get<bool>(_notificationChannelMentionsOnlyKey) ?? false,
       notificationCalendarEnabled:
@@ -1018,6 +1016,7 @@ class AppSettings {
   final bool notificationChatEnabled;
   final bool notificationChannelEnabled;
   final bool notificationScheduledEnabled;
+  final bool notificationOpenWebUiScheduledEnabled;
 
   /// With [notificationChannelEnabled], only messages that mention the user
   /// or arrive in a direct message alert.
@@ -1082,6 +1081,7 @@ class AppSettings {
     this.notificationChatEnabled = true,
     this.notificationChannelEnabled = true,
     this.notificationScheduledEnabled = true,
+    this.notificationOpenWebUiScheduledEnabled = false,
     this.notificationChannelMentionsOnly = false,
     this.notificationCalendarEnabled = true,
     this.webSearchEngine = WebSearchEngineChoice.auto,
@@ -1139,6 +1139,7 @@ class AppSettings {
     bool? notificationChatEnabled,
     bool? notificationChannelEnabled,
     bool? notificationScheduledEnabled,
+    bool? notificationOpenWebUiScheduledEnabled,
     bool? notificationChannelMentionsOnly,
     bool? notificationCalendarEnabled,
     WebSearchEngineChoice? webSearchEngine,
@@ -1226,6 +1227,9 @@ class AppSettings {
           notificationChannelEnabled ?? this.notificationChannelEnabled,
       notificationScheduledEnabled:
           notificationScheduledEnabled ?? this.notificationScheduledEnabled,
+      notificationOpenWebUiScheduledEnabled:
+          notificationOpenWebUiScheduledEnabled ??
+          this.notificationOpenWebUiScheduledEnabled,
       notificationChannelMentionsOnly:
           notificationChannelMentionsOnly ??
           this.notificationChannelMentionsOnly,
@@ -1293,6 +1297,8 @@ class AppSettings {
         other.notificationChatEnabled == notificationChatEnabled &&
         other.notificationChannelEnabled == notificationChannelEnabled &&
         other.notificationScheduledEnabled == notificationScheduledEnabled &&
+        other.notificationOpenWebUiScheduledEnabled ==
+            notificationOpenWebUiScheduledEnabled &&
         other.notificationChannelMentionsOnly ==
             notificationChannelMentionsOnly &&
         other.notificationCalendarEnabled == notificationCalendarEnabled &&
@@ -1352,6 +1358,7 @@ class AppSettings {
       notificationChatEnabled,
       notificationChannelEnabled,
       notificationScheduledEnabled,
+      notificationOpenWebUiScheduledEnabled,
       notificationChannelMentionsOnly,
       notificationCalendarEnabled,
       webSearchEngine,
@@ -1526,6 +1533,11 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   Future<void> setNotificationScheduledEnabled(bool value) async {
     state = state.copyWith(notificationScheduledEnabled: value);
     await SettingsService.setNotificationScheduledEnabled(value);
+  }
+
+  Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
+    state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
+    await SettingsService.setNotificationOpenWebUiScheduledEnabled(value);
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {

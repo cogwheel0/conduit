@@ -8,7 +8,11 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart'
+    show NotificationKind;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/notification_policy.dart'
+    show notificationKindEnabled;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_subscription_record.dart';
@@ -124,7 +128,9 @@ class PushCoordinator extends _$PushCoordinator {
               previous.notificationChannelEnabled !=
                   next.notificationChannelEnabled ||
               previous.notificationScheduledEnabled !=
-                  next.notificationScheduledEnabled)) {
+                  next.notificationScheduledEnabled ||
+              previous.notificationOpenWebUiScheduledEnabled !=
+                  next.notificationOpenWebUiScheduledEnabled)) {
         _onEventsChanged();
       }
       _scheduleDisplayConfig();
@@ -2125,7 +2131,7 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (app.notificationScheduledEnabled) 'cron',
+        if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
         'test',
       ],
       disabledScopes: [
@@ -2146,7 +2152,12 @@ class PushCoordinator extends _$PushCoordinator {
       if (target.kind == PushTargetKind.openWebUi &&
           app.notificationChannelEnabled)
         'channel',
-      if (app.notificationScheduledEnabled) 'cron',
+      if (notificationKindEnabled(
+        NotificationKind.scheduledTask,
+        app,
+        scope: target.scope,
+      ))
+        'cron',
     ];
   }
 
@@ -2512,21 +2523,6 @@ bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
     case null:
       return activeValue;
   }
-}
-
-/// An Open WebUI account's own notifications switch, read from its stored
-/// copy of the server setting. One that never stored it follows the
-/// device-wide value until the per-account copy has run, as the settings do.
-bool openWebUiAccountNotificationsEnabled(String accountId) {
-  final stored = PreferencesStore.getBool(
-    accountScopedPreferenceKey(PreferenceKeys.notificationsEnabled, accountId),
-  );
-  if (stored != null) return stored;
-  final migrated =
-      PreferencesStore.getBool(PreferenceKeys.accountScopedSettingsMigrated) ==
-      true;
-  if (migrated) return false;
-  return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ?? false;
 }
 
 /// A Hermes job's delivery targets could not be read, so "Notify me" is

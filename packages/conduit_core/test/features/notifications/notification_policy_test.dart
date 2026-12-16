@@ -1,5 +1,9 @@
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/persistence/account_scoped_preferences.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:test/test.dart';
 
@@ -60,7 +64,7 @@ void main() {
   });
 
   test('a failed reply follows the chat toggle, a scheduled task its own, '
-      'and a test push never shows', () {
+      'and a test push never shows', () async {
     expect(
       decide(
         on.copyWith(notificationChatEnabled: false),
@@ -86,6 +90,43 @@ void main() {
     expect(
       decide(on, kind: NotificationKind.pushTest),
       NotificationDecision.suppressed,
+    );
+
+    // An Open WebUI account's scheduled tasks are its own choice, off until
+    // made; a Hermes connection's follow the device-wide switch.
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-a');
+    bool scheduled(AppSettings settings, String scope) =>
+        notificationAlertsEnabled(
+          settings,
+          NotificationKind.scheduledTask,
+          scope: scope,
+        );
+    expect(scheduled(on, 'owui:acct-a'), isFalse);
+    expect(
+      scheduled(
+        on.copyWith(notificationOpenWebUiScheduledEnabled: true),
+        'owui:acct-a',
+      ),
+      isTrue,
+    );
+    expect(scheduled(on, 'owui:acct-b'), isFalse);
+    await PreferencesStore.put(
+      accountScopedPreferenceKey(
+        PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+        'acct-b',
+      ),
+      true,
+    );
+    expect(scheduled(on, 'owui:acct-b'), isTrue);
+    expect(scheduled(on, 'hermes:conn-1'), isTrue);
+    expect(
+      scheduled(
+        on.copyWith(notificationScheduledEnabled: false),
+        'hermes:conn-1',
+      ),
+      isFalse,
     );
   });
 
