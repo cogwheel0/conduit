@@ -31,13 +31,14 @@ internal class PushNotifier(context: Context) {
             return false
         }
         ensureChannel(context)
+        val channel = channelFor(content)
 
-        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+        val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(content.publicTitle)
             .setContentText(content.publicBody)
             .build()
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(content.title)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -90,6 +91,17 @@ internal class PushNotifier(context: Context) {
         localNotifications
             .filter { (tag, _) -> tag.startsWith(prefix) }
             .forEach { (tag, id) -> manager.cancel(tag, id) }
+    }
+
+    /**
+     * [content]'s own channel when the app has created it (it creates the
+     * calendar's at start-up, before push can be on), else the messages one.
+     */
+    private fun channelFor(content: PushNotificationContent): String {
+        val wanted = content.channelId ?: return CHANNEL_ID
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CHANNEL_ID
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return if (manager.getNotificationChannel(wanted) != null) wanted else CHANNEL_ID
     }
 
     companion object {

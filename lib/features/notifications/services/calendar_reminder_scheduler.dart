@@ -19,6 +19,8 @@ import 'package:conduit_core/features/calendar/providers/calendar_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show pushPlatformPortProvider;
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/features/push/services/push_coordinator.dart'
     show notificationsEnabledForScope;
@@ -150,6 +152,18 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     },
     text: (reminder) =>
         calendarReminderText(reminder, currentAppLocalizations()),
+    // The ledger pushes check: a push for an occurrence with a reminder is
+    // quiet, and one that came first leaves no reminder.
+    claimAlert: (key, id) async {
+      try {
+        return await ref
+            .read(pushPlatformPortProvider)
+            .claimNotification(key, localNotificationId: '$id');
+      } catch (_) {
+        // Without the ledger nothing else can have alerted it.
+        return true;
+      }
+    },
   );
   ref.onDispose(scheduler.dispose);
 

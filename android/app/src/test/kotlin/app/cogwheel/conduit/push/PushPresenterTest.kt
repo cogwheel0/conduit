@@ -122,6 +122,10 @@ class PushPresenterTest {
         assertTrue(content.onlyAlertOnce)
         assertNull(show("owui_reply").notificationId)
         assertFalse(show("owui_reply").onlyAlertOnce)
+        // On the calendar's own channel, as the reminders, so its system
+        // settings govern both.
+        assertEquals(PushNotificationContent.CALENDAR_CHANNEL_ID, content.channelId)
+        assertNull(show("owui_reply").channelId)
         // Never the server's text; an untitled event, and one without a start.
         val bare = PushPayload.parse("""{"v":1,"k":"calendar","dk":"c","b":"Room 4"}""".toByteArray())!!
         val plain = (PushPresenter.decide("s", bare, PushDisplayConfig.DEFAULT) as PushDecision.Show).content

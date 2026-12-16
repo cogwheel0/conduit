@@ -257,12 +257,20 @@ class CalendarReminderScheduler {
     fetchAgenda,
     required ({String title, String body}) Function(CalendarReminder reminder)
     text,
+    Future<bool> Function(String alertKey, int notificationId)? claimAlert,
   }) : _notifications = notifications,
        _enabled = enabled,
        _accounts = accounts,
        _access = access,
        _fetchAgenda = fetchAgenda,
-       _text = text;
+       _text = text,
+       _claimAlert = claimAlert;
+
+  /// Claims an occurrence's alert (`<scope>|<calendarAlertDedupKey>`) in the
+  /// ledger a push checks, under the reminder's notification id: false when
+  /// a push already alerted it. A push that finds the claim is quiet, even
+  /// once the reminder has been dismissed. Null where there is no ledger.
+  final Future<bool> Function(String alertKey, int notificationId)? _claimAlert;
 
   final CalendarReminderPort _notifications;
 
@@ -472,6 +480,9 @@ class CalendarReminderScheduler {
       if (stale()) return;
     }
 
+    // What was handed over before this sync, and so already claimed: a
+    // replacement below forgets its record before handing it over again.
+    final claimedBefore = {...?_readDelivered()[account.scope]};
     final planned = {for (final reminder in plan) reminder.key};
     for (final existing in scheduled) {
       if (existing.scope != account.scope) continue;
@@ -504,6 +515,8 @@ class CalendarReminderScheduler {
       if (due && _readDelivered()[account.scope]?[reminder.key] == alertAt) {
         continue;
       }
+      // Handed over for this alert time before: already claimed.
+      final ours = claimedBefore[reminder.key] == alertAt;
       // Recorded before it is handed over, so a sync cut short in between
       // cannot post it twice.
       await _updateDelivered(
@@ -514,6 +527,18 @@ class CalendarReminderScheduler {
         await _forgetDelivered(account.scope, reminder.key);
         return;
       }
+      final alertKey =
+          '${account.scope}|'
+          '${calendarAlertDedupKey(reminder.eventId, reminder.startAtNs)}';
+      // A push for this start alerted already: a reminder would be a second
+      // alert. Each sync asks again; the push's claim outlives the reminder.
+      if (!ours &&
+          _claimAlert != null &&
+          !await _claimAlert(alertKey, calendarAlertNotificationId(alertKey))) {
+        await _forgetDelivered(account.scope, reminder.key);
+        continue;
+      }
+      if (stale()) return;
       final handedOver = due
           ? await _notifications.postCalendarReminder(
               reminder,

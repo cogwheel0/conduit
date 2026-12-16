@@ -70,6 +70,20 @@ class PushLedgerTest {
     }
 
     @Test
+    fun aCalendarAlertsClaimOutlastsItsReminder() {
+        // The app claims an occurrence when it schedules the reminder, up to
+        // fourteen days ahead; a push for it must still find that claim.
+        val ledger = ledger()
+        val key = "owui:a|calendar:e:1"
+        assertTrue(ledger.claim(key, "7"))
+        now += PushLedger.CALENDAR_RETENTION_MILLIS
+        assertFalse(ledger.claim(key, null))
+        now += 1
+        assertTrue(ledger.claim(key, null))
+        assertTrue(PushLedger.CALENDAR_RETENTION_MILLIS > 14L * 24 * 60 * 60 * 1000)
+    }
+
+    @Test
     fun aClockGoingBackwardsDoesNotPinClaims() {
         val ledger = ledger()
         assertTrue(ledger.claim("k", null))

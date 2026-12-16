@@ -183,8 +183,18 @@ class _Harness {
         return scope == _scope ? agenda : otherAgenda;
       },
       text: (reminder) => (title: reminder.title, body: 'body'),
+      claimAlert: (key, notificationId) async {
+        claims.add(key);
+        return !pushed.contains(key);
+      },
     );
   }
+
+  /// Alert keys claimed in the push ledger, in order.
+  final claims = <String>[];
+
+  /// Alert keys a push already claimed.
+  final pushed = <String>{};
 
   /// The signed-in accounts as the app reports them: each with its user,
   /// whether its reminders are on, and the sound setting.
@@ -242,6 +252,46 @@ void main() {
   });
 
   group('CalendarReminderScheduler', () {
+    test('each start\'s alert is claimed once, and one a push already alerted '
+        'gets no reminder', () async {
+      String key(String id, int minutes) =>
+          '$_scope|${calendarAlertDedupKey(id, _nowNs + minutes * _minuteNs)}';
+      final h = _Harness()
+        ..agenda = [
+          _event('due', startInMinutes: 5),
+          _event('pushed', startInMinutes: 8),
+          _event('later', startInMinutes: 120),
+          _event('gone', startInMinutes: 180),
+        ]
+        ..pushed.addAll({key('pushed', 8), key('gone', 180)});
+      await h.sync();
+
+      // Posted or scheduled, and each claimed, so a push for it is quiet.
+      check(h.notifications.delivered).deepEquals(['due|']);
+      check(h.notifications.keysIn(_scope)).deepEquals({'later|'});
+      check(h.claims.toSet()).deepEquals({
+        key('due', 5),
+        key('pushed', 8),
+        key('later', 120),
+        key('gone', 180),
+      });
+
+      // Renamed, a reminder is handed over again without a second claim; a
+      // pushed one is asked about again and stays without a reminder.
+      h.agenda = [
+        _event('due', startInMinutes: 5),
+        _event('pushed', startInMinutes: 8),
+        _event('later', startInMinutes: 120, title: 'Moved desks'),
+        _event('gone', startInMinutes: 180),
+      ];
+      await h.sync();
+      int claimed(String key) => h.claims.where((k) => k == key).length;
+      check(claimed(key('due', 5))).equals(1);
+      check(claimed(key('later', 120))).equals(1);
+      check(h.notifications.delivered).deepEquals(['due|']);
+      check(h.notifications.keysIn(_scope)).deepEquals({'later|'});
+    });
+
     test('a pushed alert takes back the reminder still waiting for it, and is '
         'quiet once the reminder went off', () async {
       final h = _Harness()..agenda = [_event('a'), _event('b')];

@@ -28,11 +28,22 @@ data class PushNotificationContent(
      */
     val notificationId: Int? = null,
     val onlyAlertOnce: Boolean = false,
+    /**
+     * The channel to post on, when not the messages one: a calendar alert
+     * goes on the calendar reminders' channel, so its system settings govern
+     * both.
+     */
+    val channelId: String? = null,
     /** The lock-screen stand-in when the user hides sensitive content. */
     val publicTitle: String,
     val publicBody: String,
     val timestampMillis: Long?,
-)
+) {
+    companion object {
+        /** The channel the app's calendar reminders post on. */
+        const val CALENDAR_CHANNEL_ID = "conduit_calendar"
+    }
+}
 
 sealed class PushDecision {
     data class Drop(val reason: String) : PushDecision()
@@ -86,6 +97,7 @@ object PushPresenter {
                 quiet = lateWaiting,
                 notificationId = if (calendar) calendarNotificationId(tag) else null,
                 onlyAlertOnce = calendar,
+                channelId = if (calendar) PushNotificationContent.CALENDAR_CHANNEL_ID else null,
                 publicTitle = config.string(PushDisplayConfig.FALLBACK_TITLE),
                 publicBody = config.string(PushDisplayConfig.FALLBACK_BODY),
                 timestampMillis = payload.timestamp.takeIf { it > 0 }?.let { it * 1000 },

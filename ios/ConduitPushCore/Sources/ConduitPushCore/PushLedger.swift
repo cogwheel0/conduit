@@ -27,7 +27,8 @@ public enum PushLocalClaim: Equatable {
 /// reply never notifies twice (docs/push/PROTOCOL.md section 7).
 ///
 /// Keys are app-wide dedup keys (`<scope>|<dk>`). Entries expire after three
-/// days, longer than any push TTL.
+/// days, longer than any push TTL; a calendar alert's after fifteen, because
+/// the app claims one when it schedules the reminder, up to two weeks ahead.
 public final class PushLedger {
   public struct Entry: Codable, Equatable {
     /// Unix seconds.
@@ -60,6 +61,11 @@ public final class PushLedger {
   }
 
   public static let retention: TimeInterval = 3 * 24 * 60 * 60
+  public static let calendarRetention: TimeInterval = 15 * 24 * 60 * 60
+
+  static func retention(of key: String) -> TimeInterval {
+    key.contains("|calendar:") ? calendarRetention : retention
+  }
 
   private let file: PushLockedJSONFile<[String: Entry]>
   private let now: () -> Date
@@ -127,8 +133,7 @@ public final class PushLedger {
   ) throws -> Result {
     let timestamp = now().timeIntervalSince1970
     return try file.update { entries in
-      let cutoff = timestamp - Self.retention
-      entries = entries.filter { $0.value.claimedAt >= cutoff }
+      entries = entries.filter { $0.value.claimedAt >= timestamp - Self.retention(of: $0.key) }
       return body(&entries, timestamp)
     }
   }

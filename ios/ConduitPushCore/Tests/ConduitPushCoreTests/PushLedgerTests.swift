@@ -102,6 +102,21 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(Set(ledger.entries().keys), ["newer", "old"])
   }
 
+  func testACalendarAlertsClaimOutlastsItsReminder() throws {
+    // The app claims an occurrence when it schedules the reminder, up to
+    // fourteen days ahead; a push for it must still find that claim.
+    var now = Date(timeIntervalSince1970: 1_760_000_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let key = "owui:a|calendar:e:1"
+    XCTAssertTrue(try ledger.claim(key, localNotificationId: "7"))
+
+    now.addTimeInterval(PushLedger.calendarRetention - 1)
+    XCTAssertEqual(try ledger.claimForPush(key), .replacesLocal("7"))
+    now.addTimeInterval(2)
+    XCTAssertEqual(try ledger.claimForPush(key), .claimed)
+    XCTAssertGreaterThan(PushLedger.calendarRetention, 14 * 24 * 60 * 60)
+  }
+
   func testAnUnreadableLedgerStartsEmpty() throws {
     try Data("not json".utf8).write(to: directory.appendingPathComponent("ledger.json"))
 

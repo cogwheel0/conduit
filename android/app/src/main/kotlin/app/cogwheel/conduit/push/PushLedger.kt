@@ -11,7 +11,9 @@ import org.json.JSONObject
  * (`scope|dk`). Pushes and the app's own socket notifications both claim a
  * key before they post, so a reply never notifies twice.
  *
- * Claims expire after [retentionMillis] (3 days, the longest push TTL).
+ * Claims expire after [retentionMillis] (3 days, the longest push TTL); a
+ * calendar alert's after [CALENDAR_RETENTION_MILLIS], because the app claims
+ * one when it schedules the reminder, up to two weeks ahead.
  */
 class PushLedger internal constructor(
     private val file: AtomicBytesFile?,
@@ -67,7 +69,10 @@ class PushLedger internal constructor(
 
     private fun prune(entries: LinkedHashMap<String, Claim>, now: Long) {
         // A clock that jumped backwards would otherwise pin entries forever.
-        entries.values.removeAll { now - it.claimedAtMillis !in 0..retentionMillis }
+        entries.values.removeAll {
+            val keep = if (it.key.contains("|calendar:")) CALENDAR_RETENTION_MILLIS else retentionMillis
+            now - it.claimedAtMillis !in 0..keep
+        }
     }
 
     private fun load(): LinkedHashMap<String, Claim> {
@@ -119,6 +124,7 @@ class PushLedger internal constructor(
     companion object {
         private const val TAG = "PushLedger"
         const val RETENTION_MILLIS = 3L * 24 * 60 * 60 * 1000
+        const val CALENDAR_RETENTION_MILLIS = 15L * 24 * 60 * 60 * 1000
         const val MAX_ENTRIES = 2000
     }
 }
