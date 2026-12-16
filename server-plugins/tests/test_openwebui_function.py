@@ -404,7 +404,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.0.1"
+    assert manifest["version"] == "1.1.0"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -608,13 +608,110 @@ def test_dm_title_is_the_sender(world, fn):
     assert payload["t"] == "Alice" and payload["a"] == "Alice"
 
 
-def test_thread_replies_and_chat_messages_do_not_notify(world, fn):
-    channel_world(world)
-    world.messages["msg1"]["parent_id"] = "root"
+def thread_reply(world, parent_author="c", reply_to=None, content="Agreed"):
+    """msg1 becomes Alice's reply in the thread under Carol's (or another's) message."""
+    world.messages["root"] = {
+        "id": "root", "channel_id": "ch1", "user_id": parent_author, "parent_id": None,
+        "content": "Plan the picnic", "user": {"id": parent_author, "name": world.names[parent_author]},
+    }
+    world.messages["msg1"].update(parent_id="root", reply_to_id=reply_to, content=content)
+
+
+def test_a_thread_reply_reaches_the_author_it_replies_under_and_those_it_mentions(world, fn):
+    devices = channel_world(world, members=("a", "b", "c", "d"))
+    thread_reply(world, content="Count me in, <@U:b|Bob>")
+    dispatch(fn, **posted(world))
+    # Carol wrote the message the thread is under; Bob is mentioned; Dan is neither.
+    assert sorted(post.url for post in world.posts) == sorted([devices["b"].endpoint, devices["c"].endpoint])
+    payload = assert_push(devices["c"], world.posts_to(devices["c"])[0], "channel", "channel:ch1:msg1", 86400)
+    assert payload["ids"] == {"channel": "ch1", "msg": "msg1"}
+    assert payload["t"] == "#design" and payload["a"] == "Alice"
+    assert payload["b"] == "Count me in, @Bob"
+
+
+def test_a_thread_reply_that_quotes_a_message_reaches_its_author_instead(world, fn):
+    # As in Open WebUI: the message replied to, when there is one, else the thread's.
+    devices = channel_world(world, members=("a", "b", "c", "d"))
+    world.messages["quoted"] = {
+        "id": "quoted", "channel_id": "ch1", "user_id": "d", "parent_id": "root", "content": "Sandwiches?",
+        "user": {"id": "d", "name": "Dan"},
+    }
+    thread_reply(world, reply_to="quoted")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["d"].endpoint]
+
+
+def test_a_thread_reply_keeps_the_channel_rules(world, fn):
+    # A muted author hears only when mentioned.
+    devices = channel_world(world, muted=("b", "c"), members=("a", "b", "c", "d"))
+    thread_reply(world, content="Count me in, <@U:b|Bob>")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+
+    # Replying under one's own message tells nobody.
+    world.posts.clear()
+    devices = channel_world(world, members=("a", "b", "c"))
+    thread_reply(world, parent_author="a")
     dispatch(fn, **posted(world))
     assert world.posts == []
 
-    world.calls.clear()
+    # Standard channels: only members who can still read it.
+    devices = channel_world(world, kind=None, members=("a", "b", "c", "d"), access=("a", "b", "d"))
+    thread_reply(world, content="Count me in, <@U:b|Bob> and <@U:d|Dan>")
+    world.members["ch1"] = [m for m in world.members["ch1"] if m["user_id"] != "d"]
+    dispatch(fn, **posted(world))
+    # Carol lost access; Dan has access but never joined.
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+
+
+def test_a_thread_replys_delivery_keeps_devices_added_or_removed_meanwhile(world, fn):
+    # Carol's devices change while the push to her is out: the app adds one,
+    # then removes another. Delivery status is written to what is stored then.
+    devices = channel_world(world, members=("a", "c"))
+    thread_reply(world)
+    old, newcomer = Device(), Device()
+    world.subscribe("c", devices["c"], old)
+    world.responses[old.endpoint] = 201
+
+    def app_subscribes_and_removes():
+        world.subscribe("c", devices["c"], newcomer)
+
+    # A channel finds its recipients in one batch read; the commit's first
+    # look is the first single read, and the app writes right after it.
+    world.after_read[1] = app_subscribes_and_removes
+    dispatch(fn, **posted(world))
+    assert sorted(post.url for post in world.posts) == sorted([devices["c"].endpoint, old.endpoint])
+    assert [entry["sid"] for entry in world.stored("c")] == [devices["c"].sid, newcomer.sid]
+
+
+def test_a_models_reply_notifies_no_one(world, fn):
+    # Alice asks a model while replying in the thread under Bob's message. Open
+    # WebUI inserts the model's reply as an empty thread message by Alice,
+    # marked with the model, and fills it in later.
+    devices = channel_world(world, members=("a", "b", "c"))
+    world.names["b"] = "Bob"
+    thread_reply(world, parent_author="b", content="")
+    world.messages["msg1"]["meta"] = {"model_id": "gpt", "model_name": "GPT"}
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+    # In "channel" response mode the model's reply is a top-level message.
+    devices = channel_world(world, members=("a", "b", "c"))
+    world.messages["msg1"].update(content="", meta={"model_id": "gpt", "model_name": "GPT"})
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+
+def test_a_thread_reply_under_another_channels_message_reaches_only_mentions(world, fn):
+    devices = channel_world(world, members=("a", "b", "c"))
+    thread_reply(world)
+    world.messages["root"]["channel_id"] = "elsewhere"
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+
+def test_chat_messages_do_not_notify(world, fn):
+    channel_world(world)
     dispatch(fn, name="message.created", data={"chat_id": "c1", "role": "user", "content_preview": "hi"},
              actor={"id": "a", "type": "user"}, subject={"type": "message", "id": "m1"})
     assert world.posts == [] and world.calls == []

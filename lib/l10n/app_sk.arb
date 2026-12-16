@@ -7703,5 +7703,13 @@
   "chatShareUnavailableTemporary": "Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie.",
   "chatShareUnavailableHermes": "Chaty Hermes nemajú odkazy na zdieľanie.",
   "chatShareUnavailableReadOnly": "Tento chat patrí niekomu inému, takže ho nemôžete zdieľať.",
-  "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte."
+  "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte.",
+  "visualizationFallbackTitle": "Vizualizácia",
+  "visualizationDrawingPreview": "Kreslí sa ukážka…",
+  "visualizationPreparing": "Pripravuje sa vizualizácia…",
+  "visualizationIncomplete": "Vizualizácia je neúplná.",
+  "visualizationInvalidArguments": "Argumenty vizualizácie sú neúplné alebo neplatné.",
+  "visualizationCouldNotStart": "Vizualizáciu sa nepodarilo spustiť.",
+  "visualizationLibrariesUnavailable": "Knižnice grafov sa nepodarilo načítať, takže túto vizualizáciu nemožno vykresliť.",
+  "visualizationSendMessageTitle": "Odoslať túto správu z vizualizácie?"
 }
