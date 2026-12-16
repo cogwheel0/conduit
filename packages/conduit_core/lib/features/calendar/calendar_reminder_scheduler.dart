@@ -570,12 +570,13 @@ class CalendarReminderScheduler {
       final id = _notifications.nextNotificationId();
       // A push for this start alerted already: a reminder would be a second
       // alert. Each sync asks again; the push's claim outlives the reminder.
+      // One posted at once alerts now, so a push meanwhile stays quiet.
       if (!await _claim(
         account.scope,
         reminder.eventId,
         reminder.startAtNs,
         id,
-        reminder.fireAt,
+        due ? now : reminder.fireAt,
       )) {
         await _forgetDelivered(account.scope, reminder.key);
         continue;
@@ -605,7 +606,21 @@ class CalendarReminderScheduler {
               playSound: account.playSound,
               exact: exact,
             );
-      if (!handedOver) await giveBack();
+      if (!handedOver) {
+        await giveBack();
+      } else if (!due &&
+          !await _claim(
+            account.scope,
+            reminder.eventId,
+            reminder.startAtNs,
+            id,
+            reminder.fireAt,
+          )) {
+        // A push took the pending claim over while this was handed over, and
+        // alerted; it had no reminder to take back yet.
+        await _notifications.cancelScheduled(id);
+        await _forgetDelivered(account.scope, reminder.key);
+      }
       if (_signedOut.contains(null) || _signedOut.contains(account.scope)) {
         // The sign-out's own cleanup may have run before this landed.
         await _takeBack(account.scope);

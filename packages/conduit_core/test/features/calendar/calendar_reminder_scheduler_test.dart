@@ -370,6 +370,41 @@ void main() {
       check(h.notifications.delivered).deepEquals(['kept|']);
     });
 
+    test('a push that comes while its reminder is being handed over alerts '
+        'alone: the reminder is taken back once scheduled', () async {
+      final h = _Harness()..agenda = [_event('a')];
+      final hold = Completer<void>();
+      h.notifications.holdSchedule = hold;
+
+      final syncing = h.sync();
+      await h.notifications.enteredSchedule.future;
+      // Claimed, not yet with the OS: the push takes the claim over and
+      // alerts, and has no reminder to take back yet.
+      check(h.ledger.push(_key('a', 60), h.now)).isTrue();
+      hold.complete();
+      await syncing;
+
+      check(h.notifications.scheduled).isEmpty();
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      h.notifications.fireDue(_now.add(const Duration(hours: 1)));
+      check(h.notifications.delivered).isEmpty();
+
+      // One due in a few seconds is posted at once, so it alerts now: a push
+      // meanwhile finds it alerted and stays quiet.
+      final soon = _Harness()
+        ..now = _now.add(const Duration(minutes: 50, seconds: -3))
+        ..agenda = [_event('b')];
+      final posting = Completer<void>();
+      soon.notifications.holdSchedule = posting;
+      final posted = soon.sync();
+      await soon.notifications.enteredSchedule.future;
+      check(soon.ledger.push(_key('b', 60), soon.now)).isFalse();
+      posting.complete();
+      await posted;
+      check(soon.notifications.delivered).deepEquals(['b|']);
+    });
+
     test('a reminder the OS refused gives its claim back, so the push for '
         'that start alerts', () async {
       final h = _Harness()
