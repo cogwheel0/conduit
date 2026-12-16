@@ -137,12 +137,14 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   @override
   Widget build(BuildContext context) {
-    if (_detailsData.isVisualization &&
-        VisualizationMessageScope.records(context, _toolCallData.callId)) {
+    final recorded = _detailsData.isVisualization
+        ? VisualizationMessageScope.recorded(context, _toolCallData.callId)
+        : null;
+    if (recorded != null) {
       return VisualizationToolCall(
-        arguments: _toolCallData.argumentsText,
-        result: _toolCallData.resultText,
-        status: _detailsData.status,
+        arguments: recorded.argumentsFor(_toolCallData.argumentsText),
+        result: recorded.result,
+        status: recorded.status,
         callDone: _detailsData.isDone,
         heightKey: widget.mcpAppCacheId,
         toolRow: _buildDetails,

@@ -15,6 +15,7 @@ import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
+import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit_core/features/visualizations/visualization_arguments.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
@@ -63,8 +64,8 @@ bool visualizationFrameNearViewport({
   return bottom >= -margin && top <= viewportHeight + margin;
 }
 
-/// The answer around a visualization: which visualizations it may run, and
-/// how it sends the user's next message.
+/// The answer around a visualization: what it recorded for the
+/// visualizations it may run, and how it sends the user's next message.
 class VisualizationMessageScope extends InheritedWidget {
   VisualizationMessageScope({
     super.key,
@@ -80,24 +81,62 @@ class VisualizationMessageScope extends InheritedWidget {
   /// sent (a read-only chat, or while the answer is still being written).
   final Future<void> Function(String text)? send;
 
-  late final Set<String> _recorded = recordedVisualizationCallIds(output);
+  late final Map<String, RecordedVisualization> _recorded =
+      recordedVisualizations(output);
 
   static Future<void> Function(String text)? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<VisualizationMessageScope>()?.send;
 
-  /// Whether the answer around [context] recorded the visualization call
-  /// [id] in its `output`. Only such a call runs; outside an answer, none
-  /// does.
-  static bool records(BuildContext context, String id) =>
-      context
-          .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
-          ?._recorded
-          .contains(id) ??
-      false;
+  /// What the answer around [context] recorded in its `output` for the
+  /// visualization call [id], when the block at [context] is the one that
+  /// draws it ([VisualizationSlot]). Only such a call runs, and only as
+  /// recorded; outside an answer, none does.
+  static RecordedVisualization? recorded(BuildContext context, String id) {
+    final slot = context
+        .dependOnInheritedWidgetOfExactType<VisualizationSlot>();
+    if (slot?.callId != id) return null;
+    return context
+        .dependOnInheritedWidgetOfExactType<VisualizationMessageScope>()
+        ?._recorded[id];
+  }
 
   @override
   bool updateShouldNotify(VisualizationMessageScope oldWidget) =>
       oldWidget.send != send || !identical(oldWidget.output, output);
+}
+
+/// Marks the part of an answer that holds the visualization call [callId]'s
+/// block, when it is the first block in the answer with that id: only that
+/// one draws it. Any later one with the id is a plain tool row.
+class VisualizationSlot extends InheritedWidget {
+  const VisualizationSlot({
+    super.key,
+    required this.callId,
+    required super.child,
+  });
+
+  /// Null for a part whose call id an earlier part has.
+  final String? callId;
+
+  /// [child], drawing the answer's display part [document], marked when the
+  /// part is a visualization's block; [drawn] holds the call ids of the
+  /// parts before it.
+  static Widget around(
+    CompiledMarkdownDocument document,
+    Set<String> drawn,
+    Widget child,
+  ) {
+    if (document.blocks case [CompiledMarkdownDetailsBlock(:final detailsData)]
+        when detailsData.isVisualization) {
+      final id = detailsData.toolCallData!.callId;
+      return VisualizationSlot(callId: drawn.add(id) ? id : null, child: child);
+    }
+    return child;
+  }
+
+  @override
+  bool updateShouldNotify(VisualizationSlot oldWidget) =>
+      oldWidget.callId != callId;
 }
 
 /// Sends [text], which a visualization asked to send (`openwebui.sendMessage`),
