@@ -2411,7 +2411,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     var id = currentId();
     var resolvedId = id;
     try {
-      await _persistence.refresh(
+      final refreshed = await _persistence.refresh(
         hadDraft:
             note != null && _persistence.changed(_draftSnapshot(), note.title),
         session: () => mounted && db != null && _isOpenSessionCurrent,
@@ -2458,6 +2458,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           }
         },
       );
+      if (refreshed == NoteRefreshResult.exhausted && mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.errorMessage,
+          type: AdaptiveSnackBarType.warning,
+        );
+      }
     } catch (e) {
       if (mounted) _showError(e.toString());
     }

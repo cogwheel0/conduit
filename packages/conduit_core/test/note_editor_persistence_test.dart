@@ -161,6 +161,53 @@ void main() {
     expect(published, ['Ash']);
   });
 
+  // A save starts during every read: none can be trusted, and the refresh
+  // says it ran out, unlike one whose session or note changed.
+  test('a refresh whose every read overlaps a save says it ran out', () async {
+    final state = NoteEditorPersistence()..savedMarkdown = 'seed';
+    Future<NoteSaveResult> saveTyped(String text) {
+      final draft = (title: title, markdown: text);
+      return state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: draft,
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => true,
+        currentPage: () => true,
+        readDraft: () => draft,
+        persist: (_) async => note,
+        accept: (_) {},
+        readStored: () async => null,
+        missing: (_) {},
+      );
+    }
+
+    final saves = <Future<NoteSaveResult>>[];
+    final result = await state.refresh(
+      hadDraft: false,
+      session: () => true,
+      target: () => null,
+      save: () async {},
+      pull: () async {},
+      reconcile: () async {},
+      read: () async {
+        saves.add(saveTyped('typed ${saves.length}'));
+        return note;
+      },
+      recover: () async => fail('nothing to recover'),
+      publish: (_) => fail('nothing is reloaded'),
+    );
+    await Future.wait(saves);
+
+    expect(result, NoteRefreshResult.exhausted);
+    expect(saves, hasLength(3));
+  });
+
   // A save in flight across the refresh read: the read may predate its
   // commit, so it is read again once the save settles. [purged]: sync
   // removed the row, so the save stores nothing and the draft is recovered.

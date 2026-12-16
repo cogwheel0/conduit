@@ -51,7 +51,16 @@ final class NoteEditorWrite {
       now.title.trim() != draft.title.trim() || now.markdown != draft.markdown;
 }
 
-enum NoteRefreshResult { stale, preserved, loaded, cleared, recovering }
+enum NoteRefreshResult {
+  stale,
+  preserved,
+  loaded,
+  cleared,
+  recovering,
+
+  /// A save overlapped every read, so nothing was reloaded: try again.
+  exhausted,
+}
 
 /// Persistence state of one open editor. The host owns the document and reads
 /// its markdown only at save/refresh boundaries, never on each keystroke.
@@ -404,7 +413,7 @@ final class NoteEditorPersistence {
       note = await read();
       if (!active()) return NoteRefreshResult.stale;
       if (beforeRead == _write && !savingDuringRead) break;
-      if (reads == 2) return NoteRefreshResult.stale;
+      if (reads == 2) return NoteRefreshResult.exhausted;
       await _settled();
     }
     if (note == null && (hadDraft || dirty)) {
