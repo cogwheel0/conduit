@@ -19,8 +19,10 @@ import 'hermes_room_avatars.dart';
 import 'hermes_rooms_section.dart';
 
 /// Bounds a Hermes text field by Unicode code points (`runes.length`) to match
-/// the gateway's Python `len()` limits, truncating on grapheme boundaries so
-/// multi-code-point emoji are never split mid-cluster.
+/// the gateway's Python `len()` limits. Only what an edit inserted is cut,
+/// on grapheme boundaries, so the text around it stays and multi-code-point
+/// emoji are never split mid-cluster. An IME composition is left whole until
+/// it is committed; what it inserted is then its composing range.
 final class HermesCodePointLengthFormatter extends TextInputFormatter {
   const HermesCodePointLengthFormatter(this.maxCodePoints);
 
@@ -34,14 +36,74 @@ final class HermesCodePointLengthFormatter extends TextInputFormatter {
     if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
       return newValue;
     }
-    if (newValue.text.runes.length <= maxCodePoints) return newValue;
-    if (oldValue.text.runes.length == maxCodePoints &&
-        newValue.text.runes.length > oldValue.text.runes.length) {
-      return oldValue;
+    final text = newValue.text;
+    if (text.runes.length <= maxCodePoints) return newValue;
+    final old = oldValue.text;
+    // What was inserted: a committed composition's range, or else what lies
+    // between the text the edit left alone at either end.
+    var start = 0;
+    var kept = 0;
+    final composed = oldValue.composing;
+    if (composed.isValid &&
+        !composed.isCollapsed &&
+        composed.end <= old.length &&
+        text.startsWith(composed.textBefore(old)) &&
+        text.endsWith(composed.textAfter(old))) {
+      start = composed.start;
+      kept = old.length - composed.end;
+    } else {
+      final shorter = text.length < old.length ? text.length : old.length;
+      while (start < shorter &&
+          text.codeUnitAt(start) == old.codeUnitAt(start)) {
+        start++;
+      }
+      while (kept < shorter - start &&
+          text.codeUnitAt(text.length - 1 - kept) ==
+              old.codeUnitAt(old.length - 1 - kept)) {
+        kept++;
+      }
     }
+    // Widened to whole graphemes: the inserted run starts at the last
+    // boundary at or before [start] and ends at the first at or after the
+    // kept suffix's start.
+    var from = 0;
+    var to = text.length;
+    var offset = 0;
+    for (final grapheme in text.characters) {
+      if (offset <= start) from = offset;
+      if (offset >= text.length - kept) {
+        to = offset;
+        break;
+      }
+      offset += grapheme.length;
+    }
+    final prefix = text.substring(0, from);
+    final suffix = text.substring(to);
+    var room = maxCodePoints - prefix.runes.length - suffix.runes.length;
+    if (room < 0) return _truncated(text);
+    final inserted = StringBuffer();
+    for (final grapheme in text.substring(from, to).characters) {
+      final size = grapheme.runes.length;
+      if (size > room) break;
+      inserted.write(grapheme);
+      room -= size;
+    }
+    final limited = '$prefix$inserted$suffix';
+    if (limited == old) return oldValue.copyWith(composing: TextRange.empty);
+    return TextEditingValue(
+      text: limited,
+      selection: TextSelection.collapsed(
+        offset: prefix.length + inserted.length,
+      ),
+    );
+  }
+
+  /// [text] cut from its end to the limit, for text already past it before
+  /// the edit (set as a whole, say).
+  TextEditingValue _truncated(String text) {
     final buffer = StringBuffer();
     var count = 0;
-    for (final grapheme in newValue.text.characters) {
+    for (final grapheme in text.characters) {
       final next = count + grapheme.runes.length;
       if (next > maxCodePoints) break;
       buffer.write(grapheme);
@@ -220,6 +282,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                 controller: _name,
                 placeholder: l10n.hermesRoomNameHint,
                 maxLength: kMaxHermesRoomNameInput,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
                 inputFormatters: const [
                   HermesCodePointLengthFormatter(kMaxHermesRoomNameInput),
                 ],

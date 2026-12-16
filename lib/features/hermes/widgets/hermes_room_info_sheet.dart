@@ -248,6 +248,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 controller: _purpose,
                 placeholder: l10n.hermesRoomPurposeHint,
                 maxLength: kMaxHermesRoomPurposeCharacters,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
                 inputFormatters: const [
                   HermesCodePointLengthFormatter(
                     kMaxHermesRoomPurposeCharacters,
