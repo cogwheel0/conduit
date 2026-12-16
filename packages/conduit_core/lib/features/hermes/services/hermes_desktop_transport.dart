@@ -952,6 +952,11 @@ final class HermesDesktopRpcClient {
     return true;
   }
 
+  /// The server request [id] (a [method] request) was answered from here:
+  /// its cards close as for a withdrawal, whichever chat shows them.
+  void settleAnswered(String id, String method, String? sessionId) =>
+      _withdrawServerRequest({'id': id, 'method': method}, sessionId);
+
   /// The canonical approval or question [promptId], while it is open.
   HermesCanonicalPrompt? canonicalPrompt(String promptId) =>
       _unconfirmedCanonicalPrompts.contains(promptId)
