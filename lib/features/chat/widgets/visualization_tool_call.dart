@@ -64,6 +64,13 @@ bool visualizationFrameNearViewport({
   return bottom >= -margin && top <= viewportHeight + margin;
 }
 
+/// The visualizations, by their block's state id, whose request to send a
+/// message the user declined. They ask no more while the app runs, whatever
+/// page they start again in.
+final _declinedVisualizationSendsProvider = Provider<Set<String>>(
+  (ref) => <String>{},
+);
+
 /// The answer around a visualization: what it recorded for the
 /// visualizations it may run, and how it sends the user's next message.
 class VisualizationMessageScope extends InheritedWidget {
@@ -305,6 +312,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   /// Bumped whenever the page goes, so late answers for it are dropped.
   int _generation = 0;
   bool _confirming = false;
+  bool _declinedHere = false;
 
   bool _everInitialized = false;
 
@@ -663,7 +671,11 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   Future<void> _requestSend(VisualizationSendMessage request) async {
     final generation = _generation;
     var sent = false;
-    if (!_confirming) {
+    final declined = ref.read(_declinedVisualizationSendsProvider);
+    final key = widget.heightKey;
+    if (!_confirming &&
+        !_declinedHere &&
+        !(key != null && declined.contains(key))) {
       _confirming = true;
       final container = ProviderScope.containerOf(context, listen: false);
       final l10n = AppLocalizations.of(context)!;
@@ -674,14 +686,23 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
               ? container.read(activeConversationProvider)?.id
               : null,
           sender: () => mounted ? VisualizationMessageScope.of(context) : null,
-          confirm: (text) async =>
-              mounted &&
-              await ThemedDialogs.confirm(
-                context,
-                title: l10n.visualizationSendMessageTitle,
-                message: text,
-                confirmText: l10n.send,
-              ),
+          confirm: (text) async {
+            final agreed =
+                mounted &&
+                await ThemedDialogs.confirm(
+                  context,
+                  title: l10n.visualizationSendMessageTitle,
+                  message: text,
+                  confirmText: l10n.send,
+                );
+            // Once declined, the chart asks no more this session, so
+            // repeated prompts cannot wear the user down.
+            if (!agreed) {
+              _declinedHere = true;
+              if (key != null) declined.add(key);
+            }
+            return agreed;
+          },
         );
       } finally {
         _confirming = false;

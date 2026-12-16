@@ -838,5 +838,90 @@ void main() {
       await tester.pumpAndSettle();
       expect(send, findsOneWidget);
     });
+
+    testWidgets('declined once, it asks no more, even from a new page', (
+      tester,
+    ) async {
+      final webViews = _installWebViews();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final sent = <String>[];
+      Future<bool> take(String text) async {
+        sent.add(text);
+        return true;
+      }
+
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          chat: Conversation(
+            id: 'chat-1',
+            title: 'Chat',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+          child: VisualizationMessageScope(
+            output: null,
+            send: take,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: Column(
+                children: [
+                  _visualization(
+                    arguments: _arguments('<button>June</button>'),
+                    result: _accepted,
+                    status: 'completed',
+                  ),
+                  const SizedBox(height: 3000),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump();
+        }
+      }
+
+      Future<_Frame> start() async {
+        await settle();
+        final frame = _Frame(webViews.built.last);
+        frame.post({'type': 'connected'});
+        frame.post({'type': 'ready'});
+        frame.post({'type': 'initialized'});
+        await settle();
+        return frame;
+      }
+
+      Future<void> ask(_Frame frame, String id) async {
+        frame.post({'type': 'send-message', 'requestId': id, 'text': 'Again'});
+        await tester.pumpAndSettle();
+      }
+
+      Iterable<Object?> answers(_Frame frame) => frame.page.delivered
+          .where((message) => message['type'] == 'send-message-result')
+          .map((message) => message['sent']);
+
+      var frame = await start();
+      await ask(frame, '1');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(answers(frame), [false]);
+
+      await ask(frame, '2');
+      expect(find.text('Send'), findsNothing);
+      expect(answers(frame), [false, false]);
+
+      controller.jumpTo(2000);
+      await settle();
+      controller.jumpTo(0);
+      frame = await start();
+      await ask(frame, '3');
+      expect(find.text('Send'), findsNothing);
+      expect(answers(frame), [false]);
+      expect(sent, isEmpty);
+    });
   });
 }
