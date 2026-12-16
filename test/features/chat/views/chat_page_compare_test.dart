@@ -460,7 +460,7 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(checked)]);
   });
 
-  testPage('a tapped follow-up is sent with the tools picked for the chat', (
+  testPage('a tapped follow-up takes the chat\'s tools, not the context tray', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -477,7 +477,7 @@ void main() {
             ),
           ),
     );
-    await compareOnPage(
+    final container = await compareOnPage(
       tester,
       db: db,
       followUp: 'Is the water hot yet?',
@@ -501,6 +501,7 @@ void main() {
         selectedToolIdsProvider.overrideWith(
           () => _PickedTools(const ['kettle-tools']),
         ),
+        contextAttachmentsProvider.overrideWith(_PondNote.new),
       ],
     );
 
@@ -512,6 +513,11 @@ void main() {
     ];
     expect(completions, hasLength(1));
     expect(completions.single['toolIds'], ['kettle-tools']);
+    final sent = container
+        .read(chatMessagesProvider)
+        .lastWhere((message) => message.role == 'user');
+    expect(sent.files, isNull);
+    expect(container.read(contextAttachmentsProvider), hasLength(1));
   });
 
   // The user agreed to the chart's words alone: what they attached is for

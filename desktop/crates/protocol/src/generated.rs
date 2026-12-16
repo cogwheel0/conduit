@@ -18477,11 +18477,11 @@ pub struct SendTurn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown_tray: Option<Vec<String>>,
     /// With `openChat`: a suggested follow-up tapped, sent as the app's own
-    /// follow-up is. It takes the context attachments the app composer's
-    /// tray holds as it is sent, and leaves its files there for the next
-    /// message, so it is not refused (`composerHolds`) for them. Not with
-    /// `shownTray`, `fileIds`, `context`, `knowledge` or `compareModels`, nor
-    /// without `openChat` (`invalidParams`).
+    /// follow-up is. It takes nothing from the app composer's tray: its files
+    /// and context attachments stay there for the next message, so it is not
+    /// refused (`composerHolds`) for them. Not with `shownTray`, `fileIds`,
+    /// `context`, `knowledge` or `compareModels`, nor without `openChat`
+    /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
 }
