@@ -424,7 +424,7 @@ void main() {
   );
 
   test('a discard names a summary this caller still holds, or is refused '
-      'and asked again', () async {
+      'and asked again, for its own reason', () async {
     final data = DataService(container);
     final window = Object();
     final other = Object();
@@ -461,22 +461,29 @@ void main() {
           DataDeleteAll(discardUnsent: true, confirmationId: id),
           caller: window,
         )).failure,
-        'localWorkChanged',
+        // Nothing moved: a plain failure, never a chat that changed.
+        'failed',
         reason: '$id',
       );
     }
+    // A summary still held, whose work changed since.
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'seed',
+      title: const Value('Second draft'),
+      enqueue: true,
+    );
+    DataDeleteAll discard(ChatDataSummary summary) => DataDeleteAll(
+      discardUnsent: true,
+      confirmationId: summary.confirmationId,
+    );
+    expect(
+      (await data.deleteAll(discard(latest), caller: window)).failure,
+      'pendingWork',
+    );
     expect(api.requests, isEmpty);
     expect(await db.chatsDao.getChat('seed'), isNotNull);
-    expect(
-      (await data.deleteAll(
-        DataDeleteAll(
-          discardUnsent: true,
-          confirmationId: latest.confirmationId,
-        ),
-        caller: window,
-      )).count,
-      1,
-    );
+    final again = await data.summary(caller: window);
+    expect((await data.deleteAll(discard(again), caller: window)).count, 1);
     expect(api.requests, ['delete']);
   });
 

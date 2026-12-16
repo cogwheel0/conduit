@@ -72,7 +72,7 @@ abstract class DataDeleteAll with _$DataDeleteAll {
     /// The `confirmationId` of the summary the confirmation showed. With
     /// [discardUnsent], only the work that summary counted may go: one this
     /// window no longer holds, or none, refuses the action (failure
-    /// `localWorkChanged`), as does work that changed since (`pendingWork`).
+    /// `failed`), as does work that changed since (`pendingWork`).
     String? confirmationId,
   }) = _DataDeleteAll;
 

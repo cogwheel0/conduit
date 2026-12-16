@@ -8072,7 +8072,7 @@ pub struct DataDeleteAll {
     /// The `confirmationId` of the summary the confirmation showed. With
     /// `discardUnsent`, only the work that summary counted may go: one this
     /// window no longer holds, or none, refuses the action (failure
-    /// `localWorkChanged`), as does work that changed since (`pendingWork`).
+    /// `failed`), as does work that changed since (`pendingWork`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmation_id: Option<String>,
 }

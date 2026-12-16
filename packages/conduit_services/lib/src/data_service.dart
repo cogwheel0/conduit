@@ -250,7 +250,9 @@ final class DataService {
         final id = request.confirmationId;
         final confirmed = id == null ? null : shown.confirmations[id];
         if (confirmed == null && (id != null || request.discardUnsent)) {
-          return const DataActionResult(failure: 'localWorkChanged');
+          // Nothing moved: the summary is gone or another window's. Said
+          // as a plain failure, not as a chat that changed.
+          return const DataActionResult(failure: 'failed');
         }
         return DataActionResult(
           count: await shown.session.change(
