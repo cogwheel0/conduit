@@ -163,6 +163,22 @@ void main() {
     late FakeOpenAi provider;
     late McpFixture mcpServer;
     late String toolId;
+    late String directModel;
+
+    /// The app's composer on the Direct model, picked by hand.
+    Future<void> pickDirectModel() async {
+      final discovered = await readSettled(
+        runtime.container,
+        directModelDiscoveryProvider.future,
+      );
+      runtime.container.read(isManualModelSelectionProvider.notifier).set(true);
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(
+            discovered.models.firstWhere((m) => m.id == directModel),
+            allowHidden: true,
+          );
+    }
 
     setUp(() async {
       provider = await FakeOpenAi.start();
@@ -179,7 +195,7 @@ void main() {
           manualModelIds: const <String>['fake-model'],
         ),
       );
-      final model = DirectModelId.encode(
+      directModel = DirectModelId.encode(
         saved.connections.single.id,
         'fake-model',
       );
@@ -192,18 +208,7 @@ void main() {
         ),
       );
       toolId = 'local_mcp:${servers.servers.single.id}';
-      // The app's composer on the Direct model, picked by hand.
-      final discovered = await readSettled(
-        runtime.container,
-        directModelDiscoveryProvider.future,
-      );
-      runtime.container.read(isManualModelSelectionProvider.notifier).set(true);
-      runtime.container
-          .read(selectedModelProvider.notifier)
-          .set(
-            discovered.models.firstWhere((m) => m.id == model),
-            allowHidden: true,
-          );
+      await pickDirectModel();
     });
 
     /// The app's chat, open and shown in a window, its next answer (sent
@@ -313,6 +318,23 @@ void main() {
           .read(directRunRegistryProvider)
           .resolveMcpApprovalById(id!, DirectToolApprovalDecision.deny);
       await send;
+    });
+
+    test('signing out leaves it to the chat kept on this device: asked '
+        'again, and left unanswered it ends with the core', () async {
+      final accounts = await signInToOpenWebUi();
+      await pickDirectModel();
+      final (:chatId, :request, :send) = await waitingInApp();
+
+      await accounts.signOut(const AccountSignOut());
+
+      await settled(request.requestId);
+      check(await asked(besides: request.requestId))
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.mcpApproval)
+        ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
+      check(mcpServer.calls).isEmpty();
+      // Nothing answers it: the core's dispose ends the run as a denial.
+      send.ignore();
     });
 
     test('Stop denies it as the app does, and its request goes', () async {
