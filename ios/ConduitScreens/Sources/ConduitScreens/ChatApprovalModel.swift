@@ -604,7 +604,10 @@ public final class ChatApprovalModel {
       }
     }
     if case .bool(let several) = request.detail["multiSelect"] { asks.append(several ? "several" : "one") }
-    let card = ([String(describing: request.kind), request.messageArgs["title"] ?? "", request.messageArgs["progress"] ?? ""] + asks)
+    // Its pause's own id: two runs can ask the very same thing, and what was
+    // kept for one is never the other's. Without it, only the request itself.
+    let pause = text("actionId").isEmpty ? "request:\(request.requestId)" : "pause:\(text("actionId"))"
+    let card = ([String(describing: request.kind), request.messageArgs["title"] ?? "", request.messageArgs["progress"] ?? "", pause] + asks)
       .joined(separator: "\u{0}")
     cards[request.requestId] = card
     let again: LibreChatAgain

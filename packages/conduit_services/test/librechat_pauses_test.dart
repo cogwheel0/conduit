@@ -198,7 +198,7 @@ void main() {
   });
 
   test('a resume that fails puts the last card back, marked, to be answered '
-      'again', () async {
+      'again, under its pause\'s id; a new run\'s identical card has its own', () async {
     var failing = true;
     var card = nextCard();
     final (:outcome, :decisions, :answers) = pause(
@@ -211,6 +211,8 @@ void main() {
     answer(first, 'answer', 'Ridge');
     final again = await card;
     expect(again.detail['failed'], isTrue);
+    expect(first.detail['actionId'], 'act-1');
+    expect(again.detail['actionId'], 'act-1', reason: 'the same pause');
     failing = false;
     answer(again, 'answer', 'Lake');
     expect(await outcome, LibreChatPauseOutcome.resumed);
@@ -218,6 +220,12 @@ void main() {
       {'call-1': 'Ridge'},
       {'call-1': 'Lake'},
     ]);
+
+    card = nextCard();
+    pause(LibreChatPendingAction({..._question.raw, 'actionId': 'act-9'}));
+    final later = await card;
+    expect(later.detail['question'], first.detail['question']);
+    expect(later.detail['actionId'], 'act-9', reason: 'another run\'s pause');
   });
 
   test('with no window the pause waits for one, refusing nothing, and puts '
