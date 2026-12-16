@@ -489,24 +489,27 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
   ref,
 ) {
   final storage = ref.watch(optimizedStorageServiceProvider);
-  // Watch async backend config for proper invalidation
-  final backendConfigAsync = ref.watch(backendConfigProvider);
-  final config = backendConfigAsync.maybeWhen(
-    data: (value) => value,
-    orElse: () => null,
+  // Watches the answer, not the backend config: a refresh or a reload (an
+  // auth change sends it through loading) that leaves the answer as it was
+  // doesn't build this again. Building twice in one frame is what Riverpod's
+  // debug check refuses (#1794).
+  return ref.watch(
+    backendConfigProvider.select(
+      (backendConfig) => switch (backendConfig.maybeWhen(
+        data: (value) => value,
+        orElse: () => null,
+      )) {
+        // Cached value or defaults when config not available.
+        null =>
+          storage.getLocalTransportOptionsSync() ??
+              const SocketTransportAvailability(
+                allowPolling: true,
+                allowWebsocketOnly: true,
+              ),
+        final config => _resolveTransportAvailability(config),
+      },
+    ),
   );
-
-  if (config == null) {
-    // Return cached value or defaults when config not available
-    return storage.getLocalTransportOptionsSync() ??
-        const SocketTransportAvailability(
-          allowPolling: true,
-          allowWebsocketOnly: true,
-        );
-  }
-
-  // Determine transport availability from backend config
-  return _resolveTransportAvailability(config);
 });
 
 /// Fail-closed process/restart fence for an incomplete logout.
