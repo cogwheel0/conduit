@@ -73,12 +73,12 @@ void main() {
 }
 
 Conversation _datedChat(Map<String, dynamic> json) {
-  final updatedAt = DateTime.parse(json['updatedAt'] as String);
   return Conversation(
     id: json['id'] as String,
     title: json['id'] as String,
-    createdAt: updatedAt,
-    updatedAt: updatedAt,
+    // Far from every case's updatedAt, so dating by createdAt fails.
+    createdAt: DateTime(2000),
+    updatedAt: DateTime.parse(json['updatedAt'] as String),
   );
 }
 
