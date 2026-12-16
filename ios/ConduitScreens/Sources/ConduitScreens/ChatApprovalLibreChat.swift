@@ -155,6 +155,21 @@ extension ChatApprovalModel {
   }
 }
 
+/// A card's controls taking its kept answer ([ChatApprovalModel.LibreChatAgain]):
+/// once for each answer that comes, and only into controls the person has
+/// not touched since. One may come to a card already shown, when its failed
+/// call returns after a new session put the card again.
+struct LibreChatAgainFill: Equatable {
+  private var taken: ChatApprovalModel.LibreChatAgain?
+
+  /// The answer to put in the controls now, if any.
+  mutating func take(_ again: ChatApprovalModel.LibreChatAgain?, touched: Bool) -> ChatApprovalModel.LibreChatAgain? {
+    guard let again, again != taken else { return nil }
+    taken = again
+    return touched ? nil : again
+  }
+}
+
 /// Whether text typed for a LibreChat tool call's Edit is a JSON object,
 /// the only arguments LibreChat runs a tool with, exactly as the core's
 /// `LibreChatPauseController.editedArguments` (Dart's `jsonDecode`) decides:
