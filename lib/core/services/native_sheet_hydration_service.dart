@@ -1571,6 +1571,7 @@ class NativeSheetHydrationService {
         kind: NativeSheetItemKind.toggle,
         value: s.notificationChatEnabled,
       ),
+      buildNativeWaitingItem(l10n, s),
       // Channels are Open WebUI's; without an account there are none.
       if (_ref.read(openWebUiAccountAvailableProvider))
         NativeSheetItemConfig(
@@ -1581,16 +1582,7 @@ class NativeSheetHydrationService {
           kind: NativeSheetItemKind.toggle,
           value: s.notificationChannelEnabled,
         ),
-      NativeSheetItemConfig(
-        id: 'notification-scheduled',
-        title: l10n.notificationScheduledTitle,
-        subtitle: l10n.notificationScheduledDescription,
-        sfSymbol: 'clock',
-        kind: s.notificationsEnabled
-            ? NativeSheetItemKind.toggle
-            : NativeSheetItemKind.info,
-        value: s.notificationScheduledEnabled,
-      ),
+      buildNativeScheduledItem(l10n, s),
       // Reminders of the Open WebUI calendar, shown where the account can use
       // the calendar.
       if (_ref.read(calendarAvailableProvider))

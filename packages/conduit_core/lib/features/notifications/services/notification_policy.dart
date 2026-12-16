@@ -87,7 +87,7 @@ bool notificationKindEnabled(
     _ => settings.notificationCalendarEnabled,
   },
   NotificationKind.pushTest => false,
-  NotificationKind.chatWaiting => true,
+  NotificationKind.chatWaiting => settings.notificationWaitingEnabled,
 };
 
 bool notificationAlertsEnabled(

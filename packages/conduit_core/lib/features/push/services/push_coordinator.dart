@@ -2126,7 +2126,7 @@ class PushCoordinator extends _$PushCoordinator {
         if (app.notificationChannelEnabled) 'channel',
         if (app.notificationScheduledEnabled) 'cron',
         'test',
-        'waiting',
+        if (app.notificationWaitingEnabled) 'waiting',
       ],
       disabledScopes: [
         for (final target in targets)

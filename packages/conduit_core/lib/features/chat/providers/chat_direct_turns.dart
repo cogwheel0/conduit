@@ -1267,6 +1267,8 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   StackTrace? terminalFailureStack;
   var uiProjectionIsCurrent = false;
   Object? uiProjectionToken;
+  // MCP approvals this run waits on the user for, which its end settles.
+  final waitingPrompts = <String>{};
 
   try {
     final iterator = StreamIterator<DirectStreamEvent>(run.events);
@@ -1430,6 +1432,11 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               ..add(jsonEncode(event.result));
             break;
           case DirectMcpApprovalRequested():
+            if (waitingPrompts.add(event.request.id)) {
+              unawaited(
+                _announceDirectPromptOpened(ref, owner, event.request.id),
+              );
+            }
             normalizedBudget
               ..add(event.request.id)
               ..add(event.request.serverName)
@@ -1438,6 +1445,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
               ..add(event.request.argumentsJson);
             break;
           case DirectMcpApprovalResolved():
+            if (waitingPrompts.remove(event.request.id)) {
+              announceWaitingPrompt(
+                ref,
+                WaitingPromptSettled(event.request.id),
+              );
+            }
             normalizedBudget
               ..add(event.request.id)
               ..add(event.request.serverName)
@@ -1863,8 +1876,58 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       Error.throwWithStackTrace(terminalFailure, terminalFailureStack!);
     }
   } finally {
+    for (final id in waitingPrompts) {
+      announceWaitingPrompt(ref, WaitingPromptSettled(id));
+    }
     registry.complete(reservation, run);
     await closeMcpSessionBestEffort();
+  }
+}
+
+/// Tells the waiting alerts that MCP approval [approvalId] of [owner]'s chat
+/// waits on the user: in the Open WebUI account whose database keeps the
+/// chat, or on the device, as its reply's notification would be.
+Future<void> _announceDirectPromptOpened(
+  dynamic ref,
+  _DirectConversationOwner owner,
+  String approvalId,
+) async {
+  try {
+    final location = owner.location;
+    final accountId = owner.persistenceOwnerId;
+    final NotificationScope scope;
+    if (location?.storage == ChatStorageKind.openWebUi) {
+      if (accountId == null || accountId.isEmpty) return;
+      scope = NotificationScope.openWebUi(accountId);
+    } else {
+      scope = const NotificationScope.direct();
+    }
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    final title = active != null && active.id == owner.conversationId
+        ? active.title
+        : location == null
+        ? null
+        : await directCompletionChatTitle(
+            location.database,
+            owner.conversationId,
+          );
+    announceWaitingPrompt(
+      ref,
+      WaitingPromptOpened(
+        approvalId,
+        scope: scope,
+        chatId: owner.conversationId,
+        group: 'chat:${owner.conversationId}',
+        title: title,
+      ),
+    );
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'waiting-announce-failed',
+      scope: 'direct-connections/chat',
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }
 

@@ -18,6 +18,7 @@ import 'tts_speed.dart';
 
 export 'tts_speed.dart';
 
+part 'settings_service_host_defaults.dart';
 part 'settings_service.g.dart';
 
 /// Speech-to-text preference selection.
@@ -105,6 +106,8 @@ class SettingsService {
       PreferenceKeys.notificationChannelEnabled;
   static const String _notificationScheduledEnabledKey =
       PreferenceKeys.notificationScheduledEnabled;
+  static const String _notificationWaitingEnabledKey =
+      PreferenceKeys.notificationWaitingEnabled;
   static const String _notificationChannelMentionsOnlyKey =
       PreferenceKeys.notificationChannelMentionsOnly;
   static const String _notificationCalendarEnabledKey =
@@ -381,6 +384,7 @@ class SettingsService {
       _notificationChatEnabledKey: settings.notificationChatEnabled,
       _notificationChannelEnabledKey: settings.notificationChannelEnabled,
       _notificationScheduledEnabledKey: settings.notificationScheduledEnabled,
+      _notificationWaitingEnabledKey: settings.notificationWaitingEnabled,
       _notificationCalendarEnabledKey: settings.notificationCalendarEnabled,
       // Mentions only has its own setter, so a stale bulk snapshot (another
       // setting's save waiting its turn) cannot undo it.
@@ -906,6 +910,8 @@ class SettingsService {
           get<bool>(_notificationChannelEnabledKey) ?? true,
       notificationScheduledEnabled:
           get<bool>(_notificationScheduledEnabledKey) ?? true,
+      notificationWaitingEnabled:
+          get<bool>(_notificationWaitingEnabledKey) ?? true,
       notificationChannelMentionsOnly:
           get<bool>(_notificationChannelMentionsOnlyKey) ?? false,
       notificationCalendarEnabled:
@@ -1022,6 +1028,10 @@ class AppSettings {
   final bool notificationChannelEnabled;
   final bool notificationScheduledEnabled;
 
+  /// Whether a chat waiting for the user's approval or answer notifies.
+  /// Device-wide, on by default.
+  final bool notificationWaitingEnabled;
+
   /// With [notificationChannelEnabled], only messages that mention the user
   /// or arrive in a direct message alert.
   final bool notificationChannelMentionsOnly;
@@ -1085,6 +1095,7 @@ class AppSettings {
     this.notificationChatEnabled = true,
     this.notificationChannelEnabled = true,
     this.notificationScheduledEnabled = true,
+    this.notificationWaitingEnabled = true,
     this.notificationChannelMentionsOnly = false,
     this.notificationCalendarEnabled = true,
     this.webSearchEngine = WebSearchEngineChoice.auto,
@@ -1142,6 +1153,7 @@ class AppSettings {
     bool? notificationChatEnabled,
     bool? notificationChannelEnabled,
     bool? notificationScheduledEnabled,
+    bool? notificationWaitingEnabled,
     bool? notificationChannelMentionsOnly,
     bool? notificationCalendarEnabled,
     WebSearchEngineChoice? webSearchEngine,
@@ -1229,6 +1241,8 @@ class AppSettings {
           notificationChannelEnabled ?? this.notificationChannelEnabled,
       notificationScheduledEnabled:
           notificationScheduledEnabled ?? this.notificationScheduledEnabled,
+      notificationWaitingEnabled:
+          notificationWaitingEnabled ?? this.notificationWaitingEnabled,
       notificationChannelMentionsOnly:
           notificationChannelMentionsOnly ??
           this.notificationChannelMentionsOnly,
@@ -1296,6 +1310,7 @@ class AppSettings {
         other.notificationChatEnabled == notificationChatEnabled &&
         other.notificationChannelEnabled == notificationChannelEnabled &&
         other.notificationScheduledEnabled == notificationScheduledEnabled &&
+        other.notificationWaitingEnabled == notificationWaitingEnabled &&
         other.notificationChannelMentionsOnly ==
             notificationChannelMentionsOnly &&
         other.notificationCalendarEnabled == notificationCalendarEnabled &&
@@ -1355,6 +1370,7 @@ class AppSettings {
       notificationChatEnabled,
       notificationChannelEnabled,
       notificationScheduledEnabled,
+      notificationWaitingEnabled,
       notificationChannelMentionsOnly,
       notificationCalendarEnabled,
       webSearchEngine,
@@ -1381,42 +1397,6 @@ bool _listEquals(List<String> a, List<String> b) {
   }
   return true;
 }
-
-/// What a host uses for a setting the user has never set, in place of
-/// [AppSettings]' own default. A stored value always wins, so turning a
-/// setting off on a host whose default is on sticks.
-///
-/// Mobile keeps every default as it is. The desktop daemon overrides
-/// [appSettingsHostDefaultsProvider]: a Mac always has a hardware keyboard,
-/// so Enter sends there unless the user turns it off, and a Mac app asks for
-/// notification permission the first time one would show, so notifications
-/// start on there.
-final class AppSettingsHostDefaults {
-  const AppSettingsHostDefaults({
-    this.sendOnEnter = false,
-    this.notificationsEnabled = false,
-  });
-
-  /// `sendOnEnter` while the user has never set it.
-  final bool sendOnEnter;
-
-  /// `notificationsEnabled` while neither the user nor the server has set it.
-  final bool notificationsEnabled;
-
-  @override
-  bool operator ==(Object other) =>
-      other is AppSettingsHostDefaults &&
-      other.sendOnEnter == sendOnEnter &&
-      other.notificationsEnabled == notificationsEnabled;
-
-  @override
-  int get hashCode => Object.hash(sendOnEnter, notificationsEnabled);
-}
-
-/// The host's [AppSettingsHostDefaults]: none unless the host overrides it.
-final appSettingsHostDefaultsProvider = Provider<AppSettingsHostDefaults>(
-  (ref) => const AppSettingsHostDefaults(),
-);
 
 /// Provider for app settings
 @Riverpod(keepAlive: true)
@@ -1529,6 +1509,14 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   Future<void> setNotificationScheduledEnabled(bool value) async {
     state = state.copyWith(notificationScheduledEnabled: value);
     await SettingsService.setNotificationScheduledEnabled(value);
+  }
+
+  Future<void> setNotificationWaitingEnabled(bool value) async {
+    state = state.copyWith(notificationWaitingEnabled: value);
+    await SettingsService._putPreference(
+      SettingsService._notificationWaitingEnabledKey,
+      value,
+    );
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {

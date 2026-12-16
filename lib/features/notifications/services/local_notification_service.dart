@@ -460,6 +460,9 @@ class LocalNotificationService
 
   /// Unschedules the reminder scheduled under [id].
   @override
+  @override
+  Future<void> cancel(int id) => cancelScheduled(id);
+
   Future<void> cancelScheduled(int id) async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     if (!_initialized) await initialize();

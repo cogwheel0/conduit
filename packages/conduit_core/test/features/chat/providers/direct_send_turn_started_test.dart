@@ -21,6 +21,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show DirectChatInputException;
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -241,6 +243,73 @@ void main() {
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
     check(_answering(container, chat)).isFalse();
+  });
+
+  group('an MCP approval a Direct reply waits on', () {
+    const approval = DirectToolApprovalRequest(
+      id: 'mcp-approval-synthetic-1',
+      serverName: 'Garden tools',
+      toolName: 'water_beds',
+      callId: 'call-1',
+      argumentsJson: '{}',
+    );
+
+    test('opens a waiting prompt in its on-device chat, and its answer '
+        'settles it', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final changes = <WaitingPromptChange>[];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      final send = durableSend(container, 'Water the beds', null);
+      await adapter.asked.future;
+      final chat = container.read(activeConversationProvider)!;
+
+      adapter.events.add(const DirectMcpApprovalRequested(approval));
+      await pumpEventQueue();
+      final opened = changes.single as WaitingPromptOpened;
+      check(opened.key).equals(approval.id);
+      check(opened.scope).equals(const NotificationScope.direct());
+      check(opened.chatId).equals(chat.id);
+      check(opened.group).equals('chat:${chat.id}');
+
+      adapter.events.add(
+        const DirectMcpApprovalResolved(
+          request: approval,
+          decision: DirectToolApprovalDecision.allowOnce,
+        ),
+      );
+      await pumpEventQueue();
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(approval.id);
+
+      adapter.events
+        ..add(const DirectContentDelta('Watered.'))
+        ..add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check(changes).length.equals(2);
+    });
+
+    test('one still open when the reply ends is settled', () async {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final changes = <WaitingPromptChange>[];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      final send = durableSend(container, 'Water the beds', null);
+      await adapter.asked.future;
+      adapter.events.add(const DirectMcpApprovalRequested(approval));
+      await pumpEventQueue();
+
+      adapter.events.add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(approval.id);
+    });
   });
 
   // Sign-out and an app data clear cancel every run this way.

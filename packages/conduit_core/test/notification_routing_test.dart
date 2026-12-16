@@ -172,4 +172,7 @@ class _Delivery implements NotificationDeliveryPort, NotificationSoundPort {
     expect(playSound, isTrue);
     effects.add('post:$id');
   }
+
+  @override
+  Future<void> cancel(int id) async => effects.add('cancel:$id');
 }

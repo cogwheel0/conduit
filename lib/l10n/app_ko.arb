@@ -2949,6 +2949,8 @@
   "notificationViewAction": "보기",
   "notificationReplyFailedBody": "응답을 완료하지 못했습니다.",
   "notificationWaitingBody": "사용자의 답변을 기다리고 있습니다",
+  "notificationWaitingTitle": "사용자 응답 대기",
+  "notificationWaitingDescription": "채팅에 승인이나 답변이 필요할 때 알립니다. Hermes는 Conduit가 닫혀 있어도 알릴 수 있으며, 다른 백엔드는 실행 중일 때만 알립니다.",
   "notificationTargetUnavailable": "이 알림의 계정 또는 연결이 더 이상 이 기기에 없습니다.",
   "notificationsEnabledDescription": "앱이 백그라운드에 있을 때와 앱 내에서 알림을 받습니다.",
   "notificationsEnabledTitle": "알림 사용",

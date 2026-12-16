@@ -72,6 +72,9 @@ final class _HermesRunProjection {
   bool approvalPersistencePending = false;
   bool approvalCompacted = false;
   void Function()? approvalPersistenceScheduler;
+
+  /// What tells the waiting alerts about this answer's prompts.
+  HermesPromptWatch? prompts;
   int persistenceRevision = 0;
   int retainedBytes = 0;
 }
@@ -200,6 +203,7 @@ final class _HermesRunProjectionStore {
     if (updated == null) {
       return (found: true, changed: false, key: projection.key);
     }
+    projection.prompts?.observe(updated);
     final retainedForRecovery = _finalized.contains(projection);
     if (retainedForRecovery) _retainedBytes -= projection.retainedBytes;
     projection
@@ -289,6 +293,7 @@ final class _HermesRunProjectionStore {
   bool finalize(_HermesRunProjection projection) {
     if (!isCurrent(projection)) return false;
     if (projection.finalized) return true;
+    projection.prompts?.end();
     final current = _materializeContent(projection);
     projection
       ..message = current.copyWith(isStreaming: false)
@@ -547,6 +552,7 @@ final class _HermesRunProjectionStore {
   }
 
   void _remove(_HermesRunProjection projection) {
+    projection.prompts?.end();
     if (identical(_byKey[projection.key], projection)) {
       _byKey.remove(projection.key);
     }
@@ -569,6 +575,7 @@ final class _HermesRunProjectionStore {
     required ChatMessage updated,
   }) {
     projection.message = updated;
+    projection.prompts?.observe(updated);
     if (updated.content == current.content) return;
     projection.contentBuffer
       ..clear()

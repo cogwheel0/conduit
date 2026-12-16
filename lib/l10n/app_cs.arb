@@ -5302,6 +5302,8 @@
   "notificationViewAction": "Zobrazit",
   "notificationReplyFailedBody": "Odpověď se nepodařilo dokončit.",
   "notificationWaitingBody": "Čeká na vaši odpověď",
+  "notificationWaitingTitle": "Čeká na vás",
+  "notificationWaitingDescription": "Upozornit, když chat potřebuje vaše schválení nebo odpověď. Hermes může upozornit, i když je Conduit zavřený; ostatní backendy jen tehdy, když běží.",
   "notificationTargetUnavailable": "Účet nebo připojení tohoto oznámení už v tomto zařízení není.",
   "notificationsEnabledDescription": "Dostávat upozornění, když je aplikace na pozadí i v aplikaci.",
   "notificationsEnabledTitle": "Zapnout oznámení",

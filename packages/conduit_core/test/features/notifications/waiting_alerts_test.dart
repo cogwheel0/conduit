@@ -1,0 +1,347 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show HermesPromptWatch;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesApprovalMeta, kHermesDecisionMeta;
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/notification_router.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _session = WaitingPromptOpened(
+  'hermes:conn-1:approval-7',
+  scope: NotificationScope.hermes('conn-1'),
+  chatId: 'session-9',
+  group: 'hermes:session-9',
+  title: 'Garden irrigation',
+);
+
+const _settings = AppSettings(
+  notificationsEnabled: true,
+  notificationInAppBanner: true,
+  notificationSystem: true,
+  notificationChatEnabled: true,
+);
+
+void main() {
+  group('WaitingAlerts', () {
+    late List<AppNotification> raised;
+    late List<String> withdrawn;
+    late WaitingAlerts alerts;
+
+    void start() {
+      raised = [];
+      withdrawn = [];
+      alerts = WaitingAlerts(raise: raised.add, withdraw: withdrawn.add);
+    }
+
+    test('a prompt still open after the grace raises one alert: the chat\'s '
+        'title, the device\'s own line, threaded with the chat', () {
+      fakeAsync((async) {
+        start();
+        alerts.onChange(_session);
+        async.elapse(const Duration(seconds: 9));
+        check(raised).isEmpty();
+        async.elapse(const Duration(seconds: 1));
+        final alert = raised.single;
+        check(alert.kind).equals(NotificationKind.chatWaiting);
+        check(alert.scope).equals('hermes:conn-1');
+        check(alert.sourceId).equals('session-9');
+        check(alert.title).equals('Garden irrigation');
+        check(alert.body).isEmpty();
+        check(alert.group).equals('hermes:session-9');
+        check(alert.sharesPushDedupKey).isFalse();
+        async.elapse(const Duration(minutes: 5));
+        check(raised).length.equals(1);
+      });
+    });
+
+    test('a prompt answered within the grace raises nothing', () {
+      fakeAsync((async) {
+        start();
+        alerts.onChange(_session);
+        async.elapse(const Duration(seconds: 4));
+        alerts.onChange(WaitingPromptSettled(_session.key));
+        async.elapse(const Duration(minutes: 1));
+        check(raised).isEmpty();
+        check(withdrawn).isEmpty();
+      });
+    });
+
+    test('a prompt answered after its alert takes the alert back', () {
+      fakeAsync((async) {
+        start();
+        alerts.onChange(_session);
+        async.elapse(WaitingAlerts.defaultGrace);
+        alerts.onChange(WaitingPromptSettled(_session.key));
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
+    });
+
+    test('a prompt announced after it settled stays quiet, and each prompt '
+        'alerts under a key of its own', () {
+      fakeAsync((async) {
+        start();
+        alerts
+          ..onChange(const WaitingPromptSettled('mcp-approval-1'))
+          ..onChange(
+            const WaitingPromptOpened(
+              'mcp-approval-1',
+              scope: NotificationScope.direct(),
+              chatId: 'direct-local:1',
+              group: 'chat:direct-local:1',
+            ),
+          )
+          ..onChange(_session)
+          ..onChange(
+            const WaitingPromptOpened(
+              'hermes:conn-1:approval-8',
+              scope: NotificationScope.hermes('conn-1'),
+              chatId: 'session-9',
+              group: 'hermes:session-9',
+            ),
+          );
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised).length.equals(2);
+        check(raised.first.dedupKey)
+            .not((it) => it.equals(raised.last.dedupKey));
+      });
+    });
+  });
+
+  group('a waiting alert through the router', () {
+    late List<String> effects;
+
+    NotificationRouter router({
+      AppSettings settings = _settings,
+      ActiveView view = const ActiveView(),
+      bool foreground = true,
+    }) {
+      effects = [];
+      return NotificationRouter(
+        readSettings: () => settings,
+        readActiveView: () => view,
+        isAppForeground: () => foreground,
+        localNotifications: _Delivery(effects),
+        sound: _Sound(),
+        showInAppBanner: (n) => effects.add('banner:${n.sourceId}'),
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+    }
+
+    AppNotification alert() => appNotificationForWaitingPrompt(_session, 1);
+
+    test('is held back while its chat shows', () async {
+      final shown = router(
+        view: const ActiveView(
+          hermesConnectionId: 'conn-1',
+          hermesSessionId: 'session-9',
+        ),
+      );
+      check(await shown.route(alert())).equals(NotificationSurface.suppressed);
+      check(effects).isEmpty();
+
+      check(await router().route(alert())).equals(NotificationSurface.banner);
+    });
+
+    test('shows nothing with Waiting for You off', () async {
+      final off = router(
+        settings: _settings.copyWith(notificationWaitingEnabled: false),
+      );
+      check(await off.route(alert())).equals(NotificationSurface.suppressed);
+      check(effects).isEmpty();
+    });
+
+    test('in the background posts a notification that its prompt\'s answer '
+        'takes back, and one taken back on its way never posts', () async {
+      final background = router(foreground: false);
+      final first = alert();
+      check(await background.route(first)).equals(NotificationSurface.system);
+      await background.withdrawWaiting(first.dedupKey);
+      check(effects).deepEquals(['post:1', 'cancel:1']);
+
+      final second = appNotificationForWaitingPrompt(_session, 2);
+      await background.withdrawWaiting(second.dedupKey);
+      check(await background.route(second))
+          .equals(NotificationSurface.suppressed);
+      check(effects).deepEquals(['post:1', 'cancel:1']);
+    });
+  });
+
+  group('the Open WebUI prompts', () {
+    late ProviderContainer container;
+    late List<WaitingPromptChange> changes;
+
+    setUp(() {
+      container = ProviderContainer(
+        overrides: [
+          settledActiveAccountIdProvider.overrideWith(_Account.new),
+          openWebUiWaitingFormsProvider.overrideWith(_NoForms.new),
+          openWebUiLivePromptProvider.overrideWith(_NoLivePrompt.new),
+          conversationsProvider.overrideWith(_Chats.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      // One already waiting as the account comes into use.
+      container
+          .read(pendingApprovalChatIdsProvider.notifier)
+          .set('chat-old', pending: true);
+      changes = [];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      container.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+    });
+
+    test('a chat that comes to wait opens a prompt, and leaving settles it; '
+        'one that waited already is not announced', () async {
+      await container.read(conversationsProvider.future);
+      final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+      pending.set('chat-1', pending: true);
+      final opened = changes.single as WaitingPromptOpened;
+      check(opened.scope).equals(const NotificationScope.openWebUi('acct-a'));
+      check(opened.chatId).equals('chat-1');
+      check(opened.group).equals('chat:chat-1');
+      check(opened.title).equals('Tide tables');
+
+      pending.set('chat-1', pending: false);
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+
+      // A later wait in the same chat is a prompt of its own.
+      pending.set('chat-1', pending: true);
+      check((changes.last as WaitingPromptOpened).key)
+          .not((it) => it.equals(opened.key));
+    });
+  });
+
+  group('the Hermes prompts', () {
+    late List<WaitingPromptChange> changes;
+    late HermesPromptWatch watch;
+    late ProviderContainer container;
+
+    setUp(() {
+      container = ProviderContainer();
+      addTearDown(container.dispose);
+      changes = [];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      watch = HermesPromptWatch(
+        container,
+        connectionId: 'conn-1',
+        fallbackSessionId: 'session-9',
+        title: (_) => 'Garden irrigation',
+      );
+    });
+
+    ChatMessage answer(Map<String, dynamic> metadata) => ChatMessage(
+      id: 'answer-1',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime.utc(2026),
+      metadata: metadata,
+    );
+
+    test('a pending approval opens a prompt in its session; once it is being '
+        'answered it settles', () {
+      watch.observe(
+        answer({
+          kHermesApprovalMeta: {'state': 'pending', 'approvalId': 'approval-7'},
+        }),
+      );
+      final opened = changes.single as WaitingPromptOpened;
+      check(opened.scope).equals(const NotificationScope.hermes('conn-1'));
+      check(opened.chatId).equals('session-9');
+      check(opened.group).equals('hermes:session-9');
+      check(opened.title).equals('Garden irrigation');
+
+      watch.observe(
+        answer({
+          kHermesApprovalMeta: {
+            'state': 'resolving',
+            'approvalId': 'approval-7',
+          },
+        }),
+      );
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+    });
+
+    test('a pending question opens a prompt that the turn\'s end settles, and '
+        'nothing opens after', () {
+      final question = answer({
+        kHermesDecisionMeta: {'state': 'pending', 'requestId': 'question-2'},
+      });
+      watch.observe(question);
+      watch.end();
+      check(changes).length.equals(2);
+      check(changes.last).isA<WaitingPromptSettled>();
+      watch.observe(question);
+      check(changes).length.equals(2);
+    });
+  });
+}
+
+final class _Delivery implements NotificationDeliveryPort {
+  _Delivery(this.effects);
+
+  final List<String> effects;
+  var _id = 0;
+
+  @override
+  int nextNotificationId() => ++_id;
+
+  @override
+  Future<void> show(
+    AppNotification notification, {
+    required bool playSound,
+    required int id,
+  }) async => effects.add('post:$id');
+
+  @override
+  Future<void> cancel(int id) async => effects.add('cancel:$id');
+}
+
+final class _Sound implements NotificationSoundPort {
+  @override
+  Future<void> play() async {}
+}
+
+final class _Account extends SettledActiveAccountId {
+  @override
+  String? build() => 'acct-a';
+}
+
+final class _NoForms extends OpenWebUiWaitingForms {
+  @override
+  Map<String, DateTime> build() => const {};
+}
+
+final class _NoLivePrompt extends OpenWebUiLivePromptNotifier {
+  @override
+  OpenWebUiLivePromptState? build() => null;
+}
+
+final class _Chats extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => [
+    Conversation(
+      id: 'chat-1',
+      title: 'Tide tables',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ),
+  ];
+}

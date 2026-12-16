@@ -136,6 +136,10 @@ final class PreferenceKeys {
   static const String notificationScheduledEnabled =
       'notification_scheduled_enabled';
 
+  /// Device-wide: a chat waiting for the person's approval or answer.
+  static const String notificationWaitingEnabled =
+      'notification_waiting_enabled';
+
   /// Device-wide: reminders of the Open WebUI calendar events.
   static const String notificationCalendarEnabled =
       'notification_calendar_enabled';

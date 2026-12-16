@@ -159,6 +159,9 @@ final class _Delivery implements NotificationDeliveryPort {
     required bool playSound,
     required int id,
   }) async {}
+
+  @override
+  Future<void> cancel(int id) async {}
 }
 
 final class _Sound implements NotificationSoundPort {

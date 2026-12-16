@@ -3170,6 +3170,8 @@
   "notificationViewAction": "Bekijken",
   "notificationReplyFailedBody": "Het antwoord kon niet worden voltooid.",
   "notificationWaitingBody": "Wacht op je antwoord",
+  "notificationWaitingTitle": "Wacht op jou",
+  "notificationWaitingDescription": "Melden wanneer een chat je goedkeuring of een antwoord nodig heeft. Hermes kan melden terwijl Conduit gesloten is; andere backends alleen zolang het actief is.",
   "notificationTargetUnavailable": "Het account of de verbinding van deze melding staat niet meer op dit apparaat.",
   "notificationsEnabledDescription": "Ontvang meldingen wanneer de app op de achtergrond draait en in de app.",
   "notificationsEnabledTitle": "Meldingen inschakelen",
