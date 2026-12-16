@@ -766,8 +766,9 @@ final class HermesService {
   }
 
   /// How often each session was changed here (deleted, hidden, archived,
-  /// pinned, marked, renamed), counted as each change begins and as it
-  /// lands: a row read meanwhile is older than the change.
+  /// pinned, marked, renamed), counted as each change lands and as it
+  /// ends: a row read meanwhile is older than the change. A change refused
+  /// changed nothing, and is not counted.
   final Map<String, int> _rowChanges = <String, int>{};
 
   void _rowChanged(String id) => _rowChanges[id] = (_rowChanges[id] ?? 0) + 1;
@@ -843,12 +844,14 @@ final class HermesService {
       _guard(() => _changingRow(request.id, () => _update(request)));
 
   /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
-  /// begins and as it ends.
+  /// ends unless it failed, and in [_rowsChanging] while it is out.
   Future<T> _changingRow<T>(String id, Future<T> Function() change) async {
-    _rowChanged(id);
     _rowsChanging[id] = (_rowsChanging[id] ?? 0) + 1;
+    var made = false;
     try {
-      return await change();
+      final result = await change();
+      made = true;
+      return result;
     } finally {
       final left = (_rowsChanging[id] ?? 1) - 1;
       if (left > 0) {
@@ -856,7 +859,7 @@ final class HermesService {
       } else {
         _rowsChanging.remove(id);
       }
-      _rowChanged(id);
+      if (made) _rowChanged(id);
     }
   }
 

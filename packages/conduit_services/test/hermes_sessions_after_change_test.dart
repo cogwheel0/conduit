@@ -396,6 +396,31 @@ void main() {
       expect(pinned.sessions.single.title, 'Ferry timetable');
     });
 
+    /// Ordering: a rename refused here (no title) while Mark All as Read's
+    /// list read is out changed nothing, so the newer title that read
+    /// brings from the gateway stands.
+    test('a rename refused while a list read is out keeps nothing older than '
+        'that read', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      final (:arrived, :release) = heldListRead([
+        {'id': 'stored-1', 'title': 'Ferry timetable'},
+      ]);
+      final marking = hermes.markAllRead();
+      await arrived;
+
+      await expectLater(
+        hermes.rename(const HermesRename(id: 'stored-1', title: '  ')),
+        throwsA(isA<RpcError>()),
+      );
+      release();
+      final marked = await marking;
+
+      expect(marked.sessions.sessions.single.title, 'Ferry timetable');
+    });
+
     /// Ordering: Mark All as Read's list read is out when a hidden session
     /// is shown again. Its page, read while the session was hidden, does not
     /// drop it from the lists a later change answers with.
@@ -438,7 +463,13 @@ void main() {
         {'id': 'stored-2', 'title': 'Tide tables'},
       ]);
       final (_, hermes) = await listedOnce(phone: false);
-      listFails();
+      // A list read out from before the delete, which reads both sessions.
+      final (:arrived, :release) = heldListRead([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      final marking = hermes.markAllRead();
+      await arrived;
       final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
         matches: (_) => true,
         arrived: Completer<void>(),
@@ -456,11 +487,14 @@ void main() {
       expect(ids(deleted.sessions), ['stored-2']);
       hold.release.complete();
       final pinned = await pinning;
+      release();
+      final marked = await marking;
       final after = await hermes.update(
         const HermesSessionUpdate(id: 'stored-2', pinned: true),
       );
 
       expect(ids(pinned.sessions), ['stored-2']);
+      expect(ids(marked.sessions.sessions), ['stored-2']);
       expect(ids(after.sessions), ['stored-2']);
     });
 
@@ -492,47 +526,34 @@ void main() {
 
     /// Ordering: a list read reads the conversations, then the archived;
     /// an archive lands between the two, so both pages hold the session.
-    /// It is listed once, archived.
-    for (final archive in [true, false]) {
-      test('a session ${archive ? 'archived' : 'unarchived'} between the two '
-          'page reads is listed once', () async {
-        // Before: in the conversations if it is to be archived, in the
-        // archived otherwise.
+    /// It is listed once, archived. (An unarchive between them leaves it on
+    /// neither page: the next test.)
+    test(
+      'a session archived between the two page reads is listed once',
+      () async {
+        var archivedOnServer = false;
         gateway.rest['GET /api/sessions'] = (uri, _) {
           final inArchived = uri.queryParameters['archived'] == 'only';
           return (
             200,
             {
               'sessions': [
-                if (inArchived != archive)
+                if (inArchived == archivedOnServer)
                   {
                     'id': 'stored-1',
                     'title': 'Ferry times',
-                    'archived': !archive,
+                    'archived': archivedOnServer,
                   },
                 if (!inArchived) {'id': 'stored-2', 'title': 'Tide tables'},
               ],
             },
           );
         };
-        final (_, hermes) = await listedOnce(phone: false);
-        // While it changes, each page holds it as it was when read.
-        gateway.rest['GET /api/sessions'] = (uri, _) {
-          final inArchived = uri.queryParameters['archived'] == 'only';
-          return (
-            200,
-            {
-              'sessions': [
-                {
-                  'id': 'stored-1',
-                  'title': 'Ferry times',
-                  'archived': inArchived,
-                },
-                if (!inArchived) {'id': 'stored-2', 'title': 'Tide tables'},
-              ],
-            },
-          );
+        gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) {
+          archivedOnServer = true;
+          return (200, <String, Object?>{});
         };
+        final (_, hermes) = await listedOnce(phone: false);
         final hold = gateway.holds['GET /api/sessions?archived=only'] = (
           matches: (_) => true,
           arrived: Completer<void>(),
@@ -544,19 +565,18 @@ void main() {
         final reading = hermes.sessions();
         await hold.arrived.future;
 
-        await hermes.update(
-          HermesSessionUpdate(id: 'stored-1', archived: archive),
+        final archived = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-1', archived: true),
         );
         hold.release.complete();
         final listed = await reading;
 
-        expect(
-          ids(listed.sessions),
-          archive ? ['stored-2'] : ['stored-1', 'stored-2'],
-        );
-        expect(ids(listed.archived), archive ? ['stored-1'] : <String>[]);
-      });
-    }
+        expect(ids(archived.sessions), ['stored-2']);
+        expect(ids(archived.archived), ['stored-1']);
+        expect(ids(listed.sessions), ['stored-2']);
+        expect(ids(listed.archived), ['stored-1']);
+      },
+    );
 
     /// Ordering: an unarchive lands between the two page reads, so neither
     /// holds the session: the conversations were read while it was still
