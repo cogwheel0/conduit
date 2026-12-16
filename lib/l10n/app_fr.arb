@@ -1834,6 +1834,33 @@
   "@markdownDetailsGroupUnnamedTool": {
     "description": "Fallback label used when a grouped tool call has no tool name."
   },
+  "markdownDetailsGroupAnalyses": "{count, plural, one{1 analyse} other{{count} analyses}}",
+  "@markdownDetailsGroupAnalyses": {
+    "description": "Part of a grouped activity header: how many code-interpreter runs the group holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupFailed": "{count, plural, one{1 en échec} other{{count} en échec}}",
+  "@markdownDetailsGroupFailed": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls failed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markdownDetailsGroupDenied": "{count, plural, one{1 refusé} other{{count} refusés}}",
+  "@markdownDetailsGroupDenied": {
+    "description": "Part of a grouped activity header: how many of the group's tool calls the user refused.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "folderIconFolder": "Dossier",
   "@folderIconFolder": {
     "description": "Accessibility label for the folder icon option."

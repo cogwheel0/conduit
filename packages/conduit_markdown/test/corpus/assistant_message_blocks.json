@@ -751,7 +751,8 @@
         "durationSeconds": 1,
         "done": true,
         "pending": false,
-        "body": "short"
+        "body": "short",
+        "standalone": true
       },
       {
         "kind": "text",
@@ -796,7 +797,8 @@
             "files": null,
             "embeds": null
           }
-        ]
+        ],
+        "standalone": true
       },
       {
         "kind": "text",
@@ -1024,6 +1026,175 @@
       {
         "kind": "text",
         "markdown": "The wind is twel"
+      }
+    ]
+  },
+  {
+    "name": "reasoning between tool calls",
+    "streaming": false,
+    "content": "<details type=\"reasoning\" done=\"true\" duration=\"4\">\n<summary>Thought for 4 seconds</summary>\n&gt; The reader wants a short poem about tides.\n&gt; Five, seven, five syllables.\n</details>\n\n<details type=\"tool_calls\" done=\"true\" id=\"call_a1\" name=\"harbour_weather\" arguments=\"{&quot;harbour&quot;:&quot;Port Wren&quot;}\" result=\"{&quot;wind_knots&quot;:12,&quot;sky&quot;:&quot;clear&quot;}\">\n<summary>Tool Executed</summary>\n</details>\n\n<details type=\"reasoning\" done=\"true\" duration=\"4\">\n<summary>Thought for 4 seconds</summary>\n&gt; The reader wants a short poem about tides.\n&gt; Five, seven, five syllables.\n</details>\n\n<details type=\"tool_calls\" done=\"true\" id=\"call_a2\" name=\"tide_table\" arguments=\"{&quot;harbour&quot;:&quot;Port Wren&quot;,&quot;day&quot;:2}\" result=\"&quot;High water 06:12, low water 12:40&quot;\">\n<summary>Tool Executed</summary>\n</details>\n\nClear and calm.",
+    "blocks": [
+      {
+        "kind": "reasoning",
+        "summary": "Thought for 4 seconds",
+        "durationSeconds": 4,
+        "done": true,
+        "pending": false,
+        "body": "> The reader wants a short poem about tides.\n> Five, seven, five syllables."
+      },
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "call_a1",
+            "name": "harbour_weather",
+            "arguments": "{\"harbour\":\"Port Wren\"}",
+            "result": "{\"wind_knots\":12,\"sky\":\"clear\"}",
+            "done": true,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "reasoning",
+        "summary": "Thought for 4 seconds",
+        "durationSeconds": 4,
+        "done": true,
+        "pending": false,
+        "body": "> The reader wants a short poem about tides.\n> Five, seven, five syllables."
+      },
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "call_a2",
+            "name": "tide_table",
+            "arguments": "{\"harbour\":\"Port Wren\",\"day\":2}",
+            "result": "\"High water 06:12, low water 12:40\"",
+            "done": true,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "markdown": "Clear and calm."
+      }
+    ]
+  },
+  {
+    "name": "a code-interpreter run between reasoning and a tool call",
+    "streaming": false,
+    "content": "<details type=\"reasoning\" done=\"true\" duration=\"4\">\n<summary>Thought for 4 seconds</summary>\n&gt; The reader wants a short poem about tides.\n&gt; Five, seven, five syllables.\n</details>\n\n<details type=\"code_interpreter\" done=\"true\">\n<summary>Analyzed</summary>\n```python\nprint(12 * 2)\n```\n24\n</details>\n\n<details type=\"tool_calls\" done=\"true\" id=\"call_a2\" name=\"tide_table\" arguments=\"{&quot;harbour&quot;:&quot;Port Wren&quot;,&quot;day&quot;:2}\" result=\"&quot;High water 06:12, low water 12:40&quot;\">\n<summary>Tool Executed</summary>\n</details>",
+    "blocks": [
+      {
+        "kind": "reasoning",
+        "summary": "Thought for 4 seconds",
+        "durationSeconds": 4,
+        "done": true,
+        "pending": false,
+        "body": "> The reader wants a short poem about tides.\n> Five, seven, five syllables."
+      },
+      {
+        "kind": "codeInterpreter",
+        "code": "print(12 * 2)",
+        "language": "python",
+        "output": "24",
+        "done": true,
+        "pending": false
+      },
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "call_a2",
+            "name": "tide_table",
+            "arguments": "{\"harbour\":\"Port Wren\",\"day\":2}",
+            "result": "\"High water 06:12, low water 12:40\"",
+            "done": true,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an empty finished reasoning section before a tool call",
+    "streaming": false,
+    "content": "<details type=\"reasoning\" done=\"true\" duration=\"1\">\n<summary>Thought for 1 second</summary>\n</details>\n\n<details type=\"tool_calls\" done=\"true\" id=\"call_a1\" name=\"harbour_weather\" arguments=\"{&quot;harbour&quot;:&quot;Port Wren&quot;}\" result=\"{&quot;wind_knots&quot;:12,&quot;sky&quot;:&quot;clear&quot;}\">\n<summary>Tool Executed</summary>\n</details>\n\nClear.",
+    "blocks": [
+      {
+        "kind": "reasoning",
+        "summary": "Thought for 1 second",
+        "durationSeconds": 1,
+        "done": true,
+        "pending": false,
+        "body": ""
+      },
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "call_a1",
+            "name": "harbour_weather",
+            "arguments": "{\"harbour\":\"Port Wren\"}",
+            "result": "{\"wind_knots\":12,\"sky\":\"clear\"}",
+            "done": true,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "markdown": "Clear."
+      }
+    ]
+  },
+  {
+    "name": "a running section at the end of a run while streaming",
+    "streaming": true,
+    "content": "<details type=\"tool_calls\" done=\"true\" id=\"call_a1\" name=\"harbour_weather\" arguments=\"{&quot;harbour&quot;:&quot;Port Wren&quot;}\" result=\"{&quot;wind_knots&quot;:12,&quot;sky&quot;:&quot;clear&quot;}\">\n<summary>Tool Executed</summary>\n</details>\n\n<details type=\"reasoning\" done=\"false\">\n<summary>Thinking…</summary>\nComparing the tides\n</details>",
+    "blocks": [
+      {
+        "kind": "toolCalls",
+        "calls": [
+          {
+            "id": "call_a1",
+            "name": "harbour_weather",
+            "arguments": "{\"harbour\":\"Port Wren\"}",
+            "result": "{\"wind_knots\":12,\"sky\":\"clear\"}",
+            "done": true,
+            "pending": false,
+            "status": null,
+            "isError": false,
+            "files": null,
+            "embeds": null
+          }
+        ]
+      },
+      {
+        "kind": "reasoning",
+        "summary": "Thinking…",
+        "durationSeconds": null,
+        "done": false,
+        "pending": true,
+        "body": "Comparing the tides"
       }
     ]
   },

@@ -8,6 +8,8 @@
 //! * **A paid tool's cost** ([`cost_chips`]): what the call costs and what
 //!   the chat has spent of its limit, with a warning when the call goes past
 //!   it (the phone's `HermesApprovalCostChips`).
+//! * **A sandbox's folder or site** ([`sandbox_wording`]): its access and
+//!   what Always Allow saves, as the phone's approval card says them.
 //!
 //! The form's answers follow core's `HermesClarifyDraft`: a skipped question
 //! answers nothing (null), a multi-select one its choices and own words as
@@ -29,7 +31,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::L10n;
-use crate::stores::ui_requests::{ClarifyQuestion, HermesCost};
+use crate::stores::ui_requests::{ClarifyQuestion, FolderAccess, HermesCost, SandboxTarget};
 use crate::views::forms;
 
 /// One question's answer so far: the choices picked (their values), and
@@ -450,6 +452,56 @@ pub fn typed(input: Option<&Entity<InputState>>, cx: &App) -> String {
     input.map(|i| forms::raw(i, cx)).unwrap_or_default()
 }
 
+/// A Hermes approval's choice as its button says it: a folder or site
+/// (`sandbox`) is allowed until the sandbox is switched off.
+pub fn approval_label(choice: &str, sandbox: bool, l10n: &L10n) -> String {
+    match choice {
+        "once" if sandbox => l10n.hermes_approval_allow_until_sandbox_off(),
+        "once" => l10n.desktop_allow_once(),
+        "session" => l10n.desktop_allow_for_session(),
+        "always" => l10n.desktop_always_allow(),
+        "deny" => l10n.hermes_approval_deny_action(),
+        other => other.to_string(),
+    }
+}
+
+/// A Hermes approval's words, as the phone's card has them: the `detail`
+/// (what it asks, or the fallback; for a sandbox's folder, then its access)
+/// and, for a folder or site with Always Allow offered, the note on what it
+/// saves.
+pub fn sandbox_wording(
+    summary: String,
+    target: Option<SandboxTarget>,
+    choices: &[String],
+    l10n: &L10n,
+) -> (String, Option<String>) {
+    let shown = if summary.trim().is_empty() {
+        l10n.hermes_approval_fallback()
+    } else {
+        summary
+    };
+    let access = match target {
+        Some(SandboxTarget::Folder(Some(FolderAccess::Read))) => {
+            Some(l10n.hermes_approval_access_read_only())
+        }
+        Some(SandboxTarget::Folder(Some(FolderAccess::ReadWrite))) => {
+            Some(l10n.hermes_approval_access_read_write())
+        }
+        _ => None,
+    };
+    let detail = match access {
+        Some(access) => format!("{shown}\n{access}"),
+        None => shown,
+    };
+    let always = choices.iter().any(|c| c == "always");
+    let note = match target {
+        Some(SandboxTarget::Site) if always => Some(l10n.hermes_approval_always_site_note()),
+        Some(SandboxTarget::Folder(_)) if always => Some(l10n.hermes_approval_always_folder_note()),
+        _ => None,
+    };
+    (detail, note)
+}
+
 /// A paid tool's price and the chat's spend so far, as chips, with a
 /// warning line when the call goes past the chat's limit.
 pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
@@ -566,6 +618,92 @@ mod tests {
             multi,
             locked: false,
             locked_answer: None,
+        }
+    }
+
+    /// Which words each approval gets: a command keeps Allow Once and its
+    /// name (or the fallback), a folder its access line, a folder or a site
+    /// Allow Until the Sandbox Is Off and, only with Always offered, its note.
+    #[test]
+    fn an_approval_is_worded_by_its_target() {
+        use crate::stores::ui_requests::{FolderAccess, SandboxTarget};
+        let l = L10n::new("en");
+        let with_always = vec!["once".to_string(), "always".into(), "deny".into()];
+        let without = vec!["once".to_string(), "deny".into()];
+        let folder = |access| Some(SandboxTarget::Folder(access));
+        let cases = [
+            (
+                "rm -r build",
+                None,
+                &with_always,
+                l.desktop_allow_once(),
+                "rm -r build".to_string(),
+                None,
+            ),
+            (
+                " ",
+                None,
+                &without,
+                l.desktop_allow_once(),
+                l.hermes_approval_fallback(),
+                None,
+            ),
+            (
+                "/srv/garden",
+                folder(Some(FolderAccess::Read)),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                format!("/srv/garden\n{}", l.hermes_approval_access_read_only()),
+                Some(l.hermes_approval_always_folder_note()),
+            ),
+            (
+                "/srv/garden",
+                folder(Some(FolderAccess::ReadWrite)),
+                &without,
+                l.hermes_approval_allow_until_sandbox_off(),
+                format!("/srv/garden\n{}", l.hermes_approval_access_read_write()),
+                None,
+            ),
+            (
+                "/srv/garden",
+                folder(None),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "/srv/garden".to_string(),
+                Some(l.hermes_approval_always_folder_note()),
+            ),
+            (
+                "docs.example.test",
+                Some(SandboxTarget::Site),
+                &with_always,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "docs.example.test".to_string(),
+                Some(l.hermes_approval_always_site_note()),
+            ),
+            (
+                "docs.example.test",
+                Some(SandboxTarget::Site),
+                &without,
+                l.hermes_approval_allow_until_sandbox_off(),
+                "docs.example.test".to_string(),
+                None,
+            ),
+        ];
+        for (summary, target, choices, once, detail, note) in cases {
+            assert_eq!(
+                approval_label("once", target.is_some(), &l),
+                once,
+                "{summary} {target:?}"
+            );
+            assert_eq!(
+                approval_label("always", target.is_some(), &l),
+                l.desktop_always_allow()
+            );
+            assert_eq!(
+                sandbox_wording(summary.to_string(), target, choices, &l),
+                (detail, note),
+                "{summary} {target:?} {choices:?}"
+            );
         }
     }
 

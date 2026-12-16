@@ -55,11 +55,13 @@ pub enum Card {
         arguments: String,
     },
     /// A Hermes agent asking to go on, with the choices it offers, and a
-    /// paid tool's price.
+    /// paid tool's price. A sandbox's folder or site it asks to reach comes
+    /// with its `target`, whose name the `summary` is.
     Hermes {
         summary: String,
         choices: Vec<String>,
         cost: Option<HermesCost>,
+        target: Option<SandboxTarget>,
     },
     /// A Hermes agent's questions, answered as one form.
     HermesClarify {
@@ -189,6 +191,37 @@ pub fn edited_arguments_valid(typed: &str) -> bool {
         serde_json::from_str::<Value>(typed.trim()),
         Ok(Value::Object(_))
     )
+}
+
+/// A sandbox's folder or site a Hermes approval asks to reach, as the
+/// services put it (`detail.approvalKind`, `detail.access`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxTarget {
+    /// A folder, with its access when Hermes said it.
+    Folder(Option<FolderAccess>),
+    Site,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderAccess {
+    Read,
+    ReadWrite,
+}
+
+/// `detail.approvalKind` and a folder's `detail.access`; a value this build
+/// does not know is not read.
+fn sandbox_target(detail: &Value) -> Option<SandboxTarget> {
+    match detail.get("approvalKind").and_then(Value::as_str) {
+        Some("access") => Some(SandboxTarget::Folder(
+            match detail.get("access").and_then(Value::as_str) {
+                Some("read") => Some(FolderAccess::Read),
+                Some("read_write") => Some(FolderAccess::ReadWrite),
+                _ => None,
+            },
+        )),
+        Some("network") => Some(SandboxTarget::Site),
+        _ => None,
+    }
 }
 
 /// What a paid MCP tool's call costs, as Hermes stated it.
@@ -427,6 +460,7 @@ pub fn card(request: &UiRequest) -> Card {
                     choices
                 },
                 cost: request.detail.get("cost").and_then(hermes_cost),
+                target: sandbox_target(&request.detail),
             }
         }
         UiRequestKind::McpAppToolCall => Card::McpAppTool {
@@ -928,8 +962,33 @@ mod tests {
                     "deny".into()
                 ],
                 cost: None,
+                target: None,
             }
         );
+        // A sandbox's folder or site: its kind and a folder's access, as
+        // the services put them; a value this build does not know is not
+        // read, and a site has no access.
+        let mut folder = hermes.clone();
+        folder.detail = json!({"choices": ["once", "always", "deny"],
+                               "approvalKind": "access", "access": "read_write"});
+        let Card::Hermes { target, .. } = card(&folder) else {
+            panic!("a folder approval");
+        };
+        assert_eq!(
+            target,
+            Some(SandboxTarget::Folder(Some(FolderAccess::ReadWrite)))
+        );
+        folder.detail =
+            json!({"choices": ["once", "deny"], "approvalKind": "network", "access": "read"});
+        let Card::Hermes { target, .. } = card(&folder) else {
+            panic!("a site approval");
+        };
+        assert_eq!(target, Some(SandboxTarget::Site));
+        folder.detail = json!({"choices": ["once", "deny"], "approvalKind": "shell"});
+        let Card::Hermes { target, .. } = card(&folder) else {
+            panic!("an approval");
+        };
+        assert_eq!(target, None);
         // A Hermes decision code this build does not know.
         let mut other = hermes.clone();
         other.message_code = "hermes.other".into();

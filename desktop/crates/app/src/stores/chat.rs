@@ -280,6 +280,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         embeds: None,
         changed_files: None,
         hermes_error: None,
+        group: None,
     }
 }
 
