@@ -162,6 +162,12 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   String? account;
   var waiting = <String>{};
   var listed = false;
+  // The approvals listed when the set was last seen, whether it was loaded
+  // then, and those a clear for the same account dropped: still waiting,
+  // until the next list says.
+  var approvalsSeen = <String>{};
+  var wasLoaded = false;
+  var held = <String>{};
   // Each opening of a chat's prompt is a prompt of its own.
   var openings = 0;
   final keys = <String, String>{};
@@ -198,8 +204,12 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
 
   void follow() {
     final accountNow = ref.read(settledActiveAccountIdProvider);
-    final next = now();
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
+    final approvalsNow = ref.read(pendingApprovalChatIdsProvider);
+    final cleared = wasLoaded && !approvals.loaded;
+    wasLoaded = approvals.loaded;
+    final before = approvalsSeen;
+    approvalsSeen = approvalsNow;
     // A list still loaded as the account changes may be the last one's,
     // cleared after the switch: the first list is taken as what already
     // waited once one comes after the account does, or after any clear.
@@ -207,13 +217,20 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     if (accountNow != account) {
       settleAll();
       account = accountNow;
-      waiting = next;
+      waiting = now();
+      held = <String>{};
       return;
     }
     if (accountNow == null) return;
+    // A clear for the same account (a new client or session) answers
+    // nothing: what it dropped stays waiting, its alert too, until the next
+    // list keeps or leaves it.
+    if (cleared) held = {...held, ...before};
+    final next = {...now(), if (!approvals.loaded) ...held};
     if (!listed && approvals.loaded) {
       listed = true;
-      waiting = {...waiting, ...ref.read(pendingApprovalChatIdsProvider)};
+      held = <String>{};
+      waiting = {...waiting, ...approvalsNow};
     }
     final scope = NotificationScope.openWebUi(accountNow);
     for (final chatId in waiting.difference(next)) {

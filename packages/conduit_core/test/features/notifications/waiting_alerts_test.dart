@@ -295,16 +295,59 @@ void main() {
       check((changes.single as WaitingPromptOpened).chatId).equals('chat-3');
     });
 
+    // Raises and withdraws through the scheduler, under fake time.
+    ({List<AppNotification> raised, List<String> withdrawn}) alerting() {
+      final raised = <AppNotification>[];
+      final withdrawn = <String>[];
+      final alerts = WaitingAlerts(raise: raised.add, withdraw: withdrawn.add);
+      final feeding = container
+          .read(waitingPromptChangesProvider)
+          .stream
+          .listen(alerts.onChange);
+      addTearDown(feeding.cancel);
+      return (raised: raised, withdrawn: withdrawn);
+    }
+
+    test('a clear for the same account answers nothing: the alert raised '
+        'before it stays while the next list still names its chat, and goes '
+        'once a list does not', () {
+      fakeAsync((async) {
+        final (:raised, :withdrawn) = alerting();
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-1', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised).length.equals(1);
+
+        pending.setAll(const {});
+        async.elapse(const Duration(minutes: 1));
+        check(withdrawn).isEmpty();
+        pending.setAll({'chat-old', 'chat-1'}, since: pending.mark());
+        async.elapse(const Duration(minutes: 1));
+        check(raised).length.equals(1);
+        check(withdrawn).isEmpty();
+
+        pending.setAll(const {});
+        pending.setAll({'chat-old'}, since: pending.mark());
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
+    });
+
     for (final clearedFirst in [true, false]) {
       test('the account switched to takes its own first list as what already '
           'waited, the old list cleared ${clearedFirst ? 'before' : 'after'} '
           'the switch', () {
         final pending = container.read(pendingApprovalChatIdsProvider.notifier);
         pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-a1', pending: true);
+        final old = changes.single as WaitingPromptOpened;
         if (clearedFirst) pending.setAll(const {});
         (container.read(settledActiveAccountIdProvider.notifier) as _Account)
             .use('acct-b');
         if (!clearedFirst) pending.setAll(const {});
+        // The last account's prompt is taken back.
+        check(changes.whereType<WaitingPromptSettled>().map((it) => it.key))
+            .deepEquals([old.key]);
         changes.clear();
 
         pending.setAll({'chat-b1', 'chat-b2'}, since: pending.mark());
