@@ -1087,10 +1087,10 @@ Future<void> _rememberCommittedHermesLocalDocumentPrompt({
 }
 
 /// Binds a server-side Hermes session without converting an existing
-/// OpenWebUI conversation into a Hermes conversation. A fresh Hermes chat (or
+/// OpenWebUI conversation into a Hermes conversation, and says whether it did. A fresh Hermes chat (or
 /// a branch of an already-Hermes chat) gets the local session-backed shell used
 /// by the Hermes history browser.
-void _bindHermesSessionToConversation(
+bool _bindHermesSessionToConversation(
   dynamic ref, {
   required _HermesConversationOwner owner,
   required HermesRunRegistry registry,
@@ -1105,12 +1105,12 @@ void _bindHermesSessionToConversation(
   ChatSendPlaceholderHandle? sendHandle,
 }) {
   final normalizedSessionId = validateHermesOpaqueIdentifier(sessionId);
-  if (normalizedSessionId == null) return;
+  if (normalizedSessionId == null) return false;
 
   final currentRunKey = owner.runKey(assistantMessageId);
   if (!registry.owns(currentRunKey, cancelToken: cancelToken) ||
       !projectionStore.isCurrent(projection)) {
-    return;
+    return false;
   }
 
   final ownerIsActive = owner.isActive(ref);
@@ -1144,7 +1144,7 @@ void _bindHermesSessionToConversation(
       !isNativeHermesConversation(ownedConversation)) {
     // A Hermes turn inside an OpenWebUI chat remains owned by that chat. The
     // message metadata above is enough to recover this Hermes segment later.
-    return;
+    return true;
   }
 
   final nextConversationId =
@@ -1198,7 +1198,7 @@ void _bindHermesSessionToConversation(
     backendIdentity: null,
   );
   if (!registry.rebind(currentRunKey, nextRunKey, cancelToken: cancelToken)) {
-    return;
+    return false;
   }
   projectionStore.rebind(projection, nextRunKey);
   if (ownerIsActive &&
@@ -1217,6 +1217,7 @@ void _bindHermesSessionToConversation(
   if (ownerIsActive) {
     ref.read(activeConversationProvider.notifier).set(nextConversation);
   }
+  return true;
 }
 
 Future<void> _dispatchHermesRunFromChat(
@@ -2194,7 +2195,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
 
   // The chat moves to the session Hermes runs a turn in (a compressed chat
   // goes on in a new one), as a Responses chain does.
-  void bindSession(String id) => _bindHermesSessionToConversation(
+  bool bindSession(String id) => _bindHermesSessionToConversation(
     ref,
     owner: owner,
     registry: registry,
@@ -2577,6 +2578,30 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
   }
 
+  // The chat moves with its run only once a copy's earlier messages, kept on
+  // this device under its session, follow it there, as on a Responses move.
+  final runService = service;
+  var runEnded = false;
+  var boundSessionId = runSessionId;
+  Future<void> followRunSession(String runsIn) async {
+    final from = sessionId;
+    final identity = documentTrustConnectionIdentity;
+    if (identity != null && from != null && from.isNotEmpty) {
+      try {
+        await _carryHermesCopiedHistory(
+          ref,
+          runService,
+          connectionIdentity: identity,
+          fromSessionId: from,
+          toSessionId: runsIn,
+        );
+      } catch (_) {
+        return;
+      }
+    }
+    if (!runEnded && bindSession(runsIn)) boundSessionId = runsIn;
+  }
+
   // Past its preflight, the turn goes to its run.
   onRunStarting?.call();
   await dispatchHermesRun(
@@ -2601,16 +2626,19 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         ? null
         : (runsIn) {
             if (runsIn == sessionId) return;
-            bindSession(runsIn);
             watchSession(runsIn);
+            unawaited(followRunSession(runsIn));
           },
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,
   );
 
+  runEnded = true;
+  // Kept for the session the chat is in now, which its next turn reads.
+  final bookedSessionId = boundSessionId;
   final finalMessage = projection.message;
   final runId = finalMessage.metadata?['hermesRunId'];
-  if (runSessionId == null ||
+  if (bookedSessionId == null ||
       runId is! String ||
       runId.isEmpty ||
       !owner.backendContextIsCurrent(ref)) {
@@ -2619,9 +2647,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   final unsettledRuns = ref.read(hermesUnsettledRunsProvider.notifier);
   if (finalMessage.error == null) {
     // Hermes took this turn, so an earlier failed run no longer holds it.
-    unsettledRuns.forget(runSessionId);
+    unsettledRuns.forget(bookedSessionId);
   } else {
-    unsettledRuns.remember(runSessionId, runId);
+    unsettledRuns.remember(bookedSessionId, runId);
   }
 }
 
@@ -3117,55 +3145,3 @@ void _retryHermesProjectionPersistenceAfterAdoption(
   }());
 }
 
-/// A REST copy's earlier messages live only on this device (see
-/// [HermesCopiedHistoryStore]). When the copy moves to another session (a
-/// new Responses chain's, or one Hermes moved its chain to), they follow it
-/// with the turns the copy stored: Hermes gives the new session neither, so
-/// reopening it would drop them. When those turns are over the bound a copy
-/// may keep, the earlier messages alone follow. Throws when none can be kept
-/// for the new session.
-Future<void> _carryHermesCopiedHistory(
-  dynamic ref,
-  HermesApiService service, {
-  required String connectionIdentity,
-  required String fromSessionId,
-  required String toSessionId,
-}) async {
-  final store =
-      ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore;
-  final saved = await store.load(
-    connectionIdentity: connectionIdentity,
-    sessionId: fromSessionId,
-  );
-  if (saved == null) return;
-  // The copy's own turns join them when they can be read; without them
-  // the earlier messages still follow, rather than none.
-  List<Map<String, dynamic>> own = const [];
-  try {
-    own = await service.getSessionMessages(fromSessionId);
-  } catch (error) {
-    DebugLogger.warning(
-      'copied-history-carry-read-failed',
-      scope: 'hermes/sessions',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-  }
-  final merged = mergeHermesCopiedHistory(saved, own);
-  final kept = await store.save(
-    connectionIdentity: connectionIdentity,
-    sessionId: toSessionId,
-    messages: merged,
-  );
-  if (kept.isNotEmpty || merged.isEmpty) return;
-  // The newest of the copy's own messages alone is over the bound, so none
-  // was kept: the earlier messages are, without the copy's own turns.
-  DebugLogger.warning('copied-history-carry-trimmed', scope: 'hermes/sessions');
-  final earlier = await store.save(
-    connectionIdentity: connectionIdentity,
-    sessionId: toSessionId,
-    messages: saved,
-  );
-  if (earlier.isEmpty && saved.isNotEmpty) {
-    throw StateError("Hermes could not keep this chat's earlier messages.");
-  }
-}

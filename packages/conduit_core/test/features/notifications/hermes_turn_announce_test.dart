@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -13,6 +14,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -71,6 +73,14 @@ final class _ScriptedHermesApi extends HermesApiService {
   CancelToken? runToken;
   CancelToken? runStatusToken;
 
+  /// Completes once the run's session has been read from its status, or the
+  /// read has failed: the lookup has done what it does with it.
+  final Completer<void> statusHandled = Completer<void>();
+
+  /// Completes when a session's messages are read: a copy's carry reads
+  /// its own before it saves them for the new session.
+  final Completer<void> sessionRead = Completer<void>();
+
   /// The open run's events, once it streams, when [events] is null.
   final Completer<StreamController<HermesRunEvent>> streaming = Completer();
 
@@ -124,13 +134,23 @@ final class _ScriptedHermesApi extends HermesApiService {
     runStatusToken = cancelToken;
     if (runStatusMalformed) {
       cancelToken?.cancel('Hermes returned malformed JSON');
+      statusHandled.complete();
       throw const FormatException('Hermes returned malformed JSON');
     }
-    return <String, dynamic>{
+    return _SessionReadMap(<String, dynamic>{
       'run_id': runId,
       'status': 'running',
       'session_id': runSession ?? 's-1',
-    };
+    }, onSessionRead: statusHandled.complete);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    if (!sessionRead.isCompleted) sessionRead.complete();
+    return const <Map<String, dynamic>>[];
   }
 
   @override
@@ -154,12 +174,34 @@ final class _ScriptedHermesApi extends HermesApiService {
   }
 }
 
+/// A run status that tells when its session is read.
+final class _SessionReadMap extends MapView<String, dynamic> {
+  _SessionReadMap(super.map, {required this.onSessionRead});
+
+  final void Function() onSessionRead;
+
+  @override
+  dynamic operator [](Object? key) {
+    if (key == 'session_id') onSessionRead();
+    return super[key];
+  }
+}
+
 ProviderContainer _container(
   HermesApiService service, {
   List<String>? watched,
   bool pushOn = true,
+  HermesCopiedHistoryStore? copiedHistory,
 }) => ProviderContainer(
   overrides: [
+    if (copiedHistory != null)
+      hermesCopiedHistoryStoreProvider.overrideWithValue(copiedHistory),
+    // A copy's earlier messages are read from the device's own database.
+    directLocalDatabaseProvider.overrideWith((ref) {
+      final database = AppDatabase(NativeDatabase.memory());
+      ref.onDispose(() => unawaited(database.close()));
+      return database;
+    }),
     if (watched != null)
       pushHermesSessionWatchProvider.overrideWithValue((
         connectionId,
@@ -487,23 +529,45 @@ void main() {
     check(watched.first).startsWith('conn-1 ');
   });
 
-  /// Runs one turn whose run is still going while [service] reads its
-  /// status, then ends it with [reply].
+  /// Runs one turn that is still going until [until] (by default, until
+  /// [service]'s status has been handled), then ends it with [end].
   Future<List<HermesTurnCompletion>> runLongTurn(
     ProviderContainer container,
     _ScriptedHermesApi service, {
     String reply = 'Here is the plan.',
+    List<HermesRunEvent>? end,
+    Future<void> Function()? until,
   }) => _runTurn(
     container,
     whileRunning: (_) async {
       final events = await service.streaming.future;
-      await Future<void>.delayed(Duration.zero);
-      events
-        ..add(HermesTokenDelta(reply))
-        ..add(const HermesRunDone());
+      await (until ?? () => service.statusHandled.future)();
+      for (final event
+          in end ?? [HermesTokenDelta(reply), const HermesRunDone()]) {
+        events.add(event);
+      }
       await events.close();
     },
   );
+
+  /// Until the open chat is the one of [sessionId].
+  Future<void> Function() movedTo(
+    ProviderContainer container,
+    String sessionId,
+  ) => () async {
+    final moved = Completer<void>();
+    final subscription = container.listen(activeConversationProvider, (
+      _,
+      chat,
+    ) {
+      if (chat?.metadata['hermesSessionId'] == sessionId &&
+          !moved.isCompleted) {
+        moved.complete();
+      }
+    }, fireImmediately: true);
+    await moved.future;
+    subscription.close();
+  };
 
   // Hermes runs a compressed chat's turn in the session it continues in,
   // and its push plugin pushes that one: the chat moves there, as a
@@ -516,7 +580,11 @@ void main() {
     final container = _container(service, watched: watched);
     addTearDown(container.dispose);
 
-    final announced = await runLongTurn(container, service);
+    final announced = await runLongTurn(
+      container,
+      service,
+      until: movedTo(container, 's-1-tip'),
+    );
 
     check(watched).deepEquals(['conn-1 s-1', 'conn-1 s-1-tip']);
     final chat = container.read(activeConversationProvider)!;
@@ -534,7 +602,8 @@ void main() {
     final container = _container(service, watched: <String>[], pushOn: false);
     addTearDown(container.dispose);
 
-    await runLongTurn(container, service);
+    // No status is read, so there is no milestone to wait for.
+    await runLongTurn(container, service, until: () async {});
 
     check(service.runStatusReads).equals(0);
     check(container.read(activeConversationProvider)!.id)
@@ -567,6 +636,131 @@ void main() {
 
     check(watched).deepEquals(['conn-1 s-1']);
     check(announced.single.sessionId).equals('s-1');
+  });
+
+  // The failed run was remembered for the session the chat left, so the
+  // chat reopened in its new one would not acknowledge it, and Hermes would
+  // hold that session's turns behind it.
+  test('a failed run in a chat that moved is remembered where the chat '
+      'is', () async {
+    final service = _ScriptedHermesApi(null)..runSession = 's-1-tip';
+    final container = _container(service, watched: <String>[]);
+    addTearDown(container.dispose);
+
+    await runLongTurn(
+      container,
+      service,
+      until: movedTo(container, 's-1-tip'),
+      end: const <HermesRunEvent>[HermesRunError('model overloaded')],
+    );
+
+    check(
+      container.read(hermesUnsettledRunsProvider),
+    ).deepEquals({'s-1-tip': 'run-1'});
+  });
+
+  group('a REST copy whose run Hermes moves', () {
+    const earlier = <Map<String, dynamic>>[
+      {'id': 'earlier-1', 'role': 'user', 'content': 'Sort the books.'},
+    ];
+
+    String connection(ProviderContainer container) =>
+        HermesLocalDocumentTrustStore.connectionIdentity(
+          endpointIdentity: HermesConfigController.connectionEndpoint(
+            _config.baseUrl,
+          )!,
+          principalId: container
+              .read(hermesConfigProvider.notifier)
+              .documentTrustPrincipalId(),
+        );
+
+    // Its earlier messages live only on this device, under its session:
+    // the moved chat reopened without them.
+    test('takes its earlier messages along', () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final copiedHistory = HermesCopiedHistoryStore(database);
+      final service = _ScriptedHermesApi(null)..runSession = 's-1-tip';
+      final container = _container(
+        service,
+        watched: <String>[],
+        copiedHistory: copiedHistory,
+      );
+      addTearDown(container.dispose);
+      await copiedHistory.save(
+        connectionIdentity: connection(container),
+        sessionId: 's-1',
+        messages: earlier,
+      );
+
+      await runLongTurn(
+        container,
+        service,
+        until: movedTo(container, 's-1-tip'),
+      );
+
+      final carried = await copiedHistory.load(
+        connectionIdentity: connection(container),
+        sessionId: 's-1-tip',
+      );
+      check(
+        carried?.map((message) => message['content']).toList(),
+      ).isNotNull().deepEquals(['Sort the books.']);
+    });
+
+    test('stays where they are when they cannot follow it, and is watched in '
+        'both', () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final copiedHistory = HermesCopiedHistoryStore(database);
+      final watched = <String>[];
+      final service = _ScriptedHermesApi(null)..runSession = 's-1-tip';
+      final container = _container(
+        service,
+        watched: watched,
+        copiedHistory: copiedHistory,
+      );
+      addTearDown(container.dispose);
+      final identity = connection(container);
+      await copiedHistory.save(
+        connectionIdentity: identity,
+        sessionId: 's-1',
+        messages: earlier,
+      );
+      // Saving them for the new session is the step that fails.
+      await database.customStatement(
+        'CREATE TRIGGER refuse_moved_copy BEFORE INSERT ON app_cache '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+
+      await runLongTurn(
+        container,
+        service,
+        until: () async {
+          // The carry is under way once it reads the copy's own turns (or
+          // the chat moved without one); a store read queues behind the
+          // save that fails.
+          await Future.any([
+            service.sessionRead.future,
+            movedTo(container, 's-1-tip')(),
+          ]);
+          await copiedHistory.load(
+            connectionIdentity: identity,
+            sessionId: 's-1',
+          );
+        },
+      );
+
+      check(watched).deepEquals(['conn-1 s-1', 'conn-1 s-1-tip']);
+      check(container.read(activeConversationProvider)!.id)
+          .equals('local:hermes_s-1');
+      check(
+        await copiedHistory.load(
+          connectionIdentity: identity,
+          sessionId: 's-1',
+        ),
+      ).isNotNull();
+    });
   });
 
   test('a Hermes turn in an Open WebUI chat is never watched, and shows '
