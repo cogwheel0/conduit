@@ -9,6 +9,10 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
@@ -629,6 +633,72 @@ void main() {
     }
   });
 
+  group('the LibreChat prompts', () {
+    late ProviderContainer container;
+    late List<WaitingPromptChange> changes;
+
+    setUp(() {
+      container = ProviderContainer(
+        overrides: [
+          activeLibreChatAccountProvider.overrideWith(
+            (ref) => ref.watch(_libreChatAccount),
+          ),
+          conversationsProvider.overrideWith(_LibreChatChats.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      changes = [];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      container.listen(libreChatWaitingPromptsProvider, (_, _) {});
+    });
+
+    // The chats replies this session runs are paused in, as its runs list
+    // them: each with the account it writes for.
+    void paused(Set<String> chats, {String accountId = 'lc-a'}) => container
+        .read(libreChatAwaitingApprovalProvider.notifier)
+        .publish([
+          for (final id in chats) (accountId: accountId, conversationId: id),
+        ]);
+
+    test('a reply that pauses on an approval or a question opens a prompt in '
+        'its chat, and carrying on settles it', () async {
+      await container.read(conversationsProvider.future);
+      paused({'lc-chat-1'});
+      final opened = changes.single as WaitingPromptOpened;
+      check(opened.scope).equals(const NotificationScope.libreChat('lc-a'));
+      check(opened.chatId).equals('lc-chat-1');
+      check(opened.group).equals('chat:lc-chat-1');
+      // The LibreChat chat's title, not an Open WebUI chat's with its id.
+      check(opened.title).equals('Bread starter');
+
+      paused({});
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+
+      // The next pause in the same chat is a prompt of its own.
+      paused({'lc-chat-1'});
+      check((changes.last as WaitingPromptOpened).key)
+          .not((it) => it.equals(opened.key));
+    });
+
+    test('a pause of another account opens nothing, and the account in use '
+        'changing settles what waited', () async {
+      paused({'lc-chat-2'}, accountId: 'lc-b');
+      check(changes).isEmpty();
+
+      paused({'lc-chat-1'});
+      final opened = changes.single as WaitingPromptOpened;
+      container.read(_libreChatAccount.notifier).use(_libreChatB);
+      await container.pump();
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+    });
+  });
+
   group('the Hermes prompts', () {
     late List<WaitingPromptChange> changes;
     late HermesPromptWatch watch;
@@ -828,6 +898,50 @@ final class _Chats extends Conversations {
       title: 'Tide tables',
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
+    ),
+  ];
+}
+
+const _libreChatServer = LibreChatServer(baseUrl: 'https://chat.example.test');
+const _libreChatA = LibreChatAccount(
+  id: 'lc-a',
+  server: _libreChatServer,
+  userId: 'user-a',
+);
+const _libreChatB = LibreChatAccount(
+  id: 'lc-b',
+  server: _libreChatServer,
+  userId: 'user-b',
+);
+
+final _libreChatAccount =
+    NotifierProvider<_LibreChatAccountInUse, LibreChatAccount?>(
+      _LibreChatAccountInUse.new,
+    );
+
+final class _LibreChatAccountInUse extends Notifier<LibreChatAccount?> {
+  @override
+  LibreChatAccount? build() => _libreChatA;
+
+  void use(LibreChatAccount account) => state = account;
+}
+
+final class _LibreChatChats extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => [
+    // An Open WebUI chat sharing the id of the LibreChat one.
+    Conversation(
+      id: 'lc-chat-1',
+      title: 'Tide tables',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ),
+    Conversation(
+      id: 'lc-chat-1',
+      title: 'Bread starter',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      metadata: {kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name},
     ),
   ];
 }

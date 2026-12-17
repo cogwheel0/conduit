@@ -18,7 +18,7 @@ part 'local_reply_notification_bridge.g.dart';
 /// Notifies about the replies no server pushes about, through the
 /// [NotificationRouter]: Direct ones, which run on this device, and
 /// LibreChat ones. It also raises the alerts for a chat waiting for the
-/// user ([WaitingAlerts]): Hermes, Open WebUI and Direct prompts this app
+/// user ([WaitingAlerts]): Hermes, Open WebUI, LibreChat and Direct prompts this app
 /// sees open, still open after their grace, and takes them back once
 /// answered.
 ///
@@ -55,6 +55,7 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
         .stream
         .listen(waiting.onChange);
     ref.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+    ref.listen(libreChatWaitingPromptsProvider, (_, _) {});
     ref.onDispose(direct.cancel);
     ref.onDispose(libreChat.cancel);
     ref.onDispose(prompts.cancel);
