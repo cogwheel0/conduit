@@ -15,8 +15,13 @@ clients) never trigger a push, and cron runs only reach your phone through
 `deliver: conduit`.
 
 A chat counts as started from Conduit while Conduit watches its session: each
-turn Conduit starts, through the gateway's API server or a dashboard, tells the
-plugin the session's id (a `watch`, at most six hours). A chat Conduit created
+turn Conduit starts, on the phone or on the Mac, through the gateway's API
+server or a dashboard, tells the plugin the session's id (a `watch`, at most six
+hours). The Mac app subscribes to nothing itself: its watch makes a reply it
+started notify the phones subscribed to this profile. A voice call's turns set
+no watch, but a watch covers every reply in its session until it runs out: a
+call in a chat that had a typed turn in the last six hours notifies like that
+turn's replies, and so does any call in a `mobile` session. A chat Conduit created
 over a dashboard without a session authority (`hermes serve` on its own) is a
 `mobile` session and notifies even without one. Hermes Desktop's and the web
 app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat
