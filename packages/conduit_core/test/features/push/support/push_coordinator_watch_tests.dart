@@ -43,10 +43,16 @@ void _hermesWatchClientTests() {
       }
 
       check(version()).equals('1.0.0');
-      // Upgraded, and Hermes restarted: the next turn reads it.
+      // Upgraded, and Hermes restarted: the next turn reads it, and the
+      // subscription asks the new plugin for `waiting`.
       h.gateway.pluginVersion = '1.1.1';
+      final subscribed = h.gateway.next('subscribe');
       await turn('session-1');
       await _stateWhere(h, (_) => version() == '1.1.1');
+      await subscribed;
+      check(
+        jsonEncode(h.gateway.bodies.lastWhere((b) => b['op'] == 'subscribe')),
+      ).contains('"waiting"');
       // Rolled back: not read again within ten minutes, then read.
       h.gateway.pluginVersion = '1.1.0';
       now = now.add(const Duration(minutes: 9));

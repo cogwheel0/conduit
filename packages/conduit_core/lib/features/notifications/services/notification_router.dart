@@ -163,30 +163,63 @@ class NotificationRouter {
 
   /// A chat's push and the app's own alert for one waiting prompt have keys
   /// of their own, so in the foreground whichever comes second shows
-  /// nothing: by `<scope>|<group>`, when a waiting push last showed, and the
-  /// app's alert showing for a prompt not yet answered. Only that way round:
-  /// one of the app's alerts never holds back the next, whose push may not
-  /// come.
+  /// nothing. By `<scope>|<group>`: when a waiting push last showed, and the
+  /// app's alert showing for a prompt not yet answered; and those of each
+  /// still routing (waiting on the sound or the claim), which hold the other
+  /// back until they show or don't.
+  ///
+  /// Only that way round: one of the app's alerts never holds back the
+  /// next, whose push may not come. A push holds back only the alert of a
+  /// prompt already open when it showed (an alert comes
+  /// [kWaitingAlertGrace] after its prompt opened), and only until a
+  /// prompt in the chat settles ([waitingSettled]).
   final Map<String, DateTime> _waitingPushShown = <String, DateTime>{};
   final Map<String, String> _waitingAlertShown = <String, String>{};
+  final Map<String, int> _waitingPushRouting = <String, int>{};
+  final Map<String, int> _waitingAlertRouting = <String, int>{};
 
   bool _waitingShownByOther(AppNotification notification, bool pushed) {
     final group = _waitingGroupKey(notification);
     if (group == null) return false;
-    if (pushed) return _waitingAlertShown.containsKey(group);
+    if (pushed) {
+      return _waitingAlertShown.containsKey(group) ||
+          _waitingAlertRouting.containsKey(group);
+    }
+    if (_waitingPushRouting.containsKey(group)) return true;
     final shownAt = _waitingPushShown[group];
-    return shownAt != null && _now().difference(shownAt) < waitingPushWindow;
+    if (shownAt == null) return false;
+    final now = _now();
+    final openedAt = now.subtract(kWaitingAlertGrace);
+    return now.difference(shownAt) < waitingPushWindow &&
+        !shownAt.isBefore(openedAt);
   }
 
-  void _recordWaitingShown(AppNotification notification, bool pushed) {
-    final group = _waitingGroupKey(notification);
-    if (group == null) return;
+  void _routingWaiting(String group, bool pushed, int by) {
+    final routing = pushed ? _waitingPushRouting : _waitingAlertRouting;
+    final count = (routing[group] ?? 0) + by;
+    if (count > 0) {
+      routing[group] = count;
+    } else {
+      routing.remove(group);
+    }
+  }
+
+  void _recordWaitingShown(
+    String group,
+    AppNotification notification,
+    bool pushed,
+  ) {
     if (pushed) {
       _waitingPushShown[group] = _now();
     } else {
       _waitingAlertShown[group] = notification.dedupKey;
     }
   }
+
+  /// A waiting prompt in chat [group] of [scope] settled: a push shown for
+  /// the chat no longer holds back the app's alert for another prompt.
+  void waitingSettled(String scope, String group) =>
+      _waitingPushShown.remove('$scope|$group');
 
   static String? _waitingGroupKey(AppNotification notification) =>
       notification.kind == NotificationKind.chatWaiting &&
@@ -354,63 +387,72 @@ class NotificationRouter {
     // session: one hidden because its session was on screen was never seen
     // as an alert, so a later reply there must still notify.
     _recordHermesGroup(notification);
-    if (foreground) _recordWaitingShown(notification, pushed);
 
-    // 6. Side effects for everything that passed gating. A muted channel
-    // still counts the message as unread.
-    if (notification.kind == NotificationKind.channelMessage &&
-        !alreadyCounted) {
-      _onChannelUnread(notification);
-      // A push for the same message may still come in the foreground, as
-      // in step 3's background.
-      if (!alreadyClaimed &&
-          !notification.sharesPushDedupKey &&
-          _pushCovers(notification)) {
-        _countedByFrame.record(notification);
+    // In the foreground a waiting prompt's push and the app's own alert hold
+    // each other back while one routes, and once it shows.
+    final waiting = foreground ? _waitingGroupKey(notification) : null;
+    if (waiting != null) _routingWaiting(waiting, pushed, 1);
+    try {
+      // 6. Side effects for everything that passed gating. A muted channel
+      // still counts the message as unread.
+      if (notification.kind == NotificationKind.channelMessage &&
+          !alreadyCounted) {
+        _onChannelUnread(notification);
+        // A push for the same message may still come in the foreground, as
+        // in step 3's background.
+        if (!alreadyClaimed &&
+            !notification.sharesPushDedupKey &&
+            _pushCovers(notification)) {
+          _countedByFrame.record(notification);
+        }
       }
-    }
-    if (!alert || !alerts) return NotificationSurface.suppressed;
-    if (settings.notificationSound && settings.notificationSoundAlways) {
-      await _sound.play();
-    }
-    // A waiting prompt answered meanwhile, while the sound played or before
-    // this was routed, alerts nowhere.
-    if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
-      return NotificationSurface.suppressed;
-    }
-
-    // 7. Exactly one primary surface, chosen by lifecycle as it stands after
-    // the sound. Unlike Open WebUI's web client (which can show an in-app
-    // toast AND a browser Notification at once), a foregrounded mobile app
-    // only needs the in-app banner; the OS notification is the background
-    // affordance, and stands in for a banner nobody would see.
-    final surface = notificationSurface(
-      settings,
-      foreground: _isAppForeground() && _bannerSeen(),
-    );
-    if (surface == NotificationSurface.banner) {
-      _showInAppBanner(notification);
-    } else if (surface == NotificationSurface.system) {
-      // Another source (a push) may already have shown this event.
-      final id = _localNotifications.nextNotificationId();
-      if (!alreadyClaimed && !await _claim(notification.dedupKey, '$id')) {
+      if (!alert || !alerts) return NotificationSurface.suppressed;
+      if (settings.notificationSound && settings.notificationSoundAlways) {
+        await _sound.play();
+      }
+      // A waiting prompt answered meanwhile, while the sound played or before
+      // this was routed, alerts nowhere.
+      if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
         return NotificationSurface.suppressed;
       }
-      if (signedOutSince() ||
-          _waitingWithdrawn.remove(notification.dedupKey)) {
-        return NotificationSurface.suppressed;
-      }
-      if (notification.kind == NotificationKind.chatWaiting) {
-        _waitingPosted[notification.dedupKey] = id;
-      }
-      await _localNotifications.show(
-        notification,
-        playSound: settings.notificationSound,
-        id: id,
+
+      // 7. Exactly one primary surface, chosen by lifecycle as it stands after
+      // the sound. Unlike Open WebUI's web client (which can show an in-app
+      // toast AND a browser Notification at once), a foregrounded mobile app
+      // only needs the in-app banner; the OS notification is the background
+      // affordance, and stands in for a banner nobody would see.
+      final surface = notificationSurface(
+        settings,
+        foreground: _isAppForeground() && _bannerSeen(),
       );
-      if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
+      if (surface == NotificationSurface.banner) {
+        _showInAppBanner(notification);
+        if (waiting != null) _recordWaitingShown(waiting, notification, pushed);
+      } else if (surface == NotificationSurface.system) {
+        // Another source (a push) may already have shown this event.
+        final id = _localNotifications.nextNotificationId();
+        if (!alreadyClaimed && !await _claim(notification.dedupKey, '$id')) {
+          return NotificationSurface.suppressed;
+        }
+        if (signedOutSince() ||
+            _waitingWithdrawn.remove(notification.dedupKey)) {
+          return NotificationSurface.suppressed;
+        }
+        if (notification.kind == NotificationKind.chatWaiting) {
+          _waitingPosted[notification.dedupKey] = id;
+        }
+        await _localNotifications.show(
+          notification,
+          playSound: settings.notificationSound,
+          id: id,
+        );
+        if (waiting != null) _recordWaitingShown(waiting, notification, pushed);
+        if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
+      }
+      return surface;
+    } finally {
+      if (waiting != null) _routingWaiting(waiting, pushed, -1);
     }
-    return surface;
   }
 
   /// The key a Hermes reply's session window is kept under, `<scope>|<group>`;

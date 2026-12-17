@@ -89,6 +89,32 @@ void main() {
       });
     });
 
+    test('a settled prompt names its chat, whether or not it alerted', () {
+      fakeAsync((async) {
+        final settled = <String>[];
+        final alerts = WaitingAlerts(
+          raise: (_) {},
+          withdraw: (_) {},
+          settledIn: (scope, group) => settled.add('$scope|$group'),
+        );
+        alerts.onChange(_session);
+        alerts.onChange(WaitingPromptSettled(_session.key));
+        const second = WaitingPromptOpened(
+          'hermes:conn-1:approval-8',
+          scope: NotificationScope.hermes('conn-1'),
+          chatId: 'session-9',
+          group: 'hermes:session-9',
+        );
+        alerts.onChange(second);
+        async.elapse(WaitingAlerts.defaultGrace);
+        alerts.onChange(WaitingPromptSettled(second.key));
+        check(settled).deepEquals([
+          'hermes:conn-1|hermes:session-9',
+          'hermes:conn-1|hermes:session-9',
+        ]);
+      });
+    });
+
     test('a prompt answered within the grace raises nothing', () {
       fakeAsync((async) {
         start();
@@ -209,17 +235,16 @@ void main() {
         sharesPushDedupKey: true,
       );
       final pushFirst = router();
-      check(
-        await pushFirst.route(push, alreadyClaimed: true),
-      ).equals(NotificationSurface.banner);
-      check(await pushFirst.route(alert())).equals(NotificationSurface.suppressed);
+      check(await pushFirst.route(push, alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      check(await pushFirst.route(alert()))
+          .equals(NotificationSurface.suppressed);
       check(effects).deepEquals(['banner:session-9']);
 
       final alertFirst = router();
       check(await alertFirst.route(alert())).equals(NotificationSurface.banner);
-      check(
-        await alertFirst.route(push, alreadyClaimed: true),
-      ).equals(NotificationSurface.suppressed);
+      check(await alertFirst.route(push, alreadyClaimed: true))
+          .equals(NotificationSurface.suppressed);
       check(effects).deepEquals(['banner:session-9']);
 
       // Once that prompt is answered, the chat's next prompt pushes again.
@@ -227,9 +252,106 @@ void main() {
       final next = push.copyWith(
         dedupKey: 'hermes:conn-1|hermes:session-9:waiting:req-2',
       );
-      check(
-        await alertFirst.route(next, alreadyClaimed: true),
-      ).equals(NotificationSurface.banner);
+      check(await alertFirst.route(next, alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+    });
+
+    AppNotification pushFor(String request) => alert().copyWith(
+      dedupKey: 'hermes:conn-1|hermes:session-9:waiting:$request',
+      sharesPushDedupKey: true,
+    );
+
+    test('a waiting push that showed nothing holds back no alert', () async {
+      var settings = _settings.copyWith(notificationInAppBanner: false);
+      var view = const ActiveView(
+        hermesConnectionId: 'conn-1',
+        hermesSessionId: 'session-9',
+      );
+      final shown = <String>[];
+      final foreground = NotificationRouter(
+        readSettings: () => settings,
+        readActiveView: () => view,
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(),
+        showInAppBanner: (n) => shown.add(n.dedupKey),
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      // Its chat on screen, then banners off.
+      check(await foreground.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.suppressed);
+      view = const ActiveView();
+      check(await foreground.route(pushFor('req-2'), alreadyClaimed: true))
+          .equals(NotificationSurface.silent);
+      settings = _settings;
+      check(await foreground.route(alert())).equals(NotificationSurface.banner);
+      check(shown).deepEquals([alert().dedupKey]);
+    });
+
+    test('a waiting push still on its way holds back the alert until it '
+        'shows, or shows nothing', () async {
+      final playing = Completer<void>();
+      final settings = _settings.copyWith(
+        notificationSound: true,
+        notificationSoundAlways: true,
+      );
+      final foreground = NotificationRouter(
+        readSettings: () => settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(playing.future),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final routing = foreground.route(pushFor('req-1'), alreadyClaimed: true);
+      final early = appNotificationForWaitingPrompt(_session, 'early');
+      check(await foreground.route(early))
+          .equals(NotificationSurface.suppressed);
+      // It ends showing nothing: its connection was signed out meanwhile.
+      foreground.signedOut('hermes:conn-1');
+      playing.complete();
+      check(await routing).equals(NotificationSurface.suppressed);
+      check(await foreground.route(alert())).equals(NotificationSurface.banner);
+    });
+
+    // Another prompt in the chat may have no push of its own.
+    test('a push holds back only the alert of a prompt already open, and '
+        'only until a prompt in the chat settles', () async {
+      var now = DateTime(2026, 12, 17, 9);
+      final foreground = NotificationRouter(
+        readSettings: () => _settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+        now: () => now,
+      );
+      AppNotification alertFor(String opening) =>
+          appNotificationForWaitingPrompt(_session, opening);
+      check(await foreground.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      // A prompt that opened a second after that push alerts ten after.
+      now = now.add(const Duration(seconds: 11));
+      final later = alertFor('later');
+      check(await foreground.route(later)).equals(NotificationSurface.banner);
+      await foreground.withdrawWaiting(later.dedupKey);
+
+      check(await foreground.route(pushFor('req-2'), alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      // One already open when the push showed is held back...
+      now = now.add(const Duration(seconds: 5));
+      check(await foreground.route(alertFor('open')))
+          .equals(NotificationSurface.suppressed);
+      // ...until a prompt in the chat is answered.
+      foreground.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      check(await foreground.route(alertFor('still-open')))
+          .equals(NotificationSurface.banner);
     });
 
     test('shows nothing with Waiting for You off', () async {

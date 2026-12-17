@@ -114,6 +114,10 @@ bool notificationAlertsEnabled(
     (scopeEnabled ?? settings.notificationsEnabled) &&
     notificationKindEnabled(kind, settings, scope: scope);
 
+/// How long a prompt a run waits on the person for waits before it alerts.
+/// The Hermes plugin waits as long before it pushes.
+const Duration kWaitingAlertGrace = Duration(seconds: 10);
+
 NotificationSurface notificationSurface(
   AppSettings settings, {
   required bool foreground,

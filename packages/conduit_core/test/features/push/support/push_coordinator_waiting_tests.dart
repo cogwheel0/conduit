@@ -102,24 +102,39 @@ void _hermesWaitingTests() {
       check(events(h, _hermes)).contains('waiting');
     });
 
-    // An upgrade shows in the version a turn's watch reads again.
-    test('a plugin upgraded since is asked for them once its version is '
-        'read', () async {
+    // The plugin may no longer send them: a turn's version read that shows
+    // a rollback, or that fails, counts at once, not once the subscription
+    // is set up again.
+    test(
+      'a rollback stops a waiting chat counting as pushed at once',
+      () async {
+        final h = await _Harness.start(targets: [_hermes], realHermes: true);
+        h.gateway.pluginVersion = '1.1.2';
+        await h.coordinator.setEnabled(true);
+        check(h.target(_hermes.scope).events).contains('waiting');
+        h.gateway.pluginVersion = '1.0.4';
+        await h.coordinator.watchHermesSession('conn-1', 's-1');
+        await _stateWhere(
+          h,
+          (s) => s.targets[_hermes.scope]!.pluginVersion == '1.0.4',
+        );
+        check(h.target(_hermes.scope).events)
+            .not((it) => it.contains('waiting'));
+      },
+    );
+
+    test('a version read that fails stops it too', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      h.gateway.pluginVersion = '1.1.2';
       await h.coordinator.setEnabled(true);
-      check(h.target(_hermes.scope).events).not((it) => it.contains('waiting'));
-      h.gateway.pluginVersion = '1.1.0';
-      final subscribed = h.gateway.next('subscribe');
+      check(h.target(_hermes.scope).events).contains('waiting');
+      h.gateway.helloFails = true;
       await h.coordinator.watchHermesSession('conn-1', 's-1');
-      await subscribed;
       await _stateWhere(
         h,
-        (s) => s.targets[_hermes.scope]!.events.contains('waiting'),
+        (s) => !s.targets[_hermes.scope]!.events.contains('waiting'),
       );
-      final subscribe = h.gateway.bodies.lastWhere(
-        (body) => body['op'] == 'subscribe',
-      );
-      check(jsonEncode(subscribe)).contains('"waiting"');
+      check(h.target(_hermes.scope).pluginVersion).equals('1.1.2');
     });
   });
 }

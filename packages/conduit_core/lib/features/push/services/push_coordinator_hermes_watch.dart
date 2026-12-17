@@ -94,25 +94,30 @@ extension on PushCoordinator {
     HermesPushBackend backend,
     bool Function() stale,
   ) async {
+    // Whether this read shows the plugin and Hermes still push `waiting`.
+    var waiting = false;
     try {
       final probe = await backend.probe();
       final version = probe.pluginVersion;
-      if (version == null || stale()) return;
+      final hermes = probe.serverVersion;
+      if (version == null || hermes == null || stale()) return;
+      final record = _record(target.scope);
       _setTarget(
         target.scope,
-        (t) => t.copyWith(
-          pluginVersion: version,
-          serverVersion: probe.serverVersion,
-        ),
+        (t) => t.copyWith(pluginVersion: version, serverVersion: hermes),
       );
+      final events = _eventsFor(target);
+      waiting = events.contains('waiting');
+      if (waiting) {
+        _setTarget(
+          target.scope,
+          (t) => t.copyWith(events: record.events ?? const <String>[]),
+        );
+      }
       // An upgrade may push a kind more (`waiting`), a rollback one less.
-      final record = _record(target.scope);
       if (record.sid != null &&
           !record.optedOut &&
-          !const ListEquality<String>().equals(
-            record.events,
-            _eventsFor(target),
-          )) {
+          !const ListEquality<String>().equals(record.events, events)) {
         unawaited(_reconcile(target));
       }
     } catch (error) {
@@ -120,6 +125,20 @@ extension on PushCoordinator {
     } finally {
       if (!stale()) {
         _hermesWatches.readingVersion(target.connectionId, reading: false);
+        // A rollback, or a read that failed, stops a waiting chat counting
+        // as pushed at once, not when the subscription is next set up: the
+        // plugin may no longer send it.
+        if (!waiting) {
+          _setTarget(
+            target.scope,
+            (t) => t.copyWith(
+              events: [
+                for (final event in t.events)
+                  if (event != 'waiting') event,
+              ],
+            ),
+          );
+        }
       }
     }
   }

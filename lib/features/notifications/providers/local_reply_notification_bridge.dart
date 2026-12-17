@@ -47,6 +47,8 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
       withdraw: (dedupKey) => unawaited(
         ref.read(notificationRouterProvider).withdrawWaiting(dedupKey),
       ),
+      settledIn: (scope, group) =>
+          ref.read(notificationRouterProvider).waitingSettled(scope, group),
     );
     final prompts = ref
         .watch(waitingPromptChangesProvider)
