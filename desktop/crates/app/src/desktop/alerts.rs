@@ -11,7 +11,7 @@ use conduit_protocol::{NoticeLevel, UiRequest, events, methods};
 use gpui_kit::{App, Entity, Global};
 
 use super::{
-    AppState, Desktop, NOTIFICATIONS_KEY, chat_title, notification_scope, on_screen, present,
+    AppState, NOTIFICATIONS_KEY, chat_title, notification_scope, on_screen, present,
     still_in_charge,
 };
 use crate::l10n::ActiveL10n as _;
@@ -55,15 +55,17 @@ pub(super) fn asked(request: &UiRequest, cx: &mut App) {
     }
     let request_id = request.request_id.clone();
     let raised_for = notification_scope(cx);
+    let generation = cx.default_global::<WaitingQuestions>().0.generation();
     cx.spawn(async move |cx| {
         cx.background_executor().timer(notify::WAITING_GRACE).await;
-        cx.update(|cx| due(&request_id, raised_for, cx));
+        cx.update(|cx| due(&request_id, generation, raised_for, cx));
     })
     .detach();
 }
 
-fn due(request_id: &str, raised_for: Option<String>, cx: &mut App) {
-    let Some(chat_id) = cx.default_global::<WaitingQuestions>().0.due(request_id) else {
+fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut App) {
+    let questions = &mut cx.default_global::<WaitingQuestions>().0;
+    let Some(chat_id) = questions.due(request_id, generation) else {
         return;
     };
     let on_screen = on_screen(cx);
@@ -116,20 +118,39 @@ fn due(request_id: &str, raised_for: Option<String>, cx: &mut App) {
 /// `request_id` settled (answered here or elsewhere, or timed out): its
 /// chat's notification goes when it shows that question.
 pub(super) fn settled(request_id: &str, cx: &mut App) {
-    let Some(identifier) = cx
+    if let Some(identifier) = cx
         .default_global::<WaitingQuestions>()
         .0
         .settled(request_id)
-    else {
-        return;
-    };
+    {
+        withdraw(&identifier, cx);
+    }
+}
+
+/// Another daemon session took over: no `ui.settled` comes for the last
+/// one's questions, so their notifications go now, and their graces raise
+/// nothing.
+pub(super) fn reset(cx: &mut App) {
+    for identifier in cx.default_global::<WaitingQuestions>().0.reset() {
+        withdraw(&identifier, cx);
+    }
+}
+
+/// Whether the notification `identifier` may still be delivered, checked
+/// right before it is: a waiting one only while its question is open.
+#[cfg(target_os = "macos")]
+pub(super) fn still_wanted(identifier: &str, cx: &mut App) -> bool {
+    cx.default_global::<WaitingQuestions>().0.wanted(identifier)
+}
+
+fn withdraw(identifier: &str, cx: &mut App) {
     #[cfg(target_os = "macos")]
     if let Some(notifier) = cx
-        .try_global::<Desktop>()
+        .try_global::<super::Desktop>()
         .and_then(|d| d.platform.notifier.as_ref())
     {
-        notifier.remove(&identifier);
+        notifier.remove(identifier);
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = identifier;
+    let _ = (identifier, cx);
 }

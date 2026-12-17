@@ -588,6 +588,7 @@ fn notification_icon(id: &str) -> Option<IconName> {
         "notification-sound" => IconName::AudioLines,
         "notification-chat" => IconName::MessageSquare,
         "notification-channel" => IconName::Hash,
+        "notification-waiting" => IconName::Clock,
         _ => return None,
     })
 }

@@ -218,6 +218,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
     // Notifications: a choice turned off there moves to the core once.
     cx.subscribe(&connection, |_, event, cx| {
         if matches!(event, ConnectionEvent::Connected { .. }) {
+            alerts::reset(cx);
             move_old_switches(cx);
         }
     })
@@ -1772,7 +1773,7 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             }
             let (accounts, asked) = raised_for;
             let sent = cx.update(|cx| {
-                if !still_in_charge(&accounts, &asked, cx) {
+                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_wanted(&n.id, cx) {
                     return None;
                 }
                 cx.try_global::<Desktop>()
