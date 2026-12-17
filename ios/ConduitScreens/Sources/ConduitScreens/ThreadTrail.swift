@@ -1,26 +1,61 @@
-/// The way back from a sub-agent's chat that a report's Thread opened: the
-/// chat it was opened from, and the row at the top of that chat's list then,
-/// where the list lands again. The page keeps it; the host never hears of it.
+/// The way back from sub-agent chats that reports' Threads opened: a step
+/// for each Thread, back to the chat the first was opened from. Each step
+/// keeps the chat it came from and the row at the top of that chat's list
+/// then, where the list lands again. The page keeps it; the host never hears
+/// of it, and decides only which chat shows.
 public struct ThreadTrail: Equatable, Sendable {
-  public var from: String
-  public var to: String
-  public var topRow: String?
+  public struct Step: Equatable, Sendable {
+    public var from: String
+    public var to: String
+    public var topRow: String?
 
-  public init(from: String, to: String, topRow: String?) {
-    self.from = from
-    self.to = to
-    self.topRow = topRow
+    public init(from: String, to: String, topRow: String?) {
+      self.from = from
+      self.to = to
+      self.topRow = topRow
+    }
   }
 
-  /// Whether the page offers Back while it shows `chatId`: the chat Thread
-  /// opened.
-  public func backShows(on chatId: String?) -> Bool { chatId == to }
+  private var steps: [Step] = []
+  /// Back was pressed on the last step: it stays until the chat it goes to
+  /// shows, so a cancelled or failed open keeps its Back.
+  private var returning = false
 
-  /// `trail` while the page shows `chatId`: kept on the chat it was opened
-  /// from (until the opened one arrives) and on the opened one; gone once
-  /// any other chat shows.
-  public static func kept(_ trail: ThreadTrail?, showing chatId: String?) -> ThreadTrail? {
-    guard let trail, chatId == trail.from || chatId == trail.to else { return nil }
-    return trail
+  public init() {}
+
+  /// Thread opened `chat` from the chat `from`, whose list had `topRow` at
+  /// its top.
+  public mutating func opened(_ chat: String, from: String, topRow: String?) {
+    if steps.last?.to != from { steps = [] }
+    steps.append(Step(from: from, to: chat, topRow: topRow))
+    returning = false
+  }
+
+  /// The page shows `chatId` now.
+  public mutating func shows(_ chatId: String?) {
+    guard let last = steps.last else { return }
+    switch chatId {
+    // Still on the opened chat: Back not pressed, or its open did not go.
+    case last.to: return
+    // Back went through, or Thread's chat has not arrived yet.
+    case last.from where returning:
+      steps.removeLast()
+      returning = false
+    case last.from: return
+    // Another chat from the sidebar, or a new chat: no way back.
+    default:
+      steps = []
+      returning = false
+    }
+  }
+
+  /// Whether the page offers Back while it shows `chatId`.
+  public func backShows(on chatId: String?) -> Bool { chatId != nil && steps.last?.to == chatId }
+
+  /// Back: the step to go back by, kept until its chat shows ([shows]).
+  public mutating func back() -> Step? {
+    guard let last = steps.last else { return nil }
+    returning = true
+    return last
   }
 }

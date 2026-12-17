@@ -457,8 +457,8 @@
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
     let transcript: ChatTranscriptController?
-    /// The way back from a sub-agent's chat a report's Thread opened.
-    var threadTrail: ThreadTrail?
+    /// The way back from sub-agent chats reports' Threads opened.
+    var threadTrail = ThreadTrail()
     let noticeBar = ChatNoticeCapsule()
     /// When the passing notice goes, and the words VoiceOver last heard.
     var noticeTimer: Timer?
@@ -565,7 +565,7 @@
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
         transcript.onOpenThread = { [weak self] chat, top in
           guard let self, let from = self.facts.chatId else { return }
-          self.threadTrail = ThreadTrail(from: from, to: chat, topRow: top)
+          self.threadTrail.opened(chat, from: from, topRow: top)
           self.handOff?(.openChat(chat))
         }
         transcript.answering = { [weak self] in self?.answering ?? false }
@@ -1369,14 +1369,15 @@
         primaryAction: UIAction { [weak self] _ in self?.handOff?(.sidebar) }, menu: nil)
       sidebar.accessibilityLabel = strings.sidebarButtonLabel
       // Back to the chat a report's Thread was opened from, at its row.
-      threadTrail = ThreadTrail.kept(threadTrail, showing: facts.chatId)
-      if let trail = threadTrail, trail.backShows(on: facts.chatId) {
+      threadTrail.shows(facts.chatId)
+      if threadTrail.backShows(on: facts.chatId) {
         let back = UIBarButtonItem(
           title: nil, image: UIImage(systemName: "chevron.backward"),
           primaryAction: UIAction { [weak self] _ in
-            self?.threadTrail = nil
-            self?.transcript?.landAt = trail.topRow.map { (trail.from, $0) }
-            self?.handOff?(.openChat(trail.from))
+            // Kept until the chat it goes to shows: a cancelled open keeps Back.
+            guard let self, let step = self.threadTrail.back() else { return }
+            self.transcript?.landAt = step.topRow.map { (step.from, $0) }
+            self.handOff?(.openChat(step.from))
           }, menu: nil)
         back.accessibilityLabel = strings.back
         navigationItem.leftBarButtonItem = back

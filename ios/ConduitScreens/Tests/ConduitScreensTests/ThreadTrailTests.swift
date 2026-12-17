@@ -2,24 +2,59 @@ import XCTest
 
 @testable import ConduitScreens
 
-/// The way back from a sub-agent's chat a report's Thread opened. Every chat
-/// is invented.
+/// The way back from a sub-agent's chat a report's Thread opened, a step for
+/// each Thread. Every chat is invented.
 final class ThreadTrailTests: XCTestCase {
-  let trail = ThreadTrail(from: "chat-lead", to: "chat-sub-1", topRow: "s1")
-
   func testBackShowsOnTheChatThreadOpenedOnly() {
-    XCTAssertTrue(trail.backShows(on: "chat-sub-1"))
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    // While the opened chat is on its way: no Back yet, the trail kept.
+    trail.shows("chat-lead")
     XCTAssertFalse(trail.backShows(on: "chat-lead"))
-    XCTAssertFalse(trail.backShows(on: nil))
+    trail.shows("chat-sub-1")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-1"))
   }
 
-  func testItIsKeptUntilThePageShowsAnyOtherChat() {
-    // While the opened chat is on its way, and once it shows.
-    XCTAssertEqual(ThreadTrail.kept(trail, showing: "chat-lead"), trail)
-    XCTAssertEqual(ThreadTrail.kept(trail, showing: "chat-sub-1"), trail)
+  func testBackKeepsItsWayUntilTheChatItGoesToShows() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    XCTAssertEqual(trail.back(), ThreadTrail.Step(from: "chat-lead", to: "chat-sub-1", topRow: "s1"))
+    // The open was cancelled or failed: still on the sub-agent's chat, Back
+    // still there.
+    trail.shows("chat-sub-1")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-1"))
+    // Back again, and this time the chat it came from shows: the step is done.
+    _ = trail.back()
+    trail.shows("chat-lead")
+    XCTAssertFalse(trail.backShows(on: "chat-lead"))
+    XCTAssertNil(trail.back())
+  }
+
+  func testEachThreadIsAStepBackToTheRoot() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    // A report inside the sub-agent's chat opens its own sub-agent's.
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.shows("chat-sub-2")
+    XCTAssertEqual(trail.back()?.from, "chat-sub-1")
+    trail.shows("chat-sub-1")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-1"), "one more step to the root")
+    XCTAssertEqual(trail.back(), ThreadTrail.Step(from: "chat-lead", to: "chat-sub-1", topRow: "s1"))
+    trail.shows("chat-lead")
+    XCTAssertNil(trail.back())
+  }
+
+  func testAnyOtherChatEndsTheTrail() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
     // Another chat from the sidebar, or a new chat: no way back.
-    XCTAssertNil(ThreadTrail.kept(trail, showing: "chat-other"))
-    XCTAssertNil(ThreadTrail.kept(trail, showing: nil))
-    XCTAssertNil(ThreadTrail.kept(nil, showing: "chat-sub-1"))
+    trail.shows("chat-other")
+    XCTAssertNil(trail.back())
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: nil)
+    trail.shows(nil)
+    XCTAssertNil(trail.back())
   }
 }
