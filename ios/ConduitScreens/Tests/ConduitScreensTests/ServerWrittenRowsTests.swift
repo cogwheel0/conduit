@@ -87,9 +87,18 @@ final class ServerWrittenRowsTests: XCTestCase {
     XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[1]) { open.contains($0) }, [])
   }
 
+  func testAMessageTheServerWroteWhoseBodyIsNotReadAsRowsIsPlainTextWithNoMenu() async {
+    // A report whose delegation names no chat is not read as rows; the core
+    // still gives it no actions, so the services send none.
+    let report = "[ASYNC SUBAGENT COMPLETE - deleg_9]\nTide pool facts"
+    let model = await started([ChatMessageDto(id: "s1", role: "user", content: report, timestampMs: 0)])
+    XCTAssertEqual(model.rows[0].parts, [.plain(report)])
+    XCTAssertEqual(model.rows[0].menu, [])
+  }
+
   func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
     let model = await started([
-      ChatMessageDto(id: "q1", role: "user", content: "Water the ferns?", timestampMs: 0),
+      TranscriptModelTests.question("q1", "Water the ferns?"),
       written(
         "s1",
         ServerWrittenRowDto(

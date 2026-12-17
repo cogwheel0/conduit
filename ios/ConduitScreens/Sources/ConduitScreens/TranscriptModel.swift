@@ -1177,8 +1177,9 @@ public final class TranscriptModel {
         row.held = message.held
         row.contextSummary = Self.contextSummary(message)
         row.text = message.content
-        // The server's message offers nothing, as its web client offers nothing.
-        row.menu = written != nil ? [] : QuestionMenu.actions(
+        // The server's message offers nothing, as its web client offers nothing; the core sends no actions
+        // for it (`questionActions`) even when its body is not read as rows.
+        row.menu = written != nil || message.questionActions == nil ? [] : QuestionMenu.actions(
           editing: messageFacts.editing == message.id, readOnly: readOnly, allowsEdit: regenerates,
           deletable: messageFacts.deletes)
         built.append(row)

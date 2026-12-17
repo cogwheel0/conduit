@@ -628,6 +628,13 @@ void main() {
     ).get(chatId))!.messages.map((m) => m.id);
     expect(shown, contains(first));
     expect(shown, isNot(contains(second)));
+
+    // A window that opens the chat now is not sent the deleted answer as
+    // the turn that ended here last.
+    final late = <EventEnvelope>[];
+    events.attach('late', late.add);
+    subscribeWindow(events, turns, 'late', <String>[chatId]);
+    expect(late.where((e) => e.payload['messageId'] == second), isEmpty);
   });
 
   test('a held message the server answers while its empty answer\'s delete '
