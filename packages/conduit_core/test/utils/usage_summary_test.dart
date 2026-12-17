@@ -111,6 +111,18 @@ void main() {
     expect(summary.generationPerSecond, 20);
     expect(summary.generationTokens, 40);
     expect(summary.reasoningTokens, 10);
+
+    // The reply's count can equal the call's: the reasoning still goes with
+    // the count shown, which the rate chose.
+    final equal = UsageSummary.fromUsage(<String, dynamic>{
+      'completion_tokens': 40,
+      'completion_tokens_details': <String, dynamic>{'reasoning_tokens': 10},
+      'completion_time': 2,
+      'output_tokens': 40,
+      'output_tokens_details': <String, dynamic>{'reasoning_tokens': 70},
+    });
+    expect(equal.generationTokens, 40);
+    expect(equal.reasoningTokens, 10);
     expect(summary.promptTokens, 900);
     expect(summary.totalTokens, 1620);
   });

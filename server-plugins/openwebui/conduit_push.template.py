@@ -597,6 +597,21 @@ class _Sessions(object):
                     pass
 
 
+async def _eligible(user_id: str) -> bool:
+    """Whether a push may go to this account: one read as not archived.
+
+    An archived account (Open WebUI 0.14.1) keeps its subscriptions but
+    cannot sign in, so it gets none. One that cannot be read gets none
+    either, rather than whatever its status is."""
+    try:
+        from open_webui.models.users import Users
+
+        user = await Users.get_user_by_id(user_id)
+    except Exception:
+        return False
+    return user is not None and not _attr(user, "archived_at")
+
+
 async def _read_user_valves(function_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     from open_webui.models.functions import Functions
 
@@ -801,6 +816,8 @@ class Event:
         if not (user_id and chat_id and message_id):
             return
         kind = "reply" if name in _REPLY_FINISHED else "reply_failed"
+        if not await _eligible(user_id):
+            return
         stored = await _read_user_valves(function_id, user_id)
         targets = [
             sub
@@ -833,7 +850,7 @@ class Event:
         # The task's owner, whoever ran it (by hand, by webhook or on schedule).
         automation = await Automations.get_by_id(automation_id)
         user_id = _text(_attr(automation, "user_id"))
-        if not user_id:
+        if not user_id or not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
         targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
@@ -856,6 +873,8 @@ class Event:
         # the description and place stay here, and the device writes the time.
         event_id, user_id, start = _text(data.get("event_id")), _text(data.get("user_id")), data.get("start_at")
         if not event_id or not user_id or not isinstance(start, int) or isinstance(start, bool):
+            return
+        if not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
         targets = [sub for sub in self._usable(stored, valves) if "calendar" in sub.events]
@@ -1018,8 +1037,8 @@ class Event:
     async def _read_many_user_valves(self, function_id: str, user_ids: List[str]) -> Dict[str, Dict[str, Any]]:
         """Every recipient's valves for this function, in one query when possible.
 
-        An archived account (Open WebUI 0.14.1) keeps its valves but cannot
-        sign in, so it has none here."""
+        An archived account (Open WebUI 0.14.1) has none here (`_eligible`),
+        whichever way they are read."""
         try:
             from open_webui.models.users import Users
 
@@ -1050,6 +1069,8 @@ class Event:
             if isinstance(stored, dict) and stored:
                 found[_text(_attr(user, "id"))] = stored
         for user_id in slow:
+            if users is None and not await _eligible(user_id):
+                continue
             stored = await _read_user_valves(function_id, user_id)
             if stored:
                 found[user_id] = stored

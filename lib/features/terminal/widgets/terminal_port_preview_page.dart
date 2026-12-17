@@ -11,6 +11,8 @@ import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../platform/tailscale_webview_proxy.dart';
+import '../controllers/terminal_controller_gateways.dart'
+    show terminalPreviewKeepsOwnStore;
 
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
@@ -133,23 +135,22 @@ List<String> terminalPreviewUserScripts(TerminalPreviewNavigator? navigator) {
 /// a store of its own, so a page served from Open WebUI's address never sees
 /// the account's cookies. Android keeps one store for the whole app, and a
 /// private one there would clear it, so it shares the store, as the system
-/// web view the app used before did. A page shown through the port proxy is
-/// served from Open WebUI's own address, so on Android it can read what that
-/// store holds for Open WebUI, such as the `token` cookie and local storage a
-/// single sign-on leaves behind. A signed browser session (Open WebUI 0.13)
-/// serves its pages sandboxed and is not exposed.
+/// web view the app used before did. A page shown through the port proxy
+/// would there read what that store holds for Open WebUI, such as the
+/// `token` cookie and local storage a single sign-on leaves behind, so
+/// Android opens no such page (`TerminalBrowserController.canOpenPorts`).
 @visibleForTesting
 InAppWebViewSettings terminalPreviewWebViewSettings({
   TargetPlatform? platform,
 }) {
-  final ios = (platform ?? defaultTargetPlatform) == TargetPlatform.iOS;
+  final ownStore = terminalPreviewKeepsOwnStore(platform: platform);
   return InAppWebViewSettings(
     javaScriptEnabled: true,
     javaScriptBridgeEnabled: false,
     javaScriptCanOpenWindowsAutomatically: false,
     supportMultipleWindows: false,
     useShouldOverrideUrlLoading: true,
-    incognito: ios,
+    incognito: ownStore,
     sharedCookiesEnabled: false,
     thirdPartyCookiesEnabled: false,
     allowFileAccess: false,

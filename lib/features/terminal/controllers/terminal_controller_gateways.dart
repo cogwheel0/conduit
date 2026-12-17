@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +16,12 @@ import '../models/terminal_models.dart';
 // The gateway contracts and the Riverpod adapter moved to conduit_core; this
 // file keeps the Flutter plugin gateway.
 export 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
+
+/// Whether a port preview's web view keeps a store of its own (iOS). On
+/// Android a private one would clear the app's whole store, so the preview
+/// shares it, sign-in pages' cookies and storage included.
+bool terminalPreviewKeepsOwnStore({TargetPlatform? platform}) =>
+    (platform ?? defaultTargetPlatform) == TargetPlatform.iOS;
 
 /// Shows a port preview in the app's own page; false when it could not.
 typedef TerminalPortPreviewPresenter = Future<bool> Function(
@@ -54,6 +62,9 @@ final class DefaultTerminalBrowserPlatformGateway
       bytes: downloaded.bytes,
     );
   }
+
+  @override
+  bool get previewSharesAppStore => !terminalPreviewKeepsOwnStore();
 
   @override
   Future<bool> openPort(TerminalPortPreview preview) {

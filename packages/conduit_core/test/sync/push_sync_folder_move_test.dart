@@ -14,6 +14,21 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+/// Another client pins the chat while this one moves it.
+class _PinnedElsewhereDuringMove extends FakeSyncApiClient {
+  _PinnedElsewhereDuringMove(super.server);
+
+  @override
+  Future<Map<String, dynamic>?> moveChatToFolder(
+    String id,
+    String? folderId,
+  ) async {
+    final moved = await super.moveChatToFolder(id, folderId);
+    server.togglePin(id);
+    return moved;
+  }
+}
+
 class _Clock implements SyncClock {
   @override
   int nowEpochSeconds() => 7000;
@@ -25,11 +40,12 @@ void main() {
   late IdRemapper remapper;
   late PushSync push;
   late PullSync pull;
+  late ConversationLocks locks;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
     final client = FakeSyncApiClient(server);
-    final locks = ConversationLocks();
+    locks = ConversationLocks();
     db = AppDatabase(NativeDatabase.memory());
     remapper = IdRemapper(db);
     push = PushSync(
@@ -87,4 +103,45 @@ void main() {
       });
     }
   }
+
+  test('a move alone leaves a pin made elsewhere meanwhile', () async {
+    // Open WebUI 0.14.1 keeps a moved chat's pin, and the move never pins
+    // one: a chat read unpinned has no pin of this client's to put back.
+    server
+      ..moveUnpins = false
+      ..seedFolder('folder-1')
+      ..seedChat(
+        id: 'chat-1',
+        blob: {
+          'title': 'Seed potatoes',
+          'history': {'messages': {}, 'currentId': null},
+        },
+        createdAt: 1,
+        updatedAt: 2,
+      );
+    final client = _PinnedElsewhereDuringMove(server);
+    final elsewhere = PushSync(
+      client: client,
+      db: db,
+      chatLocks: locks,
+      folderLocks: FolderLocks(),
+      clock: _Clock(),
+      remapper: remapper,
+    );
+    await pull.run();
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'chat-1',
+      folderId: const Value('folder-1'),
+      enqueue: false,
+    );
+
+    await elsewhere.pushUpdateChat(
+      'chat-1',
+      edits: ChatUpdateEdits.decode('{"v":2,"folderEdit":true}'),
+    );
+
+    final stored = server.getChatById('chat-1')!;
+    check(stored['folder_id']).equals('folder-1');
+    check(stored['pinned']).equals(true);
+  });
 }

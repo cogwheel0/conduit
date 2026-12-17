@@ -102,6 +102,8 @@ class UsageSummary {
     // Groq/OpenAI's seconds, then a bare count.
     double? generationRate;
     num? generationCount;
+    // Whether the count shown is the reply's (`output_tokens`).
+    var replyCount = false;
     if (predictedPerSecond != null && predictedPerSecond > 0) {
       generationRate = predictedPerSecond.toDouble();
       generationCount = predictedN;
@@ -115,11 +117,12 @@ class UsageSummary {
       generationCount = completionTokens;
     } else {
       generationCount = outputTokens ?? completionTokens;
+      replyCount = outputTokens != null;
     }
     // The reasoning counted with the answer shown. From Open WebUI 0.14.1
     // `output_tokens_details` holds the reply's, as a Responses API reply's
     // does; `completion_tokens_details` stays with the last call.
-    final reasoning = generationCount != null && generationCount == outputTokens
+    final reasoning = replyCount
         ? reasoningIn('output_tokens_details') ??
               reasoningIn('completion_tokens_details')
         : reasoningIn('completion_tokens_details');

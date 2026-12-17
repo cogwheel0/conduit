@@ -204,6 +204,14 @@ def _install(monkeypatch, world, real_aiohttp=False):
             return copy.deepcopy(self.data)
 
     class Users:
+        async def get_user_by_id(self, id, db=None):
+            check("get_user")
+            return SimpleNamespace(
+                id=id,
+                name=world.names.get(id, id),
+                archived_at=1767225600 if id in world.archived else None,
+            )
+
         async def get_users_by_user_ids(self, user_ids, db=None):
             check("get_users")
             users = []
@@ -688,6 +696,22 @@ def test_a_calendar_alert_reaches_its_owners_devices_that_list_calendar(world, f
         assert "Q3" not in json.dumps(payload) and "Room" not in json.dumps(payload)
 
 
+def test_an_archived_account_gets_no_reply_task_or_calendar_push(world, fn):
+    # Open WebUI 0.14.1 archives an account without ending a reply it was
+    # running; its subscriptions stay stored.
+    phone = Device()
+    automation_world(world, phone, events=("reply", "cron", "calendar"))
+    world.archived.add("u1")
+    dispatch(fn, **finished(req=request("Conduit/2.4.1 (iOS)")))
+    dispatch(fn, **ran())
+    dispatch(fn, **alerted())
+    assert world.posts == []
+
+    world.archived.discard("u1")
+    dispatch(fn, **alerted())
+    assert len(world.posts) == 1
+
+
 def test_a_calendar_alert_needs_its_event_start_and_owner(world, fn):
     phone = Device()
     phone.entry["events"] = ["calendar"]
@@ -923,6 +947,17 @@ def test_channel_reads_encrypted_valves_and_survives_a_failed_batch_read(world, 
     world.fail.add("get_users")
     dispatch(fn, **posted(world))
     assert sorted(post.url for post in world.posts) == sorted([devices["b"].endpoint, devices["c"].endpoint])
+
+    # The one-by-one read keeps an archived account out too, and an account
+    # it cannot read is left out rather than notified.
+    world.posts.clear()
+    world.archived.add("c")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+    world.posts.clear()
+    world.fail.add("get_user")
+    dispatch(fn, **posted(world))
+    assert world.posts == []
 
 
 MEGABYTE = 1_000_000

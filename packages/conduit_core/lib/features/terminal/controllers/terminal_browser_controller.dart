@@ -515,23 +515,48 @@ class TerminalBrowserController with TerminalChangeNotifier {
     );
   }
 
-  /// Whether the app shows the selected terminal's ports itself.
+  /// Whether the app shows the selected terminal's ports in its own web
+  /// view; otherwise they are listed only.
   ///
-  /// Not for Open WebUI's own machines from 0.14.1. It serves their pages
-  /// only through its port proxy, at the server's own address: in the
-  /// app's web view such a page would run beside the account's
-  /// credentials (on Android the web view shares one cookie store with
-  /// single sign-on, which leaves the account's token there), and a sign-in
-  /// proxy's cookies could only reach it where the page could read them.
-  /// The web shows it in a sandboxed frame; the Mac, from its own address
-  /// with every credential added outside the page. Until the phones do one
-  /// of those, the port is listed but not opened.
+  /// | Terminal                                  | iOS    | Android |
+  /// |-------------------------------------------|--------|---------|
+  /// | Open WebUI machine, 0.14.1 and later      | listed | listed  |
+  /// | Open WebUI 0.13.0-0.14.0, browser session | opens  | opens   |
+  /// | Open WebUI 0.13.0-0.14.0, no browser      | opens  | listed  |
+  /// | Open WebUI before 0.13.0, or unknown      | opens  | listed  |
+  /// | Direct terminal on another host           | opens  | opens   |
+  /// | Direct terminal on an Open WebUI host     | opens  | listed  |
+  ///
+  /// Every row but the session one shows the page through a port proxy,
+  /// top-level and with its scripts on. For Open WebUI's own machines that
+  /// page runs at the server's own address. Android's web view shares one
+  /// cookie and storage jar with single sign-on, whose `token` cookie (not
+  /// HttpOnly) and `localStorage.token` the page could then read or use; a
+  /// direct terminal on the same host name as an Open WebUI server gets
+  /// that cookie too, as cookies are kept per host and not per port.
+  /// iOS gives each preview a store of its own, so nothing of the
+  /// account's is there, and a sign-in proxy's cookies are only seeded
+  /// into a session's sandboxed pages, which cannot read them. A browser
+  /// session's pages carry only a signed ticket for that session. From
+  /// 0.14.1 the server has no sessions, and a sign-in proxy's cookies
+  /// would reach a proxied page only where it could read them, so neither
+  /// phone opens those. The Mac shows every port from its own address with
+  /// the credentials added outside the page, and is not ruled here.
   bool get canOpenPorts {
     final server = _selectedServer;
     if (server == null) return false;
-    return server.isDirect ||
-        !_gateway.systemTerminalLiveFeatures ||
-        _gateway.systemTerminalBrowserFrames;
+    final shared = _platformGateway.previewSharesAppStore;
+    if (server.isDirect) {
+      return !shared ||
+          !_gateway.openWebUiHosts.contains(server.baseUrl.host.toLowerCase());
+    }
+    if (_gateway.systemTerminalLiveFeatures &&
+        !_gateway.systemTerminalBrowserFrames) {
+      return false;
+    }
+    if (!shared) return true;
+    return _gateway.systemTerminalBrowserFrames &&
+        _featuresFor(server, _gateway.sessionScopeId)?.browser == true;
   }
 
   /// Shows [port] in the app's preview. A terminal that opens browser

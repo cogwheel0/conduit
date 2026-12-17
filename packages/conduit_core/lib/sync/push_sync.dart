@@ -401,12 +401,14 @@ class PushSync {
         // therefore cannot double-flip. After a folder move the server's pin
         // is not known (the pre-move ChatResponse copy is stale): Open WebUI
         // unpinned a moved chat before 0.14.1 and keeps its pin since, so the
-        // reconciler reads it.
+        // reconciler reads it where the pin wanted is on. A move never pins a
+        // chat, so a pin found where none is wanted was made elsewhere.
         final serverPinned = resp['pinned'] == true;
         final serverArchived = resp['archived'] == true;
         final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
         final needsPinCheck =
-            movedFolder || (edit.pin && desiredPin != serverPinned);
+            (movedFolder && desiredPin) ||
+            (edit.pin && desiredPin != serverPinned);
         final needsArchiveCheck =
             edit.archive && chat.archived != serverArchived;
 

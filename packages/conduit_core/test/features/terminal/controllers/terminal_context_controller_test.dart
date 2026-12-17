@@ -995,37 +995,64 @@ void main() {
       check(current.bearerToken).equals('jwt');
     });
 
-    test('an Open WebUI machine is not previewed in the app from 0.14.1, '
-        'which serves its pages only at the server\'s own address', () async {
-      final gateway = _FakeTerminalGateway(service: _MockTerminalService())
-        ..selectedTerminalId = server.selectionId
-        ..selectedServer = server
-        ..systemTerminalLiveFeatures = true;
-      final harness = _TerminalControllerHarness(gateway);
-      addTearDown(harness.dispose);
-      harness.browser.setFeatures(
-        server,
-        'scope',
-        const TerminalServerFeatures(browser: true),
+    // Who opens a port in the app's own web view, by platform, server and
+    // terminal (TerminalBrowserController.canOpenPorts has the reasons).
+    test('ports open in the app only where the page is kept from the '
+        'account', () async {
+      final sameHost = TerminalServerInfo(
+        kind: TerminalServerKind.direct,
+        selectionId: 'https://example.test:8000',
+        baseUrl: Uri.parse('https://example.test:8000'),
       );
+      const browser = TerminalServerFeatures(browser: true);
+      const noBrowser = TerminalServerFeatures(events: true);
+      // (name, terminal, live features, browser frames, its features, iOS,
+      // Android)
+      final cells = [
+        ('Open WebUI 0.14.1', server, true, false, browser, false, false),
+        ('0.13 to 0.14.0, sessions', server, true, true, browser, true, true),
+        (
+          '0.13 to 0.14.0, no browser',
+          server,
+          true,
+          true,
+          noBrowser,
+          true,
+          false,
+        ),
+        ('older or unknown', server, false, false, browser, true, false),
+        ('direct elsewhere', direct, true, false, browser, true, true),
+        ('direct on its host', sameHost, true, false, browser, true, false),
+      ];
+      for (final (name, terminal, live, frames, features, ios, android)
+          in cells) {
+        for (final (platform, sharesStore, opens) in [
+          ('iOS', false, ios),
+          ('Android', true, android),
+        ]) {
+          final gateway = _FakeTerminalGateway(service: _MockTerminalService())
+            ..selectedTerminalId = terminal.selectionId
+            ..selectedServer = terminal
+            ..systemTerminalLiveFeatures = live
+            ..systemTerminalBrowserFrames = frames
+            ..openWebUiHosts = {'example.test'};
+          final harness = _TerminalControllerHarness(gateway);
+          harness.platform.previewSharesAppStore = sharesStore;
+          harness.browser.setFeatures(terminal, 'scope', features);
 
-      check(harness.browser.canOpenPorts).isFalse();
-      await harness.browser.openPort(const TerminalListeningPort(port: 5173));
-      check(harness.platform.previews).isEmpty();
-
-      // A server with browser sessions, one before them, and a direct
-      // terminal are previewed as before.
-      gateway.systemTerminalBrowserFrames = true;
-      check(harness.browser.canOpenPorts).isTrue();
-      gateway
-        ..systemTerminalLiveFeatures = false
-        ..systemTerminalBrowserFrames = false;
-      check(harness.browser.canOpenPorts).isTrue();
-      gateway
-        ..systemTerminalLiveFeatures = true
-        ..selectedTerminalId = direct.selectionId
-        ..selectedServer = direct;
-      check(harness.browser.canOpenPorts).isTrue();
+          check(
+            because: '$name on $platform',
+            harness.browser.canOpenPorts,
+          ).equals(opens);
+          if (!opens) {
+            await harness.browser.openPort(
+              const TerminalListeningPort(port: 5173),
+            );
+            check(because: name, harness.platform.previews).isEmpty();
+          }
+          harness.dispose();
+        }
+      }
     });
   });
 }
@@ -1104,6 +1131,8 @@ final class _FakeTerminalGateway
   @override
   bool systemTerminalBrowserFrames = false;
   @override
+  Set<String> openWebUiHosts = const {};
+  @override
   TerminalConnectionState connectionState =
       const TerminalConnectionState.disconnected();
 
@@ -1155,6 +1184,9 @@ final class _FakeTerminalGateway
 final class _FakeTerminalPlatformGateway
     implements TerminalBrowserPlatformGateway {
   final List<TerminalPortPreview> previews = [];
+
+  @override
+  bool previewSharesAppStore = false;
 
   @override
   Future<TerminalUploadFile?> pickUploadFile() async => null;
