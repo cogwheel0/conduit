@@ -165,6 +165,23 @@ class _FakeNotifications implements CalendarReminderPort {
   };
 }
 
+/// Preferences whose writes take a while: [onWrite] runs before each one.
+class _SlowPreferences extends InMemoryKeyValueStore {
+  void Function()? onWrite;
+
+  @override
+  Future<bool> setString(String key, String value) {
+    onWrite?.call();
+    return super.setString(key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) {
+    onWrite?.call();
+    return super.remove(key);
+  }
+}
+
 /// The push ledger as the device keeps it: the app's claim for a reminder is
 /// pending until the reminder alerts. A push before then takes it over and
 /// alerts; one after it is only listed.
@@ -200,6 +217,11 @@ class _FakeLedger {
       return true;
     }
     if (held.id == null || held.pushed) return false;
+    // Due within the take-over lead: the reminder keeps its claim and alerts.
+    if (held.alertsAt!.isAfter(now) &&
+        !held.alertsAt!.isAfter(now.add(const Duration(seconds: 5)))) {
+      return false;
+    }
     _entries[key] = (id: held.id, alertsAt: held.alertsAt, pushed: true);
     return held.alertsAt!.isAfter(now);
   }
@@ -403,6 +425,37 @@ void main() {
       posting.complete();
       await posted;
       check(soon.notifications.delivered).deepEquals(['b|']);
+    });
+
+    test('a push in the last seconds before its reminder leaves it the '
+        'alert', () async {
+      final h = _Harness()..agenda = [_event('a')];
+      await h.sync();
+      final fireAt = _now.add(const Duration(minutes: 50));
+
+      h.now = fireAt.subtract(const Duration(seconds: 2));
+      check(h.ledger.push(_key('a', 60), h.now)).isFalse();
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      h.notifications.fireDue(fireAt);
+      check(h.notifications.delivered).deepEquals(['a|']);
+    });
+
+    test('a reminder cancelled before its time gives its claim back, however '
+        'long the cleanup after it takes', () async {
+      final preferences = _SlowPreferences();
+      PreferencesStore.debugOverride(preferences);
+      final h = _Harness()..agenda = [_event('a')];
+      await h.sync();
+      final fireAt = _now.add(const Duration(minutes: 50));
+
+      h
+        ..now = fireAt.subtract(const Duration(seconds: 1))
+        ..enabled = false;
+      preferences.onWrite = () => h.now = fireAt.add(const Duration(seconds: 1));
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNull();
     });
 
     test('a reminder the OS refused gives its claim back, so the push for '

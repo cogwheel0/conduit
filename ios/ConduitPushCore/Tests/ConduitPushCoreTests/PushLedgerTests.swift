@@ -65,6 +65,10 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertTrue(try ledger.claimReminder("fired", localNotificationId: "8", alertsAt: alertsAt))
 
     XCTAssertEqual(try ledger.claimForPush("pending"), .takesOverPending("7"))
+    // Recorded only once the push was handed to iOS: until then the
+    // reminder owns the start.
+    XCTAssertEqual(ledger.entries()["pending"]?.pushDelivered, false)
+    try ledger.takeOver("pending", localNotificationId: "7")
     // The app's next claim finds the push alerted, and takes its reminder back.
     XCTAssertFalse(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
 
@@ -73,10 +77,12 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(try ledger.claimForPush("fired"), .duplicate)
 
     // A reminder due within moments may alert before it can be taken back:
-    // the push leaves the alert to it.
-    XCTAssertTrue(
-      try ledger.claimReminder("due", localNotificationId: "9", alertsAt: now.addingTimeInterval(2)))
-    XCTAssertEqual(try ledger.claimForPush("due"), .replacesLocal("9"))
+    // the push leaves the alert to it, and the claim stays the reminder's.
+    let soon = now.addingTimeInterval(2)
+    XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
+    XCTAssertEqual(try ledger.claimForPush("due"), .reminderAlertsSoon("9"))
+    XCTAssertEqual(ledger.entries()["due"]?.pushDelivered, false)
+    XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
   }
 
   func testTheAppsOwnPendingClaimCanBeRenewedOrGivenBack() throws {
@@ -99,6 +105,7 @@ final class PushLedgerTests: XCTestCase {
     // A claim a push took over is not the app's to give back.
     XCTAssertTrue(try ledger.claimReminder("p", localNotificationId: "3", alertsAt: later))
     XCTAssertEqual(try ledger.claimForPush("p"), .takesOverPending("3"))
+    try ledger.takeOver("p", localNotificationId: "3")
     try ledger.releaseReminder("p", localNotificationId: "3")
     XCTAssertEqual(try ledger.claimForPush("p"), .duplicate)
   }

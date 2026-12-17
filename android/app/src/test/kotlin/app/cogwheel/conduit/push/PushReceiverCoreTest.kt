@@ -290,6 +290,17 @@ class PushReceiverCoreTest {
     }
 
     @Test
+    fun inTheForegroundACalendarPushWithNoReminderIsPostedNotLeftToDart() {
+        // The start's only alert: Dart, whose in-app banner may be off, could
+        // show nothing, and the push's claim would keep a reminder away.
+        delivery.foreground = true
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.forwarded.isEmpty())
+        assertEquals(1, delivery.posted.size)
+    }
+
+    @Test
     fun aTakeOverIsRecordedOnlyOnceThePushWasShown() {
         ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
         var heldWhilePosting: Boolean? = null
@@ -319,6 +330,19 @@ class PushReceiverCoreTest {
         val claims = ledger.claimsFor("owui:acct-1")
         assertFalse(claims.single { it.key == CALENDAR_KEY }.pushDelivered)
         assertEquals("77", claims.single { it.key == "owui:acct-1|chat:c1:m1" }.localNotificationId)
+    }
+
+    @Test
+    fun aCalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 2_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        // Its alarm may already be on its way: the reminder alerts, and keeps its claim.
+        assertTrue(delivery.posted.isEmpty())
+        assertTrue(delivery.cancelledLocal.isEmpty())
+        val held = ledger.claimsFor("owui:acct-1").single { it.key == CALENDAR_KEY }
+        assertEquals("1234", held.localNotificationId)
+        assertFalse(held.pushDelivered)
     }
 
     @Test

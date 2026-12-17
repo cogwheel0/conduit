@@ -248,17 +248,19 @@ the same body to it. The connector instance is the `sid`.
    shown quietly (no sound or banner), because the prompt has most likely
    expired.
    A `calendar` push shows its title and a line the device writes with the
-   start time from `ids.start`. The device schedules its own reminders too,
-   and claims each one's key in the shared ledger with the time the reminder
-   alerts. A push for that occurrence (step 5) after that time does not alert
-   again, even after the reminder was dismissed: iOS lists it quietly in the
-   reminder's place, and Android drops it. One before that time alerts as the
-   reminder would, also in the foreground, and the device takes the pending
-   reminder back. Only a `calendar` push may carry a `calendar:` dedup key,
-   and it must: a push that breaks this is not shown with content. A
-   reminder whose key a push claimed first is not scheduled, and one the
-   device takes back before it alerts gives its claim back. Calendar claims
-   are kept 15 days.
+   start time from `ids.start`, as a system notification in the foreground
+   too, never left to the app's in-app banner: it may be the start's only
+   alert. The device schedules its own reminders too, and claims each one's
+   key in the shared ledger with the time the reminder alerts. A push for
+   that occurrence (step 5) after that time does not alert again, even after
+   the reminder was dismissed: iOS lists it quietly in the reminder's place,
+   and Android drops it. So does one within 5 seconds of that time, which
+   leaves the reminder pending and its claim. One earlier alerts, and the
+   device takes the pending reminder back once the push is shown. Only a
+   `calendar` push may carry a `calendar:` dedup key, and it must: a push
+   that breaks this is not shown with content. A reminder whose key a push
+   claimed first is not scheduled, and one the device takes back before it
+   alerts gives its claim back. Calendar claims are kept 15 days.
    The thread or group is `<scope>|<g>`, so one server can't merge its
    notifications into another account's. A tap opens the item in that account;
    on iOS the extension signs the tap so the app only acts on taps it wrote.

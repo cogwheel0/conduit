@@ -116,9 +116,9 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
       return true
     }
     let shown = Self.fallbackPresentation(for: content)
-    // In place of a reminder it took back: shown as the reminder would be,
-    // since Dart may show nothing (in-app banners off).
-    if content.userInfo[PushUserInfoKey.alertsForReminder] as? Bool == true {
+    // A calendar alert, maybe the start's only one: shown as the app's own
+    // reminder would be, since Dart may show nothing (in-app banners off).
+    if content.userInfo[PushUserInfoKey.alertsNatively] as? Bool == true {
       present(shown)
       return true
     }

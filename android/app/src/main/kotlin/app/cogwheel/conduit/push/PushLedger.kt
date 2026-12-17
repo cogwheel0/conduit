@@ -82,7 +82,11 @@ class PushLedger internal constructor(
         val existing = entries[key] ?: return if (claim(key, null)) PushClaim.Claimed else PushClaim.Duplicate
         val localId = existing.localNotificationId
         val alertsAt = existing.alertsAtMillis
-        if (!existing.heldByApp || localId == null || alertsAt == null || alertsAt <= now) return PushClaim.Duplicate
+        // One due within the lead is left to its alarm, which may already be
+        // on its way to this process: it alerts, and keeps the claim.
+        if (!existing.heldByApp || localId == null || alertsAt == null || alertsAt <= now + TAKE_OVER_LEAD_MILLIS) {
+            return PushClaim.Duplicate
+        }
         // Recorded by [takeOver] once the push is shown, not here.
         return PushClaim.TakesOverPending(localId)
     }
@@ -224,5 +228,6 @@ class PushLedger internal constructor(
         const val RETENTION_MILLIS = 3L * 24 * 60 * 60 * 1000
         const val CALENDAR_RETENTION_MILLIS = 15L * 24 * 60 * 60 * 1000
         const val MAX_ENTRIES = 2000
+        const val TAKE_OVER_LEAD_MILLIS = 5_000L
     }
 }

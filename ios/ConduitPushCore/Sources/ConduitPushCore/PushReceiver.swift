@@ -147,6 +147,11 @@ public final class PushReceiver {
       replacedId = localId
       presentation.playsSound = false
       presentation.quiet = true
+    case .reminderAlertsSoon:
+      // The app's reminder alerts within moments, and keeps the start: this
+      // is only listed, and takes nothing back.
+      presentation.playsSound = false
+      presentation.quiet = true
     case .takesOverPending(let localId):
       // The app's reminder has not alerted: this alerts, and it goes.
       replacedId = localId
@@ -173,6 +178,14 @@ public final class PushReceiver {
       // Unreadable is not removed: the Keychain was just read.
       return true
     }
+  }
+
+  /// Records `delivery`'s take-over of the app's pending reminder, once its
+  /// content was handed to iOS: an extension stopped before that leaves the
+  /// reminder owning its start.
+  public func recordTakeOver(_ delivery: PushDelivery) {
+    guard delivery.takesOverReminder, let localId = delivery.replacesLocalNotificationId else { return }
+    try? ledger.takeOver(delivery.payload.appDedupKey(scope: delivery.scope), localNotificationId: localId)
   }
 
   /// The config for text shown without content.

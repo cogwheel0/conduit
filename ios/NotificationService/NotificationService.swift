@@ -68,15 +68,17 @@ final class NotificationService: UNNotificationServiceExtension {
     switch receiver.receive(userInfo: original.userInfo) {
     case .deliver(let delivery):
       if signedOut(delivery) { return }
+      finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+      // Only once the push is iOS's: stopped before, the reminder alerts.
       if let localId = delivery.replacesLocalNotificationId {
-        // The ledger now says a push took over, so if the app has not
-        // posted its copy yet, it removes it after posting. A reminder still
-        // pending goes too: this push alerts in its place.
+        // The ledger says a push took over, so if the app has not posted its
+        // copy yet, it removes it after posting. A reminder still pending
+        // goes too: this push alerts in its place.
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [localId])
         center.removeDeliveredNotifications(withIdentifiers: [localId])
       }
-      finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+      receiver.recordTakeOver(delivery)
     case .duplicate(let delivery):
       if signedOut(delivery) { return }
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")

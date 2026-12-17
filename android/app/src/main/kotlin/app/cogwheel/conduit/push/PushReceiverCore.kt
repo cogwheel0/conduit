@@ -37,7 +37,8 @@ interface PushDelivery {
  * 5. In the foreground, Dart decides (banner or nothing); it routes the push
  *    as already claimed. Otherwise, or when Dart does not take it, post. A
  *    quiet one is posted, never handed to Dart, which would alert, and so is
- *    one in place of the app's pending reminder, which it then takes back.
+ *    a calendar alert, which may be its start's only one; one in place of
+ *    the app's pending reminder then takes the reminder back.
  *
  * Removing an account and changing settings happen on the main thread, so
  * steps 1 and 3 run again there, right before claiming and before posting.
@@ -98,7 +99,9 @@ class PushReceiverCore(
                 }
                 return@runOnMain
             }
-            if (delivery.canForwardToApp() && !content.quiet) {
+            // A calendar alert may be its start's only one: never left to
+            // Dart, which may show nothing.
+            if (delivery.canForwardToApp() && !content.quiet && payload.kind != PushPayload.KIND_CALENDAR) {
                 delivery.forwardToApp(sid, scope, payload.json) { taken ->
                     if (taken) return@forwardToApp
                     // And again: Dart may have taken a while to answer.

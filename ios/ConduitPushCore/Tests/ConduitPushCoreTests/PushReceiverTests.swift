@@ -241,10 +241,49 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertTrue(beforeReminder.takesOverReminder)
     let shown = PushNotificationUserInfo.decrypted(
       userInfo(vector), delivery: beforeReminder, tapKey: nil, repeated: false)
-    XCTAssertEqual(shown[PushUserInfoKey.alertsForReminder] as? Bool, true)
+    XCTAssertEqual(shown[PushUserInfoKey.alertsNatively] as? Bool, true)
     let listed = PushNotificationUserInfo.decrypted(
       userInfo(vector), delivery: afterReminder, tapKey: nil, repeated: false)
-    XCTAssertNil(listed[PushUserInfoKey.alertsForReminder])
+    XCTAssertNil(listed[PushUserInfoKey.alertsNatively])
+
+    // The take-over is the ledger's once the push was handed to iOS.
+    XCTAssertEqual(other.entries()[key]?.pushDelivered, false)
+    early.recordTakeOver(beforeReminder)
+    XCTAssertEqual(other.entries()[key]?.pushDelivered, true)
+  }
+
+  func testACalendarPushWithNoReminderAlertsNativelyInTheForeground() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    // No reminder for that start: this push is its only alert, so the app,
+    // whose in-app banner may be off, does not decide it.
+    let only = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let shown = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: only, tapKey: nil, repeated: false)
+    XCTAssertEqual(shown[PushUserInfoKey.alertsNatively] as? Bool, true)
+
+    let reply = try TestVectors.cp1Case("owui_reply")
+    try subscribe(reply)
+    let routed = PushNotificationUserInfo.decrypted(
+      userInfo(reply), delivery: try delivery(receiver.receive(userInfo: userInfo(reply))),
+      tapKey: nil, repeated: false)
+    XCTAssertNil(routed[PushUserInfoKey.alertsNatively])
+  }
+
+  func testACalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(2)))
+
+    let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    receiver.recordTakeOver(shown)
+    // Listed quietly; the pending reminder stays, and so does its claim.
+    XCTAssertNil(shown.replacesLocalNotificationId)
+    XCTAssertTrue(shown.presentation.quiet)
+    XCTAssertFalse(shown.presentation.playsSound)
+    XCTAssertFalse(shown.takesOverReminder)
+    XCTAssertEqual(ledger.entries()[key]?.pushDelivered, false)
   }
 
   func testOnlyACalendarPushWithACalendarKeyMayTouchACalendarClaim() throws {

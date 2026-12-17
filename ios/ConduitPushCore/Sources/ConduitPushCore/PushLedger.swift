@@ -11,6 +11,9 @@ public enum PushClaim: Equatable {
   /// The app claimed it for a reminder scheduled under this id that has not
   /// alerted yet. The push alerts instead: remove the pending reminder.
   case takesOverPending(String)
+  /// The app's reminder under this id alerts within moments: it keeps the
+  /// claim and alerts, and the push is only listed.
+  case reminderAlertsSoon(String)
   /// Already shown, or already taken over by a push.
   case duplicate
 }
@@ -166,13 +169,29 @@ public final class PushLedger {
       guard let localId = existing.localNotificationId, !existing.pushDelivered else {
         return .duplicate
       }
+      // A reminder still to alert keeps the claim: one due within the lead
+      // alerts itself, and a take-over is recorded by `takeOver` once the
+      // push was handed to iOS.
+      if let alertsAt = existing.alertsAt, alertsAt > timestamp {
+        return alertsAt > timestamp + Self.takeOverLead
+          ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
+      }
       // The id stays, so the app's second claim can find out its copy lost.
       existing.pushDelivered = true
       entries[key] = existing
-      if let alertsAt = existing.alertsAt, alertsAt > timestamp + Self.takeOverLead {
-        return .takesOverPending(localId)
-      }
       return .replacesLocal(localId)
+    }
+  }
+
+  /// Records that a push alerted for `key` in place of the app's pending
+  /// reminder under `localNotificationId`, once it was handed to iOS.
+  public func takeOver(_ key: String, localNotificationId: String) throws {
+    try mutate { entries, _ in
+      guard var existing = entries[key], existing.heldByApp,
+        existing.localNotificationId == localNotificationId
+      else { return }
+      existing.pushDelivered = true
+      entries[key] = existing
     }
   }
 
