@@ -23,6 +23,9 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     /// An open block's body that is not markdown (tool calls, code runs,
     /// the status timeline), in one item.
     case blockBody(MessageBlockDto)
+    /// Under an opened sub-agent report: Thread, which opens the sub-agent's
+    /// own chat, by its id.
+    case thread(String)
     case aside(TranscriptRow.Aside)
     /// A Compare Models answer's columns, or a running answer's own Stop.
     case columns(TranscriptColumns)
@@ -78,6 +81,7 @@ public enum TranscriptItems {
         } else {
           add("\(piece)/x", .blockBody(block))
         }
+        if let chat = ServerWrittenRows.threadChat(block) { add("\(piece)/thread", .thread(chat)) }
       }
       func add(embeds: [EmbedDto], tool: Bool, _ piece: String) {
         for (k, embed) in embeds.enumerated() {

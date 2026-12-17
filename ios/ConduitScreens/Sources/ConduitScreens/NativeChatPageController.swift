@@ -457,6 +457,8 @@
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
     let transcript: ChatTranscriptController?
+    /// The way back from a sub-agent's chat a report's Thread opened.
+    var threadTrail: ThreadTrail?
     let noticeBar = ChatNoticeCapsule()
     /// When the passing notice goes, and the words VoiceOver last heard.
     var noticeTimer: Timer?
@@ -561,6 +563,11 @@
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
+        transcript.onOpenThread = { [weak self] chat, top in
+          guard let self, let from = self.facts.chatId else { return }
+          self.threadTrail = ThreadTrail(from: from, to: chat, topRow: top)
+          self.handOff?(.openChat(chat))
+        }
         transcript.answering = { [weak self] in self?.answering ?? false }
         transcript.temporaryChat = { [weak self] in self?.facts.temporary ?? false }
         transcript.queuedActions = client.map { client in
@@ -1361,7 +1368,21 @@
         title: nil, image: UIImage(systemName: "sidebar.left"),
         primaryAction: UIAction { [weak self] _ in self?.handOff?(.sidebar) }, menu: nil)
       sidebar.accessibilityLabel = strings.sidebarButtonLabel
-      navigationItem.leftBarButtonItem = sidebar
+      // Back to the chat a report's Thread was opened from, at its row.
+      threadTrail = ThreadTrail.kept(threadTrail, showing: facts.chatId)
+      if let trail = threadTrail, trail.backShows(on: facts.chatId) {
+        let back = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: "chevron.backward"),
+          primaryAction: UIAction { [weak self] _ in
+            self?.threadTrail = nil
+            self?.transcript?.landAt = trail.topRow.map { (trail.from, $0) }
+            self?.handOff?(.openChat(trail.from))
+          }, menu: nil)
+        back.accessibilityLabel = strings.back
+        navigationItem.leftBarButtonItem = back
+      } else {
+        navigationItem.leftBarButtonItem = sidebar
+      }
 
       var trailing: [UIBarButtonItem] = []
       if facts.showsNewChat {

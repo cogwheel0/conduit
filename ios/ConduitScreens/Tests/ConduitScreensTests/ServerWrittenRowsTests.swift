@@ -87,13 +87,45 @@ final class ServerWrittenRowsTests: XCTestCase {
     XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[1]) { open.contains($0) }, [])
   }
 
-  func testAMessageTheServerWroteWhoseBodyIsNotReadAsRowsIsPlainTextWithNoMenu() async {
-    // A report whose delegation names no chat is not read as rows; the core
-    // still gives it no actions, so the services send none.
+  func testAMessageTheServerWroteWhoseBodyIsNotReadAsRowsIsPlainTextNoTurnAndInItsAnswer() async {
+    // A report whose delegation names no chat is not read as rows; the mark
+    // still says the server wrote it.
     let report = "[ASYNC SUBAGENT COMPLETE - deleg_9]\nTide pool facts"
-    let model = await started([ChatMessageDto(id: "s1", role: "user", content: report, timestampMs: 0)])
-    XCTAssertEqual(model.rows[0].parts, [.plain(report)])
-    XCTAssertEqual(model.rows[0].menu, [])
+    func answer(_ id: String, _ text: String) -> ChatMessageDto {
+      ChatMessageDto(
+        id: id, role: "assistant", content: text, timestampMs: 0, model: "tide-model",
+        blocks: [MessageBlockDto(kind: .text, markdown: text)])
+    }
+    let model = await started([
+      TranscriptModelTests.question("q1", "Tide pool facts?"),
+      answer("a1", "I'll hand that off."),
+      ChatMessageDto(
+        id: "x1", role: "user", content: report, timestampMs: 0, questionActions: ["edit", "copy", "delete"],
+        serverWritten: .subagent),
+      answer("a2", "Anemones close at low tide."),
+    ])
+    XCTAssertEqual(model.rows[2].parts, [.plain(report)])
+    XCTAssertEqual(model.rows[2].menu, [])
+    XCTAssertEqual(model.rows.map(\.ownsBar), [false, false, false, true])
+    XCTAssertEqual(model.rows[3].group, ["a1", "a2"])
+  }
+
+  func testAnOpenedReportOffersThreadToItsSubAgentsChat() async {
+    let model = await started([
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
+          body: "Three facts.", chatId: "chat-sub-1")),
+      written("t1", ServerWrittenRowDto(kind: .timer, body: "Water the ferns")),
+    ])
+    let threads = { (open: Set<String>) in
+      TranscriptItems.items(model.rows, open: open).compactMap { item -> String? in
+        if case .thread(let chat) = item.content { chat } else { nil }
+      }
+    }
+    XCTAssertEqual(threads([]), [], "closed: no Thread")
+    XCTAssertEqual(threads(["s1/p0", "t1/p0"]), ["chat-sub-1"], "only a report that names its chat")
   }
 
   func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
@@ -136,10 +168,10 @@ final class ServerWrittenRowsTests: XCTestCase {
       written(
         "p1",
         ServerWrittenRowDto(
-          kind: .process, outcome: .failed, title: "cd survey\nmake report", duration: "2",
-          body: "**not bold** [not a link](https://example.test/x)")),
+          kind: .process, outcome: .failed, title: "cd survey\nmake report",
+          body: "**not bold** [not a link](https://example.test/x)", exitCode: 2)),
       written("p2", ServerWrittenRowDto(kind: .process, outcome: .finished, title: "make survey-report")),
-      written("p3", ServerWrittenRowDto(kind: .process, title: "tail -f log", body: "Step 1 of 3")),
+      written("p3", ServerWrittenRowDto(kind: .process, outcome: .lost, title: "tail -f log", body: "Step 1 of 3")),
     ])
     XCTAssertEqual(model.rows.map(\.menu), [[], [], []])
     let blocks = model.rows.flatMap(\.parts).compactMap { part -> MessageBlockDto? in

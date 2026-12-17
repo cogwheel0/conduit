@@ -697,3 +697,6 @@ commandFinished
 commandFailed
 commandLost
 commandNoOutput
+# An opened sub-agent report's link to its own chat
+# (ios/ConduitScreens/Sources/ConduitScreens/ChatTranscriptCells.swift).
+thread

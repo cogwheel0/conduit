@@ -24,6 +24,12 @@
     var onTapList: (() -> Void)?
     /// Edit on a question: its id and words, for the composer.
     var onEdit: ((String, String) -> Void)?
+    /// An opened report's Thread: its sub-agent's chat, and the row at the
+    /// top of the list now, where Back lands it again ([landAt]).
+    var onOpenThread: ((String, String?) -> Void)?
+    /// A chat that lands with this row at the top, not at its end: the one
+    /// Back from a Thread goes to.
+    var landAt: (chat: String, row: String)?
     /// Retry and Cancel on an answer waiting in the offline queue, and the
     /// page's notices for what they leave to say.
     var queuedActions: QueuedAnswerActions? {
@@ -462,13 +468,28 @@
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: fallback)
       }
       // A question sent from here (a new chat's first) is taken to the top
-      // by the pin, not to the end.
+      // by the pin, not to the end; a chat Back returns to, to its row.
+      if let target = landAt, target.chat == model.chatId {
+        landAt = nil
+        if let first = rowItems[target.row]?.first, let path = dataSource.indexPath(for: first) {
+          collectionView.layoutIfNeeded()
+          collectionView.scrollToItem(at: path, at: .top, animated: false)
+          following = false
+          return reveal()
+        }
+      }
       if !pinned {
         collectionView.layoutIfNeeded()
         collectionView.contentOffset.y = collectionView.bottomOffset
         collectionView.layoutIfNeeded()
       }
       reveal()
+    }
+
+    /// The row at the top of the list as shown.
+    private var topRow: String? {
+      collectionView.indexPathsForVisibleItems.min().flatMap { dataSource.itemIdentifier(for: $0) }
+        .flatMap { items[$0]?.row }
     }
 
     private func reveal() {
@@ -867,6 +888,7 @@
         openDiff: { [weak self] files, index in self?.openDiff(files, at: index) },
         workingDirectory: { [weak self] in self?.workingDirectory() },
         openEmbed: { [weak self] embed, tool in self?.openEmbed(embed, tool: tool) },
+        openThread: { [weak self] chat in self?.onOpenThread?(chat, self?.topRow) },
         showColumn: { [weak self] answer in
           // Another column's blocks share the row's ids: none starts open.
           self?.open = self?.open.filter { !$0.hasPrefix(rowId + "/") } ?? []

@@ -38,6 +38,8 @@
       var workingDirectory: () -> String?
       /// An HTML or web page embed, in a sheet; a tool call's or not.
       var openEmbed: (EmbedDto, Bool) -> Void
+      /// An opened sub-agent report's Thread: its own chat, by its id.
+      var openThread: (String) -> Void
       /// A Compare Models answer's column, by the answer it shows; Stop
       /// This Response, by the answer it stops; Merge and Stop Merging.
       var showColumn: (String) -> Void
@@ -168,6 +170,23 @@
         let box = view("body", CodeBox.init)
         box.show(title: nil, text: words.body(block), copy: context.strings.copy)
         install(box)
+      case .thread(let chat):
+        let button = view("thread", UIButton.init)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = context.strings.thread
+        configuration.baseForegroundColor = .secondaryLabel
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+          var attributes = attributes
+          attributes.font = UIFont.preferredFont(forTextStyle: .footnote)
+          return attributes
+        }
+        button.configuration = configuration
+        button.contentHorizontalAlignment = .leading
+        button.addAction(
+          UIAction(identifier: UIAction.Identifier("thread")) { _ in actions.openThread(chat) },
+          for: .primaryActionTriggered)
+        install(button)
       case .aside(let aside):
         let line = view("aside", AsideLine.init)
         line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
