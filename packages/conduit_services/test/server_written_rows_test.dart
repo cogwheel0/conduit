@@ -424,9 +424,10 @@ void main() {
           m['id'] as String: m,
       },
     };
+    // Pulled by name, as an open asks for it: read, never stored.
     await runtime.container
         .read(syncEngineProvider.notifier)
-        .requestPull(reason: 'test');
+        .pullChatNow(subChatId);
 
     final detail = (await chats.get(subChatId))!;
     check(detail.messages.map((m) => m.content))
