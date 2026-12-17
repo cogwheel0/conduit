@@ -66,13 +66,10 @@ void _hermesWaitingTests() {
       await h.coordinator.setEnabled(true);
       check(events(h, _hermes)).not((it) => it.contains('waiting'));
       check(h.target(_hermes.scope).events).not((it) => it.contains('waiting'));
-      // The plugin is current: the page has no plugin update to ask for.
+      // The plugin is current: the page asks to update Hermes.
       check(
-        pushHermesPluginNeedsWaitingUpdate(
-          h.target(_hermes.scope),
-          waitingEnabled: true,
-        ),
-      ).isFalse();
+        pushHermesWaitingUpdate(h.target(_hermes.scope), waitingEnabled: true),
+      ).equals(HermesWaitingUpdate.hermes);
     });
 
     test('an older plugin is not asked for them', () async {

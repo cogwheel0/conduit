@@ -10,7 +10,7 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
     show kConduitPushFunctionId;
 import 'package:conduit_core/features/push/services/push_events.dart'
-    show pushHermesPluginNeedsWaitingUpdate;
+    show HermesWaitingUpdate, pushHermesWaitingUpdate;
 import 'package:conduit_core/ports/push_platform_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
@@ -52,8 +52,8 @@ class PushTargetPageState {
 String _encoded(String scope) => Uri.encodeComponent(scope);
 
 /// The rows of one push target's status: what it means, and for Hermes the
-/// command to run, or the update its plugin needs to push a chat waiting
-/// for the user while [waitingEnabled].
+/// command to run, or the update (its plugin's, else Hermes's) it needs to
+/// push a chat waiting for the user while [waitingEnabled].
 NativeSheetSectionConfig _statusSection(
   AppLocalizations l10n,
   PushTargetState target, {
@@ -68,12 +68,14 @@ NativeSheetSectionConfig _statusSection(
     // repository publishes now.
     footer: command != null && !kConduitHermesPluginPinned
         ? l10n.pushHermesCommandLatest
-        : pushHermesPluginNeedsWaitingUpdate(
+        : switch (pushHermesWaitingUpdate(
             target,
             waitingEnabled: waitingEnabled,
-          )
-        ? l10n.pushHermesPluginUpdateForWaiting
-        : null,
+          )) {
+            HermesWaitingUpdate.plugin => l10n.pushHermesPluginUpdateForWaiting,
+            HermesWaitingUpdate.hermes => l10n.pushHermesUpdateForWaiting,
+            null => null,
+          },
     items: [
       NativeSheetItemConfig(
         id: 'push-target-status:$scope',

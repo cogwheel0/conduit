@@ -4,6 +4,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
 import 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show notificationKindEnabled;
 import 'package:conduit_core/features/push/models/push_status.dart';
+import 'package:conduit_core/features/release_notes/models/release_version.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
@@ -44,17 +45,37 @@ List<String> pushSubscriptionEvents(
     'waiting',
 ];
 
-/// Whether [target]'s push page says its Hermes plugin needs an update to
-/// push a chat waiting for the user: push works there, Waiting for You is
-/// on ([waitingEnabled]), and the plugin reported a version from before
-/// [kHermesPluginPushesWaiting]. An unknown version says nothing.
-bool pushHermesPluginNeedsWaitingUpdate(
+/// What a Hermes connection's push page asks to update so a chat waiting for
+/// the user can push.
+enum HermesWaitingUpdate {
+  /// The plugin: older than [kHermesPluginPushesWaiting].
+  plugin,
+
+  /// Hermes: older than [kHermesFiresPromptHooks], with the plugin current.
+  hermes,
+}
+
+/// What [target]'s push page asks to update so a chat waiting for the user
+/// can push, if anything: only where push works and Waiting for You is on
+/// ([waitingEnabled]). The plugin comes first, since updating it is the
+/// first step either way; Hermes only once the plugin is new enough. A
+/// version not known says nothing.
+HermesWaitingUpdate? pushHermesWaitingUpdate(
   PushTargetState target, {
   required bool waitingEnabled,
-}) =>
-    target.target is HermesPushTarget &&
-    waitingEnabled &&
-    (target.status == PushStatus.on ||
-        target.status == PushStatus.updateAvailable) &&
-    target.pluginVersion != null &&
-    !hermesPluginPushesWaiting(target.pluginVersion);
+}) {
+  if (target.target is! HermesPushTarget ||
+      !waitingEnabled ||
+      (target.status != PushStatus.on &&
+          target.status != PushStatus.updateAvailable)) {
+    return null;
+  }
+  bool known(String? version) =>
+      version != null && ReleaseVersion.tryParse(version) != null;
+  final plugin = target.pluginVersion;
+  final hermes = target.serverVersion;
+  if (!known(plugin)) return null;
+  if (!hermesPluginPushesWaiting(plugin)) return HermesWaitingUpdate.plugin;
+  if (!known(hermes) || hermesFiresPromptHooks(hermes)) return null;
+  return HermesWaitingUpdate.hermes;
+}

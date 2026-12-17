@@ -12183,6 +12183,10 @@
   "@pushHermesPluginUpdateForWaiting": {
     "description": "Note on a Hermes connection's push page when its Conduit plugin is too old to push a chat waiting for the user's approval or answer (Waiting for You is on and push works there); those chats alert only while the app runs."
   },
+  "pushHermesUpdateForWaiting": "Update Hermes to 0.21.6 or newer to be notified when a chat is waiting.",
+  "@pushHermesUpdateForWaiting": {
+    "description": "Note on a Hermes connection's push page when its Conduit plugin is current but Hermes itself is older than 0.21.6, which never tells the plugin that a chat is waiting for the user's approval or answer (Waiting for You is on and push works there). Keep \"Hermes\" and the version number as they are."
+  },
   "hermesJobCreatedNotifyFailed": "Job created, but notifications couldn't be turned on for it.",
   "@hermesJobCreatedNotifyFailed": {
     "description": "Message after creating a Hermes scheduled job with \"Notify me\" on, when the job was created but turning its push notifications on failed. Says the job exists, so the user does not create it again."

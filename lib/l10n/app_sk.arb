@@ -7344,6 +7344,7 @@
   "pushExplainFailed": "Conduit to skúsi znova sám, keď ho nabudúce otvoríte, alebo to môžete skúsiť znova hneď.",
   "pushHermesCommandLatest": "Týmto sa nainštaluje najnovšia zverejnená verzia pluginu.",
   "pushHermesPluginUpdateForWaiting": "Aktualizujte plugin Conduit v Hermes, aby ste dostávali upozornenia, keď chat čaká.",
+  "pushHermesUpdateForWaiting": "Aktualizujte Hermes na verziu 0.21.6 alebo novšiu, aby ste dostávali upozornenia, keď chat čaká.",
   "hermesJobCreatedNotifyFailed": "Úloha bola vytvorená, ale upozornenia pre ňu sa nepodarilo zapnúť.",
   "hermesJobUpdatedNotifyFailed": "Úloha bola uložená, ale jej upozornenia sa nepodarilo zmeniť.",
   "hermesJobNotifyNeedsScheduled": "Ak to chcete použiť, zapnite v Upozorneniach Naplánované úlohy.",

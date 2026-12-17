@@ -5213,6 +5213,7 @@
   "pushExplainFailed": "Conduit 會在你下次開啟時自動重試，你也可以現在重試。",
   "pushHermesCommandLatest": "這會安裝外掛最新發佈的版本。",
   "pushHermesPluginUpdateForWaiting": "在 Hermes 中更新 Conduit 外掛，即可在聊天等待時收到通知。",
+  "pushHermesUpdateForWaiting": "將 Hermes 更新到 0.21.6 或更新版本，即可在聊天等待時收到通知。",
   "hermesJobCreatedNotifyFailed": "排程工作已建立，但無法為其開啟通知。",
   "hermesJobUpdatedNotifyFailed": "排程工作已儲存，但無法變更其通知。",
   "hermesJobNotifyNeedsScheduled": "要使用此功能，請在「通知」中開啟「排程工作」。",

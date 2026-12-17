@@ -5250,6 +5250,7 @@
   "pushExplainFailed": "Conduit сам попробует снова при следующем открытии, или вы можете повторить попытку сейчас.",
   "pushHermesCommandLatest": "Будет установлена последняя опубликованная версия плагина.",
   "pushHermesPluginUpdateForWaiting": "Обновите плагин Conduit в Hermes, чтобы получать уведомления, когда чат ждёт.",
+  "pushHermesUpdateForWaiting": "Обновите Hermes до версии 0.21.6 или новее, чтобы получать уведомления, когда чат ждёт.",
   "hermesJobCreatedNotifyFailed": "Задание создано, но включить для него уведомления не удалось.",
   "hermesJobUpdatedNotifyFailed": "Задание сохранено, но изменить его уведомления не удалось.",
   "hermesJobNotifyNeedsScheduled": "Чтобы пользоваться этим, включите «Запланированные задачи» в уведомлениях.",

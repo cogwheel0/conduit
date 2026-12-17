@@ -47,33 +47,70 @@ void main() {
     });
   });
 
-  // An older plugin drops `waiting`: the page says what it misses.
-  group('pushHermesPluginNeedsWaitingUpdate', () {
-    bool needs({
-      PushTarget target = _hermes,
-      String? plugin = '1.0.4',
-      PushStatus status = PushStatus.on,
-      bool waiting = true,
-    }) => pushHermesPluginNeedsWaitingUpdate(
-      PushTargetState(target: target, status: status, pluginVersion: plugin),
-      waitingEnabled: waiting,
-    );
-
-    test('a working Hermes push whose plugin predates waiting', () {
-      check(needs()).isTrue();
-      check(needs(status: PushStatus.updateAvailable)).isTrue();
-    });
-
-    test('nothing to say otherwise', () {
-      check(needs(plugin: '1.1.0')).isFalse();
-      check(needs(plugin: null)).isFalse();
-      check(needs(waiting: false)).isFalse();
-      check(needs(status: PushStatus.failed)).isFalse();
-      check(
-        needs(
-          target: const OpenWebUiPushTarget(accountId: 'a', label: 'Ada'),
+  // What a Hermes connection's push page asks to update so a chat waiting
+  // for the user can push: the plugin first, then Hermes.
+  group('pushHermesWaitingUpdate', () {
+    const owui = OpenWebUiPushTarget(accountId: 'a', label: 'Ada');
+    final cases = <String, (PushTargetState, bool, HermesWaitingUpdate?)>{
+      'plugin old': (_state(plugin: '1.0.4'), true, HermesWaitingUpdate.plugin),
+      'plugin and Hermes old': (
+        _state(plugin: '1.0.4', hermes: '0.21.4'),
+        true,
+        HermesWaitingUpdate.plugin,
+      ),
+      'plugin new, Hermes old': (
+        _state(hermes: '0.21.4'),
+        true,
+        HermesWaitingUpdate.hermes,
+      ),
+      'plugin new, Hermes old, update available': (
+        _state(hermes: '0.21.4', status: PushStatus.updateAvailable),
+        true,
+        HermesWaitingUpdate.hermes,
+      ),
+      'both new': (_state(), true, null),
+      'plugin unknown': (_state(plugin: null, hermes: '0.21.4'), true, null),
+      'Hermes unknown': (_state(hermes: null), true, null),
+      'Hermes unreadable': (_state(hermes: 'nightly'), true, null),
+      'switch off': (_state(hermes: '0.21.4'), false, null),
+      'push off': (
+        _state(hermes: '0.21.4', status: PushStatus.off),
+        true,
+        null,
+      ),
+      'push failed': (
+        _state(plugin: '1.0.4', status: PushStatus.failed),
+        true,
+        null,
+      ),
+      'Open WebUI': (
+        PushTargetState(
+          target: owui,
+          status: PushStatus.on,
+          pluginVersion: '1.0.0',
+          serverVersion: '0.6.0',
         ),
-      ).isFalse();
-    });
+        true,
+        null,
+      ),
+    };
+    for (final MapEntry(key: name, value: (target, waiting, says))
+        in cases.entries) {
+      test(name, () {
+        check(pushHermesWaitingUpdate(target, waitingEnabled: waiting))
+            .equals(says);
+      });
+    }
   });
 }
+
+PushTargetState _state({
+  String? plugin = '1.1.2',
+  String? hermes = '0.21.6',
+  PushStatus status = PushStatus.on,
+}) => PushTargetState(
+  target: _hermes,
+  status: status,
+  pluginVersion: plugin,
+  serverVersion: hermes,
+);
