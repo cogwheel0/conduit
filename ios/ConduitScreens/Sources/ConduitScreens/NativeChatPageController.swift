@@ -563,9 +563,9 @@
         transcript.onFollowUp = { [weak self] text in self?.send(text, typed: nil) }
         transcript.onTapList = { [weak self] in self?.composer.endEditing() }
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
-        transcript.onOpenThread = { [weak self] chat, top in
+        transcript.onOpenThread = { [weak self] chat, top, open in
           guard let self, let from = self.facts.chatId else { return }
-          self.threadTrail.opened(chat, from: from, topRow: top)
+          self.threadTrail.opened(chat, from: from, topRow: top, open: open)
           self.handOff?(.openChat(chat))
         }
         transcript.answering = { [weak self] in self?.answering ?? false }
@@ -1376,7 +1376,7 @@
           primaryAction: UIAction { [weak self] _ in
             // Kept until the chat it goes to shows: a cancelled open keeps Back.
             guard let self, let step = self.threadTrail.back() else { return }
-            self.transcript?.landAt = step.topRow.map { (step.from, $0) }
+            self.transcript?.landAt = (step.from, step.topRow, step.open)
             self.handOff?(.openChat(step.from))
           }, menu: nil)
         back.accessibilityLabel = strings.back

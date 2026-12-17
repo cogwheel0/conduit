@@ -57,4 +57,11 @@ final class ThreadTrailTests: XCTestCase {
     trail.shows(nil)
     XCTAssertNil(trail.back())
   }
+
+  func testBackReturnsWithTheRowsThatWereOpen() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1", open: ["s1/p0"])
+    trail.shows("chat-sub-1")
+    XCTAssertEqual(trail.back()?.open, ["s1/p0"], "the report Thread was tapped in, still open")
+  }
 }

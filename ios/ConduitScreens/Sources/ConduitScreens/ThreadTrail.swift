@@ -1,18 +1,20 @@
 /// The way back from sub-agent chats that reports' Threads opened: a step
 /// for each Thread, back to the chat the first was opened from. Each step
-/// keeps the chat it came from and the row at the top of that chat's list
-/// then, where the list lands again. The page keeps it; the host never hears
+/// keeps the chat it came from, the row at the top of that chat's list then,
+/// where the list lands again, and the rows open then, open again. The page keeps it; the host never hears
 /// of it, and decides only which chat shows.
 public struct ThreadTrail: Equatable, Sendable {
   public struct Step: Equatable, Sendable {
     public var from: String
     public var to: String
     public var topRow: String?
+    public var open: Set<String>
 
-    public init(from: String, to: String, topRow: String?) {
+    public init(from: String, to: String, topRow: String?, open: Set<String> = []) {
       self.from = from
       self.to = to
       self.topRow = topRow
+      self.open = open
     }
   }
 
@@ -25,9 +27,9 @@ public struct ThreadTrail: Equatable, Sendable {
 
   /// Thread opened `chat` from the chat `from`, whose list had `topRow` at
   /// its top.
-  public mutating func opened(_ chat: String, from: String, topRow: String?) {
+  public mutating func opened(_ chat: String, from: String, topRow: String?, open: Set<String> = []) {
     if steps.last?.to != from { steps = [] }
-    steps.append(Step(from: from, to: chat, topRow: topRow))
+    steps.append(Step(from: from, to: chat, topRow: topRow, open: open))
     returning = false
   }
 
