@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-a7d15bf1c5dc";
+pub const PROTOCOL_VERSION: &str = "wire-42af05bbe052";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6382,6 +6382,10 @@ pub struct ChatTreeNode {
     /// hosts name it by its rows, not as the user's.
     #[serde(default)]
     pub server_rows: Vec<ServerWrittenRowDto>,
+    /// As `ChatMessageDto.serverWritten`: the kind of a message Open WebUI's
+    /// server wrote, rows or none; never the user's. Null for every other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_written: Option<ServerWrittenKind>,
 }
 
 /// What kind of message Open WebUI's server wrote.

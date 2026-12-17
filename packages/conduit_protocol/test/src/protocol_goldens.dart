@@ -7316,6 +7316,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "serverRows": []
 }''',
 
+  'chatTreeNodeServerWritten': r'''
+{
+  "id": "msg-s1",
+  "parentId": "msg-2",
+  "role": "user",
+  "preview": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "serverRows": [],
+  "serverWritten": "subagent"
+}''',
+
   'chatTree': r'''
 {
   "chatId": "chat-7c1f0b2a",

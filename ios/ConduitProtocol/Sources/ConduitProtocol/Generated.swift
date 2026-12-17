@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-a7d15bf1c5dc"
+public let protocolVersion = "wire-42af05bbe052"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14666,6 +14666,9 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
   /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
   /// hosts name it by its rows, not as the user's.
   public var serverRows: [ServerWrittenRowDto]
+  /// As [ChatMessageDto.serverWritten]: the kind of a message Open WebUI's
+  /// server wrote, rows or none; never the user's. Null for every other.
+  public var serverWritten: ServerWrittenKind?
 
   public init(
     id: String,
@@ -14674,7 +14677,8 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     preview: String,
     timestampMs: Int,
     model: String? = nil,
-    serverRows: [ServerWrittenRowDto] = []
+    serverRows: [ServerWrittenRowDto] = [],
+    serverWritten: ServerWrittenKind? = nil
   ) {
     self.id = id
     self.parentId = parentId
@@ -14683,6 +14687,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.timestampMs = timestampMs
     self.model = model
     self.serverRows = serverRows
+    self.serverWritten = serverWritten
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14693,6 +14698,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     case timestampMs
     case model
     case serverRows
+    case serverWritten
   }
 
   public init(from decoder: Decoder) throws {
@@ -14704,6 +14710,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
+    self.serverWritten = try container.decodeIfPresent(ServerWrittenKind.self, forKey: .serverWritten)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14715,6 +14722,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encode(self.serverRows, forKey: .serverRows)
+    try container.encodeIfPresent(self.serverWritten, forKey: .serverWritten)
   }
 }
 

@@ -703,6 +703,10 @@ abstract class ChatTreeNode with _$ChatTreeNode {
     /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
     /// hosts name it by its rows, not as the user's.
     @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
+
+    /// As [ChatMessageDto.serverWritten]: the kind of a message Open WebUI's
+    /// server wrote, rows or none; never the user's. Null for every other.
+    ServerWrittenKind? serverWritten,
   }) = _ChatTreeNode;
 
   factory ChatTreeNode.fromJson(Map<String, dynamic> json) =>

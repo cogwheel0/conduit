@@ -595,6 +595,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'bulkChats': BulkChats.fromJson,
       'bulkChatsResult': BulkChatsResult.fromJson,
       'chatTreeNode': ChatTreeNode.fromJson,
+      'chatTreeNodeServerWritten': ChatTreeNode.fromJson,
       'chatTree': ChatTree.fromJson,
       'chatCurrent': ChatCurrent.fromJson,
       'folderRef': FolderRef.fromJson,

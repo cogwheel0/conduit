@@ -3420,6 +3420,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timestampMs: 1758412800000,
     model: 'gpt-4o',
   ),
+  // One the server wrote that no row reads: the mark alone says so.
+  'chatTreeNodeServerWritten': const ChatTreeNode(
+    id: 'msg-s1',
+    parentId: 'msg-2',
+    role: 'user',
+    preview: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
+    timestampMs: 1758412800000,
+    serverWritten: ServerWrittenKind.subagent,
+  ),
   'chatTree': const ChatTree(
     chatId: 'chat-7c1f0b2a',
     nodes: <ChatTreeNode>[
