@@ -238,6 +238,10 @@ void main() {
     late Directory library;
     late File source;
     late File settings;
+    late File app;
+
+    const linked =
+        'CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -lconduit_tailscale\n';
 
     setUp(() {
       root = Directory.systemTemp.createTempSync('evidence_tailscale');
@@ -247,33 +251,62 @@ void main() {
         '${root.path}/ios/Frameworks/ConduitTailscale.xcframework',
       )..createSync(recursive: true);
       settings = File('${root.path}/ios/Frameworks/ConduitTailscale.xcconfig')
-        ..writeAsStringSync(
-          'CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -lconduit_tailscale\n',
-        );
+        ..writeAsStringSync(linked);
+      app = File(
+        '${root.path}/build/ios/iphonesimulator/Runner.app/Runner.debug.dylib',
+      )..createSync(recursive: true);
     });
     tearDown(() => root.deleteSync(recursive: true));
 
-    void sourceAged(Duration offset) =>
-        source.setLastModifiedSync(library.statSync().modified.add(offset));
+    /// Dates [file] [offset] from the library's last build.
+    void aged(File file, Duration offset) =>
+        file.setLastModifiedSync(library.statSync().modified.add(offset));
 
     test('names a linked library older than a Go source', () {
-      sourceAged(const Duration(hours: 1));
+      aged(source, const Duration(hours: 1));
+      aged(app, const Duration(hours: 2));
       check(staleTailscaleLibrary(root.path))
           .isNotNull()
           .contains('native/tailscale/bridge.go');
     });
 
-    test('is null for a library newer than its sources', () {
-      sourceAged(const Duration(hours: -1));
+    test('is null for a library newer than its sources, in a later app', () {
+      aged(source, const Duration(hours: -1));
+      aged(app, const Duration(hours: 1));
       check(staleTailscaleLibrary(root.path)).isNull();
     });
 
     test('is null when the build links no library', () {
-      sourceAged(const Duration(hours: 1));
+      aged(source, const Duration(hours: 1));
       settings.writeAsStringSync('// skipped\n');
       check(staleTailscaleLibrary(root.path)).isNull();
       settings.deleteSync();
       check(staleTailscaleLibrary(root.path)).isNull();
+    });
+
+    test('holds a build that linked an old library, after the library alone '
+        'is rebuilt', () {
+      // Built without Go: the app links the library older than its sources,
+      // and the build's settings say so.
+      aged(source, const Duration(hours: 1));
+      aged(app, const Duration(hours: 2));
+      settings.writeAsStringSync('CONDUIT_TAILSCALE_STALE = YES\n$linked');
+      check(staleTailscaleLibrary(root.path)).isNotNull();
+
+      // native/tailscale/build.sh ios by hand: the library is now newer than
+      // its sources and than the app, which was not built again.
+      aged(source, const Duration(hours: -2));
+      aged(app, const Duration(hours: -1));
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('older than its sources');
+
+      // Even without the build's mark, an app older than its library is not
+      // the library's build.
+      settings.writeAsStringSync(linked);
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('built before');
     });
   });
 

@@ -253,35 +253,63 @@ class Receipt {
   };
 }
 
-/// The Go source newer than the Tailscale library an iOS build links, as
-/// native/tailscale/ensure_ios.sh judges it; null when the library is current
-/// or the build links none. Without Go that script links the older library,
-/// so the app's build alone cannot say the native code is current.
+/// Why the Tailscale library an iOS simulator build links is not current,
+/// or null when it is or the build links none. Without Go,
+/// native/tailscale/ensure_ios.sh links the library built before and marks
+/// the build's settings, so the app's build alone cannot say the native code
+/// is current.
 String? staleTailscaleLibrary([String root = '.']) {
   final settings = File('$root/ios/Frameworks/ConduitTailscale.xcconfig');
   final library = Directory(
     '$root/ios/Frameworks/ConduitTailscale.xcframework',
   );
-  if (!settings.existsSync() ||
-      !settings.readAsStringSync().contains('CONDUIT_TAILSCALE_LDFLAGS') ||
-      !library.existsSync()) {
-    return null;
+  if (!settings.existsSync() || !library.existsSync()) return null;
+  final written = settings.readAsStringSync();
+  if (!written.contains('CONDUIT_TAILSCALE_LDFLAGS')) return null;
+  // The mark stays until a build runs the script again, so a library rebuilt
+  // by hand afterwards does not clear it.
+  if (written.contains('CONDUIT_TAILSCALE_STALE = YES')) {
+    return 'the last build linked a Tailscale library older than its '
+        'sources, as no Go toolchain was found';
   }
   final built = library.statSync().modified;
   final sources = Directory('$root/native/tailscale');
-  if (!sources.existsSync()) return null;
-  for (final entity in sources.listSync()) {
-    final name = entity.uri.pathSegments.last;
-    if (entity is! File ||
-        !(name.endsWith('.go') ||
-            const {'go.mod', 'go.sum', 'build.sh'}.contains(name))) {
-      continue;
-    }
-    if (entity.statSync().modified.isAfter(built)) {
-      return 'native/tailscale/$name';
+  if (sources.existsSync()) {
+    for (final entity in sources.listSync()) {
+      final name = entity.uri.pathSegments.last;
+      if (entity is File &&
+          (name.endsWith('.go') ||
+              const {'go.mod', 'go.sum', 'build.sh'}.contains(name)) &&
+          entity.statSync().modified.isAfter(built)) {
+        return 'native/tailscale/$name is newer than the Tailscale library '
+            'the build links';
+      }
     }
   }
+  final app = _newestSimulatorApp(root);
+  if (app != null && built.isAfter(app)) {
+    return 'the app was built before its Tailscale library was rebuilt, so '
+        'it links the one before';
+  }
   return null;
+}
+
+/// When the newest simulator build of the app last linked its code, from
+/// `flutter build`'s copy or Xcode's products.
+DateTime? _newestSimulatorApp(String root) {
+  DateTime? newest;
+  for (final app in const [
+    'build/ios/iphonesimulator/Runner.app',
+    'build/ios/Debug-iphonesimulator/Runner.app',
+  ]) {
+    for (final binary in const ['Runner.debug.dylib', 'Runner']) {
+      final file = File('$root/$app/$binary');
+      if (!file.existsSync()) continue;
+      final modified = file.statSync().modified;
+      if (newest == null || modified.isAfter(newest)) newest = modified;
+    }
+  }
+  return newest;
 }
 
 /// Why a build is not fresh, as lines to print; empty when it is fresh.
@@ -564,13 +592,11 @@ Future<void> main(List<String> args) async {
       }
       final now = select(checkoutFiles(), targets[target]);
       if (command == 'built') {
-        final newer = target == 'ios-sim' ? staleTailscaleLibrary() : null;
-        if (newer != null) {
+        final stale = target == 'ios-sim' ? staleTailscaleLibrary() : null;
+        if (stale != null) {
           stderr.writeln(
-            'Not recorded: $newer is newer than the Tailscale library this '
-            'build links (the build found no Go toolchain to rebuild it). '
-            'Install Go or run native/tailscale/build.sh ios, then build '
-            'again.',
+            'Not recorded: $stale. Install Go or run '
+            'native/tailscale/build.sh ios, then build the app again.',
           );
           exitCode = 1;
           return;
