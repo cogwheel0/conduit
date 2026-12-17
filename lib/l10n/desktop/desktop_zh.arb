@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "通知仅在已安装的应用中可用。",
   "desktopNotifyMentionsOnly": "仅提及和私信",
   "desktopNotifyMentionsOnlyDetail": "其他频道消息仍计为未读。",
+  "desktopNotifyWaitingDetail": "在 Conduit 运行时，当聊天需要你的批准或回答时通知。",
   "desktopAddDestinationEllipsis": "添加目标…",
   "desktopAddToolServerEllipsis": "添加工具服务器…",
   "desktopAddTerminalEllipsis": "添加终端…",

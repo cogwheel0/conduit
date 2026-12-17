@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "通知はインストールされたアプリでのみ使えます。",
   "desktopNotifyMentionsOnly": "メンションとダイレクトメッセージのみ",
   "desktopNotifyMentionsOnlyDetail": "その他のチャンネルメッセージも未読として数えられます。",
+  "desktopNotifyWaitingDetail": "Conduit の実行中に、チャットがあなたの承認や回答を必要としているときに通知します。",
   "desktopAddDestinationEllipsis": "送信先を追加…",
   "desktopAddToolServerEllipsis": "ツールサーバーを追加…",
   "desktopAddTerminalEllipsis": "ターミナルを追加…",

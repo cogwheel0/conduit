@@ -34,6 +34,9 @@ void main() {
   final asked = <UiRequest>[];
   final completed = <TurnCompleted>[];
   final failed = <TurnFailed>[];
+  final settled = <String>[];
+  // Every event the window hears, in order, to wait on.
+  final heard = StreamController<EventEnvelope>.broadcast();
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('direct-mcp-turn-test');
@@ -69,6 +72,7 @@ void main() {
     ui = UiRequestsService(events);
     turns = TurnsService(runtime.container, events, uiRequests: ui);
     events.attach('window', (envelope) {
+      heard.add(envelope);
       switch (envelope.event) {
         case ConduitEvents.uiRequest:
           final request = UiRequest.fromJson(envelope.payload);
@@ -83,12 +87,15 @@ void main() {
           completed.add(TurnCompleted.fromJson(envelope.payload));
         case ConduitEvents.turnFailed:
           failed.add(TurnFailed.fromJson(envelope.payload));
+        case ConduitEvents.uiSettled:
+          settled.add(UiSettled.fromJson(envelope.payload).requestId);
       }
     });
   });
 
   tearDownAll(() async {
     await turns.dispose();
+    await heard.close();
     await provider.close();
     await mcpServer.close();
     await runtime.dispose();
@@ -119,6 +126,8 @@ void main() {
     expect(asked.single.detail['arguments'], contains('"value":"hi"'));
     expect(mcpServer.calls, hasLength(1));
     expect(done.text, contains('echoed: hi'));
+    // The chat it waits in, so the window can alert in it.
+    expect(asked.single.detail['chatId'], done.chatId);
   });
 
   test('"for this session" stops the asking', () async {
@@ -158,6 +167,31 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     expect(asked, hasLength(1));
+    expect(mcpServer.calls, hasLength(3));
+  });
+
+  test('a run stopped while its tool waits takes the question back', () async {
+    await forgetSessionApprovals();
+    asked.clear();
+    answer = null;
+    final asking = heard.stream.firstWhere(
+      (e) => e.event == ConduitEvents.uiRequest,
+    );
+    final accepted = await turns.send(
+      SendTurn(model: model, text: 'Echo hi', toolIds: <String>[toolId]),
+    );
+    subscribeWindow(events, turns, 'window', <String>[accepted.chatId]);
+    final request = UiRequest.fromJson((await asking).payload).requestId;
+    final settling = heard.stream.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.uiSettled &&
+          e.payload['requestId'] == request,
+    );
+    await turns.stop(accepted.chatId);
+    // Settled now, not at its five-minute deadline: a window stops alerting.
+    await settling;
+    expect(settled, contains(request));
+    expect(ui.pending.map((r) => r.requestId), isNot(contains(request)));
     expect(mcpServer.calls, hasLength(3));
   });
 

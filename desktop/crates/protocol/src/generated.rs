@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-4e9c140f6b55";
+pub const PROTOCOL_VERSION: &str = "wire-681e813e42a1";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14574,6 +14574,9 @@ pub struct NotificationSettingsDto {
     /// With `channels`, only mentions and direct messages alert.
     #[serde(default)]
     pub mentions_only: bool,
+    /// A chat waits for the user's approval or answer (Waiting for You).
+    #[serde(default = "default_notification_settings_dto_waiting")]
+    pub waiting: bool,
     /// The first three are mirrored to an Open WebUI account.
     #[serde(default)]
     pub synced: bool,
@@ -14590,6 +14593,7 @@ impl Default for NotificationSettingsDto {
             answers: default_notification_settings_dto_answers(),
             channels: default_notification_settings_dto_channels(),
             mentions_only: Default::default(),
+            waiting: default_notification_settings_dto_waiting(),
             synced: Default::default(),
         }
     }
@@ -14615,6 +14619,10 @@ fn default_notification_settings_dto_channels() -> bool {
     true
 }
 
+fn default_notification_settings_dto_waiting() -> bool {
+    true
+}
+
 /// Params for `notifications.set`: only the fields given change.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -14635,6 +14643,8 @@ pub struct NotificationSettingsPatch {
     pub channels: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mentions_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<bool>,
 }
 
 /// What a notification is about.
@@ -14646,6 +14656,9 @@ pub enum NotifyKind {
     /// Someone else posted in a channel or a direct message.
     #[serde(rename = "channelMessage")]
     ChannelMessage,
+    /// A chat waits for the user's approval or answer.
+    #[serde(rename = "waiting")]
+    Waiting,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]

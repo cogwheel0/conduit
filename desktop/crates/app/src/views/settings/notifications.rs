@@ -381,6 +381,19 @@ impl NotificationsPane {
                 },
                 cx,
             ),
+            self.switch_row(
+                "notification-waiting",
+                (
+                    l10n.notification_waiting_title(),
+                    l10n.desktop_notify_waiting_detail(),
+                ),
+                (s.waiting, off),
+                |on| NotificationSettingsPatch {
+                    waiting: Some(on),
+                    ..Default::default()
+                },
+                cx,
+            ),
         ];
         settings_section(
             SharedString::default(),
@@ -575,6 +588,7 @@ fn notification_icon(id: &str) -> Option<IconName> {
         "notification-sound" => IconName::AudioLines,
         "notification-chat" => IconName::MessageSquare,
         "notification-channel" => IconName::Hash,
+        "notification-waiting" => IconName::Clock,
         _ => return None,
     })
 }

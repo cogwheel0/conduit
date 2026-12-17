@@ -38,6 +38,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_hermes_server.dart';
+import 'support/held_block_parser.dart';
 import 'support/core.dart';
 import 'support/window.dart';
 
@@ -389,6 +390,8 @@ void main() {
     }
     expect(asked.single.kind, UiRequestKind.hermesDecision);
     expect(asked.single.messageCode, 'hermes.approval');
+    // The chat it waits in, so the window can alert in it.
+    expect(asked.single.detail['chatId'], first.chatId);
     // A question about this session's send is this chat's, even with an
     // old answer of the session kept in another chat (as an Open WebUI chat
     // keeps a Hermes answer); with no send running, nobody's.
@@ -1198,7 +1201,7 @@ void main() {
         },
     ];
     await useTailGateway(rows);
-    final parser = _HeldBlockParser();
+    final parser = HeldBlockParser();
     addTearDown(parser.close);
     final chats = ChatsService(
       runtime.container,
@@ -1574,45 +1577,4 @@ void main() {
       ['Bot message 5', 'Bot message 6'],
     );
   });
-}
-
-/// Parses as the daemon does, but holds one batch until the test lets it go.
-final class _HeldBlockParser implements BlockParser {
-  final InlineBlockParser _inner = InlineBlockParser();
-  ({Completer<void> reached, Completer<void> released})? _next;
-
-  /// Holds the next batch: [reached] completes when it starts, and it ends
-  /// once [release] is called.
-  ({Future<void> reached, void Function() release}) holdNext() {
-    final held = (reached: Completer<void>(), released: Completer<void>());
-    _next = held;
-    return (reached: held.reached.future, release: held.released.complete);
-  }
-
-  @override
-  bool get isClosed => _inner.isClosed;
-
-  @override
-  Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) async {
-    final held = _next;
-    _next = null;
-    if (held != null) {
-      held.reached.complete();
-      await held.released.future;
-    }
-    return _inner.parseBatch(items);
-  }
-
-  @override
-  Future<ParsedBlocks> parseStream(StreamBlockRequest request) =>
-      _inner.parseStream(request);
-
-  @override
-  void releaseStream(int streamId) => _inner.releaseStream(streamId);
-
-  @override
-  void close() => _inner.close();
-
-  @override
-  Future<void> dispose() => _inner.dispose();
 }

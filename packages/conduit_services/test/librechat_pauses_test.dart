@@ -90,6 +90,7 @@ void main() {
     final (:outcome, :decisions, :answers) = pause(_valued);
     final request = await card;
     expect(request.kind, UiRequestKind.libreChatQuestion);
+    expect(request.detail['chatId'], 'chat-1');
     expect(request.detail['options'], [
       {'label': 'North Ridge', 'value': 'north-ridge'},
       {'label': 'Lake Loop', 'value': 'lake-loop'},
@@ -135,6 +136,8 @@ void main() {
       final first = await card;
       expect(first.kind, UiRequestKind.libreChatToolCall);
       expect(first.messageArgs['chatId'], 'chat-1');
+      // Where a window alerts for it.
+      expect(first.detail['chatId'], 'chat-1');
       expect(first.detail['allowedDecisions'], ['respond', 'reject']);
       expect(first.detail['arguments'], '{"trail": "ridge"}');
 

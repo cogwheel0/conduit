@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "알림은 설치된 앱에서만 작동합니다.",
   "desktopNotifyMentionsOnly": "멘션 및 다이렉트 메시지만",
   "desktopNotifyMentionsOnlyDetail": "다른 채널 메시지는 계속 읽지 않음으로 표시됩니다.",
+  "desktopNotifyWaitingDetail": "Conduit가 실행 중일 때 채팅에 승인이나 답변이 필요하면 알립니다.",
   "desktopAddDestinationEllipsis": "대상 추가…",
   "desktopAddToolServerEllipsis": "도구 서버 추가…",
   "desktopAddTerminalEllipsis": "터미널 추가…",

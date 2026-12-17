@@ -3435,6 +3435,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.notification_in_app_banner_title(),
             l.notification_sound_title(),
             l.notification_system_title(),
+            l.notification_waiting_title(),
         ],
         Tab::Personalization => vec![
             l.personalization(),

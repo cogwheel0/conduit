@@ -7,5 +7,6 @@
   "answers": true,
   "channels": true,
   "mentionsOnly": true,
+  "waiting": true,
   "synced": true
 }

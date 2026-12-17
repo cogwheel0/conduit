@@ -45,11 +45,14 @@ use std::time::Duration;
 use conduit_components::window as cw;
 use conduit_protocol::{
     ChannelKind, Event, NoticeLevel, NotificationRoute, NotificationRouteParams,
-    NotificationSettingsPatch, NotifyKind, NotifySurface, TurnFinished, events, methods,
+    NotificationSettingsPatch, NotifyKind, NotifySurface, TurnFinished, methods,
 };
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px, size};
+
+mod alerts;
+pub(crate) use alerts::follow_alerts;
 
 use crate::AppState;
 use crate::l10n::ActiveL10n as _;
@@ -59,7 +62,7 @@ use crate::shell::open_files;
 use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
-use crate::stores::connection::{ConnectionEvent, ConnectionStore};
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsEvent;
@@ -215,6 +218,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
     // Notifications: a choice turned off there moves to the core once.
     cx.subscribe(&connection, |_, event, cx| {
         if matches!(event, ConnectionEvent::Connected { .. }) {
+            alerts::reset(cx);
             move_old_switches(cx);
         }
     })
@@ -233,6 +237,8 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
                 let posted = posted.clone();
                 cx.defer(move |cx| on_channel_posted(&posted, cx));
             }
+            Event::UiRequest(request) => alerts::asked(request, cx),
+            Event::UiSettled(settled) => alerts::settled(&settled.request_id, cx),
             // An Open WebUI answer this Mac did not run (another device, a
             // scheduled task): notified as an answer of its own would be.
             Event::NotificationsAnswered(notice) => {
@@ -1232,24 +1238,6 @@ pub fn open_notification_settings(cx: &mut App) {
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
-/// What notifies: `turn.finished` is unscoped (it comes for chats that are
-/// not open), `channels.posted` too (someone else posted in a channel not in
-/// front), and `notifications.answered` (an answer finished on another
-/// device).
-pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) {
-    connection.update(cx, |c, _| {
-        c.subscribe(
-            NOTIFICATIONS_KEY,
-            &[
-                events::TURN_FINISHED,
-                events::CHANNELS_POSTED,
-                events::NOTIFICATIONS_ANSWERED,
-            ],
-            vec![],
-        )
-    });
-}
-
 /// Settings › General's "Notify When an Answer Finishes" and "Notify About
 /// Channel Messages" (before the Notifications pane): one turned off there
 /// is turned off in the core's settings, once.
@@ -1534,8 +1522,16 @@ fn banner(n: &notify::Notification, level: NoticeLevel, open: OpenRequest, cx: &
         show_main(cx);
         drain(cx);
     });
+    let about = n.id.clone();
     toasts.update(cx, |t, cx| {
-        t.show_with_action(level, message, l10n.notification_view_action(), run, cx)
+        t.show_with_action(
+            level,
+            message,
+            l10n.notification_view_action(),
+            run,
+            about,
+            cx,
+        )
     });
 }
 
@@ -1785,17 +1781,18 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             }
             let (accounts, asked) = raised_for;
             let sent = cx.update(|cx| {
-                if !still_in_charge(&accounts, &asked, cx) {
+                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_wanted(&n.id, cx) {
                     return None;
                 }
                 cx.try_global::<Desktop>()
                     .and_then(|d| d.platform.notifier.as_ref())
                     .map(|notifier| notifier.post(&n))
             });
-            if let Some(rx) = sent
-                && let Ok(Err(e)) = rx.await
-            {
-                log::warn!("notification not delivered: {e}");
+            if let Some(rx) = sent {
+                match rx.await {
+                    Ok(Err(e)) => log::warn!("notification not delivered: {e}"),
+                    _ => cx.update(|cx| alerts::posted(&n.id, cx)),
+                }
             }
         })
         .detach();

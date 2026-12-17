@@ -130,13 +130,15 @@ impl ToastStore {
     }
 
     /// A toast whose button says `label` and runs `run` (pressing it
-    /// dismisses the toast first): an in-app notification banner.
+    /// dismisses the toast first): an in-app notification banner, about the
+    /// notification `about` ([`Self::dismiss_about`] takes it back).
     pub fn show_with_action(
         &mut self,
         level: NoticeLevel,
         message: impl Into<String>,
         label: impl Into<String>,
         run: Retry,
+        about: impl Into<String>,
         cx: &mut Context<Self>,
     ) {
         self.push(
@@ -144,7 +146,7 @@ impl ToastStore {
             message.into(),
             Some(run),
             Some(label.into()),
-            None,
+            Some(about.into()),
             cx,
         );
     }
@@ -304,7 +306,14 @@ mod tests {
         let store = cx.new(|_| ToastStore::new());
         store.update(cx, |s, cx| {
             s.show(NoticeLevel::Info, "plain", cx);
-            s.show_with_action(NoticeLevel::Info, "offer", "Act", Retry::new(|_| {}), cx);
+            s.show_with_action(
+                NoticeLevel::Info,
+                "offer",
+                "Act",
+                Retry::new(|_| {}),
+                "chat:c1",
+                cx,
+            );
         });
         let left = |cx: &mut TestAppContext| {
             store.read_with(cx, |s, _| {
@@ -326,7 +335,8 @@ mod tests {
     }
 
     /// Two notices alike, each with an action (two banners for two
-    /// notifications): both actions stay reachable, the older one's too.
+    /// notifications): both actions stay reachable, the older one's too, and
+    /// each banner goes with its own notification.
     #[gpui_kit::test]
     fn repeated_notices_with_actions_keep_every_action(cx: &mut TestAppContext) {
         let store = cx.new(|_| ToastStore::new());
@@ -337,14 +347,33 @@ mod tests {
         };
         store.update(cx, |s, cx| {
             s.show(NoticeLevel::Info, "New message", cx);
-            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(1), cx);
-            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(2), cx);
+            s.show_with_action(
+                NoticeLevel::Info,
+                "New message",
+                "Open",
+                offer(1),
+                "chat:c1",
+                cx,
+            );
+            s.show_with_action(
+                NoticeLevel::Info,
+                "New message",
+                "Open",
+                offer(2),
+                "waiting:c2",
+                cx,
+            );
         });
         let actions: Vec<Retry> = store.read_with(cx, |s, _| {
             s.toasts.iter().filter_map(|t| t.retry.clone()).collect()
         });
         cx.update(|cx| actions.iter().for_each(|a| (a.0)(cx)));
         assert_eq!(*ran.borrow(), [1, 2]);
+        store.update(cx, |s, cx| s.dismiss_about("waiting:c2", cx));
+        let about: Vec<Option<String>> = store.read_with(cx, |s, _| {
+            s.toasts.iter().map(|t| t.about.clone()).collect()
+        });
+        assert_eq!(about, [None, Some("chat:c1".to_string())]);
     }
 
     #[gpui_kit::test]
