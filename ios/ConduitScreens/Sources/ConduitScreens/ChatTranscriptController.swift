@@ -1224,24 +1224,34 @@
       }
     }
 
-    /// An answer's links, read once per text of it.
+    /// An answer's links, read once per text of it; a server-written row's,
+    /// from the reports and messages open in it.
     private func links(_ row: TranscriptRow) -> [(name: String, url: URL)] {
+      if row.kind == .question {
+        return ServerWrittenRows.openedMarkdown(row) { open.contains($0) }.flatMap(links(in:))
+      }
       if let cached = linksCache[row.id], cached.parts == row.parts { return cached.links }
       var links: [(name: String, url: URL)] = []
       if row.kind == .answer {
         for part in row.parts {
           guard case .markdown(let markdown) = part else { continue }
-          for case .text(let text) in TranscriptMarkdown.segments(markdown, style: renderer.style) {
-            text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
-              guard let url = value as? URL ?? (value as? String).flatMap(URL.init(string:)) else { return }
-              let name = text.attributedSubstring(from: range).string
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-              links.append((name.isEmpty ? url.absoluteString : name, url))
-            }
-          }
+          links += self.links(in: markdown)
         }
       }
       linksCache[row.id] = (row.parts, links)
+      return links
+    }
+
+    private func links(in markdown: String) -> [(name: String, url: URL)] {
+      var links: [(name: String, url: URL)] = []
+      for case .text(let text) in TranscriptMarkdown.segments(markdown, style: renderer.style) {
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+          guard let url = value as? URL ?? (value as? String).flatMap(URL.init(string:)) else { return }
+          let name = text.attributedSubstring(from: range).string
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          links.append((name.isEmpty ? url.absoluteString : name, url))
+        }
+      }
       return links
     }
 
@@ -1253,7 +1263,13 @@
         return true
       }
       if row.kind == .question {
-        return row.menu.map { action in
+        // A server-written row's opened report: its links, as an answer's.
+        let links = links(row).map { link in
+          UIAccessibilityCustomAction(name: link.name) { [weak self] _ in
+            self?.openLink(link.url, row: row.id) ?? false
+          }
+        }
+        return links + row.menu.map { action in
           let name =
             switch action {
             case .edit: strings.edit

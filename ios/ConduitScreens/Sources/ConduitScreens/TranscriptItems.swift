@@ -171,7 +171,8 @@ public enum TranscriptItems {
   /// An open block's body when it is markdown, chunked as an answer is.
   static func markdownBody(_ block: MessageBlockDto) -> String? {
     switch block.kind {
-    case .reasoning, .details: block.body
+    case .reasoning: block.body
+    case .details: ServerWrittenRows.isTimer(block) ? nil : block.body
     default: nil
     }
   }

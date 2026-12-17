@@ -1,5 +1,6 @@
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:flutter/services.dart' show SystemMouseCursors;
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -62,6 +63,8 @@ class _ServerWrittenRow extends StatefulWidget {
 class _ServerWrittenRowState extends State<_ServerWrittenRow> {
   bool _open = false;
 
+  void _toggle() => setState(() => _open = !_open);
+
   String _line(AppLocalizations l10n) {
     final row = widget.row;
     String oneLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -93,15 +96,28 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
           Semantics(
             button: opens,
             expanded: opens ? _open : null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: opens ? () => setState(() => _open = !_open) : null,
-              child: AssistantDetailHeader(
-                title: _line(AppLocalizations.of(context)!),
-                showShimmer: false,
-                showChevron: opens,
-                useInlineChevron: true,
-                isExpanded: _open,
+            // Reached and opened from a keyboard or a switch too.
+            child: FocusableActionDetector(
+              enabled: opens,
+              mouseCursor: opens ? SystemMouseCursors.click : MouseCursor.defer,
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    _toggle();
+                    return null;
+                  },
+                ),
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: opens ? _toggle : null,
+                child: AssistantDetailHeader(
+                  title: _line(AppLocalizations.of(context)!),
+                  showShimmer: false,
+                  showChevron: opens,
+                  useInlineChevron: true,
+                  isExpanded: _open,
+                ),
               ),
             ),
           ),

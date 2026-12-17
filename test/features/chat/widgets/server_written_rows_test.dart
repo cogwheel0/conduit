@@ -6,6 +6,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -102,12 +103,15 @@ void main() {
     check(opened).deepEquals(['https://example.test/tide-report']);
   });
 
-  testWidgets('a timer is a line with its prompt', (tester) async {
+  testWidgets('a report opens from the keyboard', (tester) async {
     await _pump(
       tester,
-      serverWrittenRowsFor(_user('Water the ferns', serverWritten: 'timer'))!,
+      serverWrittenRowsFor(_user(_report, serverWritten: 'subagent'))!,
     );
-    check(find.textContaining('Timer · Water the ferns').evaluate())
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    check(find.textContaining('Anemones close', findRichText: true).evaluate())
         .isNotEmpty();
   });
 }

@@ -21,6 +21,21 @@ enum ServerWrittenRows {
     }
   }
 
+  /// Whether `block` is a timer's row: its body is the prompt as written,
+  /// plain text, as the web draws it.
+  static func isTimer(_ block: MessageBlockDto) -> Bool { block.type == typePrefix + "timer:" }
+
+  /// The markdown bodies of `row`'s reports and messages that are open
+  /// (`open` given an item's id), whose links VoiceOver reaches as actions.
+  static func openedMarkdown(_ row: TranscriptRow, open: (String) -> Bool) -> [String] {
+    row.parts.enumerated().compactMap { index, part in
+      guard case .block(let block) = part, block.type?.hasPrefix(typePrefix) == true, !isTimer(block),
+        open("\(row.id)/p\(index)")
+      else { return nil }
+      return block.body
+    }
+  }
+
   /// The line of a block [parts] made; nil for any other block.
   static func line(_ block: MessageBlockDto, _ strings: ConduitStrings) -> String? {
     guard let type = block.type, type.hasPrefix(typePrefix) else { return nil }

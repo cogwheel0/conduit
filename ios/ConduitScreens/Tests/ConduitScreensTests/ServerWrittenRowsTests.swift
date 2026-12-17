@@ -54,6 +54,31 @@ final class ServerWrittenRowsTests: XCTestCase {
     XCTAssertEqual(model.rows[3].group, ["a1", "a2"])
   }
 
+  func testAnOpenedTimerShowsItsPromptAsWrittenAndAReportItsMarkdownAndLinks() async {
+    let model = await started([
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
+          body: "See [the report](https://example.test/tide-report).")),
+      written("t1", ServerWrittenRowDto(kind: .timer, body: "**Water** the [ferns](https://example.test)")),
+    ])
+    let open: Set<String> = ["s1/p0", "t1/p0"]
+    let items = TranscriptItems.items(model.rows, open: open)
+    // The report opens to markdown chunks; the timer to its prompt, as written.
+    XCTAssertTrue(items.contains { $0.row == "s1" && { if case .chunk = $0.content { true } else { false } }($0) })
+    XCTAssertFalse(items.contains { $0.row == "t1" && { if case .chunk = $0.content { true } else { false } }($0) })
+    XCTAssertTrue(items.contains { $0.row == "t1" && { if case .blockBody = $0.content { true } else { false } }($0) })
+
+    // An opened report's markdown is where VoiceOver finds its links; a closed
+    // one's, and a timer's prompt, offer none.
+    XCTAssertEqual(
+      ServerWrittenRows.openedMarkdown(model.rows[0]) { open.contains($0) },
+      ["See [the report](https://example.test/tide-report)."])
+    XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[0]) { _ in false }, [])
+    XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[1]) { open.contains($0) }, [])
+  }
+
   func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
     let model = await started([
       ChatMessageDto(id: "q1", role: "user", content: "Water the ferns?", timestampMs: 0),
