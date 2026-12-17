@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-11d89fdec700";
+pub const PROTOCOL_VERSION: &str = "wire-b7389a29f4a1";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6002,6 +6002,9 @@ pub struct ChatMessageDto {
     /// it starts. False for the user's messages.
     #[serde(default)]
     pub hidden: bool,
+    /// On the part owning its answer's action row: every part it acts on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_parts: Option<Vec<String>>,
 }
 
 /// One model's column of a Compare Models answer.

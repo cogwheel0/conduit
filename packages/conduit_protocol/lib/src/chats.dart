@@ -302,6 +302,9 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// gives up; on a Direct connection the new answer takes over its id as
     /// it starts. False for the user's messages.
     @Default(false) bool hidden,
+
+    /// On the part owning its answer's action row: every part it acts on.
+    List<String>? answerParts,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>

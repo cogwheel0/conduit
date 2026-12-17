@@ -154,6 +154,53 @@ void main() {
         .pullChatNow(chatId);
   }
 
+  test('an answer that grows past its first reply has its row moved to the '
+      'last part, and the first reply read again owns none', () async {
+    await signIn();
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Harbour count');
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    Future<Map<String, List<String>?>> read(
+      List<Map<String, dynamic>> rows,
+    ) async {
+      chat['history'] = <String, dynamic>{
+        'currentId': rows.last['id'],
+        'messages': {for (final m in rows) m['id'] as String: m},
+      };
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      final detail = (await chats.get(chatId))!;
+      return {for (final m in detail.messages) m.id: m.answerParts};
+    }
+
+    final first = [
+      msg('q1', null, 'user', 'Count the markers in the background.'),
+      msg('a1', 'q1', 'assistant', 'Started a sub-agent.'),
+    ];
+    check(await read(first)).deepEquals({
+      'q1': null,
+      'a1': ['a1'],
+    });
+    check(
+      await read([
+        ...first,
+        msg(
+          's1',
+          'a1',
+          'user',
+          report,
+          meta: {'internal': true, 'type': 'subagent'},
+        ),
+        msg('a2', 's1', 'assistant', 'Nine markers so far.'),
+      ]),
+    ).deepEquals({
+      'q1': null,
+      'a1': null,
+      's1': null,
+      'a2': ['a1', 'a2'],
+    });
+  });
+
   test('a message the server wrote carries its rows, in the chat and in its '
       'tree; every other message carries none', () async {
     await signIn();
@@ -168,6 +215,23 @@ void main() {
       't1': const [timerRow],
     });
     check(detail.readOnly).isFalse();
+
+    // One answer: its row is the server's reply's, and acts on both
+    // replies; the question, the reports and the first reply own none.
+    check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
+      'q1': null,
+      'a1': null,
+      's1': null,
+      'a2': ['a1', 'a2'],
+      't1': null,
+    });
+
+    // Read Aloud on the row reads the whole answer; the first reply alone
+    // is still its own words.
+    check((await chats.answerFor(chatId, 'a2')).content)
+        .equals('Started a sub-agent.\n\nNine markers so far.');
+    check((await chats.answerFor(chatId, 'a1')).content)
+        .equals('Started a sub-agent.');
 
     final tree = await chats.tree(chatId);
     check({for (final node in tree.nodes) node.id: node.serverRows})

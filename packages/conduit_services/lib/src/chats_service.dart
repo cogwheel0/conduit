@@ -702,6 +702,7 @@ final class ChatsService {
           hermes: _hermes.chatState(sessionId),
           abilities: _hermes.abilities(sessionId),
           includesLatest: page.reset,
+          within: page.reset ? null : turns?.openMessages(id),
         ),
         hasOlder: page.hasOlder,
         reset: page.reset,
@@ -1834,9 +1835,21 @@ final class ChatsService {
     } else {
       messages = (await _load(chatId)).messages;
     }
+    // A grouped answer is read whole, from its row's part, as the phone does.
+    final parts = answerPartsOf(
+      messages,
+      models: _catalog(),
+      lookup: null,
+      botTitle: null,
+    )[messageId];
     for (final message in messages) {
       if (message.id == messageId) {
-        return (content: message.content, model: message.model);
+        final whole = [
+          for (final m in messages)
+            if (parts != null && parts.contains(m.id)) m.content.trim(),
+        ];
+        final content = whole.length > 1 ? whole.join('\n\n') : null;
+        return (content: content ?? message.content, model: message.model);
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
@@ -3283,6 +3296,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
+    List<core.ChatMessage>? within,
   }) async {
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
@@ -3369,6 +3383,13 @@ final class ChatsService {
       mergeTarget: turns?.mergeTarget(chatId),
       chatModel: conversation?.model,
     );
+    final parts = answerPartsOf(
+      messages,
+      models: catalog,
+      lookup: answers.lookup,
+      botTitle: answers.botTitle,
+      within: within,
+    );
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
@@ -3379,6 +3400,7 @@ final class ChatsService {
           conversation: conversation,
           models: models,
           queued: queued[messages[i].id],
+          answerParts: parts[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
           parsedMessage: messageEntryIndex[i] >= 0
@@ -3408,6 +3430,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
+    List<String>? answerParts,
     required List<core.ChatSourceReference> carriedHere,
     required List<List<core.ChatSourceReference>> versionsCarried,
     required ParsedBlocks? parsedMessage,
@@ -3434,6 +3457,7 @@ final class ChatsService {
     return ChatMessageDto(
       id: message.id,
       role: message.role,
+      answerParts: answerParts,
       content: message.content,
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,

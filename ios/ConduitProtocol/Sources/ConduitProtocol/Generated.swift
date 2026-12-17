@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-11d89fdec700"
+public let protocolVersion = "wire-b7389a29f4a1"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13630,6 +13630,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// gives up; on a Direct connection the new answer takes over its id as
   /// it starts. False for the user's messages.
   public var hidden: Bool
+  /// On the part owning its answer's action row: every part it acts on.
+  public var answerParts: [String]?
 
   public init(
     id: String,
@@ -13660,7 +13662,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     held: Bool = false,
     contextSummary: String? = nil,
     serverRows: [ServerWrittenRowDto] = [],
-    hidden: Bool = false
+    hidden: Bool = false,
+    answerParts: [String]? = nil
   ) {
     self.id = id
     self.role = role
@@ -13691,6 +13694,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.contextSummary = contextSummary
     self.serverRows = serverRows
     self.hidden = hidden
+    self.answerParts = answerParts
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -13723,6 +13727,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case contextSummary
     case serverRows
     case hidden
+    case answerParts
   }
 
   public init(from decoder: Decoder) throws {
@@ -13756,6 +13761,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
     self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+    self.answerParts = try container.decodeIfPresent([String].self, forKey: .answerParts)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -13789,6 +13795,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
     try container.encode(self.serverRows, forKey: .serverRows)
     try container.encode(self.hidden, forKey: .hidden)
+    try container.encodeIfPresent(self.answerParts, forKey: .answerParts)
   }
 }
 

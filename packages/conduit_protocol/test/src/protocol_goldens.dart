@@ -7768,7 +7768,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "held": false,
   "contextSummary": "The crew agreed on the north berth.",
   "serverRows": [],
-  "hidden": true
+  "hidden": true,
+  "answerParts": [
+    "msg-0",
+    "msg-1"
+  ]
 }''',
 
   'chatDetail': r'''

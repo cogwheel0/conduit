@@ -18,6 +18,40 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
+/// The parts each answer's action row acts on, by the part owning the row,
+/// as the core groups a transcript's rows ([transcriptRowLayouts]) for the
+/// phone: several messages of one answer (a Hermes turn, an Open WebUI reply
+/// split by a row its server wrote) have one row, on the last. [within] is
+/// the whole open window when [messages] is a page of it, so an answer that
+/// runs on past the page's edge keeps its row where the window shows it.
+Map<String, List<String>> answerPartsOf(
+  List<ChatMessage> messages, {
+  required List<Model> models,
+  required Map<String, Model>? lookup,
+  required String? botTitle,
+  List<ChatMessage>? within,
+}) {
+  final rows = within ?? messages;
+  final layouts = transcriptRowLayouts(
+    rows,
+    displayModelNames: [
+      for (final row in rows)
+        transcriptRowModelPresentation(
+          row,
+          models: models,
+          modelLookup: lookup,
+          botTitle: botTitle,
+        ).displayName,
+    ],
+  );
+  final asked = {for (final m in messages) m.id};
+  return {
+    for (var i = 0; i < rows.length; i++)
+      if (layouts[i].showActionBar && asked.contains(rows[i].id))
+        rows[i].id: [for (final at in layouts[i].groupIndices) rows[at].id],
+  };
+}
+
 /// One snapshot per transcript. Index the catalog and question boundary once,
 /// so resolving the whole history doesn't rescan either for every answer.
 final class AnswerPresentations {
