@@ -33,8 +33,8 @@ files:
   desktop/crates/app/src/views/chat/blocks.rs: 2261
   desktop/crates/app/src/views/chat/composer.rs: 7569
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
-  desktop/crates/app/src/views/chat/rows.rs: 4904
-  desktop/crates/app/src/views/chat/transcript.rs: 5359
+  desktop/crates/app/src/views/chat/rows.rs: 4433
+  desktop/crates/app/src/views/chat/transcript.rs: 5245
   desktop/crates/app/src/views/chat_pane.rs: 10551
   desktop/crates/app/src/views/direct/form.rs: 1842
   desktop/crates/app/src/views/direct/pane.rs: 1859
@@ -163,7 +163,7 @@ files:
   packages/conduit_protocol/lib/src/chats.dart: 1754
   packages/conduit_protocol/lib/src/methods.dart: 2120
   packages/conduit_protocol/lib/src/specs.dart: 3916
-  packages/conduit_protocol/test/src/protocol_fixtures.dart: 6408
+  packages/conduit_protocol/test/src/protocol_fixtures.dart: 6350
   packages/conduit_services/lib/src/admin_service.dart: 2308
   packages/conduit_services/lib/src/chats_service.dart: 3592
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111

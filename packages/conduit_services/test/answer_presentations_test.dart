@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
     show kMessageUnfinishedAnswersMetadataKey;
@@ -152,6 +153,117 @@ void main() {
       }
     });
   }
+
+  group('the parts an answer row acts on', () {
+    ChatMessage message(
+      String id,
+      String role, {
+      String model = 'harbor-agent',
+      String? serverWritten,
+      bool versioned = false,
+    }) => ChatMessage(
+      id: id,
+      role: role,
+      content: '$id words',
+      timestamp: DateTime.utc(2026),
+      model: role == 'assistant' ? model : null,
+      serverWritten: serverWritten,
+      versions: [
+        if (versioned)
+          ChatMessageVersion(
+            id: '$id-older',
+            content: 'older words',
+            timestamp: DateTime.utc(2026),
+            model: model,
+          ),
+      ],
+    );
+    Map<String, List<String>?> parts(
+      List<ChatMessage> messages, {
+      List<ChatMessage>? within,
+    }) {
+      final owned = answerPartsOf(
+        messages,
+        models: const [],
+        lookup: null,
+        botTitle: null,
+        within: within,
+      );
+      return {for (final m in messages) m.id: owned[m.id]};
+    }
+
+    test('a Hermes turn of several messages has one row, on its last', () {
+      check(
+        parts([
+          message('q', 'user'),
+          message('a1', 'assistant'),
+          message('a2', 'assistant'),
+          message('a3', 'assistant'),
+        ]),
+      ).deepEquals({
+        'q': null,
+        'a1': null,
+        'a2': null,
+        'a3': ['a1', 'a2', 'a3'],
+      });
+    });
+
+    test('an Open WebUI reply, the report the server wrote under it and the '
+        "server's reply to that are one answer", () {
+      check(
+        parts([
+          message('q', 'user'),
+          message('a1', 'assistant', model: 'kiln-model'),
+          message('s1', 'user', serverWritten: 'subagent'),
+          message('a2', 'assistant', model: 'kiln-model'),
+        ]),
+      ).deepEquals({
+        'q': null,
+        'a1': null,
+        's1': null,
+        'a2': ['a1', 'a2'],
+      });
+    });
+
+    test('an answer with versions keeps its own row', () {
+      check(
+        parts([
+          message('q', 'user'),
+          message('a0', 'assistant'),
+          message('a1', 'assistant', versioned: true),
+        ]),
+      ).deepEquals({
+        'q': null,
+        'a0': ['a0'],
+        'a1': ['a1'],
+      });
+    });
+
+    test('an ordinary answer has a row of its own, as does the next', () {
+      check(
+        parts([
+          message('q1', 'user'),
+          message('a', 'assistant'),
+          message('q2', 'user'),
+          message('b', 'assistant'),
+        ]),
+      ).deepEquals({
+        'q1': null,
+        'a': ['a'],
+        'q2': null,
+        'b': ['b'],
+      });
+    });
+
+    test('an older page is placed in the window it joins: an answer running '
+        'on past its edge is not owned at the edge', () {
+      final q = message('q', 'user');
+      final a1 = message('a1', 'assistant');
+      final a2 = message('a2', 'assistant');
+      check(parts([q, a1], within: [q, a1, a2]))
+          .deepEquals({'q': null, 'a1': null});
+    });
+  });
 }
 
 Iterable<Map<String, dynamic>> _cases(String name) {

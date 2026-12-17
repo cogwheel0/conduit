@@ -1,0 +1,417 @@
+//! One action row per answer: what the rows draw, and what the chat's
+//! commands act on, as the daemon places an answer of several messages.
+
+use super::*;
+
+fn owning(mut m: ChatMessageDto, parts: &[&str]) -> ChatMessageDto {
+    m.answer_parts = Some(parts.iter().map(|p| p.to_string()).collect());
+    m
+}
+
+/// A Hermes turn of three messages after an earlier answer, as the daemon
+/// sends it: each answer's row is its last part's.
+fn chat_with_a_turn_of_three() -> Vec<ChatMessageDto> {
+    vec![
+        message("q0", "user", "Is the harbour open?"),
+        owning(message("a0", "assistant", "It is."), &["a0"]),
+        message("q1", "user", "Plot the tide."),
+        message("a1", "assistant", "Reading the gauge."),
+        message("a2", "assistant", "High water at noon."),
+        owning(
+            message("a3", "assistant", "Low water at six."),
+            &["a1", "a2", "a3"],
+        ),
+    ]
+}
+
+fn item(store: &Entity<ChatStore>, row: usize, cx: &mut TestAppContext) -> RowItem {
+    store.read_with(cx, |s, _| s.item(Row::Stored(row)).unwrap())
+}
+
+const WHOLE: &str = "Reading the gauge.\n\nHigh water at noon.\n\nLow water at six.";
+
+#[gpui_kit::test]
+fn an_answer_of_several_messages_has_one_row_on_its_last_part(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    assert_eq!(item(&store, 1, cx).group, AnswerGroup::Alone);
+    for part in [3, 4] {
+        assert_eq!(
+            item(&store, part, cx).group,
+            AnswerGroup::Part { owner: "a3".into() }
+        );
+    }
+    assert_eq!(
+        item(&store, 5, cx).group,
+        AnswerGroup::Owner {
+            ids: vec!["a1".into(), "a2".into(), "a3".into()],
+            text: WHOLE.into(),
+            markdown: WHOLE.into(),
+        }
+    );
+    // The questions are no answer's.
+    assert_eq!(item(&store, 2, cx).group, AnswerGroup::Alone);
+}
+
+#[gpui_kit::test]
+fn the_pointer_over_any_part_shows_the_answers_row(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    store.update(cx, |s, cx| s.hover_answer("a1", "a3", true, cx));
+    assert!(item(&store, 5, cx).group_hovered);
+    assert!(!item(&store, 1, cx).group_hovered);
+    // Straight on to the next part, its enter before the last one's leave:
+    // the row stays.
+    store.update(cx, |s, cx| s.hover_answer("a2", "a3", true, cx));
+    store.update(cx, |s, cx| s.hover_answer("a1", "a3", false, cx));
+    assert!(item(&store, 5, cx).group_hovered);
+    store.update(cx, |s, cx| s.hover_answer("a2", "a3", false, cx));
+    assert!(!item(&store, 5, cx).group_hovered);
+}
+
+#[gpui_kit::test]
+fn while_the_turn_runs_its_answers_have_no_row(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    // Its third part still streaming: the turn has not ended.
+    messages.last_mut().unwrap().streaming = true;
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    for part in [3, 4, 5] {
+        assert!(item(&store, part, cx).turn_running, "part {part}");
+    }
+    assert!(!item(&store, 1, cx).turn_running);
+}
+
+#[gpui_kit::test]
+fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.last_reply().as_deref(), Some(WHOLE));
+        // Regenerate names the first part: the whole turn is answered again.
+        assert_eq!(s.last_answer_to_regenerate().as_deref(), Some("a1"));
+        // Read Aloud names the part that owns the row: every part is read.
+        assert_eq!(s.last_answer_id().as_deref(), Some("a3"));
+    });
+}
+
+#[gpui_kit::test]
+fn an_answer_alone_is_copied_and_regenerated_as_before(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    messages.truncate(2);
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.last_reply().as_deref(), Some("It is."));
+        assert_eq!(s.last_answer_id().as_deref(), Some("a0"));
+    });
+}
+
+/// Continue Response on the last part: the live words stand in for that
+/// part's, and Copy Last Answer still gives every part.
+#[gpui_kit::test]
+fn copying_while_the_last_part_is_continued_keeps_the_other_parts(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(
+            &Event::TurnDelta(TurnDelta {
+                chat_id: "c1".into(),
+                message_id: "a3".into(),
+                text: "Low water at six, and rising.".into(),
+                reasoning: None,
+                append: None,
+            }),
+            cx,
+        );
+    });
+    store.read_with(cx, |s, _| {
+        assert_eq!(
+            s.last_reply().as_deref(),
+            Some("Reading the gauge.\n\nHigh water at noon.\n\nLow water at six, and rising.")
+        );
+    });
+}
+
+fn delta(id: &str, text: &str) -> Event {
+    Event::TurnDelta(TurnDelta {
+        chat_id: "c1".into(),
+        message_id: id.into(),
+        text: text.into(),
+        reasoning: None,
+        append: None,
+    })
+}
+
+/// The live row Continue Response writes on in its answer's owning part is
+/// still that answer's row: it acts on every part (Copy, Regenerate from
+/// the first), the live words in the owner's place.
+#[gpui_kit::test]
+fn a_continued_owners_live_row_keeps_its_answers_parts(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+    });
+    let live = store.read_with(cx, |s, _| s.item(Row::Live).unwrap());
+    let AnswerGroup::Owner { ids, text, .. } = live.group else {
+        panic!("not its answer's owner");
+    };
+    assert_eq!(ids, ["a1", "a2", "a3"]);
+    assert_eq!(
+        text,
+        "Reading the gauge.\n\nHigh water at noon.\n\nLow water at six, and rising."
+    );
+}
+
+/// A regenerate that writes its new answer under the first part's own id,
+/// as Hermes does, is an answer of its own while it streams: Copy Last
+/// Answer gives its words alone, not joined with the parts it replaces.
+/// So in the window that asked, and in one that only hears the turn.
+#[gpui_kit::test]
+fn copying_while_an_answer_is_regenerated_under_its_first_part_gives_the_new_words(
+    cx: &mut TestAppContext,
+) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "q1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    let (asking, _) = open(&daemon, "c1", cx);
+    let (hearing, _) = open(&daemon, "c1", cx);
+    asking.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    cx.run_until_parked();
+    for store in [&asking, &hearing] {
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&delta("a1", "The gauge reads high water at one."), cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.last_reply().as_deref(),
+                Some("The gauge reads high water at one.")
+            );
+            assert_eq!(s.item(Row::Live).unwrap().group, AnswerGroup::Alone);
+        });
+    }
+}
+
+/// A part's first line keeps its indentation when the parts are joined (an
+/// indented first line is a code block); only blank edge lines and trailing
+/// spaces go.
+#[gpui_kit::test]
+fn joined_parts_keep_their_first_lines_indentation(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    let code = "\n    let tide = 6;\n    let gauge = 2;  \n";
+    messages[3].content = code.into();
+    messages[3].blocks = vec![text_block(code)];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.on::<methods::MessagesAnswerText>(move |params| {
+        let text = match params["messageId"].as_str() {
+            Some("a1") => Some(code),
+            _ => None,
+        };
+        Ok(json!({"text": text}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    const CODE: &str = "    let tide = 6;\n    let gauge = 2;";
+    let AnswerGroup::Owner { text, markdown, .. } = item(&store, 5, cx).group else {
+        panic!("not an answer's owner");
+    };
+    let whole = format!("{CODE}\n\nHigh water at noon.\n\nLow water at six.");
+    assert_eq!(
+        (text.as_str(), markdown.as_str()),
+        (whole.as_str(), whole.as_str())
+    );
+
+    let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
+    let copied = Rc::new(RefCell::new(None));
+    let weak = store.downgrade();
+    cx.update(|cx| {
+        let copied = copied.clone();
+        crate::views::chat::actions::with_stored_text(
+            &weak,
+            "a3",
+            &parts,
+            "drawn words".into(),
+            cx,
+            move |text, _| *copied.borrow_mut() = Some(text),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(copied.borrow().as_deref(), Some(whole.as_str()));
+}
+
+/// A whole answer copied as Markdown, or shared, is every part's words as
+/// stored (no escaping, no citation links), joined; a part with none stored
+/// gives its text blocks' Markdown.
+#[gpui_kit::test]
+fn a_whole_answer_as_markdown_is_every_parts_stored_words(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    messages[3].blocks = vec![text_block("About \\$5 at the shop [1](conduit-cite:1).")];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.on::<methods::MessagesAnswerText>(|params| {
+        let text = match params["messageId"].as_str() {
+            Some("a1") => Some("About $5 at the shop [1]."),
+            Some("a3") => Some("Low water at six."),
+            _ => None,
+        };
+        Ok(json!({"text": text}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
+    let copied = Rc::new(RefCell::new(None));
+    let weak = store.downgrade();
+    cx.update(|cx| {
+        let copied = copied.clone();
+        crate::views::chat::actions::with_stored_text(
+            &weak,
+            "a3",
+            &parts,
+            "drawn words".into(),
+            cx,
+            move |text, _| *copied.borrow_mut() = Some(text),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        copied.borrow().as_deref(),
+        Some("About $5 at the shop [1].\n\nHigh water at noon.\n\nLow water at six.")
+    );
+}
+
+/// A whole answer copied as Markdown while Continue Response writes its
+/// last part: a part whose stored words can't be read gives its Markdown as
+/// drawn, the live words' for that part, not the stored copy's older ones.
+#[gpui_kit::test]
+fn a_continued_answers_markdown_falls_back_to_the_live_words(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.on::<methods::MessagesAnswerText>(|_| {
+        Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::INVALID_PARAMS,
+            "no",
+        ))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let rising = "Low water at six, and **rising**.";
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+        s.on_event(&blocks("c1", "a3", vec![text_block(rising)]), cx);
+    });
+    let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
+    let copied = Rc::new(RefCell::new(None));
+    let weak = store.downgrade();
+    cx.update(|cx| {
+        let copied = copied.clone();
+        crate::views::chat::actions::with_stored_text(
+            &weak,
+            "a3",
+            &parts,
+            "drawn words".into(),
+            cx,
+            move |text, _| *copied.borrow_mut() = Some(text),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        copied.borrow().as_deref(),
+        Some(format!("Reading the gauge.\n\nHigh water at noon.\n\n{rising}").as_str())
+    );
+}
+
+/// A row the pointer is over whose place in its answer changes (the answer
+/// grows, so the row becomes an earlier part, or another answer's) moves its
+/// hover: off the row it left, on to the one it is now part of.
+#[test]
+fn a_hovered_row_that_changes_answer_moves_its_hover() {
+    let part = |owner: &str| AnswerGroup::Part {
+        owner: owner.into(),
+    };
+    let owner = AnswerGroup::Owner {
+        ids: vec![],
+        text: String::new(),
+        markdown: String::new(),
+    };
+    // Alone, then the answer grows past it: on, for its new owner.
+    assert_eq!(
+        hover_moves(("a1", &AnswerGroup::Alone), ("a1", &part("a2"))),
+        vec![("a1".to_string(), "a2".to_string(), true)]
+    );
+    // From one owner to another.
+    assert_eq!(
+        hover_moves(("a1", &part("a2")), ("a1", &part("a3"))),
+        vec![
+            ("a1".to_string(), "a2".to_string(), false),
+            ("a1".to_string(), "a3".to_string(), true)
+        ]
+    );
+    // A part that becomes its answer's owner: off.
+    assert_eq!(
+        hover_moves(("a2", &part("a3")), ("a2", &owner)),
+        vec![("a2".to_string(), "a3".to_string(), false)]
+    );
+    // Nothing changed: nothing moves.
+    assert!(hover_moves(("a1", &part("a2")), ("a1", &part("a2"))).is_empty());
+}
+
+/// An older page that sends an answer's owner again with every part, as the
+/// daemon does when the page brings earlier parts: the held owner takes it,
+/// in place, and its row acts on them all.
+#[gpui_kit::test]
+fn an_older_page_moves_a_held_owners_row_over_every_part(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut initial = chat(
+        "local:hermes_s1",
+        vec![
+            message("a3", "assistant", "Low water at six."),
+            owning(message("a4", "assistant", "Slack water."), &["a3", "a4"]),
+        ],
+    );
+    initial.chat.as_mut().unwrap().has_older = true;
+    daemon.returns::<methods::ChatsGet>(initial);
+    daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+        messages: vec![
+            message("q1", "user", "Plot the tide."),
+            message("a1", "assistant", "Reading the gauge."),
+            message("a2", "assistant", "High water at noon."),
+            owning(
+                message("a4", "assistant", "Slack water."),
+                &["a1", "a2", "a3", "a4"],
+            ),
+        ],
+        has_older: true,
+        reset: false,
+    }));
+    let (store, _) = open(&daemon, "local:hermes_s1", cx);
+    store.update(cx, |s, cx| s.load_older(cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        let ids: Vec<&str> = s.messages().iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["q1", "a1", "a2", "a3", "a4"]);
+    });
+    assert_eq!(item(&store, 4, cx).group.parts(), ["a1", "a2", "a3", "a4"]);
+    assert_eq!(
+        item(&store, 3, cx).group,
+        AnswerGroup::Part { owner: "a4".into() }
+    );
+}

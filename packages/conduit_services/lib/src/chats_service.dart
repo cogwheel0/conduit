@@ -66,7 +66,6 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show
         transcriptRowIsSkipped,
         chatModelLookup,
-        messageModelNameFallback,
         assistantContentLooksLikeError;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -93,7 +92,6 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
-import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show kChatParamSystem;
 import 'package:conduit_core/providers/answering_chats.dart';
@@ -146,6 +144,9 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'answer_presentations.dart';
+export 'answer_presentations.dart' show answerModelNameOf;
+import 'folder_summaries.dart';
+export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
@@ -273,39 +274,6 @@ abstract interface class ChatTurns {
     bool wholeWindow = false,
   });
 }
-
-/// [folder] as the sidebar shows it, with whose it is when it is another
-/// user's folder shared with this account (issue #710), and whether chats
-/// may be put in it ([Folder.canWrite]).
-FolderSummary folderSummaryOf(Folder folder) => FolderSummary(
-  id: folder.id,
-  name: folder.name,
-  parentId: folder.parentId,
-  expanded: folder.isExpanded,
-  shared: folder.shared,
-  ownerName: folder.shared ? folder.ownerName : null,
-  canWrite: folder.canWrite,
-  // A curated icon, or any shortcode Open WebUI knows (one chosen on the
-  // web, such as `fire`).
-  icon: folderIconEmoji(folder.meta?['icon']?.toString()),
-);
-
-/// [chats] as `chats.folder` lists the folder [folderId]: each in it (the
-/// server's shared-chats route does not always name the folder) and, when
-/// it is another user's, read-only.
-List<ChatSummary> folderChatSummaries(
-  Iterable<Conversation> chats, {
-  required String folderId,
-  required String? currentUserId,
-  ChatMenuAbilities Function(Conversation chat)? menu,
-}) => <ChatSummary>[
-  for (final chat in chats)
-    chatSummaryOf(
-      chat.folderId == null ? chat.copyWith(folderId: folderId) : chat,
-      currentUserId: currentUserId,
-      menu: menu?.call(chat) ?? const ChatMenuAbilities(),
-    ),
-];
 
 /// Implements `chats.*` over the core's conversation providers.
 ///
@@ -696,14 +664,35 @@ final class ChatsService {
       final messages = page.reset
           ? turns?.openMessages(id) ?? page.messages
           : page.messages;
+      final hermes = _hermes.chatState(sessionId);
+      // The window the page joined: the chat's open scope when a window
+      // shows it, else the transcript the service keeps, the page added.
+      final window = page.reset
+          ? null
+          : turns?.openMessages(id) ?? await _hermes.transcript(sessionId);
+      // An answer the page brings earlier parts of, whose row's owner the
+      // window holds already: that owner goes again, acting on them all.
+      final owners = window == null
+          ? const <String>{}
+          : ownersAcross(
+              messages,
+              _answerParts(window, botTitle: hermes.bot?.title),
+            );
+      Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(
+        of,
+        chatId: id,
+        hermes: hermes,
+        abilities: _hermes.abilities(sessionId),
+        includesLatest: page.reset || of == window,
+        within: of == window ? null : window,
+      );
       return ChatOlderResult(
-        messages: await _messages(
-          messages,
-          chatId: id,
-          hermes: _hermes.chatState(sessionId),
-          abilities: _hermes.abilities(sessionId),
-          includesLatest: page.reset,
-        ),
+        messages: [
+          ...await read(messages),
+          if (owners.isNotEmpty)
+            for (final m in await read(window!))
+              if (owners.contains(m.id)) m,
+        ],
         hasOlder: page.hasOlder,
         reset: page.reset,
       );
@@ -1827,18 +1816,25 @@ final class ChatsService {
     String messageId,
   ) async {
     final List<core.ChatMessage> messages;
+    String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
       messages = await _hermes.transcript(sessionId);
+      botTitle = _hermes.chatState(sessionId).bot?.title;
     } else if (_temporary.contains(chatId)) {
       messages = _temporary.transcript(chatId);
     } else if (mutations.isSharedLinkChatId(chatId)) {
       messages = _sharedMessages(chatId);
     } else {
-      messages = (await _load(chatId)).messages;
+      final conversation = await _load(chatId);
+      messages = conversation.messages;
+      botTitle = chatHermesBotPresentation(conversation)?.title;
     }
+    // A grouped answer is read whole, from its row's part, as the phone does.
+    final parts = _answerParts(messages, botTitle: botTitle)[messageId];
     for (final message in messages) {
       if (message.id == messageId) {
-        return (content: message.content, model: message.model);
+        final whole = wholeAnswerText(messages, parts);
+        return (content: whole ?? message.content, model: message.model);
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
@@ -3285,6 +3281,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
+    List<core.ChatMessage>? within,
   }) async {
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
@@ -3358,10 +3355,7 @@ final class ChatsService {
       messages: messages,
       models: catalog,
       abilities: abilities,
-      lookup: chatModelLookup(
-        catalog,
-        directModelRegistry: _container.read(directModelRegistryProvider),
-      ),
+      lookup: _lookup(catalog),
       botTitle:
           hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title,
       readOnly: readOnly || (hermes?.readOnly ?? false),
@@ -3370,6 +3364,11 @@ final class ChatsService {
       answering: answering || (turns?.isRunning(chatId) ?? false),
       mergeTarget: turns?.mergeTarget(chatId),
       chatModel: conversation?.model,
+    );
+    final parts = _answerParts(
+      messages,
+      botTitle: answers.botTitle,
+      within: within,
     );
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
@@ -3381,6 +3380,7 @@ final class ChatsService {
           conversation: conversation,
           models: models,
           queued: queued[messages[i].id],
+          answerParts: parts[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
           parsedMessage: messageEntryIndex[i] >= 0
@@ -3392,6 +3392,28 @@ final class ChatsService {
           ],
         ),
     ];
+  }
+
+  Map<String, Model>? _lookup(List<Model> catalog) => chatModelLookup(
+    catalog,
+    directModelRegistry: _container.read(directModelRegistryProvider),
+  );
+
+  /// The parts each answer's row acts on ([answerPartsOf]), its model names
+  /// resolved as the row shows them: `chats.get` and Read Aloud both ask.
+  Map<String, List<String>> _answerParts(
+    List<core.ChatMessage> messages, {
+    required String? botTitle,
+    List<core.ChatMessage>? within,
+  }) {
+    final catalog = _catalog();
+    return answerPartsOf(
+      messages,
+      models: catalog,
+      lookup: _lookup(catalog),
+      botTitle: botTitle,
+      within: within,
+    );
   }
 
   List<Model> _catalog() {
@@ -3410,6 +3432,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
+    List<String>? answerParts,
     required List<core.ChatSourceReference> carriedHere,
     required List<List<core.ChatSourceReference>> versionsCarried,
     required ParsedBlocks? parsedMessage,
@@ -3436,6 +3459,7 @@ final class ChatsService {
     return ChatMessageDto(
       id: message.id,
       role: message.role,
+      answerParts: answerParts,
       content: message.content,
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,
@@ -3545,9 +3569,6 @@ final class ChatsService {
     }
   }
 }
-
-String? answerModelNameOf(core.ChatMessage message) =>
-    messageModelNameFallback(message);
 
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();
