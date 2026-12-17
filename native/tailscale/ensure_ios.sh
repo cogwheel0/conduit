@@ -1,0 +1,69 @@
+#!/bin/bash
+# Keeps ios/Frameworks/ConduitTailscale.xcframework current and writes
+# ios/Frameworks/ConduitTailscale.xcconfig, which ios/Flutter/Debug.xcconfig
+# and Release.xcconfig include to link it. Neither file is tracked.
+#
+# The Runner scheme runs this as a build pre-action, before Xcode reads the
+# xcconfigs, so the same build links what it made; CI runs it as a step.
+# A pre-action's output is not in the build log: see ConduitTailscale.log.
+#
+# CONDUIT_SKIP_TAILSCALE=1, or no Go toolchain and no library built before,
+# leaves the app without the inbuilt Tailscale.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+out_dir="$(cd "$here/../.." && pwd)/ios/Frameworks"
+xcfw="$out_dir/ConduitTailscale.xcframework"
+xcconfig="$out_dir/ConduitTailscale.xcconfig"
+mkdir -p "$out_dir"
+exec > >(tee "$out_dir/ConduitTailscale.log") 2>&1
+
+write_xcconfig() {
+  local next="$xcconfig.$$"
+  {
+    echo '// Written by native/tailscale/ensure_ios.sh. Not tracked.'
+    if [ "$1" = link ]; then
+      local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv -Wl,-u,_conduit_ts_start -Wl,-u,_conduit_ts_status -Wl,-u,_conduit_ts_logout -Wl,-u,_conduit_ts_stop -Wl,-u,_conduit_ts_free_string -Wl,-u,_conduit_ts_version'
+      echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64\" $common"
+      echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphonesimulator*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64-simulator\" $common"
+    fi
+  } > "$next"
+  # Rewritten only when it changes, so Xcode sees no new settings.
+  if cmp -s "$next" "$xcconfig"; then rm -f "$next"; else mv "$next" "$xcconfig"; fi
+}
+
+if [ "${CONDUIT_SKIP_TAILSCALE:-}" = 1 ]; then
+  echo 'CONDUIT_SKIP_TAILSCALE=1: building without the inbuilt Tailscale.'
+  write_xcconfig skip
+  exit 0
+fi
+
+stale=1
+if [ -d "$xcfw" ] && [ -z "$(find "$here" -maxdepth 1 \( -name '*.go' -o -name go.mod -o -name go.sum -o -name build.sh \) -newer "$xcfw" -print -quit)" ]; then
+  stale=0
+fi
+
+if [ "$stale" = 1 ]; then
+  # Xcode gives a pre-action a short PATH, without Homebrew's.
+  go_bin="${GO:-}"
+  if [ -z "$go_bin" ]; then
+    for candidate in /opt/homebrew/bin/go /usr/local/go/bin/go /usr/local/bin/go "$(command -v go || true)"; do
+      if [ -n "$candidate" ] && [ -x "$candidate" ]; then go_bin="$candidate"; break; fi
+    done
+  fi
+  if [ -n "$go_bin" ] && [ -x "$go_bin" ]; then
+    echo "Building ConduitTailscale.xcframework with $go_bin..."
+    # Built aside and moved in whole, so a failed build leaves the last
+    # good library, and a failure fails the build that ran this.
+    staging="$(mktemp -d "$out_dir/.staging.XXXXXX")"
+    trap 'rm -rf "$staging"' EXIT
+    GO="$go_bin" bash "$here/build.sh" ios "$staging"
+    rm -rf "$xcfw"
+    mv "$staging/ConduitTailscale.xcframework" "$xcfw"
+  elif [ -d "$xcfw" ]; then
+    echo 'Go toolchain not found; linking the ConduitTailscale.xcframework built before, older than its sources.'
+  else
+    echo 'Go toolchain not found; building without the inbuilt Tailscale.'
+  fi
+fi
+
+if [ -d "$xcfw" ]; then write_xcconfig link; else write_xcconfig skip; fi

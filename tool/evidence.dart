@@ -109,8 +109,9 @@ Inputs desktopWorkflowFilter(String desktopYaml) {
 /// filter), the Mac app from the Desktop workflow's and conduitd's.
 ///
 /// The phone builds also read what those filters leave out: the notices
-/// pubspec.yaml bundles as an asset, and on iOS the Go sources ios/Podfile
-/// builds into ConduitTailscale.xcframework (the `android` filter has them).
+/// pubspec.yaml bundles as an asset, and on iOS the Go sources the Runner
+/// scheme builds into ConduitTailscale.xcframework (the `android` filter has
+/// them).
 Map<String, Inputs> targetInputs({
   required String ciYaml,
   required String desktopYaml,
@@ -274,11 +275,6 @@ List<String> staleness(
         'input files changed since:',
     for (final path in changed.take(limit)) '  $path',
     if (changed.length > limit) '  and ${changed.length - limit} more',
-    // BUILDING.md: iOS rebuilds the Go library only during `pod install`.
-    if (target == 'ios-sim' &&
-        changed.any((path) => path.startsWith('native/tailscale/')))
-      'native/tailscale changed, which the build alone does not pick up. '
-          'First run:\n  native/tailscale/build.sh ios',
     ...rebuild,
     'Then run `dart run tool/evidence.dart built $target`.',
   ];

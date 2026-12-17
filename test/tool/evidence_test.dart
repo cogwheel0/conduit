@@ -64,7 +64,7 @@ void main() {
       check(ios.matches('.github/actions/sqlite3-library/action.yml'))
           .isFalse();
       check(ios.matches('android/app/build.gradle.kts')).isFalse();
-      // What ios/Podfile builds in and pubspec.yaml bundles.
+      // What the Runner scheme builds in and pubspec.yaml bundles.
       check(ios.matches('native/tailscale/bridge.go')).isTrue();
       check(ios.matches('native/tailscale/build.sh')).isTrue();
       check(ios.matches('THIRD_PARTY_NOTICES.md')).isTrue();
@@ -222,13 +222,14 @@ void main() {
       check(lines).contains('  ${rebuildCommands['ios-sim']}');
       check(lines.join('\n')).not((it) => it.contains('build.sh'));
 
-      // The Go library is rebuilt by its own script, not by the app's build.
+      // The app's build rebuilds the Go library (its scheme's pre-action).
       final go = staleness(
         'ios-sim',
         const Receipt('ios-sim', '0123456789abcdef', 'h', files),
         {...files, 'native/tailscale/bridge.go': '1'},
       );
-      check(go.join('\n')).contains('native/tailscale/build.sh ios');
+      check(go).contains('  native/tailscale/bridge.go (added)');
+      check(go.join('\n')).not((it) => it.contains('build.sh'));
     });
   });
 
