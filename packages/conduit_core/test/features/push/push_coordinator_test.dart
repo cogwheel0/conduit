@@ -72,7 +72,7 @@ void main() {
       check(owuiSub.events).deepEquals(['reply', 'reply_failed', 'channel']);
       check(owuiSub.origin).equals(PushOrigin.conduit);
       check(h.server(_hermes).subscriptions.values.single.events)
-          .deepEquals(['reply', 'reply_failed', 'cron']);
+          .deepEquals(['reply', 'reply_failed', 'cron', 'cron_failed']);
       check(h.record(_owui.scope).verifiedAt).isNotNull();
       // Push on turns notifications on.
       check(h.settings.state.notificationsEnabled).isTrue();
@@ -527,11 +527,11 @@ void main() {
       );
       List<String> events(PushTarget t) =>
           h.server(t).subscriptions.values.single.events;
-      await h.until(() => [_owui, _hermes].every((t) => events(t).length == 1));
-      check(events(_owui)).deepEquals(['cron']);
-      check(events(_hermes)).deepEquals(['cron']);
+      await h.until(() => [_owui, _hermes].every((t) => events(t).length == 2));
+      check(events(_owui)).deepEquals(['cron', 'cron_failed']);
+      check(events(_hermes)).deepEquals(['cron', 'cron_failed']);
       check(h.server(_owui).tests).equals(1);
-      check(h.record(_owui.scope).events).isNotNull().deepEquals(['cron']);
+      check(h.record(_owui.scope).events).isNotNull().deepEquals(events(_owui));
     });
 
     test('the origin choice reaches the server', () async {
@@ -1790,9 +1790,9 @@ void main() {
       final config = h.platform.config!;
       check(config.enabled).isTrue();
       check(config.sound).isTrue();
-      check(
-        config.enabledKinds,
-      ).deepEquals('reply reply_failed channel cron test waiting'.split(' '));
+      check(config.enabledKinds).deepEquals(
+        'reply reply_failed channel cron cron_failed test waiting'.split(' '),
+      );
       check(config.scopeLabels).deepEquals({
         _owui.scope: 'ada@example.com',
         _hermes.scope: 'Home Hermes',
@@ -1807,13 +1807,13 @@ void main() {
       await pumpEventQueue();
       // The account's scheduled tasks are off until turned on, Hermes's on.
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_owui.scope: ['cron'], _hermes.scope: ['channel']});
+          .deepEquals({_owui.scope: _tasks, _hermes.scope: ['channel']});
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
       await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
       h.settings.set(h.settings.state.copyWith(notificationScheduledEnabled: false));
       await pumpEventQueue();
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_hermes.scope: ['channel', 'cron']});
+          .deepEquals({_hermes.scope: ['channel', ..._tasks]});
     });
 
     test('one target shows no label', () async {

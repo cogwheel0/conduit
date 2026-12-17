@@ -13,8 +13,9 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "test", "waiting")
+KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
 SOURCES = ("owui", "hermes")
+_NO_BODY = ("waiting", "cron_failed")
 ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
@@ -138,9 +139,10 @@ def build(
         "src": src,
         "ids": {key: str(value) for key, value in ids.items() if key in ID_KEYS and value is not None},
         "t": clip(title, TITLE_LIMIT),
-        # A waiting prompt's text never leaves the server (PROTOCOL section 2):
-        # whatever a sender passes, the body is empty, and the push still goes.
-        "b": "" if kind == "waiting" else clip(clean_text(body) if clean else body, BODY_LIMIT),
+        # A waiting prompt's text, and a failed task's error, never leave the
+        # server (PROTOCOL section 2): whatever a sender passes, the body is
+        # empty, and the push still goes.
+        "b": "" if kind in _NO_BODY else clip(clean_text(body) if clean else body, BODY_LIMIT),
         "ts": int(ts if ts is not None else time.time()),
         "dk": dedup_key,
     }
