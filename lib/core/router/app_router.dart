@@ -209,7 +209,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 final channelId = state.pathParameters['id']!;
                 return _buildNoTransitionPage(
                   state: state,
-                  child: ChannelPage(channelId: channelId),
+                  child: ChannelPage(
+                    channelId: channelId,
+                    openThreadId: state.uri.queryParameters['thread'],
+                    openThreadTap: state.uri.queryParameters['tap'],
+                  ),
                 );
               },
             ),

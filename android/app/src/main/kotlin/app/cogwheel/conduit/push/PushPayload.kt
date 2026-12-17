@@ -37,9 +37,11 @@ data class PushPayload(
         const val KIND_CRON = "cron"
         const val KIND_TEST = "test"
         const val KIND_WAITING = "waiting"
+        const val KIND_CRON_FAILED = "cron_failed"
         const val KIND_CALENDAR = "calendar"
         val KINDS = setOf(
-            KIND_REPLY, KIND_REPLY_FAILED, KIND_CHANNEL, KIND_CRON, KIND_TEST, KIND_WAITING, KIND_CALENDAR,
+            KIND_REPLY, KIND_REPLY_FAILED, KIND_CHANNEL, KIND_CRON, KIND_CRON_FAILED, KIND_TEST, KIND_WAITING,
+            KIND_CALENDAR,
         )
 
         /**

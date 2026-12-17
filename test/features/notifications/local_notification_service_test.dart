@@ -97,6 +97,13 @@ void main() {
           l10n,
         ),
       ).equals(l10n.notificationDefaultTitle);
+      // An unnamed failed task is still a scheduled task, not a message.
+      check(
+        notificationDisplayTitle(
+          untitled(NotificationKind.scheduledTaskFailed),
+          l10n,
+        ),
+      ).equals(l10n.pushCronTitle);
     });
   });
 
@@ -143,6 +150,15 @@ void main() {
       check(
         notificationDisplayTitle(alert, l10n),
       ).equals(l10n.calendarUntitledEvent);
+    });
+
+    test('a failed scheduled task says only that it failed', () {
+      check(
+        notificationDisplayBody(
+          notification(NotificationKind.scheduledTaskFailed, 'Upstream 500'),
+          l10n,
+        ),
+      ).equals(l10n.pushCronFailedBody);
     });
 
     test('a waiting chat says only that it waits, whatever its body', () {

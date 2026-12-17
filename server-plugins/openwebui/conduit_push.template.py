@@ -82,9 +82,10 @@ DEFAULT_EVENTS = ("reply", "reply_failed", "channel")
 # Open WebUI 0.14.0 renamed the reply events, and hands a function the new names.
 _REPLY_FINISHED = ("chat.finished", "chat.response_completed")
 _REPLY_FAILED = ("chat.failed", "chat.response_failed")
-# A scheduled task's run (an Open WebUI automation). A failed run doesn't
-# notify: a cron push can't say it failed, and its error stays here.
+# A scheduled task's run (an Open WebUI automation). A failed run's push
+# carries the task's name only; its error stays here.
 _TASK_FINISHED = "automation.run_completed"
+_TASK_FAILED = "automation.run_failed"
 # A calendar event's alert, for its owner. Open WebUI 0.14.0 renamed it.
 _CALENDAR_ALERT = ("calendar.alert_triggered", "calendar.alert")
 STALE_AFTER_S = 30 * 24 * 3600
@@ -717,8 +718,8 @@ class Event:
             return
         name = name or event.get("event")
         if name not in (
-            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, *_CALENDAR_ALERT, "message.created",
-            "function.valves_updated",
+            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, _TASK_FAILED, *_CALENDAR_ALERT,
+            "message.created", "function.valves_updated",
         ):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
@@ -730,10 +731,11 @@ class Event:
 
         if name in (*_REPLY_FINISHED, *_REPLY_FAILED):
             self._spawn("reply", self._on_chat(function_id, name, data, _from_conduit(request), valves))
-        elif name == _TASK_FINISHED:
+        elif name in (_TASK_FINISHED, _TASK_FAILED):
+            kind = "cron" if name == _TASK_FINISHED else "cron_failed"
             run_id = _text(data.get("run_id")) or _text(event.get("id"))
             if _text(subject.get("id")) and run_id:
-                self._spawn("task", self._on_task(function_id, data, subject["id"], run_id, valves))
+                self._spawn("task", self._on_task(function_id, kind, data, subject["id"], run_id, valves))
         elif name in _CALENDAR_ALERT:
             self._spawn("calendar", self._on_calendar(function_id, data, valves))
         elif name == "message.created":
@@ -824,7 +826,7 @@ class Event:
         await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
 
     async def _on_task(
-        self, function_id: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
+        self, function_id: str, kind: str, data: Dict[str, Any], automation_id: str, run_id: str, valves: Any
     ) -> None:
         from open_webui.models.automations import Automations
 
@@ -834,11 +836,11 @@ class Event:
         if not user_id:
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [sub for sub in self._usable(stored, valves) if "cron" in sub.events]
+        targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
         if not targets:
             return
         note = cp.build(
-            "cron",
+            kind,
             SOURCE,
             ids={"job": automation_id, "run": run_id},
             title=_text(data.get("name")) or _text(_attr(automation, "name")),
@@ -942,7 +944,7 @@ class Event:
         note = cp.build(
             "channel",
             SOURCE,
-            ids={"channel": channel_id, "msg": message_id},
+            ids={"channel": channel_id, "msg": message_id, "thread": thread or None},
             title=title,
             body=_preview(_attr(message, "content") or data.get("content_preview")),
             author=sender or None,

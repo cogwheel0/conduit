@@ -19,6 +19,7 @@ public struct PushPayload: Equatable {
     case replyFailed = "reply_failed"
     case channel
     case cron
+    case cronFailed = "cron_failed"
     case test
     case waiting
     case calendar

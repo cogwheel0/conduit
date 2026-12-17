@@ -137,6 +137,17 @@ def cp1() -> dict:
             ),
         ),
         _case(
+            "owui_channel_thread",
+            "owui_channel",
+            "owui:acct-2",
+            cp.build(
+                "channel", "owui",
+                ids={"channel": "ch-9", "msg": "m-43", "thread": "m-40"},
+                title="#général", body="Count me in",
+                author="Zoë 🦊", dedup_key="channel:ch-9:m-43", group="channel:ch-9", ts=TS,
+            ),
+        ),
+        _case(
             "hermes_reply",
             "hermes",
             "hermes:5d3e8c1a-0b7f-4c2e-9a6d-1f2e3d4c5b6a",
@@ -169,6 +180,18 @@ def cp1() -> dict:
                 ids={"event": "e5a9c1d0", "start": 1760003600000000000},
                 title="Design review", body="",
                 dedup_key="calendar:e5a9c1d0:1760003600000000000", group="calendar:e5a9c1d0", ts=TS,
+            ),
+        ),
+        # A failed run carries the task's name only: the builder drops any body.
+        _case(
+            "owui_cron_failed",
+            "owui_cron_failed",
+            "owui:acct-1",
+            cp.build(
+                "cron_failed", "owui",
+                ids={"job": "7c4e2b9a", "run": "d1f0a3b6"},
+                title="Weekly report", body="",
+                dedup_key="cron:7c4e2b9a:d1f0a3b6", group="cron:7c4e2b9a", ts=TS,
             ),
         ),
         # Encrypted to the debug subscription (the `test` case's keys), so a Debug build decrypts it

@@ -250,6 +250,8 @@ import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads;
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
     show
         HermesPushWatches,
@@ -276,6 +278,7 @@ part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
 part 'chat_hermes_projection_store.dart';
+part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';

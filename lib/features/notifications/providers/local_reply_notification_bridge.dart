@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../services/notification_router.dart';
@@ -16,7 +17,10 @@ part 'local_reply_notification_bridge.g.dart';
 
 /// Notifies about the replies no server pushes about, through the
 /// [NotificationRouter]: Direct ones, which run on this device, and
-/// LibreChat ones.
+/// LibreChat ones. It also raises the alerts for a chat waiting for the
+/// user ([WaitingAlerts]): Hermes, Open WebUI and Direct prompts this app
+/// sees open, still open after their grace, and takes them back once
+/// answered.
 ///
 /// When a reply finishes while the app is in the background, this is what
 /// posts the system notification. In the foreground the router shows a
@@ -38,8 +42,21 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
         .listen(
           (completion) => _route(appNotificationForLibreChatTurn(completion)),
         );
+    final waiting = WaitingAlerts(
+      raise: _route,
+      withdraw: (dedupKey) => unawaited(
+        ref.read(notificationRouterProvider).withdrawWaiting(dedupKey),
+      ),
+    );
+    final prompts = ref
+        .watch(waitingPromptChangesProvider)
+        .stream
+        .listen(waiting.onChange);
+    ref.listen(openWebUiWaitingPromptsProvider, (_, _) {});
     ref.onDispose(direct.cancel);
     ref.onDispose(libreChat.cancel);
+    ref.onDispose(prompts.cancel);
+    ref.onDispose(waiting.dispose);
   }
 
   void _route(AppNotification? notification) {

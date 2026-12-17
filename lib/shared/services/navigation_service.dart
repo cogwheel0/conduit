@@ -47,7 +47,7 @@ class NavigationService {
     _routeRevision += 1;
     _history
       ..clear()
-      ..add(_lastRoute!);
+      ..add(_pageOf(_lastRoute!));
     router.routeInformationProvider.addListener(_handleRouteChanged);
   }
 
@@ -69,7 +69,24 @@ class NavigationService {
     if (route != null) _recordVisit(route);
   }
 
-  static void _recordVisit(String route) {
+  /// [location] as a page back returns to: a channel opened at a thread is
+  /// the channel, so tap after tap on its threads is one visit.
+  static String _pageOf(String location) {
+    final uri = Uri.tryParse(location);
+    if (uri == null || !uri.queryParameters.containsKey('thread')) {
+      return location;
+    }
+    final rest = {...uri.queryParameters}
+      ..remove('thread')
+      ..remove('tap');
+    return Uri(
+      path: uri.path,
+      queryParameters: rest.isEmpty ? null : rest,
+    ).toString();
+  }
+
+  static void _recordVisit(String location) {
+    final route = _pageOf(location);
     final earlier = _history.lastIndexOf(route);
     if (earlier != -1) {
       _history.removeRange(earlier + 1, _history.length);
@@ -100,7 +117,7 @@ class NavigationService {
     final router = _router;
     if (router == null) return;
     final current = currentRoute;
-    final index = current == null ? -1 : _history.lastIndexOf(current);
+    final index = current == null ? -1 : _history.lastIndexOf(_pageOf(current));
     if (index != -1) _history.removeRange(index, _history.length);
     while (_history.isNotEmpty && !_isMainPaneLocation(_history.last)) {
       _history.removeLast();
@@ -254,8 +271,21 @@ class NavigationService {
     return result;
   }
 
-  static void navigateToChannel(String channelId) {
-    router.go('/channel/$channelId');
+  /// Each tap's own number, so a channel page already showing a thread
+  /// opens it again when the same one is tapped.
+  static int _threadTaps = 0;
+
+  /// Opens channel [channelId], at the thread under message [threadId] when
+  /// given.
+  static void navigateToChannel(String channelId, {String? threadId}) {
+    router.go(
+      Uri(
+        path: '/channel/$channelId',
+        queryParameters: threadId == null
+            ? null
+            : {'thread': threadId, 'tap': '${++_threadTaps}'},
+      ).toString(),
+    );
   }
 
   static Future<void> navigateToChat() => navigateTo(Routes.chat);

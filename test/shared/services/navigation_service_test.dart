@@ -53,6 +53,7 @@ void main() {
           Routes.notes,
           Routes.noteEditor,
           Routes.channels,
+          Routes.channel,
           Routes.profile,
         ])
           GoRoute(path: path, builder: (context, state) => const SizedBox()),
@@ -88,6 +89,16 @@ void main() {
     await visit(Routes.notes);
     await visit('/notes/demo');
     await visit(Routes.notes);
+    check(await back()).equals(Routes.chat);
+
+    // A channel opened at its threads, by tap after tap, is one page: back
+    // leaves it, and never reopens a thread.
+    await visit('/channel/general');
+    for (final thread in ['m-1', 'm-1', 'm-2']) {
+      NavigationService.navigateToChannel('design', threadId: thread);
+      await tester.pumpAndSettle();
+    }
+    check(await back()).equals('/channel/general');
     check(await back()).equals(Routes.chat);
   });
 

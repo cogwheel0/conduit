@@ -300,6 +300,7 @@ const _localToggles = [
   'notification-sound',
   'notification-sound-always',
   'notification-chat',
+  'notification-waiting',
   'notification-channel',
   'notification-owui-scheduled',
 ];

@@ -4858,6 +4858,8 @@
   },
   "notificationReplyFailedBody": "Nie udało się dokończyć odpowiedzi.",
   "notificationWaitingBody": "Czeka na Twoją odpowiedź",
+  "notificationWaitingTitle": "Czeka na Ciebie",
+  "notificationWaitingDescription": "Powiadamiaj, gdy czat potrzebuje Twojej zgody lub odpowiedzi, dopóki Conduit działa.",
   "@notificationReplyFailedBody": {
     "description": "Notification body for a reply that failed, when the source gives no detail."
   },
@@ -9714,6 +9716,7 @@
   "pushReplyFailedBody": "Nie udało się dokończyć odpowiedzi.",
   "pushChannelTitle": "Nowa wiadomość",
   "pushCronTitle": "Zadanie zaplanowane",
+  "pushCronFailedBody": "Zaplanowane zadanie nie powiodło się.",
   "pushTestTitle": "Powiadomienia push działają",
   "pushTestBody": "To powiadomienie testowe przyszło z Twojego serwera.",
   "pushWaitingTitle": "Czat czeka",
@@ -9829,7 +9832,7 @@
   "notificationScheduledTitle": "Zaplanowane zadania",
   "notificationScheduledDescription": "Powiadamiaj, gdy zaplanowane zadanie Hermes dostarczy wynik.",
   "notificationOpenWebUiScheduledTitle": "Zaplanowane zadania tego konta",
-  "notificationOpenWebUiScheduledDescription": "Powiadamiaj, gdy zaplanowane zadanie tego konta zostanie pomyślnie wykonane.",
+  "notificationOpenWebUiScheduledDescription": "Powiadamiaj, gdy zaplanowane zadanie tego konta się zakończy lub nie powiedzie.",
   "hermesJobNotifyTitle": "Powiadom mnie",
   "hermesJobNotifyDescription": "Wyślij powiadomienie push, gdy to zadanie dostarczy wynik.",
   "pushAskAdminMessage": "Czy możesz skonfigurować Conduit Push na naszym serwerze Open WebUI? Dzięki temu Conduit może wysyłać powiadomienia push z szyfrowaniem end-to-end. W Panelu administratora → Funkcje zaimportuj {url} i ustaw ID funkcji na {functionId}. Instrukcja: {guide}",

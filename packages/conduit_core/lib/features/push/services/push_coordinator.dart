@@ -2131,10 +2131,10 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        for (final kind in ['cron', 'calendar'])
+        for (final kind in ['cron', 'cron_failed', 'calendar'])
           if (targets.any((t) => _eventsFor(t).contains(kind))) kind,
         'test',
-        'waiting',
+        if (app.notificationWaitingEnabled) 'waiting',
       ],
       disabledScopes: [
         for (final target in targets)
@@ -2158,7 +2158,7 @@ class PushCoordinator extends _$PushCoordinator {
     return [
       if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
       if (openWebUi && app.notificationChannelEnabled) 'channel',
-      if (on(NotificationKind.scheduledTask)) 'cron',
+      if (on(NotificationKind.scheduledTask)) ...['cron', 'cron_failed'],
       // The account's Calendar Reminders choice, as its reminders follow.
       if (openWebUi && on(NotificationKind.calendarAlert)) 'calendar',
     ];

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_tap.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:test/test.dart';
 
@@ -103,6 +104,20 @@ void main() {
       check(n.sourceId).equals('4f1c2a7e');
     });
 
+    test('a reply in a channel thread opens the channel at that thread', () {
+      final n = mapCase('owui_channel_thread');
+      check(n.kind).equals(NotificationKind.channelMessage);
+      check(n.sourceId).equals('ch-9');
+      check(n.threadId).equals('m-40');
+      // The thread reaches the tap, which a notification's payload carries.
+      String? tapped(AppNotification n) =>
+          NotificationTap.tryDecode(NotificationTap.encode(n))!.thread;
+      check(tapped(n)).equals('m-40');
+      // One outside a thread names none.
+      check(mapCase('owui_channel_unicode').threadId).isNull();
+      check(tapped(mapCase('owui_channel_unicode'))).isNull();
+    });
+
     test('a channel message names its author and channel', () {
       final n = mapCase('owui_channel_unicode');
       check(n.kind).equals(NotificationKind.channelMessage);
@@ -180,6 +195,24 @@ void main() {
         appNotificationFromCp1(alert('owui', const {'event': 'e', 'start': 'soon'}),
             scope: 'owui:a'),
       ).isNull();
+    });
+
+    test('a failed scheduled task opens that task, with none of its text', () {
+      final n = mapCase('owui_cron_failed');
+      check(n.kind).equals(NotificationKind.scheduledTaskFailed);
+      check(n.sourceId).equals('7c4e2b9a');
+      check(n.title).equals('Weekly report');
+      check(n.dedupKey).equals('owui:acct-1|cron:7c4e2b9a:d1f0a3b6');
+      final hermes = appNotificationFromCp1({
+        ..._reply(src: 'hermes', ids: const {'job': 'j-1', 'run': 'r-1'}),
+        'k': 'cron_failed',
+        't': 'Backup',
+        'b': 'Upstream said 500',
+        'dk': 'cron:j-1:r-1',
+      }, scope: 'hermes:h')!;
+      check(hermes.kind).equals(NotificationKind.scheduledTaskFailed);
+      check(hermes.sourceId).equals('j-1');
+      check(hermes.body).equals('');
     });
 
     test('an Open WebUI scheduled task opens that task', () {

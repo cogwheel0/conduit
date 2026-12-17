@@ -1907,6 +1907,9 @@ const nativePushResetKeysId = 'push-reset-keys';
 /// Reads the UnifiedPush distributors again after a read that failed.
 const nativePushDistributorsRetryId = 'push-distributors-retry';
 
+/// Control id of the Notifications page's Waiting for You switch.
+const nativeNotificationWaitingId = 'notification-waiting';
+
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the
 /// privacy explainer. Android without a relay points at UnifiedPush; with

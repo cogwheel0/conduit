@@ -7,7 +7,11 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show answerHermesDecision, chatMessagesProvider, pendingHermesDecisionOf;
+    show
+        answerHermesDecision,
+        chatMessagesProvider,
+        closeHermesDecision,
+        pendingHermesDecisionOf;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
@@ -19,6 +23,7 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -505,7 +510,13 @@ void main() {
     // still running, which closed the question while the answer was being
     // confirmed: an ordinary answer came back as settled elsewhere.
     test('a password a running turn asks, answered on the page with its '
-        'chat open, comes back answered', () async {
+        'chat open, comes back answered, and is no longer waiting', () async {
+      final prompts = <WaitingPromptChange>[];
+      final watching = runtime.container
+          .read(waitingPromptChangesProvider)
+          .stream
+          .listen(prompts.add);
+      addTearDown(watching.cancel);
       // The saved question's write takes a turn of the event loop, as a
       // platform write does: the turn hears what the answer sends meanwhile.
       PreferencesStore.debugOverride(
@@ -549,6 +560,71 @@ void main() {
 
       check(took.status).equals(HermesDecisionStatus.answered);
       check(answersSent()).length.equals(1);
+      // Settled now, while the turn runs on: not at its end.
+      final opened = prompts.whereType<WaitingPromptOpened>().single;
+      check(prompts.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+    });
+
+    // Reopened while its turn waits: the question as saved, its own row,
+    // then the running turn's, which asks it again. Closing it on the saved
+    // row settles the running turn's prompt.
+    test('a password asked again on reopening, closed on its saved row, is '
+        'no longer waiting', () async {
+      final prompts = <WaitingPromptChange>[];
+      final watching = runtime.container
+          .read(waitingPromptChangesProvider)
+          .stream
+          .listen(prompts.add);
+      addTearDown(watching.cancel);
+      gateway.answers['config.get'] = (_) => <String, Object?>{
+        'value': 'medium',
+      };
+      final submitted = Completer<void>();
+      gateway.answers['prompt.submit'] = (_) {
+        if (!submitted.isCompleted) submitted.complete();
+        return <String, Object?>{'status': 'streaming'};
+      };
+      await turns.send(SendTurn(chatId: chat.id, text: 'Tidy the shed'));
+      await submitted.future;
+      await pumpEventQueue();
+      final shown = runtime.container.read(chatMessagesProvider);
+      final saved = hermesPendingDesktopDecisionMessages(
+        <HermesPendingDesktopDecision>[
+          HermesPendingDesktopDecision(
+            origin: gateway.baseUrl,
+            storedSessionId: 'stored-1',
+            runtimeId: 'rt-stored-1',
+            requestId: 'srq-9',
+            kind: HermesPendingDesktopDecisionKind.sudo,
+            expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 5)),
+            prompt: 'Password for the demo box',
+          ),
+        ],
+        modelId: 'hermes:agent:demo',
+      ).single;
+      runtime.container.read(chatMessagesProvider.notifier).setMessages([
+        ...shown.take(shown.length - 1),
+        saved,
+        shown.last,
+      ]);
+      gateway
+        ..event('rt-stored-1', 'message.start', const <String, Object?>{})
+        ..serverRequest('srq-9', 'sudo', const <String, Object?>{
+          'session_id': 'rt-stored-1',
+          'command': 'Password for the demo box',
+        });
+      await pumpEventQueue();
+      final opened = prompts.whereType<WaitingPromptOpened>().single;
+
+      closeHermesDecision(runtime.container, saved.id, 'srq-9');
+
+      check(prompts.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
     });
 
     test('an MCP set-up waiting in the app\'s chat is put to the page as a '
@@ -945,6 +1021,7 @@ final class _ChangingConfig extends HermesConfigController {
     enabled: true,
     baseUrl: 'https://hermes.example',
     mode: HermesBackendMode.desktopGateway,
+    connectionId: 'conn-demo',
   );
 
   @override

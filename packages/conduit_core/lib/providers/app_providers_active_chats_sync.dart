@@ -126,6 +126,11 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   int _seq = 0;
   final Map<String, int> _changedAt = {};
 
+  /// Whether the set holds a list the server gave ([setAll] with `since`)
+  /// since it was last cleared, not only the events heard before it.
+  bool get loaded => _loaded;
+  bool _loaded = false;
+
   /// Records whether [chatId] waits for an approval.
   void set(String chatId, {required bool pending}) {
     _changedAt[chatId] = ++_seq;
@@ -142,9 +147,11 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   void setAll(Set<String> chatIds, {int? since}) {
     if (since == null) {
       _changedAt.clear();
+      _loaded = false;
       state = chatIds;
       return;
     }
+    _loaded = true;
     final next = <String>{
       for (final id in chatIds)
         if ((_changedAt[id] ?? 0) <= since) id,

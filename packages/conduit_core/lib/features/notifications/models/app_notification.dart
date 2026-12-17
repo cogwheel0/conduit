@@ -43,6 +43,11 @@ enum NotificationKind {
   @JsonValue('scheduled_task')
   scheduledTask,
 
+  /// A scheduled task's run failed. It names the task only: the error stays
+  /// on the server, and the device writes the line it shows.
+  @JsonValue('scheduled_task_failed')
+  scheduledTaskFailed,
+
   /// A test push that proves a subscription works. Never shown by the router.
   @JsonValue('push_test')
   pushTest,
@@ -66,6 +71,7 @@ extension NotificationKindWireName on NotificationKind {
     NotificationKind.channelMessage => 'channel_message',
     NotificationKind.replyFailed => 'reply_failed',
     NotificationKind.scheduledTask => 'scheduled_task',
+    NotificationKind.scheduledTaskFailed => 'scheduled_task_failed',
     NotificationKind.pushTest => 'push_test',
     NotificationKind.chatWaiting => 'chat_waiting',
     NotificationKind.calendarAlert => 'calendar_alert',
@@ -119,6 +125,10 @@ sealed class AppNotification with _$AppNotification {
     /// double-notifies, and matches the key a push for the same event builds,
     /// so the two never duplicate each other.
     required String dedupKey,
+
+    /// The thread a channel message is in: the id of the message the thread
+    /// is under, so a tap opens the channel there. Null outside a thread.
+    String? threadId,
 
     /// The conversation this belongs to, for grouping (`chat:<chatId>`,
     /// `channel:<channelId>`, `hermes:<sessionId>`, `cron:<jobId>`), when

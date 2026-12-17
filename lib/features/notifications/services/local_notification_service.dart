@@ -460,6 +460,14 @@ class LocalNotificationService
     ];
   }
 
+  @override
+  Future<void> cancel(int id, {required String tag}) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!_initialized) await initialize();
+    // [show] posts under the dedup key as Android's tag; iOS has none.
+    await _plugin.cancel(id: id, tag: tag);
+  }
+
   /// Unschedules the reminder scheduled under [id].
   @override
   Future<void> cancelScheduled(int id) async {
@@ -558,6 +566,7 @@ String notificationDisplayTitle(
 ) => switch (notification.kind) {
   _ when notification.title.isNotEmpty => notification.title,
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
+  NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,
   NotificationKind.calendarAlert => l10n.calendarUntitledEvent,
   _ => l10n.notificationDefaultTitle,
 };
@@ -571,6 +580,7 @@ String notificationDisplayBody(
   AppLocalizations l10n,
 ) => switch (notification.kind) {
   NotificationKind.chatWaiting => l10n.notificationWaitingBody,
+  NotificationKind.scheduledTaskFailed => l10n.pushCronFailedBody,
   NotificationKind.calendarAlert => _calendarStartsAt(notification, l10n),
   NotificationKind.replyFailed when notification.body.isEmpty =>
     l10n.notificationReplyFailedBody,
