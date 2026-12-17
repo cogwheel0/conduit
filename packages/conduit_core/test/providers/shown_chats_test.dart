@@ -225,27 +225,31 @@ void main() {
     expect(socket.reads, <String>['chat-s', 'chat-s']);
   });
 
-  test(
-    'a chat no view shows keeps its mark: one left, or never shown',
-    () async {
-      await seedRead(serverDb, 'chat-a');
-      await seedRead(serverDb, 'chat-b');
-      final container = await signedIn();
-      final shown = container.read(shownChatsProvider.notifier)
-        ..show('main', 'chat-a');
+  test('a chat no view shows keeps its mark: one left, or never shown, until '
+      'it shows again', () async {
+    await seedRead(serverDb, 'chat-a');
+    await seedRead(serverDb, 'chat-b');
+    final container = await signedIn();
+    final shown = container.read(shownChatsProvider.notifier)
+      ..show('main', 'chat-a');
 
-      await serverSaved(serverDb, 'chat-b', 160);
-      await settled(serverDb);
-      expect(await storedRead(serverDb, 'chat-b'), 100);
+    await serverSaved(serverDb, 'chat-b', 160);
+    await settled(serverDb);
+    expect(await storedRead(serverDb, 'chat-b'), 100);
 
-      // An answer that finishes once the chat is no longer on screen.
-      shown.show('main', null);
-      await serverSaved(serverDb, 'chat-a', 170);
-      await settled(serverDb);
-      expect(await storedRead(serverDb, 'chat-a'), 100);
-      expect(socket.reads, isEmpty);
-    },
-  );
+    // An answer that finishes once the chat is no longer on screen.
+    shown.show('main', null);
+    await serverSaved(serverDb, 'chat-a', 170);
+    await settled(serverDb);
+    expect(await storedRead(serverDb, 'chat-a'), 100);
+    expect(socket.reads, isEmpty);
+
+    // Another page over the chat closes (#1814): it is read up to the
+    // answer that finished under it, here and on the server.
+    shown.show('main', 'chat-a');
+    expect(await storedReadThrough(serverDb, 'chat-a', 170), greaterThan(169));
+    expect(socket.reads, <String>['chat-a']);
+  });
 
   test('each view shows its own chat', () async {
     await seedRead(serverDb, 'chat-a');
@@ -264,6 +268,67 @@ void main() {
     await settled(serverDb);
     expect(await storedRead(serverDb, 'chat-q'), 100);
     expect(socket.reads, <String>['chat-a']);
+  });
+
+  // What is on screen decides alerts too (#1814): a temporary chat or a
+  // Hermes session shows apart, with nothing stored to read.
+  test('a temporary chat or a Hermes session on screen shows apart from the '
+      'chats to read, until its view shows something else', () async {
+    final container = await signedIn();
+    final shown = container.read(shownChatsProvider.notifier)
+      ..show('main', 'local:temp-1')
+      ..show('quick-ask', 'local:hermes_s-1');
+    expect(container.read(shownChatsProvider), isEmpty);
+    expect(container.read(shownTemporaryChatsProvider), {
+      'main': 'local:temp-1',
+    });
+    expect(container.read(shownHermesSessionsProvider), {'quick-ask': 's-1'});
+
+    shown
+      ..show('main', null)
+      ..show('quick-ask', 'local:temp-2');
+    expect(container.read(shownTemporaryChatsProvider), {
+      'quick-ask': 'local:temp-2',
+    });
+    expect(container.read(shownHermesSessionsProvider), isEmpty);
+  });
+
+  test('a chat on screen before anything stores it stays shown across a '
+      'change of databases, as its page reports nothing new', () async {
+    final unsavedDirect = Conversation(
+      id: 'local:direct-1',
+      title: 'Packing list',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      metadata: const {'backend': kDirectChatBackend},
+    );
+    final newOpenWebUi = withChatStorageProvenance(
+      Conversation(
+        id: 'local:new-1',
+        title: 'Tide tables',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      ChatStorageKind.openWebUi,
+    );
+    final otherDb = AppDatabase(NativeDatabase.memory());
+    addTearDown(otherDb.close);
+    final container = await signedIn();
+    container.read(shownChatsProvider.notifier)
+      ..show('main', conversationScopedId(unsavedDirect))
+      ..show('quick-ask', conversationScopedId(newOpenWebUi));
+    const shown = {'main': 'local:direct-1', 'quick-ask': 'local:new-1'};
+    expect(container.read(shownTemporaryChatsProvider), shown);
+
+    // The session ends and comes back, then another database takes over.
+    final database = container.read(_activeDatabaseProvider.notifier);
+    database.set(null);
+    await container.read(conversationsProvider.future);
+    database.set(serverDb);
+    await container.read(conversationsProvider.future);
+    openWebUiTakesOver(container, 'server', otherDb);
+    await container.read(conversationsProvider.future);
+    expect(container.read(shownTemporaryChatsProvider), shown);
   });
 
   test('two views showing one chat read each change of it once', () async {

@@ -26,6 +26,13 @@ final shownChatsProvider = NotifierProvider<ShownChats, Map<String, String>>(
 final shownHermesSessionsProvider =
     NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
 
+/// The temporary chat each view shows on screen, by view, as [ShownChats] is
+/// told. A temporary chat (a `local:` id, not a Hermes session's) has nothing
+/// stored to read, so [ShownChats] leaves it out; whether it is on screen,
+/// for its alerts, follows this.
+final shownTemporaryChatsProvider =
+    NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
+
 /// The Open WebUI channel each view shows on screen, by view: the channel
 /// page's, while it is visible with the app in front and nothing over it.
 final shownChannelsProvider =
@@ -88,15 +95,18 @@ class ShownChats extends Notifier<Map<String, String>> {
     if (!ref.mounted) return;
     final id = chatId?.trim() ?? '';
     final rawId = ChatStorageIdentity.parse(id).rawId;
+    final hermes = rawId.startsWith(kHermesSessionConversationIdPrefix);
     ref
         .read(shownHermesSessionsProvider.notifier)
         .show(
           view,
-          rawId.startsWith(kHermesSessionConversationIdPrefix) &&
-                  rawId.length > kHermesSessionConversationIdPrefix.length
+          hermes && rawId.length > kHermesSessionConversationIdPrefix.length
               ? rawId.substring(kHermesSessionConversationIdPrefix.length)
               : null,
         );
+    ref
+        .read(shownTemporaryChatsProvider.notifier)
+        .show(view, !hermes && isTemporaryChat(rawId) ? rawId : null);
     final shows = id.isNotEmpty && !isTemporaryChat(rawId);
     if (shows ? state[view] == id : !state.containsKey(view)) return;
     final db = shows
