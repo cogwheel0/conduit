@@ -5634,5 +5634,9 @@
   "subAgentFinished": "Субагент завершил работу",
   "subAgentStopped": "Субагент остановлен",
   "subAgentFailed": "Сбой субагента",
-  "chatTimer": "Таймер"
+  "chatTimer": "Таймер",
+  "commandFinished": "Команда завершена",
+  "commandFailed": "Сбой команды",
+  "commandLost": "Связь с командой потеряна",
+  "commandNoOutput": "Нет вывода"
 }

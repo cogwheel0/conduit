@@ -365,6 +365,16 @@ void main() {
           },
           'timer': {'internal': true, 'type': 'timer', 'timer_id': 'chat-t'},
           'message': {'internal': true, 'type': 'message'},
+          'command result': {
+            'internal': true,
+            'type': 'process',
+            'process_id': 'proc_7f3a',
+          },
+          'merged command results': {
+            'internal': true,
+            'type': 'process',
+            'process_ids': ['proc_a', 'proc_b'],
+          },
         };
         for (final MapEntry(key: name, value: meta) in metas.entries) {
           final db = AppDatabase(NativeDatabase.memory());

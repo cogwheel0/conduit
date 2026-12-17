@@ -2,8 +2,8 @@ import ConduitProtocol
 import ConduitStrings
 
 /// A message Open WebUI's server wrote into the chat (a sub-agent's report,
-/// a timer that fired, a message another chat sent), as its web client draws
-/// it: a quiet disclosure for each row, collapsed, that opens to what it
+/// a timer that fired, a message another chat sent, a command's result), as
+/// its web client draws it: a quiet disclosure for each row, collapsed, that opens to what it
 /// holds, never the user's bubble. Each rides as a `details` block whose
 /// `type` names its kind and outcome, `name` its title and `summary` its
 /// duration; `TranscriptWords.title` words its line.
@@ -25,12 +25,27 @@ enum ServerWrittenRows {
   /// plain text, as the web draws it.
   static func isTimer(_ block: MessageBlockDto) -> Bool { block.type == typePrefix + "timer:" }
 
+  /// Whether `block` is a command's row: its body is the command's output,
+  /// plain text in a fixed width, and it opens even with none.
+  static func isCommand(_ block: MessageBlockDto) -> Bool {
+    block.type?.hasPrefix(typePrefix + "process:") == true
+  }
+
+  /// A command's output up to this many characters is laid out whole and
+  /// sized to fit its box; a longer one (up to 100,000 by the server's
+  /// default) scrolls in a box of its own whose text is laid out where it
+  /// shows.
+  static let outputLaidOutWhole = 4_000
+
+  /// Whether `output` takes the box whose text is laid out where it shows.
+  static func outputScrollsLazily(_ output: String) -> Bool { output.utf16.count > outputLaidOutWhole }
+
   /// The markdown bodies of `row`'s reports and messages that are open
   /// (`open` given an item's id), whose links VoiceOver reaches as actions.
   static func openedMarkdown(_ row: TranscriptRow, open: (String) -> Bool) -> [String] {
     row.parts.enumerated().compactMap { index, part in
       guard case .block(let block) = part, block.type?.hasPrefix(typePrefix) == true, !isTimer(block),
-        open("\(row.id)/p\(index)")
+        !isCommand(block), open("\(row.id)/p\(index)")
       else { return nil }
       return block.body
     }
@@ -52,6 +67,15 @@ enum ServerWrittenRows {
         }
       return [how, title, block.summary ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     case "timer": return "\(strings.chatTimer) · \(body)"
+    case "process":
+      let how =
+        switch tag.dropFirst().first {
+        case "finished": strings.commandFinished
+        case "": strings.commandLost
+        default: strings.commandFailed
+        }
+      let command = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      return [how, command, block.summary ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     // A message, or a kind newer than this app: its title and text.
     default: return "\(title) · \(body)"
     }

@@ -582,6 +582,7 @@ List<ServerWrittenRowDto> serverRowDtos(
         core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
         core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
         core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+        core_rows.ServerWrittenKind.process => ServerWrittenKind.process,
       },
       outcome: switch (row.outcome) {
         null => null,
