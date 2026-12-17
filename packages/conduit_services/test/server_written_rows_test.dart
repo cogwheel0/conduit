@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -199,6 +200,38 @@ void main() {
       's1': null,
       'a2': ['a1', 'a2'],
     });
+  });
+
+  test('Read Aloud reads the parts the row acts on, however the models are '
+      'named', () async {
+    // One model goes by the other's id: the row's model names resolve
+    // through the catalog's lookup, which Read Aloud resolves the same way.
+    owui.models = const <String>['x', 'y'];
+    owui.modelNames = const <String, String>{'x': 'Y', 'y': 'x'};
+    await signIn();
+    await runtime.container.read(modelsProvider.future);
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Harbour count');
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    chat['history'] = <String, dynamic>{
+      'currentId': 'a2',
+      'messages': {
+        for (final m in [
+          msg('q1', null, 'user', 'Count the markers.'),
+          {...msg('a1', 'q1', 'assistant', 'Started.'), 'model': 'x'},
+          {...msg('a2', 'a1', 'assistant', 'Nine so far.'), 'model': 'y'},
+        ])
+          m['id'] as String: m,
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final detail = (await chats.get(chatId))!;
+    check(detail.messages.last.answerParts)
+        .isNotNull()
+        .deepEquals(['a1', 'a2']);
+    check((await chats.answerFor(chatId, 'a2')).content)
+        .equals('Started.\n\nNine so far.');
   });
 
   test('a message the server wrote carries its rows, in the chat and in its '

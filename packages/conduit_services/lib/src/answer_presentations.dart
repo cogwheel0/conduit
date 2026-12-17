@@ -52,6 +52,30 @@ Map<String, List<String>> answerPartsOf(
   };
 }
 
+/// The owners in [parts] (`answerParts` of a window an older [page]
+/// joined) whose rows act on a part of the page, though they are not in it:
+/// their answers run on past the page's edge, so they go again with it.
+Set<String> ownersAcross(
+  List<ChatMessage> page,
+  Map<String, List<String>> parts,
+) {
+  final paged = {for (final m in page) m.id};
+  return {
+    for (final MapEntry(key: owner, value: ids) in parts.entries)
+      if (!paged.contains(owner) && ids.any(paged.contains)) owner,
+  };
+}
+
+/// The words of the answer whose row acts on [parts] (`answerParts`),
+/// joined in drawn order, when it has more than one; null for one alone.
+String? wholeAnswerText(List<ChatMessage> messages, List<String>? parts) {
+  if (parts == null || parts.length < 2) return null;
+  return [
+    for (final m in messages)
+      if (parts.contains(m.id)) m.content.trim(),
+  ].join('\n\n');
+}
+
 /// One snapshot per transcript. Index the catalog and question boundary once,
 /// so resolving the whole history doesn't rescan either for every answer.
 final class AnswerPresentations {

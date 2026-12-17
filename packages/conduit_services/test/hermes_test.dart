@@ -1123,15 +1123,16 @@ void main() {
     expect(await runtime.needsOnboarding(), isFalse);
   });
 
-  test('an answer longer than a page is read whole: its row\'s owner lists '
-      'every part, and no older page brings it one more', () async {
+  test('an older page that brings earlier parts of an answer already shown '
+      'sends its row\'s owner again, acting on every part', () async {
     await connect();
-    // Rows 40 to 120 are one answer, longer than a page.
+    // One answer of 399 rows, longer than a page and the look-back: the
+    // tail starts inside it.
     await useTailGateway([
-      for (var i = 1; i <= 120; i++)
+      for (var i = 1; i <= 400; i++)
         <String, dynamic>{
           'id': i,
-          'role': i >= 40 || i.isEven ? 'assistant' : 'user',
+          'role': i == 1 ? 'user' : 'assistant',
           'content': 'Message $i',
         },
     ]);
@@ -1143,13 +1144,19 @@ void main() {
     addTearDown(chats.dispose);
     final chatId = hermesChatId('sess-1');
     final tail = (await chats.get(chatId))!.messages;
-    // The read goes back to the answer's question: a page starts at one.
-    expect(tail.first.content, 'Message 39');
-    final parts = [for (final m in tail.skip(1)) m.id];
-    expect(tail.last.answerParts, parts);
+    final owner = tail.last.id;
+    expect(tail.last.answerParts, [for (final m in tail) m.id]);
     final older = await chats.loadOlder(chatId);
-    final owner = older.messages.where((m) => m.id == tail.last.id);
-    expect(owner.single.answerParts, parts);
+    expect(older.hasOlder, isTrue);
+    final page = [
+      for (final m in older.messages)
+        if (m.id != owner) m.id,
+    ];
+    expect(older.messages.last.id, owner);
+    expect(older.messages.last.answerParts, [
+      ...page,
+      for (final m in tail) m.id,
+    ]);
   });
 
   test('Desktop Gateway chats.get opens on the tail and chats.loadOlder prepends older pages', () async {
