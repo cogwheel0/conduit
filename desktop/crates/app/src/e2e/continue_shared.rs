@@ -106,6 +106,7 @@ async fn scenario(
         pane: cx.update(pane).map(|p| p.downgrade()),
         key: answer.key.clone(),
         target: answer.key.clone(),
+        parts: vec![],
         mergeable: vec![],
         position: point(px(400.), px(300.)),
     };
@@ -151,6 +152,7 @@ async fn scenario(
         pane: cx.update(pane).map(|p| p.downgrade()),
         key: second.key.clone(),
         target: second.key.clone(),
+        parts: vec![],
         mergeable: vec![],
         position: point(px(400.), px(300.)),
     };

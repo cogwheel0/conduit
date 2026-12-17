@@ -1123,6 +1123,42 @@ void main() {
     expect(await runtime.needsOnboarding(), isFalse);
   });
 
+  test('an older page that brings earlier parts of an answer already shown '
+      'sends its row\'s owner again, acting on every part', () async {
+    await connect();
+    // One answer of 399 rows, longer than a page and the look-back: the
+    // tail starts inside it.
+    await useTailGateway([
+      for (var i = 1; i <= 400; i++)
+        <String, dynamic>{
+          'id': i,
+          'role': i == 1 ? 'user' : 'assistant',
+          'content': 'Message $i',
+        },
+    ]);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    final tail = (await chats.get(chatId))!.messages;
+    final owner = tail.last.id;
+    expect(tail.last.answerParts, [for (final m in tail) m.id]);
+    final older = await chats.loadOlder(chatId);
+    expect(older.hasOlder, isTrue);
+    final page = [
+      for (final m in older.messages)
+        if (m.id != owner) m.id,
+    ];
+    expect(older.messages.last.id, owner);
+    expect(older.messages.last.answerParts, [
+      ...page,
+      for (final m in tail) m.id,
+    ]);
+  });
+
   test('Desktop Gateway chats.get opens on the tail and chats.loadOlder prepends older pages', () async {
     await connect();
     final totalRows = [

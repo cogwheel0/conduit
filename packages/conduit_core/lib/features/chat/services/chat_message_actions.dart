@@ -36,14 +36,28 @@ import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
 /// Every message id that deleting [messageIds] from [messages] removes
 /// (Open WebUI deletes a message with its direct children and reparents the
-/// grandchildren). Hosts show its length in the confirmation prompt.
+/// grandchildren). Hosts show its length in the confirmation prompt: it is
+/// what [deleteChatMessageGroup] removes, by the same plan.
 Set<String> chatMessageIdsRemovedByDelete(
   List<ChatMessage> messages,
   List<String> messageIds,
-) => <String>{
-  for (final id in messageIds)
-    ...message_tree.openWebUiDeletedMessageIds(messages, id),
-};
+) => _deletePlan(messages, messageIds).removed;
+
+/// Deleting [messageIds] from [messages] as [deleteChatMessageGroup] does:
+/// the later first, each from the tree the one before it left, so each
+/// removal only reparents rows already visited. What goes, and what stays.
+({Set<String> removed, List<ChatMessage> left}) _deletePlan(
+  List<ChatMessage> messages,
+  List<String> messageIds,
+) {
+  final removed = <String>{};
+  var left = messages;
+  for (final id in messageIds.reversed) {
+    removed.addAll(message_tree.openWebUiDeletedMessageIds(left, id));
+    left = message_tree.deleteOpenWebUiMessageFromChatMessages(left, id);
+  }
+  return (removed: removed, left: left);
+}
 
 /// How a [deleteChatMessageGroup] call ended.
 enum ChatMessageDeleteOutcome {
@@ -108,17 +122,10 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     growable: false,
   );
   final orderedIds = messageIds.reversed.toList(growable: false);
-  final removedIds = <String>{};
-  var updatedMessages = latestMessages;
-  for (final id in orderedIds) {
-    removedIds.addAll(
-      message_tree.openWebUiDeletedMessageIds(updatedMessages, id),
-    );
-    updatedMessages = message_tree.deleteOpenWebUiMessageFromChatMessages(
-      updatedMessages,
-      id,
-    );
-  }
+  final (removed: removedIds, left: updatedMessages) = _deletePlan(
+    latestMessages,
+    messageIds,
+  );
   if (removedIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
 
   final removedStreaming = [

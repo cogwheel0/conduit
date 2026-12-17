@@ -114,6 +114,7 @@ fn context(item: &RowItem, cx: &mut App) -> Option<RowContext> {
         pane: Some(pane.downgrade()),
         key: item.key.clone(),
         target,
+        parts: item.group.parts().to_vec(),
         mergeable: item.mergeable.clone(),
         position: point(px(400.), px(300.)),
     })

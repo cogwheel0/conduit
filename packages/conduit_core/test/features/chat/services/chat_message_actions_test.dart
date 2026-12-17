@@ -112,6 +112,22 @@ void main() {
       check(chatMessageIdsRemovedByDelete(_linearChat(), ['a2', 'missing']))
           .deepEquals({'a2'});
     });
+    test('counts what the delete removes: a grouped response is deleted part '
+        'by part, the later first, each from the tree the last one left', () {
+      // a1 -> a2 -> u2 -> b: deleting a2 takes u2 and gives b to a1, so
+      // deleting a1 then takes b too.
+      final chat = [
+        _message('u1', 'user', childrenIds: ['a1']),
+        _message('a1', 'assistant', parentId: 'u1', childrenIds: ['a2']),
+        _message('a2', 'assistant', parentId: 'a1', childrenIds: ['u2']),
+        _message('u2', 'user', parentId: 'a2', childrenIds: ['b']),
+        _message('b', 'assistant', parentId: 'u2'),
+      ];
+      check(chatMessageIdsRemovedByDelete(chat, ['a1', 'a2']))
+          .deepEquals({'a1', 'a2', 'u2', 'b'});
+      check(chatMessageIdsRemovedByDelete(chat, ['a2']))
+          .deepEquals({'a2', 'u2'});
+    });
   });
 
   group('editedMessageAttachmentIds', () {
