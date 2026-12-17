@@ -172,16 +172,24 @@
         install(box)
       case .thread(let chat):
         let button = view("thread", UIButton.init)
+        // A link to another chat: the tint, and an arrow up and out after
+        // the word, as the Mac's Open in Conduit has; a full-height target.
         var configuration = UIButton.Configuration.plain()
         configuration.title = context.strings.thread
-        configuration.baseForegroundColor = .secondaryLabel
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        configuration.image = UIImage(systemName: "arrow.up.right")
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 3
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+          textStyle: .footnote, scale: .small)
+        configuration.baseForegroundColor = .tintColor
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 12)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
           var attributes = attributes
           attributes.font = UIFont.preferredFont(forTextStyle: .footnote)
           return attributes
         }
         button.configuration = configuration
+        button.accessibilityLabel = context.strings.thread
         button.contentHorizontalAlignment = .leading
         button.addAction(
           UIAction(identifier: UIAction.Identifier("thread")) { _ in actions.openThread(chat) },

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
@@ -181,7 +182,8 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
   }
 }
 
-/// A quiet text control under an opened row, reached from a keyboard too.
+/// A text link under an opened row, in the link colour with an arrow up and
+/// out (it opens another chat), reached from a keyboard too.
 class _Link extends StatelessWidget {
   const _Link({required this.label, required this.onTap});
 
@@ -191,6 +193,8 @@ class _Link extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    label: label,
+    excludeSemantics: true,
     child: FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
       actions: <Type, Action<Intent>>{
@@ -205,15 +209,29 @@ class _Link extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: TouchTarget.minimum),
+          constraints: const BoxConstraints(
+            minHeight: TouchTarget.minimum,
+            minWidth: TouchTarget.minimum,
+          ),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             widthFactor: 1,
-            child: Text(
-              label,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: context.conduitTheme.textSecondary,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: context.conduitTheme.variant.primary,
+                  ),
+                ),
+                const SizedBox(width: Spacing.xs),
+                Icon(
+                  UiUtils.openChatIcon,
+                  size: IconSize.xs,
+                  color: context.conduitTheme.variant.primary,
+                ),
+              ],
             ),
           ),
         ),
