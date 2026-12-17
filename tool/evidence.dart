@@ -270,7 +270,7 @@ String? staleTailscaleLibrary([String root = '.']) {
   // by hand afterwards does not clear it.
   if (written.contains('CONDUIT_TAILSCALE_STALE = YES')) {
     return 'the last build linked a Tailscale library older than its '
-        'sources, as no Go toolchain was found';
+        'sources, as no Go toolchain was found: $_rebuildLibrary';
   }
   final built = library.statSync().modified;
   final sources = Directory('$root/native/tailscale');
@@ -282,20 +282,29 @@ String? staleTailscaleLibrary([String root = '.']) {
               const {'go.mod', 'go.sum', 'build.sh'}.contains(name)) &&
           entity.statSync().modified.isAfter(built)) {
         return 'native/tailscale/$name is newer than the Tailscale library '
-            'the build links';
+            'the build links: $_rebuildLibrary';
       }
     }
   }
   final app = _newestSimulatorApp(root);
-  if (app != null && built.isAfter(app)) {
+  if (app == null) {
+    return 'no simulator build of the app is in build/ios to compare with '
+        'its Tailscale library (Xcode.app builds elsewhere); build it with '
+        '`flutter build ios --simulator` or `flutter run`';
+  }
+  if (built.isAfter(app)) {
     return 'the app was built before its Tailscale library was rebuilt, so '
-        'it links the one before';
+        'it links the one before: build the app again';
   }
   return null;
 }
 
-/// When the newest simulator build of the app last linked its code, from
-/// `flutter build`'s copy or Xcode's products.
+const _rebuildLibrary =
+    'install Go or run native/tailscale/build.sh ios, then build the app again';
+
+/// When the newest simulator build of the app in build/ios last linked its
+/// code: `flutter build`'s copy or the products of the build Flutter runs.
+/// An app Xcode.app builds into its own DerivedData is not seen.
 DateTime? _newestSimulatorApp(String root) {
   DateTime? newest;
   for (final app in const [
@@ -594,10 +603,7 @@ Future<void> main(List<String> args) async {
       if (command == 'built') {
         final stale = target == 'ios-sim' ? staleTailscaleLibrary() : null;
         if (stale != null) {
-          stderr.writeln(
-            'Not recorded: $stale. Install Go or run '
-            'native/tailscale/build.sh ios, then build the app again.',
-          );
+          stderr.writeln('Not recorded: $stale.');
           exitCode = 1;
           return;
         }

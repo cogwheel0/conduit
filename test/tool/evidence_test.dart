@@ -284,6 +284,15 @@ void main() {
       check(staleTailscaleLibrary(root.path)).isNull();
     });
 
+    test('holds a linked library whose app it cannot find, as one Xcode.app '
+        'built outside build/ios', () {
+      aged(source, const Duration(hours: -1));
+      app.deleteSync();
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('flutter run');
+    });
+
     test('holds a build that linked an old library, after the library alone '
         'is rebuilt', () {
       // Built without Go: the app links the library older than its sources,
