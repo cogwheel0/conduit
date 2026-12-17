@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
+import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 
 /// One push client per Hermes connection for the watches its turns send,
@@ -52,6 +55,54 @@ final class HermesWatchClients {
       ),
     );
     return opened;
+  }
+
+  /// Sends [sessionId]'s watch through [target]'s client, and records it in
+  /// [watches] unless [stale] says the connection moved meanwhile. Answers
+  /// the client, or null when it is not a Hermes one; throws when the watch
+  /// fails.
+  Future<HermesPushBackend?> sendWatch(
+    HermesPushTarget target,
+    String sessionId,
+    HermesPushWatches watches, {
+    bool Function()? stale,
+  }) async {
+    final backend = await forTarget(target);
+    if (backend is! HermesPushBackend) return null;
+    await backend.watch(sessionId);
+    if (stale?.call() ?? false) return backend;
+    // The plugin's watch runs out on the server's clock, counted from when
+    // the request reached it: the minute's margin keeps this one inside it.
+    watches.record(
+      target.connectionId,
+      sessionId,
+      ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
+    );
+    return backend;
+  }
+
+  /// Whether a turn should wait for its watch before its run: the plugin
+  /// decides a reply (or a prompt) against the watches it holds then. Only
+  /// when it will act on the watch (an API server; a dashboard with a
+  /// session authority and plugin 1.1.1 or newer, [pluginVersion]; not a
+  /// legacy dashboard, which pushes Conduit's chats anyway) and none is held
+  /// for long enough.
+  static bool worthWaiting(
+    HermesPushWatches watches,
+    HermesPushTarget target,
+    String sessionId,
+    String? pluginVersion,
+  ) {
+    if (watches.isWatched(
+      target.connectionId,
+      sessionId,
+      forAtLeast: const Duration(minutes: 10),
+    )) {
+      return false;
+    }
+    if (target.mode == HermesBackendMode.responsesApi) return true;
+    return watches.sessionAuthority(target.connectionId) != false &&
+        hermesPluginWatchesAnySession(pluginVersion);
   }
 
   /// Closes [scope]'s client: its connection's push ended (turned off,

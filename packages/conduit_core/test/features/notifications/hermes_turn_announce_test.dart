@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -23,6 +24,12 @@ import 'package:conduit_core/features/notifications/services/local_reply_notific
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
+import 'package:conduit_core/features/push/services/push_backend.dart';
+import 'package:conduit_core/features/push/services/push_backend_factory.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDashboardResponse;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -31,6 +38,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -163,8 +171,10 @@ ProviderContainer _container(
   PushHermesSessionWatch? watch,
   HermesPushWatches? watches,
   PushState? push,
+  List<Override> host = const [],
 }) => ProviderContainer(
   overrides: [
+    ...host,
     if (watches != null) hermesPushWatchesProvider.overrideWithValue(watches),
     if (push != null) pushStateIfUsedProvider.overrideWithValue(push),
     if (watched != null)
@@ -518,6 +528,78 @@ void main() {
     });
   }
 
+  // The Mac holds no push subscription: its turns are watched for whichever
+  // devices are subscribed on the profile, by the phone's own watch code.
+  group('a host without push (the Mac)', () {
+    for (final desktop in [false, true]) {
+      final kind = desktop ? 'Desktop Gateway' : 'API server';
+      late _PluginEndpoint endpoint;
+      late _PluginDashboard dashboard;
+
+      ProviderContainer mac() {
+        endpoint = _PluginEndpoint();
+        dashboard = _PluginDashboard();
+        final container = _container(
+          desktop
+              ? _DesktopTurns()
+              : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+          host: [
+            hermesSessionWatchWithoutPush(),
+            pushBackendFactoryProvider.overrideWithValue(
+              _PluginFactory(endpoint, dashboard),
+            ),
+            hermesConnectionsProvider.overrideWithValue([
+              HermesConnectionProfile(
+                id: 'conn-1',
+                name: 'Workshop',
+                documentTrustPrincipalId: 'principal-1',
+                baseUrl: 'https://hermes.example/v1',
+                mode: desktop
+                    ? HermesBackendMode.desktopGateway
+                    : HermesBackendMode.responsesApi,
+              ),
+            ]),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      List<Object?> sent() => desktop ? dashboard.bodies : endpoint.bodies;
+
+      test('a turn it starts is watched ($kind)', () async {
+        final container = mac();
+        await _runTurn(container);
+        await pumpEventQueue();
+        check(sent()).deepEquals([
+          {'op': 'watch', 'session_id': 's-1', 'ttl': 21600},
+        ]);
+        if (!desktop) {
+          check(
+            endpoint.paths,
+          ).deepEquals(['https://hermes.example/api/platforms/conduit/events']);
+        }
+      });
+
+      test('a voice call\'s turn it starts is not watched ($kind)', () async {
+        final container = mac();
+        await _runTurn(container, voiceContext: 'Earlier in the call');
+        await pumpEventQueue();
+        check(sent()).isEmpty();
+      });
+
+      test('a refused watch leaves the turn to finish ($kind)', () async {
+        final container = mac();
+        endpoint.refuse = true;
+        dashboard.refuse = true;
+        final announced = await _runTurn(container);
+        await pumpEventQueue();
+        check(announced).length.equals(1);
+        check(sent()).length.equals(1);
+      });
+    }
+  });
+
   // The plugin decides a reply (or a prompt) against the watches it holds
   // then: a first turn's run starts once its watch is acknowledged, or after
   // a short cap.
@@ -764,4 +846,83 @@ void main() {
 
     check(announced).isEmpty();
   });
+}
+
+/// The Conduit plugin on a gateway's API server: what each request was
+/// sent to and with, answered as the plugin does, or as a Hermes without it.
+final class _PluginEndpoint implements HttpClientAdapter {
+  final paths = <String>[];
+  final bodies = <Object?>[];
+  bool refuse = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    paths.add(options.uri.toString());
+    bodies.add(jsonDecode(options.data as String));
+    return ResponseBody.fromString(
+      refuse ? '{"error":{"code":"platform_unavailable"}}' : '{"ok":true}',
+      refuse ? 503 : 200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// The Conduit plugin behind a dashboard's sign-in.
+final class _PluginDashboard implements HermesDashboardClient {
+  final bodies = <Object?>[];
+  bool refuse = false;
+
+  @override
+  Future<HermesDashboardResponse> request(
+    String method,
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+  }) async {
+    if (path != '/api/plugins/conduit/v1/events') {
+      return const HermesDashboardResponse(404, '{}');
+    }
+    bodies.add(body);
+    return refuse
+        ? const HermesDashboardResponse(503, '{}')
+        : const HermesDashboardResponse(200, '{"ok":true}');
+  }
+
+  @override
+  Future<bool> gatewayRunning() async => true;
+
+  @override
+  void close() {}
+}
+
+final class _PluginFactory implements PushBackendFactory {
+  _PluginFactory(this._endpoint, this._dashboard);
+
+  final _PluginEndpoint _endpoint;
+  final _PluginDashboard _dashboard;
+
+  @override
+  Future<PushBackend> open(PushTarget target) async => switch (target) {
+    HermesPushTarget(mode: HermesBackendMode.desktopGateway) =>
+      HermesDashboardPushBackend(client: _dashboard, profile: 'default'),
+    _ => HermesApiPushBackend(
+      root: HermesApiPushBackend.rootOf(
+        target is HermesPushTarget ? target.baseUrl : '',
+      ),
+      dio: Dio()..httpClientAdapter = _endpoint,
+    ),
+  };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName}');
 }

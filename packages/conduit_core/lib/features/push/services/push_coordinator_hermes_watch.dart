@@ -10,27 +10,16 @@ part of 'push_coordinator.dart';
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
 extension on PushCoordinator {
-  /// Whether a turn should wait for this watch before its run: the plugin
-  /// decides a reply (or a prompt) against the watches it holds then. Only
-  /// when it will act on the watch (an API server; a dashboard with a
-  /// session authority and plugin 1.1.1 or newer; not a legacy dashboard,
-  /// which pushes Conduit's chats anyway) and none is held for long enough.
   bool _hermesWatchWorthWaiting(
     HermesPushTarget target,
     String sessionId,
     String? pluginVersion,
-  ) {
-    if (_hermesWatches.isWatched(
-      target.connectionId,
-      sessionId,
-      forAtLeast: const Duration(minutes: 10),
-    )) {
-      return false;
-    }
-    if (target.mode == HermesBackendMode.responsesApi) return true;
-    return _hermesWatches.sessionAuthority(target.connectionId) != false &&
-        hermesPluginWatchesAnySession(pluginVersion);
-  }
+  ) => HermesWatchClients.worthWaiting(
+    _hermesWatches,
+    target,
+    sessionId,
+    pluginVersion,
+  );
 
   /// Forgets what each Hermes connection moved to another server, profile
   /// or key (or removed) learned from its old one: its watches, its wire and
@@ -64,17 +53,13 @@ extension on PushCoordinator {
     }
     var reading = false;
     try {
-      final backend = await _watchClients.forTarget(target);
-      if (backend is! HermesPushBackend) return;
-      await backend.watch(sessionId);
-      if (stale()) return;
-      // The plugin's watch runs out on the server's clock, counted from when
-      // the request reached it: the minute's margin keeps this one inside it.
-      _hermesWatches.record(
-        target.connectionId,
+      final backend = await _watchClients.sendWatch(
+        target,
         sessionId,
-        ttl: const Duration(seconds: kConduitHermesWatchTtlSeconds - 60),
+        _hermesWatches,
+        stale: stale,
       );
+      if (backend == null || stale()) return;
       // Not awaited: a first turn's wait ends with the watch.
       if (readVersion) {
         reading = true;
