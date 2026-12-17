@@ -37,6 +37,15 @@ final Map<String, Object> messageFixtures = <String, Object>{
       ),
     ],
   ),
+  // One the server wrote that no row reads: the mark alone says so.
+  'chatTreeNodeServerWritten': const ChatTreeNode(
+    id: 'msg-s1',
+    parentId: 'msg-2',
+    role: 'user',
+    preview: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
+    timestampMs: 1758412800000,
+    serverWritten: ServerWrittenKind.subagent,
+  ),
   'serverWrittenRowDto': const ServerWrittenRowDto(
     kind: ServerWrittenKind.message,
     title: 'Tide planning',
