@@ -139,6 +139,22 @@ void main() {
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
     );
+    // Before anything stores them: a Direct chat's first turn as a temporary
+    // chat, and an Open WebUI chat before the server names it.
+    final unsavedDirectChat = Conversation(
+      id: 'local:direct-1',
+      title: 'Packing list',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      metadata: const {'backend': kDirectChatBackend},
+    );
+    final newOwuiChat = Conversation(
+      id: 'local:new-1',
+      title: 'Tide tables',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      metadata: {kChatStorageKindMetadataKey: ChatStorageKind.openWebUi.name},
+    );
     const channel = Channel(id: 'chan-1', name: 'harbour');
 
     AppNotification note(NotificationKind kind, String scope, String id) =>
@@ -175,7 +191,8 @@ void main() {
           ),
           shownTemporaryChatsProvider.overrideWith(
             () => _OnScreen({
-              if (shown && chat == temporaryChat) view: temporaryChat.id,
+              if (shown && chat != null && chat != hermesChat)
+                if (isTemporaryChat(chat.id)) view: chat.id,
             }),
           ),
           shownHermesSessionsProvider.overrideWith(
@@ -248,6 +265,18 @@ void main() {
         'a Direct reply',
         note(NotificationKind.chatCompletion, 'direct', 'direct-local:1'),
         directChat,
+        null,
+      ),
+      (
+        'an unsaved Direct chat\'s reply',
+        note(NotificationKind.chatCompletion, 'direct', 'local:direct-1'),
+        unsavedDirectChat,
+        null,
+      ),
+      (
+        'a new Open WebUI chat\'s reply before its first save',
+        note(NotificationKind.chatCompletion, 'owui:acct-1', 'local:new-1'),
+        newOwuiChat,
         null,
       ),
     ];

@@ -289,6 +289,44 @@ void main() {
     expect(container.read(shownHermesSessionsProvider), isEmpty);
   });
 
+  test('a chat on screen before anything stores it stays shown across a '
+      'change of databases, as its page reports nothing new', () async {
+    final unsavedDirect = Conversation(
+      id: 'local:direct-1',
+      title: 'Packing list',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      metadata: const {'backend': kDirectChatBackend},
+    );
+    final newOpenWebUi = withChatStorageProvenance(
+      Conversation(
+        id: 'local:new-1',
+        title: 'Tide tables',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      ChatStorageKind.openWebUi,
+    );
+    final otherDb = AppDatabase(NativeDatabase.memory());
+    addTearDown(otherDb.close);
+    final container = await signedIn();
+    container.read(shownChatsProvider.notifier)
+      ..show('main', conversationScopedId(unsavedDirect))
+      ..show('quick-ask', conversationScopedId(newOpenWebUi));
+    const shown = {'main': 'local:direct-1', 'quick-ask': 'local:new-1'};
+    expect(container.read(shownTemporaryChatsProvider), shown);
+
+    // The session ends and comes back, then another database takes over.
+    final database = container.read(_activeDatabaseProvider.notifier);
+    database.set(null);
+    await container.read(conversationsProvider.future);
+    database.set(serverDb);
+    await container.read(conversationsProvider.future);
+    openWebUiTakesOver(container, 'server', otherDb);
+    await container.read(conversationsProvider.future);
+    expect(container.read(shownTemporaryChatsProvider), shown);
+  });
+
   test('two views showing one chat read each change of it once', () async {
     await seedRead(serverDb, 'chat-s');
     final container = await signedIn();
