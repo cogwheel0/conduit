@@ -221,7 +221,10 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/terminal_service.dart'
     show TerminalService;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart'
-    show chatSessionScopedVoiceOverrides;
+    show
+        ChatVoiceModeSnapshot,
+        chatSessionScopedVoiceOverrides,
+        chatVoiceModeControllerProvider;
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/features/integrations/personal_connection_client.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';

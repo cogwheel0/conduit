@@ -8,6 +8,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
     show kHermesBotTitleMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -173,9 +174,11 @@ ProviderContainer _container(
   HermesPushWatches? watches,
   PushState? push,
   List<Override> host = const [],
+  bool callLive = false,
 }) => ProviderContainer(
   overrides: [
     ...host,
+    if (callLive) chatVoiceModeControllerProvider.overrideWith(_LiveCall.new),
     if (watches != null) hermesPushWatchesProvider.overrideWithValue(watches),
     if (push != null) pushStateIfUsedProvider.overrideWithValue(push),
     if (watched != null)
@@ -528,8 +531,10 @@ void main() {
             : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
         watched: watched,
         unwatched: unwatched,
+        callLive: true,
       );
       addTearDown(container.dispose);
+      container.read(chatVoiceModeControllerProvider);
 
       final announced = await _runTurn(container, voiceCall: true);
 
@@ -538,6 +543,29 @@ void main() {
       check(announced).isEmpty();
       // The Desktop Gateway fake runs no turn; the API server's ends well.
       if (!desktop) _checkFinished(container);
+    });
+
+    // Hanging up leaves a reply running: once the call has ended it is an
+    // ordinary answer, told by the app's own alert like a typed one.
+    test('a call\'s reply that finishes after hang-up is announced '
+        '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
+      final container = _container(
+        desktop
+            ? _DesktopTurns()
+            : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+        unwatched: <String>[],
+        callLive: true,
+      );
+      addTearDown(container.dispose);
+      container.read(chatVoiceModeControllerProvider);
+
+      final announced = await _runTurn(
+        container,
+        voiceCall: true,
+        whileRunning: (_) async => _hangUp(container),
+      );
+
+      check(announced).length.equals(1);
     });
   }
 
@@ -632,6 +660,42 @@ void main() {
     }
   });
 
+  // The daemon keeps a connection's id across an edit: an answer its old
+  // server sends late must not count for the new one.
+  test('a late answer from an edited Mac connection\'s old server leaves the '
+      'new one alone', () async {
+    final held = Completer<void>();
+    final dashboard = _PluginDashboard()
+      ..unknownOp = true
+      ..holding = held.future;
+    final container = ProviderContainer(
+      overrides: [
+        ...hermesSessionWatchWithoutPush(),
+        pushBackendFactoryProvider.overrideWithValue(
+          _PluginFactory(_PluginEndpoint(), dashboard),
+        ),
+        hermesConnectionsProvider.overrideWith(
+          (ref) => [_dashboardAt(ref.watch(_dashboardAddress))],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final unwatch = container.read(pushHermesSessionUnwatchProvider);
+    final answered = unwatch('conn-1', 's-1');
+    await pumpEventQueue();
+    check(dashboard.bodies).length.equals(1);
+    container
+        .read(_dashboardAddress.notifier)
+        .moveTo('https://hermes-new.example/v1');
+    await pumpEventQueue();
+    held.complete();
+    await answered;
+    dashboard
+      ..unknownOp = false
+      ..holding = null;
+    check(unwatch('conn-1', 's-1')).isNotNull();
+  });
+
   // Its plugin version unread, a dashboard's first watch is still waited
   // for: a short reply could otherwise end before the plugin holds it.
   group('a Mac turn on a dashboard and its first watch', () {
@@ -660,7 +724,7 @@ void main() {
       return startedAt;
     }
 
-    test('a call\'s first turn starts once the dashboard ends the watch', () {
+    test('a call\'s turn starts once the dashboard ends the watch', () {
       check(
         runStartsAt(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -933,6 +997,39 @@ void main() {
 
     check(announced).isEmpty();
   });
+}
+
+void _hangUp(ProviderContainer container) {
+  final call = container.read(chatVoiceModeControllerProvider.notifier);
+  (call as _LiveCall).end();
+}
+
+/// Where the edited dashboard connection `conn-1` points.
+final _dashboardAddress = NotifierProvider<_Address, String>(_Address.new);
+
+final class _Address extends Notifier<String> {
+  @override
+  String build() => 'https://hermes.example/v1';
+
+  void moveTo(String baseUrl) => state = baseUrl;
+}
+
+HermesConnectionProfile _dashboardAt(String baseUrl) => HermesConnectionProfile(
+  id: 'conn-1',
+  name: 'Workshop',
+  documentTrustPrincipalId: 'principal-1',
+  baseUrl: baseUrl,
+  mode: HermesBackendMode.desktopGateway,
+);
+
+/// A call live in the test's host until [end] hangs it up.
+final class _LiveCall extends ChatVoiceModeController {
+  @override
+  ChatVoiceModeSnapshot build() =>
+      const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening);
+
+  void end() =>
+      state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.ended);
 }
 
 /// The turn's reply finished, and not as a failure.

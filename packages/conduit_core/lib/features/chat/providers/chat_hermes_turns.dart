@@ -1937,8 +1937,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     // title lists it by now.
     ref.invalidate(hermesSessionsProvider);
     // A stop finishes the stream too; there is no reply to tell about. A
-    // call's reply is heard in the call: the app adds no alert of its own.
-    if (voiceCall || registry.wasStopped(cancelToken)) return;
+    // call's reply is heard while the call lasts (`_voiceCallLive`).
+    if (registry.wasStopped(cancelToken) || _voiceCallLive(ref, voiceCall)) {
+      return;
+    }
     final connectionId = runConnectionId;
     if (connectionId == null || connectionId.isEmpty) return;
     try {

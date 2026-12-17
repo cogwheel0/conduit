@@ -28,13 +28,11 @@ extension on PushCoordinator {
     Iterable<Object?> previous,
     Map<String, PushTarget> current,
   ) {
-    for (final before in previous) {
-      if (before is! HermesPushTarget ||
-          current[before.scope]?.serverIdentity == before.serverIdentity) {
-        continue;
-      }
-      _watchClients.retire(before.scope);
-      _hermesWatches.forget(before.connectionId);
+    for (final before in _watchClients.retireMoved(
+      previous,
+      current,
+      _hermesWatches,
+    )) {
       _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
     }
   }

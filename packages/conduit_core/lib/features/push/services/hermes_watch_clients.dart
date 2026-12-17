@@ -164,6 +164,29 @@ final class HermesWatchClients {
     _generations[scope] = generation(scope) + 1;
   }
 
+  /// Retires the client of each Hermes connection in [previous] that
+  /// [current] moved to another server, profile or key, or removed, and
+  /// forgets in [watches] what it learned from its old one, so a watch or an
+  /// unwatch its old server answers late changes nothing. Answers those
+  /// connections.
+  List<HermesPushTarget> retireMoved(
+    Iterable<Object?> previous,
+    Map<String, PushTarget> current,
+    HermesPushWatches watches,
+  ) {
+    final moved = [
+      for (final before in previous)
+        if (before is HermesPushTarget &&
+            current[before.scope]?.serverIdentity != before.serverIdentity)
+          before,
+    ];
+    for (final before in moved) {
+      retire(before.scope);
+      watches.forget(before.connectionId);
+    }
+    return moved;
+  }
+
   /// Closes the clients of connections no longer in [targets], or listed
   /// with other settings now.
   void retainOnly(Iterable<PushTarget> targets) {

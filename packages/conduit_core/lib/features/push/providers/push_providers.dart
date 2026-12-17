@@ -425,6 +425,18 @@ List<Override> hermesSessionWatchWithoutPush() => [
 /// The Hermes clients a host without push sends its watches through.
 final _hostWatchClientsProvider = Provider<HermesWatchClients>((ref) {
   final clients = HermesWatchClients(ref.read(pushBackendFactoryProvider).open);
+  // An edited connection keeps its id: what its old server answers late
+  // must not count for the new one.
+  ref.listen<List<HermesConnectionProfile>>(hermesConnectionsProvider, (
+    previous,
+    next,
+  ) {
+    clients.retireMoved(
+      [...?previous?.map(hermesPushTargetOf)],
+      {for (final target in next.map(hermesPushTargetOf)) target.scope: target},
+      ref.read(hermesPushWatchesProvider),
+    );
+  });
   ref.onDispose(clients.close);
   return clients;
 });

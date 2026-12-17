@@ -58,6 +58,19 @@ Future<void> _watchHermesSessionForPush(
   }, cancelToken);
 }
 
+/// Whether a [voiceCall] turn's reply is heard in a call still live as it
+/// finishes: the app then adds no alert of its own, and the call's unwatch
+/// leaves no push. A call ended before it, or a typed turn, is an ordinary
+/// answer, announced as one. A host with no call controller has no call
+/// live, and none is made here.
+bool _voiceCallLive(dynamic ref, bool voiceCall) {
+  if (!voiceCall || ref.exists(chatVoiceModeControllerProvider) != true) {
+    return false;
+  }
+  final ChatVoiceModeSnapshot call = ref.read(chatVoiceModeControllerProvider);
+  return call.isActive;
+}
+
 /// Notes that a Hermes turn in [sessionId] sends its run now, after every
 /// other check: its reply counts as pushed only on the watch and plugin
 /// version known at this point (`HermesPushWatches.startTurn`), so a watch
