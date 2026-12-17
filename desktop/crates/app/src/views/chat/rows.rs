@@ -2741,10 +2741,11 @@ impl Render for AssistantRow {
                     this.hovered = *hovered;
                     // A part's hover shows the row of the answer it is in.
                     if let AnswerGroup::Part { owner } = &this.item.group {
+                        let part = &this.item.key;
                         let _ = this
                             .host
                             .store
-                            .update(cx, |s, cx| s.hover_answer(owner, *hovered, cx));
+                            .update(cx, |s, cx| s.hover_answer(part, owner, *hovered, cx));
                     }
                     cx.notify();
                 }

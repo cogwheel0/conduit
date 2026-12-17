@@ -124,19 +124,25 @@ impl ChatStore {
         Some((id, self.answer_group(Row::Stored(i))))
     }
 
-    /// The pointer went over (`on`) or off a part of the answer whose row
-    /// `owner` owns: that row shows as under its own hover.
-    pub fn hover_answer(&mut self, owner: &str, on: bool, cx: &mut Context<Self>) {
-        let hovered = if on {
-            Some(owner.to_string())
-        } else if self.hovered_answer.as_deref() == Some(owner) {
-            None
+    /// The pointer went over (`on`) or off `part` of the answer whose row
+    /// `owner` owns: that row shows while the pointer is over any of its
+    /// parts, whichever order their enter and leave come in.
+    pub fn hover_answer(&mut self, part: &str, owner: &str, on: bool, cx: &mut Context<Self>) {
+        let changed = if on {
+            self.hovered_parts
+                .insert(part.to_string(), owner.to_string())
+                .is_none()
         } else {
-            return;
+            self.hovered_parts.remove(part).is_some()
         };
-        if self.hovered_answer != hovered {
-            self.hovered_answer = hovered;
+        if changed {
             cx.notify();
         }
+    }
+
+    /// Whether the pointer is over a part of the answer whose row `owner`
+    /// owns.
+    pub(super) fn answer_hovered(&self, owner: &str) -> bool {
+        self.hovered_parts.values().any(|o| o == owner)
     }
 }

@@ -61,13 +61,15 @@ fn the_pointer_over_any_part_shows_the_answers_row(cx: &mut TestAppContext) {
     daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
     let (store, _) = open(&daemon, "c1", cx);
 
-    store.update(cx, |s, cx| s.hover_answer("a3", true, cx));
+    store.update(cx, |s, cx| s.hover_answer("a1", "a3", true, cx));
     assert!(item(&store, 5, cx).group_hovered);
     assert!(!item(&store, 1, cx).group_hovered);
-    // Off another part than the one now hovered: no change.
-    store.update(cx, |s, cx| s.hover_answer("a0", false, cx));
+    // Straight on to the next part, its enter before the last one's leave:
+    // the row stays.
+    store.update(cx, |s, cx| s.hover_answer("a2", "a3", true, cx));
+    store.update(cx, |s, cx| s.hover_answer("a1", "a3", false, cx));
     assert!(item(&store, 5, cx).group_hovered);
-    store.update(cx, |s, cx| s.hover_answer("a3", false, cx));
+    store.update(cx, |s, cx| s.hover_answer("a2", "a3", false, cx));
     assert!(!item(&store, 5, cx).group_hovered);
 }
 

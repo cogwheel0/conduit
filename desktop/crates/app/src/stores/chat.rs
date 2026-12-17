@@ -934,8 +934,8 @@ pub struct ChatStore {
     queued_version: Option<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
-    /// The answer whose row shows because the pointer is over another part.
-    hovered_answer: Option<String>,
+    /// The parts the pointer is over, by the answer row that acts on them.
+    hovered_parts: HashMap<String, String>,
     /// The answer the edit saves to (the version whose text filled the
     /// field), and its words as stored when the edit opened or last saved.
     answer_target: Option<String>,
@@ -1060,7 +1060,7 @@ impl ChatStore {
             switching: false,
             queued_version: None,
             editing_answer: None,
-            hovered_answer: None,
+            hovered_parts: HashMap::new(),
             answer_target: None,
             answer_original: None,
             answer_draft: None,
@@ -2691,7 +2691,7 @@ impl ChatStore {
             && self.editing_answer.as_deref() == Some(item.key.as_str());
         item.server_rows = self.server_rows(row);
         item.group = self.answer_group(row);
-        item.group_hovered = self.hovered_answer.as_deref() == Some(item.key.as_str());
+        item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
         Some(item)
     }
