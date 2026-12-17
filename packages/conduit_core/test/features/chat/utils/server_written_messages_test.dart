@@ -473,6 +473,54 @@ void main() {
         ['proc_7f3a'],
         null,
       ),
+      // A shell no-op heredoc ending the command puts its block right
+      // against the server's: two blocks sharing a line break.
+      'a command ending in a whole record, right against the server\'s: '
+          'not read': (
+        process(
+          command: "exit 2\n: <<'--- OUTPUT ---'\n$record",
+          exitCode: '2',
+        ),
+        ['proc_7f3a'],
+        null,
+      ),
+      'an output starting with a whole record, right after the server\'s: '
+          'not read': (
+        process(output: '$record\nWrote 12 rows.'),
+        ['proc_7f3a'],
+        null,
+      ),
+      'an output ending in a whole record, at the very end: not read': (
+        process(output: 'Wrote 12 rows.\n$record'),
+        ['proc_7f3a'],
+        null,
+      ),
+      'an empty command, its record right after it: read': (
+        process(command: ''),
+        ['proc_7f3a'],
+        [row(.finished, command: '')],
+      ),
+      // Lines the server's writer can't produce are not a record.
+      'a command holding a record with Windows line ends: the record\'s own': (
+        process(
+          command: heredoc(record.replaceAll('\n', '\r\n')),
+          exitCode: '2',
+        ),
+        ['proc_7f3a'],
+        [
+          row(
+            .failed,
+            command: heredoc(record.replaceAll('\n', '\r\n')),
+            exitCode: '2',
+          ),
+        ],
+      ),
+      'a command holding a record whose marker has a trailing space: the '
+          'record\'s own': (
+        process(command: heredoc('$record '), exitCode: '2'),
+        ['proc_7f3a'],
+        [row(.failed, command: heredoc('$record '), exitCode: '2')],
+      ),
       'a heredoc command holding a Status line: the record\'s own': (
         process(command: heredoc(statusLine), exitCode: '2'),
         ['proc_7f3a'],

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../../models/chat_message.dart';
 
 /// The messages Open WebUI's server writes into a chat itself, with
@@ -254,12 +256,15 @@ final RegExp _commandHeader = RegExp(
 // several lines) and the output are written verbatim on either side of the
 // record, so either may hold lines just like it: a report is read only when
 // it holds one record-like block, which must then be the server's. With two,
-// which one is the server's can't be told from the text.
+// which one is the server's can't be told from the text. A block leaves the
+// line break after its marker unread, so one right after it (sharing that
+// line break) is counted too. Lines the writer never makes (a `\r`, a space
+// after the marker) are no block.
 final RegExp _commandHead = RegExp(r'\n[^\n]*\nCommand: ');
 final RegExp _exitCode = RegExp(r'^-?\d+$');
 final RegExp _commandRecord = RegExp(
   r'\nStatus: (\S+)(?:[ \t]+Exit code: (\S*))?[ \t]*\n'
-  r'Log: [^\n]*\n--- OUTPUT ---(?:\n|$)',
+  r'Log: [^\n]*\n--- OUTPUT ---(?=\n|$)',
 );
 
 /// The commands in a `process` message, as `ProcessResultRow.svelte` reads
@@ -304,7 +309,10 @@ List<ServerWrittenRow>? _commands(String content, List<String> processes) {
             outcome == SubAgentOutcome.failed && _exitCode.hasMatch(exitCode)
             ? exitCode
             : '',
-        body: report.substring(record.end).trimRight(),
+        // Past the line break after the marker, when there is one.
+        body: report
+            .substring(math.min(record.end + 1, report.length))
+            .trimRight(),
       ),
     );
   }
