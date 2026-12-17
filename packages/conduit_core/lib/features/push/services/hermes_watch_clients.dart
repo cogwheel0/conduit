@@ -57,7 +57,35 @@ final class HermesWatchClients {
     return opened;
   }
 
-  /// Sends [sessionId]'s watch through [target]'s client, and records it in
+  /// The latest watch or unwatch of each session on each connection.
+  final Map<String, Future<void>> _sessionRequests = {};
+
+  /// Runs [request] once the session's previous watch or unwatch has
+  /// answered or failed: the plugin applies them in the order the turns sent
+  /// them, and a late answer never undoes what a newer request recorded.
+  Future<T> _afterPrevious<T>(
+    HermesPushTarget target,
+    String sessionId,
+    Future<T> Function() request,
+  ) {
+    final key = '${target.scope}|$sessionId';
+    final result = (_sessionRequests[key] ?? Future<void>.value()).then(
+      (_) => request(),
+    );
+    final settled = result.then<void>((_) {}, onError: (Object _) {});
+    _sessionRequests[key] = settled;
+    unawaited(
+      settled.then((_) {
+        if (identical(_sessionRequests[key], settled)) {
+          _sessionRequests.remove(key);
+        }
+      }),
+    );
+    return result;
+  }
+
+  /// Sends [sessionId]'s watch through [target]'s client, after the
+  /// session's previous request ([_afterPrevious]), and records it in
   /// [watches] unless [stale] says the connection moved meanwhile. Answers
   /// the client, or null when it is not a Hermes one; throws when the watch
   /// fails.
@@ -66,7 +94,18 @@ final class HermesWatchClients {
     String sessionId,
     HermesPushWatches watches, {
     bool Function()? stale,
-  }) async {
+  }) => _afterPrevious(
+    target,
+    sessionId,
+    () => _watch(target, sessionId, watches, stale),
+  );
+
+  Future<HermesPushBackend?> _watch(
+    HermesPushTarget target,
+    String sessionId,
+    HermesPushWatches watches,
+    bool Function()? stale,
+  ) async {
     final backend = await forTarget(target);
     if (backend is! HermesPushBackend) return null;
     await backend.watch(sessionId);
@@ -81,8 +120,9 @@ final class HermesWatchClients {
     return backend;
   }
 
-  /// Ends [sessionId]'s watch through [target]'s client, and notes it in
-  /// [watches]; null, with nothing sent, when the plugin just said it can't
+  /// Ends [sessionId]'s watch through [target]'s client, after the session's
+  /// previous request, and notes it in [watches]; null, with nothing sent,
+  /// when the plugin just said it can't
   /// ([HermesPushWatches.unwatchWanted]). An answer that arrives after the
   /// connection moved ([retire]) notes nothing. The answer throws when it
   /// fails.
@@ -92,7 +132,11 @@ final class HermesWatchClients {
     HermesPushWatches watches,
   ) {
     if (!watches.unwatchWanted(target.connectionId)) return null;
-    return _unwatch(target, sessionId, watches);
+    return _afterPrevious(
+      target,
+      sessionId,
+      () => _unwatch(target, sessionId, watches),
+    );
   }
 
   Future<void> _unwatch(

@@ -696,6 +696,58 @@ void main() {
     check(unwatch('conn-1', 's-1')).isNotNull();
   });
 
+  // A session's watch and unwatch reach the plugin in the order the turns
+  // sent them, each once the one before has answered: an unwatch landing
+  // late would otherwise end a newer turn's watch.
+  group('a call turn and a typed turn whose requests overlap (Mac)', () {
+    _Overlap run({required bool callFirst}) {
+      late _Overlap result;
+      fakeAsync((async) {
+        final held = Completer<void>();
+        final dashboard = _PluginDashboard()..holding = held.future;
+        final watches = HermesPushWatches();
+        final container = _container(
+          _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+          watches: watches,
+          host: _macHost(_PluginEndpoint(), dashboard, desktop: true),
+        );
+        // Each turn's run starts at the wait's cap, its request unanswered.
+        unawaited(_runTurn(container, voiceCall: callFirst));
+        async.elapse(const Duration(seconds: 5));
+        unawaited(_runTurn(container, voiceCall: !callFirst));
+        async.elapse(const Duration(seconds: 5));
+        final whileHeld = [...dashboard.bodies];
+        held.complete();
+        async.elapse(const Duration(seconds: 1));
+        result = (
+          whileHeld: whileHeld,
+          sent: [...dashboard.bodies],
+          watched: watches.isWatched('conn-1', 's-1'),
+        );
+        container.dispose();
+        async.flushTimers();
+      });
+      return result;
+    }
+
+    const unwatch = {'op': 'unwatch', 'session_id': 's-1'};
+    const watch = {'op': 'watch', 'session_id': 's-1', 'ttl': 21600};
+
+    test('a typed turn\'s watch waits for a call\'s late unwatch', () {
+      final (:whileHeld, :sent, :watched) = run(callFirst: true);
+      check(whileHeld).deepEquals([unwatch]);
+      check(sent).deepEquals([unwatch, watch]);
+      check(watched).isTrue();
+    });
+
+    test('a call\'s unwatch waits for a typed turn\'s late watch', () {
+      final (:whileHeld, :sent, :watched) = run(callFirst: false);
+      check(whileHeld).deepEquals([watch]);
+      check(sent).deepEquals([watch, unwatch]);
+      check(watched).isFalse();
+    });
+  });
+
   // Its plugin version unread, a dashboard's first watch is still waited
   // for: a short reply could otherwise end before the plugin holds it.
   group('a Mac turn on a dashboard and its first watch', () {
@@ -998,6 +1050,14 @@ void main() {
     check(announced).isEmpty();
   });
 }
+
+/// What the plugin was sent while the first request was held, everything
+/// it was sent, and whether the session counts as watched after.
+typedef _Overlap = ({
+  List<Object?> whileHeld,
+  List<Object?> sent,
+  bool watched,
+});
 
 void _hangUp(ProviderContainer container) {
   final call = container.read(chatVoiceModeControllerProvider.notifier);
