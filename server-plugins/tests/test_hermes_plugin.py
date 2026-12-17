@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.1.2", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.0", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -1655,7 +1655,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.1.2")
+    assert (status, body["version"]) == (200, "1.2.0")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})
@@ -1773,3 +1773,129 @@ def test_sync_detects_and_fixes_drift(tmp_path):
     sync.sync(source, target)
     assert sorted(p.name for p in target.iterdir()) == ["a.py", "b.py"]
     assert (target / "a.py").read_text() == "A = 1\n"
+
+
+# -- unwatch ----------------------------------------------------------------------
+
+def test_unwatch_ends_that_sessions_watch_and_no_other(env):
+    device = Device("a")
+    env.subscribe(device)
+    for session in ("api-1", "api-2"):
+        assert env.op({"op": "watch", "session_id": session, "ttl": 600})["ok"]
+    assert env.op({"op": "unwatch", "session_id": "api-1"}) == {"ok": True, "ended": 1}
+    _turn(env, platform="api_server", session="api-1")
+    assert env.relay.requests == []
+    _turn(env, platform="api_server", session="api-2")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-2"
+
+
+def test_unwatch_of_a_session_nobody_watches_is_fine(env):
+    assert env.op({"op": "unwatch", "session_id": "never-watched"}) == {"ok": True, "ended": 0}
+    for bad in (None, "", "has space", "x" * 300, 7):
+        assert env.op({"op": "unwatch", "session_id": bad}) == {"ok": False, "error": "invalid_session_id"}
+
+
+def test_a_watch_after_an_unwatch_pushes_again(env):
+    device = Device("a")
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1")
+    assert len(env.relay.requests) == 1
+
+
+def test_unwatch_ends_the_watches_a_reply_would_match_through_its_lineage(env):
+    # A reply in a compressed chat's newest session is matched to a watch on any session it continues:
+    # unwatching the session the app knows ends those too.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(3))
+    for session in ("api-0", "api-2"):
+        assert env.op({"op": "watch", "session_id": session, "ttl": 600})["ok"]
+    assert env.op({"op": "unwatch", "session_id": "api-2"}) == {"ok": True, "ended": 2}
+    _turn(env, platform="api_server", session="api-2")
+    _turn(env, platform="api_server", session="api-1", turn="api-1:task:t2")
+    assert env.relay.requests == []
+
+
+def test_a_reply_that_ended_before_the_unwatch_still_pushes(env, monkeypatch):
+    # The send runs on its own thread: the app's unwatch, sent once it saw the reply end, can land
+    # before the send reads the watches. The reply that ended first still counts as watched; the
+    # call's reply after it does not.
+    class _Held:
+        def __init__(self) -> None:
+            self.queued: list = []
+
+        def submit(self, fn: Any, *args: Any) -> bool:
+            self.queued.append((fn, args))
+            return True
+
+        def run(self) -> None:
+            for fn, args in self.queued:
+                fn(*args)
+            self.queued = []
+
+        def join(self) -> None:
+            pass
+
+    held = _Held()
+    monkeypatch.setattr(env.hooks, "dispatcher", held)
+    device = Device("a")
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1", turn="api-1:task:typed")
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
+    _turn(env, platform="api_server", session="api-1", turn="api-1:task:spoken")
+    held.run()
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["turn"] == "api-1:task:typed"
+
+
+def test_a_prompt_that_comes_due_after_the_unwatch_pushes_nothing(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _ask(env, platform="api_server", session="api-1")
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
+    later.run_due(env)
+    assert env.relay.requests == []
+
+
+def test_a_mobile_session_is_quiet_from_its_unwatch_until_it_is_watched_again(env, later):
+    # A `mobile` session pushes without a watch, so only the unwatch's mark keeps a call quiet there.
+    device = Device("a", events=["reply", "reply_failed", "waiting"])
+    env.subscribe(device)
+    _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed")
+    assert len(env.relay.requests) == 1
+    assert env.op({"op": "unwatch", "session_id": "m-1"}) == {"ok": True, "ended": 0}
+    _turn(env, platform="mobile", session="m-1", turn="m-1:task:spoken")
+    _ask(env, platform="mobile", session="m-1")
+    later.run_due(env)
+    _turn(env, platform="mobile", session="m-2", turn="m-2:task:other")
+    assert [device.open(r)["ids"].get("turn") for r in env.relay.requests] == [
+        "m-1:task:typed", "m-2:task:other"]
+    assert env.op({"op": "watch", "session_id": "m-1", "ttl": 600})["ok"]
+    _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed-again")
+    assert len(env.relay.requests) == 3
+
+
+def test_an_unwatch_mark_lasts_at_most_the_longest_watch(env):
+    env.subscribe(Device("a"))
+    start = time.time()
+    assert env.op({"op": "unwatch", "session_id": "m-1"}, now=start)["ok"]
+    store = env.store.Store(env.home)
+    assert store.quieted_since(start, start) == {"m-1"}
+    later_on = start + env.store.MAX_WATCH_TTL + 1
+    assert store.quieted_since(later_on, later_on) == set()
+
+
+def test_watches_from_an_older_plugin_still_count_and_an_older_plugin_still_reads_them(env):
+    # 1.1.x wrote only `watches`; an older plugin reading this one's file reads only `watches`.
+    store_dir = env.home / env.store.DIR_NAME
+    store_dir.mkdir(mode=0o700)
+    (store_dir / env.store.WATCHES).write_text(json.dumps({"v": 1, "watches": {"api-1": time.time() + 600}}))
+    assert env.store.Store(env.home).is_watched("api-1")
+    assert env.op({"op": "unwatch", "session_id": "api-2"})["ok"]
+    written = json.loads((store_dir / env.store.WATCHES).read_text())
+    assert list(written["watches"]) == ["api-1"]
+    assert list(written["unwatched"]) == ["api-2"]

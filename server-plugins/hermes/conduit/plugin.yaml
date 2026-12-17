@@ -1,7 +1,7 @@
 name: conduit
 label: Conduit
 kind: platform
-version: 1.1.2
+version: 1.2.0
 description: >
   End-to-end encrypted push notifications for the Conduit app. Notifies
   your phone when a reply you started from Conduit finishes (or fails),

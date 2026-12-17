@@ -47,7 +47,8 @@ Conduit repository. Changes and issues belong there.
   home: each device's push endpoint, its public key and auth secret, a device
   label, and which notification kinds it wants (`subscriptions.json`), plus the
   sessions Conduit is currently waiting on (`watches.json`: session ids your
-  server already has, each with an expiry). Both files are
+  server already has, each with an expiry, and the sessions whose watch Conduit
+  ended, with when, kept until they are watched again or for six hours). Both files are
   readable only by your user. A device that has not checked in for 30 days is
   dropped, and so is any device whose endpoint reports it is gone.
 - Logs record only counts and error categories, never endpoints, keys or text.
@@ -118,7 +119,7 @@ and `hermes serve` run cron themselves.
 ## How Conduit talks to the plugin
 
 Conduit manages its subscription with small JSON requests
-(`hello`, `subscribe`, `unsubscribe`, `list`, `watch`, `test`):
+(`hello`, `subscribe`, `unsubscribe`, `list`, `watch`, `unwatch`, `test`):
 
 - **Through the gateway API server:** `POST /api/platforms/conduit/events`
   (or `/p/<profile>/api/platforms/conduit/events` on a multi-profile gateway),
@@ -132,6 +133,16 @@ is pushed only while Conduit holds a `watch` on that session (at most six
 hours), or on one Hermes compressed it from (the plugin reads the session's
 lineage from `state.db`, read-only), so other apps using the same server stay
 quiet. Such a push names the watched session, the chat Conduit knows.
+
+`{"op": "unwatch", "session_id": "…"}` (plugin 1.2.0 and newer) ends that
+watch, and the watches on the sessions it was compressed from, which a reply in
+it would otherwise still match. It answers `{"ok": true, "ended": <how many>}`,
+and a session nobody watches is fine. A reply or waiting prompt is judged
+against the watches as they were when it ended, so one that ended before the
+`unwatch` still pushes and one after it doesn't. A `mobile` session, which
+needs no watch, stays quiet from its `unwatch` until it is watched again (or for
+six hours). Older versions of the plugin answer `{"ok": false, "error":
+"unknown_op"}`.
 
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key, or is signed in to its dashboard,

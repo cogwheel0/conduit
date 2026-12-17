@@ -30,7 +30,9 @@ encrypts at rest only when the admin sets `ENABLE_VALVE_ENCRYPTION=true`.
 Hermes keeps them in a file only its user can read. For Hermes, the app also
 tells the plugin, each time it starts a turn, which session that turn is in (a
 `watch`: a session id your server already has, kept for at most six hours), and
-the plugin notifies for a session while it is watched. The Mac app sends the
+the plugin notifies for a session while it is watched. Conduit can also end a
+watch early (`unwatch`); the plugin then keeps that session's id and when its
+watch ended, until it is watched again or for six hours. The Mac app sends the
 same watch for the turns it starts, to the same server with the same key, though
 it subscribes to nothing itself: the plugin notifies the phones subscribed to
 that profile. A voice call's turns set no watch of their own; a spoken reply

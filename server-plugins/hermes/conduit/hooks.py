@@ -24,6 +24,11 @@ wait ends, ``on_human_input_resolved`` with the same ``request_id``. A prompt
 still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
 that asked for that kind, with the chat's title and none of the prompt's text.
 
+Conduit ends a session's watch (``unwatch``) when a voice call starts answering in it: the
+call's replies are heard, and must not also notify. A reply or prompt is judged against the
+watches as they were when it ended, so one that ended before the ``unwatch`` still pushes, and a
+``mobile`` session, which needs no watch, stays quiet from the ``unwatch`` until it is watched again.
+
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
 """
@@ -37,7 +42,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, NamedTuple, Optional, Set, Tuple
 
 from . import sender
 from .store import Store
@@ -149,6 +154,9 @@ class _Job(NamedTuple):
     session_id: str
     turn_id: str
     text: str
+    # When the reply ended (its ``post_llm_call``), else when the turn did: it is judged against
+    # the watches as they were then.
+    at: Optional[float] = None
 
 
 class _Prompt(NamedTuple):
@@ -276,47 +284,63 @@ def session_title(home: Path, session_id: str) -> str:
     return str(row[0]) if row and row[0] else ""
 
 
-def watched_session(home: Path, session_id: str, store: Store, now: float) -> Optional[str]:
-    """``session_id``, or the nearest compression ancestor of it Conduit watches, else None.
+def compression_ancestors(home: Path, session_id: str) -> Iterator[str]:
+    """``session_id``'s compression ancestors, nearest first, as far as Hermes's tip walk goes.
 
-    Reads ``state.db`` read-only; a missing file, an older schema or any error reads as no lineage.
+    Reads ``state.db`` read-only; a missing file, an older schema, a busy database, the time budget
+    or any error ends the walk there.
     """
-    watched = store.watched(now)
-    if not watched:
-        return None
-    if session_id in watched:
-        return session_id
     path = Path(home) / "state.db"
     if not path.is_file():
-        return None
+        return
     try:
         conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
-        try:
-            # One indexed lookup per hop, stopping at the first watched ancestor; `seen` guards a cycle.
-            current, seen = session_id, {session_id}
-            deadline = time.monotonic() + LINEAGE_BUDGET
-            sql = _COMPRESSION_PARENT_SQL
-            for _ in range(MAX_LINEAGE_HOPS):
-                if time.monotonic() > deadline:
-                    return None
-                try:
-                    row = conn.execute(sql, (current,)).fetchone()
-                except sqlite3.OperationalError as error:
-                    if sql is _COMPRESSION_PARENT_SQL_WITHOUT_CREATED or "created_source" not in str(error):
-                        raise
-                    sql = _COMPRESSION_PARENT_SQL_WITHOUT_CREATED
-                    row = conn.execute(sql, (current,)).fetchone()
-                if row is None or row[0] in seen:
-                    return None
-                current = str(row[0])
-                if current in watched:
-                    return current
-                seen.add(current)
-        finally:
-            conn.close()
     except Exception:
+        return
+    try:
+        # One indexed lookup per hop; `seen` guards a cycle.
+        current, seen = session_id, {session_id}
+        deadline = time.monotonic() + LINEAGE_BUDGET
+        sql = _COMPRESSION_PARENT_SQL
+        for _ in range(MAX_LINEAGE_HOPS):
+            if time.monotonic() > deadline:
+                return
+            try:
+                row = conn.execute(sql, (current,)).fetchone()
+            except sqlite3.OperationalError as error:
+                if sql is _COMPRESSION_PARENT_SQL_WITHOUT_CREATED or "created_source" not in str(error):
+                    return
+                sql = _COMPRESSION_PARENT_SQL_WITHOUT_CREATED
+                row = conn.execute(sql, (current,)).fetchone()
+            if row is None or row[0] in seen:
+                return
+            current = str(row[0])
+            seen.add(current)
+            yield current
+    except Exception:
+        return
+    finally:
+        conn.close()
+
+
+def _nearest(home: Path, session_id: str, sessions: Set[str]) -> Optional[str]:
+    """``session_id``, or the nearest of its compression ancestors in ``sessions``, else None."""
+    if not sessions:
         return None
+    if session_id in sessions:
+        return session_id
+    for ancestor in compression_ancestors(home, session_id):
+        if ancestor in sessions:
+            return ancestor
     return None
+
+
+def watched_session(
+    home: Path, session_id: str, store: Store, now: float, at: Optional[float] = None,
+) -> Optional[str]:
+    """``session_id``, or the nearest compression ancestor of it Conduit watched when a reply ended
+    at ``at`` (default ``now``), else None."""
+    return _nearest(home, session_id, store.watched_as_of(now if at is None else at, now))
 
 
 def _may_push(platform: Any, home: Path) -> bool:
@@ -325,7 +349,9 @@ def _may_push(platform: Any, home: Path) -> bool:
     if platform in ALWAYS_PUSH or platform in ALWAYS_CHECKED:
         return True
     try:
-        return bool(Store(home).watched(time.time()))
+        store, now = Store(home), time.time()
+        # A watch an `unwatch` ended may still cover a reply that ended before it.
+        return bool(store.watched(now)) or bool(store.quieted_since(now, now))
     except Exception:
         return False
 
@@ -340,11 +366,19 @@ def _capture_into(platform: Any, home: Path, now: float) -> Optional[Dict[Tuple[
         return None
 
 
-def _pushed_session(home: Path, platform: str, session_id: str, kind: str, now: float) -> Optional[str]:
-    """The session a push for ``session_id`` names, or None when Conduit doesn't watch it."""
+def _pushed_session(
+    home: Path, platform: str, session_id: str, kind: str, now: float, at: Optional[float] = None,
+) -> Optional[str]:
+    """The session a push for ``session_id``, ended at ``at`` (default ``now``), names, or None when
+    Conduit didn't watch it then, or ended its watch first (a ``mobile`` session too)."""
+    at = now if at is None else at
     if platform in ALWAYS_PUSH:
-        return session_id
-    watched = watched_session(home, session_id, Store(home), now)
+        quiet = Store(home).quieted_since(at, now)
+        if _nearest(home, session_id, quiet) is None:
+            return session_id
+        logger.info("conduit push: kind=%s skipped=unwatched", kind)
+        return None
+    watched = watched_session(home, session_id, Store(home), now, at)
     if watched is None:
         logger.info("conduit push: kind=%s skipped=unwatched", kind)
     return watched
@@ -352,7 +386,7 @@ def _pushed_session(home: Path, platform: str, session_id: str, kind: str, now: 
 
 def _send_reply(job: _Job) -> None:
     now = time.time()
-    session_id = _pushed_session(job.home, job.platform, job.session_id, job.kind, now)
+    session_id = _pushed_session(job.home, job.platform, job.session_id, job.kind, now, job.at)
     if session_id is None:
         return
     push = sender.reply_payload(
@@ -413,7 +447,8 @@ def on_session_end(
             kind, text = "reply", reply.text
         else:
             return None
-        dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text))
+        at = reply.at if reply else time.time()
+        dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text, at))
     except Exception as error:
         logger.warning("conduit push: on_session_end hook failed (%s)", type(error).__name__)
     return None

@@ -1,7 +1,7 @@
 """Subscriptions and session watches, stored per Hermes profile.
 
 Files live in ``<HERMES_HOME>/conduit_push/`` (mode 0700): ``subscriptions.json``
-and ``watches.json``, both mode 0600. Every write takes an exclusive ``flock``
+and ``watches.json`` (the watches, and the sessions ``unwatch`` ended), both mode 0600. Every write takes an exclusive ``flock``
 on ``.lock``, re-reads, and atomically replaces the file, so the gateway and
 the dashboard can share one profile safely. Readers never see a partial file.
 """
@@ -165,23 +165,81 @@ class Store:
             return {}
         return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and v > now}
 
+    def _unwatched(self, now: float) -> Dict[str, Tuple[float, float]]:
+        """Sessions ``unwatch`` ended in the last ``MAX_WATCH_TTL`` seconds: when, and until when
+        the watch it ended would have lasted (0 for none)."""
+        raw = self._read(WATCHES).get("unwatched")
+        if not isinstance(raw, dict):
+            return {}
+        marks = {}
+        for key, value in raw.items():
+            if (
+                isinstance(value, list) and len(value) == 2
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)
+                and value[0] > now - MAX_WATCH_TTL
+            ):
+                marks[str(key)] = (float(value[0]), float(value[1]))
+        return marks
+
+    def _write_watches(self, watches: Dict[str, float], unwatched: Dict[str, Tuple[float, float]]) -> None:
+        state: Dict[str, Any] = {"v": 1, "watches": watches}
+        if unwatched:
+            state["unwatched"] = {key: [at, was] for key, (at, was) in unwatched.items()}
+        self._write(WATCHES, state)
+
     def watch(self, session_id: str, ttl: int, now: Optional[float] = None) -> int:
         """Marks a session as started by Conduit until ``now + ttl``.
 
-        A shorter refresh never brings a watch forward. Returns when the
-        watch ends, as stored.
+        A shorter refresh never brings a watch forward. A watch clears what an earlier ``unwatch``
+        left for the session. Returns when the watch ends, as stored.
         """
         now = time.time() if now is None else now
         expires = int(now + min(max(int(ttl), 1), MAX_WATCH_TTL))
         with self._locked():
             watches = self._watches(now)
+            unwatched = self._unwatched(now)
+            unwatched.pop(session_id, None)
             watches[session_id] = max(expires, int(watches.get(session_id, 0)))
             if len(watches) > MAX_WATCHES:
                 # The latest expiries stay, and always the session just watched.
                 keep = sorted(watches.items(), key=lambda item: (item[0] == session_id, item[1]), reverse=True)
                 watches = dict(keep[:MAX_WATCHES])
-            self._write(WATCHES, {"v": 1, "watches": watches})
+            self._write_watches(watches, unwatched)
             return int(watches[session_id])
+
+    def unwatch(self, session_ids: Iterable[str], now: Optional[float] = None) -> int:
+        """Ends the watches on ``session_ids`` now, and remembers that it did (until a ``watch`` or
+        ``MAX_WATCH_TTL``): a reply that ended before still counts as watched, and a ``mobile``
+        session, which needs no watch, stays quiet. Returns how many watches it ended."""
+        now = time.time() if now is None else now
+        with self._locked():
+            watches = self._watches(now)
+            unwatched = self._unwatched(now)
+            ended = 0
+            for session_id in session_ids:
+                was = watches.pop(session_id, 0)
+                ended += bool(was)
+                unwatched[session_id] = (now, float(was))
+            if len(unwatched) > MAX_WATCHES:
+                keep = sorted(unwatched.items(), key=lambda item: item[1][0], reverse=True)
+                unwatched = dict(keep[:MAX_WATCHES])
+            self._write_watches(watches, unwatched)
+            return ended
+
+    def watched_as_of(self, at: float, now: Optional[float] = None) -> Set[str]:
+        """The sessions watched when a reply ended at ``at``: those watched now, and those an
+        ``unwatch`` ended since, whose watch was still running then."""
+        now = time.time() if now is None else now
+        watched = set(self._watches(now))
+        for session_id, (ended, was) in self._unwatched(now).items():
+            if ended > at and was > at:
+                watched.add(session_id)
+        return watched
+
+    def quieted_since(self, at: float, now: Optional[float] = None) -> Set[str]:
+        """The sessions an ``unwatch`` ended at or before ``at``, with no ``watch`` since."""
+        now = time.time() if now is None else now
+        return {session_id for session_id, (ended, _) in self._unwatched(now).items() if ended <= at}
 
     def is_watched(self, session_id: str, now: Optional[float] = None) -> bool:
         return bool(session_id) and session_id in self.watched(now)
