@@ -391,6 +391,12 @@ void main() {
     check({for (final m in detail.messages) m.id: ?m.serverWritten}).deepEquals(
       {'bp': ServerWrittenKind.process, 'bx': ServerWrittenKind.subagent},
     );
+    // And in its tree, which the Mac's Branches reads.
+    final tree = await chats.tree(buoys);
+    check({for (final n in tree.nodes) n.id: ?n.serverWritten}).deepEquals({
+      'bp': ServerWrittenKind.process,
+      'bx': ServerWrittenKind.subagent,
+    });
     // One answer, its row on the last reply.
     check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
       'bq': null,

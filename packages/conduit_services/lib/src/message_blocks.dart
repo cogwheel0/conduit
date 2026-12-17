@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
@@ -10,7 +11,11 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         ServerWrittenKind,
         ServerWrittenRow,
         SubAgentOutcome,
-        serverWrittenKindOfMessage;
+        serverWrittenChatsOf,
+        serverWrittenKindOf,
+        serverWrittenKindOfMessage,
+        serverWrittenProcessesOf,
+        serverWrittenRowsOf;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -597,6 +602,34 @@ List<ServerWrittenRowDto> serverRowDtos(
       chatId: row.chatId,
     ),
 ];
+
+/// What a stored message's `meta` says Open WebUI's server wrote: its kind
+/// and rows; no kind and no rows for any other message.
+({ServerWrittenKind? kind, List<ServerWrittenRowDto> rows}) storedServerWritten(
+  String role,
+  String content,
+  String payload,
+) {
+  const none = (kind: null, rows: <ServerWrittenRowDto>[]);
+  // Most rows have no `meta`; skip decoding those.
+  if (role != 'user' || !payload.contains('"internal"')) return none;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(payload);
+  } on FormatException {
+    return none;
+  }
+  final meta = decoded is Map ? decoded['meta'] : null;
+  final kind = core_rows.serverWrittenKindOf(role, meta);
+  if (kind == null) return none;
+  final rows = core_rows.serverWrittenRowsOf(
+    kind,
+    content,
+    chats: core_rows.serverWrittenChatsOf(role, meta) ?? const {},
+    processes: core_rows.serverWrittenProcessesOf(role, meta) ?? const [],
+  );
+  return (kind: serverWrittenKindDto(kind), rows: serverRowDtos(rows));
+}
 
 /// The kind of [message] when Open WebUI's server wrote it, rows or none,
 /// as the wire carries it.
