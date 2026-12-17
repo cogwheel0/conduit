@@ -104,12 +104,14 @@ void main() {
       String title = 'Count markers',
       String duration = '12.3s',
       String body = 'There are 12 markers.',
+      String chatId = 'chat-deleg_ab12cd34',
     }) => ServerWrittenRow(
       kind: ServerWrittenKind.subagent,
       outcome: outcome,
       title: title,
       duration: duration,
       body: body,
+      chatId: chatId,
     );
     // Each report's delegation and the chat it ran in, as `meta` gives them.
     const chats = {
@@ -142,6 +144,7 @@ void main() {
             title: 'Read logs',
             duration: '3.0s',
             body: 'Nine entries.',
+            chatId: 'chat-deleg_99',
           ),
         ],
       ),
@@ -206,6 +209,7 @@ void main() {
             title: 'Read logs',
             duration: '3.0s',
             body: 'Stopped early.',
+            chatId: 'chat-deleg_99',
           ),
         ],
       ),

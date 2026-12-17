@@ -62,15 +62,20 @@ void main() {
   });
 
   testWidgets('a sub-agent\'s report is a quiet line, collapsed until '
-      'tapped, then its result, whose links open', (tester) async {
+      'tapped, then its result, whose links open, and its Thread', (
+    tester,
+  ) async {
     final opened = <String>[];
+    final threads = <String>[];
     await _pump(
       tester,
       ServerWrittenRows(
         rows: serverWrittenRows(_user(_report, serverWritten: 'subagent'))!,
         onLinkTap: (url, _) => opened.add(url),
+        onOpenChat: (row) => threads.add(row.chatId!),
       ),
     );
+    check(find.text('Thread').evaluate()).isEmpty();
     check(
       find.textContaining('Sub-agent finished · Tide pool facts').evaluate(),
     ).isNotEmpty();
@@ -84,6 +89,10 @@ void main() {
 
     await tester.tapOnText(find.textRange.ofSubstring('Download report'));
     check(opened).deepEquals(['https://example.test/tide-report']);
+
+    // The sub-agent's own chat, as the web's "Open thread".
+    await tester.tap(find.text('Thread'));
+    check(threads).deepEquals(['chat-sub-1']);
   });
 
   testWidgets('a report opens from the keyboard', (tester) async {

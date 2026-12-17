@@ -47,6 +47,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/conversation.dart';

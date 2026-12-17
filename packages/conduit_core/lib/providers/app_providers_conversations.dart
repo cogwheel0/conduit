@@ -1291,14 +1291,16 @@ final folderConversationSummariesProvider =
     });
 
 /// True when [conversation] belongs to another user (reached through a shared
-/// folder). Such chats are viewable but every write is rejected server-side.
-/// Fails closed: a known owner with the signed-in user not yet resolved reads
+/// folder), or is one its server keeps for itself ([isUnlistedChat]). Such
+/// chats are viewable but every write is rejected or not offered. Fails closed: a known owner with the signed-in user not yet resolved reads
 /// as read-only (the auth manager never publishes `authenticated` without a
 /// user, so this only bites during hydration).
 bool isReadOnlySharedConversation(
   Conversation? conversation,
   String? currentUserId,
-) => isReadOnlySharedOwner(conversation?.userId, currentUserId);
+) =>
+    isUnlistedChat(conversation) ||
+    isReadOnlySharedOwner(conversation?.userId, currentUserId);
 
 /// [isReadOnlySharedConversation] for a chat's owner id, so a raw response's
 /// `user_id` can be checked before it is parsed.

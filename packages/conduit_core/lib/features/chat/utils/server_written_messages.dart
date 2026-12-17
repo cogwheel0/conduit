@@ -34,6 +34,7 @@ final class ServerWrittenRow {
     this.title = '',
     this.duration = '',
     this.body = '',
+    this.chatId,
   });
 
   final ServerWrittenKind kind;
@@ -52,6 +53,10 @@ final class ServerWrittenRow {
   /// markdown; a timer's prompt, as plain text.
   final String body;
 
+  /// A sub-agent's own chat, as the report's record and the message's `meta`
+  /// both name it: what its row's Thread opens. Null for the other kinds.
+  final String? chatId;
+
   @override
   bool operator ==(Object other) =>
       other is ServerWrittenRow &&
@@ -59,14 +64,15 @@ final class ServerWrittenRow {
       other.outcome == outcome &&
       other.title == title &&
       other.duration == duration &&
-      other.body == body;
+      other.body == body &&
+      other.chatId == chatId;
 
   @override
-  int get hashCode => Object.hash(kind, outcome, title, duration, body);
+  int get hashCode => Object.hash(kind, outcome, title, duration, body, chatId);
 
   @override
   String toString() =>
-      'ServerWrittenRow($kind, $outcome, $title, $duration, $body)';
+      'ServerWrittenRow($kind, $outcome, $title, $duration, $body, $chatId)';
 }
 
 /// [message]'s rows, when the server wrote it and its content reads as the
@@ -182,6 +188,7 @@ List<ServerWrittenRow>? _subAgentReports(
         title: (task?.group(1) ?? task?.group(2) ?? '').trim(),
         duration: record.group(3)!,
         body: report.substring(record.end).trim(),
+        chatId: chat,
       ),
     );
   }

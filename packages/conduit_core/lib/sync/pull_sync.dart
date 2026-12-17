@@ -15,6 +15,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
 
+import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
@@ -779,7 +780,7 @@ class PullSync {
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
       if (resp == null) return null;
-      if (storeIf != null && !storeIf(resp)) {
+      if ((storeIf != null && !storeIf(resp)) || isUnlistedChatResponse(resp)) {
         final fetchedGeneration = _generationsAtFetch[resp];
         if (fetchedGeneration != null &&
             fetchedGeneration != _locks.generation) {
