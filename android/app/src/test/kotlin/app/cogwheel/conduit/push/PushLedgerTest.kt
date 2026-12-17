@@ -42,6 +42,62 @@ class PushLedgerTest {
     }
 
     @Test
+    fun aPushBeforeAPendingReminderTakesItOverAndAfterItIsADuplicate() {
+        val ledger = ledger()
+        val alertsAt = now + 600_000
+        assertTrue(ledger.claimReminder("pending", "7", alertsAt))
+        assertTrue(ledger.claimReminder("fired", "8", alertsAt))
+
+        assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("pending"))
+        // Shown: the app's next claim finds the push alerted, and takes its
+        // reminder back.
+        ledger.takeOver("pending", "7")
+        assertFalse(ledger.claimReminder("pending", "7", alertsAt))
+
+        now = alertsAt
+        assertEquals(PushClaim.Duplicate, ledger.claimForPush("fired"))
+    }
+
+    @Test
+    fun theAppsOwnPendingClaimCanBeRenewedOrGivenBack() {
+        val file = AtomicBytesFile(tempFile("ledger-reminder.json"))
+        val ledger = ledger(file)
+        val key = "owui:a|calendar:e:1"
+        val later = now + 600_000
+        assertTrue(ledger.claimReminder(key, "7", later))
+        // Each sync asks again for a reminder it keeps, and a replacement takes
+        // the place of the one it replaces.
+        assertTrue(ledger.claimReminder(key, "7", later))
+        assertTrue(ledger(file).claimReminder(key, "9", later))
+
+        // Not handed over: given back, so a push for that start alerts.
+        val reread = ledger(file)
+        reread.releaseReminder(key, "7")
+        assertEquals("9", reread.claimsFor("owui:a").single().localNotificationId)
+        reread.releaseReminder(key, "9")
+        assertEquals(PushClaim.Claimed, reread.claimForPush(key))
+
+        // A take-over that was not shown gives the reminder its claim back; one
+        // that was shown is not the app's to give back.
+        // A push's take-over is only recorded once it was shown: until then
+        // the reminder's claim stands as it was, and no release removes it.
+        val pending = "owui:a|calendar:e:2"
+        assertTrue(reread.claimReminder(pending, "3", later))
+        assertEquals(PushClaim.TakesOverPending("3"), reread.claimForPush(pending))
+        reread.release(pending)
+        val held = reread.claimsFor("owui:a").single { it.key == pending }
+        assertEquals("3", held.localNotificationId)
+        assertEquals(later, held.alertsAtMillis)
+        assertFalse(held.pushDelivered)
+
+        // Shown: the push's for good, and not the app's to give back.
+        reread.takeOver(pending, "3")
+        reread.releaseReminder(pending, "3")
+        assertFalse(reread.claimReminder(pending, "3", later))
+        assertEquals(PushClaim.Duplicate, ledger(file).claimForPush(pending))
+    }
+
+    @Test
     fun aReleasedPushClaimFreesTheKey() {
         val file = AtomicBytesFile(tempFile("ledger-release.json"))
         val ledger = ledger(file)
@@ -67,6 +123,20 @@ class PushLedgerTest {
         assertFalse(ledger.claim("k", null))
         now += 1
         assertTrue(ledger.claim("k", null))
+    }
+
+    @Test
+    fun aCalendarAlertsClaimOutlastsItsReminder() {
+        // The app claims an occurrence when it schedules the reminder, up to
+        // fourteen days ahead; a push for it must still find that claim.
+        val ledger = ledger()
+        val key = "owui:a|calendar:e:1"
+        assertTrue(ledger.claim(key, "7"))
+        now += PushLedger.CALENDAR_RETENTION_MILLIS
+        assertFalse(ledger.claim(key, null))
+        now += 1
+        assertTrue(ledger.claim(key, null))
+        assertTrue(PushLedger.CALENDAR_RETENTION_MILLIS > 14L * 24 * 60 * 60 * 1000)
     }
 
     @Test

@@ -13,10 +13,10 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
+KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting", "calendar")
 SOURCES = ("owui", "hermes")
 _NO_BODY = ("waiting", "cron_failed")
-ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run", "event", "start")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64

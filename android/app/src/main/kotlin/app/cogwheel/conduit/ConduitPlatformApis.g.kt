@@ -8508,19 +8508,17 @@ interface PushHostApi {
   fun deleteSubscription(sid: String)
   fun setConfig(config: PlatformPushConfig)
   /**
-   * Records [dedupKey] as shown. False when a push or a local notification
-   * already claimed it. [localNotificationId] lets a later push replace a
-   * notification the app posted itself.
+   * Records [dedupKey] as shown, false when already claimed. A push replaces
+   * [localNotificationId], or alerts for it before [alertsAtMillis].
    */
-  fun claimNotification(dedupKey: String, localNotificationId: String?): Boolean
+  fun claimNotification(dedupKey: String, localNotificationId: String?, alertsAtMillis: Long?): Boolean
+  /** Gives back the app's claim under [localNotificationId]: it never alerted. */
+  fun releaseNotification(dedupKey: String, localNotificationId: String)
   /** Removes delivered notifications of [scope], or of the thread it names. */
   fun cancelScope(scope: String)
   /** The push notification that launched the app, once. */
   fun takeLaunchTap(): PlatformPushTap?
-  /**
-   * Test nonces the extension or receiver decrypted for [sid] since the last
-   * call.
-   */
+  /** Test nonces the extension or receiver decrypted for [sid] since last call. */
   fun takeVerifiedNonces(sid: String): List<String>
   /** Installed UnifiedPush distributors (package names). Android only. */
   fun unifiedPushDistributors(): List<String>
@@ -8694,8 +8692,28 @@ interface PushHostApi {
             val args = message as List<Any?>
             val dedupKeyArg = args[0] as String
             val localNotificationIdArg = args[1] as String?
+            val alertsAtMillisArg = args[2] as Long?
             val wrapped: List<Any?> = try {
-              listOf(api.claimNotification(dedupKeyArg, localNotificationIdArg))
+              listOf(api.claimNotification(dedupKeyArg, localNotificationIdArg, alertsAtMillisArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.releaseNotification$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val dedupKeyArg = args[0] as String
+            val localNotificationIdArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.releaseNotification(dedupKeyArg, localNotificationIdArg)
+              listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)
             }

@@ -131,6 +131,8 @@ class PushCoordinator extends _$PushCoordinator {
                   next.notificationScheduledEnabled ||
               previous.notificationOpenWebUiScheduledEnabled !=
                   next.notificationOpenWebUiScheduledEnabled ||
+              previous.notificationCalendarEnabled !=
+                  next.notificationCalendarEnabled ||
               previous.notificationWaitingEnabled !=
                   next.notificationWaitingEnabled)) {
         _onEventsChanged();
@@ -2123,10 +2125,8 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (targets.any((t) => _eventsFor(t).contains('cron'))) ...[
-          'cron',
-          'cron_failed',
-        ],
+        for (final kind in ['cron', 'cron_failed', 'calendar'])
+          if (targets.any((t) => _eventsFor(t).contains(kind))) kind,
         'test',
         if (app.notificationWaitingEnabled) 'waiting',
       ],

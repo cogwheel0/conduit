@@ -15,6 +15,9 @@ public enum PushStrings {
   public static let testBody = "testBody"
   public static let waitingTitle = "waitingTitle"
   public static let waitingBody = "waitingBody"
+  public static let calendarTitle = "calendarTitle"
+  /// "Starts at {time}": the device fills in the start, in its own clock.
+  public static let calendarStartsAt = "calendarStartsAt"
 
   public static let english: [String: String] = [
     fallbackTitle: "Conduit",
@@ -29,6 +32,8 @@ public enum PushStrings {
     testBody: "This test notification was decrypted on your device.",
     waitingTitle: "A chat is waiting",
     waitingBody: "Waiting for your answer",
+    calendarTitle: "Untitled Event",
+    calendarStartsAt: "Starts at {time}",
   ]
 
   /// The localized string for `key`, or the English one.
@@ -76,7 +81,9 @@ public struct PushPresentation: Equatable {
     payload: PushPayload,
     scope: String,
     config: PushConfig,
-    now: Date = Date()
+    now: Date = Date(),
+    timeZone: TimeZone = .current,
+    locale: Locale = .current
   ) -> PushPresentation {
     let text = { (key: String) in PushStrings.text(key, in: config) }
     let title: String
@@ -112,6 +119,20 @@ public struct PushPresentation: Equatable {
       body = text(PushStrings.waitingBody)
       if let sent = payload.timestamp {
         quiet = now.timeIntervalSince1970 - TimeInterval(sent) > waitingFreshFor
+      }
+    case .calendar:
+      // Never the server's text: the device writes when it starts.
+      title = payload.title.isEmpty ? text(PushStrings.calendarTitle) : payload.title
+      if let start = payload.ids["start"].flatMap(Int.init) {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        let time = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(start / 1_000_000_000)))
+        body = text(PushStrings.calendarStartsAt).replacingOccurrences(of: "{time}", with: time)
+      } else {
+        body = ""
       }
     }
 

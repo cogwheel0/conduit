@@ -71,7 +71,7 @@ void main() {
       check(h.relay.registrations).length.equals(2);
       final owuiSub = h.server(_owui).subscriptions.values.single;
       check(owuiSub.endpoint).startsWith('https://relay.test/v1/push/');
-      check(owuiSub.events).deepEquals(['reply', 'reply_failed', 'channel']);
+      check(owuiSub.events).deepEquals([..._replies, 'channel', 'calendar']);
       check(owuiSub.origin).equals(PushOrigin.conduit);
       check(h.server(_hermes).subscriptions.values.single.events)
           .deepEquals(['reply', 'reply_failed', 'cron', 'cron_failed']);
@@ -529,9 +529,9 @@ void main() {
       );
       List<String> events(PushTarget t) =>
           h.server(t).subscriptions.values.single.events;
-      await h.until(() => [_owui, _hermes].every((t) => events(t).length == 2));
-      check(events(_owui)).deepEquals(['cron', 'cron_failed']);
-      check(events(_hermes)).deepEquals(['cron', 'cron_failed']);
+      await h.until(() => events(_owui).length + events(_hermes).length == 5);
+      check(events(_owui)).deepEquals([..._tasks, 'calendar']);
+      check(events(_hermes)).deepEquals(_tasks);
       check(h.server(_owui).tests).equals(1);
       check(h.record(_owui.scope).events).isNotNull().deepEquals(events(_owui));
     });
@@ -1457,7 +1457,7 @@ void main() {
             h.status(_owui.scope) == PushStatus.on,
       );
       check(h.server(_owui).subscriptions.values.single.events)
-          .deepEquals(['reply', 'reply_failed']);
+          .deepEquals(['reply', 'reply_failed', 'calendar']);
     });
 
     test('an endpoint reported gone during a setup is not saved back', () async {
@@ -1793,7 +1793,7 @@ void main() {
       check(config.enabled).isTrue();
       check(config.sound).isTrue();
       check(config.enabledKinds).deepEquals(
-        'reply reply_failed channel cron cron_failed test waiting'.split(' '),
+        'reply reply_failed channel cron cron_failed calendar test waiting'.split(' '),
       );
       check(config.scopeLabels).deepEquals({
         _owui.scope: 'ada@example.com',
@@ -1809,13 +1809,13 @@ void main() {
       await pumpEventQueue();
       // The account's scheduled tasks are off until turned on, Hermes's on.
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_owui.scope: _tasks, _hermes.scope: ['channel']});
+          .deepEquals({_owui.scope: _tasks, _hermes.scope: _openWebUiOnly});
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
       await h.settings.setNotificationOpenWebUiScheduledEnabled(true);
       h.settings.set(h.settings.state.copyWith(notificationScheduledEnabled: false));
       await pumpEventQueue();
       check(h.platform.config!.scopeDisabledKinds)
-          .deepEquals({_hermes.scope: ['channel', ..._tasks]});
+          .deepEquals({_hermes.scope: ['channel', ..._tasks, 'calendar']});
     });
 
     test('one target shows no label', () async {

@@ -24,6 +24,7 @@ It sends a notification when:
 | Someone replies in a channel thread | As in Open WebUI's own notifications: the author of the message the reply quotes, or else of the message the thread is under, and anyone it mentions. Only members, and in standard channels only those who still have read access. Model replies don't notify. Version 1.1.0 or newer of the function. |
 | A scheduled task finishes | The task's owner, on devices where they turned on that account's scheduled tasks (off until they do), whoever ran it. Version 1.2.0 or newer of the function. |
 | A scheduled task fails | The same people, under the same switch. The notification names the task and says it failed; the error stays on the server. Version 1.4.0 or newer of the function. |
+| A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. Version 1.5.0 or newer of the function. |
 
 The server always sends. The device decides whether to show a notification: it
 stays quiet while Conduit is open on that chat, and it never shows the same

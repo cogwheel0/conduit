@@ -9,6 +9,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.cogwheel.conduit.PlatformPushMessage
 import app.cogwheel.conduit.PlatformPushToken
 import app.cogwheel.conduit.PlatformPushTransport
+import com.dexterous.flutterlocalnotifications.ConduitScheduledNotifications
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -66,6 +67,7 @@ internal object PushRuntime {
             config = config(appContext),
             ledger = ledger(appContext),
             delivery = AndroidPushDelivery(appContext),
+            use24Hour = { android.text.format.DateFormat.is24HourFormat(appContext) },
         ).also { receiver = it }
     }
 
@@ -121,6 +123,10 @@ internal class AndroidPushDelivery(private val context: Context) : PushDelivery 
 
     override fun post(scope: String, payload: PushPayload, content: PushNotificationContent): Boolean =
         PushNotifier(context).post(scope, payload.json, content)
+
+    override fun cancelLocal(localNotificationId: String) {
+        localNotificationId.toIntOrNull()?.let { ConduitScheduledNotifications.cancel(context, it) }
+    }
 
     override fun testReceived(sid: String, nonce: String) {
         PushRuntime.mainHandler.post { PushRuntime.bridge?.notifyTestReceived(sid, nonce) }

@@ -20,6 +20,7 @@ class PushPresenterTest {
         PushDisplayConfig.TEST_BODY to "Chiffré de bout en bout.",
         PushDisplayConfig.WAITING_TITLE to "Une discussion attend",
         PushDisplayConfig.WAITING_BODY to "Votre réponse est attendue",
+        PushDisplayConfig.CALENDAR_STARTS_AT to "Commence à {time}",
     )
     private val config = PushDisplayConfig.DEFAULT.copy(
         scopeLabels = mapOf("owui:acct-1" to "Work", "owui:acct-2" to "Home"),
@@ -103,6 +104,35 @@ class PushPresenterTest {
         assertEquals("Échec", titleOf("reply_failed"))
         assertEquals("Canal", titleOf("channel"))
         assertEquals("Tâche planifiée", titleOf("cron"))
+    }
+
+    @Test
+    fun aCalendarAlertShowsItsTitleAndWhenItStartsOnTheCalendarChannel() {
+        val (scope, payload) = case("owui_calendar")
+        val decision = PushPresenter.decide(
+            scope, payload, config,
+            zone = java.util.TimeZone.getTimeZone("UTC"), locale = java.util.Locale.UK,
+        ) as PushDecision.Show
+        val content = decision.content
+        assertEquals("Design review", content.title)
+        assertEquals("Commence à 09:53", content.body)
+        // The device's 24-hour choice, as the app's own reminder reads it.
+        fun startsAt(use24Hour: Boolean) = (PushPresenter.decide(
+            scope, payload, config,
+            zone = java.util.TimeZone.getTimeZone("UTC"), locale = java.util.Locale.US, use24Hour = use24Hour,
+        ) as PushDecision.Show).content.body
+        assertEquals("Commence à 09:53", startsAt(use24Hour = true))
+        assertTrue(startsAt(use24Hour = false), startsAt(use24Hour = false).contains("AM"))
+        assertEquals("owui:acct-1|calendar:e5a9c1d0:1760003600000000000", content.tag)
+        // On the calendar's own channel, as the reminders, so its system
+        // settings govern both.
+        assertEquals(PushNotificationContent.CALENDAR_CHANNEL_ID, content.channelId)
+        assertNull(show("owui_reply").channelId)
+        // Never the server's text; an untitled event, and one without a start.
+        val bare = PushPayload.parse("""{"v":1,"k":"calendar","dk":"c","b":"Room 4"}""".toByteArray())!!
+        val plain = (PushPresenter.decide("s", bare, PushDisplayConfig.DEFAULT) as PushDecision.Show).content
+        assertEquals("Untitled Event", plain.title)
+        assertEquals("", plain.body)
     }
 
     @Test

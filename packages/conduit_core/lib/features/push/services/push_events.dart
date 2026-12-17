@@ -36,6 +36,14 @@ List<String> pushSubscriptionEvents(
     'cron',
     'cron_failed',
   ],
+  // The account's Calendar Reminders choice, as its reminders follow.
+  if (target.kind == PushTargetKind.openWebUi &&
+      notificationKindEnabled(
+        NotificationKind.calendarAlert,
+        app,
+        scope: target.scope,
+      ))
+    'calendar',
   if (target is HermesPushTarget &&
       app.notificationWaitingEnabled &&
       (pluginVersion == null || serverVersion == null

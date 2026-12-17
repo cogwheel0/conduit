@@ -50,6 +50,31 @@ public struct PushDelivery: Equatable {
   public let presentation: PushPresentation
   /// The app's own notification for the same item, to remove first.
   public let replacesLocalNotificationId: String?
+  /// It alerts in place of the app's reminder, still pending, that it takes
+  /// back: shown as the reminder would be, never left to the app to decide.
+  public var takesOverReminder: Bool = false
+}
+
+/// What the extension does with a delivery, in order, ending with handing it
+/// to iOS. iOS may end the extension as soon as it has the content, so
+/// nothing a delivery undoes or records may come after that.
+public enum PushPublishStep: Equatable {
+  /// Remove the app's notification under this id, pending or delivered.
+  case removeLocal(String)
+  /// Record the take-over of the app's pending reminder.
+  case recordTakeOver
+  /// Hand the content to iOS.
+  case publish
+}
+
+extension PushDelivery {
+  public var publishSteps: [PushPublishStep] {
+    var steps: [PushPublishStep] = []
+    if let localId = replacesLocalNotificationId { steps.append(.removeLocal(localId)) }
+    if takesOverReminder { steps.append(.recordTakeOver) }
+    steps.append(.publish)
+    return steps
+  }
 }
 
 public enum PushReceiveOutcome: Equatable {
@@ -114,6 +139,12 @@ public final class PushReceiver {
       try? configStore.recordVerifiedNonce(nonce, sid: record.sid)
     }
 
+    // Only a calendar alert may reach a calendar claim, and only through
+    // one: a push of another kind could otherwise take the app's reminder.
+    guard (payload.kind == .calendar) == payload.dedupKey.hasPrefix("calendar:") else {
+      return .reject(.invalidPayload, scope: record.scope)
+    }
+
     let config = configStore.load()
     guard config.allows(payload.kind, scope: record.scope) else {
       return .reject(.switchedOff, scope: record.scope)
@@ -134,19 +165,49 @@ public final class PushReceiver {
       // The first copy already alerted the user.
       presentation.playsSound = false
     case .replacesLocal(let localId):
-      // The local copy already alerted the user.
+      // The local copy already alerted the user: list this one, no more.
       replacedId = localId
       presentation.playsSound = false
+      presentation.quiet = true
+    case .reminderAlertsSoon:
+      // The app's reminder alerts within moments, and keeps the start: this
+      // is only listed, and takes nothing back.
+      presentation.playsSound = false
+      presentation.quiet = true
+    case .takesOverPending(let localId):
+      // The app's reminder has not alerted: this alerts, and it goes.
+      replacedId = localId
     }
 
-    let delivery = PushDelivery(
+    var delivery = PushDelivery(
       sid: record.sid,
       scope: record.scope,
       payload: payload,
       presentation: presentation,
       replacesLocalNotificationId: replacedId
     )
+    if case .takesOverPending = claim { delivery.takesOverReminder = true }
     return claim == .duplicate ? .duplicate(delivery) : .deliver(delivery)
+  }
+
+  /// Whether the delivery's subscription is still on the device. Checked
+  /// right before its content is handed to iOS: a sign-out in the app may
+  /// have removed it since the push was read.
+  public func isStillSubscribed(_ delivery: PushDelivery) -> Bool {
+    do {
+      return try keys.record(sid: delivery.sid) != nil
+    } catch {
+      // Unreadable is not removed: the Keychain was just read.
+      return true
+    }
+  }
+
+  /// Records `delivery`'s take-over of the app's pending reminder, once its
+  /// content was handed to iOS: an extension stopped before that leaves the
+  /// reminder owning its start.
+  public func recordTakeOver(_ delivery: PushDelivery) {
+    guard delivery.takesOverReminder, let localId = delivery.replacesLocalNotificationId else { return }
+    try? ledger.takeOver(delivery.payload.appDedupKey(scope: delivery.scope), localNotificationId: localId)
   }
 
   /// The config for text shown without content.

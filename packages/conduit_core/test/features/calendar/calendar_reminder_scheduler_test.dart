@@ -25,6 +25,10 @@ const _minuteNs = 60 * 1000 * 1000 * 1000;
 final _now = DateTime.utc(2026, 11, 13, 12);
 final _nowNs = _now.microsecondsSinceEpoch * 1000;
 
+/// The ledger key of the alert of event [id] starting in [minutes].
+String _key(String id, int minutes, [String scope = _scope]) =>
+    '$scope|${calendarAlertDedupKey(id, _nowNs + minutes * _minuteNs)}';
+
 CalendarEventModel _event(
   String id, {
   int startInMinutes = 60,
@@ -56,6 +60,9 @@ class _FakeNotifications implements CalendarReminderPort {
 
   /// Reminders handed to the plugin with a time that had passed.
   final rejected = <String>[];
+
+  /// Whether the OS refuses every reminder handed over, scheduled or posted.
+  bool refuse = false;
   int _nextId = 100;
   /// Holds the next schedule or post call until completed.
   Completer<void>? holdSchedule;
@@ -72,8 +79,12 @@ class _FakeNotifications implements CalendarReminderPort {
       List.of(scheduled);
 
   @override
+  int nextNotificationId() => _nextId++;
+
+  @override
   Future<bool> scheduleCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -82,15 +93,18 @@ class _FakeNotifications implements CalendarReminderPort {
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
     await holdSchedule?.future;
+    if (refuse) return false;
     if (!reminder.fireAt.isAfter(clock.now())) {
       rejected.add(reminder.key);
       return false;
     }
     scheduled.add(
       ScheduledCalendarReminder(
-        id: _nextId++,
+        id: id,
         key: reminder.key,
         scope: scope,
+        eventId: reminder.eventId,
+        startAtNs: reminder.startAtNs,
         fireAt: reminder.fireAt,
         fingerprint: calendarReminderFingerprint(
           reminder,
@@ -110,6 +124,7 @@ class _FakeNotifications implements CalendarReminderPort {
   @override
   Future<bool> postCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -117,6 +132,7 @@ class _FakeNotifications implements CalendarReminderPort {
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
     await holdSchedule?.future;
+    if (refuse) return false;
     delivered.add(reminder.key);
     onScreen.add((scope: scope, key: reminder.key));
     return true;
@@ -149,6 +165,71 @@ class _FakeNotifications implements CalendarReminderPort {
   };
 }
 
+/// Preferences whose writes take a while: [onWrite] runs before each one.
+class _SlowPreferences extends InMemoryKeyValueStore {
+  void Function()? onWrite;
+
+  @override
+  Future<bool> setString(String key, String value) {
+    onWrite?.call();
+    return super.setString(key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) {
+    onWrite?.call();
+    return super.remove(key);
+  }
+}
+
+/// The push ledger as the device keeps it: the app's claim for a reminder is
+/// pending until the reminder alerts. A push before then takes it over and
+/// alerts; one after it is only listed.
+class _FakeLedger {
+  final _entries = <String, ({int? id, DateTime? alertsAt, bool pushed})>{};
+
+  /// Alert keys the app claimed, in order.
+  final claims = <String>[];
+
+  bool claimReminder(String key, int id, DateTime alertsAt, DateTime now) {
+    claims.add(key);
+    final held = _entries[key];
+    if (held != null &&
+        (held.id == null ||
+            held.pushed ||
+            (held.id != id && !held.alertsAt!.isAfter(now)))) {
+      return false;
+    }
+    _entries[key] = (id: id, alertsAt: alertsAt, pushed: false);
+    return true;
+  }
+
+  void release(String key, int id) {
+    final held = _entries[key];
+    if (held != null && held.id == id && !held.pushed) _entries.remove(key);
+  }
+
+  /// A push for [key] arriving at [now]: whether it alerts.
+  bool push(String key, DateTime now) {
+    final held = _entries[key];
+    if (held == null) {
+      _entries[key] = (id: null, alertsAt: null, pushed: true);
+      return true;
+    }
+    if (held.id == null || held.pushed) return false;
+    // Due within the take-over lead: the reminder keeps its claim and alerts.
+    if (held.alertsAt!.isAfter(now) &&
+        !held.alertsAt!.isAfter(now.add(const Duration(seconds: 5)))) {
+      return false;
+    }
+    _entries[key] = (id: held.id, alertsAt: held.alertsAt, pushed: true);
+    return held.alertsAt!.isAfter(now);
+  }
+
+  /// The reminder id a key is claimed under, if the app holds it.
+  int? idOf(String key) => _entries[key]?.id;
+}
+
 class _Harness {
   _Harness() {
     restart();
@@ -171,8 +252,22 @@ class _Harness {
         return scope == _scope ? agenda : otherAgenda;
       },
       text: (reminder) => (title: reminder.title, body: 'body'),
+      claimAlert: claiming
+          ? (key, id, alertsAt) async {
+              final claimed = ledger.claimReminder(key, id, alertsAt, now);
+              onClaim?.call();
+              return claimed;
+            }
+          : null,
+      releaseAlert: claiming
+          ? (key, id) async => ledger.release(key, id)
+          : null,
     );
   }
+
+  /// Whether this version claims alerts; an older one did not.
+  bool claiming = true;
+  final ledger = _FakeLedger();
 
   /// The signed-in accounts as the app reports them: each with its user,
   /// whether its reminders are on, and the sound setting.
@@ -196,6 +291,9 @@ class _Harness {
   late CalendarReminderScheduler scheduler;
   DateTime now = _now;
   void Function()? onFetch;
+
+  /// Runs right after each claim, before the reminder is handed over.
+  void Function()? onClaim;
 
   /// The device's System Notifications switch.
   bool enabled = true;
@@ -225,6 +323,159 @@ void main() {
   });
 
   group('CalendarReminderScheduler', () {
+    test('each start\'s reminder is claimed under its own id, and one a push '
+        'already alerted gets no reminder', () async {
+      final h = _Harness()
+        ..agenda = [
+          _event('due', startInMinutes: 5),
+          _event('pushed', startInMinutes: 8),
+          _event('later', startInMinutes: 120),
+          _event('gone', startInMinutes: 180),
+        ];
+      h.ledger
+        ..push(_key('pushed', 8), _now)
+        ..push(_key('gone', 180), _now);
+      await h.sync();
+
+      check(h.notifications.delivered).deepEquals(['due|']);
+      check(h.notifications.keysIn(_scope)).deepEquals({'later|'});
+      check(h.ledger.idOf(_key('later', 120)))
+          .equals(h.notifications.scheduled.single.id);
+      // Posted, so it alerted: a push for it now is only listed.
+      check(h.ledger.push(_key('due', 5), h.now)).isFalse();
+
+      // Renamed, a reminder is replaced under its new id; the pushed ones
+      // are asked about again and stay without a reminder.
+      h.agenda = [
+        _event('due', startInMinutes: 5),
+        _event('pushed', startInMinutes: 8),
+        _event('later', startInMinutes: 120, title: 'Moved desks'),
+        _event('gone', startInMinutes: 180),
+      ];
+      await h.sync();
+      check(h.ledger.idOf(_key('later', 120)))
+          .equals(h.notifications.scheduled.single.id);
+      check(h.notifications.delivered).deepEquals(['due|']);
+      check(h.notifications.keysIn(_scope)).deepEquals({'later|'});
+    });
+
+    test('a push before a reminder alerts alerts in its place, and the '
+        'reminder is taken back, also one kept from before alerts were '
+        'claimed', () async {
+      final h = _Harness()
+        ..claiming = false
+        ..agenda = [
+          _event('kept', startInMinutes: 120),
+          _event('early', startInMinutes: 180),
+        ];
+      h.restart();
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'kept|', 'early|'});
+
+      h
+        ..claiming = true
+        ..restart();
+      await h.sync();
+      final early = h.notifications.scheduled.firstWhere(
+        (r) => r.key == 'early|',
+      );
+      check(h.ledger.idOf(_key('early', 180))).equals(early.id);
+
+      // Its push comes before its reminder alerts: the push alerts.
+      check(h.ledger.push(_key('early', 180), h.now)).isTrue();
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'kept|'});
+
+      // Exactly one alert for that start: the push's.
+      h.now = _now.add(const Duration(hours: 3));
+      h.notifications.fireDue(h.now);
+      check(h.notifications.delivered).deepEquals(['kept|']);
+    });
+
+    test('a push that comes while its reminder is being handed over alerts '
+        'alone: the reminder is taken back once scheduled', () async {
+      final h = _Harness()..agenda = [_event('a')];
+      final hold = Completer<void>();
+      h.notifications.holdSchedule = hold;
+
+      final syncing = h.sync();
+      await h.notifications.enteredSchedule.future;
+      // Claimed, not yet with the OS: the push takes the claim over and
+      // alerts, and has no reminder to take back yet.
+      check(h.ledger.push(_key('a', 60), h.now)).isTrue();
+      hold.complete();
+      await syncing;
+
+      check(h.notifications.scheduled).isEmpty();
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      h.notifications.fireDue(_now.add(const Duration(hours: 1)));
+      check(h.notifications.delivered).isEmpty();
+
+      // One due in a few seconds is posted at once, so it alerts now: a push
+      // meanwhile finds it alerted and stays quiet.
+      final soon = _Harness()
+        ..now = _now.add(const Duration(minutes: 50, seconds: -3))
+        ..agenda = [_event('b')];
+      final posting = Completer<void>();
+      soon.notifications.holdSchedule = posting;
+      final posted = soon.sync();
+      await soon.notifications.enteredSchedule.future;
+      check(soon.ledger.push(_key('b', 60), soon.now)).isFalse();
+      posting.complete();
+      await posted;
+      check(soon.notifications.delivered).deepEquals(['b|']);
+    });
+
+    test('a push in the last seconds before its reminder leaves it the '
+        'alert', () async {
+      final h = _Harness()..agenda = [_event('a')];
+      await h.sync();
+      final fireAt = _now.add(const Duration(minutes: 50));
+
+      h.now = fireAt.subtract(const Duration(seconds: 2));
+      check(h.ledger.push(_key('a', 60), h.now)).isFalse();
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      h.notifications.fireDue(fireAt);
+      check(h.notifications.delivered).deepEquals(['a|']);
+    });
+
+    test('a reminder cancelled before its time gives its claim back, however '
+        'long the cleanup after it takes', () async {
+      final preferences = _SlowPreferences();
+      PreferencesStore.debugOverride(preferences);
+      final h = _Harness()..agenda = [_event('a')];
+      await h.sync();
+      final fireAt = _now.add(const Duration(minutes: 50));
+
+      h
+        ..now = fireAt.subtract(const Duration(seconds: 1))
+        ..enabled = false;
+      preferences.onWrite = () => h.now = fireAt.add(const Duration(seconds: 1));
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNull();
+    });
+
+    test('a reminder the OS refused gives its claim back, so the push for '
+        'that start alerts', () async {
+      final h = _Harness()
+        ..agenda = [
+          _event('due', startInMinutes: 5),
+          _event('later', startInMinutes: 120),
+        ];
+      h.notifications.refuse = true;
+      await h.sync();
+      check(h.notifications.delivered).isEmpty();
+      check(h.notifications.scheduled).isEmpty();
+
+      check(h.ledger.push(_key('due', 5), h.now)).isTrue();
+      check(
+        h.ledger.push(_key('later', 120), _now.add(const Duration(hours: 2))),
+      ).isTrue();
+    });
+
     test('schedules the upcoming alerts of the agenda', () async {
       final h = _Harness()
         ..agenda = [
@@ -283,6 +534,8 @@ void main() {
 
       check(h.notifications.delivered).deepEquals(['a|']);
       check(h.notifications.rejected).isEmpty();
+      // Its claim is now history: the push for that start is only listed.
+      check(h.ledger.push(_key('a', 60), h.now)).isFalse();
     });
 
     test('only reminders still waiting to fire count toward the '
@@ -326,6 +579,26 @@ void main() {
       check(
         h.notifications.scheduledAt['a|'],
       ).equals(_now.add(const Duration(minutes: 80)));
+      // The old start's claim is given back; the new one is the new id's.
+      check(h.ledger.idOf(_key('a', 60))).isNull();
+      check(
+        h.ledger.idOf(_key('a', 90)),
+      ).equals(h.notifications.scheduled.single.id);
+
+      // Another alert time for the same start: claimed again, under the
+      // replacement's id.
+      h.agenda = [
+        _event(
+          'a',
+          startInMinutes: 90,
+          title: 'Moved',
+          meta: {'alert_minutes': 5},
+        ),
+      ];
+      await h.sync();
+      check(
+        h.ledger.idOf(_key('a', 90)),
+      ).equals(h.notifications.scheduled.single.id);
     });
 
     test('moves reminders onto exact alarms once they are allowed, and '
@@ -360,6 +633,8 @@ void main() {
       await h.sync();
 
       check(h.notifications.keysIn(_scope)).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNull();
+      check(h.ledger.idOf(_key('b', 60))).isNull();
     });
 
     test('schedules the reminders of every signed-in account, each for the '
@@ -395,6 +670,7 @@ void main() {
 
       check(h.notifications.keysIn(_otherScope)).isEmpty();
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+      check(h.ledger.idOf(_key('b', 60, _otherScope))).isNull();
     });
 
     test('shares the limit with other accounts\' reminders, soonest first, '
@@ -426,6 +702,10 @@ void main() {
       check(h.notifications.scheduled).length.equals(calendarReminderLimit);
       check(h.notifications.keysIn(_scope))
           .deepEquals({for (var i = 0; i < soon; i++) 'soon$i|'});
+      // Those cut give their claims back.
+      for (var i = soon; i < calendarReminderLimit; i++) {
+        check(h.ledger.idOf(_key('late$i', 70 + i))).isNull();
+      }
 
       // Later, the first account's 12:01 alerts are about to fire and still
       // pending.
@@ -482,6 +762,22 @@ void main() {
 
       check(h.notifications.scheduled).isEmpty();
       check(h.fetches).equals(1);
+      // Its claim is given back: nothing of the device alerted that start.
+      check(h.ledger.idOf(_key('a', 60))).isNull();
+
+      h.enabled = true;
+      await h.sync();
+      check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
+
+      // Taken back only after its time, it may have alerted meanwhile: its
+      // claim stays, so the push for that start is only listed.
+      h
+        ..now = _now.add(const Duration(minutes: 51))
+        ..enabled = false;
+      await h.sync();
+      check(h.notifications.scheduled).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNotNull();
+      check(h.ledger.push(_key('a', 60), h.now)).isFalse();
     });
 
     test('an account with notifications off unschedules only its own '
@@ -500,6 +796,8 @@ void main() {
 
       check(h.notifications.keysIn(_scope)).deepEquals({'a|'});
       check(h.notifications.keysIn(_otherScope)).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNotNull();
+      check(h.ledger.idOf(_key('b', 60, _otherScope))).isNull();
       check(h.fetchedScopes).deepEquals([_scope, _otherScope, _scope]);
     });
 
@@ -513,6 +811,19 @@ void main() {
 
       check(h.notifications.delivered).isEmpty();
       check(h.notifications.scheduled).isEmpty();
+
+      // Turned off between a reminder's claim and its handover: the claim is
+      // given back.
+      h
+        ..onFetch = null
+        ..enabled = true
+        ..onClaim = () => h.enabled = false;
+      await h.sync();
+      check(h.notifications.delivered).isEmpty();
+      check(h.notifications.scheduled).isEmpty();
+      check(h.ledger.claims).isNotEmpty();
+      check(h.ledger.idOf(_key('due', 5))).isNull();
+      check(h.ledger.idOf(_key('later', 60))).isNull();
     });
 
     test('keeps the reminders while calendar access is unknown, and drops '
@@ -530,6 +841,7 @@ void main() {
       await h.sync();
 
       check(h.notifications.keysIn(_scope)).isEmpty();
+      check(h.ledger.idOf(_key('a', 60))).isNull();
     });
 
     test('a failed read keeps what is scheduled, and the other accounts still '
@@ -612,6 +924,14 @@ void main() {
 
       check(h.notifications.keysIn(_scope)).isEmpty();
       check(h.notifications.onScreen).isEmpty();
+
+      // Signed out once its reminders were scheduled: their claims go too.
+      h.signedIn = [(scope: _scope, userId: _me)];
+      await h.sync();
+      check(h.ledger.idOf(_key('later', 60))).isNotNull();
+      await withClock(Clock(() => h.now), () => h.scheduler.signedOut(_scope));
+      check(h.notifications.keysIn(_scope)).isEmpty();
+      check(h.ledger.idOf(_key('later', 60))).isNull();
     });
 
     test('another account signing in during a sync keeps this one\'s '

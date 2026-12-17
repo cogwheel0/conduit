@@ -54,6 +54,10 @@ data class PushDisplayConfig(
         const val TEST_BODY = "testBody"
         const val WAITING_TITLE = "waitingTitle"
         const val WAITING_BODY = "waitingBody"
+        const val CALENDAR_TITLE = "calendarTitle"
+
+        /** "Starts at {time}": the device fills in the start, in its own clock. */
+        const val CALENDAR_STARTS_AT = "calendarStartsAt"
 
         val DEFAULT_STRINGS = mapOf(
             FALLBACK_TITLE to "Conduit",
@@ -68,6 +72,8 @@ data class PushDisplayConfig(
             TEST_BODY to "This test notification was end-to-end encrypted.",
             WAITING_TITLE to "A chat is waiting",
             WAITING_BODY to "Waiting for your answer",
+            CALENDAR_TITLE to "Untitled Event",
+            CALENDAR_STARTS_AT to "Starts at {time}",
         )
 
         /**

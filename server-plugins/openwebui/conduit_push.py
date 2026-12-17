@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.4.0
+version: 1.5.0
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -230,7 +230,7 @@ def topic(auth: bytes, dedup_key: str) -> str:
 
 TTL = {
     "reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "cron_failed": 259200,
-    "test": 300, "waiting": 86400,
+    "test": 300, "waiting": 86400, "calendar": 3600,
 }
 
 
@@ -258,10 +258,10 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import webpush
 
-KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting")
+KINDS = ("reply", "reply_failed", "channel", "cron", "cron_failed", "test", "waiting", "calendar")
 SOURCES = ("owui", "hermes")
 _NO_BODY = ("waiting", "cron_failed")
-ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run")
+ID_KEYS = ("chat", "msg", "channel", "thread", "session", "turn", "job", "run", "event", "start")
 TITLE_LIMIT = 100
 BODY_LIMIT = 200
 AUTHOR_LIMIT = 64
@@ -463,6 +463,8 @@ _REPLY_FAILED = ("chat.failed", "chat.response_failed")
 # carries the task's name only; its error stays here.
 _TASK_FINISHED = "automation.run_completed"
 _TASK_FAILED = "automation.run_failed"
+# A calendar event's alert, for its owner. Open WebUI 0.14.0 renamed it.
+_CALENDAR_ALERT = ("calendar.alert_triggered", "calendar.alert")
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
@@ -1093,7 +1095,8 @@ class Event:
             return
         name = name or event.get("event")
         if name not in (
-            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, _TASK_FAILED, "message.created", "function.valves_updated"
+            *_REPLY_FINISHED, *_REPLY_FAILED, _TASK_FINISHED, _TASK_FAILED, *_CALENDAR_ALERT,
+            "message.created", "function.valves_updated",
         ):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
@@ -1110,6 +1113,8 @@ class Event:
             run_id = _text(data.get("run_id")) or _text(event.get("id"))
             if _text(subject.get("id")) and run_id:
                 self._spawn("task", self._on_task(function_id, kind, data, subject["id"], run_id, valves))
+        elif name in _CALENDAR_ALERT:
+            self._spawn("calendar", self._on_calendar(function_id, data, valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
                 self._spawn("channel", self._on_channel(function_id, data, actor, subject["id"], valves))
@@ -1219,6 +1224,28 @@ class Event:
             body="",
             dedup_key="cron:" + automation_id + ":" + run_id,
             group="cron:" + automation_id,
+            clean=False,
+        )
+        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+
+    async def _on_calendar(self, function_id: str, data: Dict[str, Any], valves: Any) -> None:
+        # The event's owner, as Open WebUI's own inbox alerts. The title only:
+        # the description and place stay here, and the device writes the time.
+        event_id, user_id, start = _text(data.get("event_id")), _text(data.get("user_id")), data.get("start_at")
+        if not event_id or not user_id or not isinstance(start, int) or isinstance(start, bool):
+            return
+        stored = await _read_user_valves(function_id, user_id)
+        targets = [sub for sub in self._usable(stored, valves) if "calendar" in sub.events]
+        if not targets:
+            return
+        note = cp.build(
+            "calendar",
+            SOURCE,
+            ids={"event": event_id, "start": start},
+            title=_text(data.get("title")),
+            body="",
+            dedup_key=f"calendar:{event_id}:{start}",
+            group="calendar:" + event_id,
             clean=False,
         )
         await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)

@@ -153,7 +153,20 @@ class MobilePushPlatform
   Future<bool> claimNotification(
     String dedupKey, {
     String? localNotificationId,
-  }) => _call(() => _host.claimNotification(dedupKey, localNotificationId));
+    DateTime? alertsAt,
+  }) => _call(
+    () => _host.claimNotification(
+      dedupKey,
+      localNotificationId,
+      alertsAt?.millisecondsSinceEpoch,
+    ),
+  );
+
+  @override
+  Future<void> releaseNotification(
+    String dedupKey, {
+    required String localNotificationId,
+  }) => _call(() => _host.releaseNotification(dedupKey, localNotificationId));
 
   @override
   Future<void> cancelScope(String scope) =>

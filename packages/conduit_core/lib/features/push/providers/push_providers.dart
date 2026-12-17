@@ -139,6 +139,8 @@ const Map<String, String> kPushDefaultStrings = {
   'testBody': 'This test notification came from your server.',
   'waitingTitle': 'A chat is waiting',
   'waitingBody': 'Waiting for your answer',
+  'calendarTitle': 'Untitled Event',
+  'calendarStartsAt': 'Starts at {time}',
 };
 
 /// The strings the platform shows a push with when it has no title of its

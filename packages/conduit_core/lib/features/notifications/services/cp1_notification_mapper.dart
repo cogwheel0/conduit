@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/app_notification.dart';
 import '../models/notification_scope.dart';
+import '../../calendar/calendar_reminders.dart' show calendarAlertDedupKey;
 
 /// Maps a decrypted `cp/1` push payload (docs/push/PROTOCOL.md §2) received
 /// for the subscription of [scope] to the [AppNotification] it describes.
@@ -88,6 +89,16 @@ AppNotification? appNotificationFromCp1(
     case 'waiting':
       kind = NotificationKind.chatWaiting;
       sourceId = fromOpenWebUi ? id('chat') : id('session');
+    case 'calendar':
+      if (!fromOpenWebUi) return null;
+      kind = NotificationKind.calendarAlert;
+      // The occurrence's own alert key, which a tap opens and this device's
+      // reminder for the same start shares.
+      final event = id('event');
+      final start = int.tryParse(id('start') ?? '');
+      sourceId = event == null || start == null
+          ? null
+          : calendarAlertDedupKey(event, start);
     default:
       return null;
   }
@@ -99,11 +110,12 @@ AppNotification? appNotificationFromCp1(
     title: kind == NotificationKind.channelMessage
         ? _channelTitle(author ?? '', title ?? '')
         : title ?? '',
-    // A waiting prompt's text and a failed task's error stay on the server:
-    // the device writes its line.
+    // A waiting prompt's text and a failed task's error stay on the server,
+    // and a calendar alert's line is written on the device.
     body:
         kind == NotificationKind.chatWaiting ||
-            kind == NotificationKind.scheduledTaskFailed
+            kind == NotificationKind.scheduledTaskFailed ||
+            kind == NotificationKind.calendarAlert
         ? ''
         : body ?? '',
     sourceId: sourceId,

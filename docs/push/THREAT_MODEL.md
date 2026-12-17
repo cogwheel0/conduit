@@ -39,7 +39,9 @@ a watch reaches no other profile's sessions or devices. The server encrypts each
 notification, so it chooses what goes in it: a title and a preview of at most
 200 characters. A notification that a chat is waiting for you carries only the
 chat's title; the prompt itself never leaves your server. One that a scheduled
-task failed carries only the task's name; the error stays on your server.
+task failed carries only the task's name; the error stays on your server. A
+calendar alert carries only the event's title and start; its description and
+place stay on your server.
 
 ## The Conduit relay
 

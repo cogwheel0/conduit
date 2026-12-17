@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val CALENDAR_KEY = "owui:acct-1|calendar:e5a9c1d0:1760003600000000000"
+
 class PushReceiverCoreTest {
     private class FakeDelivery : PushDelivery {
         var foreground = false
@@ -14,10 +16,13 @@ class PushReceiverCoreTest {
         var beforeMain: () -> Unit = {}
         /** Runs while Dart has the push, before it answers. */
         var beforeDartAnswers: () -> Unit = {}
+        /** Runs while a notification is being posted. */
+        var duringPost: () -> Unit = {}
         val forwarded = mutableListOf<Triple<String, String, String>>()
         val posted = mutableListOf<PushNotificationContent>()
         val tests = mutableListOf<Pair<String, String>>()
         val drops = mutableListOf<String>()
+        val cancelledLocal = mutableListOf<String>()
 
         override fun runOnMain(block: () -> Unit) {
             beforeMain()
@@ -30,9 +35,13 @@ class PushReceiverCoreTest {
             done(dartTakesPushes)
         }
         override fun post(scope: String, payload: PushPayload, content: PushNotificationContent): Boolean {
+            duringPost()
             if (!notificationsAllowed) return false
             posted += content
             return true
+        }
+        override fun cancelLocal(localNotificationId: String) {
+            cancelledLocal += localNotificationId
         }
         override fun testReceived(sid: String, nonce: String) {
             tests += sid to nonce
@@ -66,6 +75,13 @@ class PushReceiverCoreTest {
             transport = PushTransportName.FCM,
         )
         return sid to case.bytes("body")
+    }
+
+    /** [plaintext] sent to the subscription of vector case [name]. */
+    private fun custom(name: String, plaintext: String): Pair<String, ByteArray> {
+        val (sid, _) = body(name)
+        val case = PushVectors.cases().first { it.getString("name") == name }
+        return sid to TestWebPush.encrypt(plaintext.toByteArray(), case.bytes("ua_public"), case.bytes("auth"))
     }
 
     @Test
@@ -246,6 +262,111 @@ class PushReceiverCoreTest {
         core.handle(sid, body)
         assertTrue(delivery.posted.isEmpty())
         assertTrue(ledger.claim("owui:acct-1|chat:4f1c2a7e:b9d0e3f1", "9"))
+    }
+
+    @Test
+    fun aCalendarPushBeforeItsPendingReminderAlertsAndTakesTheReminderBack() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertEquals(1, delivery.posted.size)
+        assertEquals(listOf("1234"), delivery.cancelledLocal)
+        // The app's next claim finds the push alerted, so it keeps no reminder.
+        assertFalse(ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000))
+    }
+
+    @Test
+    fun inTheForegroundACalendarPushBeforeItsReminderAlertsAsTheReminderWouldThenTakesItBack() {
+        // Dart takes every push, and may show nothing (in-app banners off,
+        // sound-always off): a push in place of the reminder is posted, as
+        // the reminder would have been, so the start still alerts once.
+        delivery.foreground = true
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.forwarded.isEmpty())
+        assertEquals(1, delivery.posted.size)
+        assertEquals(listOf("1234"), delivery.cancelledLocal)
+    }
+
+    @Test
+    fun inTheForegroundACalendarPushWithNoReminderIsPostedNotLeftToDart() {
+        // The start's only alert: Dart, whose in-app banner may be off, could
+        // show nothing, and the push's claim would keep a reminder away.
+        delivery.foreground = true
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.forwarded.isEmpty())
+        assertEquals(1, delivery.posted.size)
+    }
+
+    @Test
+    fun aTakeOverIsRecordedOnlyOnceThePushWasShown() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        var heldWhilePosting: Boolean? = null
+        delivery.duringPost = {
+            heldWhilePosting = !ledger.claimsFor("owui:acct-1").single { it.key == CALENDAR_KEY }.pushDelivered
+        }
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        // Killed while posting, the reminder still owns the start.
+        assertEquals(true, heldWhilePosting)
+        assertTrue(ledger.claimsFor("owui:acct-1").single { it.key == CALENDAR_KEY }.pushDelivered)
+    }
+
+    @Test
+    fun onlyACalendarPushWithACalendarKeyMayTouchACalendarClaim() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        ledger.claim("owui:acct-1|chat:c1:m1", "77")
+        for (plaintext in listOf(
+            """{"v":1,"k":"reply","src":"owui","dk":"calendar:e5a9c1d0:1760003600000000000","t":"Not a calendar alert"}""",
+            """{"v":1,"k":"calendar","src":"owui","dk":"chat:c1:m1","t":"Standup"}""",
+        )) {
+            val (sid, body) = custom("owui_calendar", plaintext)
+            core.handle(sid, body)
+        }
+        assertTrue(delivery.posted.isEmpty())
+        assertTrue(delivery.cancelledLocal.isEmpty())
+        val claims = ledger.claimsFor("owui:acct-1")
+        assertFalse(claims.single { it.key == CALENDAR_KEY }.pushDelivered)
+        assertEquals("77", claims.single { it.key == "owui:acct-1|chat:c1:m1" }.localNotificationId)
+    }
+
+    @Test
+    fun aCalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() {
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 2_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        // Its alarm may already be on its way: the reminder alerts, and keeps its claim.
+        assertTrue(delivery.posted.isEmpty())
+        assertTrue(delivery.cancelledLocal.isEmpty())
+        val held = ledger.claimsFor("owui:acct-1").single { it.key == CALENDAR_KEY }
+        assertEquals("1234", held.localNotificationId)
+        assertFalse(held.pushDelivered)
+    }
+
+    @Test
+    fun aCalendarPushAfterItsReminderAlertedIsDropped() {
+        delivery.foreground = true
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() - 60_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.posted.isEmpty())
+        assertTrue(delivery.forwarded.isEmpty())
+        assertTrue(delivery.cancelledLocal.isEmpty())
+    }
+
+    @Test
+    fun aCalendarPushThatCouldNotBePostedLeavesThePendingReminder() {
+        delivery.notificationsAllowed = false
+        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000)
+        val (sid, body) = body("owui_calendar")
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledLocal.isEmpty())
+        val held = ledger.claimsFor("owui:acct-1").single { it.key == CALENDAR_KEY }
+        assertEquals("1234", held.localNotificationId)
+        assertFalse(held.pushDelivered)
+        assertTrue(ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 600_000))
     }
 
     @Test

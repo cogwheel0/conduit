@@ -57,6 +57,59 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(try ledger.claimForApp("k", localNotificationId: nil), .taken)
   }
 
+  func testAPushBeforeAPendingReminderAlertsAndAfterItIsPassive() throws {
+    var now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let alertsAt = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
+    XCTAssertTrue(try ledger.claimReminder("fired", localNotificationId: "8", alertsAt: alertsAt))
+
+    XCTAssertEqual(try ledger.claimForPush("pending"), .takesOverPending("7"))
+    // Recorded only once the push was handed to iOS: until then the
+    // reminder owns the start.
+    XCTAssertEqual(ledger.entries()["pending"]?.pushDelivered, false)
+    try ledger.takeOver("pending", localNotificationId: "7")
+    // The app's next claim finds the push alerted, and takes its reminder back.
+    XCTAssertFalse(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
+
+    now = alertsAt
+    XCTAssertEqual(try ledger.claimForPush("fired"), .replacesLocal("8"))
+    XCTAssertEqual(try ledger.claimForPush("fired"), .duplicate)
+
+    // A reminder due within moments may alert before it can be taken back:
+    // the push leaves the alert to it, and the claim stays the reminder's.
+    let soon = now.addingTimeInterval(2)
+    XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
+    XCTAssertEqual(try ledger.claimForPush("due"), .reminderAlertsSoon("9"))
+    XCTAssertEqual(ledger.entries()["due"]?.pushDelivered, false)
+    XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
+  }
+
+  func testTheAppsOwnPendingClaimCanBeRenewedOrGivenBack() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let later = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: later))
+    // Each sync asks again for a reminder it keeps, and a replacement takes
+    // the place of the one it replaces.
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: later))
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: later))
+
+    // Not handed over: given back, so a push for that start alerts.
+    try ledger.releaseReminder("k", localNotificationId: "7")
+    XCTAssertNotNil(ledger.entries()["k"])
+    try ledger.releaseReminder("k", localNotificationId: "9")
+    XCTAssertNil(ledger.entries()["k"])
+    XCTAssertEqual(try ledger.claimForPush("k"), .claimed)
+
+    // A claim a push took over is not the app's to give back.
+    XCTAssertTrue(try ledger.claimReminder("p", localNotificationId: "3", alertsAt: later))
+    XCTAssertEqual(try ledger.claimForPush("p"), .takesOverPending("3"))
+    try ledger.takeOver("p", localNotificationId: "3")
+    try ledger.releaseReminder("p", localNotificationId: "3")
+    XCTAssertEqual(try ledger.claimForPush("p"), .duplicate)
+  }
+
   func testAPushClaimIsNeverSupersededForTheApp() throws {
     let ledger = PushLedger(directory: directory)
     XCTAssertEqual(try ledger.claimForPush("k"), .claimed)
@@ -100,6 +153,21 @@ final class PushLedgerTests: XCTestCase {
     now.addTimeInterval(2)
     XCTAssertEqual(try ledger.claimForPush("old"), .claimed)
     XCTAssertEqual(Set(ledger.entries().keys), ["newer", "old"])
+  }
+
+  func testACalendarAlertsClaimOutlastsItsReminder() throws {
+    // The app claims an occurrence when it schedules the reminder, up to
+    // fourteen days ahead; a push for it must still find that claim.
+    var now = Date(timeIntervalSince1970: 1_760_000_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let key = "owui:a|calendar:e:1"
+    XCTAssertTrue(try ledger.claim(key, localNotificationId: "7"))
+
+    now.addTimeInterval(PushLedger.calendarRetention - 1)
+    XCTAssertEqual(try ledger.claimForPush(key), .replacesLocal("7"))
+    now.addTimeInterval(2)
+    XCTAssertEqual(try ledger.claimForPush(key), .claimed)
+    XCTAssertGreaterThan(PushLedger.calendarRetention, 14 * 24 * 60 * 60)
   }
 
   func testAnUnreadableLedgerStartsEmpty() throws {
