@@ -233,6 +233,50 @@ void main() {
     });
   });
 
+  group('staleTailscaleLibrary', () {
+    late Directory root;
+    late Directory library;
+    late File source;
+    late File settings;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('evidence_tailscale');
+      source = File('${root.path}/native/tailscale/bridge.go')
+        ..createSync(recursive: true);
+      library = Directory(
+        '${root.path}/ios/Frameworks/ConduitTailscale.xcframework',
+      )..createSync(recursive: true);
+      settings = File('${root.path}/ios/Frameworks/ConduitTailscale.xcconfig')
+        ..writeAsStringSync(
+          'CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -lconduit_tailscale\n',
+        );
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    void sourceAged(Duration offset) =>
+        source.setLastModifiedSync(library.statSync().modified.add(offset));
+
+    test('names a linked library older than a Go source', () {
+      sourceAged(const Duration(hours: 1));
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('native/tailscale/bridge.go');
+    });
+
+    test('is null for a library newer than its sources', () {
+      sourceAged(const Duration(hours: -1));
+      check(staleTailscaleLibrary(root.path)).isNull();
+    });
+
+    test('is null when the build links no library', () {
+      sourceAged(const Duration(hours: 1));
+      settings.writeAsStringSync('// skipped\n');
+      check(staleTailscaleLibrary(root.path)).isNull();
+      settings.deleteSync();
+      check(staleTailscaleLibrary(root.path)).isNull();
+    });
+  });
+
   group('draft', () {
     String draftOf(
       List<Entry> ledger, {

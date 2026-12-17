@@ -6,6 +6,10 @@
 # The Runner scheme runs this as a build pre-action, before Xcode reads the
 # xcconfigs, so the same build links what it made; CI runs it as a step.
 # A pre-action's output is not in the build log: see ConduitTailscale.log.
+# Linking a library older than its sources, for want of Go, sets
+# CONDUIT_TAILSCALE_STALE, which the Runner's build phase turns into a warning.
+# Like Flutter's Generated.xcconfig, the file is the checkout's, not one
+# build's: builds of one checkout that overlap share it, as they share build/.
 #
 # CONDUIT_SKIP_TAILSCALE=1, or no Go toolchain and no library built before,
 # leaves the app without the inbuilt Tailscale.
@@ -21,6 +25,7 @@ write_xcconfig() {
   local next="$xcconfig.$$"
   {
     echo '// Written by native/tailscale/ensure_ios.sh. Not tracked.'
+    if [ "${2:-}" = stale ]; then echo 'CONDUIT_TAILSCALE_STALE = YES'; fi
     if [ "$1" = link ]; then
       local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv -Wl,-u,_conduit_ts_start -Wl,-u,_conduit_ts_status -Wl,-u,_conduit_ts_logout -Wl,-u,_conduit_ts_stop -Wl,-u,_conduit_ts_free_string -Wl,-u,_conduit_ts_version'
       echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64\" $common"
@@ -60,7 +65,9 @@ if [ "$stale" = 1 ]; then
     rm -rf "$xcfw"
     mv "$staging/ConduitTailscale.xcframework" "$xcfw"
   elif [ -d "$xcfw" ]; then
-    echo 'Go toolchain not found; linking the ConduitTailscale.xcframework built before, older than its sources.'
+    echo 'warning: Go toolchain not found; linking the ConduitTailscale.xcframework built before, older than its sources.'
+    write_xcconfig link stale
+    exit 0
   else
     echo 'Go toolchain not found; building without the inbuilt Tailscale.'
   fi

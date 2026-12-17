@@ -253,6 +253,37 @@ class Receipt {
   };
 }
 
+/// The Go source newer than the Tailscale library an iOS build links, as
+/// native/tailscale/ensure_ios.sh judges it; null when the library is current
+/// or the build links none. Without Go that script links the older library,
+/// so the app's build alone cannot say the native code is current.
+String? staleTailscaleLibrary([String root = '.']) {
+  final settings = File('$root/ios/Frameworks/ConduitTailscale.xcconfig');
+  final library = Directory(
+    '$root/ios/Frameworks/ConduitTailscale.xcframework',
+  );
+  if (!settings.existsSync() ||
+      !settings.readAsStringSync().contains('CONDUIT_TAILSCALE_LDFLAGS') ||
+      !library.existsSync()) {
+    return null;
+  }
+  final built = library.statSync().modified;
+  final sources = Directory('$root/native/tailscale');
+  if (!sources.existsSync()) return null;
+  for (final entity in sources.listSync()) {
+    final name = entity.uri.pathSegments.last;
+    if (entity is! File ||
+        !(name.endsWith('.go') ||
+            const {'go.mod', 'go.sum', 'build.sh'}.contains(name))) {
+      continue;
+    }
+    if (entity.statSync().modified.isAfter(built)) {
+      return 'native/tailscale/$name';
+    }
+  }
+  return null;
+}
+
 /// Why a build is not fresh, as lines to print; empty when it is fresh.
 List<String> staleness(
   String target,
@@ -533,6 +564,17 @@ Future<void> main(List<String> args) async {
       }
       final now = select(checkoutFiles(), targets[target]);
       if (command == 'built') {
+        final newer = target == 'ios-sim' ? staleTailscaleLibrary() : null;
+        if (newer != null) {
+          stderr.writeln(
+            'Not recorded: $newer is newer than the Tailscale library this '
+            'build links (the build found no Go toolchain to rebuild it). '
+            'Install Go or run native/tailscale/build.sh ios, then build '
+            'again.',
+          );
+          exitCode = 1;
+          return;
+        }
         Directory(receiptsDirectory).createSync(recursive: true);
         File('$receiptsDirectory/$target.json').writeAsStringSync(
           jsonEncode(Receipt(target, head, inputHash(now), now).toJson()),
