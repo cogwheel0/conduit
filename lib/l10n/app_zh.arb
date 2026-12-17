@@ -5593,5 +5593,9 @@
   "visualizationInvalidArguments": "可视化参数不完整或无效。",
   "visualizationCouldNotStart": "可视化无法启动。",
   "visualizationLibrariesUnavailable": "无法加载图表库，因此无法绘制此可视化。",
-  "visualizationSendMessageTitle": "要从可视化发送这条消息吗？"
+  "visualizationSendMessageTitle": "要从可视化发送这条消息吗？",
+  "subAgentFinished": "子代理已完成",
+  "subAgentStopped": "子代理已停止",
+  "subAgentFailed": "子代理失败",
+  "chatTimer": "定时器"
 }

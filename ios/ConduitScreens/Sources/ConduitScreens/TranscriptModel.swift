@@ -1169,14 +1169,16 @@ public final class TranscriptModel {
         let filesAlone =
           message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           && !(message.files ?? []).isEmpty
+        let written = ServerWrittenRows.parts(message)
         var row = TranscriptRow(
-          id: message.id, kind: .question, parts: filesAlone ? [] : [.plain(message.content)],
+          id: message.id, kind: .question, parts: written ?? (filesAlone ? [] : [.plain(message.content)]),
           header: nil, ownsBar: false, live: false)
         row.files = message.files
         row.held = message.held
         row.contextSummary = Self.contextSummary(message)
         row.text = message.content
-        row.menu = QuestionMenu.actions(
+        // The server's message offers nothing, as its web client offers nothing.
+        row.menu = written != nil ? [] : QuestionMenu.actions(
           editing: messageFacts.editing == message.id, readOnly: readOnly, allowsEdit: regenerates,
           deletable: messageFacts.deletes)
         built.append(row)

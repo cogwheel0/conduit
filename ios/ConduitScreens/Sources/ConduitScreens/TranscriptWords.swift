@@ -160,6 +160,7 @@ public struct TranscriptWords {
         ? strings.markdownDetailsGroupPendingTitle(summary: names)
         : strings.markdownDetailsGroupCompleteTitle(summary: names)
     case .details:
+      if let line = ServerWrittenRows.line(block, strings) { return line }
       let summary = block.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return summary.isEmpty ? strings.markdownDetailsUntitled : summary
     case .status:

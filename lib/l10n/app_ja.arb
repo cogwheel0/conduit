@@ -7418,5 +7418,9 @@
   "visualizationInvalidArguments": "ビジュアライゼーションの引数が不完全か無効です。",
   "visualizationCouldNotStart": "ビジュアライゼーションを開始できませんでした。",
   "visualizationLibrariesUnavailable": "グラフライブラリを読み込めなかったため、このビジュアライゼーションを描画できません。",
-  "visualizationSendMessageTitle": "ビジュアライゼーションからこのメッセージを送信しますか？"
+  "visualizationSendMessageTitle": "ビジュアライゼーションからこのメッセージを送信しますか？",
+  "subAgentFinished": "サブエージェント完了",
+  "subAgentStopped": "サブエージェント停止",
+  "subAgentFailed": "サブエージェント失敗",
+  "chatTimer": "タイマー"
 }

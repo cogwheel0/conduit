@@ -5365,5 +5365,9 @@
   "visualizationInvalidArguments": "시각화 인수가 불완전하거나 잘못되었습니다.",
   "visualizationCouldNotStart": "시각화를 시작할 수 없습니다.",
   "visualizationLibrariesUnavailable": "차트 라이브러리를 불러올 수 없어 이 시각화를 그릴 수 없습니다.",
-  "visualizationSendMessageTitle": "시각화에서 이 메시지를 보낼까요?"
+  "visualizationSendMessageTitle": "시각화에서 이 메시지를 보낼까요?",
+  "subAgentFinished": "하위 에이전트 완료",
+  "subAgentStopped": "하위 에이전트 중지됨",
+  "subAgentFailed": "하위 에이전트 실패",
+  "chatTimer": "타이머"
 }

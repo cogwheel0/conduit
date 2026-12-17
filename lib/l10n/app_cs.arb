@@ -7724,5 +7724,9 @@
   "visualizationInvalidArguments": "Argumenty vizualizace jsou neúplné nebo neplatné.",
   "visualizationCouldNotStart": "Vizualizaci se nepodařilo spustit.",
   "visualizationLibrariesUnavailable": "Knihovny grafů se nepodařilo načíst, takže tuto vizualizaci nelze vykreslit.",
-  "visualizationSendMessageTitle": "Odeslat tuto zprávu z vizualizace?"
+  "visualizationSendMessageTitle": "Odeslat tuto zprávu z vizualizace?",
+  "subAgentFinished": "Podagent skončil",
+  "subAgentStopped": "Podagent zastaven",
+  "subAgentFailed": "Podagent selhal",
+  "chatTimer": "Časovač"
 }

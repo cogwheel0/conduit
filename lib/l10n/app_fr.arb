@@ -5593,5 +5593,9 @@
   "visualizationInvalidArguments": "Les arguments de la visualisation sont incomplets ou non valides.",
   "visualizationCouldNotStart": "La visualisation n’a pas pu démarrer.",
   "visualizationLibrariesUnavailable": "Impossible de charger les bibliothèques de graphiques, cette visualisation ne peut donc pas être dessinée.",
-  "visualizationSendMessageTitle": "Envoyer ce message depuis la visualisation ?"
+  "visualizationSendMessageTitle": "Envoyer ce message depuis la visualisation ?",
+  "subAgentFinished": "Sous-agent terminé",
+  "subAgentStopped": "Sous-agent arrêté",
+  "subAgentFailed": "Échec du sous-agent",
+  "chatTimer": "Minuteur"
 }

@@ -588,6 +588,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes potřebuje nastavení MCP"),
         "hermesNotNow": .text("Teď ne"),
         "hermesSetUp": .text("Nastavit"),
+        "subAgentFinished": .text("Podagent skončil"),
+        "subAgentStopped": .text("Podagent zastaven"),
+        "subAgentFailed": .text("Podagent selhal"),
+        "chatTimer": .text("Časovač"),
       ])
     case "de":
       return (.oneOther, [
@@ -1166,6 +1170,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes benötigt eine MCP-Einrichtung"),
         "hermesNotNow": .text("Jetzt nicht"),
         "hermesSetUp": .text("Einrichten"),
+        "subAgentFinished": .text("Sub-Agent fertig"),
+        "subAgentStopped": .text("Sub-Agent gestoppt"),
+        "subAgentFailed": .text("Sub-Agent fehlgeschlagen"),
+        "chatTimer": .text("Timer"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1744,6 +1752,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes necesita configurar MCP"),
         "hermesNotNow": .text("Ahora no"),
         "hermesSetUp": .text("Configurar"),
+        "subAgentFinished": .text("Subagente terminado"),
+        "subAgentStopped": .text("Subagente detenido"),
+        "subAgentFailed": .text("Subagente con error"),
+        "chatTimer": .text("Temporizador"),
       ])
     case "fr":
       return (.french, [
@@ -2322,6 +2334,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes a besoin d'une configuration MCP"),
         "hermesNotNow": .text("Pas maintenant"),
         "hermesSetUp": .text("Configurer"),
+        "subAgentFinished": .text("Sous-agent terminé"),
+        "subAgentStopped": .text("Sous-agent arrêté"),
+        "subAgentFailed": .text("Échec du sous-agent"),
+        "chatTimer": .text("Minuteur"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2900,6 +2916,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes ha bisogno della configurazione MCP"),
         "hermesNotNow": .text("Non ora"),
         "hermesSetUp": .text("Configura"),
+        "subAgentFinished": .text("Sottoagente completato"),
+        "subAgentStopped": .text("Sottoagente interrotto"),
+        "subAgentFailed": .text("Sottoagente non riuscito"),
+        "chatTimer": .text("Timer"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3478,6 +3498,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes が MCP のセットアップを必要としています"),
         "hermesNotNow": .text("後で"),
         "hermesSetUp": .text("セットアップ"),
+        "subAgentFinished": .text("サブエージェント完了"),
+        "subAgentStopped": .text("サブエージェント停止"),
+        "subAgentFailed": .text("サブエージェント失敗"),
+        "chatTimer": .text("タイマー"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4056,6 +4080,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes에 MCP 설정이 필요합니다"),
         "hermesNotNow": .text("나중에"),
         "hermesSetUp": .text("설정"),
+        "subAgentFinished": .text("하위 에이전트 완료"),
+        "subAgentStopped": .text("하위 에이전트 중지됨"),
+        "subAgentFailed": .text("하위 에이전트 실패"),
+        "chatTimer": .text("타이머"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4634,6 +4662,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes heeft MCP-configuratie nodig"),
         "hermesNotNow": .text("Niet nu"),
         "hermesSetUp": .text("Instellen"),
+        "subAgentFinished": .text("Subagent klaar"),
+        "subAgentStopped": .text("Subagent gestopt"),
+        "subAgentFailed": .text("Subagent mislukt"),
+        "chatTimer": .text("Timer"),
       ])
     case "pl":
       return (.polish, [
@@ -5212,6 +5244,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes potrzebuje konfiguracji MCP"),
         "hermesNotNow": .text("Nie teraz"),
         "hermesSetUp": .text("Skonfiguruj"),
+        "subAgentFinished": .text("Podagent zakończył pracę"),
+        "subAgentStopped": .text("Podagent zatrzymany"),
+        "subAgentFailed": .text("Podagent zakończył pracę z błędem"),
+        "chatTimer": .text("Minutnik"),
       ])
     case "ru":
       return (.russian, [
@@ -5790,6 +5826,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes требуется настройка MCP"),
         "hermesNotNow": .text("Не сейчас"),
         "hermesSetUp": .text("Настроить"),
+        "subAgentFinished": .text("Субагент завершил работу"),
+        "subAgentStopped": .text("Субагент остановлен"),
+        "subAgentFailed": .text("Сбой субагента"),
+        "chatTimer": .text("Таймер"),
       ])
     case "sk":
       return (.czech, [
@@ -6368,6 +6408,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes potrebuje nastavenie MCP"),
         "hermesNotNow": .text("Teraz nie"),
         "hermesSetUp": .text("Nastaviť"),
+        "subAgentFinished": .text("Podagent skončil"),
+        "subAgentStopped": .text("Podagent zastavený"),
+        "subAgentFailed": .text("Podagent zlyhal"),
+        "chatTimer": .text("Časovač"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6946,6 +6990,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes 需要设置 MCP"),
         "hermesNotNow": .text("暂不"),
         "hermesSetUp": .text("设置"),
+        "subAgentFinished": .text("子代理已完成"),
+        "subAgentStopped": .text("子代理已停止"),
+        "subAgentFailed": .text("子代理失败"),
+        "chatTimer": .text("定时器"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7524,6 +7572,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes 需要設定 MCP"),
         "hermesNotNow": .text("暫不"),
         "hermesSetUp": .text("設定"),
+        "subAgentFinished": .text("子代理已完成"),
+        "subAgentStopped": .text("子代理已停止"),
+        "subAgentFailed": .text("子代理失敗"),
+        "chatTimer": .text("計時器"),
       ])
     default:
       return (.oneOther, [
@@ -8102,6 +8154,10 @@ extension ConduitStrings {
         "hermesMcpSetupTitle": .text("Hermes Needs MCP Setup"),
         "hermesNotNow": .text("Not Now"),
         "hermesSetUp": .text("Set Up"),
+        "subAgentFinished": .text("Sub-agent finished"),
+        "subAgentStopped": .text("Sub-agent stopped"),
+        "subAgentFailed": .text("Sub-agent failed"),
+        "chatTimer": .text("Timer"),
       ])
     }
   }
@@ -8627,6 +8683,10 @@ extension ConduitStrings {
     ("hermesMcpSetupTitle", \.hermesMcpSetupTitle),
     ("hermesNotNow", \.hermesNotNow),
     ("hermesSetUp", \.hermesSetUp),
+    ("subAgentFinished", \.subAgentFinished),
+    ("subAgentStopped", \.subAgentStopped),
+    ("subAgentFailed", \.subAgentFailed),
+    ("chatTimer", \.chatTimer),
   ]
 
   /// Archived
@@ -11615,4 +11675,24 @@ extension ConduitStrings {
   ///
   /// Button that starts setup from a Hermes decision card.
   public var hermesSetUp: String { self.table.text("hermesSetUp") }
+
+  /// Sub-agent finished
+  ///
+  /// A line in a chat: a background sub-agent's report that its run finished, followed by its title (Open WebUI).
+  public var subAgentFinished: String { self.table.text("subAgentFinished") }
+
+  /// Sub-agent stopped
+  ///
+  /// A line in a chat: a background sub-agent's report that its run was stopped before it finished, followed by its title (Open WebUI).
+  public var subAgentStopped: String { self.table.text("subAgentStopped") }
+
+  /// Sub-agent failed
+  ///
+  /// A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI).
+  public var subAgentFailed: String { self.table.text("subAgentFailed") }
+
+  /// Timer
+  ///
+  /// A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI).
+  public var chatTimer: String { self.table.text("chatTimer") }
 }

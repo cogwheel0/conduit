@@ -1,0 +1,72 @@
+import ConduitProtocol
+import ConduitStrings
+import XCTest
+
+@testable import ConduitScreens
+
+/// A message Open WebUI's server wrote into a chat (a sub-agent's report, a
+/// timer that fired, a message another chat sent) draws as the web client's
+/// quiet line, never the user's bubble, and offers no action. Every chat is
+/// invented.
+@MainActor
+final class ServerWrittenRowsTests: XCTestCase {
+  private var host: FakeHost!
+  private let words = TranscriptWords(ConduitStrings(languageTag: "en"))
+
+  override func setUp() async throws {
+    host = FakeHost()
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+  }
+
+  private func started(_ messages: [ChatMessageDto]) async -> TranscriptModel {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-garden"))
+    host.answer(
+      Methods.ChatsGet.self,
+      ChatResult(
+        chat: ChatDetail(
+          summary: ChatSummary(id: "chat-garden", title: "Garden", updatedAtMs: 0), messages: messages)))
+    let model = TranscriptModel(client: host, retryDelay: .milliseconds(500)) { _ in }
+    await model.start()
+    for _ in 0..<50 { await Task.yield() }
+    return model
+  }
+
+  private func written(_ id: String, _ row: ServerWrittenRowDto) -> ChatMessageDto {
+    ChatMessageDto(id: id, role: "user", content: "raw text", timestampMs: 0, serverRows: [row])
+  }
+
+  func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
+    let model = await started([
+      ChatMessageDto(id: "q1", role: "user", content: "Water the ferns?", timestampMs: 0),
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
+          body: "Anemones close when the water leaves.")),
+      written("t1", ServerWrittenRowDto(kind: .timer, body: "Water the ferns")),
+      written("m1", ServerWrittenRowDto(kind: .message, title: "Garden log", body: "The build is green.")),
+    ])
+    // The person's own question is their bubble, with its menu.
+    XCTAssertEqual(model.rows[0].parts, [.plain("Water the ferns?")])
+    XCTAssertEqual(model.rows[0].menu, [.edit, .copy, .delete])
+
+    var lines: [String] = []
+    for row in model.rows.dropFirst() {
+      XCTAssertEqual(row.menu, [], row.id)
+      for part in row.parts {
+        guard case .block(let block) = part else {
+          XCTFail("\(row.id): \(part) draws as the user's bubble")
+          continue
+        }
+        lines.append(words.title(block))
+      }
+    }
+    XCTAssertEqual(
+      lines,
+      [
+        "Sub-agent finished · Tide pool facts · 12.3s",
+        "Timer · Water the ferns",
+        "Garden log · The build is green.",
+      ])
+  }
+}

@@ -5592,5 +5592,9 @@
   "visualizationInvalidArguments": "De argumenten van de visualisatie zijn onvolledig of ongeldig.",
   "visualizationCouldNotStart": "De visualisatie kon niet starten.",
   "visualizationLibrariesUnavailable": "De grafiekbibliotheken konden niet worden geladen, dus deze visualisatie kan niet worden getekend.",
-  "visualizationSendMessageTitle": "Dit bericht vanuit de visualisatie versturen?"
+  "visualizationSendMessageTitle": "Dit bericht vanuit de visualisatie versturen?",
+  "subAgentFinished": "Subagent klaar",
+  "subAgentStopped": "Subagent gestopt",
+  "subAgentFailed": "Subagent mislukt",
+  "chatTimer": "Timer"
 }
