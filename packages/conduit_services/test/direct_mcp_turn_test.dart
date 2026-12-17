@@ -95,6 +95,10 @@ void main() {
 
   tearDownAll(() async {
     await turns.dispose();
+    // As the services' host closes it: last, so an answer still being
+    // stored (its turn's settle outlives the service) tells nobody, and the
+    // window's own stream closes after.
+    events.close();
     await heard.close();
     await provider.close();
     await mcpServer.close();

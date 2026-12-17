@@ -63,6 +63,9 @@ void main() {
     // Closed last: the turns' disposal still says things.
     final heard = StreamController<EventEnvelope>.broadcast();
     addTearDown(heard.close);
+    // After the services, as their host closes it: a settle still in
+    // flight then tells nobody, before the window's stream closes.
+    addTearDown(events.close);
     events.attach('window', heard.add);
     final uiRequests = UiRequestsService(events);
     final turns = TurnsService(
