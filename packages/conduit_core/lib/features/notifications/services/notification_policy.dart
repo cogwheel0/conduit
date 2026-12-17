@@ -87,7 +87,10 @@ bool notificationKindEnabled(
   NotificationKind.chatCompletion ||
   NotificationKind.replyFailed => settings.notificationChatEnabled,
   NotificationKind.channelMessage => settings.notificationChannelEnabled,
-  NotificationKind.scheduledTask => switch (NotificationScope.tryParse(scope)) {
+  NotificationKind.scheduledTask ||
+  NotificationKind.scheduledTaskFailed => switch (NotificationScope.tryParse(
+    scope,
+  )) {
     OpenWebUiNotificationScope(:final accountId) =>
       openWebUiAccountScheduledTasksEnabled(accountId),
     _ => settings.notificationScheduledEnabled,

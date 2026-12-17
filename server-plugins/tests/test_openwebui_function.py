@@ -398,7 +398,7 @@ def assert_push(device, post, kind, dk, ttl):
     assert post.headers["Content-Encoding"] == "aes128gcm"
     assert post.headers["Content-Type"] == "application/octet-stream"
     assert post.headers["TTL"] == str(ttl)
-    assert post.headers["Urgency"] == ("normal" if kind == "cron" else "high")
+    assert post.headers["Urgency"] == ("normal" if kind in ("cron", "cron_failed") else "high")
     assert post.headers["Topic"] == wp.topic(device.auth, dk)
     assert post.allow_redirects is False
     payload = device.open(post)
@@ -435,7 +435,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.3.0"
+    assert manifest["version"] == "1.4.0"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -573,7 +573,8 @@ def test_replies_for_users_without_subscriptions_send_nothing(world, fn):
 # Scheduled tasks (Open WebUI automations)
 
 
-def automation_world(world, *devices, owner="u1", events=("reply", "reply_failed", "channel", "cron")):
+def automation_world(world, *devices, owner="u1",
+                     events=("reply", "reply_failed", "channel", "cron", "cron_failed")):
     world.automations["auto1"] = {"id": "auto1", "user_id": owner, "name": "Morning digest"}
     for device in devices:
         device.entry["events"] = list(events)
@@ -619,13 +620,33 @@ def test_a_scheduled_task_needs_cron_on_the_device_and_a_known_task(world, fn):
     assert world.posts == []
 
 
-def test_a_failed_scheduled_task_does_not_notify_yet(world, fn):
-    # A cron push cannot say it failed, and its error text stays on the server.
+def task_failed(automation="auto1", run_id="r1", actor_id="u2"):
+    return ran(name="automation.run_failed", automation=automation, actor_id=actor_id,
+               data={"name": "Morning digest", "error": "Upstream said 500 with secret details",
+                     "user_id": "u1", "run_id": run_id, "message": "Morning digest: secret details"})
+
+
+def test_a_failed_scheduled_task_reaches_its_owners_devices_that_list_cron_failed(world, fn):
+    phone, tablet = Device(), Device()
+    automation_world(world, phone)
+    tablet.entry["events"] = ["reply", "cron"]
+    world.subscribe("u1", phone, tablet)
+    # Whoever ran it, the owner hears of it.
+    dispatch(fn, **task_failed())
+    (post,) = world.posts
+    payload = assert_push(phone, post, "cron_failed", "cron:auto1:r1", 259200)
+    assert payload["ids"] == {"job": "auto1", "run": "r1"}
+    assert payload["g"] == "cron:auto1"
+    # The task's name, and nothing of its error.
+    assert payload["t"] == "Morning digest" and payload["b"] == ""
+    assert "secret" not in json.dumps(payload)
+
+
+def test_a_failed_scheduled_task_needs_a_known_task(world, fn):
     phone = Device()
     automation_world(world, phone)
-    dispatch(fn, **ran(name="automation.run_failed", data={"name": "Morning digest", "error": "secret details",
-                                                            "user_id": "u1", "run_id": "r1"}))
-    assert world.posts == [] and "get_automation" not in world.calls
+    dispatch(fn, **task_failed(automation="gone"))
+    assert world.posts == []
 
 
 # Channels

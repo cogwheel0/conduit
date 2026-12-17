@@ -173,7 +173,10 @@ def topic(auth: bytes, dedup_key: str) -> str:
     return b64u_encode(digest)[:22]
 
 
-TTL = {"reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "test": 300, "waiting": 86400}
+TTL = {
+    "reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "cron_failed": 259200,
+    "test": 300, "waiting": 86400,
+}
 
 
 def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
@@ -181,6 +184,6 @@ def headers(kind: str, auth: bytes, dedup_key: str) -> Dict[str, str]:
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         "TTL": str(TTL.get(kind, 86400)),
-        "Urgency": "normal" if kind == "cron" else "high",
+        "Urgency": "normal" if kind in ("cron", "cron_failed") else "high",
         "Topic": topic(auth, dedup_key),
     }

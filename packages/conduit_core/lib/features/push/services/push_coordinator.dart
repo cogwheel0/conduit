@@ -675,10 +675,8 @@ class PushCoordinator extends _$PushCoordinator {
     }
     _hasTransports = transports.isNotEmpty;
     _update(
-      (s) => s.copyWith(
-        availableTransports: transports,
-        transportsChecked: true,
-      ),
+      (s) =>
+          s.copyWith(availableTransports: transports, transportsChecked: true),
     );
   }
 
@@ -1479,10 +1477,8 @@ class PushCoordinator extends _$PushCoordinator {
     _hasTransports = transports.isNotEmpty;
     final relay = _relay;
     _update(
-      (s) => s.copyWith(
-        availableTransports: transports,
-        transportsChecked: true,
-      ),
+      (s) =>
+          s.copyWith(availableTransports: transports, transportsChecked: true),
     );
     if (transports.isEmpty) {
       return _blockedEnvironment(
@@ -1982,16 +1978,15 @@ class PushCoordinator extends _$PushCoordinator {
     }
   }
 
-  Future<void> _addTombstone(
-    String sid,
-    String scope, {
-    String? server,
-  }) => _tombstoneLock.synchronized(() async {
-    final tombstones = _settings.tombstones()
-      ..removeWhere((t) => t.sid == sid)
-      ..add(PushTombstone(sid: sid, scope: scope, at: _now(), server: server));
-    await _settings.saveTombstones(tombstones);
-  });
+  Future<void> _addTombstone(String sid, String scope, {String? server}) =>
+      _tombstoneLock.synchronized(() async {
+        final tombstones = _settings.tombstones()
+          ..removeWhere((t) => t.sid == sid)
+          ..add(
+            PushTombstone(sid: sid, scope: scope, at: _now(), server: server),
+          );
+        await _settings.saveTombstones(tombstones);
+      });
 
   Future<void> _removeTombstones(Set<String> sids) async {
     if (sids.isEmpty) return;
@@ -2128,7 +2123,10 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (targets.any((t) => _eventsFor(t).contains('cron'))) 'cron',
+        if (targets.any((t) => _eventsFor(t).contains('cron'))) ...[
+          'cron',
+          'cron_failed',
+        ],
         'test',
         if (app.notificationWaitingEnabled) 'waiting',
       ],

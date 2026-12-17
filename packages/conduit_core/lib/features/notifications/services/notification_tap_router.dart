@@ -86,19 +86,20 @@ notificationDestination(NotificationKind kind, String? rawScope) {
       kind == NotificationKind.chatCompletion ||
       kind == NotificationKind.replyFailed ||
       kind == NotificationKind.chatWaiting;
+  final task =
+      kind == NotificationKind.scheduledTask ||
+      kind == NotificationKind.scheduledTaskFailed;
   final destination = switch (scope) {
     OpenWebUiNotificationScope() ||
     null when reply => NotificationDestination.chat,
     OpenWebUiNotificationScope() || null
         when kind == NotificationKind.channelMessage =>
       NotificationDestination.channel,
-    OpenWebUiNotificationScope() when kind == NotificationKind.scheduledTask =>
-      NotificationDestination.task,
+    OpenWebUiNotificationScope() when task => NotificationDestination.task,
     OpenWebUiNotificationScope() when kind == NotificationKind.calendarAlert =>
       NotificationDestination.calendarEvent,
     HermesNotificationScope() when reply => NotificationDestination.session,
-    HermesNotificationScope() when kind == NotificationKind.scheduledTask =>
-      NotificationDestination.jobs,
+    HermesNotificationScope() when task => NotificationDestination.jobs,
     DirectNotificationScope() when reply => NotificationDestination.direct,
     LibreChatNotificationScope() when reply =>
       NotificationDestination.libreChat,

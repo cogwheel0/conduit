@@ -26,8 +26,10 @@ List<String> pushSubscriptionEvents(
     NotificationKind.scheduledTask,
     app,
     scope: target.scope,
-  ))
+  )) ...[
     'cron',
+    'cron_failed',
+  ],
   if (target is HermesPushTarget &&
       app.notificationWaitingEnabled &&
       hermesPluginPushesWaiting(pluginVersion))
