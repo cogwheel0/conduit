@@ -2403,16 +2403,19 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         );
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
-          // Its session comes from the run itself: nothing to wait for.
-          unawaited(
-            _watchHermesSessionForPush(
-              ref,
-              service,
-              establishedSessionId,
-              usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-              voiceCall: voiceCall,
-            ),
-          );
+          // Its session comes from the run itself: nothing to wait for, and
+          // a call's has no watch to end.
+          if (!voiceCall) {
+            unawaited(
+              _watchHermesSessionForPush(
+                ref,
+                service,
+                establishedSessionId,
+                usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+                voiceCall: false,
+              ),
+            );
+          }
           noteRunStart(establishedSessionId);
         }
       },

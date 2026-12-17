@@ -26,6 +26,35 @@ void _hermesWatchClientTests() {
       });
     }
 
+    test('a voice call ends a watch through the same client, and only once '
+        'until the next watch', () async {
+      const target = HermesPushTarget(
+        connectionId: 'conn-1',
+        label: 'Home',
+        baseUrl: 'https://hermes.test',
+        mode: HermesBackendMode.responsesApi,
+        credentialsRevision: 'r',
+      );
+      final h = await _Harness.start(targets: [target], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      await h.container.read(pushHermesSessionWatchProvider)('conn-1', 's-1');
+      check(watches.isWatched('conn-1', 's-1')).isTrue();
+      final opened = h.factory.opens;
+      final unwatch = h.container.read(pushHermesSessionUnwatchProvider);
+      await unwatch('conn-1', 's-1');
+      check(watches.isWatched('conn-1', 's-1')).isFalse();
+      check(unwatch('conn-1', 's-1')).isNull();
+      check(h.factory.gateway.bodies.last).deepEquals({
+        'op': 'unwatch',
+        'session_id': 's-1',
+      });
+      check(h.factory.opens).equals(opened);
+      // The next typed turn watches again, and the next call ends it again.
+      await h.container.read(pushHermesSessionWatchProvider)('conn-1', 's-1');
+      check(unwatch('conn-1', 's-1')).isNotNull();
+    });
+
     test('reads the plugin version again from a turn, every ten minutes '
         'at most', () async {
       var now = DateTime(2026, 12, 17, 9);

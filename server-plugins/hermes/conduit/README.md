@@ -18,10 +18,12 @@ A chat counts as started from Conduit while Conduit watches its session: each
 turn Conduit starts, on the phone or on the Mac, through the gateway's API
 server or a dashboard, tells the plugin the session's id (a `watch`, at most six
 hours). The Mac app subscribes to nothing itself: its watch makes a reply it
-started notify the phones subscribed to this profile. A voice call's turns set
-no watch, but a watch covers every reply in its session until it runs out: a
-call in a chat that had a typed turn in the last six hours notifies like that
-turn's replies, and so does any call in a `mobile` session. A chat Conduit created
+started notify the phones subscribed to this profile. A voice call's first turn
+ends the chat's watch instead (`unwatch`, below), so its spoken replies don't
+notify, and the next typed turn watches again. With a plugin older than 1.2.0,
+which can't end a watch, a call in a chat that had a typed turn in the last six
+hours notifies like that turn's replies, and so does any call in a `mobile`
+session. A chat Conduit created
 over a dashboard without a session authority (`hermes serve` on its own) is a
 `mobile` session and notifies even without one. Hermes Desktop's and the web
 app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat

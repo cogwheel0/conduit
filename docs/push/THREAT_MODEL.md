@@ -35,8 +35,9 @@ watch early (`unwatch`); the plugin then keeps that session's id and when its
 watch ended, until it is watched again or for six hours. The Mac app sends the
 same watch for the turns it starts, to the same server with the same key, though
 it subscribes to nothing itself: the plugin notifies the phones subscribed to
-that profile. A voice call's turns set no watch of their own; a spoken reply
-still notifies while an earlier turn's watch on that chat lasts (at most six
+that profile. A voice call's first turn ends the chat's watch instead, so a
+spoken reply doesn't also notify; with a plugin older than 1.2.0, which can't
+end one, it still notifies while an earlier turn's watch lasts (at most six
 hours), and always in a chat that notifies without one. The watch is what makes
 a session notify, not proof that Conduit started it: whoever holds a Hermes
 profile's API server key, or is signed in to its dashboard, can watch any of

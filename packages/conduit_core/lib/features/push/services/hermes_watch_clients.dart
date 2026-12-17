@@ -81,6 +81,37 @@ final class HermesWatchClients {
     return backend;
   }
 
+  /// Ends [sessionId]'s watch through [target]'s client, and notes it in
+  /// [watches]; null, with nothing sent, when it was ended here since its
+  /// last watch or the plugin just said it can't
+  /// ([HermesPushWatches.unwatchWanted]). The answer throws when it fails.
+  Future<void>? sendUnwatch(
+    HermesPushTarget target,
+    String sessionId,
+    HermesPushWatches watches,
+  ) {
+    if (!watches.unwatchWanted(target.connectionId, sessionId)) return null;
+    return _unwatch(target, sessionId, watches);
+  }
+
+  Future<void> _unwatch(
+    HermesPushTarget target,
+    String sessionId,
+    HermesPushWatches watches,
+  ) async {
+    final backend = await forTarget(target);
+    if (backend is! HermesPushBackend) return;
+    try {
+      await backend.unwatch(sessionId);
+    } on PushBackendException catch (error) {
+      if (error.failure.detail == 'unknown_op') {
+        watches.unwatchUnknown(target.connectionId);
+      }
+      rethrow;
+    }
+    watches.unwatched(target.connectionId, sessionId);
+  }
+
   /// Whether a turn should wait for its watch before its run: the plugin
   /// decides a reply (or a prompt) against the watches it holds then. Only
   /// when it will act on the watch (an API server; a dashboard with a

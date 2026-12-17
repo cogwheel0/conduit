@@ -168,6 +168,7 @@ final class _DesktopTurns
 ProviderContainer _container(
   HermesBackendService service, {
   List<String>? watched,
+  List<String>? unwatched,
   PushHermesSessionWatch? watch,
   HermesPushWatches? watches,
   PushState? push,
@@ -183,6 +184,10 @@ ProviderContainer _container(
       )
     else if (watch != null)
       pushHermesSessionWatchProvider.overrideWithValue(watch),
+    if (unwatched != null)
+      pushHermesSessionUnwatchProvider.overrideWithValue(
+        (connectionId, sessionId) => unwatched.add('$connectionId $sessionId'),
+      ),
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
       final database = AppDatabase(NativeDatabase.memory());
@@ -511,20 +516,23 @@ void main() {
     });
 
     // A spoken reply mid-call is heard: it does not also notify.
-    test('a voice call\'s turn in a native Hermes chat is not watched '
+    test('a voice call\'s turn in a native Hermes chat ends its watch '
         '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
       final watched = <String>[];
+      final unwatched = <String>[];
       final container = _container(
         desktop
             ? _DesktopTurns()
             : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
         watched: watched,
+        unwatched: unwatched,
       );
       addTearDown(container.dispose);
 
       await _runTurn(container, voiceCall: true);
 
       check(watched).isEmpty();
+      check(unwatched).deepEquals(['conn-1 s-1']);
     });
   }
 
@@ -565,11 +573,44 @@ void main() {
         }
       });
 
-      test('a voice call\'s turn it starts is not watched ($kind)', () async {
+      const unwatch = {'op': 'unwatch', 'session_id': 's-1'};
+      const watch = {'op': 'watch', 'session_id': 's-1', 'ttl': 21600};
+
+      test('a voice call\'s first turn ends the watch, and the next typed turn '
+          'watches again ($kind)', () async {
         final container = mac();
         await _runTurn(container, voiceCall: true);
+        await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
-        check(sent()).isEmpty();
+        check(sent()).deepEquals([unwatch]);
+        await _runTurn(container);
+        await _runTurn(container, voiceCall: true);
+        await pumpEventQueue();
+        check(sent()).deepEquals([unwatch, watch, unwatch]);
+      });
+
+      test('a plugin too old to end a watch lets the call go on, and is left '
+          'alone for an hour ($kind)', () async {
+        var now = DateTime.utc(2026, 12, 17, 9);
+        endpoint = _PluginEndpoint()..unknownOp = true;
+        dashboard = _PluginDashboard()..unknownOp = true;
+        final container = _container(
+          desktop
+              ? _DesktopTurns()
+              : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+          watches: HermesPushWatches(now: () => now),
+          host: _macHost(endpoint, dashboard, desktop: desktop),
+        );
+        addTearDown(container.dispose);
+        final announced = await _runTurn(container, voiceCall: true);
+        await _runTurn(container, voiceCall: true);
+        await pumpEventQueue();
+        check(sent()).deepEquals([unwatch]);
+        check(announced).isNotEmpty();
+        now = now.add(HermesPushWatches.unwatchRetryAfter);
+        await _runTurn(container, voiceCall: true);
+        await pumpEventQueue();
+        check(sent()).deepEquals([unwatch, unwatch]);
       });
 
       test('a refused watch leaves the turn to finish ($kind)', () async {
@@ -587,7 +628,10 @@ void main() {
   // Its plugin version unread, a dashboard's first watch is still waited
   // for: a short reply could otherwise end before the plugin holds it.
   group('a Mac turn on a dashboard and its first watch', () {
-    Duration? runStartsAt(Future<void> Function() answered) {
+    Duration? runStartsAt(
+      Future<void> Function() answered, {
+      bool voiceCall = false,
+    }) {
       Duration? startedAt;
       fakeAsync((async) {
         final dashboard = _PluginDashboard()..holding = answered();
@@ -601,13 +645,25 @@ void main() {
         unawaited(
           service.started.future.then((_) => startedAt ??= async.elapsed),
         );
-        unawaited(_runTurn(container));
+        unawaited(_runTurn(container, voiceCall: voiceCall));
         async.elapse(const Duration(seconds: 5));
         container.dispose();
         async.flushTimers();
       });
       return startedAt;
     }
+
+    test('a call\'s first turn starts once the dashboard ends the watch', () {
+      check(
+        runStartsAt(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          voiceCall: true,
+        ),
+      ).equals(const Duration(milliseconds: 50));
+      check(
+        runStartsAt(() => Completer<void>().future, voiceCall: true),
+      ).equals(kHermesFirstWatchWait);
+    });
 
     test('starts once the dashboard takes the watch', () {
       check(
@@ -879,6 +935,9 @@ final class _PluginEndpoint implements HttpClientAdapter {
   final bodies = <Object?>[];
   bool refuse = false;
 
+  /// Answers as a plugin older than 1.2.0 does to `unwatch`.
+  bool unknownOp = false;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -886,9 +945,15 @@ final class _PluginEndpoint implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     paths.add(options.uri.toString());
-    bodies.add(jsonDecode(options.data as String));
+    final body = jsonDecode(options.data as String);
+    bodies.add(body);
+    final unknown = unknownOp && body is Map && body['op'] == 'unwatch';
     return ResponseBody.fromString(
-      refuse ? '{"error":{"code":"platform_unavailable"}}' : '{"ok":true}',
+      refuse
+          ? '{"error":{"code":"platform_unavailable"}}'
+          : unknown
+          ? '{"ok":false,"error":"unknown_op"}'
+          : '{"ok":true}',
       refuse ? 503 : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -905,6 +970,7 @@ final class _PluginEndpoint implements HttpClientAdapter {
 final class _PluginDashboard implements HermesDashboardClient {
   final bodies = <Object?>[];
   bool refuse = false;
+  bool unknownOp = false;
   Future<void>? holding;
 
   @override
@@ -919,6 +985,12 @@ final class _PluginDashboard implements HermesDashboardClient {
     }
     bodies.add(body);
     await holding;
+    if (unknownOp && body is Map && body['op'] == 'unwatch') {
+      return const HermesDashboardResponse(
+        200,
+        '{"ok":false,"error":"unknown_op"}',
+      );
+    }
     return refuse
         ? const HermesDashboardResponse(503, '{}')
         : const HermesDashboardResponse(200, '{"ok":true}');
@@ -938,7 +1010,7 @@ List<Override> _macHost(
   _PluginDashboard dashboard, {
   required bool desktop,
 }) => [
-  hermesSessionWatchWithoutPush(),
+  ...hermesSessionWatchWithoutPush(),
   pushBackendFactoryProvider.overrideWithValue(
     _PluginFactory(endpoint, dashboard),
   ),

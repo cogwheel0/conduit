@@ -31,7 +31,39 @@ class HermesPushWatches {
     final now = _now();
     _until.removeWhere((_, until) => !now.isBefore(until));
     _until[_key(connectionId, sessionId)] = now.add(ttl);
+    _ended.remove(_key(connectionId, sessionId));
   }
+
+  /// Sessions whose watch a voice call ended, until one is recorded again.
+  final Set<String> _ended = <String>{};
+
+  /// When each connection's plugin last answered that it doesn't know
+  /// `unwatch` (older than 1.2.0).
+  final Map<String, DateTime> _unwatchUnknownAt = <String, DateTime>{};
+
+  /// How long a plugin that didn't know `unwatch` is left alone: an upgrade
+  /// and a restart show after that.
+  static const Duration unwatchRetryAfter = Duration(hours: 1);
+
+  /// Whether a voice call's turn in [sessionId] should end its watch: not
+  /// already ended here since its last watch (only a call's first turn
+  /// sends one), and the plugin did not just say it can't.
+  bool unwatchWanted(String connectionId, String sessionId) {
+    if (_ended.contains(_key(connectionId, sessionId))) return false;
+    final unknownAt = _unwatchUnknownAt[connectionId];
+    return unknownAt == null ||
+        _now().difference(unknownAt) >= unwatchRetryAfter;
+  }
+
+  /// Notes that the plugin of [connectionId] ended [sessionId]'s watch.
+  void unwatched(String connectionId, String sessionId) {
+    _until.remove(_key(connectionId, sessionId));
+    _ended.add(_key(connectionId, sessionId));
+  }
+
+  /// Notes that [connectionId]'s plugin doesn't know `unwatch`.
+  void unwatchUnknown(String connectionId) =>
+      _unwatchUnknownAt[connectionId] = _now();
 
   /// Whether a watch of [sessionId] on [connectionId] lasts now, and for at
   /// least [forAtLeast] more.
@@ -107,6 +139,8 @@ class HermesPushWatches {
   /// at another server, profile or key.
   void forget(String connectionId) {
     _until.removeWhere((key, _) => key.startsWith('$connectionId|'));
+    _ended.removeWhere((key) => key.startsWith('$connectionId|'));
+    _unwatchUnknownAt.remove(connectionId);
     _turns.removeWhere((key, _) => key.startsWith('$connectionId|'));
     _versionReads.remove(connectionId);
     _sessionAuthority.remove(connectionId);
