@@ -51,7 +51,9 @@ class TerminalConsoleSection extends StatefulWidget {
   final VoidCallback? onConnect;
   final VoidCallback onDisconnect;
   final VoidCallback onOpenFullscreen;
-  final ValueChanged<TerminalListeningPort> onOpenPort;
+
+  /// Null when the ports are listed but not opened in the app.
+  final ValueChanged<TerminalListeningPort>? onOpenPort;
 
   @override
   State<TerminalConsoleSection> createState() => _TerminalConsoleSectionState();
@@ -314,6 +316,7 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
     TerminalListeningPort port, {
     required bool showDivider,
   }) {
+    final open = widget.onOpenPort;
     final subtitleParts = <String>[
       if (port.process != null && port.process!.trim().isNotEmpty)
         port.process!,
@@ -333,7 +336,7 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
       child: UtilityRow(
         preserveTrailingSemantics: true,
         padding: const EdgeInsets.all(Spacing.md),
-        onTap: () => widget.onOpenPort(port),
+        onTap: open == null ? null : () => open(port),
         leading: Icon(
           UiUtils.platformIcon(
             ios: CupertinoIcons.globe,
@@ -344,12 +347,14 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
         subtitle: subtitleParts.isEmpty
             ? null
             : sanitizeUtf16(subtitleParts.join(' • ')),
-        trailing: TerminalIconActionButton(
-          tooltip: l10n.terminalOpenInBrowserAction,
-          iosIcon: CupertinoIcons.arrow_up_right,
-          materialIcon: Icons.open_in_new_rounded,
-          onPressed: () => widget.onOpenPort(port),
-        ),
+        trailing: open == null
+            ? null
+            : TerminalIconActionButton(
+                tooltip: l10n.terminalOpenInBrowserAction,
+                iosIcon: CupertinoIcons.arrow_up_right,
+                materialIcon: Icons.open_in_new_rounded,
+                onPressed: () => open(port),
+              ),
       ),
     );
   }

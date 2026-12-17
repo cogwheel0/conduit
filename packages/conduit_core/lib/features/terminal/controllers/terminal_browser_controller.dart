@@ -515,6 +515,25 @@ class TerminalBrowserController with TerminalChangeNotifier {
     );
   }
 
+  /// Whether the app shows the selected terminal's ports itself.
+  ///
+  /// Not for Open WebUI's own machines from 0.14.1. It serves their pages
+  /// only through its port proxy, at the server's own address: in the
+  /// app's web view such a page would run beside the account's
+  /// credentials (on Android the web view shares one cookie store with
+  /// single sign-on, which leaves the account's token there), and a sign-in
+  /// proxy's cookies could only reach it where the page could read them.
+  /// The web shows it in a sandboxed frame; the Mac, from its own address
+  /// with every credential added outside the page. Until the phones do one
+  /// of those, the port is listed but not opened.
+  bool get canOpenPorts {
+    final server = _selectedServer;
+    if (server == null) return false;
+    return server.isDirect ||
+        !_gateway.systemTerminalLiveFeatures ||
+        _gateway.systemTerminalBrowserFrames;
+  }
+
   /// Shows [port] in the app's preview. A terminal that opens browser
   /// sessions shows it through one, for Open WebUI's own terminals only on
   /// a server that relays them (0.13.0 until 0.14.1); any other shows it
@@ -522,7 +541,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
   /// credential, Open WebUI's token or a direct terminal's key, which goes
   /// only with the page loads the app makes.
   Future<void> openPort(TerminalListeningPort port) async {
-    if (_disposed) {
+    if (_disposed || !canOpenPorts) {
       return;
     }
     final service = _gateway.service;

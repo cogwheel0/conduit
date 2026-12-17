@@ -1094,19 +1094,27 @@ class TerminalService {
       options: Options(
         method: method,
         responseType: responseType,
-        headers: {
-          ..._sessionScopeHeaders(
-            sessionScopeId == null
-                ? null
-                : terminalProxySessionId(sessionScopeId),
-          ),
-          // Open WebUI answers 409 without it for a terminal made per model:
-          // 0.14.1 reads the second name, earlier releases the first.
-          'X-Terminal-Model-Id': ?server.modelId,
-          'X-Machine-Model-Id': ?server.modelId,
-        },
+        headers: machineContextHeaders(server, sessionScopeId: sessionScopeId),
       ),
     );
+  }
+
+  /// What Open WebUI reads to find the instance of [server] a request is
+  /// for: the chat it is used in, and the model of one made per model.
+  Map<String, String> machineContextHeaders(
+    TerminalServerInfo server, {
+    String? sessionScopeId,
+  }) {
+    final scope = sessionScopeId == null
+        ? ''
+        : terminalProxySessionId(sessionScopeId);
+    return {
+      if (scope.isNotEmpty) 'X-Session-Id': scope,
+      // Open WebUI answers 409 without it for a terminal made per model:
+      // 0.14.1 reads the second name, earlier releases the first.
+      'X-Terminal-Model-Id': ?server.modelId,
+      'X-Machine-Model-Id': ?server.modelId,
+    };
   }
 
   Future<Response<dynamic>> _requestDirect(

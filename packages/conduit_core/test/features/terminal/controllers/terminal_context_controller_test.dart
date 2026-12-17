@@ -802,14 +802,13 @@ void main() {
       TerminalServerInfo target, {
       required TerminalServerFeatures features,
       bool relayed = false,
-      bool frames = true,
     }) async {
       final service = _MockTerminalService();
       final gateway = _FakeTerminalGateway(service: service)
         ..selectedTerminalId = target.selectionId
         ..selectedServer = target
         ..systemTerminalLiveFeatures = relayed
-        ..systemTerminalBrowserFrames = relayed && frames;
+        ..systemTerminalBrowserFrames = relayed;
       when(
         () => service.authTokenForServer(target),
       ).thenReturn(target.isSystem ? 'jwt' : target.apiKey);
@@ -994,17 +993,39 @@ void main() {
       );
       check(current.openSession).isNotNull();
       check(current.bearerToken).equals('jwt');
+    });
 
-      // 0.14.1 shows a machine's pages through the port proxy only.
-      final framesRemoved = await openPreview(
+    test('an Open WebUI machine is not previewed in the app from 0.14.1, '
+        'which serves its pages only at the server\'s own address', () async {
+      final gateway = _FakeTerminalGateway(service: _MockTerminalService())
+        ..selectedTerminalId = server.selectionId
+        ..selectedServer = server
+        ..systemTerminalLiveFeatures = true;
+      final harness = _TerminalControllerHarness(gateway);
+      addTearDown(harness.dispose);
+      harness.browser.setFeatures(
         server,
-        features: const TerminalServerFeatures(browser: true),
-        relayed: true,
-        frames: false,
+        'scope',
+        const TerminalServerFeatures(browser: true),
       );
-      check(framesRemoved.openSession).isNull();
-      check(framesRemoved.closeSession).isNull();
-      check(framesRemoved.bearerToken).equals('jwt');
+
+      check(harness.browser.canOpenPorts).isFalse();
+      await harness.browser.openPort(const TerminalListeningPort(port: 5173));
+      check(harness.platform.previews).isEmpty();
+
+      // A server with browser sessions, one before them, and a direct
+      // terminal are previewed as before.
+      gateway.systemTerminalBrowserFrames = true;
+      check(harness.browser.canOpenPorts).isTrue();
+      gateway
+        ..systemTerminalLiveFeatures = false
+        ..systemTerminalBrowserFrames = false;
+      check(harness.browser.canOpenPorts).isTrue();
+      gateway
+        ..systemTerminalLiveFeatures = true
+        ..selectedTerminalId = direct.selectionId
+        ..selectedServer = direct;
+      check(harness.browser.canOpenPorts).isTrue();
     });
   });
 }
