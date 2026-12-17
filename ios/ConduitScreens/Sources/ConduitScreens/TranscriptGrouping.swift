@@ -17,12 +17,16 @@ public enum TranscriptGrouping {
     public var isSkipped: Bool
     public var hasVersions: Bool
     public var displayModelName: String?
+    /// A user message, which takes no follow-ups: also one the server wrote,
+    /// which is no turn of the person's (`isUser` false, skipped).
+    public var isQuestion: Bool
 
     public init(
       isUser: Bool, isResponse: Bool = true, isSkipped: Bool = false, hasVersions: Bool = false,
-      displayModelName: String?
+      displayModelName: String?, isQuestion: Bool? = nil
     ) {
       self.isUser = isUser
+      self.isQuestion = isQuestion ?? isUser
       self.isResponse = isResponse || isUser
       self.isSkipped = isSkipped
       self.hasVersions = hasVersions
@@ -93,7 +97,7 @@ public enum TranscriptGrouping {
     var responseBelow = false
     var followUps = Array(repeating: false, count: rows.count)
     for index in rows.indices.reversed() {
-      followUps[index] = !rows[index].isUser && !responseBelow
+      followUps[index] = !rows[index].isQuestion && !responseBelow
       if rows[index].isResponse { responseBelow = true }
     }
     return rows.indices.map {

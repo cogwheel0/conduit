@@ -73,14 +73,21 @@ bool transcriptRowIsSkipped(ChatMessage message) =>
 
 /// [message]'s part in the grouped-response pass, its row showing
 /// [displayModelName].
+///
+/// A message Open WebUI's server wrote into the chat (a sub-agent's report,
+/// a fired timer, a message from another chat) is no question of the
+/// person's: like a skipped row it neither ends the response it sits in nor
+/// owns its bar, so the reply above it and the server's reply to it read as
+/// one answer, as a Hermes turn of several messages does.
 ChatGroupingRow chatGroupingRowOf(
   ChatMessage message, {
   required String? displayModelName,
 }) {
-  final isUser = message.role == 'user';
+  final written = message.serverWritten != null;
+  final isUser = message.role == 'user' && !written;
   return (
     isUser: isUser,
-    isSkipped: transcriptRowIsSkipped(message),
+    isSkipped: written || transcriptRowIsSkipped(message),
     hasVersions: !isUser && message.versions.isNotEmpty,
     displayModelName: displayModelName,
   );

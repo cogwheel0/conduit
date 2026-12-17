@@ -4,6 +4,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,6 +75,31 @@ void main() {
     await tester.pumpAndSettle();
     check(find.textContaining('Anemones close', findRichText: true).evaluate())
         .isNotEmpty();
+  });
+
+  testWidgets('a link in an opened report opens', (tester) async {
+    final opened = <String>[];
+    const linked =
+        '[ASYNC SUBAGENT COMPLETE - deleg_1]\n'
+        'Title: Tide pool facts\n'
+        'Original task: Write the tide pool report\n'
+        'Subagent chat: chat-sub-1\n'
+        'Status: completed   Duration: 12.3s\n'
+        '--- RESULT ---\n'
+        '[Download report](https://example.test/tide-report)';
+    final message = _user(linked, serverWritten: 'subagent');
+    await _pump(
+      tester,
+      ServerWrittenRows(
+        rows: serverWrittenRows(message)!,
+        onLinkTap: (url, _) => opened.add(url),
+      ),
+    );
+    await tester.tap(find.textContaining('Sub-agent finished'));
+    await tester.pumpAndSettle();
+
+    await tester.tapOnText(find.textRange.ofSubstring('Download report'));
+    check(opened).deepEquals(['https://example.test/tide-report']);
   });
 
   testWidgets('a timer is a line with its prompt', (tester) async {

@@ -35,6 +35,25 @@ final class ServerWrittenRowsTests: XCTestCase {
     ChatMessageDto(id: id, role: "user", content: "raw text", timestampMs: 0, serverRows: [row])
   }
 
+  func testAReplyTheServersReportAndItsReplyAreOneAnswerWithOneBar() async {
+    func answer(_ id: String, _ text: String) -> ChatMessageDto {
+      ChatMessageDto(
+        id: id, role: "assistant", content: text, timestampMs: 0, model: "tide-model",
+        blocks: [MessageBlockDto(kind: .text, markdown: text)])
+    }
+    let model = await started([
+      ChatMessageDto(id: "q1", role: "user", content: "Tide pool facts?", timestampMs: 0),
+      answer("a1", "I'll hand that off."),
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s", body: "Three facts.")),
+      answer("a2", "Anemones close at low tide."),
+    ])
+    XCTAssertEqual(model.rows.map(\.ownsBar), [false, false, false, true])
+    XCTAssertEqual(model.rows[3].group, ["a1", "a2"])
+  }
+
   func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
     let model = await started([
       ChatMessageDto(id: "q1", role: "user", content: "Water the ferns?", timestampMs: 0),

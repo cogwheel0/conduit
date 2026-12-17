@@ -1184,7 +1184,7 @@ public final class TranscriptModel {
         built.append(row)
         names.append(nil)
         suggestions.append([])
-        groupRows.append(.init(isUser: true, displayModelName: nil))
+        groupRows.append(.init(isUser: written == nil, isSkipped: written != nil, displayModelName: nil, isQuestion: true))
         continue
       }
       let shown = Shown(message, version: activeVersions[message.id])

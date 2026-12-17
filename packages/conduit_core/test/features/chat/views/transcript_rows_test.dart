@@ -222,6 +222,7 @@ ChatMessage _message(Map<String, dynamic> json, {String id = 'm'}) {
     timestamp: DateTime.utc(2026),
     model: json['model'] as String?,
     metadata: metadata.isEmpty ? null : metadata,
+    serverWritten: json['serverWritten'] as String?,
     versions: versions,
     statusHistory: [
       for (final status in _list(json['statusHistory']))

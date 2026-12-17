@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for how a transcript's rows group into responses (the core's transcriptRowLayouts). Each message gives only what the rule reads: role, the model name its row shows (displayModelName, already resolved by chatModelPresentation; null when unknown), archivedVariant and restoredDecision (the message metadata flags of those names, restoredDecision being restoredDesktopDecision) and versionCount (stored alternatives). Expected rows are in display order: header (paints the avatar and model name), bar (owns the action bar), group (indexes of the rows that bar acts on; empty for user rows and skipped rows), followUps (the row may show follow-ups), archived (drawn as an archived placeholder) and replacesArchived (an answer right after an archived variant). followsUnloadedRows says older rows are not loaded yet (a Hermes chat's newest page). Every name and id is invented.",
+  "about": "Shared cases for how a transcript's rows group into responses (the core's transcriptRowLayouts). Each message gives only what the rule reads: role, the model name its row shows (displayModelName, already resolved by chatModelPresentation; null when unknown), archivedVariant and restoredDecision (the message metadata flags of those names, restoredDecision being restoredDesktopDecision), serverWritten (a message Open WebUI's server wrote into the chat, by its kind) and versionCount (stored alternatives). Expected rows are in display order: header (paints the avatar and model name), bar (owns the action bar), group (indexes of the rows that bar acts on; empty for user rows and skipped rows), followUps (the row may show follow-ups), archived (drawn as an archived placeholder) and replacesArchived (an answer right after an archived variant). followsUnloadedRows says older rows are not loaded yet (a Hermes chat's newest page). Every name and id is invented.",
   "cases": [
     {
       "name": "Hermes: one turn of several messages shows one header on top and one bar at the bottom",
@@ -14,6 +14,34 @@
         { "header": true, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
         { "header": false, "bar": false, "group": [1, 2, 3], "followUps": false, "archived": false, "replacesArchived": false },
         { "header": false, "bar": true, "group": [1, 2, 3], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Open WebUI: a reply, the report the server wrote under it and the server's reply to that are one response, one header on top and one bar at the bottom",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "user", "serverWritten": "subagent" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": false, "group": [1, 3], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": true, "group": [1, 3], "followUps": true, "archived": false, "replacesArchived": false }
+      ]
+    },
+    {
+      "name": "Open WebUI: until the server's reply to its report lands, the reply above keeps the bar",
+      "messages": [
+        { "role": "user" },
+        { "role": "assistant", "displayModelName": "GPT-5.5" },
+        { "role": "user", "serverWritten": "timer" }
+      ],
+      "expected": [
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": true, "bar": true, "group": [1], "followUps": false, "archived": false, "replacesArchived": false },
+        { "header": false, "bar": false, "group": [], "followUps": false, "archived": false, "replacesArchived": false }
       ]
     },
     {

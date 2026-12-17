@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 
@@ -19,9 +20,13 @@ Widget? serverWrittenRowsFor(ChatMessage message) {
 /// line for each report, timer or message, collapsed, that opens to what it
 /// holds. It offers no action.
 class ServerWrittenRows extends StatelessWidget {
-  const ServerWrittenRows({super.key, required this.rows});
+  const ServerWrittenRows({super.key, required this.rows, this.onLinkTap});
 
   final List<ServerWrittenRow> rows;
+
+  /// Opens a link in an opened row; by default as a reply's links open
+  /// ([launchExternalLink]: allowlisted schemes only).
+  final void Function(String url, String title)? onLinkTap;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -29,15 +34,26 @@ class ServerWrittenRows extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final (index, row) in rows.indexed)
-        _ServerWrittenRow(key: ValueKey<int>(index), row: row),
+        _ServerWrittenRow(
+          key: ValueKey<int>(index),
+          row: row,
+          onLinkTap:
+              onLinkTap ??
+              (url, _) => launchExternalLink(url, scope: 'chat/server-written'),
+        ),
     ],
   );
 }
 
 class _ServerWrittenRow extends StatefulWidget {
-  const _ServerWrittenRow({super.key, required this.row});
+  const _ServerWrittenRow({
+    super.key,
+    required this.row,
+    required this.onLinkTap,
+  });
 
   final ServerWrittenRow row;
+  final void Function(String url, String title) onLinkTap;
 
   @override
   State<_ServerWrittenRow> createState() => _ServerWrittenRowState();
@@ -94,7 +110,10 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: row.kind == ServerWrittenKind.timer
                   ? Text(row.body)
-                  : ConduitMarkdownWidget(data: row.body),
+                  : ConduitMarkdownWidget(
+                      data: row.body,
+                      onLinkTap: widget.onLinkTap,
+                    ),
             ),
         ],
       ),

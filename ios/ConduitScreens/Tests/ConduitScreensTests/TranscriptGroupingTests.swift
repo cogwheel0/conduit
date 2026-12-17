@@ -19,19 +19,23 @@ final class TranscriptGroupingTests: XCTestCase {
   func testTheCoresCasesHold() throws {
     let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 16)
+    XCTAssertEqual(cases.count, 18)
     for testCase in cases {
       let name = testCase["name"] as! String
       let rows = (testCase["messages"] as! [[String: Any]]).map { message in
-        TranscriptGrouping.Row(
-          isUser: message["role"] as? String == "user",
+        // A message the server wrote is no turn of the person's: skipped.
+        let written = message["serverWritten"] != nil
+        return TranscriptGrouping.Row(
+          isUser: message["role"] as? String == "user" && !written,
           isResponse: ["user", "assistant"].contains(message["role"] as? String),
-          isSkipped: message["role"] as? String != "user"
+          isSkipped: written
+            || message["role"] as? String != "user"
             && (message["archivedVariant"] as? Bool == true
               || message["restoredDecision"] as? Bool == true),
           hasVersions: message["role"] as? String != "user"
             && (message["versionCount"] as? Int ?? 0) > 0,
-          displayModelName: message["displayModelName"] as? String)
+          displayModelName: message["displayModelName"] as? String,
+          isQuestion: message["role"] as? String == "user")
       }
       let expected = (testCase["expected"] as! [[String: Any]]).map {
         TranscriptGrouping.Placement(
