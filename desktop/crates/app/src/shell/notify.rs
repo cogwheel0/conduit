@@ -253,10 +253,10 @@ pub fn waiting_identifier(chat_id: &str) -> String {
 }
 
 /// The chat `request` waits on the user in, when it alerts: an approval or
-/// a question a run stops for, as the phone alerts for, named with its chat
-/// (`detail.chatId`). A plain confirmation, an MCP App's own question, a
-/// model switch and a LibreChat pause don't, nor does a question that names
-/// no chat.
+/// a question a run stops for (a LibreChat pause's cards too), as the phone
+/// alerts for, named with its chat (`detail.chatId`). A plain confirmation,
+/// an MCP App's own question and a model switch don't, nor does a question
+/// that names no chat.
 pub fn waiting_chat(request: &UiRequest) -> Option<String> {
     match request.kind {
         UiRequestKind::ToolApproval
@@ -265,7 +265,9 @@ pub fn waiting_chat(request: &UiRequest) -> Option<String> {
         | UiRequestKind::HermesDecision
         | UiRequestKind::HermesClarify
         | UiRequestKind::HermesSudo
-        | UiRequestKind::HermesSecret => {}
+        | UiRequestKind::HermesSecret
+        | UiRequestKind::LibreChatToolCall
+        | UiRequestKind::LibreChatQuestion => {}
         _ => return None,
     }
     request
@@ -578,6 +580,15 @@ mod tests {
             let request = asked("r1", kind, Some("local:hermes_s1"));
             assert_eq!(waiting_chat(&request), Some("local:hermes_s1".into()));
         }
+        // A LibreChat run paused on a tool call or a question.
+        let librechat = "6f1d2c3b-4a5e-4b7c-8d9e-0a1b2c3d4e5f";
+        for kind in [
+            UiRequestKind::LibreChatToolCall,
+            UiRequestKind::LibreChatQuestion,
+        ] {
+            let request = asked("r1", kind, Some(librechat));
+            assert_eq!(waiting_chat(&request), Some(librechat.into()));
+        }
         // One that names no chat, or not a run waiting on the user.
         assert_eq!(
             waiting_chat(&asked("r1", UiRequestKind::HermesDecision, None)),
@@ -588,7 +599,6 @@ mod tests {
             UiRequestKind::McpAppToolCall,
             UiRequestKind::McpAppOpenLink,
             UiRequestKind::HermesModelSwitch,
-            UiRequestKind::LibreChatQuestion,
         ] {
             assert_eq!(waiting_chat(&asked("r1", kind, Some("c1"))), None);
         }
