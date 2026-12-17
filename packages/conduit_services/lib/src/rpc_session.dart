@@ -508,6 +508,15 @@ class RpcSession {
       for (final request in _handoff?.pending ?? const <HandoffRequest>[]) {
         _events.emitTo(sessionId, ConduitEventSpecs.handoffRequested, request);
       }
+      // And the Open WebUI chats still waiting, to alert in as it alerts for
+      // the questions above.
+      for (final notice in _notifications?.waiting ?? const <WaitingNotice>[]) {
+        _events.emitTo(
+          sessionId,
+          ConduitEventSpecs.notificationsWaiting,
+          notice,
+        );
+      }
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
       // A session that holds each answer from its frames subscribes again to

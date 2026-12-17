@@ -4013,6 +4013,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'reply-7',
     title: 'Tide tables',
   ),
+  'waitingNotice': const WaitingNotice(
+    key: 'owui:harbour-desk:tide-tables:3',
+    chatId: 'tide-tables',
+    open: true,
+  ),
   'webhookDto': const WebhookDto(
     id: 'harbour-hooks',
     isDefault: true,

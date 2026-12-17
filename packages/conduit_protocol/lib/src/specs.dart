@@ -3723,6 +3723,11 @@ abstract final class ConduitEventSpecs {
     payload: AnswerNotice.fromJson,
     scoped: false,
   );
+  static const notificationsWaiting = ConduitEventSpec<WaitingNotice>(
+    ConduitEvents.notificationsWaiting,
+    payload: WaitingNotice.fromJson,
+    scoped: false,
+  );
 
   static const queueChanged = ConduitEventSpec<QueueState>(
     ConduitEvents.queueChanged,
@@ -3872,6 +3877,7 @@ abstract final class ConduitEventSpecs {
         settingsInterfaceChanged,
         notificationsChanged,
         notificationsAnswered,
+        notificationsWaiting,
         queueChanged,
         messagesMerge,
         handoffRequested,

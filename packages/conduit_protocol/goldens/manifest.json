@@ -1010,6 +1010,7 @@
   "voiceSpeech": "VoiceSpeech",
   "voiceTranscript": "VoiceTranscript",
   "voiceVoices": "VoiceVoices",
+  "waitingNotice": "WaitingNotice",
   "webSearchEngineDto": "WebSearchEngineDto",
   "webSearchRegionDto": "WebSearchRegionDto",
   "webSearchSettings": "WebSearchSettings",

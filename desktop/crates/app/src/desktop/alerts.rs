@@ -1,13 +1,14 @@
 //! What alerts beyond a window's own views: the events followed for answers
 //! and channel messages, and the questions a run waits on the user for.
 //!
-//! A question (`ui.request`) alerts as the phone's do: once it has waited
+//! A question (`ui.request`, or an Open WebUI chat's told by
+//! `notifications.waiting`) alerts as the phone's do: once it has waited
 //! [`notify::WAITING_GRACE`] unanswered, routed by the core as a waiting
 //! chat (`notifications.route`, which knows Waiting for You and whether the
 //! chat on screen holds it back), and its banner or notification goes when
 //! the questions it was shown for settle (`ui.settled`).
 
-use conduit_protocol::{NoticeLevel, NotifySurface, UiRequest, events, methods};
+use conduit_protocol::{NoticeLevel, NotifySurface, UiRequest, WaitingNotice, events, methods};
 use gpui_kit::{App, Entity, Global};
 
 use super::{
@@ -21,8 +22,9 @@ use crate::stores::connection::ConnectionStore;
 
 /// What notifies: `turn.finished` is unscoped (it comes for chats that are
 /// not open), `channels.posted` too (someone else posted in a channel not in
-/// front), and `notifications.answered` (an answer finished on another
-/// device). `ui.request` and `ui.settled` come with the session's events.
+/// front), `notifications.answered` (an answer finished on another
+/// device) and `notifications.waiting` (an Open WebUI chat waiting).
+/// `ui.request` and `ui.settled` come with the session's events.
 pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) {
     connection.update(cx, |c, _| {
         c.subscribe(
@@ -31,6 +33,7 @@ pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) 
                 events::TURN_FINISHED,
                 events::CHANNELS_POSTED,
                 events::NOTIFICATIONS_ANSWERED,
+                events::NOTIFICATIONS_WAITING,
             ],
             vec![],
         )
@@ -49,11 +52,29 @@ pub(super) fn asked(request: &UiRequest, cx: &mut App) {
         .default_global::<WaitingQuestions>()
         .0
         .opened(request)
-        .is_none()
+        .is_some()
     {
-        return;
+        grace(request.request_id.clone(), cx);
     }
-    let request_id = request.request_id.clone();
+}
+
+/// `notifications.waiting`: an Open WebUI chat began waiting, alerted as a
+/// question asked is, or stopped, settled as one is.
+pub(super) fn told(notice: &WaitingNotice, cx: &mut App) {
+    if !notice.open {
+        settled(&notice.key, cx);
+    } else if cx
+        .default_global::<WaitingQuestions>()
+        .0
+        .told(notice)
+        .is_some()
+    {
+        grace(notice.key.clone(), cx);
+    }
+}
+
+/// The grace `request_id` waits out before its alert.
+fn grace(request_id: String, cx: &mut App) {
     let raised_for = notification_scope(cx);
     let generation = cx.default_global::<WaitingQuestions>().0.generation();
     cx.spawn(async move |cx| {

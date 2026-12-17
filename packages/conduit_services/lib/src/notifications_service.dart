@@ -7,6 +7,7 @@ import 'package:conduit_core/features/notifications/models/notification_scope.da
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -33,8 +34,18 @@ import 'event_bus.dart';
 /// it followed in a chat it holds) is left to `turn.finished`; any other,
 /// from another device or a scheduled task's run, goes to the windows as
 /// `notifications.answered`, a moment later (the daemon may still be about
-/// to announce it). Not over a container an app shares
-/// ([announcesAnswers] false): the app alerts for those answers itself.
+/// to announce it).
+///
+/// Open WebUI chats waiting on the user go to the windows as
+/// `notifications.waiting` ([waiting] holds those still open, sent again to
+/// a window that subscribes): the core's announcer, as the phone runs it,
+/// tells the approvals and forms the server reports, for every chat of the
+/// account; a question a window's turn is asked live (`chatPrompts.changed`
+/// with a deadline) is told through it too. Other backends' prompts reach
+/// the windows as `ui.request`s, which alert on their own.
+///
+/// Not over a container an app shares ([announcesAnswers] false): the app
+/// alerts for those answers and waiting chats itself.
 final class NotificationsService {
   NotificationsService(
     this._container, {
@@ -59,6 +70,7 @@ final class NotificationsService {
           socketServiceProvider,
           (_, next) => _bindSocket(next),
         );
+        _followWaiting(events);
       }
     }
   }
@@ -194,7 +206,93 @@ final class NotificationsService {
     );
   }
 
+  /// The Open WebUI chats' waiting prompts still open, oldest first.
+  List<WaitingNotice> get waiting => List.unmodifiable(_open.values);
+
+  final Map<String, WaitingNotice> _open = <String, WaitingNotice>{};
+  StreamSubscription<WaitingPromptChange>? _promptChanges;
+  ProviderSubscription<void>? _announcer;
+  void Function()? _untapPrompts;
+
+  /// The live prompt told for each chat a window's turn was asked in.
+  final Map<String, ({String id, String key})> _livePrompts = {};
+  int _liveOpenings = 0;
+
+  void _followWaiting(EventBus events) {
+    _promptChanges = _container
+        .read(waitingPromptChangesProvider)
+        .stream
+        .listen((change) {
+          switch (change) {
+            case WaitingPromptOpened(:final scope, :final chatId)
+                when scope is OpenWebUiNotificationScope:
+              final notice = WaitingNotice(
+                key: change.key,
+                chatId: chatId,
+                open: true,
+              );
+              _open[change.key] = notice;
+              events.emit(ConduitEventSpecs.notificationsWaiting, notice);
+            case WaitingPromptSettled(:final key):
+              final notice = _open.remove(key);
+              if (notice == null) return;
+              events.emit(
+                ConduitEventSpecs.notificationsWaiting,
+                notice.copyWith(open: false),
+              );
+            case WaitingPromptOpened():
+              break;
+          }
+        });
+    _announcer = _container.listen<void>(
+      openWebUiWaitingPromptsProvider,
+      (_, _) {},
+    );
+    _untapPrompts = events.tap((event, _, payload) {
+      if (event != ConduitEvents.chatPromptsChanged) return;
+      _onPrompt(ChatPromptState.fromJson(payload));
+    });
+  }
+
+  /// A window's chat's prompt came or went. A live one (asked over the
+  /// socket, so it has a deadline) waits until it goes; a saved one is a
+  /// call the server paused on, which it reports as the chat's approval and
+  /// the announcer tells already.
+  void _onPrompt(ChatPromptState state) {
+    final chatId = state.chatId;
+    final prompt = state.prompt;
+    final live = prompt?.expiresAtMs != null ? prompt!.id : null;
+    final told = _livePrompts[chatId];
+    if (told?.id == live) return;
+    if (told != null) {
+      _livePrompts.remove(chatId);
+      announceWaitingPrompt(_container, WaitingPromptSettled(told.key));
+    }
+    final account = _container.read(settledActiveAccountIdProvider);
+    if (live == null || account == null || account.isEmpty) return;
+    final scope = NotificationScope.openWebUi(account);
+    final key = '${scope.value}:$chatId:live:${++_liveOpenings}';
+    _livePrompts[chatId] = (id: live, key: key);
+    announceWaitingPrompt(
+      _container,
+      WaitingPromptOpened(
+        key,
+        scope: scope,
+        chatId: chatId,
+        group: 'chat:$chatId',
+      ),
+    );
+  }
+
   void dispose() {
+    _untapPrompts?.call();
+    _untapPrompts = null;
+    _announcer?.close();
+    _announcer = null;
+    unawaited(_promptChanges?.cancel());
+    _promptChanges = null;
+    _open.clear();
+    _livePrompts.clear();
     _settings?.close();
     _settings = null;
     _socket?.close();

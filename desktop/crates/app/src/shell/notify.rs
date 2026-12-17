@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use conduit_protocol::{
     NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest, UiRequestKind,
+    WaitingNotice,
 };
 
 use super::deep_link::valid_id;
@@ -334,6 +335,9 @@ pub struct Waiting {
     routing: HashSet<String>,
     /// The open questions each chat's alert was shown for, by chat.
     shown: HashMap<String, HashSet<String>>,
+    /// Open questions told by `notifications.waiting` (an Open WebUI chat's),
+    /// not asked as a `ui.request`.
+    told: HashSet<String>,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -344,10 +348,26 @@ impl Waiting {
     /// alerts and was not asked already.
     pub fn opened(&mut self, request: &UiRequest) -> Option<String> {
         let chat = waiting_chat(request)?;
-        if self.open.contains_key(&request.request_id) {
+        self.open_in(&request.request_id, chat)
+    }
+
+    /// `notice` told an Open WebUI chat began waiting: its chat, to alert in
+    /// after the grace as for a question, when it was not told already. Its
+    /// key stands for the question from now on.
+    pub fn told(&mut self, notice: &WaitingNotice) -> Option<String> {
+        if !notice.open || !valid_id(&notice.chat_id) {
             return None;
         }
-        self.open.insert(request.request_id.clone(), chat.clone());
+        let chat = self.open_in(&notice.key, notice.chat_id.clone())?;
+        self.told.insert(notice.key.clone());
+        Some(chat)
+    }
+
+    fn open_in(&mut self, request_id: &str, chat: String) -> Option<String> {
+        if self.open.contains_key(request_id) {
+            return None;
+        }
+        self.open.insert(request_id.to_string(), chat.clone());
         Some(chat)
     }
 
@@ -364,11 +384,20 @@ impl Waiting {
             return None;
         }
         let chat = self.open.get(request_id)?.clone();
-        let alerted = self
-            .shown
-            .get(&chat)
-            .is_some_and(|r| r.contains(request_id));
-        if alerted || !self.routing.insert(request_id.to_string()) {
+        let told = self.told.contains(request_id);
+        if let Some(shown) = self.shown.get_mut(&chat) {
+            // The chat's alert shows for a question the other way came by (a
+            // `ui.request` and `notifications.waiting` for one chat): this one
+            // joins it, so the chat alerts once.
+            if shown.iter().any(|r| self.told.contains(r) != told) {
+                shown.insert(request_id.to_string());
+                return None;
+            }
+            if shown.contains(request_id) {
+                return None;
+            }
+        }
+        if !self.routing.insert(request_id.to_string()) {
             return None;
         }
         Some(chat)
@@ -426,6 +455,7 @@ impl Waiting {
     pub fn reset(&mut self) -> Vec<String> {
         self.open.clear();
         self.routing.clear();
+        self.told.clear();
         self.generation += 1;
         let mut shown: Vec<String> = self
             .shown
@@ -441,6 +471,7 @@ impl Waiting {
     pub fn settled(&mut self, request_id: &str) -> Option<String> {
         let chat = self.open.remove(request_id)?;
         self.routing.remove(request_id);
+        self.told.remove(request_id);
         let questions = self.shown.get_mut(&chat)?;
         if !questions.remove(request_id) || !questions.is_empty() {
             return None;
@@ -681,6 +712,54 @@ mod tests {
         assert!(waiting.routed("r2", waiting.generation(), false));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r2"), None);
+    }
+
+    fn told(key: &str, chat: &str, open: bool) -> WaitingNotice {
+        WaitingNotice {
+            key: key.into(),
+            chat_id: chat.into(),
+            open,
+        }
+    }
+
+    #[test]
+    fn an_open_webui_chat_told_waiting_alerts_as_a_question_does() {
+        let mut waiting = Waiting::default();
+        assert_eq!(
+            waiting.told(&told("k1", "tide-tables", true)),
+            Some("tide-tables".into())
+        );
+        // Told again (a window subscribed): one alert still.
+        assert_eq!(waiting.told(&told("k1", "tide-tables", true)), None);
+        alerted(&mut waiting, "k1");
+        assert!(wanted(&waiting, &waiting_identifier("tide-tables")));
+        assert_eq!(
+            waiting.settled("k1"),
+            Some(waiting_identifier("tide-tables"))
+        );
+        // Its close is not an opening, and a chat id that is not one is not
+        // alerted in.
+        assert_eq!(waiting.told(&told("k2", "tide-tables", false)), None);
+        assert_eq!(waiting.told(&told("k3", "../x", true)), None);
+    }
+
+    #[test]
+    fn a_chat_waiting_by_both_routes_alerts_once() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
+        waiting.told(&told("k1", "c1", true));
+        alerted(&mut waiting, "r1");
+        // Its alert shows already: the other route's question joins it
+        // without a second one.
+        assert_eq!(waiting.due("k1", waiting.generation()), None);
+        assert_eq!(waiting.settled("r1"), None);
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
+        assert_eq!(waiting.settled("k1"), Some(waiting_identifier("c1")));
+        // Two of the same route still alert each, as before.
+        waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
+        waiting.opened(&asked("r3", UiRequestKind::HermesClarify, Some("c2")));
+        alerted(&mut waiting, "r2");
+        assert!(waiting.due("r3", waiting.generation()).is_some());
     }
 
     #[test]
