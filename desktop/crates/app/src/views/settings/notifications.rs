@@ -385,7 +385,7 @@ impl NotificationsPane {
                 "notification-waiting",
                 (
                     l10n.notification_waiting_title(),
-                    l10n.notification_waiting_description(),
+                    l10n.desktop_notify_waiting_detail(),
                 ),
                 (s.waiting, off),
                 |on| NotificationSettingsPatch {

@@ -162,13 +162,15 @@ final class UiRequestsService implements UiRequestPort {
     required String serverName,
     required String toolName,
     required String argumentsJson,
+    String? chatId,
     Duration? timeout,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpApproval,
       messageCode: 'mcp.approval',
       args: <String, String>{'serverName': serverName, 'toolName': toolName},
-      detail: <String, dynamic>{'arguments': argumentsJson},
+      // [chatId], the chat the run waits in: a window alerts in it.
+      detail: <String, dynamic>{'arguments': argumentsJson, 'chatId': ?chatId},
       timeout: timeout,
     );
     return response.choice;
@@ -348,6 +350,7 @@ final class UiRequestsService implements UiRequestPort {
     Map<String, dynamic>? cost,
     String? approvalKind,
     String? access,
+    String? chatId,
     Duration? timeout,
   }) async {
     final response = await _ask(
@@ -355,6 +358,7 @@ final class UiRequestsService implements UiRequestPort {
       messageCode: 'hermes.approval',
       args: <String, String>{'summary': summary},
       detail: <String, dynamic>{
+        'chatId': ?chatId,
         'choices': choices,
         'cost': ?cost,
         'approvalKind': ?approvalKind,

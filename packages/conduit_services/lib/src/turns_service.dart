@@ -4985,6 +4985,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         unawaited(
           _answerMcpApproval(
             id: id,
+            chatId: session.chatId,
             serverName: mcp['serverName']?.toString() ?? '',
             toolName: mcp['toolName']?.toString() ?? '',
             argumentsJson: mcp['arguments']?.toString() ?? '{}',
@@ -5111,6 +5112,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   Future<void> _answerMcpApproval({
     required String id,
+    required String? chatId,
     required String serverName,
     required String toolName,
     required String argumentsJson,
@@ -5123,6 +5125,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             serverName: serverName,
             toolName: toolName,
             argumentsJson: argumentsJson,
+            chatId: chatId,
             timeout: kDirectToolApprovalTimeout,
           );
     try {
@@ -5303,6 +5306,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? 'deny'
         : await ask.askHermesApproval(
             summary: approval.summary ?? '',
+            chatId: session.chatId,
             choices: OpenChatApprovals._hermesApprovalChoices(approval),
             cost: OpenChatApprovals._hermesApprovalCost(approval),
             approvalKind: approval.kind,

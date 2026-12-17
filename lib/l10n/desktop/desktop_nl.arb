@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "Meldingen werken alleen in de geïnstalleerde app.",
   "desktopNotifyMentionsOnly": "Alleen vermeldingen en directe berichten",
   "desktopNotifyMentionsOnlyDetail": "Andere kanaalberichten tellen nog steeds als ongelezen.",
+  "desktopNotifyWaitingDetail": "Melden wanneer een chat je goedkeuring of een antwoord nodig heeft, zolang Conduit actief is.",
   "desktopAddDestinationEllipsis": "Bestemming toevoegen…",
   "desktopAddToolServerEllipsis": "Toolserver toevoegen…",
   "desktopAddTerminalEllipsis": "Terminal toevoegen…",

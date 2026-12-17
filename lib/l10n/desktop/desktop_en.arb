@@ -5119,6 +5119,10 @@
   "@desktopNotifyMentionsOnlyDetail": {
     "description": "Below Only Mentions and Direct Messages: what happens to the other messages."
   },
+  "desktopNotifyWaitingDetail": "Notify when a chat needs your approval or an answer, while Conduit is running.",
+  "@desktopNotifyWaitingDetail": {
+    "description": "Below the Waiting for You switch on the Mac: a chat waiting for the user's approval or answer alerts only while the app runs (the Mac has no push)."
+  },
   "desktopAddDestinationEllipsis": "Add Destination…",
   "@desktopAddDestinationEllipsis": {
     "description": "Settings › Notifications › Webhook Destinations: opens the sheet that adds one."

@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "Benachrichtigungen funktionieren nur in der installierten App.",
   "desktopNotifyMentionsOnly": "Nur Erwähnungen und Direktnachrichten",
   "desktopNotifyMentionsOnlyDetail": "Andere Kanalnachrichten zählen weiterhin als ungelesen.",
+  "desktopNotifyWaitingDetail": "Benachrichtigen, wenn ein Chat deine Freigabe oder eine Antwort braucht, solange Conduit läuft.",
   "desktopAddDestinationEllipsis": "Ziel hinzufügen…",
   "desktopAddToolServerEllipsis": "Werkzeugserver hinzufügen…",
   "desktopAddTerminalEllipsis": "Terminal hinzufügen…",

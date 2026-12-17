@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "Les notifications ne fonctionnent que dans l'application installée.",
   "desktopNotifyMentionsOnly": "Uniquement les mentions et messages directs",
   "desktopNotifyMentionsOnlyDetail": "Les autres messages des canaux restent comptés comme non lus.",
+  "desktopNotifyWaitingDetail": "Avertir quand une conversation attend votre approbation ou une réponse, tant que Conduit est en cours d’exécution.",
   "desktopAddDestinationEllipsis": "Ajouter une destination…",
   "desktopAddToolServerEllipsis": "Ajouter un serveur d'outils…",
   "desktopAddTerminalEllipsis": "Ajouter un terminal…",

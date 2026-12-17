@@ -119,6 +119,8 @@ void main() {
     expect(asked.single.detail['arguments'], contains('"value":"hi"'));
     expect(mcpServer.calls, hasLength(1));
     expect(done.text, contains('echoed: hi'));
+    // The chat it waits in, so the window can alert in it.
+    expect(asked.single.detail['chatId'], done.chatId);
   });
 
   test('"for this session" stops the asking', () async {

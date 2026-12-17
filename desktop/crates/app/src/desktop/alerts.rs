@@ -7,10 +7,13 @@
 //! chat on screen holds it back), and its notification goes when the
 //! question settles (`ui.settled`).
 
-use conduit_protocol::{NoticeLevel, NotificationRouteParams, NotifyKind, UiRequest, events};
+use conduit_protocol::{NoticeLevel, UiRequest, events, methods};
 use gpui_kit::{App, Entity, Global};
 
-use super::{Desktop, NOTIFICATIONS_KEY, chat_title, notification_scope, on_screen, route};
+use super::{
+    AppState, Desktop, NOTIFICATIONS_KEY, chat_title, notification_scope, on_screen, present,
+    still_in_charge,
+};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::deep_link::OpenRequest;
 use crate::shell::notify::{self, Waiting};
@@ -78,21 +81,36 @@ fn due(request_id: &str, raised_for: Option<String>, cx: &mut App) {
             waiting: &waiting,
         },
     );
-    route(
-        NotificationRouteParams {
-            kind: NotifyKind::Waiting,
-            foreground: on_screen.app_active,
-            viewing: on_screen.shows(&chat_id),
-            alert: true,
-            mention: false,
-            direct: false,
-        },
-        n,
-        NoticeLevel::Info,
-        OpenRequest::Chat { id: chat_id },
-        raised_for,
-        cx,
-    );
+    let Some(state) = cx.try_global::<AppState>() else {
+        return;
+    };
+    let rpc = state.connection.read(cx).rpc();
+    let accounts = state.stores.accounts.clone();
+    let call =
+        rpc.call::<methods::NotificationsRoute>(&notify::waiting_route(&chat_id, &on_screen));
+    let request_id = request_id.to_string();
+    cx.spawn(async move |cx| match call.await {
+        Ok(answer) => cx.update(|cx| {
+            // Answered while the core was asked: nothing to show.
+            let open = cx
+                .default_global::<WaitingQuestions>()
+                .0
+                .showing(&request_id);
+            if open && still_in_charge(&accounts, &raised_for, cx) {
+                let open_chat = OpenRequest::Chat { id: chat_id };
+                present(
+                    answer,
+                    n,
+                    NoticeLevel::Info,
+                    open_chat,
+                    (accounts, raised_for),
+                    cx,
+                );
+            }
+        }),
+        Err(e) => log::warn!("notifications.route: {e}"),
+    })
+    .detach();
 }
 
 /// `request_id` settled (answered here or elsewhere, or timed out): its

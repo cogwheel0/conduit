@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use conduit_protocol::{UiRequest, UiRequestKind};
+use conduit_protocol::{NotificationRouteParams, NotifyKind, UiRequest, UiRequestKind};
 
 use super::deep_link::valid_id;
 
@@ -240,9 +240,7 @@ pub fn chat_for(identifier: &str) -> Option<String> {
 
 // ── Waiting prompts ──────────────────────────────────────────────────────
 
-/// How long a question waits before it alerts: the core's
-/// `kWaitingAlertGrace`, as the phone waits, and the Hermes plugin before it
-/// pushes. One answered sooner alerts nowhere.
+/// Copies the core's `kWaitingAlertGrace` (`notification_policy.dart`).
 pub const WAITING_GRACE: Duration = Duration::from_secs(10);
 
 const WAITING_PREFIX: &str = "waiting:";
@@ -305,6 +303,20 @@ pub fn waiting_notification(
     }
 }
 
+/// What the core is asked about a waiting chat's alert
+/// (`notifications.route`): whether the app is in front, and whether the
+/// chat is on screen, which holds the alert back.
+pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRouteParams {
+    NotificationRouteParams {
+        kind: NotifyKind::Waiting,
+        foreground: on_screen.app_active,
+        viewing: on_screen.shows(chat_id),
+        alert: true,
+        mention: false,
+        direct: false,
+    }
+}
+
 /// The questions waiting on the user, from `ui.request` to `ui.settled`.
 /// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open;
 /// a chat's notification shows its latest, and goes when that one settles.
@@ -337,6 +349,15 @@ impl Waiting {
         }
         self.shown.insert(chat.clone(), request_id.to_string());
         Some(chat)
+    }
+
+    /// Whether `request_id` is still open and its chat's notification is to
+    /// show it: one answered while the core was asked shows nothing.
+    pub fn showing(&self, request_id: &str) -> bool {
+        self.open
+            .get(request_id)
+            .and_then(|chat| self.shown.get(chat))
+            .is_some_and(|r| r == request_id)
     }
 
     /// `request_id` settled: the notification to take back, when its chat's
@@ -539,6 +560,26 @@ mod tests {
         // The chat's notification now shows r2: r1 settling leaves it.
         assert_eq!(waiting.settled("r1"), None);
         assert_eq!(waiting.settled("r2"), Some(waiting_identifier("c1")));
+    }
+
+    #[test]
+    fn a_waiting_chat_on_screen_is_asked_about_as_viewed() {
+        let screen = screen(true, Some("c1"), false, None);
+        let on = waiting_route("c1", &screen);
+        assert_eq!(on.kind, NotifyKind::Waiting);
+        assert!(on.viewing && on.foreground);
+        assert!(!waiting_route("c2", &screen).viewing);
+    }
+
+    #[test]
+    fn a_question_answered_while_its_alert_is_routed_shows_nothing() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
+        waiting.due("r1");
+        assert!(waiting.showing("r1"));
+        waiting.settled("r1");
+        assert!(!waiting.showing("r1"));
+        assert!(!waiting.showing("r9"));
     }
 
     #[test]

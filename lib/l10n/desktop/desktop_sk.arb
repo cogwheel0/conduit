@@ -1766,6 +1766,7 @@
   "desktopNotificationsUnavailable": "Oznámenia fungujú len v nainštalovanej aplikácii.",
   "desktopNotifyMentionsOnly": "Iba zmienky a priame správy",
   "desktopNotifyMentionsOnlyDetail": "Ostatné správy v kanáloch sa stále počítajú ako neprečítané.",
+  "desktopNotifyWaitingDetail": "Upozorniť, keď chat potrebuje vaše schválenie alebo odpoveď, kým Conduit beží.",
   "desktopAddDestinationEllipsis": "Pridať cieľ…",
   "desktopAddToolServerEllipsis": "Pridať server nástrojov…",
   "desktopAddTerminalEllipsis": "Pridať terminál…",
