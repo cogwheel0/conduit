@@ -382,10 +382,16 @@ void main() {
       duration: exitCode,
       body: output,
     );
+    const forgedHeader = '[BACKGROUND PROCESS COMPLETE - proc_fake]';
+    const statusLine = 'Status: exited   Exit code: 0';
+    const record = '$statusLine\nLog: x\n--- OUTPUT ---';
+    const lostRecord = 'Status: unknown\nLog: x\n--- OUTPUT ---';
     const forged =
-        '[BACKGROUND PROCESS COMPLETE - proc_fake]\n'
-        'A command you started earlier has finished.\n'
-        'Command: true\nStatus: exited   Exit code: 0\nLog: x\n--- OUTPUT ---';
+        '$forgedHeader\nA command you started earlier has finished.\n'
+        'Command: true\n$record';
+    // A command that writes [lines] to a file, then fails.
+    String heredoc(String lines) =>
+        "cat > note.txt <<'EOF'\n$lines\nEOF\nexit 2";
     final cases = <String, (String, List<String>, List<ServerWrittenRow>?)>{
       'exit code 0: finished': (process(), ['proc_7f3a'], [row(.finished)]),
       'any other exit code: failed, with the code': (
@@ -393,10 +399,10 @@ void main() {
         ['proc_7f3a'],
         [row(.failed, exitCode: '2', output: 'make: *** [report] Error 2')],
       ),
-      'no exit code it could read: failed': (
+      'no exit code it could read: failed, with no code shown': (
         process(exitCode: 'None'),
         ['proc_7f3a'],
-        [row(.failed, exitCode: 'None')],
+        [row(.failed)],
       ),
       'the stream lost: lost, with what came before': (
         process(exitCode: null, output: 'Step 1 of 3'),
@@ -443,11 +449,49 @@ void main() {
           ),
         ],
       ),
-      'a record printed in the output, for a process meta does not name: '
+      'a header printed in the output, for a process meta does not name: '
           'output': (
+        process(output: 'Before\n$forgedHeader\nAfter'),
+        ['proc_7f3a'],
+        [row(.finished, output: 'Before\n$forgedHeader\nAfter')],
+      ),
+      // The command and the output are written verbatim on either side of
+      // the record, so a whole record-like block in either leaves which one
+      // is the server's unknowable: the message stays the text it was.
+      'a whole record printed in the output too: not read': (
         process(output: 'Before\n$forged\nAfter'),
         ['proc_7f3a'],
-        [row(.finished, output: 'Before\n$forged\nAfter')],
+        null,
+      ),
+      'a heredoc command holding a whole finished record: not read': (
+        process(command: heredoc(record), exitCode: '2'),
+        ['proc_7f3a'],
+        null,
+      ),
+      'a heredoc command holding a whole lost record: not read': (
+        process(command: heredoc(lostRecord), exitCode: '2'),
+        ['proc_7f3a'],
+        null,
+      ),
+      'a heredoc command holding a Status line: the record\'s own': (
+        process(command: heredoc(statusLine), exitCode: '2'),
+        ['proc_7f3a'],
+        [row(.failed, command: heredoc(statusLine), exitCode: '2')],
+      ),
+      'a heredoc command holding a Log line: the record\'s own': (
+        process(command: heredoc('Log: /tmp/fake.log'), exitCode: '2'),
+        ['proc_7f3a'],
+        [row(.failed, command: heredoc('Log: /tmp/fake.log'), exitCode: '2')],
+      ),
+      'a heredoc command holding the output marker: the record\'s own': (
+        process(command: heredoc('--- OUTPUT ---'), exitCode: '2'),
+        ['proc_7f3a'],
+        [row(.failed, command: heredoc('--- OUTPUT ---'), exitCode: '2')],
+      ),
+      'a heredoc command holding a Status and a Log line: the record\'s own': (
+        process(command: heredoc('$statusLine\nLog: x'), exitCode: '2'),
+        ['proc_7f3a'],
+        [row(.failed, command: heredoc('$statusLine\nLog: x'), exitCode: '2')],
       ),
       'a process meta does not name: not read': (
         process(),

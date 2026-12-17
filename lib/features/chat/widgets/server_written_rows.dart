@@ -159,8 +159,12 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
 /// A command's output, as the program printed it, in a fixed width: as tall
 /// as it is up to [maxHeight], past which it scrolls on its own, so the
 /// answer below stays in reach. A drag that runs past the box's top or bottom
-/// moves the transcript on. Its text can be selected and copied.
-class CommandOutputBox extends StatefulWidget {
+/// moves the transcript on. Its text can be selected and copied, all of it.
+///
+/// It is one paragraph, laid out once when the row opens: in a box that
+/// scrolls, the transcript row no longer grows with it, and a scroll frame
+/// paints only what shows.
+class CommandOutputBox extends StatelessWidget {
   const CommandOutputBox({super.key, required this.output});
 
   final String output;
@@ -168,50 +172,31 @@ class CommandOutputBox extends StatefulWidget {
   /// The tallest the box grows, as the Mac's output boxes.
   static const double maxHeight = 320;
 
-  /// Output up to this many characters is laid out whole; a longer one (up
-  /// to 100,000 by the server's default) is built a line at a time where it
-  /// shows, so opening it costs what is on screen.
-  static const int laidOutWhole = 4000;
+  /// The most of an output laid out: the server keeps this much by default
+  /// (`TOOL_OUTPUT_MAX_CHARS`). Of a longer one, with that limit turned off,
+  /// the box shows the end, from a line's start, after "…".
+  static const int shownAtMost = 100000;
 
-  /// A longer line is built in pieces of this many characters.
-  static const int _piece = 1000;
-
-  @override
-  State<CommandOutputBox> createState() => _CommandOutputBoxState();
-}
-
-class _CommandOutputBoxState extends State<CommandOutputBox> {
-  late List<String> _pieces;
-
-  @override
-  void initState() {
-    super.initState();
-    _pieces = _split(widget.output);
+  /// [output], or its end when it is longer than [shownAtMost].
+  static String shown(String output) {
+    if (output.length <= shownAtMost) return output;
+    var from = output.length - shownAtMost;
+    final line = output.indexOf('\n', from);
+    if (line != -1 && line - from < 1000) {
+      from = line + 1;
+    } else if (_lowSurrogate(output.codeUnitAt(from))) {
+      from++;
+    }
+    return '…\n${output.substring(from)}';
   }
 
-  @override
-  void didUpdateWidget(CommandOutputBox old) {
-    super.didUpdateWidget(old);
-    if (old.output != widget.output) _pieces = _split(widget.output);
-  }
-
-  static List<String> _split(String output) {
-    if (output.length <= CommandOutputBox.laidOutWhole) return const [];
-    return [
-      for (final line in output.split('\n'))
-        if (line.length <= CommandOutputBox._piece)
-          line
-        else
-          for (var at = 0; at < line.length; at += CommandOutputBox._piece)
-            line.substring(
-              at,
-              (at + CommandOutputBox._piece).clamp(0, line.length),
-            ),
-    ];
-  }
+  static bool _lowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
 
   /// Hands a drag the box can't follow any further to the transcript.
-  bool _handOff(OverscrollNotification notification) {
+  static bool _handOff(
+    BuildContext context,
+    OverscrollNotification notification,
+  ) {
     if (notification.depth != 0 || notification.dragDetails == null) {
       return false;
     }
@@ -228,31 +213,16 @@ class _CommandOutputBoxState extends State<CommandOutputBox> {
 
   @override
   Widget build(BuildContext context) {
-    final style = AppTypography.codeStyle;
-    const physics = ClampingScrollPhysics();
     return NotificationListener<OverscrollNotification>(
-      onNotification: _handOff,
+      onNotification: (notification) => _handOff(context, notification),
       child: AdaptiveSelectionArea(
-        child: _pieces.isEmpty
-            ? ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxHeight: CommandOutputBox.maxHeight,
-                ),
-                child: SingleChildScrollView(
-                  physics: physics,
-                  child: Text(widget.output, style: style),
-                ),
-              )
-            : SizedBox(
-                height: CommandOutputBox.maxHeight,
-                child: ListView.builder(
-                  physics: physics,
-                  padding: EdgeInsets.zero,
-                  itemCount: _pieces.length,
-                  itemBuilder: (context, index) =>
-                      Text(_pieces[index], style: style),
-                ),
-              ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Text(shown(output), style: AppTypography.codeStyle),
+          ),
+        ),
       ),
     );
   }

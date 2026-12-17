@@ -270,13 +270,11 @@
       scroll.isHidden = isLong
       long.isHidden = !isLong
       let shown: UIScrollView = isLong ? long : scroll
-      if isLong {
-        whole.text = nil
-        if long.text != output { long.text = output }
-      } else {
-        long.text = nil
-        if whole.text != output { whole.text = output }
-      }
+      let view: UITextView = isLong ? long : whole
+      (isLong ? whole : long).text = nil
+      // The same output shown again (a reconfigured cell) keeps its place.
+      guard view.text != output else { return }
+      view.text = output
       shown.contentOffset = CGPoint(x: 0, y: -shown.adjustedContentInset.top)
     }
 

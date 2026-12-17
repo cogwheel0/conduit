@@ -247,13 +247,18 @@ final RegExp _commandHeader = RegExp(
   multiLine: true,
 );
 
-// What insert_process_message (0.14.0) writes under a command's header, up to
-// its output: a sentence, `Command: <command>` (which may run over several
-// lines), `Status: <status>   Exit code: <code>` or, when the stream was
-// lost, `Status: unknown`, `Log: <path>` and `--- OUTPUT ---`.
+// What insert_process_message (0.14.0) writes under a command's header: a
+// sentence and `Command: <command>`, then the record, `Status: <status>   Exit
+// code: <code>` (or `Status: unknown` when the stream was lost), `Log: <path>`
+// and `--- OUTPUT ---`, then the output. The command (which may run over
+// several lines) and the output are written verbatim on either side of the
+// record, so either may hold lines just like it: a report is read only when
+// it holds one record-like block, which must then be the server's. With two,
+// which one is the server's can't be told from the text.
+final RegExp _commandHead = RegExp(r'\n[^\n]*\nCommand: ');
+final RegExp _exitCode = RegExp(r'^-?\d+$');
 final RegExp _commandRecord = RegExp(
-  r'\n[^\n]*\nCommand: ([\s\S]*?)\n'
-  r'Status: (\S+)(?:[ \t]+Exit code: (\S*))?[ \t]*\n'
+  r'\nStatus: (\S+)(?:[ \t]+Exit code: (\S*))?[ \t]*\n'
   r'Log: [^\n]*\n--- OUTPUT ---(?:\n|$)',
 );
 
@@ -278,10 +283,13 @@ List<ServerWrittenRow>? _commands(String content, List<String> processes) {
     if (header.group(1)!.trim() != processes[i]) return null;
     final end = i + 1 < headers.length ? headers[i + 1].start : content.length;
     final report = content.substring(header.end, end);
-    final record = _commandRecord.matchAsPrefix(report);
-    if (record == null) return null;
-    final exitCode = record.group(3) ?? '';
-    final outcome = record.group(2) == 'unknown'
+    final head = _commandHead.matchAsPrefix(report);
+    if (head == null) return null;
+    final records = _commandRecord.allMatches(report, head.end).toList();
+    if (records.length != 1) return null;
+    final record = records.single;
+    final exitCode = record.group(2) ?? '';
+    final outcome = record.group(1) == 'unknown'
         ? null
         : exitCode == '0'
         ? SubAgentOutcome.finished
@@ -290,8 +298,12 @@ List<ServerWrittenRow>? _commands(String content, List<String> processes) {
       ServerWrittenRow(
         kind: ServerWrittenKind.process,
         outcome: outcome,
-        title: record.group(1)!.trim(),
-        duration: outcome == SubAgentOutcome.failed ? exitCode : '',
+        title: report.substring(head.end, record.start).trim(),
+        // A code it could not read (`None`) is not shown.
+        duration:
+            outcome == SubAgentOutcome.failed && _exitCode.hasMatch(exitCode)
+            ? exitCode
+            : '',
         body: report.substring(record.end).trimRight(),
       ),
     );

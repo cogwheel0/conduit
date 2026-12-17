@@ -6,7 +6,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -135,10 +135,9 @@ void main() {
   });
 
   // A long output scrolls in a box of its own, so the answer below stays in
-  // reach, and only its lines on screen are built; a short one is as tall as
-  // it is.
+  // reach; a short one is as tall as it is.
   testWidgets('a command\'s opened output: a long one is a box of the same '
-      'height however long, built where it shows; a short one fits', (
+      'height however long; a short one fits', (
     tester,
   ) async {
     Future<double> opened(String output) async {
@@ -166,8 +165,6 @@ void main() {
     ].join('\n');
 
     final long = await opened(rows(3000));
-    check(find.textContaining('row 00000').evaluate()).isNotEmpty();
-    check(find.textContaining('row 02999').evaluate()).isEmpty();
     final longer = await opened(rows(6000));
     check(longer).equals(long);
     final short = await opened('Wrote 3 rows.');
@@ -200,5 +197,67 @@ void main() {
     await tester.pumpAndSettle();
     check(output.pixels).equals(output.maxScrollExtent);
     check(page.offset).isGreaterThan(0);
+  });
+
+  // A selection copies the output as the program printed it, all of it:
+  // its line breaks, blank lines and long lines, short or long.
+  testWidgets('copying a command\'s output gives all its text as printed', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    Future<String?> copyAll(String output) async {
+      copied = null;
+      await _pump(tester, CommandOutputBox(key: UniqueKey(), output: output));
+      // The text registers for selection a frame after it is laid out.
+      await tester.pump();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll();
+      await tester.pump();
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pump();
+      return copied;
+    }
+
+    const short = 'Wrote 3 rows.\n\n  indented\nDone.';
+    check(await copyAll(short)).equals(short);
+    final long = [
+      'header',
+      '',
+      '${'x' * 999}😀${'x' * 200}',
+      '',
+      for (var i = 0; i < 3000; i++) 'row $i',
+    ].join('\n');
+    check(await copyAll(long)).equals(long);
+  });
+
+  // Past the server's default limit (with its limit turned off), the box
+  // shows the end, from a line's start.
+  test('an output past 100,000 characters shows its end', () {
+    final output = [for (var i = 0; i < 20000; i++) 'row $i'].join('\n');
+    final shown = CommandOutputBox.shown(output);
+    check(shown.length).isLessOrEqual(CommandOutputBox.shownAtMost + 2);
+    check(shown).startsWith('…\nrow ');
+    check(shown).endsWith('row 19999');
+    check(output.endsWith(shown.substring(2))).isTrue();
+    check(CommandOutputBox.shown('Wrote 3 rows.')).equals('Wrote 3 rows.');
   });
 }
