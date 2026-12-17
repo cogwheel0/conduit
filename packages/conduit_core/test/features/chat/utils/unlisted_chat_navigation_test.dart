@@ -1,6 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind;
+    show ChatStorageKind, annotateConversationStorage;
 import 'package:conduit_core/features/chat/utils/unlisted_chat_navigation.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/unlisted_chat.dart';
@@ -44,6 +44,21 @@ void main() {
     final byId = unlistedChatParentToOpen(sub, const [])!;
     check(byId.id).equals('chat-lead');
     check(chatStorageKindOf(byId)).equals(ChatStorageKind.openWebUi);
+    // An on-device chat under the same raw id is another chat: Back goes to
+    // Open WebUI's, by its id.
+    final onDevice = annotateConversationStorage(
+      chat('chat-lead'),
+      ChatStorageKind.directLocal,
+    );
+    final past = unlistedChatParentToOpen(sub, [onDevice])!;
+    check(past).not((it) => it.identicalTo(onDevice));
+    check(chatStorageKindOf(past)).equals(ChatStorageKind.openWebUi);
+    final listedLead = annotateConversationStorage(
+      lead,
+      ChatStorageKind.openWebUi,
+    );
+    check(unlistedChatParentToOpen(sub, [onDevice, listedLead]))
+        .identicalTo(listedLead);
     // Any other chat, and an unlisted one naming no parent, have no such back.
     check(unlistedChatParentToOpen(lead, [lead])).isNull();
     check(

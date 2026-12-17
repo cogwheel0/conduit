@@ -782,13 +782,15 @@ class PullSync {
       if (resp == null) return null;
       if ((storeIf != null && !storeIf(resp)) || isUnlistedChatResponse(resp)) {
         final fetchedGeneration = _generationsAtFetch[resp];
-        if (fetchedGeneration != null &&
-            fetchedGeneration != _locks.generation) {
-          return null;
-        }
+        bool outdated() =>
+            fetchedGeneration != null && fetchedGeneration != _locks.generation;
+        if (outdated()) return null;
         final parseOffload = _parseOffload;
-        if (parseOffload != null) return parseOffload(resp);
-        return parseFullConversationModel(resp);
+        final parsed = parseOffload != null
+            ? await parseOffload(resp)
+            : parseFullConversationModel(resp);
+        // Parsed off the lock: an account-wide change may have ended since.
+        return outdated() ? null : parsed;
       }
       final id = resp['id'] is String ? resp['id'] as String : chatId;
       final ({bool readAgain, Conversation? conversation}) pulled;
