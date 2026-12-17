@@ -186,10 +186,30 @@ pub struct RowContext {
     pub key: String,
     /// The answer shown in it (a version's id while another is shown).
     pub target: String,
+    /// The parts of the answer of several messages its row acts on, in
+    /// drawn order; none for an answer alone.
+    pub parts: Vec<String>,
     /// Merge Responses' answers.
     pub mergeable: Vec<String>,
     /// Where the click was (a popover or the Share menu hangs there).
     pub position: Point<Pixels>,
+}
+
+impl RowContext {
+    /// The answer a Regenerate names: an answer of several messages by its
+    /// first part, so its whole turn is answered again.
+    pub fn regenerated(&self) -> &str {
+        self.parts.first().unwrap_or(&self.key)
+    }
+
+    /// What Delete takes: every part of the answer, or the one message.
+    pub fn deleted(&self) -> Vec<String> {
+        if self.parts.is_empty() {
+            vec![self.key.clone()]
+        } else {
+            self.parts.clone()
+        }
+    }
 }
 
 /// A message action chosen from a native menu.
@@ -233,10 +253,12 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             }
         }
         RowCommand::Regenerate(model) => {
-            let _ = store.update(cx, |s, cx| s.regenerate(&ctx.key, model, cx));
+            let _ = store.update(cx, |s, cx| s.regenerate(ctx.regenerated(), model, cx));
         }
         RowCommand::RetryWithoutEffort => {
-            let _ = store.update(cx, |s, cx| s.regenerate_with(&ctx.key, None, true, cx));
+            let _ = store.update(cx, |s, cx| {
+                s.regenerate_with(ctx.regenerated(), None, true, cx)
+            });
         }
         RowCommand::Merge => {
             let sources = ctx.mergeable.clone();
@@ -278,16 +300,23 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
         }
         RowCommand::Share(shown) => {
             let (handle, position) = (window.window_handle(), ctx.position);
-            with_stored_text(&ctx.store, &ctx.target, shown, cx, move |text, cx| {
-                let _ = handle.update(cx, |_, window, cx| {
-                    crate::shell::share::share(
-                        crate::shell::share::Shared::Text(text),
-                        position,
-                        window,
-                        cx,
-                    )
-                });
-            });
+            with_stored_text(
+                &ctx.store,
+                &ctx.target,
+                &ctx.parts,
+                shown,
+                cx,
+                move |text, cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        crate::shell::share::share(
+                            crate::shell::share::Shared::Text(text),
+                            position,
+                            window,
+                            cx,
+                        )
+                    });
+                },
+            );
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
@@ -346,11 +375,19 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
 pub fn with_stored_text(
     store: &WeakEntity<ChatStore>,
     target: &str,
+    parts: &[String],
     shown: String,
     cx: &mut App,
     then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
 ) {
-    let read = store.update(cx, |s, cx| s.stored_answer_text(target, cx));
+    // An answer of several messages: every part's words as stored, joined.
+    let read = store.update(cx, |s, cx| {
+        if parts.is_empty() {
+            s.stored_answer_text(target, cx)
+        } else {
+            s.whole_answer_markdown(parts, cx)
+        }
+    });
     cx.spawn(async move |cx| {
         let stored = match read {
             Ok(read) => read.await,
@@ -371,7 +408,7 @@ pub fn stored_or_shown(stored: Option<String>, shown: String) -> String {
 /// Delete…: says how many messages go (a question takes its answers with
 /// it), then deletes them.
 fn confirm_delete(ctx: RowContext, window: &mut Window, cx: &mut App) {
-    let ids = vec![ctx.key.clone()];
+    let ids = ctx.deleted();
     let Ok(count) = ctx
         .store
         .update(cx, |s, cx| s.delete_count(ids.clone(), cx))
@@ -432,6 +469,7 @@ mod tests {
             pane: None,
             key: "a1".into(),
             target: "a1".into(),
+            parts: Vec::new(),
             mergeable: Vec::new(),
             position: Point::default(),
         };
@@ -569,5 +607,82 @@ mod tests {
             })
             .collect();
         verdict("transcript/message_action_layout.json", results, &[]);
+    }
+
+    /// An answer of several messages: its row regenerates the whole turn
+    /// (by its first part), deletes every part, and copies and shares them
+    /// all; Save as Note keeps to the part the row sits under.
+    #[test]
+    fn a_whole_answers_row_acts_on_every_part() {
+        use crate::stores::chat::{AnswerGroup, RowItem};
+        use crate::views::chat::rows::{action_command, answer_markdown};
+
+        let parts: Vec<String> = ["a1", "a2"].map(String::from).to_vec();
+        let ctx = |parts: Vec<String>| RowContext {
+            store: WeakEntity::new_invalid(),
+            pane: None,
+            key: "a2".into(),
+            target: "a2".into(),
+            parts,
+            mergeable: Vec::new(),
+            position: Point::default(),
+        };
+        let whole = ctx(parts.clone());
+        assert_eq!(whole.regenerated(), "a1");
+        assert_eq!(whole.deleted(), parts);
+        let alone = ctx(Vec::new());
+        assert_eq!(alone.regenerated(), "a2");
+        assert_eq!(alone.deleted(), ["a2"]);
+
+        let item = RowItem {
+            key: "a2".into(),
+            text: "Low water at six.".into(),
+            group: AnswerGroup::Owner {
+                ids: parts,
+                text: "High water.\n\nLow water at six.".into(),
+                markdown: "**High** water.\n\nLow water at six.".into(),
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            action_command(Copy, &item),
+            RowCommand::Copy("High water.\n\nLow water at six.".into())
+        );
+        assert_eq!(
+            action_command(Share, &item),
+            RowCommand::Share("**High** water.\n\nLow water at six.".into())
+        );
+        assert_eq!(
+            action_command(SaveAsNote, &item),
+            RowCommand::SaveAsNote(answer_markdown(&item))
+        );
+    }
+
+    /// An answer whose last part, which owns its row, holds only tool work
+    /// still offers Read Aloud and Share: they act on the whole answer,
+    /// whose earlier parts have words.
+    #[test]
+    fn a_whole_answer_with_words_only_before_its_last_part_is_read_and_shared() {
+        use crate::stores::chat::{AnswerGroup, Role, RowItem};
+        use crate::views::chat::rows::{AnswerActions, RowFlags};
+
+        let item = RowItem {
+            key: "a2".into(),
+            role: Role::Assistant,
+            stored: true,
+            group: AnswerGroup::Owner {
+                ids: ["a1", "a2"].map(String::from).to_vec(),
+                text: "High water at noon.".into(),
+                markdown: "High water at noon.".into(),
+            },
+            ..Default::default()
+        };
+        let l10n = crate::l10n::L10n::new("en");
+        let offer = AnswerActions::of(&item, &RowFlags::default(), true, &l10n);
+        assert!(offer.available.contains(&ReadAloud));
+        assert_eq!(
+            offer.available.contains(&Share),
+            crate::shell::share::OFFERED
+        );
     }
 }

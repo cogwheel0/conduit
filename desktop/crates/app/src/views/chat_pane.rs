@@ -3223,7 +3223,7 @@ impl ChatPane {
         }
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                if let Some(id) = s.last_answer_id() {
+                if let Some(id) = s.last_answer_to_regenerate() {
                     s.regenerate(&id, None, cx);
                 }
             });
@@ -6164,6 +6164,7 @@ mod tests {
     }
 
     mod pane {
+        mod chat_menu;
         mod live_escape;
         mod picker;
         mod reading_order;

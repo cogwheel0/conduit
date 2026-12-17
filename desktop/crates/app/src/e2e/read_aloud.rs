@@ -80,6 +80,7 @@ fn last_answer(cx: &mut App) -> Option<(String, RowContext)> {
             pane: Some(pane.downgrade()),
             key: item.key.clone(),
             target,
+            parts: vec![],
             mergeable: vec![],
             position: gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(300.)),
         },

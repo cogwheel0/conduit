@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-1b7e3042effc"
+public let protocolVersion = "wire-35aea424a6a2"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13630,6 +13630,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// gives up; on a Direct connection the new answer takes over its id as
   /// it starts. False for the user's messages.
   public var hidden: Bool
+  /// On the part owning its answer's action row: every part it acts on.
+  public var answerParts: [String]?
 
   public init(
     id: String,
@@ -13660,7 +13662,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     held: Bool = false,
     contextSummary: String? = nil,
     serverRows: [ServerWrittenRowDto] = [],
-    hidden: Bool = false
+    hidden: Bool = false,
+    answerParts: [String]? = nil
   ) {
     self.id = id
     self.role = role
@@ -13691,6 +13694,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.contextSummary = contextSummary
     self.serverRows = serverRows
     self.hidden = hidden
+    self.answerParts = answerParts
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -13723,6 +13727,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case contextSummary
     case serverRows
     case hidden
+    case answerParts
   }
 
   public init(from decoder: Decoder) throws {
@@ -13756,6 +13761,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
     self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+    self.answerParts = try container.decodeIfPresent([String].self, forKey: .answerParts)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -13789,6 +13795,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
     try container.encode(self.serverRows, forKey: .serverRows)
     try container.encode(self.hidden, forKey: .hidden)
+    try container.encodeIfPresent(self.answerParts, forKey: .answerParts)
   }
 }
 
@@ -15983,158 +15990,6 @@ public struct ChatRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
-  }
-}
-
-/// Params for `chats.openShared`: a link as the user pasted or clicked it.
-public struct SharedLinkRef: Codable, Equatable, Sendable {
-  public var url: String
-
-  public init(
-    url: String
-  ) {
-    self.url = url
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case url
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.url = try container.decode(String.self, forKey: .url)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.url, forKey: .url)
-  }
-}
-
-/// What `chats.openShared` found for a link.
-public enum SharedLinkOutcome: Codable, Hashable, Sendable {
-  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
-  case opened
-  /// The link is to a chat of the account's own that it may write in (its
-  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
-  case ownChat
-  /// The server is one another of the user's accounts is on
-  /// ([SharedLinkOpened.accountId]); nothing was fetched.
-  case otherAccount
-  /// No account of the user's is on that server; nothing was fetched. The
-  /// link opens in the browser if the user asks.
-  case noAccount
-  /// A value this build does not know, from a newer core, kept as it came.
-  case unknown(String)
-
-  public init(rawValue: String) {
-    switch rawValue {
-    case "opened": self = .opened
-    case "ownChat": self = .ownChat
-    case "otherAccount": self = .otherAccount
-    case "noAccount": self = .noAccount
-    default: self = .unknown(rawValue)
-    }
-  }
-
-  /// The value as it goes on the wire.
-  public var rawValue: String {
-    switch self {
-    case .opened: return "opened"
-    case .ownChat: return "ownChat"
-    case .otherAccount: return "otherAccount"
-    case .noAccount: return "noAccount"
-    case .unknown(let raw): return raw
-    }
-  }
-
-  public init(from decoder: Decoder) throws {
-    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.singleValueContainer()
-    try container.encode(rawValue)
-  }
-}
-
-/// Reply to `chats.openShared`.
-public struct SharedLinkOpened: Codable, Equatable, Sendable {
-  public var outcome: SharedLinkOutcome
-  /// The chat to open: a `shared:` id, or the account's own chat.
-  public var chatId: String?
-  /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
-  public var accountId: String?
-  /// That server's address as the user knows it (its host), for the
-  /// message.
-  public var server: String?
-
-  public init(
-    outcome: SharedLinkOutcome,
-    chatId: String? = nil,
-    accountId: String? = nil,
-    server: String? = nil
-  ) {
-    self.outcome = outcome
-    self.chatId = chatId
-    self.accountId = accountId
-    self.server = server
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case outcome
-    case chatId
-    case accountId
-    case server
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.outcome = try container.decode(SharedLinkOutcome.self, forKey: .outcome)
-    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
-    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
-    self.server = try container.decodeIfPresent(String.self, forKey: .server)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.outcome, forKey: .outcome)
-    try container.encodeIfPresent(self.chatId, forKey: .chatId)
-    try container.encodeIfPresent(self.accountId, forKey: .accountId)
-    try container.encodeIfPresent(self.server, forKey: .server)
-  }
-}
-
-/// A shared chat opened from its link ([ChatDetail.sharedLink]).
-public struct SharedLinkChatDto: Codable, Equatable, Sendable {
-  /// The link it was opened from.
-  public var url: String
-  /// Clone Chat is offered: the account may import chats.
-  public var canClone: Bool
-
-  public init(
-    url: String,
-    canClone: Bool = false
-  ) {
-    self.url = url
-    self.canClone = canClone
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case url
-    case canClone
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.url = try container.decode(String.self, forKey: .url)
-    self.canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? false
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.url, forKey: .url)
-    try container.encode(self.canClone, forKey: .canClone)
   }
 }
 
@@ -41289,6 +41144,158 @@ public struct SettingsPageRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.pageId, forKey: .pageId)
+  }
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+public struct SharedLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+
+  public init(
+    url: String
+  ) {
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+  }
+}
+
+/// What `chats.openShared` found for a link.
+public enum SharedLinkOutcome: Codable, Hashable, Sendable {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  case opened
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  case ownChat
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  case otherAccount
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  case noAccount
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "opened": self = .opened
+    case "ownChat": self = .ownChat
+    case "otherAccount": self = .otherAccount
+    case "noAccount": self = .noAccount
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .opened: return "opened"
+    case .ownChat: return "ownChat"
+    case .otherAccount: return "otherAccount"
+    case .noAccount: return "noAccount"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.openShared`.
+public struct SharedLinkOpened: Codable, Equatable, Sendable {
+  public var outcome: SharedLinkOutcome
+  /// The chat to open: a `shared:` id, or the account's own chat.
+  public var chatId: String?
+  /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+  public var accountId: String?
+  /// That server's address as the user knows it (its host), for the
+  /// message.
+  public var server: String?
+
+  public init(
+    outcome: SharedLinkOutcome,
+    chatId: String? = nil,
+    accountId: String? = nil,
+    server: String? = nil
+  ) {
+    self.outcome = outcome
+    self.chatId = chatId
+    self.accountId = accountId
+    self.server = server
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case chatId
+    case accountId
+    case server
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(SharedLinkOutcome.self, forKey: .outcome)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+    self.server = try container.decodeIfPresent(String.self, forKey: .server)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+    try container.encodeIfPresent(self.server, forKey: .server)
+  }
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+public struct SharedLinkChatDto: Codable, Equatable, Sendable {
+  /// The link it was opened from.
+  public var url: String
+  /// Clone Chat is offered: the account may import chats.
+  public var canClone: Bool
+
+  public init(
+    url: String,
+    canClone: Bool = false
+  ) {
+    self.url = url
+    self.canClone = canClone
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case canClone
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.canClone, forKey: .canClone)
   }
 }
 
