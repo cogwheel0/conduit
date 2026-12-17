@@ -358,6 +358,8 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are 12 markers.".into(),
+            exit_code: None,
+            chat_id: None,
         };
         let tree = ChatTree {
             chat_id: "c".into(),

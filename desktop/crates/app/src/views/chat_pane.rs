@@ -995,6 +995,14 @@ impl ChatPane {
         .detach();
     }
 
+    /// A sub-agent report's Thread: its own chat opens here, read-only, as
+    /// one from the sidebar; Back (⌘[) returns to this one.
+    pub fn open_thread(&mut self, chat_id: String, cx: &mut Context<Self>) {
+        self.stores
+            .navigation
+            .update(cx, |n, cx| n.open(chat_id, cx));
+    }
+
     /// Branch in New Chat made `chat_id`: it opens, and says so.
     pub fn open_forked(&mut self, chat_id: String, cx: &mut Context<Self>) {
         self.stores

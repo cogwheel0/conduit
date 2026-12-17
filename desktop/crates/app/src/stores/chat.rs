@@ -435,6 +435,16 @@ pub struct RowItem {
     /// at its top; on a user row, drawn in place of the bubble, with no
     /// actions.
     pub server_rows: Vec<ServerWrittenRowDto>,
+    /// A message Open WebUI's server wrote, rows or none: never the
+    /// person's, and it offers no action.
+    pub server_written: bool,
+}
+
+impl RowItem {
+    /// Whether the server wrote what this row draws in place of a bubble.
+    pub fn server_wrote(&self) -> bool {
+        self.server_written || !self.server_rows.is_empty()
+    }
 }
 
 /// A rating's save on its way ([`ChatStore::rating_save`]): done once the
@@ -2678,6 +2688,8 @@ impl ChatStore {
             && item.stored
             && self.editing_answer.as_deref() == Some(item.key.as_str());
         item.server_rows = self.server_rows(row);
+        item.server_written = item.role == Role::User
+            && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
     }
 
@@ -2838,6 +2850,7 @@ impl ChatStore {
                     },
                     // Set by [`Self::item`].
                     server_rows: vec![],
+                    server_written: false,
                 })
             }
             Row::Pending => {
@@ -4629,6 +4642,7 @@ mod tests {
             queued: None,
             held: false,
             server_rows: vec![],
+            server_written: None,
             hidden: false,
         }
     }
@@ -4740,6 +4754,8 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are 12 markers.".into(),
+            exit_code: None,
+            chat_id: None,
         }];
         let report = ChatMessageDto {
             parent_id: Some("a1".into()),
