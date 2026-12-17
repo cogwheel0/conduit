@@ -3149,7 +3149,7 @@ impl Render for UserRow {
         // One the server wrote that no row reads: its words, plain and quiet,
         // with no actions; never the person's.
         if item.server_written {
-            return super::server_rows::plain(&key, &item.text, cx);
+            return super::server_rows::plain(&key, &self.item_text(), &self.find, cx);
         }
         let interface = self.flags.interface.clone();
         let you = your_name(&interface, &l10n, cx);

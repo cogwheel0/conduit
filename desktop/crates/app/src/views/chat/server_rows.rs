@@ -238,9 +238,21 @@ pub fn draw_in<T: 'static>(
 }
 
 /// A message the server wrote that no row reads: its words, plain and
-/// quiet, with no actions.
-pub fn plain(key: &str, text: &str, cx: &App) -> Stateful<Div> {
+/// quiet, with no actions, and Find's matches painted on them.
+pub fn plain(
+    key: &str,
+    text: &str,
+    find: &[(std::ops::Range<usize>, gpui_kit::Hsla)],
+    cx: &App,
+) -> Stateful<Div> {
     let t = cx.conduit();
+    let highlights = find.iter().map(|(range, fill)| {
+        let style = gpui_kit::HighlightStyle {
+            background_color: Some(*fill),
+            ..Default::default()
+        };
+        (range.clone(), style)
+    });
     div()
         .id(ElementId::Name(format!("message-{key}").into()))
         .role(Role::Article)
@@ -248,7 +260,10 @@ pub fn plain(key: &str, text: &str, cx: &App) -> Stateful<Div> {
         .w_full()
         .text_size(px(t.metrics.small))
         .text_color(t.roles.text_subtle)
-        .child(SharedString::from(text.to_string()))
+        .child(
+            gpui_kit::StyledText::new(SharedString::from(text.to_string()))
+                .with_highlights(highlights),
+        )
 }
 
 pub fn draw(
