@@ -154,6 +154,11 @@
         let summary = view("summary") { SummaryText(frame: .zero, textContainer: nil) }
         summary.text = block.summary
         install(summary)
+      // A timer's prompt, as written.
+      case .blockBody(let block) where ServerWrittenRows.isTimer(block):
+        let summary = view("summary") { SummaryText(frame: .zero, textContainer: nil) }
+        summary.text = block.body
+        install(summary)
       case .blockBody(let block):
         let box = view("body", CodeBox.init)
         box.show(title: nil, text: words.body(block), copy: context.strings.copy)

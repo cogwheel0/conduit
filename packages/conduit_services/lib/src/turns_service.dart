@@ -2531,6 +2531,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
             debugMessage: 'no such message in that conversation',
           );
         case ChatMessageDeleteOutcome.persistFailed:
+          // The server may have taken the deletes before the one it refused:
+          // the windows read back what it still has.
+          if (!session.scope.isDisposed && account.isCurrent) {
+            _forgetDeletedEnd(session);
+            await _pull(chatId());
+            if (account.isCurrent) _announce(chatId());
+          }
           throw const RpcError(
             code: ConduitErrorCodes.serverError,
             debugMessage: 'the server kept the message',
@@ -2541,14 +2548,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Deleted on the server; the chat was closed meanwhile (an account
       // change closes it), so nothing of it is left to update.
       if (session.scope.isDisposed) return count;
-      // The turn that ended here last is replayed to a window that opens
-      // the chat now ([catchUp]); an answer that is gone must not come back.
-      // A held turn's answers are gone already, and it is replayed as held.
-      final answer = session.ended?.blocks?.messageId;
-      if (answer != null &&
-          !session.scope.messages.any((m) => m.id == answer)) {
-        session.ended = null;
-      }
+      _forgetDeletedEnd(session);
       if (temporary.contains(chatId())) {
         temporary.replace(chatId(), session.scope.messages);
         _announce(chatId());
@@ -2562,6 +2562,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (reserved) session.deleting = false;
       claim?.end();
       _release(session);
+    }
+  }
+
+  /// The turn that ended here last is replayed to a window that opens the
+  /// chat now ([catchUp]); an answer that is gone must not come back. A held
+  /// turn's answers are gone already, and it is replayed as held.
+  void _forgetDeletedEnd(_ChatSession session) {
+    final answer = session.ended?.blocks?.messageId;
+    if (answer != null && !session.scope.messages.any((m) => m.id == answer)) {
+      session.ended = null;
     }
   }
 

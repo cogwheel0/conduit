@@ -1,0 +1,133 @@
+import ConduitProtocol
+import ConduitStrings
+import XCTest
+
+@testable import ConduitScreens
+
+/// A message Open WebUI's server wrote into a chat (a sub-agent's report, a
+/// timer that fired, a message another chat sent) draws as the web client's
+/// quiet line, never the user's bubble, and offers no action. Every chat is
+/// invented.
+@MainActor
+final class ServerWrittenRowsTests: XCTestCase {
+  private var host: FakeHost!
+  private let words = TranscriptWords(ConduitStrings(languageTag: "en"))
+
+  override func setUp() async throws {
+    host = FakeHost()
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+  }
+
+  private func started(_ messages: [ChatMessageDto]) async -> TranscriptModel {
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "chat-garden"))
+    host.answer(
+      Methods.ChatsGet.self,
+      ChatResult(
+        chat: ChatDetail(
+          summary: ChatSummary(id: "chat-garden", title: "Garden", updatedAtMs: 0), messages: messages)))
+    let model = TranscriptModel(client: host, retryDelay: .milliseconds(500)) { _ in }
+    await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
+      var waiting: CheckedContinuation<Void, Never>? = read
+      model.onMilestone = { milestone in
+        guard case .fetched = milestone else { return }
+        waiting?.resume()
+        waiting = nil
+      }
+      Task { await model.start() }
+    }
+    model.onMilestone = nil
+    return model
+  }
+
+  private func written(_ id: String, _ row: ServerWrittenRowDto) -> ChatMessageDto {
+    ChatMessageDto(id: id, role: "user", content: "raw text", timestampMs: 0, serverRows: [row])
+  }
+
+  func testAReplyTheServersReportAndItsReplyAreOneAnswerWithOneBar() async {
+    func answer(_ id: String, _ text: String) -> ChatMessageDto {
+      ChatMessageDto(
+        id: id, role: "assistant", content: text, timestampMs: 0, model: "tide-model",
+        blocks: [MessageBlockDto(kind: .text, markdown: text)])
+    }
+    let model = await started([
+      ChatMessageDto(id: "q1", role: "user", content: "Tide pool facts?", timestampMs: 0),
+      answer("a1", "I'll hand that off."),
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s", body: "Three facts.")),
+      answer("a2", "Anemones close at low tide."),
+    ])
+    XCTAssertEqual(model.rows.map(\.ownsBar), [false, false, false, true])
+    XCTAssertEqual(model.rows[3].group, ["a1", "a2"])
+  }
+
+  func testAnOpenedTimerShowsItsPromptAsWrittenAndAReportItsMarkdownAndLinks() async {
+    let model = await started([
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
+          body: "See [the report](https://example.test/tide-report).")),
+      written("t1", ServerWrittenRowDto(kind: .timer, body: "**Water** the [ferns](https://example.test)")),
+    ])
+    let open: Set<String> = ["s1/p0", "t1/p0"]
+    let items = TranscriptItems.items(model.rows, open: open)
+    // The report opens to markdown chunks; the timer to its prompt, as written.
+    XCTAssertTrue(items.contains { $0.row == "s1" && { if case .chunk = $0.content { true } else { false } }($0) })
+    XCTAssertFalse(items.contains { $0.row == "t1" && { if case .chunk = $0.content { true } else { false } }($0) })
+    XCTAssertTrue(items.contains { $0.row == "t1" && { if case .blockBody = $0.content { true } else { false } }($0) })
+
+    // An opened report's markdown is where VoiceOver finds its links; a closed
+    // one's, and a timer's prompt, offer none.
+    XCTAssertEqual(
+      ServerWrittenRows.openedMarkdown(model.rows[0]) { open.contains($0) },
+      ["See [the report](https://example.test/tide-report)."])
+    XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[0]) { _ in false }, [])
+    XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[1]) { open.contains($0) }, [])
+  }
+
+  func testAMessageTheServerWroteWhoseBodyIsNotReadAsRowsIsPlainTextWithNoMenu() async {
+    // A report whose delegation names no chat is not read as rows; the core
+    // still gives it no actions, so the services send none.
+    let report = "[ASYNC SUBAGENT COMPLETE - deleg_9]\nTide pool facts"
+    let model = await started([ChatMessageDto(id: "s1", role: "user", content: report, timestampMs: 0)])
+    XCTAssertEqual(model.rows[0].parts, [.plain(report)])
+    XCTAssertEqual(model.rows[0].menu, [])
+  }
+
+  func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {
+    let model = await started([
+      TranscriptModelTests.question("q1", "Water the ferns?"),
+      written(
+        "s1",
+        ServerWrittenRowDto(
+          kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
+          body: "Anemones close when the water leaves.")),
+      written("t1", ServerWrittenRowDto(kind: .timer, body: "Water the ferns")),
+      written("m1", ServerWrittenRowDto(kind: .message, title: "Garden log", body: "The build is green.")),
+    ])
+    // The person's own question is their bubble, with its menu.
+    XCTAssertEqual(model.rows[0].parts, [.plain("Water the ferns?")])
+    XCTAssertEqual(model.rows[0].menu, [.edit, .copy, .delete])
+
+    var lines: [String] = []
+    for row in model.rows.dropFirst() {
+      XCTAssertEqual(row.menu, [], row.id)
+      for part in row.parts {
+        guard case .block(let block) = part else {
+          XCTFail("\(row.id): \(part) draws as the user's bubble")
+          continue
+        }
+        lines.append(words.title(block))
+      }
+    }
+    XCTAssertEqual(
+      lines,
+      [
+        "Sub-agent finished · Tide pool facts · 12.3s",
+        "Timer · Water the ferns",
+        "Garden log · The build is green.",
+      ])
+  }
+}

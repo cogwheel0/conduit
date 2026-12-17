@@ -12899,5 +12899,21 @@
   "visualizationSendMessageTitle": "Send this message from the visualization?",
   "@visualizationSendMessageTitle": {
     "description": "Title of the confirmation shown when a chart or diagram in an answer asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
+  },
+  "subAgentFinished": "Sub-agent finished",
+  "@subAgentFinished": {
+    "description": "A line in a chat: a background sub-agent's report that its run finished, followed by its title (Open WebUI)."
+  },
+  "subAgentStopped": "Sub-agent stopped",
+  "@subAgentStopped": {
+    "description": "A line in a chat: a background sub-agent's report that its run was stopped before it finished, followed by its title (Open WebUI)."
+  },
+  "subAgentFailed": "Sub-agent failed",
+  "@subAgentFailed": {
+    "description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."
+  },
+  "chatTimer": "Timer",
+  "@chatTimer": {
+    "description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."
   }
 }

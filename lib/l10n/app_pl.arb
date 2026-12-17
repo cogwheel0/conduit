@@ -10270,5 +10270,9 @@
   "visualizationInvalidArguments": "Argumenty wizualizacji są niekompletne lub nieprawidłowe.",
   "visualizationCouldNotStart": "Nie udało się uruchomić wizualizacji.",
   "visualizationLibrariesUnavailable": "Nie udało się wczytać bibliotek wykresów, więc nie można narysować tej wizualizacji.",
-  "visualizationSendMessageTitle": "Wysłać tę wiadomość z wizualizacji?"
+  "visualizationSendMessageTitle": "Wysłać tę wiadomość z wizualizacji?",
+  "subAgentFinished": "Podagent zakończył pracę",
+  "subAgentStopped": "Podagent zatrzymany",
+  "subAgentFailed": "Podagent zakończył pracę z błędem",
+  "chatTimer": "Minutnik"
 }

@@ -54,13 +54,13 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
     match row.kind {
         ServerWrittenKind::Subagent => {
             let how = match row.outcome {
-                Some(SubAgentOutcome::Finished) => l10n.desktop_sub_agent_finished(),
-                Some(SubAgentOutcome::Stopped) => l10n.desktop_sub_agent_stopped(),
-                _ => l10n.desktop_sub_agent_failed(),
+                Some(SubAgentOutcome::Finished) => l10n.sub_agent_finished(),
+                Some(SubAgentOutcome::Stopped) => l10n.sub_agent_stopped(),
+                _ => l10n.sub_agent_failed(),
             };
             format!("{how} · {}", row.title)
         }
-        ServerWrittenKind::Timer => format!("{} · {}", l10n.desktop_timer(), one_line(&row.body)),
+        ServerWrittenKind::Timer => format!("{} · {}", l10n.chat_timer(), one_line(&row.body)),
         // A kind newer than this app: as a message, its title and text.
         ServerWrittenKind::Message | ServerWrittenKind::Unknown => {
             format!("{} · {}", row.title, one_line(&row.body))

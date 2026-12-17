@@ -1169,20 +1169,23 @@ public final class TranscriptModel {
         let filesAlone =
           message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           && !(message.files ?? []).isEmpty
+        let written = ServerWrittenRows.parts(message)
         var row = TranscriptRow(
-          id: message.id, kind: .question, parts: filesAlone ? [] : [.plain(message.content)],
+          id: message.id, kind: .question, parts: written ?? (filesAlone ? [] : [.plain(message.content)]),
           header: nil, ownsBar: false, live: false)
         row.files = message.files
         row.held = message.held
         row.contextSummary = Self.contextSummary(message)
         row.text = message.content
-        row.menu = QuestionMenu.actions(
+        // The server's message offers nothing, as its web client offers nothing; the core sends no actions
+        // for it (`questionActions`) even when its body is not read as rows.
+        row.menu = written != nil || message.questionActions == nil ? [] : QuestionMenu.actions(
           editing: messageFacts.editing == message.id, readOnly: readOnly, allowsEdit: regenerates,
           deletable: messageFacts.deletes)
         built.append(row)
         names.append(nil)
         suggestions.append([])
-        groupRows.append(.init(isUser: true, displayModelName: nil))
+        groupRows.append(.init(isUser: written == nil, isSkipped: written != nil, displayModelName: nil, isQuestion: true))
         continue
       }
       let shown = Shown(message, version: activeVersions[message.id])

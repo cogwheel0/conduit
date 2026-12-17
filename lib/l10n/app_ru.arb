@@ -5630,5 +5630,9 @@
   "visualizationInvalidArguments": "Аргументы визуализации неполны или недействительны.",
   "visualizationCouldNotStart": "Не удалось запустить визуализацию.",
   "visualizationLibrariesUnavailable": "Не удалось загрузить библиотеки диаграмм, поэтому эту визуализацию нельзя нарисовать.",
-  "visualizationSendMessageTitle": "Отправить это сообщение из визуализации?"
+  "visualizationSendMessageTitle": "Отправить это сообщение из визуализации?",
+  "subAgentFinished": "Субагент завершил работу",
+  "subAgentStopped": "Субагент остановлен",
+  "subAgentFailed": "Сбой субагента",
+  "chatTimer": "Таймер"
 }

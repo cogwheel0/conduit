@@ -51,7 +51,7 @@ final class TranscriptModelTests: XCTestCase {
   }
 
   static func question(_ id: String, _ text: String) -> ChatMessageDto {
-    ChatMessageDto(id: id, role: "user", content: text, timestampMs: 0)
+    ChatMessageDto(id: id, role: "user", content: text, timestampMs: 0, questionActions: ["edit", "copy", "delete"])
   }
 
   static func answer(

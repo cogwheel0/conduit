@@ -686,3 +686,10 @@ hermesSensitiveResponse
 hermesMcpSetupTitle
 hermesNotNow
 hermesSetUp
+
+# A message Open WebUI's server wrote into a chat, drawn as a row
+# (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
+subAgentFinished
+subAgentStopped
+subAgentFailed
+chatTimer

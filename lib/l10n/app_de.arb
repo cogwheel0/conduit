@@ -5593,5 +5593,9 @@
   "visualizationInvalidArguments": "Die Argumente der Visualisierung sind unvollständig oder ungültig.",
   "visualizationCouldNotStart": "Die Visualisierung konnte nicht starten.",
   "visualizationLibrariesUnavailable": "Die Diagrammbibliotheken konnten nicht geladen werden, daher kann diese Visualisierung nicht gezeichnet werden.",
-  "visualizationSendMessageTitle": "Diese Nachricht aus der Visualisierung senden?"
+  "visualizationSendMessageTitle": "Diese Nachricht aus der Visualisierung senden?",
+  "subAgentFinished": "Sub-Agent fertig",
+  "subAgentStopped": "Sub-Agent gestoppt",
+  "subAgentFailed": "Sub-Agent fehlgeschlagen",
+  "chatTimer": "Timer"
 }

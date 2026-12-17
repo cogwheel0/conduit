@@ -5593,5 +5593,9 @@
   "visualizationInvalidArguments": "Gli argomenti della visualizzazione sono incompleti o non validi.",
   "visualizationCouldNotStart": "Impossibile avviare la visualizzazione.",
   "visualizationLibrariesUnavailable": "Impossibile caricare le librerie dei grafici, quindi questa visualizzazione non può essere disegnata.",
-  "visualizationSendMessageTitle": "Inviare questo messaggio dalla visualizzazione?"
+  "visualizationSendMessageTitle": "Inviare questo messaggio dalla visualizzazione?",
+  "subAgentFinished": "Sottoagente completato",
+  "subAgentStopped": "Sottoagente interrotto",
+  "subAgentFailed": "Sottoagente non riuscito",
+  "chatTimer": "Timer"
 }

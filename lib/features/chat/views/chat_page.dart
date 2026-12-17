@@ -138,6 +138,7 @@ import '../widgets/model_selector_sheet.dart';
 import '../widgets/openwebui_chat_settings_sheet.dart';
 import '../widgets/modern_chat_input.dart';
 import '../widgets/chat_send_flight.dart';
+import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/file_attachment_widget.dart';
@@ -4238,6 +4239,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             chatMessageByIdProvider(messageId),
           );
           if (latestMessage == null) return const SizedBox.shrink();
+          final serverRows = serverWrittenRowsFor(latestMessage);
+          if (serverRows != null) return serverRows;
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,

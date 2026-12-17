@@ -567,6 +567,76 @@ void main() {
     );
   }
 
+  test('a grouped delete the server refuses part of is read back from the '
+      'server, and the windows are told', () async {
+    const chatId = 'chat-tide-shelf';
+    final said = await answeredChat(chatId);
+    var told = 0;
+    final untap = events.tap((event, _, payload) {
+      if (event == ConduitEvents.chatsChanged &&
+          ChatsChanged.fromJson(payload).chatId == chatId) {
+        told++;
+      }
+    });
+    addTearDown(untap);
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'And the pantry?',
+        ),
+      ),
+    );
+    // Once the second turn has settled and said so.
+    await until(
+      () => said.completed.length == 2 && told > 0 && !turns.isRunning(chatId),
+    );
+    final [first, second] = said.completed;
+    // Deleted bottom-up: the later answer goes, the earlier one is kept.
+    owui.chats.refusedMessageDeletes.add(first);
+    told = 0;
+
+    await expectLater(
+      clock.during(
+        turns.deleteMessages(
+          DeleteMessages(chatId: chatId, messageIds: [first, second]),
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.serverError,
+        ),
+      ),
+    );
+
+    expect(owui.chats.deletedMessages, ['$chatId/$second']);
+    final requests = owui.requests;
+    expect(
+      requests.lastIndexOf('GET /api/v1/chats/$chatId'),
+      greaterThan(
+        requests.lastIndexOf('DELETE /api/v1/chats/$chatId/messages/$first'),
+      ),
+      reason: 'the chat is read again after the refusal',
+    );
+    expect(told, greaterThan(0));
+    final shown = (await ChatsService(
+      runtime.container,
+      events: events,
+    ).get(chatId))!.messages.map((m) => m.id);
+    expect(shown, contains(first));
+    expect(shown, isNot(contains(second)));
+
+    // A window that opens the chat now is not sent the deleted answer as
+    // the turn that ended here last.
+    final late = <EventEnvelope>[];
+    events.attach('late', late.add);
+    subscribeWindow(events, turns, 'late', <String>[chatId]);
+    expect(late.where((e) => e.payload['messageId'] == second), isEmpty);
+  });
+
   test('a held message the server answers while its empty answer\'s delete '
       'is out ends its turn held', () async {
     const chatId = 'chat-wine-rack';

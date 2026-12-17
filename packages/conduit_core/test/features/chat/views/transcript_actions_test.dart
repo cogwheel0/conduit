@@ -95,7 +95,21 @@ void main() {
         }).deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
     }
-    for (final testCase in _list(file['userMenu'])) {
+    // The Swift page and the Mac run the shared cases too, and gate a
+    // message Open WebUI's server wrote before their copy of this rule; the
+    // phone's bubble asks this one, so its case is this table's alone.
+    for (final testCase in [
+      ..._list(file['userMenu']),
+      <String, dynamic>{
+        'name': 'a message Open WebUI\'s server wrote offers nothing',
+        'editing': false,
+        'readOnly': false,
+        'allowsEdit': true,
+        'deletable': true,
+        'serverWritten': true,
+        'expected': <dynamic>[],
+      },
+    ]) {
       test('question menu: ${testCase['name']}', () {
         check(
           userMessageActions(
@@ -103,6 +117,7 @@ void main() {
             readOnly: testCase['readOnly'] as bool,
             allowsEdit: testCase['allowsEdit'] as bool,
             deletable: testCase['deletable'] as bool,
+            serverWritten: testCase['serverWritten'] as bool? ?? false,
           ),
         ).deepEquals([
           for (final name in testCase['expected'] as List<dynamic>)
