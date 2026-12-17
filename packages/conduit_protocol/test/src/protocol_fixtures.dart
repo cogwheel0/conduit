@@ -2,6 +2,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_ollama.dart';
+import 'protocol_fixtures_messages.dart';
 import 'protocol_fixtures_notifications.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
@@ -3557,80 +3558,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     archivedCount: 12,
     markAllRead: true,
   ),
-  'chatMessageServerWritten': const ChatMessageDto(
-    id: 'msg-s1',
-    role: 'user',
-    content: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
-    timestampMs: 1758412800000,
-    parentId: 'msg-a1',
-    serverWritten: ServerWrittenKind.subagent,
-    serverRows: <ServerWrittenRowDto>[
-      ServerWrittenRowDto(
-        kind: ServerWrittenKind.subagent,
-        outcome: SubAgentOutcome.finished,
-        title: 'Count markers',
-        duration: '12.3s',
-        body: 'There are 12 markers.',
-        chatId: 'chat-deleg_ab12cd34',
-      ),
-      ServerWrittenRowDto(
-        kind: ServerWrittenKind.timer,
-        body: 'Check the tide gauge.',
-      ),
-      ServerWrittenRowDto(
-        kind: ServerWrittenKind.process,
-        outcome: SubAgentOutcome.failed,
-        title: 'make test',
-        exitCode: 2,
-        body: '1 test failed.',
-      ),
-      ServerWrittenRowDto(
-        kind: ServerWrittenKind.process,
-        outcome: SubAgentOutcome.lost,
-        title: 'tail -f build.log',
-      ),
-    ],
-  ),
-  'serverWrittenRowDto': const ServerWrittenRowDto(
-    kind: ServerWrittenKind.message,
-    title: 'Tide planning',
-    body: 'The ferry leaves at nine.',
-  ),
-  'chatMessage': const ChatMessageDto(
-    id: 'msg-1',
-    role: 'assistant',
-    content: 'The outbox drains oldest-first.',
-    timestampMs: 1758412800000,
-    model: 'gpt-4o',
-    modelName: 'GPT-4o',
-    streaming: true,
-    hidden: true,
-    contextSummary: 'The crew agreed on the north berth.',
-    sources: <ChatSourceDto>[
-      ChatSourceDto(
-        label: 'Sync design notes',
-        url: 'https://example.com/sync',
-      ),
-    ],
-    usage: ChatUsageDto(generationTokens: 7, totalSeconds: 0.5),
-    rating: 1,
-    queued: QueuedCompletionDto(offline: true),
-    blocks: <MessageBlockDto>[
-      MessageBlockDto(
-        kind: MessageBlockKind.text,
-        markdown: 'The outbox drains oldest-first.',
-      ),
-      MessageBlockDto(
-        kind: MessageBlockKind.sources,
-        sources: <ChatSourceDto>[
-          ChatSourceDto(
-            label: 'Sync design notes',
-            url: 'https://example.com/sync',
-          ),
-        ],
-      ),
-    ],
-  ),
+  ...messageFixtures,
   'chatDetail': const ChatDetail(
     summary: ChatSummary(
       id: 'chat-7c1f0b2a',

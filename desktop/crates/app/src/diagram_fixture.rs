@@ -93,6 +93,7 @@ fn chat_value() -> Value {
                 held: false,
                 server_rows: vec![],
                 server_written: None,
+                answer_parts: None,
                 hidden: false,
             }
         })

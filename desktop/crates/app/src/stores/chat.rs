@@ -72,6 +72,8 @@ mod code_runs;
 pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
+mod answer_group;
+pub use answer_group::{AnswerGroup, hover_moves};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -435,6 +437,13 @@ pub struct RowItem {
     /// at its top; on a user row, drawn in place of the bubble, with no
     /// actions.
     pub server_rows: Vec<ServerWrittenRowDto>,
+    /// Where an answer sits in its answer of several messages: one row, on
+    /// its last part, acts on them all.
+    pub group: AnswerGroup,
+    /// The pointer is over another part of the answer whose row this owns.
+    pub group_hovered: bool,
+    /// An answer of the turn still being answered: no row until it ends.
+    pub turn_running: bool,
     /// A message Open WebUI's server wrote, rows or none: never the
     /// person's, and it offers no action.
     pub server_written: bool,
@@ -935,6 +944,8 @@ pub struct ChatStore {
     queued_version: Option<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
+    /// The parts the pointer is over, by the answer row that acts on them.
+    hovered_parts: HashMap<String, String>,
     /// The answer the edit saves to (the version whose text filled the
     /// field), and its words as stored when the edit opened or last saved.
     answer_target: Option<String>,
@@ -1059,6 +1070,7 @@ impl ChatStore {
             switching: false,
             queued_version: None,
             editing_answer: None,
+            hovered_parts: HashMap::new(),
             answer_target: None,
             answer_original: None,
             answer_draft: None,
@@ -2688,6 +2700,9 @@ impl ChatStore {
             && item.stored
             && self.editing_answer.as_deref() == Some(item.key.as_str());
         item.server_rows = self.server_rows(row);
+        item.group = self.answer_group(row);
+        item.group_hovered = self.answer_hovered(&item.key);
+        item.turn_running = self.in_running_turn(row);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2850,6 +2865,9 @@ impl ChatStore {
                     },
                     // Set by [`Self::item`].
                     server_rows: vec![],
+                    group: AnswerGroup::Alone,
+                    group_hovered: false,
+                    turn_running: false,
                     server_written: false,
                 })
             }
@@ -3159,13 +3177,10 @@ impl ChatStore {
         self.speaker_scans.get()
     }
 
-    /// The newest stored answer's id (Chat › Regenerate).
+    /// The newest stored answer's id: the part that owns its row, whose
+    /// words the daemon joins with every part's (Chat › Read Aloud).
     pub fn last_answer_id(&self) -> Option<String> {
-        self.messages()
-            .iter()
-            .rev()
-            .find(|m| m.role == "assistant")
-            .map(|m| m.id.clone())
+        self.newest_answer().map(|(id, _)| id)
     }
 
     /// The newest answer's text (the live one while it streams).
@@ -3173,7 +3188,17 @@ impl ChatStore {
         if let Some(live) = &self.live
             && !live.text.is_empty()
         {
-            return Some(live.text.clone());
+            // The live words, or the answer they go on in, whole.
+            return Some(match self.answer_group(Row::Live) {
+                AnswerGroup::Owner { text, .. } => text,
+                _ => live.text.clone(),
+            });
+        }
+        // An answer of several messages, whole.
+        if let Some((_, AnswerGroup::Owner { text, .. })) = self.newest_answer()
+            && !text.is_empty()
+        {
+            return Some(text);
         }
         self.messages()
             .iter()
@@ -4642,6 +4667,7 @@ mod tests {
             queued: None,
             held: false,
             server_rows: vec![],
+            answer_parts: None,
             server_written: None,
             hidden: false,
         }
@@ -6846,6 +6872,7 @@ mod tests {
         })
     }
 
+    mod answer_group;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

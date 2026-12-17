@@ -102,6 +102,9 @@ final class FakeOwuiAuthServer {
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
+  /// The name a model of [models] goes by, by id; its id when none.
+  Map<String, String> modelNames = const <String, String>{};
+
   List<Map<String, dynamic>> tools = const [];
   final modelCapabilities = <String, Map<String, bool>>{};
   final modelRecords = <String, Map<String, dynamic>>{};
@@ -518,7 +521,7 @@ final class FakeOwuiAuthServer {
           for (final id in models)
             <String, dynamic>{
               'id': id,
-              'name': id,
+              'name': modelNames[id] ?? id,
               'object': 'model',
               'capabilities': ?modelCapabilities[id],
               'owned_by': 'openai',
