@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
@@ -58,7 +60,8 @@ void clearReadChatThreads(dynamic ref, Iterable<String> chatIds) {
 /// Removes the delivered notifications of what is read here: a chat, a
 /// Hermes session or a channel as it comes to show ([ShownChats],
 /// `shownHermesSessionsProvider`, `shownChannelsProvider`: on screen, the
-/// app in front, nothing over it). The user's own Mark as Read and Mark All
+/// app in front, nothing over it). A selected channel that comes to show
+/// again is read too, as its page's load reads it. The user's own Mark as Read and Mark All
 /// as Read clear once they are stored ([clearReadChatThreads],
 /// [clearHermesSessionThread]). A read made on another device clears
 /// nothing: nothing says which deliveries it covered. The host keeps it
@@ -87,11 +90,27 @@ final notificationThreadClearerProvider = Provider<void>((ref) {
   }, fireImmediately: true);
 
   ref.listen<Map<String, String>>(shownChannelsProvider, (previous, next) {
+    final shown = cameToShow(previous, next);
+    for (final channel in shown) {
+      _readChannelShownAgain(ref, channel);
+    }
     final accountId = ref.read(settledActiveAccountIdProvider);
     if (accountId == null) return;
     _clear(ref, {
-      for (final channel in cameToShow(previous, next))
+      for (final channel in shown)
         notificationThreadOfChannel(accountId, channel),
     });
   }, fireImmediately: true);
 });
+
+/// Reads [channelId] as its page's load does, here and on the server, when
+/// its page comes to show again with messages counted unread while it was
+/// covered or the app was away. The page is not loaded again then. A channel
+/// not yet selected is still loading, and its load reads it.
+void _readChannelShownAgain(Ref ref, String channelId) {
+  if (ref.read(activeChannelProvider)?.id != channelId) return;
+  final listed = ref.read(channelsListProvider).value ?? const [];
+  if (!listed.any((c) => c.id == channelId && c.unreadCount > 0)) return;
+  ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
+  ref.read(channelsListProvider.notifier).markRead(channelId);
+}

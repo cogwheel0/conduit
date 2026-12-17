@@ -3,6 +3,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show markAllConversationsRead;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
@@ -13,13 +14,16 @@ import 'package:conduit_core/features/notifications/services/cp1_notification_ma
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/notifications/services/notification_threads.dart';
+import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -136,11 +140,13 @@ void main() {
     late FakeAppLifecycle lifecycle;
     late _Port port;
     late AppDatabase directDb;
+    late _Socket socket;
     late ProviderContainer container;
 
     setUp(() {
       lifecycle = FakeAppLifecycle();
       port = _Port();
+      socket = _Socket();
       directDb = AppDatabase(NativeDatabase.memory());
       addTearDown(directDb.close);
       container = ProviderContainer(
@@ -156,6 +162,8 @@ void main() {
           conversationsProvider.overrideWith(_Chats.new),
           settledActiveAccountIdProvider.overrideWith(_Account.new),
           hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
+          channelsListProvider.overrideWith(_Channels.new),
+          socketServiceProvider.overrideWithValue(socket),
         ],
       );
       addTearDown(container.dispose);
@@ -263,6 +271,56 @@ void main() {
       ]);
     });
 
+    // A message that comes while the channel's page is covered counts as
+    // unread (#1814). The page reads the channel as it loads, and it is not
+    // loaded again when the page comes back.
+    test('a selected channel that comes to show again is read, badge and '
+        'server, once each time: back from another page or with the app '
+        'back', () async {
+      Future<void> page(String? channelId) {
+        container
+            .read(shownChannelsProvider.notifier)
+            .show('channel-page/1', channelId);
+        return container.pump();
+      }
+
+      Future<int> unread() async =>
+          (await container.read(channelsListProvider.future))
+              .single
+              .unreadCount;
+
+      final channels = container.read(channelsListProvider.notifier);
+      await container.read(channelsListProvider.future);
+      // Opening it shows the page before its load selects and reads it.
+      channels.bumpUnread('ch1');
+      await page('ch1');
+      check(await unread()).equals(1);
+      check(socket.channelReads).isEmpty();
+      container
+          .read(activeChannelProvider.notifier)
+          .set(const Channel(id: 'ch1', name: 'harbour'));
+      channels.markRead('ch1');
+
+      // Settings goes over it, a message comes, Settings closes.
+      await page(null);
+      channels.bumpUnread('ch1');
+      await page('ch1');
+      check(await unread()).equals(0);
+      check(socket.channelReads).deepEquals(['ch1']);
+
+      // Redrawn, it still shows: nothing more.
+      await page('ch1');
+      check(socket.channelReads).deepEquals(['ch1']);
+
+      lifecycle.emit(AppLifecyclePhase.paused);
+      await page(null);
+      channels.bumpUnread('ch1');
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await page('ch1');
+      check(await unread()).equals(0);
+      check(socket.channelReads).deepEquals(['ch1', 'ch1']);
+    });
+
     test('Mark as Read clears a chat once it is stored, and a read that '
         'fails to store leaves its notifications', () async {
       final chats = container.read(conversationsProvider.notifier) as _Chats;
@@ -344,6 +402,39 @@ final class _Chats extends Conversations {
   }) => writeFails
       ? Future.error(StateError('the disk is full'))
       : Future.value();
+}
+
+final class _Channels extends ChannelsList {
+  @override
+  Future<List<Channel>> build() async => [
+    const Channel(id: 'ch1', name: 'harbour'),
+  ];
+}
+
+/// Records the channels the server is told are read.
+final class _Socket extends SocketService {
+  _Socket()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'acct-a',
+          name: 'Harbour',
+          url: 'https://example.test',
+        ),
+      );
+
+  final channelReads = <String>[];
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  void emit(String event, dynamic data) {
+    if (event == 'events:channel' &&
+        data is Map &&
+        (data['data'] as Map?)?['type'] == 'last_read_at') {
+      channelReads.add('${data['channel_id']}');
+    }
+  }
 }
 
 final class _Account extends SettledActiveAccountId {
