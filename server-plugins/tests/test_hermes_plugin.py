@@ -1923,3 +1923,34 @@ def test_a_mobile_sessions_typed_reply_still_pushes_after_a_call(env, host):
     _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed")
     assert [device.open(r)["ids"]["turn"] for r in env.relay.requests] == [
         "m-1:task:spoken", "m-1:task:typed"]
+
+
+def test_an_unwatch_that_ends_nothing_leaves_the_watches_file_as_it_was(env):
+    store_dir = env.home / env.store.DIR_NAME
+    store_dir.mkdir(mode=0o700)
+    written = json.dumps({"v": 1, "watches": {"api-1": time.time() + 600}}, indent=2)
+    (store_dir / env.store.WATCHES).write_text(written)
+    assert env.op({"op": "unwatch", "session_id": "api-2"}) == {"ok": True, "ended": 0}
+    assert (store_dir / env.store.WATCHES).read_text() == written
+
+
+@pytest.mark.parametrize("request_", [
+    {"op": "unwatch", "session_id": "api-1"},
+    {"op": "watch", "session_id": "api-2", "ttl": 600},
+])
+def test_a_watches_file_that_cant_be_read_is_never_replaced(env, monkeypatch, request_):
+    # An unreadable file read as empty would replace every other chat's watch.
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    path = env.home / env.store.DIR_NAME / env.store.WATCHES
+    before = path.read_text()
+    real = Path.read_text
+
+    def failing(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("denied")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", failing)
+    assert env.op(request_) == {"ok": False, "error": "internal"}
+    monkeypatch.setattr(Path, "read_text", real)
+    assert path.read_text() == before
