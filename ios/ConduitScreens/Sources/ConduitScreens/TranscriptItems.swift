@@ -75,7 +75,9 @@ public enum TranscriptItems {
         add(piece, .block(block, open: isOpen))
         guard isOpen else { return }
         if let body = Self.markdownBody(block) {
-          for (k, chunk) in chunker(body).enumerated() {
+          // A report with no result text opens to its Thread alone.
+          let chunks = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : chunker(body)
+          for (k, chunk) in chunks.enumerated() {
             add("\(piece)/b\(k)", .chunk(chunk, settled: true))
           }
         } else {
@@ -162,6 +164,8 @@ public enum TranscriptItems {
     switch block.kind {
     // A command opens to its output, or to "No output".
     case .details where ServerWrittenRows.isCommand(block): true
+    // A report that names its chat opens to its Thread, with no result too.
+    case .details where ServerWrittenRows.threadChat(block) != nil: true
     case .reasoning, .details: !(block.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case .toolCalls: !(block.calls ?? []).isEmpty
     case .status: (block.statuses?.count ?? 0) > 1

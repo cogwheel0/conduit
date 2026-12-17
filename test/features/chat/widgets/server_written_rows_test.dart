@@ -95,6 +95,24 @@ void main() {
     check(threads).deepEquals(['chat-sub-1']);
   });
 
+  testWidgets('a report with no result still opens, to its Thread', (
+    tester,
+  ) async {
+    final threads = <String>[];
+    final empty = _report.substring(0, _report.indexOf('--- RESULT ---') + 15);
+    await _pump(
+      tester,
+      ServerWrittenRows(
+        rows: serverWrittenRows(_user(empty, serverWritten: 'subagent'))!,
+        onOpenChat: (row) => threads.add(row.chatId!),
+      ),
+    );
+    await tester.tap(find.textContaining('Sub-agent finished'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thread'));
+    check(threads).deepEquals(['chat-sub-1']);
+  });
+
   testWidgets('a report opens from the keyboard', (tester) async {
     await _pump(
       tester,

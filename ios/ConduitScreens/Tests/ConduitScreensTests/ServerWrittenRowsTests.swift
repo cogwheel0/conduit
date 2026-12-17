@@ -118,6 +118,10 @@ final class ServerWrittenRowsTests: XCTestCase {
           kind: .subagent, outcome: .finished, title: "Tide pool facts", duration: "12.3s",
           body: "Three facts.", chatId: "chat-sub-1")),
       written("t1", ServerWrittenRowDto(kind: .timer, body: "Water the ferns")),
+      // No result text: it still opens, to its Thread.
+      written(
+        "s2",
+        ServerWrittenRowDto(kind: .subagent, outcome: .stopped, title: "Rock pools", chatId: "chat-sub-2")),
     ])
     let threads = { (open: Set<String>) in
       TranscriptItems.items(model.rows, open: open).compactMap { item -> String? in
@@ -126,6 +130,7 @@ final class ServerWrittenRowsTests: XCTestCase {
     }
     XCTAssertEqual(threads([]), [], "closed: no Thread")
     XCTAssertEqual(threads(["s1/p0", "t1/p0"]), ["chat-sub-1"], "only a report that names its chat")
+    XCTAssertEqual(threads(["s2/p0"]), ["chat-sub-2"], "a report with no result text")
   }
 
   func testEachKindIsALineAndNotTheUsersBubbleWithNoMenu() async {

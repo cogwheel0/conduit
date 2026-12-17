@@ -117,7 +117,9 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final command = row.kind == ServerWrittenKind.process;
-    final opens = command || row.body.trim().isNotEmpty;
+    final hasBody = command || row.body.trim().isNotEmpty;
+    // A report that names its chat opens to its Thread, with no result too.
+    final opens = hasBody || row.chatId != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.xs),
       child: Column(
@@ -152,7 +154,7 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
               ),
             ),
           ),
-          if (_open)
+          if (_open && hasBody)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: switch (row.kind) {
