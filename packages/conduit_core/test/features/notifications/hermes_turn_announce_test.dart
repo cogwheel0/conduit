@@ -515,8 +515,10 @@ void main() {
       check(watched).deepEquals(['conn-1 s-1']);
     });
 
-    // A spoken reply mid-call is heard: it does not also notify.
-    test('a voice call\'s turn in a native Hermes chat ends its watch '
+    // A spoken reply mid-call is heard: it does not also notify, by a push
+    // or by the app's own alert when the call runs in the background.
+    test('a voice call\'s turn in a native Hermes chat ends its watch, and '
+        'is not announced '
         '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
       final watched = <String>[];
       final unwatched = <String>[];
@@ -529,10 +531,13 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await _runTurn(container, voiceCall: true);
+      final announced = await _runTurn(container, voiceCall: true);
 
       check(watched).isEmpty();
       check(unwatched).deepEquals(['conn-1 s-1']);
+      check(announced).isEmpty();
+      // The Desktop Gateway fake runs no turn; the API server's ends well.
+      if (!desktop) _checkFinished(container);
     });
   }
 
@@ -576,17 +581,19 @@ void main() {
       const unwatch = {'op': 'unwatch', 'session_id': 's-1'};
       const watch = {'op': 'watch', 'session_id': 's-1', 'ttl': 21600};
 
-      test('a voice call\'s first turn ends the watch, and the next typed turn '
-          'watches again ($kind)', () async {
+      // Only the plugin knows whether another device watched the chat since:
+      // no earlier answer stands for a later turn.
+      test('every turn of a voice call ends the watch, and the next typed '
+          'turn watches again ($kind)', () async {
         final container = mac();
         await _runTurn(container, voiceCall: true);
         await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
-        check(sent()).deepEquals([unwatch]);
+        check(sent()).deepEquals([unwatch, unwatch]);
         await _runTurn(container);
         await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
-        check(sent()).deepEquals([unwatch, watch, unwatch]);
+        check(sent()).deepEquals([unwatch, unwatch, watch, unwatch]);
       });
 
       test('a plugin too old to end a watch lets the call go on, and is left '
@@ -594,19 +601,19 @@ void main() {
         var now = DateTime.utc(2026, 12, 17, 9);
         endpoint = _PluginEndpoint()..unknownOp = true;
         dashboard = _PluginDashboard()..unknownOp = true;
+        // A turn that runs to its end on either kind: the plugin's answer
+        // still comes through the kind's own route.
         final container = _container(
-          desktop
-              ? _DesktopTurns()
-              : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+          _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
           watches: HermesPushWatches(now: () => now),
           host: _macHost(endpoint, dashboard, desktop: desktop),
         );
         addTearDown(container.dispose);
-        final announced = await _runTurn(container, voiceCall: true);
+        await _runTurn(container, voiceCall: true);
+        _checkFinished(container);
         await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
         check(sent()).deepEquals([unwatch]);
-        check(announced).isNotEmpty();
         now = now.add(HermesPushWatches.unwatchRetryAfter);
         await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
@@ -926,6 +933,13 @@ void main() {
 
     check(announced).isEmpty();
   });
+}
+
+/// The turn's reply finished, and not as a failure.
+void _checkFinished(ProviderContainer container) {
+  final reply = container.read(chatMessagesProvider).single;
+  check(reply.isStreaming).isFalse();
+  check(reply.error).isNull();
 }
 
 /// The Conduit plugin on a gateway's API server: what each request was

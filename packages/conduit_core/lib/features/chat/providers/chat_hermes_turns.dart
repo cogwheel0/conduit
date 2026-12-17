@@ -1936,8 +1936,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     // Hermes titles a chat during its turn; a gateway that announces no
     // title lists it by now.
     ref.invalidate(hermesSessionsProvider);
-    // A stop finishes the stream too; there is no reply to tell about.
-    if (registry.wasStopped(cancelToken)) return;
+    // A stop finishes the stream too; there is no reply to tell about. A
+    // call's reply is heard in the call: the app adds no alert of its own.
+    if (voiceCall || registry.wasStopped(cancelToken)) return;
     final connectionId = runConnectionId;
     if (connectionId == null || connectionId.isEmpty) return;
     try {

@@ -9,11 +9,12 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
 /// an Open WebUI chat is never watched: that chat's server notifies about
 /// it, and it is not announced here either. A voice call's turn
-/// ([voiceCall]) ends the session's watch instead: its reply is heard in the
-/// call. Only a call's first turn sends that (see
-/// `HermesPushWatches.unwatchWanted`), once any reply before it has ended,
-/// and the next typed turn watches again. A plugin older than 1.2.0 can't
-/// end a watch, and the call then notifies as before.
+/// ([voiceCall]) ends the session's watch instead, once any reply before it
+/// has ended: its reply is heard in the call. Every turn of a call sends
+/// that, and the next typed turn watches again. A plugin older than 1.2.0
+/// can't end a watch, and the call then notifies as before; so does a
+/// `mobile` session (a dashboard without a session authority), which needs
+/// none.
 ///
 /// With a [cancelToken] (a turn about to start its run) it also waits, at
 /// most [kHermesFirstWatchWait], for push to say the plugin took the watch
