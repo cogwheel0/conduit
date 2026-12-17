@@ -270,11 +270,40 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertNil(routed[PushUserInfoKey.alertsNatively])
   }
 
+  func testTheExtensionUndoesAndRecordsBeforeItHandsThePushToIOS() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    let pending = PushLedger(directory: try temporaryDirectory())
+    let takesOver = PushReceiver(keys: keys, configStore: configStore, ledger: pending)
+    XCTAssertTrue(
+      try pending.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+    XCTAssertEqual(
+      try delivery(takesOver.receive(userInfo: userInfo(vector))).publishSteps,
+      [.removeLocal("1234"), .recordTakeOver, .publish])
+
+    // A reminder that already alerted: its copy goes, nothing is recorded.
+    XCTAssertTrue(
+      try ledger.claimReminder(key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+    XCTAssertEqual(
+      try delivery(receiver.receive(userInfo: userInfo(vector))).publishSteps,
+      [.removeLocal("77"), .publish])
+
+    // Nothing of the app's: only handed over.
+    let reply = try TestVectors.cp1Case("owui_reply")
+    try subscribe(reply)
+    XCTAssertEqual(try delivery(receiver.receive(userInfo: userInfo(reply))).publishSteps, [.publish])
+  }
+
   func testACalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() throws {
     let vector = try TestVectors.cp1Case("owui_calendar")
     try subscribe(vector)
     let key = vector.app_dedup_key
-    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(2)))
+    // On the ledger's own clock, so no stall can move it past the lead.
+    let now = Date()
+    let ledger = PushLedger(directory: try temporaryDirectory(), now: { now })
+    let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
 
     let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))
     receiver.recordTakeOver(shown)

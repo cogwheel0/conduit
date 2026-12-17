@@ -55,6 +55,28 @@ public struct PushDelivery: Equatable {
   public var takesOverReminder: Bool = false
 }
 
+/// What the extension does with a delivery, in order, ending with handing it
+/// to iOS. iOS may end the extension as soon as it has the content, so
+/// nothing a delivery undoes or records may come after that.
+public enum PushPublishStep: Equatable {
+  /// Remove the app's notification under this id, pending or delivered.
+  case removeLocal(String)
+  /// Record the take-over of the app's pending reminder.
+  case recordTakeOver
+  /// Hand the content to iOS.
+  case publish
+}
+
+extension PushDelivery {
+  public var publishSteps: [PushPublishStep] {
+    var steps: [PushPublishStep] = []
+    if let localId = replacesLocalNotificationId { steps.append(.removeLocal(localId)) }
+    if takesOverReminder { steps.append(.recordTakeOver) }
+    steps.append(.publish)
+    return steps
+  }
+}
+
 public enum PushReceiveOutcome: Equatable {
   /// Show it.
   case deliver(PushDelivery)

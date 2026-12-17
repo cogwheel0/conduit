@@ -68,17 +68,25 @@ final class NotificationService: UNNotificationServiceExtension {
     switch receiver.receive(userInfo: original.userInfo) {
     case .deliver(let delivery):
       if signedOut(delivery) { return }
-      finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
-      // Only once the push is iOS's: stopped before, the reminder alerts.
-      if let localId = delivery.replacesLocalNotificationId {
-        // The ledger says a push took over, so if the app has not posted its
-        // copy yet, it removes it after posting. A reminder still pending
-        // goes too: this push alerts in its place.
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [localId])
-        center.removeDeliveredNotifications(withIdentifiers: [localId])
+      // From here the push alerts with its content, also if time runs out
+      // while the steps below run: what they undo or record holds then too.
+      lock.withLock { bestAttempt = Self.decrypted(original, delivery: delivery, tapKey: nil) }
+      // iOS may end the extension once it has the content, so whatever the
+      // push undoes or records comes first (PushPublishStep).
+      func run(_ steps: ArraySlice<PushPublishStep>) {
+        guard let step = steps.first else { return }
+        switch step {
+        case .removeLocal(let localId):
+          Self.removeLocal(localId) { run(steps.dropFirst()) }
+        case .recordTakeOver:
+          receiver.recordTakeOver(delivery)
+          run(steps.dropFirst())
+        case .publish:
+          if signedOut(delivery) { return }
+          finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+        }
       }
-      receiver.recordTakeOver(delivery)
+      run(delivery.publishSteps[...])
     case .duplicate(let delivery):
       if signedOut(delivery) { return }
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")
@@ -98,6 +106,23 @@ final class NotificationService: UNNotificationServiceExtension {
   override func serviceExtensionTimeWillExpire() {
     let attempt = lock.withLock { bestAttempt }
     if let attempt { finish(with: attempt) }
+  }
+
+  /// Removes the app's notification `localId`, pending or delivered: the
+  /// app's copy a push replaces, or its reminder a push alerts in place of.
+  /// Removal runs on another thread with no completion, so the pending list
+  /// is read after it, and the request removed again if still listed,
+  /// before `next`.
+  private static func removeLocal(_ localId: String, then next: @escaping () -> Void) {
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: [localId])
+    center.removeDeliveredNotifications(withIdentifiers: [localId])
+    center.getPendingNotificationRequests { requests in
+      if requests.contains(where: { $0.identifier == localId }) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [localId])
+      }
+      next()
+    }
   }
 
   /// Hands `content` to the system once; later calls are ignored.

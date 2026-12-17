@@ -256,7 +256,7 @@ the same body to it. The connector instance is the `sid`.
    the reminder was dismissed: iOS lists it quietly in the reminder's place,
    and Android drops it. So does one within 5 seconds of that time, which
    leaves the reminder pending and its claim. One earlier alerts, and the
-   device takes the pending reminder back once the push is shown. Only a
+   device takes the pending reminder back as it shows the push. Only a
    `calendar` push may carry a `calendar:` dedup key, and it must: a push
    that breaks this is not shown with content. A reminder whose key a push
    claimed first is not scheduled, and one the device takes back before it
