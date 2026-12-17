@@ -213,12 +213,12 @@ class LocalNotificationService
   /// Android the notification is tagged with its dedup key, which push posts
   /// under too.
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     int? id,
   }) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return false;
     if (!_initialized) await initialize();
 
     final l10n = currentAppLocalizations();
@@ -254,6 +254,7 @@ class LocalNotificationService
         ),
         payload: NotificationTap.encode(notification),
       );
+      return true;
     } catch (e, st) {
       DebugLogger.error(
         'failed to show system notification',
@@ -261,6 +262,7 @@ class LocalNotificationService
         stackTrace: st,
         scope: 'notifications/system',
       );
+      return false;
     }
   }
 

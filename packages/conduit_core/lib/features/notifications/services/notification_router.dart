@@ -14,7 +14,10 @@ export 'package:conduit_core/features/notifications/services/notification_policy
 
 abstract interface class NotificationDeliveryPort {
   int nextNotificationId();
-  Future<void> show(
+
+  /// Posts [notification] under [id], and answers whether the platform took
+  /// it.
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     required int id,
@@ -451,12 +454,15 @@ class NotificationRouter {
         if (notification.kind == NotificationKind.chatWaiting) {
           _waitingPosted[notification.dedupKey] = id;
         }
-        await _localNotifications.show(
+        final posted = await _localNotifications.show(
           notification,
           playSound: settings.notificationSound,
           id: id,
         );
-        if (holds()) _recordWaitingShown(waiting!, notification, pushed);
+        // One the platform refused stands in for nothing.
+        if (posted && holds()) {
+          _recordWaitingShown(waiting!, notification, pushed);
+        }
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
       }
       return surface;

@@ -399,6 +399,26 @@ void main() {
       ).equals(NotificationSurface.system);
     });
 
+    // Only an alert that really posted stands in for the chat's push.
+    test('an alert whose post failed holds back no push', () async {
+      final delivery = _Delivery([])..failingShows = 1;
+      final covered = NotificationRouter(
+        readSettings: () => _settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        bannerSeen: () => false,
+        localNotifications: delivery,
+        sound: _Sound(),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      await covered.route(alert());
+      check(await covered.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.system);
+      check(delivery.effects).length.equals(1);
+    });
+
     test('shows nothing with Waiting for You off', () async {
       final off = router(
         settings: _settings.copyWith(notificationWaitingEnabled: false),
@@ -732,17 +752,25 @@ final class _Delivery implements NotificationDeliveryPort {
   /// While set, a notification is posted only once it completes.
   Future<void>? showHeld;
 
+  /// How many posts fail from now on (the platform refused them).
+  var failingShows = 0;
+
   @override
   int nextNotificationId() => ++_id;
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     required int id,
   }) async {
     await showHeld;
+    if (failingShows > 0) {
+      failingShows--;
+      return false;
+    }
     effects.add('post:$id');
+    return true;
   }
 
   @override

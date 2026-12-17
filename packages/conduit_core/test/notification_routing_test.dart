@@ -164,13 +164,14 @@ class _Delivery implements NotificationDeliveryPort, NotificationSoundPort {
   }
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     required int id,
   }) async {
     expect(playSound, isTrue);
     effects.add('post:$id');
+    return true;
   }
 
   @override

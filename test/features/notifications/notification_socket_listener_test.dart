@@ -175,11 +175,14 @@ class _ShownNotifications extends LocalNotificationService {
   int nextNotificationId() => ++_nextId;
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     bool playSound = false,
     int? id,
-  }) async => shown.add(notification.sourceId);
+  }) async {
+    shown.add(notification.sourceId);
+    return true;
+  }
 }
 
 /// An API that answers the details of a channel the list does not hold.
