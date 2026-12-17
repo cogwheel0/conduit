@@ -86,13 +86,16 @@ final class HermesWatchClients {
   /// when it will act on the watch (an API server; a dashboard with a
   /// session authority and plugin 1.1.1 or newer, [pluginVersion]; not a
   /// legacy dashboard, which pushes Conduit's chats anyway) and none is held
-  /// for long enough.
+  /// for long enough. With [unknownVersionWaits], a dashboard whose plugin
+  /// version was never read waits too: the wait is bounded, and an older
+  /// plugin or none answers at once.
   static bool worthWaiting(
     HermesPushWatches watches,
     HermesPushTarget target,
     String sessionId,
-    String? pluginVersion,
-  ) {
+    String? pluginVersion, {
+    bool unknownVersionWaits = false,
+  }) {
     if (watches.isWatched(
       target.connectionId,
       sessionId,
@@ -102,7 +105,9 @@ final class HermesWatchClients {
     }
     if (target.mode == HermesBackendMode.responsesApi) return true;
     return watches.sessionAuthority(target.connectionId) != false &&
-        hermesPluginWatchesAnySession(pluginVersion);
+        (pluginVersion == null
+            ? unknownVersionWaits
+            : hermesPluginWatchesAnySession(pluginVersion));
   }
 
   /// Closes [scope]'s client: its connection's push ended (turned off,

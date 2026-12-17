@@ -402,12 +402,13 @@ Override hermesSessionWatchWithoutPush() =>
           return null;
         }
         // No plugin version is read here (that is one more request): a
-        // dashboard's first turn does not wait for its watch.
+        // dashboard's first turn waits for its watch's own answer anyway.
         final worthWaiting = HermesWatchClients.worthWaiting(
           watches,
           target,
           sessionId,
           null,
+          unknownVersionWaits: true,
         );
         final sent = clients
             .sendWatch(target, sessionId, watches)

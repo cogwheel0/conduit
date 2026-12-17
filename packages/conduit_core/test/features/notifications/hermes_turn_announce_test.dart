@@ -543,23 +543,7 @@ void main() {
           desktop
               ? _DesktopTurns()
               : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
-          host: [
-            hermesSessionWatchWithoutPush(),
-            pushBackendFactoryProvider.overrideWithValue(
-              _PluginFactory(endpoint, dashboard),
-            ),
-            hermesConnectionsProvider.overrideWithValue([
-              HermesConnectionProfile(
-                id: 'conn-1',
-                name: 'Workshop',
-                documentTrustPrincipalId: 'principal-1',
-                baseUrl: 'https://hermes.example/v1',
-                mode: desktop
-                    ? HermesBackendMode.desktopGateway
-                    : HermesBackendMode.responsesApi,
-              ),
-            ]),
-          ],
+          host: _macHost(endpoint, dashboard, desktop: desktop),
         );
         addTearDown(container.dispose);
         return container;
@@ -598,6 +582,46 @@ void main() {
         check(sent()).length.equals(1);
       });
     }
+  });
+
+  // Its plugin version unread, a dashboard's first watch is still waited
+  // for: a short reply could otherwise end before the plugin holds it.
+  group('a Mac turn on a dashboard and its first watch', () {
+    Duration? runStartsAt(Future<void> Function() answered) {
+      Duration? startedAt;
+      fakeAsync((async) {
+        final dashboard = _PluginDashboard()..holding = answered();
+        final service = _ScriptedHermesApi(const <HermesRunEvent>[
+          HermesRunDone(),
+        ]);
+        final container = _container(
+          service,
+          host: _macHost(_PluginEndpoint(), dashboard, desktop: true),
+        );
+        unawaited(
+          service.started.future.then((_) => startedAt ??= async.elapsed),
+        );
+        unawaited(_runTurn(container));
+        async.elapse(const Duration(seconds: 5));
+        container.dispose();
+        async.flushTimers();
+      });
+      return startedAt;
+    }
+
+    test('starts once the dashboard takes the watch', () {
+      check(
+        runStartsAt(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        ),
+      ).equals(const Duration(milliseconds: 50));
+    });
+
+    test('starts at the cap when the watch never answers', () {
+      check(
+        runStartsAt(() => Completer<void>().future),
+      ).equals(kHermesFirstWatchWait);
+    });
   });
 
   // The plugin decides a reply (or a prompt) against the watches it holds
@@ -876,10 +900,12 @@ final class _PluginEndpoint implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// The Conduit plugin behind a dashboard's sign-in.
+/// The Conduit plugin behind a dashboard's sign-in. While [holding], a
+/// request is answered only once it completes.
 final class _PluginDashboard implements HermesDashboardClient {
   final bodies = <Object?>[];
   bool refuse = false;
+  Future<void>? holding;
 
   @override
   Future<HermesDashboardResponse> request(
@@ -892,6 +918,7 @@ final class _PluginDashboard implements HermesDashboardClient {
       return const HermesDashboardResponse(404, '{}');
     }
     bodies.add(body);
+    await holding;
     return refuse
         ? const HermesDashboardResponse(503, '{}')
         : const HermesDashboardResponse(200, '{"ok":true}');
@@ -903,6 +930,30 @@ final class _PluginDashboard implements HermesDashboardClient {
   @override
   void close() {}
 }
+
+/// The daemon's host: no push subscription of its own, and one saved
+/// Hermes connection, `conn-1`.
+List<Override> _macHost(
+  _PluginEndpoint endpoint,
+  _PluginDashboard dashboard, {
+  required bool desktop,
+}) => [
+  hermesSessionWatchWithoutPush(),
+  pushBackendFactoryProvider.overrideWithValue(
+    _PluginFactory(endpoint, dashboard),
+  ),
+  hermesConnectionsProvider.overrideWithValue([
+    HermesConnectionProfile(
+      id: 'conn-1',
+      name: 'Workshop',
+      documentTrustPrincipalId: 'principal-1',
+      baseUrl: 'https://hermes.example/v1',
+      mode: desktop
+          ? HermesBackendMode.desktopGateway
+          : HermesBackendMode.responsesApi,
+    ),
+  ]),
+];
 
 final class _PluginFactory implements PushBackendFactory {
   _PluginFactory(this._endpoint, this._dashboard);
