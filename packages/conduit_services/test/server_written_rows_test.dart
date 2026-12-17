@@ -279,20 +279,23 @@ void main() {
     });
     check(detail.readOnly).isFalse();
 
-    // One answer: its row is the server's reply's, and acts on both
-    // replies; the question, the reports and the first reply own none.
+    // One answer: its row is the last reply's, and acts on every reply;
+    // the question, the server's rows and the earlier replies own none.
     check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
       'q1': null,
       'a1': null,
       's1': null,
-      'a2': ['a1', 'a2'],
+      'a2': null,
       't1': null,
+      'a3': ['a1', 'a2', 'a3'],
+      'p1': null,
     });
 
     // Read Aloud on the row reads the whole answer; the first reply alone
     // is still its own words.
-    check((await chats.answerFor(chatId, 'a2')).content)
-        .equals('Started a sub-agent.\n\nNine markers so far.');
+    check((await chats.answerFor(chatId, 'a3')).content).equals(
+      'Started a sub-agent.\n\nNine markers so far.\n\nThe gauge reads 2.1 m.',
+    );
     check((await chats.answerFor(chatId, 'a1')).content)
         .equals('Started a sub-agent.');
 
