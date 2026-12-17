@@ -68,13 +68,17 @@ class Store:
                         pass
                 os.close(fd)
 
-    def _read(self, name: str) -> Dict[str, Any]:
+    def _read(self, name: str, strict: bool = False) -> Dict[str, Any]:
+        """The file's state; ``strict`` raises when it can't be read (not when it is malformed), for a
+        caller that would replace it with what it read."""
         path = self.dir / name
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            if strict and isinstance(error, OSError):
+                raise
             logger.warning("conduit push: unreadable state file, starting fresh")
             return {}
         return data if isinstance(data, dict) else {}
@@ -159,8 +163,8 @@ class Store:
 
     # -- watches -------------------------------------------------------------
 
-    def _watches(self, now: float) -> Dict[str, float]:
-        raw = self._read(WATCHES).get("watches")
+    def _watches(self, now: float, strict: bool = False) -> Dict[str, float]:
+        raw = self._read(WATCHES, strict).get("watches")
         if not isinstance(raw, dict):
             return {}
         return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and v > now}
@@ -174,7 +178,7 @@ class Store:
         now = time.time() if now is None else now
         expires = int(now + min(max(int(ttl), 1), MAX_WATCH_TTL))
         with self._locked():
-            watches = self._watches(now)
+            watches = self._watches(now, strict=True)
             watches[session_id] = max(expires, int(watches.get(session_id, 0)))
             if len(watches) > MAX_WATCHES:
                 # The latest expiries stay, and always the session just watched.
@@ -182,6 +186,17 @@ class Store:
                 watches = dict(keep[:MAX_WATCHES])
             self._write(WATCHES, {"v": 1, "watches": watches})
             return int(watches[session_id])
+
+    def unwatch(self, session_ids: Iterable[str], now: Optional[float] = None) -> int:
+        """Ends the watches on ``session_ids``. Returns how many there were; with none, the file is
+        left as it is."""
+        now = time.time() if now is None else now
+        with self._locked():
+            watches = self._watches(now, strict=True)
+            ended = sum(watches.pop(session_id, None) is not None for session_id in set(session_ids))
+            if ended:
+                self._write(WATCHES, {"v": 1, "watches": watches})
+            return ended
 
     def is_watched(self, session_id: str, now: Optional[float] = None) -> bool:
         return bool(session_id) and session_id in self.watched(now)

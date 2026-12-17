@@ -685,6 +685,11 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `hello` answers only once it completes.
   Future<void>? helloHeld;
 
+  /// The error the plugin answers an `unwatch` with, once [unwatchHeld]
+  /// completes.
+  String? unwatchError;
+  Future<void>? unwatchHeld;
+
   /// The version Hermes reports on `/health`.
   String hermesVersion = '0.23.6';
 
@@ -728,11 +733,16 @@ final class _Gateway implements HttpClientAdapter {
       arrival.$2.complete();
     }
     if (body['op'] == 'hello') await helloHeld;
+    if (body['op'] == 'unwatch') await unwatchHeld;
     final result = switch (body['op']) {
       'hello' when helloFails => {'ok': false},
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},
       'watch' when watchError != null => {'ok': false, 'error': watchError},
+      'unwatch' when unwatchError != null => {
+        'ok': false,
+        'error': unwatchError,
+      },
       _ => {'ok': true},
     };
     if (body['op'] == 'test') {

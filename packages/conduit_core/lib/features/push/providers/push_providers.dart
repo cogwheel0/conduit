@@ -377,52 +377,90 @@ typedef PushHermesSessionWatch = FutureOr<void> Function(
   String sessionId,
 );
 
-/// [pushHermesSessionWatchProvider] for a host that holds no push
-/// subscription of its own (the Mac's `conduitd`): every Hermes turn's
-/// session is watched, with the phone's own watch code, and the plugin
-/// pushes it to whichever devices are subscribed on the profile, or to
-/// none. A dashboard without a session authority pushes Conduit's chats
-/// without one. It never throws, and a failed watch leaves the turn alone.
-Override hermesSessionWatchWithoutPush() =>
-    pushHermesSessionWatchProvider.overrideWith((ref) {
-      final clients = HermesWatchClients(
-        ref.read(pushBackendFactoryProvider).open,
+/// [pushHermesSessionWatchProvider] and [pushHermesSessionUnwatchProvider]
+/// for a host that holds no push subscription of its own (the Mac's
+/// `conduitd`): every Hermes turn's session is watched, and a voice call's
+/// ended, with the phone's own watch code, and the plugin pushes to
+/// whichever devices are subscribed on the profile, or to none. A dashboard
+/// without a session authority pushes Conduit's chats without a watch. They
+/// never throw, and a failed request leaves the turn alone.
+List<Override> hermesSessionWatchWithoutPush() => [
+  pushHermesSessionWatchProvider.overrideWith((ref) {
+    return (connectionId, sessionId) {
+      final target = _savedHermesTarget(ref, connectionId);
+      if (target == null) return null;
+      final watches = ref.read(hermesPushWatchesProvider);
+      if (target.mode == HermesBackendMode.desktopGateway &&
+          watches.sessionAuthority(connectionId) == false) {
+        return null;
+      }
+      // No plugin version is read here (that is one more request): a
+      // dashboard's first turn waits for its watch's own answer anyway.
+      final worthWaiting = HermesWatchClients.worthWaiting(
+        watches,
+        target,
+        sessionId,
+        null,
+        unknownVersionWaits: true,
       );
-      ref.onDispose(clients.close);
-      return (connectionId, sessionId) {
-        final connection = ref
-            .read(hermesConnectionsProvider)
-            .where((saved) => saved.id == connectionId)
-            .firstOrNull;
-        if (connection == null) return null;
-        final target = hermesPushTargetOf(connection);
-        final watches = ref.read(hermesPushWatchesProvider);
-        if (target.mode == HermesBackendMode.desktopGateway &&
-            watches.sessionAuthority(connectionId) == false) {
-          return null;
-        }
-        // No plugin version is read here (that is one more request): a
-        // dashboard's first turn waits for its watch's own answer anyway.
-        final worthWaiting = HermesWatchClients.worthWaiting(
-          watches,
-          target,
-          sessionId,
-          null,
-          unknownVersionWaits: true,
-        );
-        final sent = clients
-            .sendWatch(target, sessionId, watches)
-            .then<void>(
-              (_) {},
-              onError: (Object error) => DebugLogger.warning(
-                'push-hermes-watch-failed',
-                scope: 'push',
-                data: {'errorType': error.runtimeType.toString()},
-              ),
-            );
-        return worthWaiting ? sent : null;
-      };
-    });
+      final sent = ref
+          .read(_hostWatchClientsProvider)
+          .sendWatch(target, sessionId, watches)
+          .then<void>((_) {}, onError: _logWatchFailure);
+      return worthWaiting ? sent : null;
+    };
+  }),
+  pushHermesSessionUnwatchProvider.overrideWith((ref) {
+    return (connectionId, sessionId) {
+      final target = _savedHermesTarget(ref, connectionId);
+      if (target == null) return null;
+      return ref
+          .read(_hostWatchClientsProvider)
+          .sendUnwatch(target, sessionId, ref.read(hermesPushWatchesProvider))
+          ?.then<void>((_) {}, onError: _logWatchFailure);
+    };
+  }),
+];
+
+/// The Hermes clients a host without push sends its watches through.
+final _hostWatchClientsProvider = Provider<HermesWatchClients>((ref) {
+  // An edited connection keeps its id: what its old server answers late, or
+  // a request still queued for it, must not count for the new one. This
+  // provider is only read, so the listener below hears an edit when the
+  // connections are next read: `saved` reads them for each request.
+  final clients = HermesWatchClients(
+    ref.read(pushBackendFactoryProvider).open,
+    saved: (target) =>
+        _savedHermesTarget(ref, target.connectionId)?.serverIdentity ==
+        target.serverIdentity,
+  );
+  ref.listen<List<HermesConnectionProfile>>(hermesConnectionsProvider, (
+    previous,
+    next,
+  ) {
+    clients.retireMoved(
+      [...?previous?.map(hermesPushTargetOf)],
+      {for (final target in next.map(hermesPushTargetOf)) target.scope: target},
+      ref.read(hermesPushWatchesProvider),
+    );
+  });
+  ref.onDispose(clients.close);
+  return clients;
+});
+
+HermesPushTarget? _savedHermesTarget(Ref ref, String connectionId) {
+  final connection = ref
+      .read(hermesConnectionsProvider)
+      .where((saved) => saved.id == connectionId)
+      .firstOrNull;
+  return connection == null ? null : hermesPushTargetOf(connection);
+}
+
+void _logWatchFailure(Object error) => DebugLogger.warning(
+  'push-hermes-watch-failed',
+  scope: 'push',
+  data: {'errorType': error.runtimeType.toString()},
+);
 
 final pushHermesSessionWatchProvider = Provider<PushHermesSessionWatch>((ref) {
   return (connectionId, sessionId) {
@@ -440,5 +478,35 @@ final pushHermesSessionWatchProvider = Provider<PushHermesSessionWatch>((ref) {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+  };
+});
+
+/// Asks the Hermes plugin to end [sessionId]'s watch on [connectionId]: a
+/// voice call answers in it now, and its reply is heard. Answers a future
+/// when a request was sent; it never throws.
+typedef PushHermesSessionUnwatch = FutureOr<void> Function(
+  String connectionId,
+  String sessionId,
+);
+
+final pushHermesSessionUnwatchProvider = Provider<PushHermesSessionUnwatch>((
+  ref,
+) {
+  return (connectionId, sessionId) {
+    if (PreferencesStore.getBool(PreferenceKeys.pushEnabled) != true) {
+      return null;
+    }
+    try {
+      return ref
+          .read(pushCoordinatorProvider.notifier)
+          .unwatchHermesSession(connectionId, sessionId);
+    } catch (error) {
+      DebugLogger.warning(
+        'push-hermes-unwatch-failed',
+        scope: 'push',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    return null;
   };
 });

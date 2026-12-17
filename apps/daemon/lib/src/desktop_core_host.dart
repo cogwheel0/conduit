@@ -107,8 +107,8 @@ Future<CoreHostBindings> openDesktopCoreHost({
     reportNetwork: connectivity.report,
     overrides: [
       // The Mac holds no push subscription: its Hermes turns are watched for
-      // the devices subscribed on their profile.
-      hermesSessionWatchWithoutPush(),
+      // the devices subscribed on their profile, and a voice call's unwatched.
+      ...hermesSessionWatchWithoutPush(),
       tailscaleRuntimePortProvider.overrideWithValue(tailscaleRuntime),
       tailscaleCacheDirProvider.overrideWithValue(
         () async => directories.paths.cache,

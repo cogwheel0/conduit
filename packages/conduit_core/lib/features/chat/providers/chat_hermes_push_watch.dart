@@ -8,17 +8,21 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// authority runs a desktop-mode chat as a `local` session like Hermes
 /// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
 /// an Open WebUI chat is never watched: that chat's server notifies about
-/// it, and it is not announced here either. Nor does a voice call's turn
-/// ([voiceCall]) set one: its reply is spoken in the call. A watch an
-/// earlier turn set still covers the session until it runs out (the plugin
-/// can't end one), and a `mobile` session notifies without one.
+/// it, and it is not announced here either. A voice call's turn
+/// ([voiceCall]) ends the session's watch instead, once any reply before it
+/// has ended: its reply is heard in the call. Every turn of a call sends
+/// that, and the next typed turn watches again. A plugin older than 1.2.0
+/// can't end a watch, and the call then notifies as before; so does a
+/// `mobile` session (a dashboard without a session authority), which needs
+/// none.
 ///
 /// With a [cancelToken] (a turn about to start its run) it also waits, at
 /// most [kHermesFirstWatchWait], for push to say the plugin took the watch
 /// when that is worth it (a session's first watch, see
-/// `PushCoordinator.watchHermesSession`): the plugin decides a reply or a
-/// prompt against the watches it holds when it happens. A Stop ends the
-/// wait at once; a failed watch ends it too. It never throws.
+/// `PushCoordinator.watchHermesSession`), or for a call's unwatch: the
+/// plugin decides a reply or a prompt against the watches it holds when it
+/// happens. A Stop ends the wait at once; a failed request ends it too. It
+/// never throws.
 Future<void> _watchHermesSessionForPush(
   dynamic ref,
   HermesBackendService service,
@@ -27,7 +31,7 @@ Future<void> _watchHermesSessionForPush(
   required bool voiceCall,
   CancelToken? cancelToken,
 }) async {
-  if (usesOpenWebUiBackend || voiceCall) return;
+  if (usesOpenWebUiBackend) return;
   final connectionId = service.config.connectionId;
   if (connectionId == null || connectionId.isEmpty) return;
   final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);
@@ -37,7 +41,40 @@ Future<void> _watchHermesSessionForPush(
     connectionId,
     live: hermesDashboardSessionAuthority(service, connectionId),
   );
-  await _waitForHermesWatch(ref, connectionId, sessionId, cancelToken);
+  if (voiceCall) {
+    await _waitForHermesPush(() {
+      final unwatch = ref.read(pushHermesSessionUnwatchProvider);
+      return unwatch is PushHermesSessionUnwatch
+          ? unwatch(connectionId, sessionId)
+          : null;
+    }, cancelToken);
+    return;
+  }
+  await _waitForHermesPush(() {
+    final watch = ref.read(pushHermesSessionWatchProvider);
+    return watch is PushHermesSessionWatch
+        ? watch(connectionId, sessionId)
+        : null;
+  }, cancelToken);
+}
+
+/// For a [voiceCall] turn starting now, whether the call that sent it is
+/// still live as its reply finishes: the reply is then heard, the app adds
+/// no alert of its own, and the call's unwatch leaves no push. A reply that
+/// outlives its call (even with a newer call live by then), or a typed
+/// turn's, is an ordinary answer, announced as one. A call is told apart by
+/// when it started.
+bool Function() _voiceCallStillLive(dynamic ref, bool voiceCall) {
+  final startedAt = voiceCall ? _liveVoiceCallStart(ref) : null;
+  return () => startedAt != null && _liveVoiceCallStart(ref) == startedAt;
+}
+
+/// When the call live in this host started, or null with none. A host with
+/// no call controller has no call live, and none is made here.
+DateTime? _liveVoiceCallStart(dynamic ref) {
+  if (ref.exists(chatVoiceModeControllerProvider) != true) return null;
+  final ChatVoiceModeSnapshot call = ref.read(chatVoiceModeControllerProvider);
+  return call.isActive ? call.startedAt : null;
 }
 
 /// Notes that a Hermes turn in [sessionId] sends its run now, after every
@@ -71,17 +108,16 @@ void _noteHermesRunStart(
   );
 }
 
-Future<void> _waitForHermesWatch(
-  dynamic ref,
-  String connectionId,
-  String sessionId,
+/// Sends a watch or an unwatch ([send]) and, for a turn about to start its
+/// run ([cancelToken]), waits at most [kHermesFirstWatchWait] for its answer
+/// when [send] answers a future.
+Future<void> _waitForHermesPush(
+  Object? Function() send,
   CancelToken? cancelToken,
 ) async {
   final Object? acknowledged;
   try {
-    final watch = ref.read(pushHermesSessionWatchProvider);
-    if (watch is! PushHermesSessionWatch) return;
-    acknowledged = watch(connectionId, sessionId);
+    acknowledged = send();
   } catch (_) {
     return; // Push is best effort.
   }

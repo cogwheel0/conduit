@@ -206,6 +206,14 @@ sealed class HermesPushBackend implements PushBackend {
     await _op({'op': 'watch', 'session_id': sessionId, 'ttl': ttl});
   }
 
+  /// Ends [sessionId]'s watch, and those on the sessions it was compressed
+  /// from (plugin 1.2.0 and newer; an older one answers `unknown_op`): a
+  /// voice call answers in it now. A `mobile` session, which pushes with no
+  /// watch, is left as it is.
+  Future<void> unwatch(String sessionId) async {
+    await _op({'op': 'unwatch', 'session_id': sessionId});
+  }
+
   /// The sids subscribed on this profile.
   Future<List<String>> listSids() async {
     final sids = (await _op({'op': 'list'}))['sids'];

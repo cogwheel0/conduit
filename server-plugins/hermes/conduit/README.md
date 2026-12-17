@@ -18,12 +18,13 @@ A chat counts as started from Conduit while Conduit watches its session: each
 turn Conduit starts, on the phone or on the Mac, through the gateway's API
 server or a dashboard, tells the plugin the session's id (a `watch`, at most six
 hours). The Mac app subscribes to nothing itself: its watch makes a reply it
-started notify the phones subscribed to this profile. A voice call's turns set
-no watch, but a watch covers every reply in its session until it runs out: a
-call in a chat that had a typed turn in the last six hours notifies like that
-turn's replies, and so does any call in a `mobile` session. A chat Conduit created
-over a dashboard without a session authority (`hermes serve` on its own) is a
-`mobile` session and notifies even without one. Hermes Desktop's and the web
+started notify the phones subscribed to this profile. Each turn of a voice call
+ends the chat's watch instead (`unwatch`, below), so a call is quiet in a chat
+watched by an earlier typed turn, and the next typed turn watches again. With a
+plugin older than 1.2.0, which can't end a watch, such a call notifies like that
+turn's replies. A chat Conduit created over a dashboard without a session
+authority (`hermes serve` on its own) is a `mobile` session and notifies even
+without a watch, so a call there still notifies. Hermes Desktop's and the web
 app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat
 on a dashboard that runs inside `hermes gateway run` runs as a `local` session,
 like Hermes Desktop's own, and only the watch tells it apart: it notifies with
@@ -118,7 +119,7 @@ and `hermes serve` run cron themselves.
 ## How Conduit talks to the plugin
 
 Conduit manages its subscription with small JSON requests
-(`hello`, `subscribe`, `unsubscribe`, `list`, `watch`, `test`):
+(`hello`, `subscribe`, `unsubscribe`, `list`, `watch`, `unwatch`, `test`):
 
 - **Through the gateway API server:** `POST /api/platforms/conduit/events`
   (or `/p/<profile>/api/platforms/conduit/events` on a multi-profile gateway),
@@ -132,6 +133,17 @@ is pushed only while Conduit holds a `watch` on that session (at most six
 hours), or on one Hermes compressed it from (the plugin reads the session's
 lineage from `state.db`, read-only), so other apps using the same server stay
 quiet. Such a push names the watched session, the chat Conduit knows.
+
+`{"op": "unwatch", "session_id": "…"}` (plugin 1.2.0 and newer) ends that
+watch, and the watches on the sessions it was compressed from, which a reply in
+it would otherwise still match. It answers `{"ok": true, "ended": <how many>}`,
+and a session nobody watches is fine. When `state.db` can't be read to the end
+of that lineage it ends nothing and answers `{"ok": false, "error":
+"lineage_unavailable"}`. A reply is decided against the watches as its turn
+ends, and a waiting prompt against those as it comes due, so a `watch` or an
+`unwatch` landing while the push waits to be sent doesn't change it. A `mobile`
+session needs no watch, so an `unwatch` doesn't quiet it. Older versions of the
+plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key, or is signed in to its dashboard,

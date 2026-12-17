@@ -20,7 +20,8 @@ import 'support/core.dart';
 /// `voiceCall`, which the call button follows), and the call is a Standard
 /// one: what was said goes to the chat's Hermes session as a turn, and the
 /// answer is said. The core runs as the Mac's daemon does: it holds no push
-/// subscription, and watches the Hermes turns it starts.
+/// subscription, watches the Hermes turns it starts, and ends a chat's watch
+/// when a call answers in it.
 void main() {
   late Directory temporary;
   late CoreRuntime runtime;
@@ -35,7 +36,7 @@ void main() {
     temporary = Directory.systemTemp.createTempSync('hermes-calls-test');
     runtime = await startTestCore(
       temporary,
-      overrides: [hermesSessionWatchWithoutPush()],
+      overrides: hermesSessionWatchWithoutPush(),
     );
     hermesServer = await FakeHermesServer.start();
     events = EventBus();
@@ -132,10 +133,12 @@ void main() {
     final asked = hermesServer.runRequests.last;
     expect(asked['session_id'], sessionId);
     expect(jsonEncode(asked), contains('Which way is the tide going'));
-    // Said: it listens again. The call's turn is not watched: its answer
-    // was heard.
+    // Said: it listens again. The call's turn ends the chat's watch: its
+    // answer was heard.
     await window.until(() => window.listens.length == 2);
-    expect(hermesServer.pluginOps, hasLength(watchedBeforeCall));
+    expect(hermesServer.pluginOps.skip(watchedBeforeCall), [
+      {'op': 'unwatch', 'session_id': sessionId},
+    ]);
     final ended = await calls.end();
     expect(ended.chatId, chatId);
 

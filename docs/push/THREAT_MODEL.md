@@ -30,15 +30,18 @@ encrypts at rest only when the admin sets `ENABLE_VALVE_ENCRYPTION=true`.
 Hermes keeps them in a file only its user can read. For Hermes, the app also
 tells the plugin, each time it starts a turn, which session that turn is in (a
 `watch`: a session id your server already has, kept for at most six hours), and
-the plugin notifies for a session while it is watched. The Mac app sends the
+the plugin notifies for a session while it is watched, until Conduit ends the
+watch early (`unwatch`). The Mac app sends the
 same watch for the turns it starts, to the same server with the same key, though
 it subscribes to nothing itself: the plugin notifies the phones subscribed to
-that profile. A voice call's turns set no watch of their own; a spoken reply
-still notifies while an earlier turn's watch on that chat lasts (at most six
-hours), and always in a chat that notifies without one. The watch is what makes
-a session notify, not proof that Conduit started it: whoever holds a Hermes
-profile's API server key, or is signed in to its dashboard, can watch any of
-that profile's sessions, and its replies then reach the devices subscribed to
+that profile. Each turn of a voice call ends the chat's watch instead, so a
+spoken reply doesn't also notify; with a plugin older than 1.2.0, which can't
+end one, it still notifies while an earlier turn's watch lasts (at most six
+hours). A chat that notifies without a watch (a desktop-mode chat on a
+dashboard without a session authority) notifies during a call too. The watch is
+what makes a session notify, not proof that Conduit started it: whoever holds a
+Hermes profile's API server key, or is signed in to its dashboard, can watch any
+of that profile's sessions, and its replies then reach the devices subscribed to
 that profile. That key already reads every one of those sessions in full, and
 a watch reaches no other profile's sessions or devices. The server encrypts each
 notification, so it chooses what goes in it: a title and a preview of at most

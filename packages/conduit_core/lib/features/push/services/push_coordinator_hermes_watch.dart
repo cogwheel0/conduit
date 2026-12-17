@@ -28,13 +28,11 @@ extension on PushCoordinator {
     Iterable<Object?> previous,
     Map<String, PushTarget> current,
   ) {
-    for (final before in previous) {
-      if (before is! HermesPushTarget ||
-          current[before.scope]?.serverIdentity == before.serverIdentity) {
-        continue;
-      }
-      _watchClients.retire(before.scope);
-      _hermesWatches.forget(before.connectionId);
+    for (final before in _watchClients.retireMoved(
+      previous,
+      current,
+      _hermesWatches,
+    )) {
       _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
     }
   }
@@ -57,7 +55,6 @@ extension on PushCoordinator {
         target,
         sessionId,
         _hermesWatches,
-        stale: stale,
       );
       if (backend == null || stale()) return;
       // Not awaited: a first turn's wait ends with the watch.
@@ -143,3 +140,27 @@ extension on PushCoordinator {
 /// `PushCoordinator._eventsFor`). Any other probe keeps what it didn't read.
 String? _version(PushProbe? probe, String? read, String? stored) =>
     probe != null && probe.isReady ? read : read ?? stored;
+
+/// A voice call's turn in a watched session: its reply is heard in the call.
+extension PushCoordinatorHermesUnwatch on PushCoordinator {
+  /// Asks [connectionId]'s Hermes plugin to end [sessionId]'s watch, while
+  /// push is on for the connection (the caller checks it is on at all).
+  /// Answers the request when one was sent ([HermesWatchClients.sendUnwatch]),
+  /// else null. It never throws.
+  Future<void>? unwatchHermesSession(String connectionId, String sessionId) {
+    final scope = PushTarget.hermesScope(connectionId);
+    final target = _target(scope);
+    if (target is! HermesPushTarget ||
+        !_isOn(scope) ||
+        _record(scope).optedOut) {
+      return null;
+    }
+    return _watchClients
+        .sendUnwatch(target, sessionId, _hermesWatches)
+        ?.then<void>(
+          (_) {},
+          onError: (Object error) =>
+              PushCoordinator._log('push-hermes-unwatch-failed', error),
+        );
+  }
+}
