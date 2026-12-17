@@ -3,10 +3,10 @@
 //! server wrote), as the daemon places it (`ChatMessageDto.answerParts`,
 //! the core's grouping), and what the chat's commands act on.
 
-use conduit_protocol::{ChatMessageDto, MessageBlockKind};
+use conduit_protocol::{ChatMessageDto, MessageBlockDto, MessageBlockKind};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::{ChatStore, Row};
+use super::{ChatStore, LiveTurn, Row};
 
 /// Where an answer row sits in its answer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,21 +40,33 @@ impl AnswerGroup {
 /// `m` as one part of a joined answer: its words, and its text blocks'
 /// Markdown (its words where it has none).
 fn words(m: &ChatMessageDto) -> (String, String) {
-    let markdown: Vec<&str> = m
-        .blocks
+    words_of(&m.content, &m.blocks)
+}
+
+fn words_of(content: &str, blocks: &[MessageBlockDto]) -> (String, String) {
+    let markdown: Vec<&str> = blocks
         .iter()
         .filter(|b| b.kind == MessageBlockKind::Text)
         .filter_map(|b| b.markdown.as_deref())
-        .map(str::trim)
+        .map(trim_edges)
         .filter(|t| !t.is_empty())
         .collect();
-    let text = m.content.trim().to_string();
+    let text = trim_edges(content).to_string();
     let markdown = if markdown.is_empty() {
         text.clone()
     } else {
         markdown.join("\n\n")
     };
     (text, markdown)
+}
+
+/// `s` without its blank first and last lines and its trailing spaces: its
+/// first line keeps its indentation, which can make it a code block.
+fn trim_edges(s: &str) -> &str {
+    let s = s.trim_end();
+    let first = s.find(|c: char| !c.is_whitespace()).unwrap_or(s.len());
+    let start = s[..first].rfind('\n').map_or(0, |n| n + 1);
+    &s[start..]
 }
 
 fn joined<'a>(parts: impl Iterator<Item = &'a str>) -> String {
@@ -65,10 +77,16 @@ fn joined<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 }
 
 impl ChatStore {
-    /// Where stored row `row` sits in its answer.
+    /// Where row `row` sits in its answer: a stored row as the daemon
+    /// placed it, the live row as [`Self::live_goes_on_in`] says.
     pub(super) fn answer_group(&self, row: Row) -> AnswerGroup {
-        let Row::Stored(i) = row else {
-            return AnswerGroup::Alone;
+        let (i, live) = match row {
+            Row::Stored(i) => (i, None),
+            Row::Live => match self.live_goes_on_in() {
+                Some((i, live)) => (i, Some(live)),
+                None => return AnswerGroup::Alone,
+            },
+            _ => return AnswerGroup::Alone,
         };
         let messages = self.messages();
         let Some(m) = messages.get(i).filter(|m| m.role == "assistant") else {
@@ -78,8 +96,10 @@ impl ChatStore {
             Some(ids) if ids.len() > 1 => {
                 let parts: Vec<(String, String)> = ids
                     .iter()
-                    .filter_map(|id| messages.iter().find(|p| &p.id == id))
-                    .map(words)
+                    .filter_map(|id| match live {
+                        Some(l) if &l.message_id == id => Some(words_of(&l.text, &l.blocks)),
+                        _ => messages.iter().find(|p| &p.id == id).map(words),
+                    })
                     .collect();
                 AnswerGroup::Owner {
                     ids: ids.clone(),
@@ -99,6 +119,32 @@ impl ChatStore {
                     owner: o.id.clone(),
                 }),
         }
+    }
+
+    /// The stored answer of several messages the live turn writes on in, by
+    /// its owning part's place, if it does.
+    ///
+    /// While a turn is live, the newest answer is one of two things. Only
+    /// Continue Response writes on in a stored answer, and only in its last
+    /// part, the one that owns its row: the answer is then that stored one,
+    /// the live words in that part's place and its other parts as stored.
+    /// Every other turn is an answer of its own, the live words alone: a
+    /// send, and a regenerate even where it writes under a stored id (Hermes
+    /// writes the new answer into the first part, which Regenerate names).
+    /// So a continuation is a turn going on (`continued`, which a window
+    /// that only hears a turn sets for any turn under a stored id) in an
+    /// owning part.
+    pub(super) fn live_goes_on_in(&self) -> Option<(usize, &LiveTurn)> {
+        let live = self.live.as_ref().filter(|l| l.continued.is_some())?;
+        let i = self
+            .messages()
+            .iter()
+            .position(|m| m.id == live.message_id && m.role == "assistant")?;
+        self.messages()[i]
+            .answer_parts
+            .as_ref()
+            .is_some_and(|ids| ids.len() > 1)
+            .then_some((i, live))
     }
 
     /// Whether stored row `row` is an answer of the turn the chat is still
@@ -131,27 +177,6 @@ impl ChatStore {
         Some(group.parts().first().cloned().unwrap_or(id))
     }
 
-    /// The newest answer's words with `live_text` in the place of its part
-    /// `live_id` (Continue Response writing it), when that part is one of
-    /// an answer of several messages: the other parts keep their own.
-    pub(super) fn newest_answer_with(&self, live_id: &str, live_text: &str) -> Option<String> {
-        let (_, AnswerGroup::Owner { ids, .. }) = self.newest_answer()? else {
-            return None;
-        };
-        if !ids.iter().any(|id| id == live_id) {
-            return None;
-        }
-        let words: Vec<String> = ids
-            .iter()
-            .map(|id| match self.messages().iter().find(|m| &m.id == id) {
-                _ if id == live_id => live_text.trim().to_string(),
-                Some(m) => words(m).0,
-                None => String::new(),
-            })
-            .collect();
-        Some(joined(words.iter().map(String::as_str)))
-    }
-
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,
     /// never the drawn form, which escapes them and links their citations),
     /// joined in drawn order; a part with none stored gives its text blocks'
@@ -175,7 +200,7 @@ impl ChatStore {
         cx.background_spawn(async move {
             let mut out = Vec::with_capacity(reads.len());
             for (read, drawn) in reads {
-                let stored = read.await.map(|s| s.trim().to_string());
+                let stored = read.await.map(|s| trim_edges(&s).to_string());
                 out.push(stored.filter(|s| !s.is_empty()).unwrap_or(drawn));
             }
             Some(joined(out.iter().map(String::as_str)))

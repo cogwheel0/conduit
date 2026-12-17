@@ -657,4 +657,32 @@ mod tests {
             RowCommand::SaveAsNote(answer_markdown(&item))
         );
     }
+
+    /// An answer whose last part, which owns its row, holds only tool work
+    /// still offers Read Aloud and Share: they act on the whole answer,
+    /// whose earlier parts have words.
+    #[test]
+    fn a_whole_answer_with_words_only_before_its_last_part_is_read_and_shared() {
+        use crate::stores::chat::{AnswerGroup, Role, RowItem};
+        use crate::views::chat::rows::{AnswerActions, RowFlags};
+
+        let item = RowItem {
+            key: "a2".into(),
+            role: Role::Assistant,
+            stored: true,
+            group: AnswerGroup::Owner {
+                ids: ["a1", "a2"].map(String::from).to_vec(),
+                text: "High water at noon.".into(),
+                markdown: "High water at noon.".into(),
+            },
+            ..Default::default()
+        };
+        let l10n = crate::l10n::L10n::new("en");
+        let offer = AnswerActions::of(&item, &RowFlags::default(), true, &l10n);
+        assert!(offer.available.contains(&ReadAloud));
+        assert_eq!(
+            offer.available.contains(&Share),
+            crate::shell::share::OFFERED
+        );
+    }
 }

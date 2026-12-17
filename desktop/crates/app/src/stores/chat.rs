@@ -3175,9 +3175,11 @@ impl ChatStore {
         if let Some(live) = &self.live
             && !live.text.is_empty()
         {
-            // Continue Response on a part of the newest answer: still whole.
-            let whole = self.newest_answer_with(&live.message_id, &live.text);
-            return Some(whole.unwrap_or_else(|| live.text.clone()));
+            // The live words, or the answer they go on in, whole.
+            return Some(match self.answer_group(Row::Live) {
+                AnswerGroup::Owner { text, .. } => text,
+                _ => live.text.clone(),
+            });
         }
         // An answer of several messages, whole.
         if let Some((_, AnswerGroup::Owner { text, .. })) = self.newest_answer()

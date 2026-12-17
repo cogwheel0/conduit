@@ -371,7 +371,7 @@ impl AnswerActions {
         if error.is_none() {
             available.push(A::Copy);
             // The main window's: its bar follows the reading.
-            if pane && !item.streaming && !answer_markdown(item).trim().is_empty() {
+            if pane && !item.streaming && !whole_markdown(item).trim().is_empty() {
                 available.push(A::ReadAloud);
             }
             if flags.can_regenerate() {
@@ -434,7 +434,7 @@ impl AnswerActions {
         {
             available.push(A::SaveAsNote);
         }
-        if share_menu && error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
+        if share_menu && error.is_none() && !whole_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
         }
         if pane && ab.delete_messages && stored && flags.can_branch {
@@ -445,7 +445,7 @@ impl AnswerActions {
             available,
             rate: error.is_none() && flags.can_branch && current && !flags.hermes,
             regenerate_with: error.is_none() && flags.can_regenerate() && !flags.hermes,
-            copy_markdown: error.is_none() || !answer_markdown(item).is_empty(),
+            copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
             copy_error: error,
         }
     }

@@ -145,6 +145,120 @@ fn copying_while_the_last_part_is_continued_keeps_the_other_parts(cx: &mut TestA
     });
 }
 
+fn delta(id: &str, text: &str) -> Event {
+    Event::TurnDelta(TurnDelta {
+        chat_id: "c1".into(),
+        message_id: id.into(),
+        text: text.into(),
+        reasoning: None,
+        append: None,
+    })
+}
+
+/// The live row Continue Response writes on in its answer's owning part is
+/// still that answer's row: it acts on every part (Copy, Regenerate from
+/// the first), the live words in the owner's place.
+#[gpui_kit::test]
+fn a_continued_owners_live_row_keeps_its_answers_parts(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+    });
+    let live = store.read_with(cx, |s, _| s.item(Row::Live).unwrap());
+    let AnswerGroup::Owner { ids, text, .. } = live.group else {
+        panic!("not its answer's owner");
+    };
+    assert_eq!(ids, ["a1", "a2", "a3"]);
+    assert_eq!(
+        text,
+        "Reading the gauge.\n\nHigh water at noon.\n\nLow water at six, and rising."
+    );
+}
+
+/// A regenerate that writes its new answer under the first part's own id,
+/// as Hermes does, is an answer of its own while it streams: Copy Last
+/// Answer gives its words alone, not joined with the parts it replaces.
+/// So in the window that asked, and in one that only hears the turn.
+#[gpui_kit::test]
+fn copying_while_an_answer_is_regenerated_under_its_first_part_gives_the_new_words(
+    cx: &mut TestAppContext,
+) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "q1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    let (asking, _) = open(&daemon, "c1", cx);
+    let (hearing, _) = open(&daemon, "c1", cx);
+    asking.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    cx.run_until_parked();
+    for store in [&asking, &hearing] {
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&delta("a1", "The gauge reads high water at one."), cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.last_reply().as_deref(),
+                Some("The gauge reads high water at one.")
+            );
+            assert_eq!(s.item(Row::Live).unwrap().group, AnswerGroup::Alone);
+        });
+    }
+}
+
+/// A part's first line keeps its indentation when the parts are joined (an
+/// indented first line is a code block); only blank edge lines and trailing
+/// spaces go.
+#[gpui_kit::test]
+fn joined_parts_keep_their_first_lines_indentation(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    let code = "\n    let tide = 6;\n    let gauge = 2;  \n";
+    messages[3].content = code.into();
+    messages[3].blocks = vec![text_block(code)];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.on::<methods::MessagesAnswerText>(move |params| {
+        let text = match params["messageId"].as_str() {
+            Some("a1") => Some(code),
+            _ => None,
+        };
+        Ok(json!({"text": text}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    const CODE: &str = "    let tide = 6;\n    let gauge = 2;";
+    let AnswerGroup::Owner { text, markdown, .. } = item(&store, 5, cx).group else {
+        panic!("not an answer's owner");
+    };
+    let whole = format!("{CODE}\n\nHigh water at noon.\n\nLow water at six.");
+    assert_eq!(
+        (text.as_str(), markdown.as_str()),
+        (whole.as_str(), whole.as_str())
+    );
+
+    let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
+    let copied = Rc::new(RefCell::new(None));
+    let weak = store.downgrade();
+    cx.update(|cx| {
+        let copied = copied.clone();
+        crate::views::chat::actions::with_stored_text(
+            &weak,
+            "a3",
+            &parts,
+            "drawn words".into(),
+            cx,
+            move |text, _| *copied.borrow_mut() = Some(text),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(copied.borrow().as_deref(), Some(whole.as_str()));
+}
+
 /// A whole answer copied as Markdown, or shared, is every part's words as
 /// stored (no escaping, no citation links), joined; a part with none stored
 /// gives its text blocks' Markdown.
