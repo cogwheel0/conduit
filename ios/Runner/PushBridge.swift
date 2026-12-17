@@ -116,6 +116,12 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
       return true
     }
     let shown = Self.fallbackPresentation(for: content)
+    // A calendar alert, maybe the start's only one: shown as the app's own
+    // reminder would be, since Dart may show nothing (in-app banners off).
+    if content.userInfo[PushUserInfoKey.alertsNatively] as? Bool == true {
+      present(shown)
+      return true
+    }
     onMain {
       guard let flutterApi = self.flutterApi else {
         present(shown)
@@ -227,9 +233,17 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
 
   /// Dart claims before it posts and again, with the same id, right after.
   /// A push the extension showed in between had no local copy to remove
-  /// yet, so the second claim removes it.
-  func claimNotification(dedupKey: String, localNotificationId: String?) throws -> Bool {
+  /// yet, so the second claim removes it. A reminder claims once per sync
+  /// with the time it alerts; false then means a push alerted instead.
+  func claimNotification(
+    dedupKey: String, localNotificationId: String?, alertsAtMillis: Int64?
+  ) throws -> Bool {
     let ledger = PushLedger(directory: try requireDirectory())
+    if let localNotificationId, let alertsAtMillis {
+      return try ledger.claimReminder(
+        dedupKey, localNotificationId: localNotificationId,
+        alertsAt: Date(timeIntervalSince1970: TimeInterval(alertsAtMillis) / 1000))
+    }
     switch try ledger.claimForApp(dedupKey, localNotificationId: localNotificationId) {
     case .claimed:
       return true
@@ -241,6 +255,11 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
       center.removeDeliveredNotifications(withIdentifiers: [localId])
       return false
     }
+  }
+
+  func releaseNotification(dedupKey: String, localNotificationId: String) throws {
+    try PushLedger(directory: try requireDirectory())
+      .releaseReminder(dedupKey, localNotificationId: localNotificationId)
   }
 
   func cancelScope(scope: String) throws {

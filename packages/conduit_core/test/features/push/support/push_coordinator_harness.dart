@@ -20,6 +20,13 @@ const _hermes = HermesPushTarget(
 // Harness
 // ---------------------------------------------------------------------------
 
+/// A subscription's reply events, which every target lists by default.
+const _replies = ['reply', 'reply_failed'];
+
+/// The kinds only an Open WebUI account subscribes to, which a Hermes
+/// connection always holds back.
+const _openWebUiOnly = ['channel', 'calendar'];
+
 /// A scheduled task's kinds, finished and failed, which come and go together.
 const _tasks = ['cron', 'cron_failed'];
 
@@ -340,7 +347,14 @@ final class _Platform implements PushPlatformPort {
   Future<bool> claimNotification(
     String dedupKey, {
     String? localNotificationId,
+    DateTime? alertsAt,
   }) async => true;
+
+  @override
+  Future<void> releaseNotification(
+    String dedupKey, {
+    required String localNotificationId,
+  }) async {}
 
   @override
   Future<void> cancelScope(String scope) async => log.add('cancelScope $scope');

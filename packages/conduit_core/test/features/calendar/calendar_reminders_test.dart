@@ -189,23 +189,6 @@ void main() {
   });
 
   group('one alert per event start', () {
-    test('a pushed alert shows unless this device\'s own reminder for it '
-        'has gone off', () {
-      final handedOver = {
-        'calendar:fired:1': _now.subtract(const Duration(minutes: 1)),
-        'calendar:pending:2': _now.add(const Duration(minutes: 1)),
-      };
-      CalendarPushAlert arrival(String key) =>
-          calendarPushAlert(key, handedOver: handedOver, now: _now);
-
-      check(arrival('calendar:fired:1')).equals(CalendarPushAlert.quiet);
-      // The push is first: shown, and the reminder waiting for it taken back.
-      check(
-        arrival('calendar:pending:2'),
-      ).equals(CalendarPushAlert.showAndCancelReminder);
-      check(arrival('calendar:other:3')).equals(CalendarPushAlert.show);
-    });
-
     test('an alert key reads back to its event and start; anything else, '
         'malformed included, to null', () {
       check(calendarAlertOf(calendarAlertDedupKey('a:b', 5)))

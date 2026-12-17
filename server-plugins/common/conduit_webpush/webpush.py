@@ -175,7 +175,7 @@ def topic(auth: bytes, dedup_key: str) -> str:
 
 TTL = {
     "reply": 86400, "reply_failed": 86400, "channel": 86400, "cron": 259200, "cron_failed": 259200,
-    "test": 300, "waiting": 86400,
+    "test": 300, "waiting": 86400, "calendar": 3600,
 }
 
 

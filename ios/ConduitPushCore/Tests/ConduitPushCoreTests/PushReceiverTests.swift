@@ -204,12 +204,147 @@ final class PushReceiverTests: XCTestCase {
     let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
 
     XCTAssertEqual(delivered.replacesLocalNotificationId, "1234")
+    // The app's copy already alerted: no sound and no banner, foreground or
+    // not (the app is not even asked about a passive push).
     XCTAssertFalse(delivered.presentation.playsSound)
+    XCTAssertTrue(delivered.presentation.quiet)
     XCTAssertNil(try repeated(receiver.receive(userInfo: userInfo(vector))).replacesLocalNotificationId)
     // The app's second claim learns its copy lost.
     XCTAssertEqual(
       try ledger.claimForApp(vector.app_dedup_key, localNotificationId: "1234"),
       .supersededByPush("1234"))
+  }
+
+  func testACalendarPushAfterItsReminderIsPassiveAndBeforeItAlerts() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
+
+    let afterReminder = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(afterReminder.replacesLocalNotificationId, "1234")
+    XCTAssertTrue(afterReminder.presentation.quiet)
+    XCTAssertFalse(afterReminder.presentation.playsSound)
+
+    // A reminder still pending: the push alerts, and the reminder goes.
+    let other = PushLedger(directory: try temporaryDirectory())
+    let early = PushReceiver(keys: keys, configStore: configStore, ledger: other)
+    XCTAssertTrue(try other.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+
+    let beforeReminder = try delivery(early.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(beforeReminder.replacesLocalNotificationId, "1234")
+    XCTAssertFalse(beforeReminder.presentation.quiet)
+    XCTAssertTrue(beforeReminder.presentation.playsSound)
+    // In the foreground too it alerts as the reminder would, not as the app
+    // chooses: it is not handed to the app, whose in-app banner may be off.
+    XCTAssertFalse(afterReminder.takesOverReminder)
+    XCTAssertTrue(beforeReminder.takesOverReminder)
+    let shown = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: beforeReminder, tapKey: nil, repeated: false)
+    XCTAssertEqual(shown[PushUserInfoKey.alertsNatively] as? Bool, true)
+    let listed = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: afterReminder, tapKey: nil, repeated: false)
+    XCTAssertNil(listed[PushUserInfoKey.alertsNatively])
+
+    // The take-over is the ledger's once the push was handed to iOS.
+    XCTAssertEqual(other.entries()[key]?.pushDelivered, false)
+    early.recordTakeOver(beforeReminder)
+    XCTAssertEqual(other.entries()[key]?.pushDelivered, true)
+  }
+
+  func testACalendarPushWithNoReminderAlertsNativelyInTheForeground() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    // No reminder for that start: this push is its only alert, so the app,
+    // whose in-app banner may be off, does not decide it.
+    let only = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let shown = PushNotificationUserInfo.decrypted(
+      userInfo(vector), delivery: only, tapKey: nil, repeated: false)
+    XCTAssertEqual(shown[PushUserInfoKey.alertsNatively] as? Bool, true)
+
+    let reply = try TestVectors.cp1Case("owui_reply")
+    try subscribe(reply)
+    let routed = PushNotificationUserInfo.decrypted(
+      userInfo(reply), delivery: try delivery(receiver.receive(userInfo: userInfo(reply))),
+      tapKey: nil, repeated: false)
+    XCTAssertNil(routed[PushUserInfoKey.alertsNatively])
+  }
+
+  func testTheExtensionUndoesAndRecordsBeforeItHandsThePushToIOS() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    let pending = PushLedger(directory: try temporaryDirectory())
+    let takesOver = PushReceiver(keys: keys, configStore: configStore, ledger: pending)
+    XCTAssertTrue(
+      try pending.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+    XCTAssertEqual(
+      try delivery(takesOver.receive(userInfo: userInfo(vector))).publishSteps,
+      [.removeLocal("1234"), .recordTakeOver, .publish])
+
+    // A reminder that already alerted: its copy goes, nothing is recorded.
+    XCTAssertTrue(
+      try ledger.claimReminder(key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+    XCTAssertEqual(
+      try delivery(receiver.receive(userInfo: userInfo(vector))).publishSteps,
+      [.removeLocal("77"), .publish])
+
+    // Nothing of the app's: only handed over.
+    let reply = try TestVectors.cp1Case("owui_reply")
+    try subscribe(reply)
+    XCTAssertEqual(try delivery(receiver.receive(userInfo: userInfo(reply))).publishSteps, [.publish])
+  }
+
+  func testACalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    // On the ledger's own clock, so no stall can move it past the lead.
+    let now = Date()
+    let ledger = PushLedger(directory: try temporaryDirectory(), now: { now })
+    let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
+
+    let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    receiver.recordTakeOver(shown)
+    // Listed quietly; the pending reminder stays, and so does its claim.
+    XCTAssertNil(shown.replacesLocalNotificationId)
+    XCTAssertTrue(shown.presentation.quiet)
+    XCTAssertFalse(shown.presentation.playsSound)
+    XCTAssertFalse(shown.takesOverReminder)
+    XCTAssertEqual(ledger.entries()[key]?.pushDelivered, false)
+  }
+
+  func testOnlyACalendarPushWithACalendarKeyMayTouchACalendarClaim() throws {
+    let record = try keys.create(scope: "owui:acct-1")
+    let calendarKey = "owui:acct-1|calendar:e1:100"
+    let chatKey = "owui:acct-1|chat:c1:m1"
+    let later = Date().addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder(calendarKey, localNotificationId: "7", alertsAt: later))
+    XCTAssertTrue(try ledger.claim(chatKey, localNotificationId: "8"))
+    let before = ledger.entries()
+
+    for plaintext in [
+      #"{"v":1,"k":"reply","dk":"calendar:e1:100","t":"Not a calendar alert"}"#,
+      #"{"v":1,"k":"calendar","dk":"chat:c1:m1","t":"Standup"}"#,
+    ] {
+      let body = try TestWebPush.encrypt(Data(plaintext.utf8), to: record)
+      let outcome = receiver.receive(
+        userInfo: ["cp": ["v": 1, "s": record.sid, "d": body.base64URLEncodedString()]])
+      XCTAssertEqual(outcome, .reject(.invalidPayload, scope: "owui:acct-1"), plaintext)
+    }
+    XCTAssertEqual(ledger.entries(), before)
+  }
+
+  func testAPushIsNotPublishedOnceItsSubscriptionIsGone() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertTrue(receiver.isStillSubscribed(delivered))
+
+    // Signed out in the app while the extension held the content.
+    try keys.delete(sid: vector.sid)
+    XCTAssertFalse(receiver.isStillSubscribed(delivered))
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {

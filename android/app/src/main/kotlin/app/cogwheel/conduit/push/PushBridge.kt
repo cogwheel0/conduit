@@ -197,11 +197,17 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
     /**
      * Dart claims before it posts and again, with the same id, right after,
      * so iOS can remove a copy a push overtook. Here the second claim only
-     * answers false: the receiver shares this in-process ledger and never
-     * takes over a key the app claimed, so there is no copy to remove.
+     * answers false: the receiver shares this in-process ledger and takes
+     * over only a reminder still pending, which it takes back itself.
      */
-    override fun claimNotification(dedupKey: String, localNotificationId: String?): Boolean =
-        PushRuntime.ledger(context).claim(dedupKey, localNotificationId)
+    override fun claimNotification(dedupKey: String, localNotificationId: String?, alertsAtMillis: Long?): Boolean {
+        val ledger = PushRuntime.ledger(context)
+        if (localNotificationId == null || alertsAtMillis == null) return ledger.claim(dedupKey, localNotificationId)
+        return ledger.claimReminder(dedupKey, localNotificationId, alertsAtMillis)
+    }
+
+    override fun releaseNotification(dedupKey: String, localNotificationId: String) =
+        PushRuntime.ledger(context).releaseReminder(dedupKey, localNotificationId)
 
     override fun cancelScope(scope: String) {
         val local = PushRuntime.ledger(context).claimsFor(scope).mapNotNull { claim ->

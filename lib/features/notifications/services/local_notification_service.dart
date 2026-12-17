@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -13,6 +15,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
+import 'package:conduit_core/features/calendar/calendar_time.dart'
+    show instantFromNanoseconds;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 
@@ -320,6 +324,7 @@ class LocalNotificationService
   @override
   Future<bool> scheduleCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -331,7 +336,7 @@ class LocalNotificationService
 
     try {
       await _plugin.zonedSchedule(
-        id: nextNotificationId(),
+        id: id,
         title: title,
         body: body,
         scheduledDate: tz.TZDateTime.from(reminder.fireAt, tz.UTC),
@@ -373,6 +378,7 @@ class LocalNotificationService
   @override
   Future<bool> postCalendarReminder(
     CalendarReminder reminder, {
+    required int id,
     required String scope,
     required String title,
     required String body,
@@ -382,7 +388,7 @@ class LocalNotificationService
     if (!_initialized) await initialize();
     try {
       await _plugin.show(
-        id: nextNotificationId(),
+        id: id,
         title: title,
         body: body,
         notificationDetails: _calendarDetails(
@@ -541,6 +547,17 @@ LocalNotificationService localNotificationService(Ref ref) {
   return service;
 }
 
+/// A pushed calendar alert's line, written here from the start it names.
+String _calendarStartsAt(AppNotification notification, AppLocalizations l10n) {
+  final alert = calendarAlertOf(notification.sourceId);
+  if (alert == null) return '';
+  final start = instantFromNanoseconds(alert.startAtNs).toLocal();
+  final clock = (ui.PlatformDispatcher.instance.alwaysUse24HourFormat
+      ? DateFormat.Hm
+      : DateFormat.jm)(l10n.localeName).format(start);
+  return l10n.calendarReminderStartsAt(clock);
+}
+
 /// The title a notification is shown with: its own, or when it has none, a
 /// waiting chat's line or the generic one, as the push receivers write them.
 String notificationDisplayTitle(
@@ -550,6 +567,7 @@ String notificationDisplayTitle(
   _ when notification.title.isNotEmpty => notification.title,
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
   NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,
+  NotificationKind.calendarAlert => l10n.calendarUntitledEvent,
   _ => l10n.notificationDefaultTitle,
 };
 
@@ -563,6 +581,7 @@ String notificationDisplayBody(
 ) => switch (notification.kind) {
   NotificationKind.chatWaiting => l10n.notificationWaitingBody,
   NotificationKind.scheduledTaskFailed => l10n.pushCronFailedBody,
+  NotificationKind.calendarAlert => _calendarStartsAt(notification, l10n),
   NotificationKind.replyFailed when notification.body.isEmpty =>
     l10n.notificationReplyFailedBody,
   _ => notification.body,

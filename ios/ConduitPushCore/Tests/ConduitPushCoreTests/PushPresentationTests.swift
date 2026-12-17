@@ -68,6 +68,24 @@ final class PushPresentationTests: XCTestCase {
     XCTAssertEqual(shown.threadIdentifier, "hermes:x|cron:a1b2c3d4e5f6")
   }
 
+  func testACalendarAlertShowsItsTitleAndWhenItStarts() throws {
+    var config = PushConfig.default
+    config.strings = [PushStrings.calendarStartsAt: "Commence à {time}"]
+    let shown = PushPresentation.make(
+      payload: try payload("owui_calendar"), scope: "owui:acct-1", config: config,
+      timeZone: TimeZone(identifier: "UTC")!, locale: Locale(identifier: "en_GB"))
+
+    XCTAssertEqual(shown.title, "Design review")
+    XCTAssertEqual(shown.body, "Commence à 09:53")
+    XCTAssertEqual(shown.threadIdentifier, "owui:acct-1|calendar:e5a9c1d0")
+
+    // Never the server's text; an untitled event, and one without a start.
+    let bare = try payload(json: #"{"v":1,"k":"calendar","dk":"c","b":"Room 4"}"#)
+    let plain = PushPresentation.make(payload: bare, scope: "s", config: .default)
+    XCTAssertEqual(plain.title, "Untitled Event")
+    XCTAssertEqual(plain.body, "")
+  }
+
   func testAFailedScheduledTaskNamesItAndSaysItFailed() throws {
     var config = PushConfig.default
     config.strings = [PushStrings.cronFailedBody: "Tâche échouée"]

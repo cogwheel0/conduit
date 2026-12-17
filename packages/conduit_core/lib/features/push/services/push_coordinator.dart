@@ -133,7 +133,9 @@ class PushCoordinator extends _$PushCoordinator {
               previous.notificationScheduledEnabled !=
                   next.notificationScheduledEnabled ||
               previous.notificationOpenWebUiScheduledEnabled !=
-                  next.notificationOpenWebUiScheduledEnabled)) {
+                  next.notificationOpenWebUiScheduledEnabled ||
+              previous.notificationCalendarEnabled !=
+                  next.notificationCalendarEnabled)) {
         _onEventsChanged();
       }
       _scheduleDisplayConfig();
@@ -2129,10 +2131,8 @@ class PushCoordinator extends _$PushCoordinator {
       enabledKinds: [
         if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
         if (app.notificationChannelEnabled) 'channel',
-        if (targets.any((t) => _eventsFor(t).contains('cron'))) ...[
-          'cron',
-          'cron_failed',
-        ],
+        for (final kind in ['cron', 'cron_failed', 'calendar'])
+          if (targets.any((t) => _eventsFor(t).contains(kind))) kind,
         'test',
         if (app.notificationWaitingEnabled) 'waiting',
       ],
@@ -2152,16 +2152,15 @@ class PushCoordinator extends _$PushCoordinator {
 
   List<String> _eventsFor(PushTarget target) {
     final app = ref.read(appSettingsProvider);
+    final openWebUi = target.kind == PushTargetKind.openWebUi;
+    bool on(NotificationKind kind) =>
+        notificationKindEnabled(kind, app, scope: target.scope);
     return [
       if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
-      if (target.kind == PushTargetKind.openWebUi &&
-          app.notificationChannelEnabled)
-        'channel',
-      if (notificationKindEnabled(
-        NotificationKind.scheduledTask,
-        app,
-        scope: target.scope,
-      )) ...['cron', 'cron_failed'],
+      if (openWebUi && app.notificationChannelEnabled) 'channel',
+      if (on(NotificationKind.scheduledTask)) ...['cron', 'cron_failed'],
+      // The account's Calendar Reminders choice, as its reminders follow.
+      if (openWebUi && on(NotificationKind.calendarAlert)) 'calendar',
     ];
   }
 

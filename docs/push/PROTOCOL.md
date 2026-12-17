@@ -57,9 +57,9 @@ The plaintext is compact UTF-8 JSON:
 | Key | Type | Meaning |
 |---|---|---|
 | `v` | int | Always `1`. Devices drop any other version. |
-| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `cron_failed` (a scheduled task's run failed; `b` is always empty), `test`, or `waiting` (a chat waits for the user's answer; `b` is always empty) |
+| `k` | string | `reply`, `reply_failed`, `channel`, `cron`, `cron_failed` (a scheduled task's run failed; `b` is always empty), `test`, `waiting` (a chat waits for the user's answer; `b` is always empty), or `calendar` (an Open WebUI calendar event's alert; `b` is always empty) |
 | `src` | string | `owui` or `hermes` |
-| `ids` | object | Any of `chat`, `msg`, `channel`, `thread`, `session`, `turn`, `job`, `run` (strings). `thread` is the message a channel thread is under, on a reply in that thread; a device that does not know it opens the channel. |
+| `ids` | object | Any of `chat`, `msg`, `channel`, `thread`, `session`, `turn`, `job`, `run`, `event`, `start` (strings). `thread` is the message a channel thread is under, on a reply in that thread; a device that does not know it opens the channel. `event` names a calendar event and `start` its occurrence's start, in Unix nanoseconds as the server stores it. |
 | `t` | string | Title, at most 100 code points. May be empty. |
 | `b` | string | Plain-text preview, at most 200 code points. May be empty. |
 | `a` | string | Optional author (channel messages), at most 64 code points |
@@ -83,6 +83,7 @@ then collapse whitespace, then cut on code points and append `…`.
 | Hermes reply or failure | `hermes:<sessionId>:<turnId>` | `hermes:<sessionId>` |
 | Hermes waiting prompt | `hermes:<sessionId>:waiting:<requestId>` | `hermes:<sessionId>` |
 | Hermes scheduled task | `cron:<jobId>:<runId>` | `cron:<jobId>` |
+| Open WebUI calendar alert | `calendar:<eventId>:<startAtNs>` (Open WebUI's own id for the alert) | `calendar:<eventId>` |
 | Open WebUI scheduled task (automation) | `cron:<automationId>:<runId>` | `cron:<automationId>` |
 | A scheduled task's failed run (`cron_failed`) | the run's own key, as above | as above |
 | Test | `test:<nonce>` | none |
@@ -119,7 +120,7 @@ bytes.
 |---|---|
 | `Content-Encoding` | `aes128gcm` |
 | `Content-Type` | `application/octet-stream` |
-| `TTL` | seconds: `reply`, `reply_failed`, `channel` and `waiting` 86400; `cron` and `cron_failed` 259200; `test` 300 |
+| `TTL` | seconds: `reply`, `reply_failed`, `channel` and `waiting` 86400; `cron` and `cron_failed` 259200; `calendar` 3600; `test` 300 |
 | `Urgency` | `high`, or `normal` for `cron` and `cron_failed` |
 | `Topic` | first 22 chars of `base64url(HMAC-SHA256(auth, dk))` |
 
@@ -246,6 +247,24 @@ the same body to it. The connector instance is the `sid`.
    instead of `b`. A `waiting` push whose `ts` is more than 15 minutes old is
    shown quietly (no sound or banner), because the prompt has most likely
    expired.
+   A `calendar` push shows its title and a line the device writes with the
+   start time from `ids.start`, as a system notification in the foreground
+   too, never left to the app's in-app banner: it may be the start's only
+   alert. The device schedules its own reminders too, and claims each one's
+   key in the shared ledger with the time the reminder alerts. A push for
+   that occurrence (step 5) after that time does not alert again, even after
+   the reminder was dismissed: iOS lists it quietly in the reminder's place,
+   and Android drops it. Nor does one within 5 seconds before that time: the
+   reminder stays pending with its claim and alerts, iOS lists the push
+   quietly beside it, and Android drops it. One earlier alerts, and the
+   device takes the pending reminder back as it shows the push. Only a
+   `calendar` push may carry a `calendar:` dedup key, and it must: a push
+   that breaks this is not shown with content. A reminder whose key a push
+   claimed first is not scheduled, and one the device takes back before it
+   alerts gives its claim back. Calendar claims are kept up to 15 days; on
+   Android they share the ledger's 2,000 entries with every other
+   notification, so one can be dropped sooner, and its occurrence may then
+   alert twice.
    The thread or group is `<scope>|<g>`, so one server can't merge its
    notifications into another account's. A tap opens the item in that account;
    on iOS the extension signs the tap so the app only acts on taps it wrote.

@@ -22,6 +22,7 @@ public struct PushPayload: Equatable {
     case cronFailed = "cron_failed"
     case test
     case waiting
+    case calendar
   }
 
   public static let version = 1
@@ -113,6 +114,9 @@ public enum PushUserInfoKey {
   public static let scope = "conduit_scope"
   /// `true` on a repeat of a notification already shown, shown again quietly.
   public static let repeated = "conduit_repeat"
+  /// Set on a calendar alert that alerts: shown as the app's own reminder
+  /// would be, never left to the app, which may show nothing.
+  public static let alertsNatively = "conduit_alerts_natively"
 }
 
 /// The relay's APNs envelope, before decryption.
@@ -208,6 +212,11 @@ public enum PushNotificationUserInfo {
     } else {
       userInfo.removeValue(forKey: PushUserInfoKey.repeated)
     }
+    if delivery.payload.kind == .calendar, !delivery.presentation.quiet, !repeated {
+      userInfo[PushUserInfoKey.alertsNatively] = true
+    } else {
+      userInfo.removeValue(forKey: PushUserInfoKey.alertsNatively)
+    }
     return userInfo
   }
 
@@ -217,6 +226,7 @@ public enum PushNotificationUserInfo {
     var userInfo = original
     userInfo.removeValue(forKey: PushUserInfoKey.tap)
     userInfo.removeValue(forKey: PushUserInfoKey.repeated)
+    userInfo.removeValue(forKey: PushUserInfoKey.alertsNatively)
     if let scope {
       userInfo[PushUserInfoKey.scope] = scope
     } else {

@@ -2306,10 +2306,11 @@ abstract class PushHostApi {
   void deleteSubscription(String sid);
   void setConfig(PlatformPushConfig config);
 
-  /// Records [dedupKey] as shown. False when a push or a local notification
-  /// already claimed it. [localNotificationId] lets a later push replace a
-  /// notification the app posted itself.
-  bool claimNotification(String dedupKey, String? localNotificationId);
+  /// Records [dedupKey] as shown, false when already claimed. A push replaces
+  /// [localNotificationId], or alerts for it before [alertsAtMillis].
+  bool claimNotification(String dedupKey, String? localNotificationId, int? alertsAtMillis);
+  /// Gives back the app's claim under [localNotificationId]: it never alerted.
+  void releaseNotification(String dedupKey, String localNotificationId);
 
   /// Removes delivered notifications of [scope], or of the thread it names.
   void cancelScope(String scope);
@@ -2317,8 +2318,7 @@ abstract class PushHostApi {
   /// The push notification that launched the app, once.
   PlatformPushTap? takeLaunchTap();
 
-  /// Test nonces the extension or receiver decrypted for [sid] since the last
-  /// call.
+  /// Test nonces the extension or receiver decrypted for [sid] since last call.
   List<String> takeVerifiedNonces(String sid);
 
   /// Installed UnifiedPush distributors (package names). Android only.
