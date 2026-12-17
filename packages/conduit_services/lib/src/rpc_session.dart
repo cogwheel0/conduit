@@ -59,6 +59,7 @@ import 'folder_settings_service.dart';
 import 'integrations_service.dart';
 import 'memories_service.dart';
 import 'notifications_service.dart';
+import 'subscribe_replay.dart';
 import 'admin_service.dart';
 import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
@@ -499,24 +500,13 @@ class RpcSession {
       // and what a client that lost its place asks for by subscribing again.
       _frames?.clear();
       final previous = _events.subscribe(sessionId, subscription);
-      // A window that opens while a question is waiting sees it too.
-      // Otherwise a tool approval asked before the window existed could
-      // only be answered by one that no longer does.
-      for (final request in _uiRequests?.pending ?? const <UiRequest>[]) {
-        _events.emitTo(sessionId, ConduitEventSpecs.uiRequest, request);
-      }
-      for (final request in _handoff?.pending ?? const <HandoffRequest>[]) {
-        _events.emitTo(sessionId, ConduitEventSpecs.handoffRequested, request);
-      }
-      // And the Open WebUI chats still waiting, to alert in as it alerts for
-      // the questions above.
-      for (final notice in _notifications?.waiting ?? const <WaitingNotice>[]) {
-        _events.emitTo(
-          sessionId,
-          ConduitEventSpecs.notificationsWaiting,
-          notice,
-        );
-      }
+      sendStillOpen(
+        _events,
+        sessionId,
+        questions: _uiRequests,
+        handoffs: _handoff,
+        notifications: _notifications,
+      );
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
       // A session that holds each answer from its frames subscribes again to
