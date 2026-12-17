@@ -25,9 +25,9 @@ sealed class WaitingPromptChange {
   final String key;
 }
 
-/// Prompt [key] opened in chat [chatId] of [scope]: an Open WebUI or Direct
-/// chat's id, a Hermes session's id. [group] is the chat's notification
-/// group, so an alert threads with its replies.
+/// Prompt [key] opened in chat [chatId] of [scope]: an Open WebUI, LibreChat
+/// or Direct chat's id, a Hermes session's id. [group] is the chat's
+/// notification group, so an alert threads with its replies.
 final class WaitingPromptOpened extends WaitingPromptChange {
   const WaitingPromptOpened(
     super.key, {
