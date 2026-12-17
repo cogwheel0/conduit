@@ -8,8 +8,10 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// authority runs a desktop-mode chat as a `local` session like Hermes
 /// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
 /// an Open WebUI chat is never watched: that chat's server notifies about
-/// it, and it is not announced here either. Nor is a voice call's turn
-/// ([voiceCall]): its reply is spoken in the call, and must not also notify.
+/// it, and it is not announced here either. Nor does a voice call's turn
+/// ([voiceCall]) set one: its reply is spoken in the call. A watch an
+/// earlier turn set still covers the session until it runs out (the plugin
+/// can't end one), and a `mobile` session notifies without one.
 ///
 /// With a [cancelToken] (a turn about to start its run) it also waits, at
 /// most [kHermesFirstWatchWait], for push to say the plugin took the watch
