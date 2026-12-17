@@ -34,6 +34,9 @@ pub struct Line {
     /// A message the server wrote: its first row, which the line reads as
     /// the transcript draws it.
     pub server: Option<ServerWrittenRowDto>,
+    /// A message the server wrote, rows or none: named by no one, as its
+    /// rows are.
+    pub written: bool,
     pub preview: String,
     pub model: Option<String>,
     /// On the branch the transcript shows.
@@ -85,11 +88,13 @@ pub fn outline(tree: &ChatTree) -> Vec<Line> {
             .get(&Some(n.id.as_str()))
             .cloned()
             .unwrap_or_default();
+        let written = n.server_written.is_some() || !n.server_rows.is_empty();
         out.push(Line {
             id: n.id.clone(),
             depth,
-            user: n.role == "user" && n.server_rows.is_empty(),
+            user: n.role == "user" && !written,
             server: n.server_rows.first().cloned(),
+            written,
             preview: one_line(&n.preview, 140),
             model: n.model.clone(),
             current: current.contains(&n.id),
@@ -224,7 +229,8 @@ impl Render for BranchesSheet {
                         .as_ref()
                         .map(|row| one_line(&super::server_rows::line_text(row, &l10n), 140));
                     let preview = server.clone().unwrap_or_else(|| line.preview.clone());
-                    let who = if server.is_some() {
+                    // The server's lines name no one: its rows, or its first line.
+                    let who = if line.written {
                         String::new()
                     } else if line.user {
                         l10n.you()
@@ -234,7 +240,7 @@ impl Render for BranchesSheet {
                             .map(|m| self.names.get(m).cloned().unwrap_or(m.clone()))
                             .unwrap_or_default()
                     };
-                    let spoken = match (server.is_some(), line.current) {
+                    let spoken = match (line.written, line.current) {
                         (true, true) => format!("{preview}. {}", l10n.desktop_branches_current()),
                         (true, false) => preview.clone(),
                         (false, true) => {
@@ -347,6 +353,7 @@ mod tests {
             timestamp_ms: at,
             model: (role == "assistant").then(|| "fake-model".into()),
             server_rows: vec![],
+            server_written: None,
         }
     }
 
@@ -371,20 +378,26 @@ mod tests {
                     ..node("s1", Some("a1"), "user", 3)
                 },
                 node("a2", Some("s1"), "assistant", 4),
+                // One the server wrote that no row reads: the mark says so.
+                ChatTreeNode {
+                    server_written: Some(conduit_protocol::ServerWrittenKind::Subagent),
+                    ..node("x1", Some("a2"), "user", 5)
+                },
             ],
-            current_id: Some("a2".into()),
+            current_id: Some("x1".into()),
         };
         let got: Vec<_> = outline(&tree)
             .into_iter()
-            .map(|l| (l.id, l.user, l.server))
+            .map(|l| (l.id, l.user, l.written, l.server))
             .collect();
         assert_eq!(
             got,
             vec![
-                ("q1".to_string(), true, None),
-                ("a1".to_string(), false, None),
-                ("s1".to_string(), false, Some(report)),
-                ("a2".to_string(), false, None),
+                ("q1".to_string(), true, false, None),
+                ("a1".to_string(), false, false, None),
+                ("s1".to_string(), false, true, Some(report)),
+                ("a2".to_string(), false, false, None),
+                ("x1".to_string(), false, true, None),
             ]
         );
     }
