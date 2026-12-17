@@ -2,25 +2,28 @@ import '../../../models/chat_message.dart';
 
 /// The messages Open WebUI's server writes into a chat itself, with
 /// `role: user` and `meta.internal: true`: a background sub-agent's report,
-/// a timer that fired, a message another chat sent. Its web client draws
-/// each as a quiet row instead of the user's bubble (`isInternalMessage`,
-/// `SubagentResultRow`, `TimerRow`, `ChatMessageRow`).
-enum ServerWrittenKind { subagent, timer, message }
+/// a timer that fired, a message another chat sent, a command that outlived
+/// its tool call (0.14.0). Its web client draws each as a quiet row instead
+/// of the user's bubble (`isInternalMessage`, `SubagentResultRow`,
+/// `TimerRow`, `ChatMessageRow`, `ProcessResultRow`).
+enum ServerWrittenKind { subagent, timer, message, process }
 
 /// How a sub-agent's run ended, by its report's `Status:` line, as the web
 /// client words it: `completed` finished, `interrupted` stopped, anything
-/// else failed.
+/// else failed. A command's: exit code 0 finished, any other failed; none
+/// when its stream was lost.
 enum SubAgentOutcome { finished, stopped, failed }
 
 /// The kind of a message with [role] and Open WebUI [meta], when the server
 /// wrote it: the web client's `isInternalMessage` (`meta.internal` and one
-/// of the three types). Null for every other message.
+/// of the four types). Null for every other message.
 ServerWrittenKind? serverWrittenKindOf(String role, Object? meta) {
   if (role != 'user' || meta is! Map || meta['internal'] != true) return null;
   return switch (meta['type']) {
     'subagent' => ServerWrittenKind.subagent,
     'timer' => ServerWrittenKind.timer,
     'message' => ServerWrittenKind.message,
+    'process' => ServerWrittenKind.process,
     _ => null,
   };
 }
@@ -38,18 +41,20 @@ final class ServerWrittenRow {
 
   final ServerWrittenKind kind;
 
-  /// A sub-agent's: how its run ended. Null for the other kinds.
+  /// A sub-agent's or a command's: how its run ended ([SubAgentOutcome]).
+  /// Null for the other kinds, and for a command whose stream was lost.
   final SubAgentOutcome? outcome;
 
-  /// A sub-agent's title (else its task), or the title of the chat a message
-  /// came from. Empty for a timer.
+  /// A sub-agent's title (else its task), the title of the chat a message
+  /// came from, or a command as it was run. Empty for a timer.
   final String title;
 
-  /// A sub-agent's duration, as the report writes it (`12.3s`).
+  /// A sub-agent's duration, as the report writes it (`12.3s`); a failed
+  /// command's exit code.
   final String duration;
 
   /// What opens under the row: a sub-agent's result or a message, as
-  /// markdown; a timer's prompt, as plain text.
+  /// markdown; a timer's prompt, or a command's output, as plain text.
   final String body;
 
   @override
@@ -81,7 +86,24 @@ List<ServerWrittenRow>? serverWrittenRows(ChatMessage message) {
     kind,
     message.content,
     chats: message.serverWrittenChats ?? const <String, String>{},
+    processes: message.serverWrittenProcesses ?? const <String>[],
   );
+}
+
+/// The process of each command a `process` message reports, in order, from
+/// its [meta] as Open WebUI writes it (`process_id`, or `process_ids` on a
+/// merged message); null for any other message, or with none.
+List<String>? serverWrittenProcessesOf(String role, Object? meta) {
+  if (serverWrittenKindOf(role, meta) != ServerWrittenKind.process) {
+    return null;
+  }
+  meta as Map;
+  final ids = [
+    if (meta['process_id'] case final String id) id,
+    if (meta['process_ids'] case final List<Object?> ids)
+      ...ids.whereType<String>(),
+  ];
+  return ids.isEmpty ? null : ids;
 }
 
 /// The chat each report's delegation ran in, from a sub-agent message's
@@ -106,17 +128,20 @@ Map<String, String>? serverWrittenChatsOf(String role, Object? meta) {
 }
 
 /// The rows [content] holds for a message of [kind]; null when it does not
-/// read as one. [chats] is a sub-agent message's [serverWrittenChatsOf].
+/// read as one. [chats] is a sub-agent message's [serverWrittenChatsOf],
+/// [processes] a command message's [serverWrittenProcessesOf].
 List<ServerWrittenRow>? serverWrittenRowsOf(
   ServerWrittenKind kind,
   String content, {
   Map<String, String> chats = const <String, String>{},
+  List<String> processes = const <String>[],
 }) => switch (kind) {
   ServerWrittenKind.subagent => _subAgentReports(content, chats),
   ServerWrittenKind.timer => [
     ServerWrittenRow(kind: ServerWrittenKind.timer, body: content.trim()),
   ],
   ServerWrittenKind.message => _messages(content),
+  ServerWrittenKind.process => _commands(content, processes),
 };
 
 final RegExp _reportHeader = RegExp(
@@ -215,4 +240,61 @@ List<ServerWrittenRow>? _messages(String content) {
         body: match.group(3)!,
       ),
   ];
+}
+
+final RegExp _commandHeader = RegExp(
+  r'^\[BACKGROUND PROCESS COMPLETE - (.*)\]$',
+  multiLine: true,
+);
+
+// What insert_process_message (0.14.0) writes under a command's header, up to
+// its output: a sentence, `Command: <command>` (which may run over several
+// lines), `Status: <status>   Exit code: <code>` or, when the stream was
+// lost, `Status: unknown`, `Log: <path>` and `--- OUTPUT ---`.
+final RegExp _commandRecord = RegExp(
+  r'\n[^\n]*\nCommand: ([\s\S]*?)\n'
+  r'Status: (\S+)(?:[ \t]+Exit code: (\S*))?[ \t]*\n'
+  r'Log: [^\n]*\n--- OUTPUT ---(?:\n|$)',
+);
+
+/// The commands in a `process` message, as `ProcessResultRow.svelte` reads
+/// them, one per `[BACKGROUND PROCESS COMPLETE - <process>]` header. Only a
+/// header naming one of [processes], the message's own, starts a command:
+/// the output under one is a program's, and may print lines just like it
+/// (the web splits at any). Null unless the message is those commands, one
+/// for each of [processes] in order, each with its record.
+List<ServerWrittenRow>? _commands(String content, List<String> processes) {
+  final headers = [
+    for (final header in _commandHeader.allMatches(content))
+      if (processes.contains(header.group(1)!.trim())) header,
+  ];
+  if (headers.length != processes.length ||
+      headers.isEmpty ||
+      content.substring(0, headers.first.start).trim().isNotEmpty) {
+    return null;
+  }
+  final commands = <ServerWrittenRow>[];
+  for (final (i, header) in headers.indexed) {
+    if (header.group(1)!.trim() != processes[i]) return null;
+    final end = i + 1 < headers.length ? headers[i + 1].start : content.length;
+    final report = content.substring(header.end, end);
+    final record = _commandRecord.matchAsPrefix(report);
+    if (record == null) return null;
+    final exitCode = record.group(3) ?? '';
+    final outcome = record.group(2) == 'unknown'
+        ? null
+        : exitCode == '0'
+        ? SubAgentOutcome.finished
+        : SubAgentOutcome.failed;
+    commands.add(
+      ServerWrittenRow(
+        kind: ServerWrittenKind.process,
+        outcome: outcome,
+        title: record.group(1)!.trim(),
+        duration: outcome == SubAgentOutcome.failed ? exitCode : '',
+        body: report.substring(record.end).trimRight(),
+      ),
+    );
+  }
+  return commands;
 }

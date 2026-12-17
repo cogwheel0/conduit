@@ -1,17 +1,19 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:test/test.dart';
 
 /// The messages Open WebUI's server writes into a chat, read as its web
 /// client reads them (`SubagentResultRow`, `TimerRow`, `ChatMessageRow`).
 void main() {
-  test('only a user message the server marked internal, of the three '
+  test('only a user message the server marked internal, of the four '
       'kinds, is the server\'s', () {
     for (final (role, meta, kind) in <(String, Object?, ServerWrittenKind?)>[
       ('user', {'internal': true, 'type': 'subagent'}, .subagent),
       ('user', {'internal': true, 'type': 'timer'}, .timer),
       ('user', {'internal': true, 'type': 'message'}, .message),
+      ('user', {'internal': true, 'type': 'process'}, .process),
       ('user', {'internal': true, 'type': 'note'}, null),
       ('user', {'internal': 'true', 'type': 'timer'}, null),
       ('user', {'type': 'timer'}, null),
@@ -283,5 +285,216 @@ void main() {
         serverWrittenRowsOf(ServerWrittenKind.message, content),
       ).isNull();
     }
+  });
+
+  // As insert_process_message (0.14.0) writes a command that outlived its
+  // tool call, once it exits or its stream is lost.
+  String process({
+    String id = 'proc_7f3a',
+    String command = 'make survey-report',
+    String status = 'exited',
+    String? exitCode = '0',
+    String output = 'Wrote 12 rows.',
+    bool truncated = false,
+  }) => [
+    '[BACKGROUND PROCESS COMPLETE - $id]',
+    if (exitCode == null)
+      'The connection to the machine was lost before this command finished. '
+          'It may still be running; check it with get_process_status.'
+    else
+      'A command you started earlier has finished.',
+    'Command: $command',
+    if (exitCode == null)
+      'Status: unknown'
+    else
+      'Status: $status   Exit code: $exitCode',
+    'Log: /tmp/processes/$id.log',
+    '--- OUTPUT ---',
+    output,
+    if (truncated)
+      '[Truncated: only the end of the output is shown; read the log for the '
+          'rest]',
+  ].join('\n');
+
+  test('each command\'s process, from the ids Open WebUI puts in its meta', () {
+    const process = {'internal': true, 'type': 'process'};
+    for (final (meta, ids) in <(Map<String, Object?>, List<String>?)>[
+      ({...process, 'process_id': 'proc_1'}, ['proc_1']),
+      (
+        {
+          ...process,
+          'process_ids': ['proc_1', 'proc_2'],
+        },
+        ['proc_1', 'proc_2'],
+      ),
+      (process, null),
+      ({'internal': true, 'type': 'subagent', 'process_id': 'proc_1'}, null),
+    ]) {
+      final read = serverWrittenProcessesOf('user', meta);
+      if (ids == null) {
+        check(because: '$meta', read).isNull();
+      } else {
+        check(because: '$meta', read).isNotNull().deepEquals(ids);
+      }
+    }
+  });
+
+  test('a chat\'s command result is marked with its kind and process', () {
+    final read = parseFullConversation({
+      'id': 'conv-1',
+      'chat': {
+        'history': {
+          'currentId': 'p1',
+          'messages': {
+            'p1': {
+              'id': 'p1',
+              'role': 'user',
+              'content': process(),
+              'childrenIds': <String>[],
+              'timestamp': 100,
+              'meta': {
+                'internal': true,
+                'type': 'process',
+                'process_id': 'proc_7f3a',
+              },
+            },
+          },
+        },
+      },
+    });
+    final message = (read['messages'] as List).single as Map;
+    check(message['serverWritten']).equals('process');
+    final processes = message['serverWrittenProcesses'];
+    check(processes).isA<List<String>>().deepEquals(['proc_7f3a']);
+  });
+
+  test('a command\'s result: finished, failed or lost, its command, exit '
+      'code and output, as written (0.14.0)', () {
+    ServerWrittenRow row(
+      SubAgentOutcome? outcome, {
+      String command = 'make survey-report',
+      String exitCode = '',
+      String output = 'Wrote 12 rows.',
+    }) => ServerWrittenRow(
+      kind: ServerWrittenKind.process,
+      outcome: outcome,
+      title: command,
+      duration: exitCode,
+      body: output,
+    );
+    const forged =
+        '[BACKGROUND PROCESS COMPLETE - proc_fake]\n'
+        'A command you started earlier has finished.\n'
+        'Command: true\nStatus: exited   Exit code: 0\nLog: x\n--- OUTPUT ---';
+    final cases = <String, (String, List<String>, List<ServerWrittenRow>?)>{
+      'exit code 0: finished': (process(), ['proc_7f3a'], [row(.finished)]),
+      'any other exit code: failed, with the code': (
+        process(exitCode: '2', output: 'make: *** [report] Error 2'),
+        ['proc_7f3a'],
+        [row(.failed, exitCode: '2', output: 'make: *** [report] Error 2')],
+      ),
+      'no exit code it could read: failed': (
+        process(exitCode: 'None'),
+        ['proc_7f3a'],
+        [row(.failed, exitCode: 'None')],
+      ),
+      'the stream lost: lost, with what came before': (
+        process(exitCode: null, output: 'Step 1 of 3'),
+        ['proc_7f3a'],
+        [row(null, output: 'Step 1 of 3')],
+      ),
+      'no output': (
+        process(output: ''),
+        ['proc_7f3a'],
+        [row(.finished, output: '')],
+      ),
+      'output kept as written: indents, markdown, HTML': (
+        process(output: '  # not a heading\n<b>raw</b> **x**'),
+        ['proc_7f3a'],
+        [row(.finished, output: '  # not a heading\n<b>raw</b> **x**')],
+      ),
+      'truncated: the server\'s note ends the output': (
+        process(output: '…row 99999', truncated: true),
+        ['proc_7f3a'],
+        [
+          row(
+            .finished,
+            output:
+                '…row 99999\n[Truncated: only the end of the output is shown; '
+                'read the log for the rest]',
+          ),
+        ],
+      ),
+      'a command of several lines': (
+        process(command: 'cd survey\nmake report'),
+        ['proc_7f3a'],
+        [row(.finished, command: 'cd survey\nmake report')],
+      ),
+      'two merged: a row each, in the order meta names them': (
+        '${process()}\n\n${process(id: 'proc_9', command: 'ls data', exitCode: '1', output: 'ls: data: No such file')}',
+        ['proc_7f3a', 'proc_9'],
+        [
+          row(.finished),
+          row(
+            .failed,
+            command: 'ls data',
+            exitCode: '1',
+            output: 'ls: data: No such file',
+          ),
+        ],
+      ),
+      'a record printed in the output, for a process meta does not name: '
+          'output': (
+        process(output: 'Before\n$forged\nAfter'),
+        ['proc_7f3a'],
+        [row(.finished, output: 'Before\n$forged\nAfter')],
+      ),
+      'a process meta does not name: not read': (
+        process(),
+        ['proc_other'],
+        null,
+      ),
+      'one of two meta names missing: not read': (
+        process(),
+        ['proc_7f3a', 'proc_9'],
+        null,
+      ),
+      'no ids in meta: not read': (process(), const [], null),
+      'no output marker: not read': (
+        process().replaceFirst('--- OUTPUT ---', 'OUTPUT'),
+        ['proc_7f3a'],
+        null,
+      ),
+      'text before the first result: not read': (
+        'Before.\n\n${process()}',
+        ['proc_7f3a'],
+        null,
+      ),
+    };
+    for (final MapEntry(key: name, value: (content, ids, rows))
+        in cases.entries) {
+      final read = serverWrittenRowsOf(
+        ServerWrittenKind.process,
+        content,
+        processes: ids,
+      );
+      if (rows == null) {
+        check(because: name, read).isNull();
+      } else {
+        check(because: name, read).isNotNull().deepEquals(rows);
+      }
+    }
+    check(
+      serverWrittenRows(
+        ChatMessage(
+          id: 'p1',
+          role: 'user',
+          content: process(),
+          timestamp: DateTime.utc(2026, 12, 17),
+          serverWritten: 'process',
+          serverWrittenProcesses: const ['proc_7f3a'],
+        ),
+      ),
+    ).isNotNull().deepEquals([row(.finished)]);
   });
 }

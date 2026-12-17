@@ -592,6 +592,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Podagent zastaven"),
         "subAgentFailed": .text("Podagent selhal"),
         "chatTimer": .text("Časovač"),
+        "commandFinished": .text("Příkaz dokončen"),
+        "commandFailed": .text("Příkaz selhal"),
+        "commandLost": .text("Spojení s příkazem ztraceno"),
+        "commandNoOutput": .text("Žádný výstup"),
       ])
     case "de":
       return (.oneOther, [
@@ -1174,6 +1178,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Sub-Agent gestoppt"),
         "subAgentFailed": .text("Sub-Agent fehlgeschlagen"),
         "chatTimer": .text("Timer"),
+        "commandFinished": .text("Befehl abgeschlossen"),
+        "commandFailed": .text("Befehl fehlgeschlagen"),
+        "commandLost": .text("Verbindung zum Befehl verloren"),
+        "commandNoOutput": .text("Keine Ausgabe"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1756,6 +1764,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Subagente detenido"),
         "subAgentFailed": .text("Subagente con error"),
         "chatTimer": .text("Temporizador"),
+        "commandFinished": .text("Comando terminado"),
+        "commandFailed": .text("Comando con error"),
+        "commandLost": .text("Comando perdido"),
+        "commandNoOutput": .text("Sin salida"),
       ])
     case "fr":
       return (.french, [
@@ -2338,6 +2350,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Sous-agent arrêté"),
         "subAgentFailed": .text("Échec du sous-agent"),
         "chatTimer": .text("Minuteur"),
+        "commandFinished": .text("Commande terminée"),
+        "commandFailed": .text("Échec de la commande"),
+        "commandLost": .text("Commande perdue"),
+        "commandNoOutput": .text("Aucune sortie"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2920,6 +2936,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Sottoagente interrotto"),
         "subAgentFailed": .text("Sottoagente non riuscito"),
         "chatTimer": .text("Timer"),
+        "commandFinished": .text("Comando completato"),
+        "commandFailed": .text("Comando non riuscito"),
+        "commandLost": .text("Comando perso"),
+        "commandNoOutput": .text("Nessun output"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3502,6 +3522,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("サブエージェント停止"),
         "subAgentFailed": .text("サブエージェント失敗"),
         "chatTimer": .text("タイマー"),
+        "commandFinished": .text("コマンド完了"),
+        "commandFailed": .text("コマンド失敗"),
+        "commandLost": .text("コマンドとの接続切れ"),
+        "commandNoOutput": .text("出力なし"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4084,6 +4108,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("하위 에이전트 중지됨"),
         "subAgentFailed": .text("하위 에이전트 실패"),
         "chatTimer": .text("타이머"),
+        "commandFinished": .text("명령 완료"),
+        "commandFailed": .text("명령 실패"),
+        "commandLost": .text("명령 연결 끊김"),
+        "commandNoOutput": .text("출력 없음"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4666,6 +4694,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Subagent gestopt"),
         "subAgentFailed": .text("Subagent mislukt"),
         "chatTimer": .text("Timer"),
+        "commandFinished": .text("Opdracht voltooid"),
+        "commandFailed": .text("Opdracht mislukt"),
+        "commandLost": .text("Opdracht kwijt"),
+        "commandNoOutput": .text("Geen uitvoer"),
       ])
     case "pl":
       return (.polish, [
@@ -5248,6 +5280,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Podagent zatrzymany"),
         "subAgentFailed": .text("Podagent zakończył pracę z błędem"),
         "chatTimer": .text("Minutnik"),
+        "commandFinished": .text("Polecenie zakończone"),
+        "commandFailed": .text("Polecenie zakończyło się błędem"),
+        "commandLost": .text("Utracono połączenie z poleceniem"),
+        "commandNoOutput": .text("Brak wyjścia"),
       ])
     case "ru":
       return (.russian, [
@@ -5830,6 +5866,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Субагент остановлен"),
         "subAgentFailed": .text("Сбой субагента"),
         "chatTimer": .text("Таймер"),
+        "commandFinished": .text("Команда завершена"),
+        "commandFailed": .text("Сбой команды"),
+        "commandLost": .text("Связь с командой потеряна"),
+        "commandNoOutput": .text("Нет вывода"),
       ])
     case "sk":
       return (.czech, [
@@ -6412,6 +6452,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Podagent zastavený"),
         "subAgentFailed": .text("Podagent zlyhal"),
         "chatTimer": .text("Časovač"),
+        "commandFinished": .text("Príkaz dokončený"),
+        "commandFailed": .text("Príkaz zlyhal"),
+        "commandLost": .text("Spojenie s príkazom stratené"),
+        "commandNoOutput": .text("Žiadny výstup"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6994,6 +7038,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("子代理已停止"),
         "subAgentFailed": .text("子代理失败"),
         "chatTimer": .text("定时器"),
+        "commandFinished": .text("命令已完成"),
+        "commandFailed": .text("命令失败"),
+        "commandLost": .text("命令连接已断开"),
+        "commandNoOutput": .text("无输出"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7576,6 +7624,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("子代理已停止"),
         "subAgentFailed": .text("子代理失敗"),
         "chatTimer": .text("計時器"),
+        "commandFinished": .text("指令已完成"),
+        "commandFailed": .text("指令失敗"),
+        "commandLost": .text("指令連線已中斷"),
+        "commandNoOutput": .text("無輸出"),
       ])
     default:
       return (.oneOther, [
@@ -8158,6 +8210,10 @@ extension ConduitStrings {
         "subAgentStopped": .text("Sub-agent stopped"),
         "subAgentFailed": .text("Sub-agent failed"),
         "chatTimer": .text("Timer"),
+        "commandFinished": .text("Command finished"),
+        "commandFailed": .text("Command failed"),
+        "commandLost": .text("Command lost"),
+        "commandNoOutput": .text("No output"),
       ])
     }
   }
@@ -8687,6 +8743,10 @@ extension ConduitStrings {
     ("subAgentStopped", \.subAgentStopped),
     ("subAgentFailed", \.subAgentFailed),
     ("chatTimer", \.chatTimer),
+    ("commandFinished", \.commandFinished),
+    ("commandFailed", \.commandFailed),
+    ("commandLost", \.commandLost),
+    ("commandNoOutput", \.commandNoOutput),
   ]
 
   /// Archived
@@ -11695,4 +11755,24 @@ extension ConduitStrings {
   ///
   /// A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI).
   public var chatTimer: String { self.table.text("chatTimer") }
+
+  /// Command finished
+  ///
+  /// A line in a chat: a command the model started in the background exited with code 0, followed by the command (Open WebUI).
+  public var commandFinished: String { self.table.text("commandFinished") }
+
+  /// Command failed
+  ///
+  /// A line in a chat: a command the model started in the background exited with an error, followed by the command and its exit code (Open WebUI).
+  public var commandFailed: String { self.table.text("commandFailed") }
+
+  /// Command lost
+  ///
+  /// A line in a chat: the server lost its connection to a command the model started in the background before it finished, so how it ended is not known; it may still be running. Followed by the command (Open WebUI).
+  public var commandLost: String { self.table.text("commandLost") }
+
+  /// No output
+  ///
+  /// Shown under an opened command line in a chat when the command printed nothing (Open WebUI).
+  public var commandNoOutput: String { self.table.text("commandNoOutput") }
 }

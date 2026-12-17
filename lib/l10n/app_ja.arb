@@ -7422,5 +7422,9 @@
   "subAgentFinished": "サブエージェント完了",
   "subAgentStopped": "サブエージェント停止",
   "subAgentFailed": "サブエージェント失敗",
-  "chatTimer": "タイマー"
+  "chatTimer": "タイマー",
+  "commandFinished": "コマンド完了",
+  "commandFailed": "コマンド失敗",
+  "commandLost": "コマンドとの接続切れ",
+  "commandNoOutput": "出力なし"
 }

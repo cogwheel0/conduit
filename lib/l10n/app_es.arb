@@ -5597,5 +5597,9 @@
   "subAgentFinished": "Subagente terminado",
   "subAgentStopped": "Subagente detenido",
   "subAgentFailed": "Subagente con error",
-  "chatTimer": "Temporizador"
+  "chatTimer": "Temporizador",
+  "commandFinished": "Comando terminado",
+  "commandFailed": "Comando con error",
+  "commandLost": "Comando perdido",
+  "commandNoOutput": "Sin salida"
 }

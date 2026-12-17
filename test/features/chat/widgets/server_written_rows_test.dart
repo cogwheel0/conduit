@@ -97,4 +97,40 @@ void main() {
     check(find.textContaining('Anemones close', findRichText: true).evaluate())
         .isNotEmpty();
   });
+
+  testWidgets('a command\'s result is a quiet line with its exit code, that '
+      'opens to its output as written, or No output', (tester) async {
+    await _pump(
+      tester,
+      const ServerWrittenRows(
+        rows: [
+          ServerWrittenRow(
+            kind: ServerWrittenKind.process,
+            outcome: SubAgentOutcome.failed,
+            title: 'cd survey\nmake report',
+            duration: '2',
+            body: '**not bold** [not a link](https://example.test/x)',
+          ),
+          ServerWrittenRow(
+            kind: ServerWrittenKind.process,
+            title: 'tail -f log',
+          ),
+        ],
+      ),
+    );
+    final failed = find.textContaining(
+      'Command failed · cd survey make report · 2',
+    );
+    final lost = find.textContaining('Command lost · tail -f log');
+    check(failed.evaluate()).isNotEmpty();
+    check(lost.evaluate()).isNotEmpty();
+
+    await tester.tap(failed);
+    await tester.tap(lost);
+    await tester.pumpAndSettle();
+    check(
+      find.text('**not bold** [not a link](https://example.test/x)').evaluate(),
+    ).isNotEmpty();
+    check(find.text('No output').evaluate()).isNotEmpty();
+  });
 }

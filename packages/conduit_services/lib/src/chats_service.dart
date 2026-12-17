@@ -54,6 +54,7 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show
         serverWrittenChatsOf,
         serverWrittenKindOf,
+        serverWrittenProcessesOf,
         serverWrittenRows,
         serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
@@ -1655,6 +1656,7 @@ final class ChatsService {
               kind,
               content,
               chats: serverWrittenChatsOf(role, meta) ?? const {},
+              processes: serverWrittenProcessesOf(role, meta) ?? const [],
             ),
           );
   }

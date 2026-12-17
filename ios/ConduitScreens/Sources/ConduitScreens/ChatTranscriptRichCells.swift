@@ -193,6 +193,18 @@
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    /// A program's output: the same text, in the subheadline style's size
+    /// and a fixed width, scaled with Dynamic Type from its standard size.
+    static func output() -> SummaryText {
+      let text = SummaryText(frame: .zero, textContainer: nil)
+      let standard = UIFont.preferredFont(
+        forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+      if let fixed = standard.fontDescriptor.withDesign(.monospaced) {
+        text.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: UIFont(descriptor: fixed, size: 0))
+      }
+      return text
+    }
   }
 
   // MARK: Embeds

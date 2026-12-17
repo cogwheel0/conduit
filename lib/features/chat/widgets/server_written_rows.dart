@@ -11,15 +11,16 @@ import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 
 /// What the transcript draws for [message] in place of the user's bubble
 /// when Open WebUI's server wrote it (a sub-agent's report, a timer that
-/// fired, a message another chat sent); null for any other message.
+/// fired, a message another chat sent, a command's result); null for any
+/// other message.
 Widget? serverWrittenRowsFor(ChatMessage message) {
   final rows = serverWrittenRows(message);
   return rows == null ? null : ServerWrittenRows(rows: rows);
 }
 
 /// A message Open WebUI's server wrote, as its web client draws it: a quiet
-/// line for each report, timer or message, collapsed, that opens to what it
-/// holds. It offers no action.
+/// line for each report, timer, message or command, collapsed, that opens to
+/// what it holds. It offers no action.
 class ServerWrittenRows extends StatelessWidget {
   const ServerWrittenRows({super.key, required this.rows, this.onLinkTap});
 
@@ -80,13 +81,23 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
       ].join(' · '),
       ServerWrittenKind.timer => '${l10n.chatTimer} · ${oneLine(row.body)}',
       ServerWrittenKind.message => '${row.title} · ${oneLine(row.body)}',
+      ServerWrittenKind.process => [
+        switch (row.outcome) {
+          SubAgentOutcome.finished => l10n.commandFinished,
+          null => l10n.commandLost,
+          _ => l10n.commandFailed,
+        },
+        oneLine(row.title),
+        if (row.duration.isNotEmpty) row.duration,
+      ].join(' · '),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final row = widget.row;
-    final opens = row.body.trim().isNotEmpty;
+    final command = row.kind == ServerWrittenKind.process;
+    final opens = command || row.body.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.xs),
       child: Column(
@@ -124,12 +135,20 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
           if (_open)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
-              child: row.kind == ServerWrittenKind.timer
-                  ? Text(row.body)
-                  : ConduitMarkdownWidget(
-                      data: row.body,
-                      onLinkTap: widget.onLinkTap,
-                    ),
+              child: switch (row.kind) {
+                ServerWrittenKind.timer => Text(row.body),
+                // A program's output: as written, in a fixed width.
+                ServerWrittenKind.process => Text(
+                  row.body.isEmpty
+                      ? AppLocalizations.of(context)!.commandNoOutput
+                      : row.body,
+                  style: AppTypography.codeStyle,
+                ),
+                _ => ConduitMarkdownWidget(
+                  data: row.body,
+                  onLinkTap: widget.onLinkTap,
+                ),
+              },
             ),
         ],
       ),
