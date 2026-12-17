@@ -44,6 +44,7 @@ import 'recordings.dart';
 import 'servers.dart';
 import 'settings.dart';
 import 'settings_pages.dart';
+import 'shared_links.dart';
 import 'system.dart';
 import 'tailscale.dart';
 import 'terminal.dart';

@@ -6822,65 +6822,6 @@ pub struct ChatRef {
     pub id: String,
 }
 
-/// Params for `chats.openShared`: a link as the user pasted or clicked it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedLinkRef {
-    pub url: String,
-}
-
-/// What `chats.openShared` found for a link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SharedLinkOutcome {
-    /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
-    #[serde(rename = "opened")]
-    Opened,
-    /// The link is to a chat of the account's own that it may write in (its
-    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
-    #[serde(rename = "ownChat")]
-    OwnChat,
-    /// The server is one another of the user's accounts is on
-    /// (`SharedLinkOpened.accountId`); nothing was fetched.
-    #[serde(rename = "otherAccount")]
-    OtherAccount,
-    /// No account of the user's is on that server; nothing was fetched. The
-    /// link opens in the browser if the user asks.
-    #[serde(rename = "noAccount")]
-    NoAccount,
-    /// A value this build does not know, from a newer daemon. It decodes
-    /// only: it encodes as `"unknown"`, which the daemon refuses.
-    #[serde(other, rename = "unknown")]
-    Unknown,
-}
-
-/// Reply to `chats.openShared`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedLinkOpened {
-    pub outcome: SharedLinkOutcome,
-    /// The chat to open: a `shared:` id, or the account's own chat.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat_id: Option<String>,
-    /// The account on the link's server (`SharedLinkOutcome.otherAccount`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account_id: Option<String>,
-    /// That server's address as the user knows it (its host), for the
-    /// message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server: Option<String>,
-}
-
-/// A shared chat opened from its link (`ChatDetail.sharedLink`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedLinkChatDto {
-    /// The link it was opened from.
-    pub url: String,
-    /// Clone Chat is offered: the account may import chats.
-    #[serde(default)]
-    pub can_clone: bool,
-}
-
 /// Params for `chats.search`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17302,6 +17243,65 @@ pub struct SettingsPageAct {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPageRef {
     pub page_id: String,
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkRef {
+    pub url: String,
+}
+
+/// What `chats.openShared` found for a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SharedLinkOutcome {
+    /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
+    #[serde(rename = "opened")]
+    Opened,
+    /// The link is to a chat of the account's own that it may write in (its
+    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    #[serde(rename = "ownChat")]
+    OwnChat,
+    /// The server is one another of the user's accounts is on
+    /// (`SharedLinkOpened.accountId`); nothing was fetched.
+    #[serde(rename = "otherAccount")]
+    OtherAccount,
+    /// No account of the user's is on that server; nothing was fetched. The
+    /// link opens in the browser if the user asks.
+    #[serde(rename = "noAccount")]
+    NoAccount,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `chats.openShared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkOpened {
+    pub outcome: SharedLinkOutcome,
+    /// The chat to open: a `shared:` id, or the account's own chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// The account on the link's server (`SharedLinkOutcome.otherAccount`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// That server's address as the user knows it (its host), for the
+    /// message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// A shared chat opened from its link (`ChatDetail.sharedLink`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkChatDto {
+    /// The link it was opened from.
+    pub url: String,
+    /// Clone Chat is offered: the account may import chats.
+    #[serde(default)]
+    pub can_clone: bool,
 }
 
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
