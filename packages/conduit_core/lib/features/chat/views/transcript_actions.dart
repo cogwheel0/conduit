@@ -96,16 +96,18 @@ enum AssistantFooterAction {
 }
 
 /// A question's long-press menu, in order: Edit, Copy, Delete. None
-/// while its inline editor is open; a read-only chat offers Copy only.
-/// [allowsEdit] is [chatMessagesEditable], [deletable] is
+/// while its inline editor is open, or for a message Open WebUI's server
+/// wrote ([serverWritten]), as its web client offers none; a read-only chat
+/// offers Copy only. [allowsEdit] is [chatMessagesEditable], [deletable] is
 /// [chatMessagesDeletable].
 List<UserMessageAction> userMessageActions({
   required bool editing,
   required bool readOnly,
   required bool allowsEdit,
   required bool deletable,
+  bool serverWritten = false,
 }) {
-  if (editing) return const [];
+  if (editing || serverWritten) return const [];
   return [
     if (!readOnly && allowsEdit) UserMessageAction.edit,
     UserMessageAction.copy,

@@ -110,6 +110,20 @@ void main() {
         ]);
       });
     }
+    // The phone's bubble asks this rule itself; the native page and the Mac
+    // get no actions for such a message from the services.
+    test('question menu: a message Open WebUI\'s server wrote (a sub-agent\'s '
+        'report, a timer, another chat\'s message) offers nothing', () {
+      check(
+        userMessageActions(
+          editing: false,
+          readOnly: false,
+          allowsEdit: true,
+          deletable: true,
+          serverWritten: true,
+        ),
+      ).isEmpty();
+    });
   });
 
   group('copy text', () {

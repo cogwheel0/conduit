@@ -783,6 +783,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         readOnly: widget.readOnly,
         allowsEdit: widget.allowsEdit,
         deletable: widget.onDelete != null,
+        serverWritten: widget.message.serverWritten != null,
       ))
         switch (action) {
           UserMessageAction.edit => ConduitContextMenuAction(
