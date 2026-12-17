@@ -18,7 +18,7 @@
 //!   pushed from the system's network monitor (NWPathMonitor on the Mac,
 //!   `conduit_daemon::network` elsewhere).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -35,6 +35,7 @@ use conduit_daemon::{runtime, secrets};
 use conduit_protocol::{Event, HandshakeRequest, NetworkReport, NoParams, events, methods};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, WeakEntity};
 
+mod subscription;
 use super::files::FileAccess;
 use super::rpc::Rpc;
 use crate::shell::open_url;
@@ -546,15 +547,14 @@ impl ConnectionStore {
             );
             self.subscriptions.insert(key, (events.to_vec(), scopes));
         }
-        let mut names: BTreeSet<&'static str> = WINDOW_EVENTS.iter().copied().collect();
-        let mut all_scopes: BTreeSet<String> = BTreeSet::new();
-        for (events, scopes) in self.subscriptions.values() {
-            names.extend(events.iter().copied());
-            all_scopes.extend(scopes.iter().cloned());
-        }
-        let names: Vec<&str> = names.into_iter().collect();
-        let scopes: Vec<String> = all_scopes.into_iter().collect();
-        self.client.subscribe(&names, &scopes);
+        let all = self.subscription();
+        let names: Vec<&str> = all.events.iter().map(String::as_str).collect();
+        self.client.subscribe(&names, &all.scopes);
+    }
+
+    /// What is subscribed: every key's events and scopes.
+    pub fn subscription(&self) -> conduit_protocol::EventSubscription {
+        subscription::union(&self.subscriptions)
     }
 
     pub fn paths(&self) -> &AppPaths {

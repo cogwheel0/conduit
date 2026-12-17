@@ -8785,6 +8785,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "title": "Tide tables"
 }''',
 
+  'waitingNotice': r'''
+{
+  "key": "owui:harbour-desk:tide-tables:3",
+  "chatId": "tide-tables",
+  "open": true
+}''',
+
   'webhookDto': r'''
 {
   "id": "harbour-hooks",

@@ -80,6 +80,11 @@ abstract final class ConduitEvents {
   /// scheduled task): the window notifies as for its own (`AnswerNotice`).
   static const String notificationsAnswered = 'notifications.answered';
 
+  /// An Open WebUI chat began or stopped waiting on the user
+  /// ([WaitingNotice]). Those still open are sent again to a window that
+  /// subscribes.
+  static const String notificationsWaiting = 'notifications.waiting';
+
   /// Ask the shell to raise an OS notification.
   static const String notifyShow = 'notify.show';
 
@@ -260,6 +265,7 @@ abstract final class ConduitEvents {
     settingsInterfaceChanged,
     notificationsChanged,
     notificationsAnswered,
+    notificationsWaiting,
     queueChanged,
     messagesMerge,
     handoffRequested,

@@ -705,6 +705,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'notificationRouteParams': NotificationRouteParams.fromJson,
       'notificationRoute': NotificationRoute.fromJson,
       'answerNotice': AnswerNotice.fromJson,
+      'waitingNotice': WaitingNotice.fromJson,
       'webhookDto': WebhookDto.fromJson,
       'webhookEventDto': WebhookEventDto.fromJson,
       'webhookList': WebhookList.fromJson,

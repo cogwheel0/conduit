@@ -17,10 +17,11 @@ over that container, so the host must not run them a second time:
   `rpc.unsupported` (`Capabilities.notOffered`).
 - **Channel upkeep**: the app counts unread, applies mutes and reloads the
   list after a reconnect.
-- **Alerts**: the app's notification router alerts for channel messages and
-  answers from elsewhere, with the push ledger it shares with the
-  notification extension. The services announce neither `channels.posted` nor
-  `notifications.answered`, so a client cannot alert a second time.
+- **Alerts**: the app's notification router alerts for channel messages,
+  answers from elsewhere and Open WebUI chats waiting on the user, with the
+  push ledger it shares with the notification extension. The services
+  announce none of `channels.posted`, `notifications.answered` and
+  `notifications.waiting`, so a client cannot alert a second time.
 - **The account-change reset**: the app's root listener resets the departing
   account's state, in its own order, however the switch started.
 
