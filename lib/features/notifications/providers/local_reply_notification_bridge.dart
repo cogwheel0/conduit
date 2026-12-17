@@ -55,6 +55,7 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
         .stream
         .listen(waiting.onChange);
     ref.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+    ref.listen(libreChatWaitingPromptsProvider, (_, _) {});
     ref.onDispose(direct.cancel);
     ref.onDispose(libreChat.cancel);
     ref.onDispose(prompts.cancel);
