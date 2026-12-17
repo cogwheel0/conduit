@@ -123,6 +123,52 @@ void _hermesWaitingTests() {
       },
     );
 
+    // A plugin version read is kept whatever Hermes's own read does: replies
+    // count on it (a session authority's from 1.1.1). Only `waiting` needs
+    // Hermes's version too.
+    test(
+      'a plugin version is kept when Hermes\'s own can\'t be read',
+      () async {
+        var now = DateTime(2026, 12, 17, 9);
+        final h = await _Harness.start(
+          targets: [_hermes],
+          realHermes: true,
+          clock: () => now,
+        );
+        h.gateway.pluginVersion = '1.1.2';
+        await h.coordinator.setEnabled(true);
+        check(h.target(_hermes.scope).events).contains('waiting');
+        h.gateway
+          ..healthFails = true
+          ..pluginVersion = '1.0.4';
+        await h.coordinator.watchHermesSession('conn-1', 's-1');
+        await _stateWhere(
+          h,
+          (s) => s.targets[_hermes.scope]!.pluginVersion == '1.0.4',
+        );
+        check(h.target(_hermes.scope).events)
+            .not((it) => it.contains('waiting'));
+        check(
+          hermesPushCovers(
+            mode: HermesBackendMode.desktopGateway,
+            watched: true,
+            pluginVersion: h.target(_hermes.scope).pluginVersion,
+            sessionAuthority: true,
+          ),
+        ).isFalse();
+        // Upgraded again: read on the next turn due, still without `waiting`.
+        h.gateway.pluginVersion = '1.1.2';
+        now = now.add(const Duration(minutes: 10));
+        await h.coordinator.watchHermesSession('conn-1', 's-2');
+        await _stateWhere(
+          h,
+          (s) => s.targets[_hermes.scope]!.pluginVersion == '1.1.2',
+        );
+        check(h.target(_hermes.scope).events)
+            .not((it) => it.contains('waiting'));
+      },
+    );
+
     test('a version read that fails stops it too', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.gateway.pluginVersion = '1.1.2';

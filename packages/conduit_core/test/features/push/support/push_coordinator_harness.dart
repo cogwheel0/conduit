@@ -677,6 +677,9 @@ final class _Gateway implements HttpClientAdapter {
   /// Whether `hello` answers that the plugin isn't ready.
   bool helloFails = false;
 
+  /// Whether `/health` fails, so Hermes's own version can't be read.
+  bool healthFails = false;
+
   final _arrivals = <(String, Completer<void>)>[];
 
   /// Completes when the next [op] reaches the gateway.
@@ -697,7 +700,7 @@ final class _Gateway implements HttpClientAdapter {
     if (options.method == 'GET' && options.path.endsWith('/health')) {
       return ResponseBody.fromString(
         jsonEncode({'status': 'ok', 'version': hermesVersion}),
-        200,
+        healthFails ? 503 : 200,
         headers: {
           Headers.contentTypeHeader: [Headers.jsonContentType],
         },

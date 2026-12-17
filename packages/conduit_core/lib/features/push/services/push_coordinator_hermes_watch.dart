@@ -100,14 +100,16 @@ extension on PushCoordinator {
       final probe = await backend.probe();
       final version = probe.pluginVersion;
       final hermes = probe.serverVersion;
-      if (version == null || hermes == null || stale()) return;
+      if (version == null || stale()) return;
       final record = _record(target.scope);
+      // Replies count on the plugin's version whatever Hermes's own read did;
+      // only `waiting` needs both read now.
       _setTarget(
         target.scope,
         (t) => t.copyWith(pluginVersion: version, serverVersion: hermes),
       );
       final events = _eventsFor(target);
-      waiting = events.contains('waiting');
+      waiting = hermes != null && events.contains('waiting');
       if (waiting) {
         _setTarget(
           target.scope,

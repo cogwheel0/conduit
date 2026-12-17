@@ -2136,12 +2136,7 @@ class PushCoordinator extends _$PushCoordinator {
             target.scope,
       ],
       scopeDisabledKinds: pushScopeDisabledKinds({
-        for (final target in targets)
-          target.scope: _eventsFor(
-            target,
-            waitingIfUnknown:
-                _record(target.scope).events?.contains('waiting') ?? false,
-          ),
+        for (final target in targets) target.scope: _eventsFor(target),
       }),
       scopeLabels: {for (final target in targets) target.scope: target.label},
       showScopeLabel: on > 1,
@@ -2149,19 +2144,21 @@ class PushCoordinator extends _$PushCoordinator {
     );
   }
 
-  List<String> _eventsFor(
-    PushTarget target, {
-    PushProbe? probe,
-    bool waitingIfUnknown = false,
-  }) => pushSubscriptionEvents(
-    target,
-    ref.read(appSettingsProvider),
-    pluginVersion:
-        probe?.pluginVersion ?? state.targets[target.scope]?.pluginVersion,
-    serverVersion:
-        probe?.serverVersion ?? state.targets[target.scope]?.serverVersion,
-    waitingIfUnknown: waitingIfUnknown,
-  );
+  /// [target]'s kinds: from [probe]'s versions alone when given, else from
+  /// those known, and with one not known (not checked since a restart)
+  /// `waiting` as its subscription last asked.
+  List<String> _eventsFor(PushTarget target, {PushProbe? probe}) {
+    final known = state.targets[target.scope];
+    return pushSubscriptionEvents(
+      target,
+      ref.read(appSettingsProvider),
+      pluginVersion: probe == null ? known?.pluginVersion : probe.pluginVersion,
+      serverVersion: probe == null ? known?.serverVersion : probe.serverVersion,
+      waitingIfUnknown:
+          probe == null &&
+          (_record(target.scope).events?.contains('waiting') ?? false),
+    );
+  }
 
   /// Whether [target]'s notifications switch is off: an Open WebUI
   /// account's own, or the device-level one for a Hermes connection (see
