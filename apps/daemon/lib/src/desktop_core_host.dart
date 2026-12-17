@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -104,6 +106,9 @@ Future<CoreHostBindings> openDesktopCoreHost({
     connectivity: connectivity,
     reportNetwork: connectivity.report,
     overrides: [
+      // The Mac holds no push subscription: its Hermes turns are watched for
+      // the devices subscribed on their profile.
+      hermesSessionWatchWithoutPush(),
       tailscaleRuntimePortProvider.overrideWithValue(tailscaleRuntime),
       tailscaleCacheDirProvider.overrideWithValue(
         () async => directories.paths.cache,

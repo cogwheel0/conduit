@@ -632,6 +632,7 @@ Future<void> _sendMessageInternal(
         preRegisteredCancelToken: pendingCancelToken,
         reasoningEffort: reasoningEffortAtSendStart,
         voiceContext: voice?.spokenContext,
+        voiceCall: isVoiceMode || voice != null,
         onRunStarting: onTurnStarted,
       );
     } catch (error) {

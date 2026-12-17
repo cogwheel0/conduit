@@ -35,6 +35,12 @@ final class FakeHermesServer {
   final List<Map<String, dynamic>> runRequests = [];
   final List<Map<String, dynamic>> approvals = [];
 
+  /// Every request to the Conduit push plugin
+  /// (`POST /api/platforms/conduit/events`), oldest first. While
+  /// [pluginMissing], each is answered as a Hermes without the plugin is.
+  final List<Map<String, dynamic>> pluginOps = [];
+  bool pluginMissing = false;
+
   /// While set, a session's messages are answered only once it completes;
   /// [messagesAsked] completes when such a request has come in.
   Completer<void>? holdMessages;
@@ -191,6 +197,14 @@ final class FakeHermesServer {
 
     final segments = request.uri.pathSegments;
     switch ((request.method, path)) {
+      case ('POST', '/api/platforms/conduit/events'):
+        pluginOps.add(await body());
+        if (pluginMissing) {
+          return json(<String, dynamic>{
+            'error': <String, dynamic>{'code': 'platform_unavailable'},
+          }, 503);
+        }
+        return json(<String, dynamic>{'ok': true, 'expires': 1});
       case ('GET', '/health/detailed'):
         return json(<String, dynamic>{
           'status': 'ok',

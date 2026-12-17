@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -10,13 +11,17 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         openWebUiDirectConnectionsAvailableProvider,
         openWebUiDirectConnectionsProvider;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatRegistryProvider;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
 import 'package:conduit_core/features/push/services/push_coordinator.dart';
+import 'package:conduit_core/features/push/services/hermes_watch_clients.dart';
 import 'package:conduit_core/features/push/services/push_relay_client.dart';
 import 'package:conduit_core/features/push/services/push_settings_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -293,17 +298,20 @@ final pushTargetsProvider = FutureProvider<List<PushTarget>>((ref) async {
         hasSession: entry.hasSession,
       ),
     if (hermesEnabled)
-      for (final connection in connections)
-        HermesPushTarget(
-          connectionId: connection.id,
-          label: connection.name,
-          baseUrl: connection.baseUrl,
-          mode: connection.mode,
-          desktopProfile: connection.desktopProfile,
-          credentialsRevision: connection.documentTrustPrincipalId,
-        ),
+      for (final connection in connections) hermesPushTargetOf(connection),
   ];
 });
+
+/// The push target of the saved Hermes [connection].
+HermesPushTarget hermesPushTargetOf(HermesConnectionProfile connection) =>
+    HermesPushTarget(
+      connectionId: connection.id,
+      label: connection.name,
+      baseUrl: connection.baseUrl,
+      mode: connection.mode,
+      desktopProfile: connection.desktopProfile,
+      credentialsRevision: connection.documentTrustPrincipalId,
+    );
 
 String _accountLabel(String? email, String? name, String serverName) {
   for (final value in [email, name, serverName]) {
@@ -368,6 +376,53 @@ typedef PushHermesSessionWatch = FutureOr<void> Function(
   String connectionId,
   String sessionId,
 );
+
+/// [pushHermesSessionWatchProvider] for a host that holds no push
+/// subscription of its own (the Mac's `conduitd`): every Hermes turn's
+/// session is watched, with the phone's own watch code, and the plugin
+/// pushes it to whichever devices are subscribed on the profile, or to
+/// none. A dashboard without a session authority pushes Conduit's chats
+/// without one. It never throws, and a failed watch leaves the turn alone.
+Override hermesSessionWatchWithoutPush() =>
+    pushHermesSessionWatchProvider.overrideWith((ref) {
+      final clients = HermesWatchClients(
+        ref.read(pushBackendFactoryProvider).open,
+      );
+      ref.onDispose(clients.close);
+      return (connectionId, sessionId) {
+        final connection = ref
+            .read(hermesConnectionsProvider)
+            .where((saved) => saved.id == connectionId)
+            .firstOrNull;
+        if (connection == null) return null;
+        final target = hermesPushTargetOf(connection);
+        final watches = ref.read(hermesPushWatchesProvider);
+        if (target.mode == HermesBackendMode.desktopGateway &&
+            watches.sessionAuthority(connectionId) == false) {
+          return null;
+        }
+        // No plugin version is read here (that is one more request): a
+        // dashboard's first turn waits for its watch's own answer anyway.
+        final worthWaiting = HermesWatchClients.worthWaiting(
+          watches,
+          target,
+          sessionId,
+          null,
+          unknownVersionWaits: true,
+        );
+        final sent = clients
+            .sendWatch(target, sessionId, watches)
+            .then<void>(
+              (_) {},
+              onError: (Object error) => DebugLogger.warning(
+                'push-hermes-watch-failed',
+                scope: 'push',
+                data: {'errorType': error.runtimeType.toString()},
+              ),
+            );
+        return worthWaiting ? sent : null;
+      };
+    });
 
 final pushHermesSessionWatchProvider = Provider<PushHermesSessionWatch>((ref) {
   return (connectionId, sessionId) {
