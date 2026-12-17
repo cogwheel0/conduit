@@ -10274,5 +10274,9 @@
   "subAgentFinished": "Podagent zakończył pracę",
   "subAgentStopped": "Podagent zatrzymany",
   "subAgentFailed": "Podagent zakończył pracę z błędem",
-  "chatTimer": "Minutnik"
+  "chatTimer": "Minutnik",
+  "commandFinished": "Polecenie zakończone",
+  "commandFailed": "Polecenie zakończyło się błędem",
+  "commandLost": "Utracono połączenie z poleceniem",
+  "commandNoOutput": "Brak wyjścia"
 }

@@ -5596,5 +5596,9 @@
   "subAgentFinished": "Subagent klaar",
   "subAgentStopped": "Subagent gestopt",
   "subAgentFailed": "Subagent mislukt",
-  "chatTimer": "Timer"
+  "chatTimer": "Timer",
+  "commandFinished": "Opdracht voltooid",
+  "commandFailed": "Opdracht mislukt",
+  "commandLost": "Opdracht kwijt",
+  "commandNoOutput": "Geen uitvoer"
 }

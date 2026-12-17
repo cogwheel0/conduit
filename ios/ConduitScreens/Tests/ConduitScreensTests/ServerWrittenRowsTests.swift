@@ -130,4 +130,39 @@ final class ServerWrittenRowsTests: XCTestCase {
         "Garden log · The build is green.",
       ])
   }
+
+  func testACommandIsItsLineAndOpensToItsOutputAsWrittenOrNoOutput() async {
+    let model = await started([
+      written(
+        "p1",
+        ServerWrittenRowDto(
+          kind: .process, outcome: .failed, title: "cd survey\nmake report", duration: "2",
+          body: "**not bold** [not a link](https://example.test/x)")),
+      written("p2", ServerWrittenRowDto(kind: .process, outcome: .finished, title: "make survey-report")),
+      written("p3", ServerWrittenRowDto(kind: .process, title: "tail -f log", body: "Step 1 of 3")),
+    ])
+    XCTAssertEqual(model.rows.map(\.menu), [[], [], []])
+    let blocks = model.rows.flatMap(\.parts).compactMap { part -> MessageBlockDto? in
+      if case .block(let block) = part { block } else { nil }
+    }
+    XCTAssertEqual(
+      blocks.map(words.title),
+      [
+        "Command failed · cd survey make report · 2",
+        "Command finished · make survey-report",
+        "Command lost · tail -f log",
+      ])
+
+    // Each opens, the one with no output too, to its output as written: no
+    // markdown, and no links for VoiceOver.
+    XCTAssertTrue(blocks.allSatisfy(TranscriptItems.opens))
+    let open: Set<String> = ["p1/p0", "p2/p0", "p3/p0"]
+    let items = TranscriptItems.items(model.rows, open: open)
+    XCTAssertFalse(items.contains { if case .chunk = $0.content { true } else { false } })
+    XCTAssertEqual(
+      items.filter { if case .blockBody = $0.content { true } else { false } }.map(\.row), ["p1", "p2", "p3"])
+    XCTAssertEqual(ServerWrittenRows.openedMarkdown(model.rows[0]) { open.contains($0) }, [])
+    XCTAssertEqual(words.processOutput(blocks[0]), "**not bold** [not a link](https://example.test/x)")
+    XCTAssertEqual(words.processOutput(blocks[1]), "No output")
+  }
 }

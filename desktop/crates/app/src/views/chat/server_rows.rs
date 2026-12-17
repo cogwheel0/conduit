@@ -1,14 +1,16 @@
 //! The messages Open WebUI's server writes into a chat (a sub-agent's
-//! report, a timer that fired, a message from another chat), as its web
-//! client's `SubagentResultRow`, `TimerRow` and `ChatMessageRow` draw them:
-//! a quiet line each, at the top of the reply or in place of the message's
-//! bubble, that opens what it holds under it.
+//! report, a timer that fired, a message from another chat, a command's
+//! result), as its web client's `SubagentResultRow`, `TimerRow`,
+//! `ChatMessageRow` and `ProcessResultRow` draw them: a quiet line each, at
+//! the top of the reply or in place of the message's bubble, that opens what
+//! it holds under it.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
+use conduit_components::theme::mono_font;
 use conduit_components::views::focus::{ControlExt as _, Ring};
 use conduit_protocol::{ServerWrittenKind, ServerWrittenRowDto, SubAgentOutcome};
 use gpui_kit::component::text::TextViewState;
@@ -61,6 +63,15 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
             format!("{how} · {}", row.title)
         }
         ServerWrittenKind::Timer => format!("{} · {}", l10n.chat_timer(), one_line(&row.body)),
+        // A failed command's exit code is its `duration`, drawn after it.
+        ServerWrittenKind::Process => {
+            let how = match row.outcome {
+                Some(SubAgentOutcome::Finished) => l10n.command_finished(),
+                None => l10n.command_lost(),
+                _ => l10n.command_failed(),
+            };
+            format!("{how} · {}", one_line(&row.title))
+        }
         // A kind newer than this app: as a message, its title and text.
         ServerWrittenKind::Message | ServerWrittenKind::Unknown => {
             format!("{} · {}", row.title, one_line(&row.body))
@@ -150,6 +161,16 @@ fn html_opens(node: &markdown::mdast::Node, text: &str, out: &mut Vec<usize>) {
     }
 }
 
+/// What an opened command's row shows: its output as the program printed
+/// it, or that it printed nothing.
+pub fn command_output(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
+    if row.body.is_empty() {
+        l10n.command_no_output()
+    } else {
+        row.body.clone()
+    }
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -218,6 +239,18 @@ pub fn draw(
             continue;
         }
         let body = match row.kind {
+            // A program's output, as a code run's is drawn.
+            ServerWrittenKind::Process => div()
+                .id(ElementId::Name(
+                    format!("server-row-output-{key}-{index}").into(),
+                ))
+                .max_h(px(super::code_runs::OUTPUT_MAX_HEIGHT))
+                .overflow_y_scroll()
+                .font_family(mono_font())
+                .text_size(px(t.metrics.code - 0.5))
+                .line_height(relative(1.5))
+                .child(SharedString::from(command_output(row, l10n)))
+                .into_any_element(),
             // A prompt as the model wrote it, as the web shows it.
             ServerWrittenKind::Timer => div()
                 .text_size(px(m.small))
@@ -358,5 +391,42 @@ mod tests {
         ] {
             assert_eq!(line_text(&row(kind, outcome), &l10n), says);
         }
+    }
+
+    #[test]
+    fn a_command_says_how_it_ended_and_opens_to_its_output_as_written() {
+        let l10n = L10n::new("en");
+        let command = |outcome, body: &str| ServerWrittenRowDto {
+            kind: ServerWrittenKind::Process,
+            outcome,
+            title: "cd survey\nmake report".into(),
+            duration: if outcome == Some(SubAgentOutcome::Failed) {
+                "2".into()
+            } else {
+                String::new()
+            },
+            body: body.into(),
+        };
+        for (outcome, says) in [
+            (
+                Some(SubAgentOutcome::Finished),
+                "Command finished · cd survey make report",
+            ),
+            (
+                Some(SubAgentOutcome::Failed),
+                "Command failed · cd survey make report",
+            ),
+            (None, "Command lost · cd survey make report"),
+        ] {
+            assert_eq!(line_text(&command(outcome, ""), &l10n), says);
+        }
+        assert_eq!(
+            command_output(&command(None, "**not bold** <b>x</b>"), &l10n),
+            "**not bold** <b>x</b>"
+        );
+        assert_eq!(
+            command_output(&command(Some(SubAgentOutcome::Finished), ""), &l10n),
+            "No output"
+        );
     }
 }

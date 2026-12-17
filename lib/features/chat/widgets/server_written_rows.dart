@@ -10,20 +10,23 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveSelectionArea;
 import 'unlisted_chat_navigation.dart';
 
 /// What the transcript draws for [message] in place of the user's bubble
 /// when Open WebUI's server wrote it (a sub-agent's report, a timer that
-/// fired, a message another chat sent); null for any other message.
+/// fired, a message another chat sent, a command's result); null for any
+/// other message.
 Widget? serverWrittenRowsFor(ChatMessage message) {
   final rows = serverWrittenRows(message);
   return rows == null ? null : ServerWrittenRows(rows: rows);
 }
 
 /// A message Open WebUI's server wrote, as its web client draws it: a quiet
-/// line for each report, timer or message, collapsed, that opens to what it
-/// holds. It offers no action; an opened report links to the sub-agent's own
-/// chat (Thread), as the web's Open thread does.
+/// line for each report, timer, message or command, collapsed, that opens to
+/// what it holds. It offers no action; an opened report links to the
+/// sub-agent's own chat (Thread), as the web's Open thread does.
 class ServerWrittenRows extends ConsumerWidget {
   const ServerWrittenRows({
     super.key,
@@ -98,13 +101,23 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
       ].join(' · '),
       ServerWrittenKind.timer => '${l10n.chatTimer} · ${oneLine(row.body)}',
       ServerWrittenKind.message => '${row.title} · ${oneLine(row.body)}',
+      ServerWrittenKind.process => [
+        switch (row.outcome) {
+          SubAgentOutcome.finished => l10n.commandFinished,
+          null => l10n.commandLost,
+          _ => l10n.commandFailed,
+        },
+        oneLine(row.title),
+        if (row.duration.isNotEmpty) row.duration,
+      ].join(' · '),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final row = widget.row;
-    final opens = row.body.trim().isNotEmpty;
+    final command = row.kind == ServerWrittenKind.process;
+    final opens = command || row.body.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.xs),
       child: Column(
@@ -142,12 +155,18 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
           if (_open)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
-              child: row.kind == ServerWrittenKind.timer
-                  ? Text(row.body)
-                  : ConduitMarkdownWidget(
-                      data: row.body,
-                      onLinkTap: widget.onLinkTap,
-                    ),
+              child: switch (row.kind) {
+                ServerWrittenKind.timer => Text(row.body),
+                ServerWrittenKind.process => CommandOutputBox(
+                  output: row.body.isEmpty
+                      ? AppLocalizations.of(context)!.commandNoOutput
+                      : row.body,
+                ),
+                _ => ConduitMarkdownWidget(
+                  data: row.body,
+                  onLinkTap: widget.onLinkTap,
+                ),
+              },
             ),
           if (_open && row.chatId != null)
             _Link(
@@ -199,4 +218,76 @@ class _Link extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A command's output, as the program printed it, in a fixed width: as tall
+/// as it is up to [maxHeight], past which it scrolls on its own, so the
+/// answer below stays in reach. A drag that runs past the box's top or bottom
+/// moves the transcript on. Its text can be selected and copied, all of it.
+///
+/// It is one paragraph, laid out once when the row opens: in a box that
+/// scrolls, the transcript row no longer grows with it, and a scroll frame
+/// paints only what shows.
+class CommandOutputBox extends StatelessWidget {
+  const CommandOutputBox({super.key, required this.output});
+
+  final String output;
+
+  /// The tallest the box grows, as the Mac's output boxes.
+  static const double maxHeight = 320;
+
+  /// The most of an output laid out: the server keeps this much by default
+  /// (`TOOL_OUTPUT_MAX_CHARS`). Of a longer one, with that limit turned off,
+  /// the box shows the end, from a line's start, after "…".
+  static const int shownAtMost = 100000;
+
+  /// [output], or its end when it is longer than [shownAtMost].
+  static String shown(String output) {
+    if (output.length <= shownAtMost) return output;
+    var from = output.length - shownAtMost;
+    final line = output.indexOf('\n', from);
+    if (line != -1 && line - from < 1000) {
+      from = line + 1;
+    } else if (_lowSurrogate(output.codeUnitAt(from))) {
+      from++;
+    }
+    return '…\n${output.substring(from)}';
+  }
+
+  static bool _lowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
+
+  /// Hands a drag the box can't follow any further to the transcript.
+  static bool _handOff(
+    BuildContext context,
+    OverscrollNotification notification,
+  ) {
+    if (notification.depth != 0 || notification.dragDetails == null) {
+      return false;
+    }
+    final outer = Scrollable.maybeOf(context)?.position;
+    if (outer == null || outer.axis != notification.metrics.axis) return false;
+    final flipped =
+        axisDirectionIsReversed(outer.axisDirection) !=
+        axisDirectionIsReversed(notification.metrics.axisDirection);
+    outer.pointerScroll(
+      flipped ? -notification.overscroll : notification.overscroll,
+    );
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<OverscrollNotification>(
+      onNotification: (notification) => _handOff(context, notification),
+      child: AdaptiveSelectionArea(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Text(shown(output), style: AppTypography.codeStyle),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -159,6 +159,11 @@
         let summary = view("summary") { SummaryText(frame: .zero, textContainer: nil) }
         summary.text = block.body
         install(summary)
+      // A command's output, as the program printed it, in a fixed width.
+      case .blockBody(let block) where ServerWrittenRows.isCommand(block):
+        let output = view("output", CommandOutput.init)
+        output.show(words.processOutput(block))
+        install(output)
       case .blockBody(let block):
         let box = view("body", CodeBox.init)
         box.show(title: nil, text: words.body(block), copy: context.strings.copy)

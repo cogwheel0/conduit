@@ -7728,5 +7728,9 @@
   "subAgentFinished": "Podagent skončil",
   "subAgentStopped": "Podagent zastavený",
   "subAgentFailed": "Podagent zlyhal",
-  "chatTimer": "Časovač"
+  "chatTimer": "Časovač",
+  "commandFinished": "Príkaz dokončený",
+  "commandFailed": "Príkaz zlyhal",
+  "commandLost": "Spojenie s príkazom stratené",
+  "commandNoOutput": "Žiadny výstup"
 }

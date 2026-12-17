@@ -21,7 +21,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../utils/message_tree_utils.dart' as message_tree;
 import '../features/chat/utils/server_written_messages.dart'
-    show serverWrittenChatsOf, serverWrittenKindOf;
+    show serverWrittenChatsOf, serverWrittenKindOf, serverWrittenProcessesOf;
 import '../utils/openwebui_source_parser.dart';
 import 'direct_replay_output.dart';
 import 'semantic_message_builder.dart';
@@ -878,6 +878,7 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
 
   // Extract error field from OpenWebUI - preserve it separately for round-trip
   final errorData = _extractErrorData(msgData, historyMsg);
+  final meta = historyMsg?['meta'] ?? msgData['meta'];
 
   final effectiveFiles = msgData['files'] ?? historyMsg?['files'];
   final parsedFiles = _parseOpenWebUiFiles(effectiveFiles);
@@ -938,14 +939,9 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     if (outputItems.isNotEmpty) 'output': outputItems,
     'error': ?errorData,
     'contextSummary': ?summary,
-    'serverWritten': ?serverWrittenKindOf(
-      role,
-      historyMsg?['meta'] ?? msgData['meta'],
-    )?.name,
-    'serverWrittenChats': ?serverWrittenChatsOf(
-      role,
-      historyMsg?['meta'] ?? msgData['meta'],
-    ),
+    'serverWritten': ?serverWrittenKindOf(role, meta)?.name,
+    'serverWrittenChats': ?serverWrittenChatsOf(role, meta),
+    'serverWrittenProcesses': ?serverWrittenProcessesOf(role, meta),
   };
 }
 

@@ -58,9 +58,9 @@ sealed class ChatMessage with _$ChatMessage {
     String? contextSummary,
 
     /// Set on a message Open WebUI's server wrote into the chat itself (its
-    /// `meta.internal`), to its kind: `subagent`, `timer` or `message`
-    /// ([ServerWrittenKind]). Read from the stored message each time it is
-    /// parsed, never written back.
+    /// `meta.internal`), to its kind: `subagent`, `timer`, `message` or
+    /// `process` ([ServerWrittenKind]). Read from the stored message each
+    /// time it is parsed, never written back.
     String? serverWritten,
 
     /// On a sub-agent's report the server wrote, the chat each report's
@@ -69,6 +69,13 @@ sealed class ChatMessage with _$ChatMessage {
     /// apart by from text a model wrote. Read from the
     /// stored message each time it is parsed, never written back.
     Map<String, String>? serverWrittenChats,
+
+    /// On a command's result the server wrote, the process of each command
+    /// it reports (its `meta`: `process_id`, or `process_ids` of a merged
+    /// message). What a result's header is told apart by from a line its
+    /// output printed. Read from the stored message each time it is parsed,
+    /// never written back.
+    List<String>? serverWrittenProcesses,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>

@@ -703,12 +703,12 @@ abstract class ChatTreeNode with _$ChatTreeNode {
 enum ServerWrittenKind {
   /// A background sub-agent's report.
   subagent,
-
   /// A timer that fired: its prompt.
   timer,
-
   /// A message another chat sent.
   message,
+  /// A command that outlived its tool call (Open WebUI 0.14): its result.
+  process,
 }
 
 /// How a sub-agent's run ended, by its report: hosts say "Sub-agent
@@ -722,19 +722,20 @@ abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
   const factory ServerWrittenRowDto({
     required ServerWrittenKind kind,
 
-    /// `subagent`: how its run ended.
+    /// `subagent`, `process`: how its run ended (none: a command was lost).
     SubAgentOutcome? outcome,
 
-    /// `subagent`: its title, else its task. `message`: the title of the
-    /// chat it came from. Empty for a timer. Plain text.
+    /// `subagent`: its title, else its task. `message`: its chat's title.
+    /// `process`: the command. Empty for a timer. Plain text.
     @Default('') String title,
 
-    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
     @Default('') String duration,
 
     /// What opens under the row: `subagent`, `message`: markdown, drawn as
     /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
-    /// images as any answer's; `timer`: its prompt, plain text.
+    /// images as any answer's; `timer`, `process`: its prompt or output, as
+    /// plain text (a command's in a fixed width, else "No output").
     @Default('') String body,
   }) = _ServerWrittenRowDto;
 

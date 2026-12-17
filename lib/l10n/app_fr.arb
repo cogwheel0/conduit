@@ -5597,5 +5597,9 @@
   "subAgentFinished": "Sous-agent terminé",
   "subAgentStopped": "Sous-agent arrêté",
   "subAgentFailed": "Échec du sous-agent",
-  "chatTimer": "Minuteur"
+  "chatTimer": "Minuteur",
+  "commandFinished": "Commande terminée",
+  "commandFailed": "Échec de la commande",
+  "commandLost": "Commande perdue",
+  "commandNoOutput": "Aucune sortie"
 }
