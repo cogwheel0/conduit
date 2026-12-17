@@ -632,7 +632,6 @@ Future<void> _sendMessageInternal(
         preRegisteredCancelToken: pendingCancelToken,
         reasoningEffort: reasoningEffortAtSendStart,
         voiceContext: voice?.spokenContext,
-        // A call's turn, Standard (voice mode) or realtime (handed over).
         voiceCall: isVoiceMode || voice != null,
         onRunStarting: onTurnStarted,
       );
