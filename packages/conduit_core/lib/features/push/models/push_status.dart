@@ -291,7 +291,7 @@ final class PushTargetState {
     bool clearTransport = false,
     String? serverVersion,
     String? pluginVersion,
-    bool clearServerVersions = false,
+    bool versionsExactly = false,
     String? bundledVersion,
     List<String>? events,
   }) => PushTargetState(
@@ -309,11 +309,12 @@ final class PushTargetState {
     notificationsOff: notificationsOff ?? this.notificationsOff,
     verifiedAt: clearVerifiedAt ? null : verifiedAt ?? this.verifiedAt,
     transport: clearTransport ? null : transport ?? this.transport,
-    serverVersion: clearServerVersions
-        ? null
+    // With [versionsExactly], the versions are those given, null included.
+    serverVersion: versionsExactly
+        ? serverVersion
         : serverVersion ?? this.serverVersion,
-    pluginVersion: clearServerVersions
-        ? null
+    pluginVersion: versionsExactly
+        ? pluginVersion
         : pluginVersion ?? this.pluginVersion,
     bundledVersion: bundledVersion ?? this.bundledVersion,
     events: events ?? this.events,

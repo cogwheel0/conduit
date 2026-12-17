@@ -354,6 +354,51 @@ void main() {
           .equals(NotificationSurface.banner);
     });
 
+    // A prompt answered while its notification is still being shown leaves
+    // no hold behind it.
+    test('a prompt that settles while its notification shows holds back '
+        'nothing after', () async {
+      final posting = Completer<void>();
+      final playing = Completer<void>();
+      var sound = false;
+      final delivery = _Delivery([])..showHeld = posting.future;
+      final covered = NotificationRouter(
+        readSettings: () => _settings.copyWith(
+          notificationSound: sound,
+          notificationSoundAlways: sound,
+        ),
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        // A native page covers Flutter's: the alert posts as a notification.
+        bannerSeen: () => false,
+        localNotifications: delivery,
+        sound: _Sound(playing.future),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final posted = covered.route(alert());
+      await pumpEventQueue();
+      await covered.withdrawWaiting(alert().dedupKey);
+      covered.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      posting.complete();
+      check(await posted).equals(NotificationSurface.system);
+      check(await covered.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.system);
+
+      // A push still on its sound as the chat's prompt settles.
+      sound = true;
+      final routing = covered.route(pushFor('req-2'), alreadyClaimed: true);
+      await pumpEventQueue();
+      covered.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      playing.complete();
+      check(await routing).equals(NotificationSurface.system);
+      sound = false;
+      check(
+        await covered.route(appNotificationForWaitingPrompt(_session, 'next')),
+      ).equals(NotificationSurface.system);
+    });
+
     test('shows nothing with Waiting for You off', () async {
       final off = router(
         settings: _settings.copyWith(notificationWaitingEnabled: false),
@@ -684,6 +729,9 @@ final class _Delivery implements NotificationDeliveryPort {
   /// How many cancels fail from now on.
   var failingCancels = 0;
 
+  /// While set, a notification is posted only once it completes.
+  Future<void>? showHeld;
+
   @override
   int nextNotificationId() => ++_id;
 
@@ -692,7 +740,10 @@ final class _Delivery implements NotificationDeliveryPort {
     AppNotification notification, {
     required bool playSound,
     required int id,
-  }) async => effects.add('post:$id');
+  }) async {
+    await showHeld;
+    effects.add('post:$id');
+  }
 
   @override
   Future<void> cancel(int id, {required String tag}) async {

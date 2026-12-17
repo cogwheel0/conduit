@@ -314,12 +314,21 @@ final class HermesApiPushBackend extends HermesPushBackend {
   /// The version Hermes reports on `GET /health` (mirrored under a
   /// `/p/<profile>` prefix), or null when it can't be read.
   Future<String?> _hermesVersion() async {
+    // A body nobody reads, refused or past the size limit, stops downloading.
+    final cancel = CancelToken();
     try {
-      final response = await _dio.get<ResponseBody>('$_root/health');
-      if ((response.statusCode ?? 0) != 200) return null;
+      final response = await _dio.get<ResponseBody>(
+        '$_root/health',
+        cancelToken: cancel,
+      );
+      if ((response.statusCode ?? 0) != 200) {
+        cancel.cancel();
+        return null;
+      }
       final json = HermesPushBackend._json(await _readBounded(response.data));
       return json['version']?.toString();
     } on Object {
+      if (!cancel.isCancelled) cancel.cancel();
       return null;
     }
   }

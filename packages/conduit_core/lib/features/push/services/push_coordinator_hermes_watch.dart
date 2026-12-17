@@ -46,7 +46,7 @@ extension on PushCoordinator {
       }
       _watchClients.retire(before.scope);
       _hermesWatches.forget(before.connectionId);
-      _setTarget(before.scope, (t) => t.copyWith(clearServerVersions: true));
+      _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
     }
   }
 
@@ -106,7 +106,11 @@ extension on PushCoordinator {
       // only `waiting` needs both read now.
       _setTarget(
         target.scope,
-        (t) => t.copyWith(pluginVersion: version, serverVersion: hermes),
+        (t) => t.copyWith(
+          versionsExactly: true,
+          pluginVersion: _version(probe, version, t.pluginVersion),
+          serverVersion: _version(probe, hermes, t.serverVersion),
+        ),
       );
       final events = _eventsFor(target);
       waiting = hermes != null && events.contains('waiting');
@@ -145,3 +149,12 @@ extension on PushCoordinator {
     }
   }
 }
+
+/// What a version [read] by [probe] leaves stored over [stored]: the one rule
+/// for a probe's versions. A ready probe's replace those stored, a field it
+/// couldn't read included: unknown now, not the last one seen, so nothing
+/// decided from it later counts on a stale one (`waiting` needs both read,
+/// and a setup's kinds come from its own probe alone; see
+/// `PushCoordinator._eventsFor`). Any other probe keeps what it didn't read.
+String? _version(PushProbe? probe, String? read, String? stored) =>
+    probe != null && probe.isReady ? read : read ?? stored;

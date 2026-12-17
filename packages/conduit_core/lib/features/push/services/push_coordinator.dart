@@ -2337,8 +2337,8 @@ class PushCoordinator extends _$PushCoordinator {
         verifiedAt: record.verifiedAt,
         transport: record.transport,
         events: record.events ?? const <String>[],
-        serverVersion: probe?.serverVersion ?? t.serverVersion,
-        pluginVersion: probe?.pluginVersion ?? t.pluginVersion,
+        serverVersion: _version(probe, probe?.serverVersion, t.serverVersion),
+        pluginVersion: _version(probe, probe?.pluginVersion, t.pluginVersion),
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
       ),
     );

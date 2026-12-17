@@ -178,6 +178,10 @@ class NotificationRouter {
   final Map<String, int> _waitingPushRouting = <String, int>{};
   final Map<String, int> _waitingAlertRouting = <String, int>{};
 
+  /// Prompts settled so far in each chat: one that settles while a waiting
+  /// notification there routes (or is being shown) leaves that one no hold.
+  final Map<String, int> _waitingSettles = <String, int>{};
+
   bool _waitingShownByOther(AppNotification notification, bool pushed) {
     final group = _waitingGroupKey(notification);
     if (group == null) return false;
@@ -218,8 +222,11 @@ class NotificationRouter {
 
   /// A waiting prompt in chat [group] of [scope] settled: a push shown for
   /// the chat no longer holds back the app's alert for another prompt.
-  void waitingSettled(String scope, String group) =>
-      _waitingPushShown.remove('$scope|$group');
+  void waitingSettled(String scope, String group) {
+    final key = '$scope|$group';
+    _waitingPushShown.remove(key);
+    _waitingSettles.update(key, (count) => count + 1, ifAbsent: () => 1);
+  }
 
   static String? _waitingGroupKey(AppNotification notification) =>
       notification.kind == NotificationKind.chatWaiting &&
@@ -392,6 +399,9 @@ class NotificationRouter {
     // each other back while one routes, and once it shows.
     final waiting = foreground ? _waitingGroupKey(notification) : null;
     if (waiting != null) _routingWaiting(waiting, pushed, 1);
+    final settles = _waitingSettles[waiting] ?? 0;
+    bool holds() =>
+        waiting != null && (_waitingSettles[waiting] ?? 0) == settles;
     try {
       // 6. Side effects for everything that passed gating. A muted channel
       // still counts the message as unread.
@@ -427,7 +437,7 @@ class NotificationRouter {
       );
       if (surface == NotificationSurface.banner) {
         _showInAppBanner(notification);
-        if (waiting != null) _recordWaitingShown(waiting, notification, pushed);
+        if (holds()) _recordWaitingShown(waiting!, notification, pushed);
       } else if (surface == NotificationSurface.system) {
         // Another source (a push) may already have shown this event.
         final id = _localNotifications.nextNotificationId();
@@ -446,7 +456,7 @@ class NotificationRouter {
           playSound: settings.notificationSound,
           id: id,
         );
-        if (waiting != null) _recordWaitingShown(waiting, notification, pushed);
+        if (holds()) _recordWaitingShown(waiting!, notification, pushed);
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
       }
       return surface;

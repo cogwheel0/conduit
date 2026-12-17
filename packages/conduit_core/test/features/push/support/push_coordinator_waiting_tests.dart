@@ -148,6 +148,8 @@ void _hermesWaitingTests() {
         );
         check(h.target(_hermes.scope).events)
             .not((it) => it.contains('waiting'));
+        // A version it couldn't read is unknown now, not the last one seen.
+        check(h.target(_hermes.scope).serverVersion).isNull();
         check(
           hermesPushCovers(
             mode: HermesBackendMode.desktopGateway,
@@ -164,6 +166,22 @@ void _hermesWaitingTests() {
           h,
           (s) => s.targets[_hermes.scope]!.pluginVersion == '1.1.2',
         );
+        check(h.target(_hermes.scope).events)
+            .not((it) => it.contains('waiting'));
+      },
+    );
+
+    test(
+      'a setup that can\'t read Hermes\'s version stores it as unknown',
+      () async {
+        final h = await _Harness.start(targets: [_hermes], realHermes: true);
+        h.gateway.pluginVersion = '1.1.2';
+        await h.coordinator.setEnabled(true);
+        check(h.target(_hermes.scope).serverVersion).equals('0.23.6');
+        h.gateway.healthFails = true;
+        await h.coordinator.retry(_hermes.scope);
+        check(h.target(_hermes.scope).serverVersion).isNull();
+        check(h.target(_hermes.scope).pluginVersion).equals('1.1.2');
         check(h.target(_hermes.scope).events)
             .not((it) => it.contains('waiting'));
       },

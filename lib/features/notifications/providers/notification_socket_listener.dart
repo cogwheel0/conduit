@@ -132,7 +132,8 @@ bool pushCoversNotification(
 /// Whether the plugin queued a push for [notification]'s waiting prompt: the
 /// subscription asks for `waiting`, and asked for it as the prompt's turn
 /// started (the plugin decides as the prompt opens; one asked for since
-/// queued nothing).
+/// queued nothing), with the plugin's version settled then: in every mode,
+/// unlike a reply, a waiting push needs a plugin that sends it.
 bool _waitingPushed(
   PushTargetState target,
   AppNotification notification,
@@ -141,8 +142,9 @@ bool _waitingPushed(
     target.events.contains('waiting') &&
     switch (target.target) {
       HermesPushTarget(:final connectionId) =>
-        watches.waitingPushedForTurn(connectionId, notification.sourceId) ??
-            true,
+        (watches.waitingPushedForTurn(connectionId, notification.sourceId) ??
+                true) &&
+            watches.versionSettledForTurn(connectionId, notification.sourceId),
       _ => false,
     };
 

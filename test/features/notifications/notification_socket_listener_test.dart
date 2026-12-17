@@ -800,6 +800,24 @@ void main() {
       check(pushCoversNotification(push, waiting, watches: watches)).isTrue();
     });
 
+    // A waiting push needs the plugin's version in every mode, unlike an API
+    // server reply: a turn sent while it was read again keeps the alert.
+    test('a waiting chat whose turn started during a version read is left '
+        'to the app', () {
+      final target = hermes(HermesBackendMode.responsesApi);
+      final waiting = turn.copyWith(kind: NotificationKind.chatWaiting);
+      final push = pushWith(
+        target,
+        events: const ['reply', 'reply_failed', 'waiting'],
+      );
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.readingVersion('conn-1', reading: true);
+      watches.startTurn('conn-1', 's-1', waitingPushed: true);
+      check(pushCoversNotification(push, waiting, watches: watches)).isFalse();
+      // Its reply still counts on the watch alone.
+      check(pushCoversNotification(push, turn, watches: watches)).isTrue();
+    });
+
     test('an Open WebUI chat waiting is never left to a push', () {
       final push = pushWith(
         const OpenWebUiPushTarget(accountId: 'acct-1', label: 'Ada'),

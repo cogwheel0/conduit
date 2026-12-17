@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -136,6 +137,16 @@ void main() {
       check(jsonDecode(request.data as String) as Map)
           .deepEquals({'op': 'hello'});
       check(health.uri.toString()).equals('https://h.test/p/work/health');
+    });
+
+    // A body nobody reads is not left downloading.
+    test('a health answer that is refused is cancelled', () async {
+      gateway.healthStatus = 503;
+      final probe = await backend.probe();
+      check(probe.isReady).isTrue();
+      check(probe.serverVersion).isNull();
+      await pumpEventQueue();
+      check(gateway.healthCancelled).isTrue();
     });
 
     test('hello: 503 means the plugin is missing or not loaded', () async {
@@ -505,6 +516,10 @@ final class _Gateway implements HttpClientAdapter {
   String? opError;
   List<String> sids = const [];
 
+  /// What `/health` answers with, and whether its request was cancelled.
+  int healthStatus = 200;
+  bool healthCancelled = false;
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -521,7 +536,8 @@ final class _Gateway implements HttpClientAdapter {
       );
     }
     if (options.method == 'GET' && options.path.endsWith('/health')) {
-      return _json({'status': 'ok', 'version': '0.21.6'});
+      unawaited(cancelFuture?.then((_) => healthCancelled = true));
+      return _json({'status': 'ok', 'version': '0.21.6'}, healthStatus);
     }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
