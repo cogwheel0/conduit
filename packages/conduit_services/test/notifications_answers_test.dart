@@ -74,6 +74,32 @@ void main() {
     ]);
   });
 
+  // Waiting for You on the Mac: its switch, and a waiting chat's alert
+  // routed by the core's rule, as the phone's is.
+  test('a chat waiting for the user follows Waiting for You', () async {
+    final notifier = container.read(appSettingsProvider.notifier) as _Settings;
+    notifier.alertsOn();
+    NotifySurface route({bool foreground = false, bool viewing = false}) =>
+        notifications
+            .route(
+              NotificationRouteParams(
+                kind: NotifyKind.waiting,
+                foreground: foreground,
+                viewing: viewing,
+              ),
+            )
+            .surface;
+    expect(notifications.get().waiting, isTrue);
+    expect(route(), NotifySurface.system);
+    expect(route(foreground: true, viewing: true), NotifySurface.suppressed);
+
+    final turnedOff = await notifications.set(
+      const NotificationSettingsPatch(waiting: false),
+    );
+    expect(turnedOff.waiting, isFalse);
+    expect(route(), NotifySurface.suppressed);
+  });
+
   Map<String, dynamic> frame(
     String chatId,
     String messageId, {
@@ -250,6 +276,15 @@ class _Settings extends AppSettingsNotifier {
   void toggleEnter() => state = state.copyWith(sendOnEnter: !state.sendOnEnter);
 
   void soundOff() => state = state.copyWith(notificationSound: false);
+
+  void alertsOn() => state = state.copyWith(
+    notificationsEnabled: true,
+    notificationSystem: true,
+  );
+
+  @override
+  Future<void> setNotificationWaitingEnabled(bool value) async =>
+      state = state.copyWith(notificationWaitingEnabled: value);
 }
 
 /// The account the socket belongs to, settled: notifications carry its

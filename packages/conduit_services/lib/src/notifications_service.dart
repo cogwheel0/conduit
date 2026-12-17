@@ -94,6 +94,7 @@ final class NotificationsService {
         answers: s.notificationChatEnabled,
         channels: s.notificationChannelEnabled,
         mentionsOnly: s.notificationChannelMentionsOnly,
+        waiting: s.notificationWaitingEnabled,
         synced: synced,
       );
 
@@ -144,6 +145,7 @@ final class NotificationsService {
         await write(patch.answers, n.setNotificationChatEnabled);
         await write(patch.channels, n.setNotificationChannelEnabled);
         await write(patch.mentionsOnly, n.setNotificationChannelMentionsOnly);
+        await write(patch.waiting, n.setNotificationWaitingEnabled);
         // Local persistence went through; the server only mirrors three of
         // them, with the API of the account they were written for.
         account.require('the notification settings are answered');
@@ -288,6 +290,7 @@ final class NotificationsService {
       kind: switch (params.kind) {
         NotifyKind.answer => NotificationKind.chatCompletion,
         NotifyKind.channelMessage => NotificationKind.channelMessage,
+        NotifyKind.waiting => NotificationKind.chatWaiting,
       },
       foreground: params.foreground,
       viewing: params.viewing,

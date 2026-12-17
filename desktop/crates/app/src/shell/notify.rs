@@ -11,6 +11,15 @@
 //!
 //! A notification carries the chat's title and a short neutral line, never
 //! the answer: notifications show on the lock screen and on shared screens.
+//!
+//! A chat waiting for the user's approval or answer (`ui.request`) alerts
+//! the same way once it has waited [`WAITING_GRACE`], and its notification
+//! goes when the question settles (`ui.settled`): [`Waiting`].
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use conduit_protocol::{UiRequest, UiRequestKind};
 
 use super::deep_link::valid_id;
 
@@ -218,13 +227,128 @@ pub fn identifier(chat_id: &str) -> String {
     format!("{PREFIX}{chat_id}")
 }
 
-/// The chat a clicked notification opens; `None` for identifiers this app
-/// did not write (they are as untrusted as a link).
+/// The chat a clicked notification opens, an answer's or a waiting
+/// prompt's; `None` for identifiers this app did not write (they are as
+/// untrusted as a link).
 pub fn chat_for(identifier: &str) -> Option<String> {
     identifier
         .strip_prefix(PREFIX)
+        .or_else(|| identifier.strip_prefix(WAITING_PREFIX))
         .filter(|id| valid_id(id))
         .map(str::to_string)
+}
+
+// ── Waiting prompts ──────────────────────────────────────────────────────
+
+/// How long a question waits before it alerts: the core's
+/// `kWaitingAlertGrace`, as the phone waits, and the Hermes plugin before it
+/// pushes. One answered sooner alerts nowhere.
+pub const WAITING_GRACE: Duration = Duration::from_secs(10);
+
+const WAITING_PREFIX: &str = "waiting:";
+
+/// The request identifier for a chat's waiting notification: its own, so
+/// an answer's notification for the chat neither replaces it nor goes with
+/// it.
+pub fn waiting_identifier(chat_id: &str) -> String {
+    format!("{WAITING_PREFIX}{chat_id}")
+}
+
+/// The chat `request` waits on the user in, when it alerts: an approval or
+/// a question a run stops for, as the phone alerts for, named with its chat
+/// (`detail.chatId`). A plain confirmation, an MCP App's own question, a
+/// model switch and a LibreChat pause don't, nor does a question that names
+/// no chat.
+pub fn waiting_chat(request: &UiRequest) -> Option<String> {
+    match request.kind {
+        UiRequestKind::ToolApproval
+        | UiRequestKind::InputPrompt
+        | UiRequestKind::McpApproval
+        | UiRequestKind::HermesDecision
+        | UiRequestKind::HermesClarify
+        | UiRequestKind::HermesSudo
+        | UiRequestKind::HermesSecret => {}
+        _ => return None,
+    }
+    request
+        .detail
+        .get("chatId")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| valid_id(id))
+        .map(str::to_string)
+}
+
+/// The words a waiting notification uses (localized by the caller).
+pub struct WaitingWords<'a> {
+    /// A chat without a title yet ("New conversation").
+    pub untitled: &'a str,
+    /// The line under it ("Waiting for your answer").
+    pub waiting: &'a str,
+}
+
+/// The notification for a question waiting in `chat_id`, titled
+/// `chat_title`: the chat and a fixed line, never what is asked.
+pub fn waiting_notification(
+    chat_id: &str,
+    chat_title: Option<&str>,
+    words: &WaitingWords<'_>,
+) -> Notification {
+    let title = chat_title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(words.untitled);
+    Notification {
+        id: waiting_identifier(chat_id),
+        title: truncate(title, MAX_TITLE),
+        body: words.waiting.to_string(),
+        sound: false,
+    }
+}
+
+/// The questions waiting on the user, from `ui.request` to `ui.settled`.
+/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open;
+/// a chat's notification shows its latest, and goes when that one settles.
+#[derive(Default)]
+pub struct Waiting {
+    /// Open questions that alert, by request: their chat.
+    open: HashMap<String, String>,
+    /// The question each chat's notification shows, by chat.
+    shown: HashMap<String, String>,
+}
+
+impl Waiting {
+    /// `request` was asked: its chat, to alert in after the grace, when it
+    /// alerts and was not asked already.
+    pub fn opened(&mut self, request: &UiRequest) -> Option<String> {
+        let chat = waiting_chat(request)?;
+        if self.open.contains_key(&request.request_id) {
+            return None;
+        }
+        self.open.insert(request.request_id.clone(), chat.clone());
+        Some(chat)
+    }
+
+    /// The grace ran out for `request_id`: its chat, to alert in now, when
+    /// it is still open and has not alerted.
+    pub fn due(&mut self, request_id: &str) -> Option<String> {
+        let chat = self.open.get(request_id)?.clone();
+        if self.shown.get(&chat).is_some_and(|r| r == request_id) {
+            return None;
+        }
+        self.shown.insert(chat.clone(), request_id.to_string());
+        Some(chat)
+    }
+
+    /// `request_id` settled: the notification to take back, when its chat's
+    /// shows it.
+    pub fn settled(&mut self, request_id: &str) -> Option<String> {
+        let chat = self.open.remove(request_id)?;
+        if self.shown.get(&chat).is_some_and(|r| r == request_id) {
+            self.shown.remove(&chat);
+            return Some(waiting_identifier(&chat));
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -332,6 +456,104 @@ mod tests {
         let cut = notification(NotificationKind::Ready, "c3", Some(&long), &WORDS);
         assert_eq!(cut.title.chars().count(), MAX_TITLE);
         assert!(cut.title.ends_with('\u{2026}'));
+    }
+
+    fn asked(id: &str, kind: UiRequestKind, chat: Option<&str>) -> UiRequest {
+        let mut detail = serde_json::json!({});
+        if let Some(chat) = chat {
+            detail["chatId"] = chat.into();
+        }
+        UiRequest {
+            request_id: id.into(),
+            kind,
+            message_code: "hermes.approval".into(),
+            message_args: Default::default(),
+            detail,
+            timeout_ms: None,
+            default_choice: "deny".into(),
+            input_type: None,
+            options: None,
+        }
+    }
+
+    #[test]
+    fn a_question_a_run_waits_on_alerts_in_its_chat() {
+        for kind in [
+            UiRequestKind::ToolApproval,
+            UiRequestKind::InputPrompt,
+            UiRequestKind::McpApproval,
+            UiRequestKind::HermesDecision,
+            UiRequestKind::HermesClarify,
+            UiRequestKind::HermesSudo,
+            UiRequestKind::HermesSecret,
+        ] {
+            let request = asked("r1", kind, Some("local:hermes_s1"));
+            assert_eq!(waiting_chat(&request), Some("local:hermes_s1".into()));
+        }
+        // One that names no chat, or not a run waiting on the user.
+        assert_eq!(
+            waiting_chat(&asked("r1", UiRequestKind::HermesDecision, None)),
+            None
+        );
+        for kind in [
+            UiRequestKind::Confirm,
+            UiRequestKind::McpAppToolCall,
+            UiRequestKind::McpAppOpenLink,
+            UiRequestKind::HermesModelSwitch,
+            UiRequestKind::LibreChatQuestion,
+        ] {
+            assert_eq!(waiting_chat(&asked("r1", kind, Some("c1"))), None);
+        }
+        assert_eq!(
+            waiting_chat(&asked("r1", UiRequestKind::HermesSudo, Some("../x"))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_waiting_prompt_alerts_once_after_the_grace_and_is_taken_back() {
+        let mut waiting = Waiting::default();
+        let request = asked("r1", UiRequestKind::HermesClarify, Some("c1"));
+        assert_eq!(waiting.opened(&request), Some("c1".into()));
+        // Asked again (a window connected): one alert still.
+        assert_eq!(waiting.opened(&request), None);
+        assert_eq!(waiting.due("r1"), Some("c1".into()));
+        assert_eq!(waiting.due("r1"), None);
+        assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
+        assert_eq!(waiting.settled("r1"), None);
+
+        // Answered within the grace: nothing to raise or take back.
+        let quick = asked("r2", UiRequestKind::HermesSudo, Some("c1"));
+        waiting.opened(&quick);
+        assert_eq!(waiting.settled("r2"), None);
+        assert_eq!(waiting.due("r2"), None);
+    }
+
+    #[test]
+    fn a_chats_alert_is_taken_back_only_with_the_prompt_it_shows() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::HermesDecision, Some("c1")));
+        waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("c1")));
+        waiting.due("r1");
+        waiting.due("r2");
+        // The chat's notification now shows r2: r1 settling leaves it.
+        assert_eq!(waiting.settled("r1"), None);
+        assert_eq!(waiting.settled("r2"), Some(waiting_identifier("c1")));
+    }
+
+    #[test]
+    fn says_the_chat_and_the_waiting_line_and_opens_the_chat() {
+        let words = WaitingWords {
+            untitled: "New conversation",
+            waiting: "Waiting for your answer",
+        };
+        let n = waiting_notification("c1", Some("Seed swap"), &words);
+        assert_eq!(n.title, "Seed swap");
+        assert_eq!(n.body, "Waiting for your answer");
+        assert_eq!(chat_for(&n.id), Some("c1".into()));
+        assert_ne!(n.id, identifier("c1"));
+        let untitled = waiting_notification("c2", None, &words);
+        assert_eq!(untitled.title, "New conversation");
     }
 
     #[test]

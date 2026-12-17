@@ -8751,6 +8751,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answers": true,
   "channels": true,
   "mentionsOnly": true,
+  "waiting": true,
   "synced": true
 }''',
 

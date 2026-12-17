@@ -1,0 +1,117 @@
+//! What alerts beyond a window's own views: the events followed for answers
+//! and channel messages, and the questions a run waits on the user for.
+//!
+//! A question (`ui.request`) alerts as the phone's do: once it has waited
+//! [`notify::WAITING_GRACE`] unanswered, routed by the core as a waiting
+//! chat (`notifications.route`, which knows Waiting for You and whether the
+//! chat on screen holds it back), and its notification goes when the
+//! question settles (`ui.settled`).
+
+use conduit_protocol::{NoticeLevel, NotificationRouteParams, NotifyKind, UiRequest, events};
+use gpui_kit::{App, Entity, Global};
+
+use super::{Desktop, NOTIFICATIONS_KEY, chat_title, notification_scope, on_screen, route};
+use crate::l10n::ActiveL10n as _;
+use crate::shell::deep_link::OpenRequest;
+use crate::shell::notify::{self, Waiting};
+use crate::stores::connection::ConnectionStore;
+
+/// What notifies: `turn.finished` is unscoped (it comes for chats that are
+/// not open), `channels.posted` too (someone else posted in a channel not in
+/// front), and `notifications.answered` (an answer finished on another
+/// device). `ui.request` and `ui.settled` come with the session's events.
+pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) {
+    connection.update(cx, |c, _| {
+        c.subscribe(
+            NOTIFICATIONS_KEY,
+            &[
+                events::TURN_FINISHED,
+                events::CHANNELS_POSTED,
+                events::NOTIFICATIONS_ANSWERED,
+            ],
+            vec![],
+        )
+    });
+}
+
+#[derive(Default)]
+struct WaitingQuestions(Waiting);
+
+impl Global for WaitingQuestions {}
+
+/// `request` was asked: one that alerts does so after the grace, unless it
+/// is answered first.
+pub(super) fn asked(request: &UiRequest, cx: &mut App) {
+    if cx
+        .default_global::<WaitingQuestions>()
+        .0
+        .opened(request)
+        .is_none()
+    {
+        return;
+    }
+    let request_id = request.request_id.clone();
+    let raised_for = notification_scope(cx);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(notify::WAITING_GRACE).await;
+        cx.update(|cx| due(&request_id, raised_for, cx));
+    })
+    .detach();
+}
+
+fn due(request_id: &str, raised_for: Option<String>, cx: &mut App) {
+    let Some(chat_id) = cx.default_global::<WaitingQuestions>().0.due(request_id) else {
+        return;
+    };
+    let on_screen = on_screen(cx);
+    let title = chat_title(&chat_id, cx);
+    let l10n = cx.l10n().clone();
+    let (untitled, waiting) = (
+        l10n.desktop_new_conversation(),
+        l10n.notification_waiting_body(),
+    );
+    let n = notify::waiting_notification(
+        &chat_id,
+        title.as_deref(),
+        &notify::WaitingWords {
+            untitled: &untitled,
+            waiting: &waiting,
+        },
+    );
+    route(
+        NotificationRouteParams {
+            kind: NotifyKind::Waiting,
+            foreground: on_screen.app_active,
+            viewing: on_screen.shows(&chat_id),
+            alert: true,
+            mention: false,
+            direct: false,
+        },
+        n,
+        NoticeLevel::Info,
+        OpenRequest::Chat { id: chat_id },
+        raised_for,
+        cx,
+    );
+}
+
+/// `request_id` settled (answered here or elsewhere, or timed out): its
+/// chat's notification goes when it shows that question.
+pub(super) fn settled(request_id: &str, cx: &mut App) {
+    let Some(identifier) = cx
+        .default_global::<WaitingQuestions>()
+        .0
+        .settled(request_id)
+    else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    if let Some(notifier) = cx
+        .try_global::<Desktop>()
+        .and_then(|d| d.platform.notifier.as_ref())
+    {
+        notifier.remove(&identifier);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = identifier;
+}

@@ -72,6 +72,7 @@ pub fn desktop_defaults() -> NotificationSettingsDto {
         answers: true,
         channels: true,
         mentions_only: false,
+        waiting: true,
         synced: false,
     }
 }
@@ -263,6 +264,7 @@ fn superseded(older: &mut NotificationSettingsPatch, newer: &NotificationSetting
         answers,
         channels,
         mentions_only,
+        waiting,
     } = newer;
     let drop_if = |field: &mut Option<bool>, newer: &Option<bool>| {
         if newer.is_some() {
@@ -277,6 +279,7 @@ fn superseded(older: &mut NotificationSettingsPatch, newer: &NotificationSetting
     drop_if(&mut older.answers, answers);
     drop_if(&mut older.channels, channels);
     drop_if(&mut older.mentions_only, mentions_only);
+    drop_if(&mut older.waiting, waiting);
 }
 
 /// `patch` applied to `settings`, as the daemon will store it.
@@ -290,6 +293,7 @@ fn apply(settings: &mut NotificationSettingsDto, patch: &NotificationSettingsPat
         answers,
         channels,
         mentions_only,
+        waiting,
     } = patch;
     let set = |field: &mut bool, value: &Option<bool>| {
         if let Some(v) = value {
@@ -304,6 +308,7 @@ fn apply(settings: &mut NotificationSettingsDto, patch: &NotificationSettingsPat
     set(&mut settings.answers, answers);
     set(&mut settings.channels, channels);
     set(&mut settings.mentions_only, mentions_only);
+    set(&mut settings.waiting, waiting);
 }
 
 /// Wires the store to the connection: fetched on every new daemon session,

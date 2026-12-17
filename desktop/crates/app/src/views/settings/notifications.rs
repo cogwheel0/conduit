@@ -381,6 +381,19 @@ impl NotificationsPane {
                 },
                 cx,
             ),
+            self.switch_row(
+                "notification-waiting",
+                (
+                    l10n.notification_waiting_title(),
+                    l10n.notification_waiting_description(),
+                ),
+                (s.waiting, off),
+                |on| NotificationSettingsPatch {
+                    waiting: Some(on),
+                    ..Default::default()
+                },
+                cx,
+            ),
         ];
         settings_section(
             SharedString::default(),

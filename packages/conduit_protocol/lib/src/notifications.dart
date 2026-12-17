@@ -28,6 +28,9 @@ abstract class NotificationSettingsDto with _$NotificationSettingsDto {
     /// With [channels], only mentions and direct messages alert.
     @Default(false) bool mentionsOnly,
 
+    /// A chat waits for the user's approval or answer (Waiting for You).
+    @Default(true) bool waiting,
+
     /// The first three are mirrored to an Open WebUI account.
     @Default(false) bool synced,
   }) = _NotificationSettingsDto;
@@ -48,6 +51,7 @@ abstract class NotificationSettingsPatch with _$NotificationSettingsPatch {
     bool? answers,
     bool? channels,
     bool? mentionsOnly,
+    bool? waiting,
   }) = _NotificationSettingsPatch;
 
   factory NotificationSettingsPatch.fromJson(Map<String, dynamic> json) =>
@@ -61,6 +65,9 @@ enum NotifyKind {
 
   /// Someone else posted in a channel or a direct message.
   channelMessage,
+
+  /// A chat waits for the user's approval or answer.
+  waiting,
 }
 
 /// Where a notification goes.

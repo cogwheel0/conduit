@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-4e9c140f6b55"
+public let protocolVersion = "wire-681e813e42a1"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -35226,6 +35226,8 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
   public var channels: Bool
   /// With [channels], only mentions and direct messages alert.
   public var mentionsOnly: Bool
+  /// A chat waits for the user's approval or answer (Waiting for You).
+  public var waiting: Bool
   /// The first three are mirrored to an Open WebUI account.
   public var synced: Bool
 
@@ -35238,6 +35240,7 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
     answers: Bool = true,
     channels: Bool = true,
     mentionsOnly: Bool = false,
+    waiting: Bool = true,
     synced: Bool = false
   ) {
     self.enabled = enabled
@@ -35248,6 +35251,7 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
     self.answers = answers
     self.channels = channels
     self.mentionsOnly = mentionsOnly
+    self.waiting = waiting
     self.synced = synced
   }
 
@@ -35260,6 +35264,7 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
     case answers
     case channels
     case mentionsOnly
+    case waiting
     case synced
   }
 
@@ -35273,6 +35278,7 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
     self.answers = try container.decodeIfPresent(Bool.self, forKey: .answers) ?? true
     self.channels = try container.decodeIfPresent(Bool.self, forKey: .channels) ?? true
     self.mentionsOnly = try container.decodeIfPresent(Bool.self, forKey: .mentionsOnly) ?? false
+    self.waiting = try container.decodeIfPresent(Bool.self, forKey: .waiting) ?? true
     self.synced = try container.decodeIfPresent(Bool.self, forKey: .synced) ?? false
   }
 
@@ -35286,6 +35292,7 @@ public struct NotificationSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.answers, forKey: .answers)
     try container.encode(self.channels, forKey: .channels)
     try container.encode(self.mentionsOnly, forKey: .mentionsOnly)
+    try container.encode(self.waiting, forKey: .waiting)
     try container.encode(self.synced, forKey: .synced)
   }
 }
@@ -35300,6 +35307,7 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
   public var answers: Bool?
   public var channels: Bool?
   public var mentionsOnly: Bool?
+  public var waiting: Bool?
 
   public init(
     enabled: Bool? = nil,
@@ -35309,7 +35317,8 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
     system: Bool? = nil,
     answers: Bool? = nil,
     channels: Bool? = nil,
-    mentionsOnly: Bool? = nil
+    mentionsOnly: Bool? = nil,
+    waiting: Bool? = nil
   ) {
     self.enabled = enabled
     self.sound = sound
@@ -35319,6 +35328,7 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
     self.answers = answers
     self.channels = channels
     self.mentionsOnly = mentionsOnly
+    self.waiting = waiting
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35330,6 +35340,7 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
     case answers
     case channels
     case mentionsOnly
+    case waiting
   }
 
   public init(from decoder: Decoder) throws {
@@ -35342,6 +35353,7 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
     self.answers = try container.decodeIfPresent(Bool.self, forKey: .answers)
     self.channels = try container.decodeIfPresent(Bool.self, forKey: .channels)
     self.mentionsOnly = try container.decodeIfPresent(Bool.self, forKey: .mentionsOnly)
+    self.waiting = try container.decodeIfPresent(Bool.self, forKey: .waiting)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35354,6 +35366,7 @@ public struct NotificationSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.answers, forKey: .answers)
     try container.encodeIfPresent(self.channels, forKey: .channels)
     try container.encodeIfPresent(self.mentionsOnly, forKey: .mentionsOnly)
+    try container.encodeIfPresent(self.waiting, forKey: .waiting)
   }
 }
 
@@ -35363,6 +35376,8 @@ public enum NotifyKind: Codable, Hashable, Sendable {
   case answer
   /// Someone else posted in a channel or a direct message.
   case channelMessage
+  /// A chat waits for the user's approval or answer.
+  case waiting
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -35370,6 +35385,7 @@ public enum NotifyKind: Codable, Hashable, Sendable {
     switch rawValue {
     case "answer": self = .answer
     case "channelMessage": self = .channelMessage
+    case "waiting": self = .waiting
     default: self = .unknown(rawValue)
     }
   }
@@ -35379,6 +35395,7 @@ public enum NotifyKind: Codable, Hashable, Sendable {
     switch self {
     case .answer: return "answer"
     case .channelMessage: return "channelMessage"
+    case .waiting: return "waiting"
     case .unknown(let raw): return raw
     }
   }
