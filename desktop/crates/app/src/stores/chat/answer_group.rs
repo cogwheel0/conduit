@@ -1,0 +1,142 @@
+//! One action row per answer: where each answer row sits in its answer of
+//! several messages (a Hermes turn, an Open WebUI reply split by a row its
+//! server wrote), as the daemon places it (`ChatMessageDto.answerParts`,
+//! the core's grouping), and what the chat's commands act on.
+
+use conduit_protocol::{ChatMessageDto, MessageBlockKind};
+use gpui_kit::Context;
+
+use super::{ChatStore, Row};
+
+/// Where an answer row sits in its answer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum AnswerGroup {
+    /// One message, one row: an ordinary answer, one with versions, and a
+    /// row the daemon placed in none (a live or pending one).
+    #[default]
+    Alone,
+    /// The last part of an answer of several messages. Its row acts on all
+    /// of them, `ids` in drawn order; `text` and `markdown` are their words
+    /// joined, as Copy and Copy as Markdown give them.
+    Owner {
+        ids: Vec<String>,
+        text: String,
+        markdown: String,
+    },
+    /// An earlier part: no row of its own, `owner`'s acts on it.
+    Part { owner: String },
+}
+
+impl AnswerGroup {
+    /// The parts its row acts on; none for an answer alone.
+    pub fn parts(&self) -> &[String] {
+        match self {
+            Self::Owner { ids, .. } => ids,
+            _ => &[],
+        }
+    }
+}
+
+/// `m` as one part of a joined answer: its words, and its text blocks'
+/// Markdown (its words where it has none).
+fn words(m: &ChatMessageDto) -> (String, String) {
+    let markdown: Vec<&str> = m
+        .blocks
+        .iter()
+        .filter(|b| b.kind == MessageBlockKind::Text)
+        .filter_map(|b| b.markdown.as_deref())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    let text = m.content.trim().to_string();
+    let markdown = if markdown.is_empty() {
+        text.clone()
+    } else {
+        markdown.join("\n\n")
+    };
+    (text, markdown)
+}
+
+fn joined<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    parts
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+impl ChatStore {
+    /// Where stored row `row` sits in its answer.
+    pub(super) fn answer_group(&self, row: Row) -> AnswerGroup {
+        let Row::Stored(i) = row else {
+            return AnswerGroup::Alone;
+        };
+        let messages = self.messages();
+        let Some(m) = messages.get(i).filter(|m| m.role == "assistant") else {
+            return AnswerGroup::Alone;
+        };
+        match &m.answer_parts {
+            Some(ids) if ids.len() > 1 => {
+                let parts: Vec<(String, String)> = ids
+                    .iter()
+                    .filter_map(|id| messages.iter().find(|p| &p.id == id))
+                    .map(words)
+                    .collect();
+                AnswerGroup::Owner {
+                    ids: ids.clone(),
+                    text: joined(parts.iter().map(|p| p.0.as_str())),
+                    markdown: joined(parts.iter().map(|p| p.1.as_str())),
+                }
+            }
+            Some(_) => AnswerGroup::Alone,
+            None => messages[i + 1..]
+                .iter()
+                .find(|o| {
+                    o.answer_parts
+                        .as_ref()
+                        .is_some_and(|ids| ids.contains(&m.id))
+                })
+                .map_or(AnswerGroup::Alone, |o| AnswerGroup::Part {
+                    owner: o.id.clone(),
+                }),
+        }
+    }
+
+    /// Whether stored row `row` is an answer of the turn the chat is still
+    /// answering: its row waits for the turn's end, under its last part,
+    /// rather than moving from part to part as they come.
+    pub(super) fn in_running_turn(&self, row: Row) -> bool {
+        let Row::Stored(i) = row else {
+            return false;
+        };
+        self.is_streaming()
+            && !self.messages()[i + 1..]
+                .iter()
+                .any(|m| m.role == "user" && m.server_rows.is_empty())
+    }
+
+    /// The newest answer's place: the group of the chat's last answer.
+    pub(super) fn newest_answer(&self) -> Option<(String, AnswerGroup)> {
+        let i = self
+            .messages()
+            .iter()
+            .rposition(|m| m.role == "assistant")?;
+        let id = self.messages()[i].id.clone();
+        Some((id, self.answer_group(Row::Stored(i))))
+    }
+
+    /// The pointer went over (`on`) or off a part of the answer whose row
+    /// `owner` owns: that row shows as under its own hover.
+    pub fn hover_answer(&mut self, owner: &str, on: bool, cx: &mut Context<Self>) {
+        let hovered = if on {
+            Some(owner.to_string())
+        } else if self.hovered_answer.as_deref() == Some(owner) {
+            None
+        } else {
+            return;
+        };
+        if self.hovered_answer != hovered {
+            self.hovered_answer = hovered;
+            cx.notify();
+        }
+    }
+}

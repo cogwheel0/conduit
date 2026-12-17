@@ -44,7 +44,7 @@ use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::pace::Pace;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, Role as MessageRole, RowItem, shows};
+use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows};
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
@@ -273,6 +273,15 @@ pub fn answer_markdown(item: &RowItem) -> String {
     }
 }
 
+/// The Markdown of the whole answer `item`'s row acts on: every part's,
+/// joined, for an answer of several messages.
+pub fn whole_markdown(item: &RowItem) -> String {
+    match &item.group {
+        AnswerGroup::Owner { markdown, .. } => markdown.clone(),
+        _ => answer_markdown(item),
+    }
+}
+
 /// Whether an answer's text is one text, which Edit can rewrite: no tool
 /// calls, code runs or other sections between its words, which the web app
 /// edits block by block.
@@ -490,9 +499,12 @@ fn action_label(
 }
 
 /// What choosing `a` does for `item`.
-fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
+pub(super) fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     match a {
-        MessageAction::Copy => RowCommand::Copy(item.text.clone()),
+        MessageAction::Copy => RowCommand::Copy(match &item.group {
+            AnswerGroup::Owner { text, .. } => text.clone(),
+            _ => item.text.clone(),
+        }),
         MessageAction::ReadAloud => RowCommand::ReadAloud,
         MessageAction::Regenerate => RowCommand::Regenerate(None),
         MessageAction::RetryWithoutEffort => RowCommand::RetryWithoutEffort,
@@ -505,7 +517,7 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::EditAnswer => RowCommand::EditAnswer,
         MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
         MessageAction::ContinueResponse => RowCommand::ContinueResponse,
-        MessageAction::Share => RowCommand::Share(answer_markdown(item)),
+        MessageAction::Share => RowCommand::Share(whole_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
 }
@@ -562,6 +574,7 @@ impl RowHost {
             },
             key: item.key.clone(),
             target,
+            parts: item.group.parts().to_vec(),
             mergeable: item.mergeable.clone(),
             position,
         }
@@ -2026,8 +2039,11 @@ impl AssistantRow {
         let reading = self.flags.reading.as_deref() == Some(shown_answer_id(&item).as_str());
         let (inline, more) =
             super::actions::layout(&offer.available, self.flags.actions.as_deref());
-        let show_actions = !item.streaming;
-        let hovered = self.hovered;
+        // One row per answer, under its last part once its turn has ended.
+        let show_actions = !item.streaming
+            && !item.turn_running
+            && !matches!(item.group, AnswerGroup::Part { .. });
+        let hovered = self.hovered || item.group_hovered;
         let host = self.host.clone();
 
         // The row shows while the pointer is over the answer, and while Tab
@@ -2121,7 +2137,7 @@ impl AssistantRow {
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
                     let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
-                    let markdown = answer_markdown(&item);
+                    let markdown = whole_markdown(&item);
                     let copy_error = offer
                         .copy_error
                         .clone()
@@ -2198,7 +2214,12 @@ impl AssistantRow {
                                 menu = menu.menu(label.clone(), copy(error.clone(), None));
                             }
                             if offer.copy_markdown {
-                                let stored = Some((store.clone(), ctx.target.clone()));
+                                // A whole answer of several messages is its
+                                // parts' Markdown; one message's, as stored.
+                                let stored = ctx
+                                    .parts
+                                    .is_empty()
+                                    .then(|| (store.clone(), ctx.target.clone()));
                                 menu = menu.menu(copy_md.clone(), copy(markdown.clone(), stored));
                             }
                             if offer.rate {
@@ -2718,6 +2739,13 @@ impl Render for AssistantRow {
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered != *hovered {
                     this.hovered = *hovered;
+                    // A part's hover shows the row of the answer it is in.
+                    if let AnswerGroup::Part { owner } = &this.item.group {
+                        let _ = this
+                            .host
+                            .store
+                            .update(cx, |s, cx| s.hover_answer(owner, *hovered, cx));
+                    }
                     cx.notify();
                 }
             }))
@@ -3935,6 +3963,9 @@ mod activity_tests {
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
             server_rows: vec![],
+            group: AnswerGroup::Alone,
+            group_hovered: false,
+            turn_running: false,
             context_summary: None,
             usage: None,
             merged: None,
