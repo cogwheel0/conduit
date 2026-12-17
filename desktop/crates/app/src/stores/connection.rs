@@ -32,7 +32,9 @@ use conduit_daemon::supervisor::{
     FatalReason, StopOutcome, Supervisor, SupervisorConfig, SupervisorEvent,
 };
 use conduit_daemon::{runtime, secrets};
-use conduit_protocol::{Event, HandshakeRequest, NetworkReport, NoParams, events, methods};
+use conduit_protocol::{
+    Event, EventSubscription, HandshakeRequest, NetworkReport, NoParams, events, methods,
+};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, WeakEntity};
 
 use super::files::FileAccess;
@@ -546,15 +548,23 @@ impl ConnectionStore {
             );
             self.subscriptions.insert(key, (events.to_vec(), scopes));
         }
-        let mut names: BTreeSet<&'static str> = WINDOW_EVENTS.iter().copied().collect();
-        let mut all_scopes: BTreeSet<String> = BTreeSet::new();
-        for (events, scopes) in self.subscriptions.values() {
-            names.extend(events.iter().copied());
-            all_scopes.extend(scopes.iter().cloned());
-        }
-        let names: Vec<&str> = names.into_iter().collect();
-        let scopes: Vec<String> = all_scopes.into_iter().collect();
+        let EventSubscription { events, scopes } = self.subscription();
+        let names: Vec<&str> = events.iter().map(String::as_str).collect();
         self.client.subscribe(&names, &scopes);
+    }
+
+    /// The union of every key's events and scopes: what is subscribed.
+    pub fn subscription(&self) -> EventSubscription {
+        let mut names: BTreeSet<&'static str> = WINDOW_EVENTS.iter().copied().collect();
+        let mut scopes: BTreeSet<String> = BTreeSet::new();
+        for (events, held) in self.subscriptions.values() {
+            names.extend(events.iter().copied());
+            scopes.extend(held.iter().cloned());
+        }
+        EventSubscription {
+            events: names.into_iter().map(String::from).collect(),
+            scopes: scopes.into_iter().collect(),
+        }
     }
 
     pub fn paths(&self) -> &AppPaths {
