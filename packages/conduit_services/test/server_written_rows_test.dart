@@ -388,13 +388,9 @@ void main() {
       'b3': const <ServerWrittenRowDto>[],
     });
     // Each the server wrote says so, rows or none.
-    check({
-      for (final m in detail.messages)
-        if (m.serverWritten case final kind?) m.id: kind,
-    }).deepEquals({
-      'bp': ServerWrittenKind.process,
-      'bx': ServerWrittenKind.subagent,
-    });
+    check({for (final m in detail.messages) m.id: ?m.serverWritten}).deepEquals(
+      {'bp': ServerWrittenKind.process, 'bx': ServerWrittenKind.subagent},
+    );
     // One answer, its row on the last reply.
     check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
       'bq': null,

@@ -6,7 +6,11 @@ import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     as core_rows
-    show ServerWrittenKind, ServerWrittenRow, SubAgentOutcome;
+    show
+        ServerWrittenKind,
+        ServerWrittenRow,
+        SubAgentOutcome,
+        serverWrittenKindOfMessage;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -593,6 +597,14 @@ List<ServerWrittenRowDto> serverRowDtos(
       chatId: row.chatId,
     ),
 ];
+
+/// The kind of [message] when Open WebUI's server wrote it, rows or none,
+/// as the wire carries it.
+ServerWrittenKind? serverWrittenDto(core.ChatMessage message) =>
+    switch (core_rows.serverWrittenKindOfMessage(message)) {
+      final kind? => serverWrittenKindDto(kind),
+      null => null,
+    };
 
 /// The core's [core_rows.ServerWrittenKind], as the wire carries it.
 ServerWrittenKind serverWrittenKindDto(core_rows.ServerWrittenKind kind) =>
