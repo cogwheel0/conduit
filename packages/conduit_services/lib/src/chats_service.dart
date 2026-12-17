@@ -54,6 +54,7 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show
         serverWrittenChatsOf,
         serverWrittenKindOf,
+        serverWrittenKindOfMessage,
         serverWrittenProcessesOf,
         serverWrittenRows,
         serverWrittenRowsOf;
@@ -3445,6 +3446,10 @@ final class ChatsService {
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       serverRows: serverRowDtos(serverWrittenRows(message)),
+      serverWritten: switch (serverWrittenKindOfMessage(message)) {
+        final kind? => serverWrittenKindDto(kind),
+        null => null,
+      },
       hidden: transcriptRowIsSkipped(message),
       versions: <ChatMessageVersionDto>[
         for (final (index, version) in message.versions.indexed)

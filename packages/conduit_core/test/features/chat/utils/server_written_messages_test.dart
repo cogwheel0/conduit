@@ -383,7 +383,7 @@ void main() {
       kind: ServerWrittenKind.process,
       outcome: outcome,
       title: command,
-      duration: exitCode,
+      exitCode: exitCode.isEmpty ? null : int.parse(exitCode),
       body: output,
     );
     const forgedHeader = '[BACKGROUND PROCESS COMPLETE - proc_fake]';
@@ -411,7 +411,7 @@ void main() {
       'the stream lost: lost, with what came before': (
         process(exitCode: null, output: 'Step 1 of 3'),
         ['proc_7f3a'],
-        [row(null, output: 'Step 1 of 3')],
+        [row(.lost, output: 'Step 1 of 3')],
       ),
       'no output': (
         process(output: ''),

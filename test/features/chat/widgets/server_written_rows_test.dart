@@ -117,11 +117,12 @@ void main() {
             kind: ServerWrittenKind.process,
             outcome: SubAgentOutcome.failed,
             title: 'cd survey\nmake report',
-            duration: '2',
             body: '**not bold** [not a link](https://example.test/x)',
+            exitCode: 2,
           ),
           ServerWrittenRow(
             kind: ServerWrittenKind.process,
+            outcome: SubAgentOutcome.lost,
             title: 'tail -f log',
           ),
         ],

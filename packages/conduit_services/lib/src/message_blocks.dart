@@ -578,23 +578,30 @@ List<ServerWrittenRowDto> serverRowDtos(
 ) => <ServerWrittenRowDto>[
   for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
     ServerWrittenRowDto(
-      kind: switch (row.kind) {
-        core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
-        core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
-        core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
-        core_rows.ServerWrittenKind.process => ServerWrittenKind.process,
-      },
+      kind: serverWrittenKindDto(row.kind),
       outcome: switch (row.outcome) {
         null => null,
         core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
         core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
         core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
+        core_rows.SubAgentOutcome.lost => SubAgentOutcome.lost,
       },
       title: row.title,
       duration: row.duration,
       body: row.body,
+      exitCode: row.exitCode,
+      chatId: row.chatId,
     ),
 ];
+
+/// The core's [core_rows.ServerWrittenKind], as the wire carries it.
+ServerWrittenKind serverWrittenKindDto(core_rows.ServerWrittenKind kind) =>
+    switch (kind) {
+      core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
+      core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
+      core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+      core_rows.ServerWrittenKind.process => ServerWrittenKind.process,
+    };
 
 /// The core's embeds, as the wire carries them.
 List<EmbedDto> embedDtos(List<AssistantEmbed> embeds) => <EmbedDto>[

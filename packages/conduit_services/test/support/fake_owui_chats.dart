@@ -767,8 +767,9 @@ final class FakeOwuiChats {
       await request.drain<void>();
       await holdChatLists?.future;
       return json(<Object>[
+        // A chat the server keeps for itself (a sub-agent's) is never listed.
         for (final row in stored.values.toList().reversed)
-          <String, dynamic>{
+          if ((row['meta'] as Map?)?['internal'] != true) <String, dynamic>{
             'id': row['id'],
             'title': row['title'],
             'updated_at': row['updated_at'],

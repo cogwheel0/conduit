@@ -12,9 +12,9 @@ enum ServerWrittenKind { subagent, timer, message, process }
 
 /// How a sub-agent's run ended, by its report's `Status:` line, as the web
 /// client words it: `completed` finished, `interrupted` stopped, anything
-/// else failed. A command's: exit code 0 finished, any other failed; none
-/// when its stream was lost.
-enum SubAgentOutcome { finished, stopped, failed }
+/// else failed. A command's: exit code 0 finished, any other failed; lost
+/// when its stream ended with none.
+enum SubAgentOutcome { finished, stopped, failed, lost }
 
 /// The kind of a message with [role] and Open WebUI [meta], when the server
 /// wrote it: the web client's `isInternalMessage` (`meta.internal` and one
@@ -40,20 +40,20 @@ final class ServerWrittenRow {
     this.duration = '',
     this.body = '',
     this.chatId,
+    this.exitCode,
   });
 
   final ServerWrittenKind kind;
 
   /// A sub-agent's or a command's: how its run ended ([SubAgentOutcome]).
-  /// Null for the other kinds, and for a command whose stream was lost.
+  /// Null for the other kinds.
   final SubAgentOutcome? outcome;
 
   /// A sub-agent's title (else its task), the title of the chat a message
   /// came from, or a command as it was run. Empty for a timer.
   final String title;
 
-  /// A sub-agent's duration, as the report writes it (`12.3s`); a failed
-  /// command's exit code.
+  /// A sub-agent's duration, as the report writes it (`12.3s`).
   final String duration;
 
   /// What opens under the row: a sub-agent's result or a message, as
@@ -64,6 +64,9 @@ final class ServerWrittenRow {
   /// both name it: what its row's Thread opens. Null for the other kinds.
   final String? chatId;
 
+  /// A failed command's exit code, when the server could read one.
+  final int? exitCode;
+
   @override
   bool operator ==(Object other) =>
       other is ServerWrittenRow &&
@@ -72,23 +75,31 @@ final class ServerWrittenRow {
       other.title == title &&
       other.duration == duration &&
       other.body == body &&
-      other.chatId == chatId;
+      other.chatId == chatId &&
+      other.exitCode == exitCode;
 
   @override
-  int get hashCode => Object.hash(kind, outcome, title, duration, body, chatId);
+  int get hashCode =>
+      Object.hash(kind, outcome, title, duration, body, chatId, exitCode);
 
   @override
   String toString() =>
-      'ServerWrittenRow($kind, $outcome, $title, $duration, $body, $chatId)';
+      'ServerWrittenRow($kind, $outcome, $title, $duration, $body, $chatId, '
+      '$exitCode)';
 }
+
+/// The kind of [message] when Open WebUI's server wrote it, whether or not
+/// its content reads as rows; null for every other message.
+ServerWrittenKind? serverWrittenKindOfMessage(ChatMessage message) =>
+    ServerWrittenKind.values
+        .where((kind) => kind.name == message.serverWritten)
+        .firstOrNull;
 
 /// [message]'s rows, when the server wrote it and its content reads as the
 /// web client reads that kind; null otherwise, and the message stays the
 /// user's bubble it was.
 List<ServerWrittenRow>? serverWrittenRows(ChatMessage message) {
-  final kind = ServerWrittenKind.values
-      .where((kind) => kind.name == message.serverWritten)
-      .firstOrNull;
+  final kind = serverWrittenKindOfMessage(message);
   if (kind == null) return null;
   return serverWrittenRowsOf(
     kind,
@@ -302,7 +313,7 @@ List<ServerWrittenRow>? _commands(String content, List<String> processes) {
     final record = records.single;
     final exitCode = record.group(2) ?? '';
     final outcome = record.group(1) == 'unknown'
-        ? null
+        ? SubAgentOutcome.lost
         : exitCode == '0'
         ? SubAgentOutcome.finished
         : SubAgentOutcome.failed;
@@ -312,10 +323,10 @@ List<ServerWrittenRow>? _commands(String content, List<String> processes) {
         outcome: outcome,
         title: report.substring(head.end, record.start).trim(),
         // A code it could not read (`None`) is not shown.
-        duration:
+        exitCode:
             outcome == SubAgentOutcome.failed && _exitCode.hasMatch(exitCode)
-            ? exitCode
-            : '',
+            ? int.tryParse(exitCode)
+            : null,
         // Past the line break after the marker, when there is one.
         body: report
             .substring(math.min(record.end + 1, report.length))

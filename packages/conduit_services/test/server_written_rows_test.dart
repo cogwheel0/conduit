@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -43,6 +43,7 @@ void main() {
     title: 'Count markers',
     duration: '3.0s',
     body: 'Nine so far.',
+    chatId: subChatId,
   );
   const timerRow = ServerWrittenRowDto(
     kind: ServerWrittenKind.timer,
@@ -60,9 +61,33 @@ void main() {
     kind: ServerWrittenKind.process,
     outcome: SubAgentOutcome.failed,
     title: 'make survey-report',
-    duration: '2',
     body: 'make: *** [report] Error 2',
+    exitCode: 2,
   );
+  const lost =
+      '[BACKGROUND PROCESS COMPLETE - proc_9b1c]\n'
+      'A command you started earlier has finished.\n'
+      'Command: tail -f survey.log\n'
+      'Status: unknown\n'
+      'Log: /tmp/processes/proc_9b1c.log\n'
+      '--- OUTPUT ---\n'
+      'Step 1 of 3';
+  const lostRow = ServerWrittenRowDto(
+    kind: ServerWrittenKind.process,
+    outcome: SubAgentOutcome.lost,
+    title: 'tail -f survey.log',
+    body: 'Step 1 of 3',
+  );
+  // A report whose delegation the message's meta pairs with no chat: no row
+  // can be drawn from it, and it is still the server's.
+  const unpaired =
+      '[ASYNC SUBAGENT COMPLETE - deleg_ffff0000]\n'
+      'Title: Count buoys\n'
+      'Original task: Count the buoys.\n'
+      'Subagent chat: chat-sub-9\n'
+      'Status: completed   Duration: 1.0s\n'
+      '--- RESULT ---\n'
+      'Four buoys.';
 
   setUp(() async {
     temporary = Directory.systemTemp.createTempSync('server-written-rows');
@@ -129,8 +154,9 @@ void main() {
   };
 
   /// A chat with a question, its answer, a sub-agent's report and the
-  /// answer to it, a timer and the answer to it, then a command's result
-  /// with no answer yet, pulled here.
+  /// answer to it, a timer and the answer to it, a command's result and the
+  /// answer to it, then a lost command's and a report no row reads, with no
+  /// answer yet, pulled here.
   Future<void> chatWithReports() async {
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Harbour count');
     final messages = <String, dynamic>{
@@ -169,12 +195,31 @@ void main() {
             'process_id': 'proc_7f3a',
           },
         ),
+        msg('a4', 'p1', 'assistant', 'The report failed to build.'),
+        msg(
+          'p2',
+          'a4',
+          'user',
+          lost,
+          meta: {
+            'internal': true,
+            'type': 'process',
+            'process_id': 'proc_9b1c',
+          },
+        ),
+        msg(
+          'x1',
+          'p2',
+          'user',
+          unpaired,
+          meta: {'internal': true, 'type': 'subagent'},
+        ),
       ])
         m['id'] as String: m,
     };
     final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
     chat['history'] = <String, dynamic>{
-      'currentId': 'p1',
+      'currentId': 'x1',
       'messages': messages,
     };
     await runtime.container
@@ -196,6 +241,20 @@ void main() {
       't1': const [timerRow],
       'a3': const <ServerWrittenRowDto>[],
       'p1': const [commandRow],
+      'a4': const <ServerWrittenRowDto>[],
+      'p2': const [lostRow],
+      'x1': const <ServerWrittenRowDto>[],
+    });
+    // Each the server wrote says so, rows or none.
+    check({
+      for (final m in detail.messages)
+        if (m.serverWritten case final kind?) m.id: kind,
+    }).deepEquals({
+      's1': ServerWrittenKind.subagent,
+      't1': ServerWrittenKind.timer,
+      'p1': ServerWrittenKind.process,
+      'p2': ServerWrittenKind.process,
+      'x1': ServerWrittenKind.subagent,
     });
     check(detail.readOnly).isFalse();
 
@@ -209,6 +268,46 @@ void main() {
           't1': const [timerRow],
           'a3': const <ServerWrittenRowDto>[],
           'p1': const [commandRow],
+          'a4': const <ServerWrittenRowDto>[],
+          'p2': const [lostRow],
+          'x1': const <ServerWrittenRowDto>[],
         });
+  });
+
+  test("a sub-agent's own chat, which its row's Thread opens, is read "
+      'read-only and is never listed or stored', () async {
+    await signIn();
+    owui.chats.seed(subChatId, userId: 'user-ada', title: 'Count markers');
+    final row = owui.chats.stored[subChatId]!;
+    // As insert_new_chat's internal_meta marks it.
+    row['meta'] = <String, dynamic>{
+      'internal': true,
+      'type': 'subagent',
+      'parent_chat_id': chatId,
+      'delegation_id': 'deleg_ab12cd34',
+    };
+    (row['chat'] as Map<String, dynamic>)['history'] = <String, dynamic>{
+      'currentId': 'sa1',
+      'messages': {
+        for (final m in [
+          msg('sq1', null, 'user', 'Count the synthetic harbour markers.'),
+          msg('sa1', 'sq1', 'assistant', 'Nine so far.'),
+        ])
+          m['id'] as String: m,
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .requestPull(reason: 'test');
+
+    final detail = (await chats.get(subChatId))!;
+    check(detail.messages.map((m) => m.content))
+        .deepEquals(['Count the synthetic harbour markers.', 'Nine so far.']);
+    check(detail.readOnly).isTrue();
+    check((await chats.list()).chats.map((c) => c.id))
+        .not((it) => it.contains(subChatId));
+    final db = runtime.container.read(appDatabaseProvider)!;
+    check(await db.chatsDao.getChat(subChatId)).isNull();
+    check(await db.messagesDao.getForChat(subChatId)).isEmpty();
   });
 }

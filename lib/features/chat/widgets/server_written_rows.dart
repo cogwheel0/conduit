@@ -104,11 +104,11 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
       ServerWrittenKind.process => [
         switch (row.outcome) {
           SubAgentOutcome.finished => l10n.commandFinished,
-          null => l10n.commandLost,
+          SubAgentOutcome.lost => l10n.commandLost,
           _ => l10n.commandFailed,
         },
         oneLine(row.title),
-        if (row.duration.isNotEmpty) row.duration,
+        ?row.exitCode?.toString(),
       ].join(' · '),
     };
   }
