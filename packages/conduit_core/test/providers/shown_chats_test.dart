@@ -225,27 +225,31 @@ void main() {
     expect(socket.reads, <String>['chat-s', 'chat-s']);
   });
 
-  test(
-    'a chat no view shows keeps its mark: one left, or never shown',
-    () async {
-      await seedRead(serverDb, 'chat-a');
-      await seedRead(serverDb, 'chat-b');
-      final container = await signedIn();
-      final shown = container.read(shownChatsProvider.notifier)
-        ..show('main', 'chat-a');
+  test('a chat no view shows keeps its mark: one left, or never shown, until '
+      'it shows again', () async {
+    await seedRead(serverDb, 'chat-a');
+    await seedRead(serverDb, 'chat-b');
+    final container = await signedIn();
+    final shown = container.read(shownChatsProvider.notifier)
+      ..show('main', 'chat-a');
 
-      await serverSaved(serverDb, 'chat-b', 160);
-      await settled(serverDb);
-      expect(await storedRead(serverDb, 'chat-b'), 100);
+    await serverSaved(serverDb, 'chat-b', 160);
+    await settled(serverDb);
+    expect(await storedRead(serverDb, 'chat-b'), 100);
 
-      // An answer that finishes once the chat is no longer on screen.
-      shown.show('main', null);
-      await serverSaved(serverDb, 'chat-a', 170);
-      await settled(serverDb);
-      expect(await storedRead(serverDb, 'chat-a'), 100);
-      expect(socket.reads, isEmpty);
-    },
-  );
+    // An answer that finishes once the chat is no longer on screen.
+    shown.show('main', null);
+    await serverSaved(serverDb, 'chat-a', 170);
+    await settled(serverDb);
+    expect(await storedRead(serverDb, 'chat-a'), 100);
+    expect(socket.reads, isEmpty);
+
+    // Another page over the chat closes (#1814): it is read up to the
+    // answer that finished under it, here and on the server.
+    shown.show('main', 'chat-a');
+    expect(await storedReadThrough(serverDb, 'chat-a', 170), greaterThan(169));
+    expect(socket.reads, <String>['chat-a']);
+  });
 
   test('each view shows its own chat', () async {
     await seedRead(serverDb, 'chat-a');
