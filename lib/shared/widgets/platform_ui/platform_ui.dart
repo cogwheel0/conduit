@@ -72,4 +72,5 @@ export 'src/adaptive_floating_island.dart';
 
 export 'src/adaptive_floating_tab_bar.dart';
 
+export 'src/adaptive_selection_area.dart';
 export 'src/adaptive_text_selection_menu.dart';

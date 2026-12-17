@@ -8,6 +8,8 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveSelectionArea;
 
 /// What the transcript draws for [message] in place of the user's bubble
 /// when Open WebUI's server wrote it (a sub-agent's report, a timer that
@@ -137,12 +139,10 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: switch (row.kind) {
                 ServerWrittenKind.timer => Text(row.body),
-                // A program's output: as written, in a fixed width.
-                ServerWrittenKind.process => Text(
-                  row.body.isEmpty
+                ServerWrittenKind.process => CommandOutputBox(
+                  output: row.body.isEmpty
                       ? AppLocalizations.of(context)!.commandNoOutput
                       : row.body,
-                  style: AppTypography.codeStyle,
                 ),
                 _ => ConduitMarkdownWidget(
                   data: row.body,
@@ -151,6 +151,108 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
               },
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A command's output, as the program printed it, in a fixed width: as tall
+/// as it is up to [maxHeight], past which it scrolls on its own, so the
+/// answer below stays in reach. A drag that runs past the box's top or bottom
+/// moves the transcript on. Its text can be selected and copied.
+class CommandOutputBox extends StatefulWidget {
+  const CommandOutputBox({super.key, required this.output});
+
+  final String output;
+
+  /// The tallest the box grows, as the Mac's output boxes.
+  static const double maxHeight = 320;
+
+  /// Output up to this many characters is laid out whole; a longer one (up
+  /// to 100,000 by the server's default) is built a line at a time where it
+  /// shows, so opening it costs what is on screen.
+  static const int laidOutWhole = 4000;
+
+  /// A longer line is built in pieces of this many characters.
+  static const int _piece = 1000;
+
+  @override
+  State<CommandOutputBox> createState() => _CommandOutputBoxState();
+}
+
+class _CommandOutputBoxState extends State<CommandOutputBox> {
+  late List<String> _pieces;
+
+  @override
+  void initState() {
+    super.initState();
+    _pieces = _split(widget.output);
+  }
+
+  @override
+  void didUpdateWidget(CommandOutputBox old) {
+    super.didUpdateWidget(old);
+    if (old.output != widget.output) _pieces = _split(widget.output);
+  }
+
+  static List<String> _split(String output) {
+    if (output.length <= CommandOutputBox.laidOutWhole) return const [];
+    return [
+      for (final line in output.split('\n'))
+        if (line.length <= CommandOutputBox._piece)
+          line
+        else
+          for (var at = 0; at < line.length; at += CommandOutputBox._piece)
+            line.substring(
+              at,
+              (at + CommandOutputBox._piece).clamp(0, line.length),
+            ),
+    ];
+  }
+
+  /// Hands a drag the box can't follow any further to the transcript.
+  bool _handOff(OverscrollNotification notification) {
+    if (notification.depth != 0 || notification.dragDetails == null) {
+      return false;
+    }
+    final outer = Scrollable.maybeOf(context)?.position;
+    if (outer == null || outer.axis != notification.metrics.axis) return false;
+    final flipped =
+        axisDirectionIsReversed(outer.axisDirection) !=
+        axisDirectionIsReversed(notification.metrics.axisDirection);
+    outer.pointerScroll(
+      flipped ? -notification.overscroll : notification.overscroll,
+    );
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.codeStyle;
+    const physics = ClampingScrollPhysics();
+    return NotificationListener<OverscrollNotification>(
+      onNotification: _handOff,
+      child: AdaptiveSelectionArea(
+        child: _pieces.isEmpty
+            ? ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight: CommandOutputBox.maxHeight,
+                ),
+                child: SingleChildScrollView(
+                  physics: physics,
+                  child: Text(widget.output, style: style),
+                ),
+              )
+            : SizedBox(
+                height: CommandOutputBox.maxHeight,
+                child: ListView.builder(
+                  physics: physics,
+                  padding: EdgeInsets.zero,
+                  itemCount: _pieces.length,
+                  itemBuilder: (context, index) =>
+                      Text(_pieces[index], style: style),
+                ),
+              ),
       ),
     );
   }

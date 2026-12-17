@@ -31,6 +31,15 @@ enum ServerWrittenRows {
     block.type?.hasPrefix(typePrefix + "process:") == true
   }
 
+  /// A command's output up to this many characters is laid out whole and
+  /// sized to fit its box; a longer one (up to 100,000 by the server's
+  /// default) scrolls in a box of its own whose text is laid out where it
+  /// shows.
+  static let outputLaidOutWhole = 4_000
+
+  /// Whether `output` takes the box whose text is laid out where it shows.
+  static func outputScrollsLazily(_ output: String) -> Bool { output.utf16.count > outputLaidOutWhole }
+
   /// The markdown bodies of `row`'s reports and messages that are open
   /// (`open` given an item's id), whose links VoiceOver reaches as actions.
   static func openedMarkdown(_ row: TranscriptRow, open: (String) -> Bool) -> [String] {

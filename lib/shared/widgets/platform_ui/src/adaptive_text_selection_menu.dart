@@ -35,6 +35,30 @@ class AdaptiveTextSelectionMenu extends StatefulWidget {
     );
   }
 
+  /// Selection-menu builder for a [SelectionArea] over read-only text, with
+  /// [items] in place of the region's own.
+  static Widget selectableRegion(
+    SelectableRegionState state, {
+    List<ContextMenuButtonItem>? items,
+  }) {
+    // Pointer menus use their tap position even before selection endpoints
+    // exist.
+    final anchors = state.contextMenuAnchors;
+    return AdaptiveTextSelectionMenu(
+      selectionRect: anchors.secondaryAnchor == null
+          ? Rect.fromCenter(center: anchors.primaryAnchor, width: 1, height: 1)
+          : TextSelectionToolbarAnchors.getSelectionRect(
+              state.context.findRenderObject()! as RenderBox,
+              state.startGlyphHeight,
+              state.endGlyphHeight,
+              state.selectionEndpoints,
+            ),
+      anchors: anchors,
+      buttonItems: items ?? state.contextMenuButtonItems,
+      onDismiss: () => state.hideToolbar(false),
+    );
+  }
+
   final Rect selectionRect;
   final TextSelectionToolbarAnchors anchors;
   final List<ContextMenuButtonItem> buttonItems;

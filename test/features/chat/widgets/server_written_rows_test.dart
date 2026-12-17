@@ -133,4 +133,72 @@ void main() {
     ).isNotEmpty();
     check(find.text('No output').evaluate()).isNotEmpty();
   });
+
+  // A long output scrolls in a box of its own, so the answer below stays in
+  // reach, and only its lines on screen are built; a short one is as tall as
+  // it is.
+  testWidgets('a command\'s opened output: a long one is a box of the same '
+      'height however long, built where it shows; a short one fits', (
+    tester,
+  ) async {
+    Future<double> opened(String output) async {
+      await _pump(
+        tester,
+        ServerWrittenRows(
+          key: UniqueKey(),
+          rows: [
+            ServerWrittenRow(
+              kind: ServerWrittenKind.process,
+              outcome: SubAgentOutcome.finished,
+              title: 'make survey-report',
+              body: output,
+            ),
+          ],
+        ),
+      );
+      await tester.tap(find.textContaining('Command finished'));
+      await tester.pumpAndSettle();
+      return tester.getSize(find.byType(ServerWrittenRows)).height;
+    }
+
+    String rows(int count) => [
+      for (var i = 0; i < count; i++) 'row ${'$i'.padLeft(5, '0')}',
+    ].join('\n');
+
+    final long = await opened(rows(3000));
+    check(find.textContaining('row 00000').evaluate()).isNotEmpty();
+    check(find.textContaining('row 02999').evaluate()).isEmpty();
+    final longer = await opened(rows(6000));
+    check(longer).equals(long);
+    final short = await opened('Wrote 3 rows.');
+    check(short).isLessThan(long);
+    check(find.text('Wrote 3 rows.').evaluate()).isNotEmpty();
+  });
+
+  testWidgets('a drag in a command\'s output scrolls it, and past its end '
+      'scrolls the page around it', (tester) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    await _pump(
+      tester,
+      ListView(
+        controller: page,
+        children: [
+          CommandOutputBox(
+            output: [for (var i = 0; i < 60; i++) 'buoy $i'].join('\n'),
+          ),
+          const SizedBox(height: 2000),
+        ],
+      ),
+    );
+    final box = find.descendant(
+      of: find.byType(CommandOutputBox),
+      matching: find.byType(Scrollable),
+    );
+    final output = tester.state<ScrollableState>(box).position;
+    await tester.drag(box, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    check(output.pixels).equals(output.maxScrollExtent);
+    check(page.offset).isGreaterThan(0);
+  });
 }

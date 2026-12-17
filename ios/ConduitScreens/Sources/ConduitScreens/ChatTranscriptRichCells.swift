@@ -194,16 +194,114 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// A program's output: the same text, in the subheadline style's size
-    /// and a fixed width, scaled with Dynamic Type from its standard size.
-    static func output() -> SummaryText {
-      let text = SummaryText(frame: .zero, textContainer: nil)
+  }
+
+  /// A command's output, as the program printed it, in a fixed width: as tall
+  /// as it is up to `maxHeight`, past which it scrolls on its own, so the
+  /// answer below stays in reach. Output up to
+  /// `ServerWrittenRows.outputLaidOutWhole` characters is laid out whole and
+  /// sized to fit; a longer one is a scrolling text view, which lays out only
+  /// the part on screen (TextKit 2), so opening it costs what shows. A drag
+  /// that starts at its top or bottom edge, outward, moves the transcript.
+  final class CommandOutput: UIView {
+    /// The tallest it grows, as the Mac's output boxes.
+    static let maxHeight: CGFloat = 320
+    private let scroll = EdgeScrollView()
+    private let whole = SummaryText(frame: .zero, textContainer: nil)
+    private let long = EdgeTextView(frame: .zero, textContainer: nil)
+    private var wholeLayout: [NSLayoutConstraint] = []
+    private var longLayout: [NSLayoutConstraint] = []
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      // The subheadline style's size in a fixed width, scaled with Dynamic
+      // Type from its standard size.
       let standard = UIFont.preferredFont(
         forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
       if let fixed = standard.fontDescriptor.withDesign(.monospaced) {
-        text.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: UIFont(descriptor: fixed, size: 0))
+        let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: UIFont(descriptor: fixed, size: 0))
+        whole.font = font
+        long.font = font
       }
-      return text
+      long.isEditable = false
+      long.dataDetectorTypes = []
+      long.backgroundColor = .clear
+      long.textColor = .secondaryLabel
+      long.adjustsFontForContentSizeCategory = true
+      long.textContainerInset = whole.textContainerInset
+      long.textContainer.lineFragmentPadding = 0
+      // The transcript alone answers a tap on the status bar.
+      for view in [scroll, long] as [UIScrollView] { view.scrollsToTop = false }
+      for view in [scroll, whole, long] as [UIView] { view.translatesAutoresizingMaskIntoConstraints = false }
+      addSubview(scroll)
+      scroll.addSubview(whole)
+      addSubview(long)
+      let fits = scroll.frameLayoutGuide.heightAnchor.constraint(equalTo: whole.heightAnchor)
+      fits.priority = .defaultHigh
+      wholeLayout = [
+        scroll.topAnchor.constraint(equalTo: topAnchor),
+        scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+        scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+        scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+        scroll.heightAnchor.constraint(lessThanOrEqualToConstant: Self.maxHeight),
+        fits,
+        whole.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+        whole.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+        whole.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+        whole.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+        whole.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+      ]
+      longLayout = [
+        long.topAnchor.constraint(equalTo: topAnchor),
+        long.bottomAnchor.constraint(equalTo: bottomAnchor),
+        long.leadingAnchor.constraint(equalTo: leadingAnchor),
+        long.trailingAnchor.constraint(equalTo: trailingAnchor),
+        long.heightAnchor.constraint(equalToConstant: Self.maxHeight),
+      ]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ output: String) {
+      let isLong = ServerWrittenRows.outputScrollsLazily(output)
+      NSLayoutConstraint.deactivate(isLong ? wholeLayout : longLayout)
+      NSLayoutConstraint.activate(isLong ? longLayout : wholeLayout)
+      scroll.isHidden = isLong
+      long.isHidden = !isLong
+      let shown: UIScrollView = isLong ? long : scroll
+      if isLong {
+        whole.text = nil
+        if long.text != output { long.text = output }
+      } else {
+        long.text = nil
+        if whole.text != output { whole.text = output }
+      }
+      shown.contentOffset = CGPoint(x: 0, y: -shown.adjustedContentInset.top)
+    }
+
+    /// Whether `scroll`'s pan, about to begin, drags outward from the edge it
+    /// rests at: the transcript around it takes that drag instead.
+    fileprivate static func dragsPastEdge(_ scroll: UIScrollView, _ gesture: UIGestureRecognizer) -> Bool {
+      guard gesture === scroll.panGestureRecognizer else { return false }
+      let velocity = scroll.panGestureRecognizer.velocity(in: scroll)
+      guard abs(velocity.y) > abs(velocity.x) else { return false }
+      let inset = scroll.adjustedContentInset
+      let atTop = scroll.contentOffset.y <= -inset.top + 0.5
+      let atBottom = scroll.contentOffset.y >= scroll.contentSize.height - scroll.bounds.height + inset.bottom - 0.5
+      return (velocity.y > 0 && atTop) || (velocity.y < 0 && atBottom)
+    }
+
+    private final class EdgeScrollView: UIScrollView {
+      override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        !CommandOutput.dragsPastEdge(self, gesture) && super.gestureRecognizerShouldBegin(gesture)
+      }
+    }
+
+    private final class EdgeTextView: UITextView {
+      override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        !CommandOutput.dragsPastEdge(self, gesture) && super.gestureRecognizerShouldBegin(gesture)
+      }
     }
   }
 
