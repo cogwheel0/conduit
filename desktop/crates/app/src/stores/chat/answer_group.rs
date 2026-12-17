@@ -124,6 +124,13 @@ impl ChatStore {
         Some((id, self.answer_group(Row::Stored(i))))
     }
 
+    /// The message Chat › Regenerate names: the newest answer's first part,
+    /// so an answer of several messages is answered again whole.
+    pub fn last_answer_to_regenerate(&self) -> Option<String> {
+        let (id, group) = self.newest_answer()?;
+        Some(group.parts().first().cloned().unwrap_or(id))
+    }
+
     /// The pointer went over (`on`) or off `part` of the answer whose row
     /// `owner` owns: that row shows while the pointer is over any of its
     /// parts, whichever order their enter and leave come in.

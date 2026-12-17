@@ -97,7 +97,9 @@ fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestApp
     store.read_with(cx, |s, _| {
         assert_eq!(s.last_reply().as_deref(), Some(WHOLE));
         // Regenerate names the first part: the whole turn is answered again.
-        assert_eq!(s.last_answer_id().as_deref(), Some("a1"));
+        assert_eq!(s.last_answer_to_regenerate().as_deref(), Some("a1"));
+        // Read Aloud names the part that owns the row: every part is read.
+        assert_eq!(s.last_answer_id().as_deref(), Some("a3"));
     });
 }
 

@@ -3164,11 +3164,10 @@ impl ChatStore {
         self.speaker_scans.get()
     }
 
-    /// The newest stored answer's id (Chat › Regenerate): its first part,
-    /// so an answer of several messages is answered again whole.
+    /// The newest stored answer's id: the part that owns its row, whose
+    /// words the daemon joins with every part's (Chat › Read Aloud).
     pub fn last_answer_id(&self) -> Option<String> {
-        let (id, group) = self.newest_answer()?;
-        Some(group.parts().first().cloned().unwrap_or(id))
+        self.newest_answer().map(|(id, _)| id)
     }
 
     /// The newest answer's text (the live one while it streams).
