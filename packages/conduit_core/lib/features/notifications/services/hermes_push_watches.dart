@@ -45,7 +45,8 @@ class HermesPushWatches {
   }
 
   /// What each session's latest turn found as its run started.
-  final Map<String, ({bool watched, bool versionSettled})> _turns = {};
+  final Map<String, ({bool watched, bool versionSettled, bool? waitingPushed})>
+  _turns = {};
 
   /// The connections whose plugin version is being read again.
   final Set<String> _versionReads = <String>{};
@@ -61,13 +62,22 @@ class HermesPushWatches {
 
   /// Notes that a turn in [sessionId] starts its run now: its reply counts
   /// as watched only if a watch holds now, and the plugin's version as
-  /// settled only if it isn't being read again now.
-  void startTurn(String connectionId, String sessionId) {
+  /// settled only if it isn't being read again now. [waitingPushed] is
+  /// whether the connection's subscription asks for `waiting` now, when
+  /// known: the plugin queues a prompt's push only for devices asking for
+  /// it as the prompt opens.
+  void startTurn(String connectionId, String sessionId, {bool? waitingPushed}) {
     _turns[_key(connectionId, sessionId)] = (
       watched: isWatched(connectionId, sessionId),
       versionSettled: !_versionReads.contains(connectionId),
+      waitingPushed: waitingPushed,
     );
   }
+
+  /// Whether `waiting` was subscribed as [sessionId]'s latest turn started
+  /// its run; null when no turn noted it.
+  bool? waitingPushedForTurn(String connectionId, String sessionId) =>
+      _turns[_key(connectionId, sessionId)]?.waitingPushed;
 
   /// Whether [sessionId]'s latest turn counts as watched: a watch held when
   /// its run started, and still. A session with no turn noted counts its

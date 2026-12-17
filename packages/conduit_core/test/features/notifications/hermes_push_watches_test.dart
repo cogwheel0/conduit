@@ -74,6 +74,16 @@ void main() {
     check(watches.watchedForTurn('conn-1', 's-1')).isFalse();
   });
 
+  // The plugin decides a prompt against the devices that ask for `waiting`
+  // as it opens: one asked for only later queued no push.
+  test('a turn counts the waiting push subscribed as its run started', () {
+    check(watches.waitingPushedForTurn('conn-1', 's-1')).isNull();
+    watches.startTurn('conn-1', 's-1', waitingPushed: false);
+    check(watches.waitingPushedForTurn('conn-1', 's-1')).equals(false);
+    watches.startTurn('conn-1', 's-1', waitingPushed: true);
+    check(watches.waitingPushedForTurn('conn-1', 's-1')).equals(true);
+  });
+
   test('a turn started while the version is read does not count on it', () {
     watches.readingVersion('conn-1', reading: true);
     watches.startTurn('conn-1', 's-1');

@@ -55,7 +55,16 @@ void _noteHermesRunStart(
     return;
   }
   final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);
-  watches.startTurn(connectionId, sessionId);
+  final PushState? push = ref.read(pushStateIfUsedProvider);
+  watches.startTurn(
+    connectionId,
+    sessionId,
+    waitingPushed:
+        push?.targets[PushTarget.hermesScope(connectionId)]?.events.contains(
+          'waiting',
+        ) ??
+        false,
+  );
 }
 
 Future<void> _waitForHermesWatch(

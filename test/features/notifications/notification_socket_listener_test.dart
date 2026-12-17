@@ -782,6 +782,24 @@ void main() {
       check(covers('s-1', events: const ['reply', 'reply_failed'])).isFalse();
     });
 
+    // Waiting for You was off as the turn started, so the plugin queued no
+    // push for its prompt; turning it on since changes the subscription, not
+    // that prompt.
+    test('a waiting chat whose turn started before waiting was subscribed '
+        'is left to the app', () {
+      final target = hermes(HermesBackendMode.responsesApi);
+      final waiting = turn.copyWith(kind: NotificationKind.chatWaiting);
+      final push = pushWith(
+        target,
+        events: const ['reply', 'reply_failed', 'waiting'],
+      );
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.startTurn('conn-1', 's-1', waitingPushed: false);
+      check(pushCoversNotification(push, waiting, watches: watches)).isFalse();
+      watches.startTurn('conn-1', 's-1', waitingPushed: true);
+      check(pushCoversNotification(push, waiting, watches: watches)).isTrue();
+    });
+
     test('an Open WebUI chat waiting is never left to a push', () {
       final push = pushWith(
         const OpenWebUiPushTarget(accountId: 'acct-1', label: 'Ada'),

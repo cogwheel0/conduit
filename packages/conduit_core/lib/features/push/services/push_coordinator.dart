@@ -2135,8 +2135,14 @@ class PushCoordinator extends _$PushCoordinator {
           if (_record(target.scope).optedOut || _notificationsOff(target))
             target.scope,
       ],
+      // A version not read since a restart keeps what the server was told.
       scopeDisabledKinds: pushScopeDisabledKinds({
-        for (final target in targets) target.scope: _eventsFor(target),
+        for (final target in targets)
+          target.scope: _eventsFor(
+            target,
+            waitingIfUnknown:
+                _record(target.scope).events?.contains('waiting') ?? false,
+          ),
       }),
       scopeLabels: {for (final target in targets) target.scope: target.label},
       showScopeLabel: on > 1,
@@ -2144,13 +2150,16 @@ class PushCoordinator extends _$PushCoordinator {
     );
   }
 
-  List<String> _eventsFor(PushTarget target, {String? pluginVersion}) =>
-      pushSubscriptionEvents(
-        target,
-        ref.read(appSettingsProvider),
-        pluginVersion:
-            pluginVersion ?? state.targets[target.scope]?.pluginVersion,
-      );
+  List<String> _eventsFor(
+    PushTarget target, {
+    String? pluginVersion,
+    bool waitingIfUnknown = false,
+  }) => pushSubscriptionEvents(
+    target,
+    ref.read(appSettingsProvider),
+    pluginVersion: pluginVersion ?? state.targets[target.scope]?.pluginVersion,
+    waitingIfUnknown: waitingIfUnknown,
+  );
 
   /// Whether [target]'s notifications switch is off: an Open WebUI
   /// account's own, or the device-level one for a Hermes connection (see

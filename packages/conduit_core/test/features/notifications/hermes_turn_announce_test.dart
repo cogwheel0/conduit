@@ -20,6 +20,8 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/push/models/push_status.dart';
+import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -160,9 +162,11 @@ ProviderContainer _container(
   List<String>? watched,
   PushHermesSessionWatch? watch,
   HermesPushWatches? watches,
+  PushState? push,
 }) => ProviderContainer(
   overrides: [
     if (watches != null) hermesPushWatchesProvider.overrideWithValue(watches),
+    if (push != null) pushStateIfUsedProvider.overrideWithValue(push),
     if (watched != null)
       pushHermesSessionWatchProvider.overrideWithValue(
         (connectionId, sessionId) => watched.add('$connectionId $sessionId'),
@@ -633,6 +637,38 @@ void main() {
       check(
         covered(const Duration(milliseconds: 50), readingVersion: true),
       ).isFalse();
+    });
+
+    // The plugin queues a prompt's push only for devices asking for
+    // `waiting` as it opens.
+    test('a turn notes whether waiting was subscribed as its run '
+        'started', () async {
+      for (final subscribed in [true, false]) {
+        final watches = HermesPushWatches();
+        final container = _container(
+          _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+          watched: <String>[],
+          watches: watches,
+          push: PushState(
+            enabled: true,
+            targets: {
+              PushTarget.hermesScope('conn-1'): PushTargetState(
+                target: const HermesPushTarget(
+                  connectionId: 'conn-1',
+                  label: 'Home Hermes',
+                  baseUrl: 'https://hermes.example',
+                  mode: HermesBackendMode.responsesApi,
+                ),
+                status: PushStatus.on,
+                events: ['reply', if (subscribed) 'waiting'],
+              ),
+            },
+          ),
+        );
+        addTearDown(container.dispose);
+        await _runTurn(container);
+        check(watches.waitingPushedForTurn('conn-1', 's-1')).equals(subscribed);
+      }
     });
 
     test('a Stop during the wait starts no run', () {

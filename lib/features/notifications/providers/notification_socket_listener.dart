@@ -109,7 +109,7 @@ bool pushCoversNotification(
       (target.status != PushStatus.on &&
           target.status != PushStatus.updateAvailable) ||
       (notification.kind == NotificationKind.chatWaiting &&
-          !target.events.contains('waiting'))) {
+          !_waitingPushed(target, notification, watches))) {
     return false;
   }
   return switch (target.target) {
@@ -128,6 +128,23 @@ bool pushCoversNotification(
           target.origin == PushOrigin.any,
   };
 }
+
+/// Whether the plugin queued a push for [notification]'s waiting prompt: the
+/// subscription asks for `waiting`, and asked for it as the prompt's turn
+/// started (the plugin decides as the prompt opens; one asked for since
+/// queued nothing).
+bool _waitingPushed(
+  PushTargetState target,
+  AppNotification notification,
+  HermesPushWatches watches,
+) =>
+    target.events.contains('waiting') &&
+    switch (target.target) {
+      HermesPushTarget(:final connectionId) =>
+        watches.waitingPushedForTurn(connectionId, notification.sourceId) ??
+            true,
+      _ => false,
+    };
 
 Future<bool> _claimForPush(
   Ref ref,
