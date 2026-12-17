@@ -34,6 +34,7 @@ void main() {
   final asked = <UiRequest>[];
   final completed = <TurnCompleted>[];
   final failed = <TurnFailed>[];
+  final settled = <String>[];
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('direct-mcp-turn-test');
@@ -83,6 +84,8 @@ void main() {
           completed.add(TurnCompleted.fromJson(envelope.payload));
         case ConduitEvents.turnFailed:
           failed.add(TurnFailed.fromJson(envelope.payload));
+        case ConduitEvents.uiSettled:
+          settled.add(UiSettled.fromJson(envelope.payload).requestId);
       }
     });
   });
@@ -160,6 +163,29 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     expect(asked, hasLength(1));
+    expect(mcpServer.calls, hasLength(3));
+  });
+
+  test('a run stopped while its tool waits takes the question back', () async {
+    await forgetSessionApprovals();
+    asked.clear();
+    answer = null;
+    final accepted = await turns.send(
+      SendTurn(model: model, text: 'Echo hi', toolIds: <String>[toolId]),
+    );
+    subscribeWindow(events, turns, 'window', <String>[accepted.chatId]);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (asked.isEmpty && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    final request = asked.single.requestId;
+    await turns.stop(accepted.chatId);
+    while (!settled.contains(request) && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    // Settled now, not at its five-minute deadline: a window stops alerting.
+    expect(settled, contains(request));
+    expect(ui.pending.map((r) => r.requestId), isNot(contains(request)));
     expect(mcpServer.calls, hasLength(3));
   });
 

@@ -4,10 +4,10 @@
 //! A question (`ui.request`) alerts as the phone's do: once it has waited
 //! [`notify::WAITING_GRACE`] unanswered, routed by the core as a waiting
 //! chat (`notifications.route`, which knows Waiting for You and whether the
-//! chat on screen holds it back), and its notification goes when the
-//! question settles (`ui.settled`).
+//! chat on screen holds it back), and its banner or notification goes when
+//! the questions it was shown for settle (`ui.settled`).
 
-use conduit_protocol::{NoticeLevel, UiRequest, events, methods};
+use conduit_protocol::{NoticeLevel, NotifySurface, UiRequest, events, methods};
 use gpui_kit::{App, Entity, Global};
 
 use super::{
@@ -93,12 +93,18 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
     let request_id = request_id.to_string();
     cx.spawn(async move |cx| match call.await {
         Ok(answer) => cx.update(|cx| {
+            let in_charge = still_in_charge(&accounts, &raised_for, cx);
+            let shows = in_charge
+                && matches!(
+                    answer.surface,
+                    NotifySurface::Banner | NotifySurface::System
+                );
             // Answered while the core was asked: nothing to show.
             let open = cx
                 .default_global::<WaitingQuestions>()
                 .0
-                .showing(&request_id);
-            if open && still_in_charge(&accounts, &raised_for, cx) {
+                .routed(&request_id, shows);
+            if open && in_charge {
                 let open_chat = OpenRequest::Chat { id: chat_id };
                 present(
                     answer,
@@ -110,13 +116,20 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
                 );
             }
         }),
-        Err(e) => log::warn!("notifications.route: {e}"),
+        Err(e) => {
+            log::warn!("notifications.route: {e}");
+            cx.update(|cx| {
+                cx.default_global::<WaitingQuestions>()
+                    .0
+                    .failed(&request_id);
+            });
+        }
     })
     .detach();
 }
 
 /// `request_id` settled (answered here or elsewhere, or timed out): its
-/// chat's notification goes when it shows that question.
+/// chat's alert goes when no other question it was shown for waits.
 pub(super) fn settled(request_id: &str, cx: &mut App) {
     if let Some(identifier) = cx
         .default_global::<WaitingQuestions>()
@@ -143,7 +156,13 @@ pub(super) fn still_wanted(identifier: &str, cx: &mut App) -> bool {
     cx.default_global::<WaitingQuestions>().0.wanted(identifier)
 }
 
+/// Takes the alert `identifier` back: its in-app banner, and on the Mac
+/// its notification.
 fn withdraw(identifier: &str, cx: &mut App) {
+    if let Some(state) = cx.try_global::<AppState>() {
+        let toasts = state.stores.toasts.clone();
+        toasts.update(cx, |t, cx| t.dismiss_about(identifier, cx));
+    }
     #[cfg(target_os = "macos")]
     if let Some(notifier) = cx
         .try_global::<super::Desktop>()
@@ -151,6 +170,4 @@ fn withdraw(identifier: &str, cx: &mut App) {
     {
         notifier.remove(identifier);
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (identifier, cx);
 }

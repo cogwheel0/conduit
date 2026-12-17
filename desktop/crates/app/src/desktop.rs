@@ -1522,8 +1522,16 @@ fn banner(n: &notify::Notification, level: NoticeLevel, open: OpenRequest, cx: &
         show_main(cx);
         drain(cx);
     });
+    let about = n.id.clone();
     toasts.update(cx, |t, cx| {
-        t.show_with_action(level, message, l10n.notification_view_action(), run, cx)
+        t.show_with_action(
+            level,
+            message,
+            l10n.notification_view_action(),
+            run,
+            about,
+            cx,
+        )
     });
 }
 

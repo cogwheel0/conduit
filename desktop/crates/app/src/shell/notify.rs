@@ -318,16 +318,18 @@ pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRoutePa
 }
 
 /// The questions waiting on the user, from `ui.request` to `ui.settled`.
-/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open;
-/// a chat's notification shows its latest, and goes when that one settles.
+/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open; a
+/// chat's alert stands for the questions it was shown for, and goes when
+/// the last of them settles.
 #[derive(Default)]
 pub struct Waiting {
     /// Open questions that alert, by request: their chat.
     open: HashMap<String, String>,
-    /// The question each chat's notification shows, by chat.
-    shown: HashMap<String, String>,
-    /// Open questions that have alerted.
-    alerted: HashSet<String>,
+    /// Open questions whose grace ran out, while the core is asked about
+    /// their alert.
+    routing: HashSet<String>,
+    /// The open questions each chat's alert was shown for, by chat.
+    shown: HashMap<String, HashSet<String>>,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -351,32 +353,55 @@ impl Waiting {
     }
 
     /// The grace that started in `generation` ran out for `request_id`: its
-    /// chat, to alert in now, when it is still open and has not alerted.
+    /// chat, to ask the core about an alert in, when it is still open and
+    /// has not been asked about.
     pub fn due(&mut self, request_id: &str, generation: u64) -> Option<String> {
         if generation != self.generation {
             return None;
         }
         let chat = self.open.get(request_id)?.clone();
-        if self.shown.get(&chat).is_some_and(|r| r == request_id) {
+        let alerted = self
+            .shown
+            .get(&chat)
+            .is_some_and(|r| r.contains(request_id));
+        if alerted || !self.routing.insert(request_id.to_string()) {
             return None;
         }
-        self.shown.insert(chat.clone(), request_id.to_string());
-        self.alerted.insert(request_id.to_string());
         Some(chat)
     }
 
-    /// Whether `request_id` is still open and its chat's notification is to
-    /// show it: one answered while the core was asked shows nothing.
-    pub fn showing(&self, request_id: &str) -> bool {
-        self.open
-            .get(request_id)
-            .and_then(|chat| self.shown.get(chat))
-            .is_some_and(|r| r == request_id)
+    /// The core answered about `request_id`'s alert, which `shows` (a banner
+    /// or a notification) or not: whether the question is still open, to
+    /// present the answer. One answered meanwhile shows nothing.
+    pub fn routed(&mut self, request_id: &str, shows: bool) -> bool {
+        if !self.routing.remove(request_id) {
+            return false;
+        }
+        let Some(chat) = self.open.get(request_id) else {
+            return false;
+        };
+        if shows {
+            self.shown
+                .entry(chat.clone())
+                .or_default()
+                .insert(request_id.to_string());
+        }
+        true
+    }
+
+    /// The core could not be asked about `request_id`'s alert: forgotten, so
+    /// the daemon asking it again (it does when a window subscribes, a
+    /// reconnect too) starts its grace again.
+    pub fn failed(&mut self, request_id: &str) {
+        if self.routing.remove(request_id) {
+            self.open.remove(request_id);
+        }
     }
 
     /// Whether the notification `identifier` may still be delivered: a
-    /// chat's waiting notification only while it shows an open question
-    /// (one settled while the system asked for permission to notify is not).
+    /// chat's waiting notification only while a question it was shown for
+    /// is open (not one settled while the system asked for permission to
+    /// notify).
     pub fn wanted(&self, identifier: &str) -> bool {
         match identifier.strip_prefix(WAITING_PREFIX) {
             Some(chat) => self.shown.contains_key(chat),
@@ -384,12 +409,12 @@ impl Waiting {
         }
     }
 
-    /// Another daemon session took over: its questions start afresh, and the
-    /// notifications this one showed are to be taken back (no `ui.settled`
-    /// comes for them).
+    /// Another daemon session took over: its questions start afresh (it
+    /// asks those still open again), and the alerts this one showed are to
+    /// be taken back (no `ui.settled` comes for them).
     pub fn reset(&mut self) -> Vec<String> {
         self.open.clear();
-        self.alerted.clear();
+        self.routing.clear();
         self.generation += 1;
         let mut shown: Vec<String> = self
             .shown
@@ -400,31 +425,17 @@ impl Waiting {
         shown
     }
 
-    /// `request_id` settled: the notification to take back, when its chat's
-    /// shows it.
+    /// `request_id` settled: its chat's alert, to take back, when no other
+    /// question it was shown for still waits.
     pub fn settled(&mut self, request_id: &str) -> Option<String> {
         let chat = self.open.remove(request_id)?;
-        self.alerted.remove(request_id);
-        if !self.shown.get(&chat).is_some_and(|r| r == request_id) {
+        self.routing.remove(request_id);
+        let questions = self.shown.get_mut(&chat)?;
+        if !questions.remove(request_id) || !questions.is_empty() {
             return None;
         }
-        // Another question of the chat that alerted still waits: the
-        // notification stays, for it.
-        let still = self
-            .alerted
-            .iter()
-            .find(|r| self.open.get(*r) == Some(&chat))
-            .cloned();
-        match still {
-            Some(other) => {
-                self.shown.insert(chat, other);
-                None
-            }
-            None => {
-                self.shown.remove(&chat);
-                Some(waiting_identifier(&chat))
-            }
-        }
+        self.shown.remove(&chat);
+        Some(waiting_identifier(&chat))
     }
 }
 
@@ -587,6 +598,12 @@ mod tests {
         );
     }
 
+    /// `request_id`'s grace ran out and the core answered: its alert shows.
+    fn alerted(waiting: &mut Waiting, request_id: &str) {
+        assert!(waiting.due(request_id, waiting.generation()).is_some());
+        assert!(waiting.routed(request_id, true));
+    }
+
     #[test]
     fn a_waiting_prompt_alerts_once_after_the_grace_and_is_taken_back() {
         let mut waiting = Waiting::default();
@@ -595,6 +612,8 @@ mod tests {
         // Asked again (a window connected): one alert still.
         assert_eq!(waiting.opened(&request), None);
         assert_eq!(waiting.due("r1", waiting.generation()), Some("c1".into()));
+        assert_eq!(waiting.due("r1", waiting.generation()), None);
+        assert!(waiting.routed("r1", true));
         assert_eq!(waiting.due("r1", waiting.generation()), None);
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r1"), None);
@@ -607,33 +626,34 @@ mod tests {
     }
 
     #[test]
-    fn a_chats_alert_is_taken_back_only_with_the_prompt_it_shows() {
+    fn a_chats_alert_stays_while_a_question_it_was_shown_for_waits() {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::HermesDecision, Some("c1")));
         waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("c1")));
-        waiting.due("r1", waiting.generation());
-        waiting.due("r2", waiting.generation());
-        // The chat's notification now shows r2: r1 settling leaves it.
-        assert_eq!(waiting.settled("r1"), None);
-        assert_eq!(waiting.settled("r2"), Some(waiting_identifier("c1")));
-    }
-
-    #[test]
-    fn a_chats_alert_stays_while_an_older_alerted_prompt_still_waits() {
-        let mut waiting = Waiting::default();
-        waiting.opened(&asked("r1", UiRequestKind::HermesDecision, Some("c1")));
-        waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("c1")));
-        waiting.due("r1", waiting.generation());
-        waiting.due("r2", waiting.generation());
-        // r2, the one shown, is answered; r1 still waits.
+        alerted(&mut waiting, "r1");
+        alerted(&mut waiting, "r2");
+        // Either settling first leaves the alert for the other.
         assert_eq!(waiting.settled("r2"), None);
         assert!(waiting.wanted(&waiting_identifier("c1")));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
-        // One still within its grace does not hold the notification.
+        // One still within its grace does not hold the alert.
         waiting.opened(&asked("r3", UiRequestKind::HermesDecision, Some("c2")));
         waiting.opened(&asked("r4", UiRequestKind::HermesClarify, Some("c2")));
-        waiting.due("r4", waiting.generation());
+        alerted(&mut waiting, "r4");
         assert_eq!(waiting.settled("r4"), Some(waiting_identifier("c2")));
+    }
+
+    #[test]
+    fn a_chats_alert_goes_with_its_question_when_a_later_one_was_held_back() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::HermesDecision, Some("c1")));
+        waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("c1")));
+        alerted(&mut waiting, "r1");
+        // The chat came on screen: the core holds r2's alert back.
+        waiting.due("r2", waiting.generation());
+        assert!(waiting.routed("r2", false));
+        assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
+        assert_eq!(waiting.settled("r2"), None);
     }
 
     #[test]
@@ -650,17 +670,31 @@ mod tests {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
         waiting.due("r1", waiting.generation());
-        assert!(waiting.showing("r1"));
-        waiting.settled("r1");
-        assert!(!waiting.showing("r1"));
-        assert!(!waiting.showing("r9"));
+        assert_eq!(waiting.settled("r1"), None);
+        assert!(!waiting.routed("r1", true));
+        assert!(!waiting.wanted(&waiting_identifier("c1")));
+        assert!(!waiting.routed("r9", true));
+    }
+
+    #[test]
+    fn a_question_the_core_could_not_be_asked_about_is_asked_again() {
+        let mut waiting = Waiting::default();
+        let request = asked("r1", UiRequestKind::HermesSudo, Some("c1"));
+        waiting.opened(&request);
+        waiting.due("r1", waiting.generation());
+        waiting.failed("r1");
+        assert!(!waiting.routed("r1", true));
+        // The daemon puts it again: a new grace, and an alert.
+        assert_eq!(waiting.opened(&request), Some("c1".into()));
+        alerted(&mut waiting, "r1");
+        assert!(waiting.wanted(&waiting_identifier("c1")));
     }
 
     #[test]
     fn a_waiting_notification_is_delivered_only_while_its_question_shows() {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::HermesSudo, Some("c1")));
-        waiting.due("r1", waiting.generation());
+        alerted(&mut waiting, "r1");
         assert!(waiting.wanted(&waiting_identifier("c1")));
         // Settled while the system asked for permission to notify.
         waiting.settled("r1");
@@ -674,11 +708,14 @@ mod tests {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::HermesSudo, Some("c1")));
         waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
+        waiting.opened(&asked("r3", UiRequestKind::McpApproval, Some("c3")));
         let before = waiting.generation();
-        waiting.due("r1", before);
+        alerted(&mut waiting, "r1");
+        waiting.due("r3", before);
         assert_eq!(waiting.reset(), vec![waiting_identifier("c1")]);
-        assert!(!waiting.showing("r1"));
-        // The old session's timer, for an id the new session asks again.
+        assert!(!waiting.wanted(&waiting_identifier("c1")));
+        // The old session's route answer and timer raise nothing.
+        assert!(!waiting.routed("r3", true));
         waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
         assert_eq!(waiting.due("r2", before), None);
         assert_eq!(waiting.due("r2", waiting.generation()), Some("c2".into()));

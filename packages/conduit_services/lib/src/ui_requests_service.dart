@@ -157,13 +157,15 @@ final class UiRequestsService implements UiRequestPort {
   ///
   /// The four answers mobile offers: `allow` (once), `allowSession`,
   /// `allowAlways`, or anything else, which denies. Unanswered for
-  /// [timeout], it is denied, as the core's own approvals are.
+  /// [timeout], it is denied, as the core's own approvals are, and once
+  /// [until] completes (the approval ended) it is taken back, denied.
   Future<String> askMcpApproval({
     required String serverName,
     required String toolName,
     required String argumentsJson,
     String? chatId,
     Duration? timeout,
+    Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpApproval,
@@ -172,6 +174,7 @@ final class UiRequestsService implements UiRequestPort {
       // [chatId], the chat the run waits in: a window alerts in it.
       detail: <String, dynamic>{'arguments': argumentsJson, 'chatId': ?chatId},
       timeout: timeout,
+      until: until,
     );
     return response.choice;
   }
@@ -343,7 +346,7 @@ final class UiRequestsService implements UiRequestPort {
   /// asks to reach comes with its [approvalKind] (`access`, `network`) and,
   /// for a folder, its [access] (`read`, `read_write`), as the core
   /// validated them, so the card words it as one: its [summary] is the
-  /// folder or site.
+  /// folder or site. Taken back, denied, once [until] completes.
   Future<String> askHermesApproval({
     required String summary,
     required List<String> choices,
@@ -352,6 +355,7 @@ final class UiRequestsService implements UiRequestPort {
     String? access,
     String? chatId,
     Duration? timeout,
+    Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.hermesDecision,
@@ -365,6 +369,7 @@ final class UiRequestsService implements UiRequestPort {
         'access': ?access,
       },
       timeout: timeout,
+      until: until,
     );
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
