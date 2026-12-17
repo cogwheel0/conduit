@@ -239,6 +239,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
             }
             Event::UiRequest(request) => alerts::asked(request, cx),
             Event::UiSettled(settled) => alerts::settled(&settled.request_id, cx),
+            Event::NotificationsWaiting(notice) => alerts::told(notice, cx),
             // An Open WebUI answer this Mac did not run (another device, a
             // scheduled task): notified as an answer of its own would be.
             Event::NotificationsAnswered(notice) => {

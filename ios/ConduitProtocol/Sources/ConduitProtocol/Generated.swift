@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-681e813e42a1"
+public let protocolVersion = "wire-11d89fdec700"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -35555,6 +35555,49 @@ public struct AnswerNotice: Codable, Equatable, Sendable {
   }
 }
 
+/// `notifications.waiting`: an Open WebUI chat began or stopped waiting on
+/// the user (a tool call to approve, a question or form the server asked),
+/// as the core's announcer tells it. The window alerts for it as for a
+/// `ui.request` that waits (`notifications.route`, a waiting chat), and
+/// takes the alert back when it closes. Each opening has a [key] of its own.
+public struct WaitingNotice: Codable, Equatable, Sendable {
+  public var key: String
+  public var chatId: String
+  /// True as it opens, false as it closes (answered anywhere, withdrawn,
+  /// timed out, or another account in charge).
+  public var `open`: Bool
+
+  public init(
+    key: String,
+    chatId: String,
+    `open`: Bool
+  ) {
+    self.key = key
+    self.chatId = chatId
+    self.`open` = `open`
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case chatId
+    case `open`
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.`open` = try container.decode(Bool.self, forKey: .`open`)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.`open`, forKey: .`open`)
+  }
+}
+
 /// Reply to `notifications.route`: the core's decision.
 public struct NotificationRoute: Codable, Equatable, Sendable {
   public var surface: NotifySurface
@@ -54471,6 +54514,10 @@ public enum EventNames {
   /// An Open WebUI answer this Mac did not run finished (another device, a
   /// scheduled task): the window notifies as for its own (`AnswerNotice`).
   public static let notificationsAnswered = "notifications.answered"
+  /// An Open WebUI chat began or stopped waiting on the user
+  /// ([WaitingNotice]). Those still open are sent again to a window that
+  /// subscribes.
+  public static let notificationsWaiting = "notifications.waiting"
   /// A chat's queued messages changed. Payload [QueueState], scoped to the
   /// chat.
   public static let queueChanged = "queue.changed"
@@ -54578,6 +54625,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "settings.interfaceChanged", payload: nil, scoped: false),
   EventSpec(name: "notifications.changed", payload: nil, scoped: false),
   EventSpec(name: "notifications.answered", payload: "AnswerNotice", scoped: false),
+  EventSpec(name: "notifications.waiting", payload: "WaitingNotice", scoped: false),
   EventSpec(name: "queue.changed", payload: "QueueState", scoped: true),
   EventSpec(name: "messages.merge", payload: "MergeProgress", scoped: true),
   EventSpec(name: "handoff.requested", payload: "HandoffRequest", scoped: false),
@@ -54770,6 +54818,12 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `notifications.answered`.
   case notificationsAnswered(AnswerNotice)
+  /// An Open WebUI chat began or stopped waiting on the user
+  /// ([WaitingNotice]). Those still open are sent again to a window that
+  /// subscribes.
+  ///
+  /// `notifications.waiting`.
+  case notificationsWaiting(WaitingNotice)
   /// A chat's queued messages changed. Payload [QueueState], scoped to the
   /// chat.
   ///
@@ -54925,6 +54979,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.settingsInterfaceChanged: return .settingsInterfaceChanged
     case EventNames.notificationsChanged: return .notificationsChanged
     case EventNames.notificationsAnswered: return .notificationsAnswered(try payload.decode(AnswerNotice.self))
+    case EventNames.notificationsWaiting: return .notificationsWaiting(try payload.decode(WaitingNotice.self))
     case EventNames.queueChanged: return .queueChanged(try payload.decode(QueueState.self))
     case EventNames.messagesMerge: return .messagesMerge(try payload.decode(MergeProgress.self))
     case EventNames.handoffRequested: return .handoffRequested(try payload.decode(HandoffRequest.self))
@@ -54988,6 +55043,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .settingsInterfaceChanged: return EventNames.settingsInterfaceChanged
     case .notificationsChanged: return EventNames.notificationsChanged
     case .notificationsAnswered: return EventNames.notificationsAnswered
+    case .notificationsWaiting: return EventNames.notificationsWaiting
     case .queueChanged: return EventNames.queueChanged
     case .messagesMerge: return EventNames.messagesMerge
     case .handoffRequested: return EventNames.handoffRequested
@@ -55061,6 +55117,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .settingsInterfaceChanged: return .object([:])
     case .notificationsChanged: return .object([:])
     case .notificationsAnswered(let payload): return try JSONValue(encoding: payload)
+    case .notificationsWaiting(let payload): return try JSONValue(encoding: payload)
     case .queueChanged(let payload): return try JSONValue(encoding: payload)
     case .messagesMerge(let payload): return try JSONValue(encoding: payload)
     case .handoffRequested(let payload): return try JSONValue(encoding: payload)
@@ -55873,6 +55930,7 @@ public enum Conformance {
     "VoiceSpeech",
     "VoiceTranscript",
     "VoiceVoices",
+    "WaitingNotice",
     "WebSearchEngineDto",
     "WebSearchRegionDto",
     "WebSearchSettings",
@@ -56715,6 +56773,7 @@ public enum Conformance {
     case "VoiceSpeech": return try json.roundTrip(VoiceSpeech.self)
     case "VoiceTranscript": return try json.roundTrip(VoiceTranscript.self)
     case "VoiceVoices": return try json.roundTrip(VoiceVoices.self)
+    case "WaitingNotice": return try json.roundTrip(WaitingNotice.self)
     case "WebSearchEngineDto": return try json.roundTrip(WebSearchEngineDto.self)
     case "WebSearchRegionDto": return try json.roundTrip(WebSearchRegionDto.self)
     case "WebSearchSettings": return try json.roundTrip(WebSearchSettings.self)

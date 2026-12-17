@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use conduit_protocol::{
     NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest, UiRequestKind,
+    WaitingNotice,
 };
 
 use super::deep_link::valid_id;
@@ -334,6 +335,16 @@ pub struct Waiting {
     routing: HashSet<String>,
     /// The open questions each chat's alert was shown for, by chat.
     shown: HashMap<String, HashSet<String>>,
+    /// Open questions told by `notifications.waiting` (an Open WebUI chat's),
+    /// not asked as a `ui.request`.
+    told: HashSet<String>,
+    /// The questions that came due while the other way's question for their
+    /// chat was routed, by that route: its answer is theirs too.
+    joined: HashMap<String, Vec<String>>,
+    /// Told questions the daemon has not put again since the last
+    /// [`Waiting::recheck`], and which check that is.
+    unconfirmed: HashSet<String>,
+    check: u64,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -344,11 +355,49 @@ impl Waiting {
     /// alerts and was not asked already.
     pub fn opened(&mut self, request: &UiRequest) -> Option<String> {
         let chat = waiting_chat(request)?;
-        if self.open.contains_key(&request.request_id) {
+        self.open_in(&request.request_id, chat)
+    }
+
+    /// `notice` told an Open WebUI chat began waiting: its chat, to alert in
+    /// after the grace as for a question, when it was not told already. Its
+    /// key stands for the question from now on.
+    pub fn told(&mut self, notice: &WaitingNotice) -> Option<String> {
+        if !notice.open || !valid_id(&notice.chat_id) {
             return None;
         }
-        self.open.insert(request.request_id.clone(), chat.clone());
+        self.unconfirmed.remove(&notice.key);
+        let chat = self.open_in(&notice.key, notice.chat_id.clone())?;
+        self.told.insert(notice.key.clone());
         Some(chat)
+    }
+
+    fn open_in(&mut self, request_id: &str, chat: String) -> Option<String> {
+        if self.open.contains_key(request_id) {
+            return None;
+        }
+        self.open.insert(request_id.to_string(), chat.clone());
+        Some(chat)
+    }
+
+    /// Events were lost in this session (a close among them, maybe): every
+    /// told question waits to be put again, as the daemon does when the
+    /// subscription is sent again. The check, for [`Waiting::rechecked`].
+    pub fn recheck(&mut self) -> u64 {
+        self.check += 1;
+        self.unconfirmed = self.told.clone();
+        self.check
+    }
+
+    /// The subscription sent for `check` was answered, after everything it
+    /// put again: the told questions it did not put are over. Their chats'
+    /// alerts to take back, when nothing else holds them.
+    pub fn rechecked(&mut self, check: u64) -> Vec<String> {
+        if check != self.check {
+            return Vec::new();
+        }
+        let mut over: Vec<String> = self.unconfirmed.drain().collect();
+        over.sort();
+        over.iter().filter_map(|key| self.settled(key)).collect()
     }
 
     /// The daemon session a grace starting now belongs to.
@@ -364,11 +413,34 @@ impl Waiting {
             return None;
         }
         let chat = self.open.get(request_id)?.clone();
-        let alerted = self
-            .shown
-            .get(&chat)
-            .is_some_and(|r| r.contains(request_id));
-        if alerted || !self.routing.insert(request_id.to_string()) {
+        let told = self.told.contains(request_id);
+        if let Some(shown) = self.shown.get_mut(&chat) {
+            // The chat's alert shows for a question the other way came by (a
+            // `ui.request` and `notifications.waiting` for one chat): this one
+            // joins it, so the chat alerts once.
+            if shown.iter().any(|r| self.told.contains(r) != told) {
+                shown.insert(request_id.to_string());
+                return None;
+            }
+            if shown.contains(request_id) {
+                return None;
+            }
+        }
+        // The other way's question for the chat is being routed: this one
+        // takes that answer, so the chat alerts once.
+        if let Some(route) = self
+            .routing
+            .iter()
+            .find(|r| self.open.get(*r) == Some(&chat) && self.told.contains(*r) != told)
+            .cloned()
+        {
+            self.joined
+                .entry(route)
+                .or_default()
+                .push(request_id.to_string());
+            return None;
+        }
+        if !self.routing.insert(request_id.to_string()) {
             return None;
         }
         Some(chat)
@@ -382,14 +454,16 @@ impl Waiting {
         if generation != self.generation || !self.routing.remove(request_id) {
             return false;
         }
-        let Some(chat) = self.open.get(request_id) else {
+        let joined = self.joined.remove(request_id).unwrap_or_default();
+        let still: Vec<String> = std::iter::once(request_id.to_string())
+            .chain(joined)
+            .filter(|r| self.open.contains_key(r))
+            .collect();
+        let Some(chat) = still.first().and_then(|r| self.open.get(r)).cloned() else {
             return false;
         };
         if shows {
-            self.shown
-                .entry(chat.clone())
-                .or_default()
-                .insert(request_id.to_string());
+            self.shown.entry(chat).or_default().extend(still);
         }
         true
     }
@@ -399,7 +473,12 @@ impl Waiting {
     /// window subscribes, a reconnect too) starts its grace again.
     pub fn failed(&mut self, request_id: &str, generation: u64) {
         if generation == self.generation && self.routing.remove(request_id) {
-            self.open.remove(request_id);
+            for r in std::iter::once(request_id.to_string())
+                .chain(self.joined.remove(request_id).unwrap_or_default())
+            {
+                self.open.remove(&r);
+                self.told.remove(&r);
+            }
         }
     }
 
@@ -426,6 +505,9 @@ impl Waiting {
     pub fn reset(&mut self) -> Vec<String> {
         self.open.clear();
         self.routing.clear();
+        self.told.clear();
+        self.joined.clear();
+        self.unconfirmed.clear();
         self.generation += 1;
         let mut shown: Vec<String> = self
             .shown
@@ -440,7 +522,12 @@ impl Waiting {
     /// question it was shown for still waits.
     pub fn settled(&mut self, request_id: &str) -> Option<String> {
         let chat = self.open.remove(request_id)?;
-        self.routing.remove(request_id);
+        // A route others joined stays out for them.
+        if !self.joined.contains_key(request_id) {
+            self.routing.remove(request_id);
+        }
+        self.told.remove(request_id);
+        self.unconfirmed.remove(request_id);
         let questions = self.shown.get_mut(&chat)?;
         if !questions.remove(request_id) || !questions.is_empty() {
             return None;
@@ -681,6 +768,107 @@ mod tests {
         assert!(waiting.routed("r2", waiting.generation(), false));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r2"), None);
+    }
+
+    fn told(key: &str, chat: &str, open: bool) -> WaitingNotice {
+        WaitingNotice {
+            key: key.into(),
+            chat_id: chat.into(),
+            open,
+        }
+    }
+
+    #[test]
+    fn an_open_webui_chat_told_waiting_alerts_as_a_question_does() {
+        let mut waiting = Waiting::default();
+        assert_eq!(
+            waiting.told(&told("k1", "tide-tables", true)),
+            Some("tide-tables".into())
+        );
+        // Told again (a window subscribed): one alert still.
+        assert_eq!(waiting.told(&told("k1", "tide-tables", true)), None);
+        alerted(&mut waiting, "k1");
+        assert!(wanted(&waiting, &waiting_identifier("tide-tables")));
+        assert_eq!(
+            waiting.settled("k1"),
+            Some(waiting_identifier("tide-tables"))
+        );
+        // Its close is not an opening, and a chat id that is not one is not
+        // alerted in.
+        assert_eq!(waiting.told(&told("k2", "tide-tables", false)), None);
+        assert_eq!(waiting.told(&told("k3", "../x", true)), None);
+    }
+
+    #[test]
+    fn a_chat_waiting_by_both_routes_alerts_once() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
+        waiting.told(&told("k1", "c1", true));
+        alerted(&mut waiting, "r1");
+        // Its alert shows already: the other route's question joins it
+        // without a second one.
+        assert_eq!(waiting.due("k1", waiting.generation()), None);
+        assert_eq!(waiting.settled("r1"), None);
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
+        assert_eq!(waiting.settled("k1"), Some(waiting_identifier("c1")));
+        // Two of the same route still alert each, as before.
+        waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
+        waiting.opened(&asked("r3", UiRequestKind::HermesClarify, Some("c2")));
+        alerted(&mut waiting, "r2");
+        assert!(waiting.due("r3", waiting.generation()).is_some());
+    }
+
+    #[test]
+    fn a_question_due_while_the_other_routes_is_routed_joins_that_route() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
+        waiting.told(&told("k1", "c1", true));
+        let now = waiting.generation();
+        assert!(waiting.due("r1", now).is_some());
+        // Due before r1's route answers: no route of its own.
+        assert_eq!(waiting.due("k1", now), None);
+        assert!(waiting.routed("r1", now, true));
+        assert_eq!(waiting.settled("r1"), None);
+        assert_eq!(waiting.settled("k1"), Some(waiting_identifier("c1")));
+
+        // The question it joined settles while routed: the answer still
+        // shows the chat's alert, for the one that waits.
+        waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
+        waiting.told(&told("k2", "c2", true));
+        waiting.due("r2", now);
+        waiting.due("k2", now);
+        waiting.settled("r2");
+        assert!(waiting.routed("r2", now, true));
+        assert!(wanted(&waiting, &waiting_identifier("c2")));
+        // Its route failing forgets them both, to be put again.
+        waiting.opened(&asked("r3", UiRequestKind::McpApproval, Some("c3")));
+        waiting.told(&told("k3", "c3", true));
+        waiting.due("r3", now);
+        waiting.due("k3", now);
+        waiting.failed("r3", now);
+        assert_eq!(waiting.told(&told("k3", "c3", true)), Some("c3".into()));
+    }
+
+    #[test]
+    fn after_a_gap_the_chats_put_again_are_all_that_still_wait() {
+        let mut waiting = Waiting::default();
+        waiting.told(&told("k1", "c1", true));
+        waiting.told(&told("k2", "c2", true));
+        alerted(&mut waiting, "k1");
+        alerted(&mut waiting, "k2");
+        waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c3")));
+        let check = waiting.recheck();
+        // The subscription sent again puts k1 again; k2's close was lost.
+        assert_eq!(waiting.told(&told("k1", "c1", true)), None);
+        assert_eq!(waiting.rechecked(check), vec![waiting_identifier("c2")]);
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
+        assert!(!wanted(&waiting, &waiting_identifier("c2")));
+        // A question is not this event's to settle.
+        assert!(waiting.due("r1", waiting.generation()).is_some());
+        // An answer to an older check settles nothing.
+        let older = waiting.recheck();
+        let _newer = waiting.recheck();
+        assert!(waiting.rechecked(older).is_empty());
     }
 
     #[test]

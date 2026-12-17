@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-681e813e42a1",
+  "protocolVersion": "wire-11d89fdec700",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2807,6 +2807,11 @@
     {
       "name": "notifications.answered",
       "payload": "AnswerNotice",
+      "scoped": false
+    },
+    {
+      "name": "notifications.waiting",
+      "payload": "WaitingNotice",
       "scoped": false
     },
     {

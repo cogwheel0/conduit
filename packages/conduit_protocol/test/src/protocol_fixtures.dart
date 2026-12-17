@@ -2,6 +2,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_ollama.dart';
+import 'protocol_fixtures_notifications.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
 import 'protocol_fixtures_settings_pages.dart';
@@ -3989,30 +3990,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'memoryRef': const MemoryRef(id: 'm1'),
   'memoryToggle': const MemoryToggle(enabled: false),
-  'notificationSettingsDto': const NotificationSettingsDto(
-    enabled: true,
-    soundAlways: true,
-    mentionsOnly: true,
-    synced: true,
-  ),
-  'notificationSettingsPatch': const NotificationSettingsPatch(
-    inAppBanner: false,
-    channels: true,
-  ),
-  'notificationRouteParams': const NotificationRouteParams(
-    kind: NotifyKind.channelMessage,
-    foreground: true,
-    mention: true,
-  ),
-  'notificationRoute': const NotificationRoute(
-    surface: NotifySurface.banner,
-    cue: true,
-  ),
-  'answerNotice': const AnswerNotice(
-    chatId: 'tide-tables',
-    messageId: 'reply-7',
-    title: 'Tide tables',
-  ),
+  ...notificationFixtures,
   'webhookDto': const WebhookDto(
     id: 'harbour-hooks',
     isDefault: true,

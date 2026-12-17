@@ -1,7 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -9,8 +16,12 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import 'support/core.dart' show testDaemonPaths;
 
 /// Answers this Mac did not run (another device, a scheduled task) notify
 /// as the phone's do: the last `chat:completion` frame on the server's
@@ -210,6 +221,8 @@ void main() {
     });
   });
 
+  group('Open WebUI chats waiting', waitingChats);
+
   test('an answer heard on a socket since replaced is not told', () {
     fakeAsync((async) {
       socket.chat(frame('tides', 'reply-1'));
@@ -219,6 +232,204 @@ void main() {
       expect(answered(), isEmpty, reason: "the last socket's answer");
     });
   });
+}
+
+/// An Open WebUI chat waiting on the user (an approval the server reports,
+/// a question a window's turn was asked) reaches the windows as
+/// `notifications.waiting`, from the core's announcer, as it opens and as it
+/// closes, and again for a window that subscribes while it is open.
+void waitingChats() {
+  late ProviderContainer container;
+  late EventBus events;
+  late List<WaitingNotice> told;
+  late NotificationsService notifications;
+
+  setUp(() {
+    container = ProviderContainer(
+      overrides: [
+        socketServiceProvider.overrideWith((ref) => null),
+        apiServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWith(_Settings.new),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        openWebUiWaitingFormsProvider.overrideWith(_NoForms.new),
+        openWebUiLivePromptProvider.overrideWith(_NoLivePrompt.new),
+        conversationsProvider.overrideWith(_NoChats.new),
+      ],
+    );
+    events = EventBus();
+    told = <WaitingNotice>[];
+    events.attach('window', (envelope) {
+      if (envelope.event == ConduitEvents.notificationsWaiting) {
+        told.add(WaitingNotice.fromJson(envelope.payload));
+      }
+    });
+    notifications = NotificationsService(container, events: events);
+  });
+
+  tearDown(() {
+    notifications.dispose();
+    container.dispose();
+  });
+
+  PendingApprovalChatIds pending() =>
+      container.read(pendingApprovalChatIdsProvider.notifier);
+
+  test('a chat that comes to wait for an approval is told, and its end', () {
+    pending().set('tide-tables', pending: true);
+    expect(told, hasLength(1));
+    final opened = told.single;
+    expect(opened.chatId, 'tide-tables');
+    expect(opened.open, isTrue);
+    expect(notifications.waiting, [opened]);
+
+    pending().set('tide-tables', pending: false);
+    expect(
+      told.last,
+      WaitingNotice(key: opened.key, chatId: 'tide-tables', open: false),
+    );
+    expect(notifications.waiting, isEmpty);
+  });
+
+  test("a question a window's turn is asked is told while it is live; a "
+      "saved one is the server's approval, told once", () {
+    ChatPromptState state(ChatPromptDto? prompt) =>
+        ChatPromptState(chatId: 'kiln-log', prompt: prompt);
+    events.emit(
+      ConduitEventSpecs.chatPromptsChanged,
+      state(
+        const ChatPromptDto(
+          id: 'ask-1',
+          chatId: 'kiln-log',
+          kind: ChatPromptKind.confirmation,
+          expiresAtMs: 1893456000000,
+        ),
+      ),
+      scope: 'kiln-log',
+    );
+    expect(told.single.chatId, 'kiln-log');
+    expect(told.single.open, isTrue);
+    events.emit(
+      ConduitEventSpecs.chatPromptsChanged,
+      state(null),
+      scope: 'kiln-log',
+    );
+    expect(told.last.key, told.first.key);
+    expect(told.last.open, isFalse);
+
+    told.clear();
+    events.emit(
+      ConduitEventSpecs.chatPromptsChanged,
+      state(
+        const ChatPromptDto(
+          id: 'saved-1',
+          chatId: 'kiln-log',
+          kind: ChatPromptKind.toolApproval,
+        ),
+      ),
+      scope: 'kiln-log',
+    );
+    expect(told, isEmpty);
+  });
+
+  test("another backend's waiting prompt is left to its own request", () {
+    announceWaitingPrompt(
+      container,
+      const WaitingPromptOpened(
+        'hermes:gateway-1:ask-1',
+        scope: NotificationScope.hermes('gateway-1'),
+        chatId: 'local:hermes_s1',
+        group: 'chat:local:hermes_s1',
+      ),
+    );
+    expect(told, isEmpty);
+  });
+
+  test('another account taking charge ends what the last one waited on', () {
+    pending().set('tide-tables', pending: true);
+    (container.read(settledActiveAccountIdProvider.notifier) as _SettledAccount)
+        .switchTo('account-sam');
+    expect(told.last.open, isFalse);
+    expect(notifications.waiting, isEmpty);
+  });
+
+  test(
+    'a window that subscribes is sent again what is still waiting',
+    () async {
+      pending().set('tide-tables', pending: true);
+      pending().set('kiln-log', pending: true);
+      pending().set('kiln-log', pending: false);
+      final pipe = StreamChannelController<String>(sync: true);
+      final session = RpcSession(
+        sessionId: 'mac',
+        channel: pipe.local,
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'macos',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) => fail('nothing here stops the host'),
+        ),
+        events: events,
+        services: () => CoreServices(notifications: notifications),
+      );
+      unawaited(session.listen());
+      final client = json_rpc.Peer(pipe.foreign);
+      final replayed = <WaitingNotice>[];
+      registerEventSink(
+        client,
+        onEvent: (envelope) {
+          if (envelope.event == ConduitEvents.notificationsWaiting) {
+            replayed.add(WaitingNotice.fromJson(envelope.payload));
+          }
+        },
+      );
+      unawaited(client.listen());
+      addTearDown(() async {
+        await client.close();
+        await session.close();
+      });
+      await client.sendRequest(
+        ConduitMethods.systemHandshake,
+        const HandshakeRequest(
+          protocolVersion: kConduitProtocolVersion,
+          clientName: 'test',
+          clientVersion: '0.0.0',
+          windowKind: WindowKind.headless,
+          locale: 'en',
+        ).toJson(),
+      );
+      await client.sendRequest(
+        ConduitMethods.eventsSubscribe,
+        const EventSubscription().toJson(),
+      );
+      expect(replayed, [told.first]);
+    },
+  );
+
+  test('not over a container an app shares: the app alerts itself', () {
+    notifications.dispose();
+    notifications = NotificationsService(
+      container,
+      events: events,
+      announcesAnswers: false,
+    );
+    pending().set('tide-tables', pending: true);
+    expect(told, isEmpty);
+  });
+}
+
+class _NoForms extends OpenWebUiWaitingForms {
+  @override
+  Map<String, DateTime> build() => const {};
+}
+
+class _NoLivePrompt extends OpenWebUiLivePromptNotifier {
+  @override
+  OpenWebUiLivePromptState? build() => null;
+}
+
+class _NoChats extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => const <Conversation>[];
 }
 
 void expectOneNotice(List<AnswerNotice> notices) {

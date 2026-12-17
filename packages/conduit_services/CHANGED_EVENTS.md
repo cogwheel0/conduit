@@ -2,8 +2,11 @@
 
 These counts describe publication before session gates and subscription filters.
 One operation can trigger several independent rows or several sources in a row.
-A new subscriber gets no replay. Read initial state explicitly. A scoped event
-uses the named scope, all others are unscoped unless directed to one session.
+A new subscriber gets no replay, except what is still open: on each
+`events.subscribe` the session is sent again every `ui.request` and
+`handoff.requested` still waiting and every `notifications.waiting` opening
+not yet closed. Read other initial state explicitly. A scoped event uses the
+named scope, all others are unscoped unless directed to one session.
 
 | Event | When the service publishes |
 | --- | --- |
@@ -89,6 +92,7 @@ can omit events. A dependency does not require both events to be delivered.
 | `ui.settled` | Pair | After `ui.request` for the same `requestId` |
 | `handoff.requested` | Pair | Before `handoff.settled` for the same `requestId` |
 | `handoff.settled` | Pair | After `handoff.requested` for the same `requestId` |
+| `notifications.waiting` | Pair | An opening (`open: true`) before its close for the same `key` |
 | `auth.changed` | Scoped | Session transitions for the active account |
 | `servers.changed` | Scoped | Saved server and endpoint changes for the same server |
 | `settings.changed` | Scoped | App settings changes |

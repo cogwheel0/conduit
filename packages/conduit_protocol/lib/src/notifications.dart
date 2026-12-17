@@ -122,6 +122,26 @@ abstract class AnswerNotice with _$AnswerNotice {
       _$AnswerNoticeFromJson(json);
 }
 
+/// `notifications.waiting`: an Open WebUI chat began or stopped waiting on
+/// the user (a tool call to approve, a question or form the server asked),
+/// as the core's announcer tells it. The window alerts for it as for a
+/// `ui.request` that waits (`notifications.route`, a waiting chat), and
+/// takes the alert back when it closes. Each opening has a [key] of its own.
+@freezed
+abstract class WaitingNotice with _$WaitingNotice {
+  const factory WaitingNotice({
+    required String key,
+    required String chatId,
+
+    /// True as it opens, false as it closes (answered anywhere, withdrawn,
+    /// timed out, or another account in charge).
+    required bool open,
+  }) = _WaitingNotice;
+
+  factory WaitingNotice.fromJson(Map<String, dynamic> json) =>
+      _$WaitingNoticeFromJson(json);
+}
+
 /// Reply to `notifications.route`: the core's decision.
 @freezed
 abstract class NotificationRoute with _$NotificationRoute {
