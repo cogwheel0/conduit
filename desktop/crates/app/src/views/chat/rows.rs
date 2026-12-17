@@ -217,6 +217,9 @@ pub struct CopyAnswerMarkdown {
     /// The answer whose words as stored are copied, by its chat's store and
     /// its id; none copies `markdown` as it is (an error's details).
     pub stored: Option<(WeakEntity<ChatStore>, String)>,
+    /// An answer of several messages: its parts, whose words as stored are
+    /// copied, joined; none for one message.
+    pub parts: Vec<String>,
     pub pane: Option<WeakEntity<ChatPane>>,
     pub quick_ask: Option<WeakEntity<QuickAskView>>,
 }
@@ -244,7 +247,8 @@ pub fn register_actions(cx: &mut App) {
             return;
         };
         let turn = take_copy_turn(cx);
-        super::actions::with_stored_text(store, target, a.markdown.clone(), cx, move |text, cx| {
+        let markdown = a.markdown.clone();
+        super::actions::with_stored_text(store, target, &a.parts, markdown, cx, move |text, cx| {
             cx.update(|cx| {
                 // A copy made while these words were read is the newer one.
                 if cx.default_global::<CopyTurn>().0 == turn {
@@ -1001,6 +1005,7 @@ impl AssistantRow {
         if item == self.item && flags == self.flags {
             return;
         }
+        self.reconcile_hover(&item, cx);
         if self.item.streaming && !item.streaming {
             // Just finished: draw again when the wait for its suggestions
             // is over, if they have not come by then.
@@ -2176,11 +2181,13 @@ impl AssistantRow {
                             };
                             let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
                             let copy = |markdown: String,
-                                        stored: Option<(WeakEntity<ChatStore>, String)>|
+                                        stored: Option<(WeakEntity<ChatStore>, String)>,
+                                        parts: Vec<String>|
                              -> Box<dyn gpui_kit::Action> {
                                 Box::new(CopyAnswerMarkdown {
                                     markdown,
                                     stored,
+                                    parts,
                                     pane: pane.clone(),
                                     quick_ask: quick_ask.clone(),
                                 })
@@ -2211,16 +2218,13 @@ impl AssistantRow {
                                 menu = menu.separator();
                             }
                             if let Some((label, error)) = &copy_error {
-                                menu = menu.menu(label.clone(), copy(error.clone(), None));
+                                menu = menu.menu(label.clone(), copy(error.clone(), None, vec![]));
                             }
                             if offer.copy_markdown {
-                                // A whole answer of several messages is its
-                                // parts' Markdown; one message's, as stored.
-                                let stored = ctx
-                                    .parts
-                                    .is_empty()
-                                    .then(|| (store.clone(), ctx.target.clone()));
-                                menu = menu.menu(copy_md.clone(), copy(markdown.clone(), stored));
+                                let stored = Some((store.clone(), ctx.target.clone()));
+                                let parts = ctx.parts.clone();
+                                menu = menu
+                                    .menu(copy_md.clone(), copy(markdown.clone(), stored, parts));
                             }
                             if offer.rate {
                                 menu = menu
@@ -2739,14 +2743,7 @@ impl Render for AssistantRow {
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered != *hovered {
                     this.hovered = *hovered;
-                    // A part's hover shows the row of the answer it is in.
-                    if let AnswerGroup::Part { owner } = &this.item.group {
-                        let part = &this.item.key;
-                        let _ = this
-                            .host
-                            .store
-                            .update(cx, |s, cx| s.hover_answer(part, owner, *hovered, cx));
-                    }
+                    this.hover_group(*hovered, cx);
                     cx.notify();
                 }
             }))
@@ -4420,6 +4417,8 @@ pub mod rhythm {
     /// ~6 pt of its own under the text).
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
+
+mod hover;
 
 #[cfg(test)]
 mod embed_tests;

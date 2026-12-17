@@ -298,24 +298,25 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             })
             .detach();
         }
-        // An answer of several messages shares its parts' words as drawn,
-        // which no one stored message holds.
-        RowCommand::Share(shown) if !ctx.parts.is_empty() => {
-            let shared = crate::shell::share::Shared::Text(shown);
-            crate::shell::share::share(shared, ctx.position, window, cx);
-        }
         RowCommand::Share(shown) => {
             let (handle, position) = (window.window_handle(), ctx.position);
-            with_stored_text(&ctx.store, &ctx.target, shown, cx, move |text, cx| {
-                let _ = handle.update(cx, |_, window, cx| {
-                    crate::shell::share::share(
-                        crate::shell::share::Shared::Text(text),
-                        position,
-                        window,
-                        cx,
-                    )
-                });
-            });
+            with_stored_text(
+                &ctx.store,
+                &ctx.target,
+                &ctx.parts,
+                shown,
+                cx,
+                move |text, cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        crate::shell::share::share(
+                            crate::shell::share::Shared::Text(text),
+                            position,
+                            window,
+                            cx,
+                        )
+                    });
+                },
+            );
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
@@ -374,11 +375,19 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
 pub fn with_stored_text(
     store: &WeakEntity<ChatStore>,
     target: &str,
+    parts: &[String],
     shown: String,
     cx: &mut App,
     then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
 ) {
-    let read = store.update(cx, |s, cx| s.stored_answer_text(target, cx));
+    // An answer of several messages: every part's words as stored, joined.
+    let read = store.update(cx, |s, cx| {
+        if parts.is_empty() {
+            s.stored_answer_text(target, cx)
+        } else {
+            s.whole_answer_markdown(parts, cx)
+        }
+    });
     cx.spawn(async move |cx| {
         let stored = match read {
             Ok(read) => read.await,

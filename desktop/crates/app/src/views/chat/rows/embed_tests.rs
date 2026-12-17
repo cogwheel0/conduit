@@ -108,6 +108,7 @@ fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
                 Box::new(CopyAnswerMarkdown {
                     markdown: shown.into(),
                     stored: Some((store.downgrade(), target.into())),
+                    parts: vec![],
                     pane: None,
                     quick_ask: None,
                 }),
@@ -136,6 +137,7 @@ fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
                 Box::new(CopyAnswerMarkdown {
                     markdown: markdown.into(),
                     stored,
+                    parts: vec![],
                     pane: None,
                     quick_ask: None,
                 }),

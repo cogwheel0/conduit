@@ -4,7 +4,7 @@
 //! the core's grouping), and what the chat's commands act on.
 
 use conduit_protocol::{ChatMessageDto, MessageBlockKind};
-use gpui_kit::Context;
+use gpui_kit::{AppContext as _, Context, Task};
 
 use super::{ChatStore, Row};
 
@@ -131,6 +131,57 @@ impl ChatStore {
         Some(group.parts().first().cloned().unwrap_or(id))
     }
 
+    /// The newest answer's words with `live_text` in the place of its part
+    /// `live_id` (Continue Response writing it), when that part is one of
+    /// an answer of several messages: the other parts keep their own.
+    pub(super) fn newest_answer_with(&self, live_id: &str, live_text: &str) -> Option<String> {
+        let (_, AnswerGroup::Owner { ids, .. }) = self.newest_answer()? else {
+            return None;
+        };
+        if !ids.iter().any(|id| id == live_id) {
+            return None;
+        }
+        let words: Vec<String> = ids
+            .iter()
+            .map(|id| match self.messages().iter().find(|m| &m.id == id) {
+                _ if id == live_id => live_text.trim().to_string(),
+                Some(m) => words(m).0,
+                None => String::new(),
+            })
+            .collect();
+        Some(joined(words.iter().map(String::as_str)))
+    }
+
+    /// Answer `parts`' words as stored, part by part (`messages.answerText`,
+    /// never the drawn form, which escapes them and links their citations),
+    /// joined in drawn order; a part with none stored gives its text blocks'
+    /// Markdown.
+    pub fn whole_answer_markdown(
+        &mut self,
+        parts: &[String],
+        cx: &mut Context<Self>,
+    ) -> Task<Option<String>> {
+        let reads: Vec<(Task<Option<String>>, String)> = parts
+            .iter()
+            .map(|id| {
+                let drawn = self
+                    .messages()
+                    .iter()
+                    .find(|m| &m.id == id)
+                    .map(|m| words(m).1);
+                (self.stored_answer_text(id, cx), drawn.unwrap_or_default())
+            })
+            .collect();
+        cx.background_spawn(async move {
+            let mut out = Vec::with_capacity(reads.len());
+            for (read, drawn) in reads {
+                let stored = read.await.map(|s| s.trim().to_string());
+                out.push(stored.filter(|s| !s.is_empty()).unwrap_or(drawn));
+            }
+            Some(joined(out.iter().map(String::as_str)))
+        })
+    }
+
     /// The pointer went over (`on`) or off `part` of the answer whose row
     /// `owner` owns: that row shows while the pointer is over any of its
     /// parts, whichever order their enter and leave come in.
@@ -152,4 +203,28 @@ impl ChatStore {
     pub(super) fn answer_hovered(&self, owner: &str) -> bool {
         self.hovered_parts.values().any(|o| o == owner)
     }
+}
+
+/// How a hovered row's hover moves when it is to show `now` after `was`
+/// (its key, its place in its answer): `(part, owner, on)`, off the answer
+/// it was a part of, then on to the one it is a part of now.
+pub fn hover_moves(
+    was: (&str, &AnswerGroup),
+    now: (&str, &AnswerGroup),
+) -> Vec<(String, String, bool)> {
+    if was.0 == now.0 && was.1 == now.1 {
+        return Vec::new();
+    }
+    let part_of = |(key, group): (&str, &AnswerGroup)| match group {
+        AnswerGroup::Part { owner } => Some((key.to_string(), owner.clone())),
+        _ => None,
+    };
+    let mut moves = Vec::new();
+    if let Some((part, owner)) = part_of(was) {
+        moves.push((part, owner, false));
+    }
+    if let Some((part, owner)) = part_of(now) {
+        moves.push((part, owner, true));
+    }
+    moves
 }

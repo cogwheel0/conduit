@@ -73,7 +73,7 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
-pub use answer_group::AnswerGroup;
+pub use answer_group::{AnswerGroup, hover_moves};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -3175,7 +3175,9 @@ impl ChatStore {
         if let Some(live) = &self.live
             && !live.text.is_empty()
         {
-            return Some(live.text.clone());
+            // Continue Response on a part of the newest answer: still whole.
+            let whole = self.newest_answer_with(&live.message_id, &live.text);
+            return Some(whole.unwrap_or_else(|| live.text.clone()));
         }
         // An answer of several messages, whole.
         if let Some((_, AnswerGroup::Owner { text, .. })) = self.newest_answer()
