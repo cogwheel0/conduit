@@ -2531,6 +2531,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             debugMessage: 'no such message in that conversation',
           );
         case ChatMessageDeleteOutcome.persistFailed:
+          // The server may have taken the deletes before the one it refused:
+          // the windows read back what it still has.
+          if (!session.scope.isDisposed && account.isCurrent) {
+            await _pull(chatId());
+            if (account.isCurrent) _announce(chatId());
+          }
           throw const RpcError(
             code: ConduitErrorCodes.serverError,
             debugMessage: 'the server kept the message',

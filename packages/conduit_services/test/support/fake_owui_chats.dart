@@ -160,6 +160,9 @@ final class FakeOwuiChats {
   /// `chatId/messageId`.
   final List<String> deletedMessages = <String>[];
 
+  /// Message ids whose delete is refused, as a server that keeps them.
+  final Set<String> refusedMessageDeletes = <String>{};
+
   /// Moves [chatId]'s `updated_at` on, as Open WebUI does with each change
   /// it makes to a chat itself: a pull reads a chat whose date has not moved
   /// as unchanged. Never the same second twice, so a change made within the
@@ -921,6 +924,9 @@ final class FakeOwuiChats {
         deleted != null &&
         stored.containsKey(deleted[1])) {
       await request.drain<void>();
+      if (refusedMessageDeletes.contains(deleted[2])) {
+        return json(<String, dynamic>{'detail': 'refused'}, 403);
+      }
       final row = stored[deleted[1]!]!;
       final history =
           (row['chat'] as Map<String, dynamic>)['history']

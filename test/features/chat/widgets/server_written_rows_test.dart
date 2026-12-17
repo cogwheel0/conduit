@@ -29,7 +29,8 @@ const _report =
     'Subagent chat: chat-sub-1\n'
     'Status: completed   Duration: 12.3s\n'
     '--- RESULT ---\n'
-    'Anemones close when the water leaves.';
+    'Anemones close when the water leaves. '
+    '[Download report](https://example.test/tide-report)';
 
 Future<void> _pump(WidgetTester tester, Widget child) => tester.pumpWidget(
   ProviderScope(
@@ -61,10 +62,14 @@ void main() {
   });
 
   testWidgets('a sub-agent\'s report is a quiet line, collapsed until '
-      'tapped, then its result', (tester) async {
+      'tapped, then its result, whose links open', (tester) async {
+    final opened = <String>[];
     await _pump(
       tester,
-      serverWrittenRowsFor(_user(_report, serverWritten: 'subagent'))!,
+      ServerWrittenRows(
+        rows: serverWrittenRows(_user(_report, serverWritten: 'subagent'))!,
+        onLinkTap: (url, _) => opened.add(url),
+      ),
     );
     check(
       find.textContaining('Sub-agent finished · Tide pool facts').evaluate(),
@@ -76,28 +81,6 @@ void main() {
     await tester.pumpAndSettle();
     check(find.textContaining('Anemones close', findRichText: true).evaluate())
         .isNotEmpty();
-  });
-
-  testWidgets('a link in an opened report opens', (tester) async {
-    final opened = <String>[];
-    const linked =
-        '[ASYNC SUBAGENT COMPLETE - deleg_1]\n'
-        'Title: Tide pool facts\n'
-        'Original task: Write the tide pool report\n'
-        'Subagent chat: chat-sub-1\n'
-        'Status: completed   Duration: 12.3s\n'
-        '--- RESULT ---\n'
-        '[Download report](https://example.test/tide-report)';
-    final message = _user(linked, serverWritten: 'subagent');
-    await _pump(
-      tester,
-      ServerWrittenRows(
-        rows: serverWrittenRows(message)!,
-        onLinkTap: (url, _) => opened.add(url),
-      ),
-    );
-    await tester.tap(find.textContaining('Sub-agent finished'));
-    await tester.pumpAndSettle();
 
     await tester.tapOnText(find.textRange.ofSubstring('Download report'));
     check(opened).deepEquals(['https://example.test/tide-report']);

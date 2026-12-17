@@ -26,8 +26,16 @@ final class ServerWrittenRowsTests: XCTestCase {
         chat: ChatDetail(
           summary: ChatSummary(id: "chat-garden", title: "Garden", updatedAtMs: 0), messages: messages)))
     let model = TranscriptModel(client: host, retryDelay: .milliseconds(500)) { _ in }
-    await model.start()
-    for _ in 0..<50 { await Task.yield() }
+    await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
+      var waiting: CheckedContinuation<Void, Never>? = read
+      model.onMilestone = { milestone in
+        guard case .fetched = milestone else { return }
+        waiting?.resume()
+        waiting = nil
+      }
+      Task { await model.start() }
+    }
+    model.onMilestone = nil
     return model
   }
 
