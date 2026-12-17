@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-1b7e3042effc";
+pub const PROTOCOL_VERSION: &str = "wire-34bbe6e83fda";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5991,6 +5991,12 @@ pub struct ChatMessageDto {
     /// no action on such a message. Empty for every other message.
     #[serde(default)]
     pub server_rows: Vec<ServerWrittenRowDto>,
+    /// The kind of a message Open WebUI's server wrote, whether or not its
+    /// text reads as `serverRows`: hosts never draw it as the user's turn or
+    /// offer it an action, and it stays inside the answer it sits in. Null
+    /// for every other message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_written: Option<ServerWrittenKind>,
     /// The transcript draws no row of its own for this message, as the
     /// core's row rule decides: an answer a Regenerate is replacing, and a
     /// restored Hermes decision, whose card shows over the composer. It
@@ -6397,7 +6403,9 @@ pub enum ServerWrittenKind {
 }
 
 /// How a sub-agent's run ended, by its report: hosts say "Sub-agent
-/// finished", "Sub-agent stopped" or "Sub-agent failed".
+/// finished", "Sub-agent stopped" or "Sub-agent failed". A command's
+/// finished or failed by its exit code, or was lost: its stream ended with
+/// none ("Command lost").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SubAgentOutcome {
     #[serde(rename = "finished")]
@@ -6406,6 +6414,8 @@ pub enum SubAgentOutcome {
     Stopped,
     #[serde(rename = "failed")]
     Failed,
+    #[serde(rename = "lost")]
+    Lost,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -6418,14 +6428,14 @@ pub enum SubAgentOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct ServerWrittenRowDto {
     pub kind: ServerWrittenKind,
-    /// `subagent`, `process`: how its run ended (none: a command was lost).
+    /// `subagent`, `process`: how its run ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<SubAgentOutcome>,
     /// `subagent`: its title, else its task. `message`: its chat's title.
     /// `process`: the command. Empty for a timer. Plain text.
     #[serde(default)]
     pub title: String,
-    /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
+    /// `subagent`: how long it ran (`12.3s`).
     #[serde(default)]
     pub duration: String,
     /// What opens under the row: `subagent`, `message`: markdown, drawn as
@@ -6434,6 +6444,13 @@ pub struct ServerWrittenRowDto {
     /// plain text (a command's in a fixed width, else "No output").
     #[serde(default)]
     pub body: String,
+    /// `process`: a failed command's exit code, when the server read one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    /// `subagent`: its own chat, as its report and the message's `meta` both
+    /// name it: what the row's Thread opens, read-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
 }
 
 /// Reply to `chats.tree`: every message, on every branch.

@@ -3563,6 +3563,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     content: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
     timestampMs: 1758412800000,
     parentId: 'msg-a1',
+    serverWritten: ServerWrittenKind.subagent,
     serverRows: <ServerWrittenRowDto>[
       ServerWrittenRowDto(
         kind: ServerWrittenKind.subagent,
@@ -3570,10 +3571,23 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         title: 'Count markers',
         duration: '12.3s',
         body: 'There are 12 markers.',
+        chatId: 'chat-deleg_ab12cd34',
       ),
       ServerWrittenRowDto(
         kind: ServerWrittenKind.timer,
         body: 'Check the tide gauge.',
+      ),
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.process,
+        outcome: SubAgentOutcome.failed,
+        title: 'make test',
+        exitCode: 2,
+        body: '1 test failed.',
+      ),
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.process,
+        outcome: SubAgentOutcome.lost,
+        title: 'tail -f build.log',
       ),
     ],
   ),

@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-1b7e3042effc"
+public let protocolVersion = "wire-34bbe6e83fda"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13620,6 +13620,11 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// is this one), or where the bubble was while it has none. Hosts offer
   /// no action on such a message. Empty for every other message.
   public var serverRows: [ServerWrittenRowDto]
+  /// The kind of a message Open WebUI's server wrote, whether or not its
+  /// text reads as [serverRows]: hosts never draw it as the user's turn or
+  /// offer it an action, and it stays inside the answer it sits in. Null
+  /// for every other message.
+  public var serverWritten: ServerWrittenKind?
   /// The transcript draws no row of its own for this message, as the
   /// core's row rule decides: an answer a Regenerate is replacing, and a
   /// restored Hermes decision, whose card shows over the composer. It
@@ -13660,6 +13665,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     held: Bool = false,
     contextSummary: String? = nil,
     serverRows: [ServerWrittenRowDto] = [],
+    serverWritten: ServerWrittenKind? = nil,
     hidden: Bool = false
   ) {
     self.id = id
@@ -13690,6 +13696,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.held = held
     self.contextSummary = contextSummary
     self.serverRows = serverRows
+    self.serverWritten = serverWritten
     self.hidden = hidden
   }
 
@@ -13722,6 +13729,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case held
     case contextSummary
     case serverRows
+    case serverWritten
     case hidden
   }
 
@@ -13755,6 +13763,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
     self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
+    self.serverWritten = try container.decodeIfPresent(ServerWrittenKind.self, forKey: .serverWritten)
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
   }
 
@@ -13788,6 +13797,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.held, forKey: .held)
     try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
     try container.encode(self.serverRows, forKey: .serverRows)
+    try container.encodeIfPresent(self.serverWritten, forKey: .serverWritten)
     try container.encode(self.hidden, forKey: .hidden)
   }
 }
@@ -14746,11 +14756,14 @@ public enum ServerWrittenKind: Codable, Hashable, Sendable {
 }
 
 /// How a sub-agent's run ended, by its report: hosts say "Sub-agent
-/// finished", "Sub-agent stopped" or "Sub-agent failed".
+/// finished", "Sub-agent stopped" or "Sub-agent failed". A command's
+/// finished or failed by its exit code, or was lost: its stream ended with
+/// none ("Command lost").
 public enum SubAgentOutcome: Codable, Hashable, Sendable {
   case finished
   case stopped
   case failed
+  case lost
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -14759,6 +14772,7 @@ public enum SubAgentOutcome: Codable, Hashable, Sendable {
     case "finished": self = .finished
     case "stopped": self = .stopped
     case "failed": self = .failed
+    case "lost": self = .lost
     default: self = .unknown(rawValue)
     }
   }
@@ -14769,6 +14783,7 @@ public enum SubAgentOutcome: Codable, Hashable, Sendable {
     case .finished: return "finished"
     case .stopped: return "stopped"
     case .failed: return "failed"
+    case .lost: return "lost"
     case .unknown(let raw): return raw
     }
   }
@@ -14787,31 +14802,40 @@ public enum SubAgentOutcome: Codable, Hashable, Sendable {
 /// message (a message the server merged from several holds a row each).
 public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
   public var kind: ServerWrittenKind
-  /// `subagent`, `process`: how its run ended (none: a command was lost).
+  /// `subagent`, `process`: how its run ended.
   public var outcome: SubAgentOutcome?
   /// `subagent`: its title, else its task. `message`: its chat's title.
   /// `process`: the command. Empty for a timer. Plain text.
   public var title: String
-  /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
+  /// `subagent`: how long it ran (`12.3s`).
   public var duration: String
   /// What opens under the row: `subagent`, `message`: markdown, drawn as
   /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
   /// images as any answer's; `timer`, `process`: its prompt or output, as
   /// plain text (a command's in a fixed width, else "No output").
   public var body: String
+  /// `process`: a failed command's exit code, when the server read one.
+  public var exitCode: Int?
+  /// `subagent`: its own chat, as its report and the message's `meta` both
+  /// name it: what the row's Thread opens, read-only.
+  public var chatId: String?
 
   public init(
     kind: ServerWrittenKind,
     outcome: SubAgentOutcome? = nil,
     title: String = "",
     duration: String = "",
-    body: String = ""
+    body: String = "",
+    exitCode: Int? = nil,
+    chatId: String? = nil
   ) {
     self.kind = kind
     self.outcome = outcome
     self.title = title
     self.duration = duration
     self.body = body
+    self.exitCode = exitCode
+    self.chatId = chatId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14820,6 +14844,8 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     case title
     case duration
     case body
+    case exitCode
+    case chatId
   }
 
   public init(from decoder: Decoder) throws {
@@ -14829,6 +14855,8 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
     self.duration = try container.decodeIfPresent(String.self, forKey: .duration) ?? ""
     self.body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
+    self.exitCode = try container.decodeIfPresent(Int.self, forKey: .exitCode)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14838,6 +14866,8 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encode(self.duration, forKey: .duration)
     try container.encode(self.body, forKey: .body)
+    try container.encodeIfPresent(self.exitCode, forKey: .exitCode)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
   }
 }
 

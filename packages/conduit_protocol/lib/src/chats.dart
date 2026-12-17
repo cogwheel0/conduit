@@ -292,6 +292,12 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// no action on such a message. Empty for every other message.
     @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
 
+    /// The kind of a message Open WebUI's server wrote, whether or not its
+    /// text reads as [serverRows]: hosts never draw it as the user's turn or
+    /// offer it an action, and it stays inside the answer it sits in. Null
+    /// for every other message.
+    ServerWrittenKind? serverWritten,
+
     /// The transcript draws no row of its own for this message, as the
     /// core's row rule decides: an answer a Regenerate is replacing, and a
     /// restored Hermes decision, whose card shows over the composer. It
@@ -712,8 +718,10 @@ enum ServerWrittenKind {
 }
 
 /// How a sub-agent's run ended, by its report: hosts say "Sub-agent
-/// finished", "Sub-agent stopped" or "Sub-agent failed".
-enum SubAgentOutcome { finished, stopped, failed }
+/// finished", "Sub-agent stopped" or "Sub-agent failed". A command's
+/// finished or failed by its exit code, or was lost: its stream ended with
+/// none ("Command lost").
+enum SubAgentOutcome { finished, stopped, failed, lost }
 
 /// One row of a message Open WebUI's server wrote: one report, timer or
 /// message (a message the server merged from several holds a row each).
@@ -722,14 +730,14 @@ abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
   const factory ServerWrittenRowDto({
     required ServerWrittenKind kind,
 
-    /// `subagent`, `process`: how its run ended (none: a command was lost).
+    /// `subagent`, `process`: how its run ended.
     SubAgentOutcome? outcome,
 
     /// `subagent`: its title, else its task. `message`: its chat's title.
     /// `process`: the command. Empty for a timer. Plain text.
     @Default('') String title,
 
-    /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
+    /// `subagent`: how long it ran (`12.3s`).
     @Default('') String duration,
 
     /// What opens under the row: `subagent`, `message`: markdown, drawn as
@@ -737,6 +745,13 @@ abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
     /// images as any answer's; `timer`, `process`: its prompt or output, as
     /// plain text (a command's in a fixed width, else "No output").
     @Default('') String body,
+
+    /// `process`: a failed command's exit code, when the server read one.
+    int? exitCode,
+
+    /// `subagent`: its own chat, as its report and the message's `meta` both
+    /// name it: what the row's Thread opens, read-only.
+    String? chatId,
   }) = _ServerWrittenRowDto;
 
   factory ServerWrittenRowDto.fromJson(Map<String, dynamic> json) =>
