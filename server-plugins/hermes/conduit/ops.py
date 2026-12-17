@@ -11,6 +11,7 @@ and responses are JSON objects; errors are ``{"ok": false, "error": "<code>"}``.
     {"op": "list"}                                  -> {"ok": true, "sids": [...]}
     {"op": "watch", "session_id": "...", "ttl": 3600}
     {"op": "unwatch", "session_id": "..."}          -> {"ok": true, "ended": <watches ended>}
+                                                       (or "lineage_unavailable": nothing ended)
     {"op": "test", "sid": "...", "nonce": "..."}    -> {"ok": true, "push_status": 201}
 """
 
@@ -137,11 +138,15 @@ def _watch(req: Mapping[str, Any], store: Store, now: float) -> Dict[str, Any]:
 
 def _unwatch(req: Mapping[str, Any], store: Store, now: float) -> Dict[str, Any]:
     """Ends the session's watch, and those on the sessions it was compressed from, which a reply in
-    it would otherwise still match. A session nobody watches is fine: nothing to end."""
+    it would otherwise still match. A session nobody watches is fine: nothing to end. A lineage that
+    can't be read to the end ends nothing, so a caller never takes a partial answer for success."""
     session_id = req.get("session_id")
     if not isinstance(session_id, str) or not _SESSION.match(session_id):
         raise OpError("invalid_session_id")
-    lineage = [session_id, *hooks.compression_ancestors(store.dir.parent, session_id)]
+    try:
+        lineage = [session_id, *hooks.compression_ancestors(store.dir.parent, session_id)]
+    except Exception:
+        raise OpError("lineage_unavailable") from None
     return {"ok": True, "ended": store.unwatch(lineage, now)}
 
 

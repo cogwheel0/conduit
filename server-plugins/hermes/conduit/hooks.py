@@ -24,10 +24,10 @@ wait ends, ``on_human_input_resolved`` with the same ``request_id``. A prompt
 still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
 that asked for that kind, with the chat's title and none of the prompt's text.
 
-Conduit ends a session's watch (``unwatch``) when a voice call starts answering in it: the
-call's replies are heard, and must not also notify. A reply or prompt is judged against the
-watches as they were when it ended, so one that ended before the ``unwatch`` still pushes, and a
-``mobile`` session, which needs no watch, stays quiet from the ``unwatch`` until it is watched again.
+Whether a reply pushes is decided against the watches read once as its turn ends, and a prompt's
+against those read as it comes due; the send threads only walk the lineage against that set. So an
+``unwatch`` (a voice call, whose replies are heard) or a ``watch`` landing while a push waits for a
+send thread doesn't change it.
 
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
@@ -42,7 +42,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, NamedTuple, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterator, NamedTuple, Optional, Tuple
 
 from . import sender
 from .store import Store
@@ -154,9 +154,7 @@ class _Job(NamedTuple):
     session_id: str
     turn_id: str
     text: str
-    # When the reply ended (its ``post_llm_call``), else when the turn did: it is judged against
-    # the watches as they were then.
-    at: Optional[float] = None
+    watched: FrozenSet[str] = frozenset()
 
 
 class _Prompt(NamedTuple):
@@ -285,18 +283,15 @@ def session_title(home: Path, session_id: str) -> str:
 
 
 def compression_ancestors(home: Path, session_id: str) -> Iterator[str]:
-    """``session_id``'s compression ancestors, nearest first, as far as Hermes's tip walk goes.
+    """``session_id``'s compression ancestors, nearest first, from ``state.db`` read-only.
 
-    Reads ``state.db`` read-only; a missing file, an older schema, a busy database, the time budget
-    or any error ends the walk there.
+    A missing file has none. A busy or unreadable file, an older schema, the time budget or the hop
+    limit raises: the walk did not reach the end.
     """
     path = Path(home) / "state.db"
     if not path.is_file():
         return
-    try:
-        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
-    except Exception:
-        return
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
     try:
         # One indexed lookup per hop; `seen` guards a cycle.
         current, seen = session_id, {session_id}
@@ -304,12 +299,12 @@ def compression_ancestors(home: Path, session_id: str) -> Iterator[str]:
         sql = _COMPRESSION_PARENT_SQL
         for _ in range(MAX_LINEAGE_HOPS):
             if time.monotonic() > deadline:
-                return
+                raise TimeoutError("lineage budget")
             try:
                 row = conn.execute(sql, (current,)).fetchone()
             except sqlite3.OperationalError as error:
                 if sql is _COMPRESSION_PARENT_SQL_WITHOUT_CREATED or "created_source" not in str(error):
-                    return
+                    raise
                 sql = _COMPRESSION_PARENT_SQL_WITHOUT_CREATED
                 row = conn.execute(sql, (current,)).fetchone()
             if row is None or row[0] in seen:
@@ -317,30 +312,33 @@ def compression_ancestors(home: Path, session_id: str) -> Iterator[str]:
             current = str(row[0])
             seen.add(current)
             yield current
-    except Exception:
-        return
+        raise TimeoutError("lineage hops")
     finally:
         conn.close()
 
 
-def _nearest(home: Path, session_id: str, sessions: Set[str]) -> Optional[str]:
-    """``session_id``, or the nearest of its compression ancestors in ``sessions``, else None."""
-    if not sessions:
+def watched_session(home: Path, session_id: str, watched: FrozenSet[str]) -> Optional[str]:
+    """``session_id``, or the nearest compression ancestor of it in ``watched``, else None. A walk
+    that can't reach the end reads as no watch."""
+    if not watched:
         return None
-    if session_id in sessions:
+    if session_id in watched:
         return session_id
-    for ancestor in compression_ancestors(home, session_id):
-        if ancestor in sessions:
-            return ancestor
+    try:
+        for ancestor in compression_ancestors(home, session_id):
+            if ancestor in watched:
+                return ancestor
+    except Exception:
+        return None
     return None
 
 
-def watched_session(
-    home: Path, session_id: str, store: Store, now: float, at: Optional[float] = None,
-) -> Optional[str]:
-    """``session_id``, or the nearest compression ancestor of it Conduit watched when a reply ended
-    at ``at`` (default ``now``), else None."""
-    return _nearest(home, session_id, store.watched_as_of(now if at is None else at, now))
+def _watched(home: Path) -> FrozenSet[str]:
+    """The sessions Conduit watches now; none when the store can't be read."""
+    try:
+        return frozenset(Store(home).watched(time.time()))
+    except Exception:
+        return frozenset()
 
 
 def _may_push(platform: Any, home: Path) -> bool:
@@ -349,9 +347,7 @@ def _may_push(platform: Any, home: Path) -> bool:
     if platform in ALWAYS_PUSH or platform in ALWAYS_CHECKED:
         return True
     try:
-        store, now = Store(home), time.time()
-        # A watch an `unwatch` ended may still cover a reply that ended before it.
-        return bool(store.watched(now)) or bool(store.quieted_since(now, now))
+        return bool(Store(home).watched(time.time()))
     except Exception:
         return False
 
@@ -367,18 +363,13 @@ def _capture_into(platform: Any, home: Path, now: float) -> Optional[Dict[Tuple[
 
 
 def _pushed_session(
-    home: Path, platform: str, session_id: str, kind: str, now: float, at: Optional[float] = None,
+    home: Path, platform: str, session_id: str, kind: str, watched: FrozenSet[str],
 ) -> Optional[str]:
-    """The session a push for ``session_id``, ended at ``at`` (default ``now``), names, or None when
-    Conduit didn't watch it then, or ended its watch first (a ``mobile`` session too)."""
-    at = now if at is None else at
+    """The session a push for ``session_id`` names, or None when ``watched`` (read when it was
+    decided) doesn't cover it."""
     if platform in ALWAYS_PUSH:
-        quiet = Store(home).quieted_since(at, now)
-        if _nearest(home, session_id, quiet) is None:
-            return session_id
-        logger.info("conduit push: kind=%s skipped=unwatched", kind)
-        return None
-    watched = watched_session(home, session_id, Store(home), now, at)
+        return session_id
+    watched = watched_session(home, session_id, watched)
     if watched is None:
         logger.info("conduit push: kind=%s skipped=unwatched", kind)
     return watched
@@ -386,7 +377,7 @@ def _pushed_session(
 
 def _send_reply(job: _Job) -> None:
     now = time.time()
-    session_id = _pushed_session(job.home, job.platform, job.session_id, job.kind, now, job.at)
+    session_id = _pushed_session(job.home, job.platform, job.session_id, job.kind, job.watched)
     if session_id is None:
         return
     push = sender.reply_payload(
@@ -439,7 +430,8 @@ def on_session_end(
             return None
         platform = reply.platform if reply else platform
         home = reply.home if reply else _hermes_home()
-        if not _may_push(platform, home):
+        watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
+        if not watched and platform not in ALWAYS_PUSH and platform not in ALWAYS_CHECKED:
             return None
         if failed:
             kind, text = "reply_failed", (reply.text if reply else "")
@@ -447,20 +439,19 @@ def on_session_end(
             kind, text = "reply", reply.text
         else:
             return None
-        at = reply.at if reply else time.time()
-        dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text, at))
+        dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text, watched))
     except Exception as error:
         logger.warning("conduit push: on_session_end hook failed (%s)", type(error).__name__)
     return None
 
 
-def _send_waiting(request_id: str) -> None:
+def _send_waiting(request_id: str, watched: FrozenSet[str]) -> None:
     with _prompts_lock:
         prompt = _prompts.get(request_id)
     if prompt is None:
         return
     now = time.time()
-    session_id = _pushed_session(prompt.home, prompt.platform, prompt.session_id, "waiting", now)
+    session_id = _pushed_session(prompt.home, prompt.platform, prompt.session_id, "waiting", watched)
     # Answered while this push waited for a send thread, or for the lineage read: nothing to say.
     with _prompts_lock:
         still_open = _prompts.pop(request_id, None) is not None
@@ -470,16 +461,12 @@ def _send_waiting(request_id: str) -> None:
     sender.deliver(prompt.home, push, now=now)
 
 
-def _may_queue(prompt: _Prompt, now: float) -> bool:
-    """Whether a due prompt may take a place on the waiting lane, from one small read: its own session
-    is watched, or, unless it came before any watch, the profile watches some session its lineage may
-    reach (the send walks it). The lane's few places stay for prompts that may push."""
+def _may_queue(prompt: _Prompt, watched: FrozenSet[str]) -> bool:
+    """Whether a due prompt may take a place on the waiting lane, from the watches as it came due: its
+    own session is watched, or, unless it came before any watch, the profile watches some session its
+    lineage may reach (the send walks it). The lane's few places stay for prompts that may push."""
     if prompt.platform in ALWAYS_PUSH:
         return True
-    try:
-        watched = Store(prompt.home).watched(now)
-    except Exception:
-        return False
     return prompt.session_id in watched or (bool(watched) and not prompt.first)
 
 
@@ -488,10 +475,11 @@ def _prompt_due(request_id: str) -> None:
         prompt = _prompts.get(request_id)
     if prompt is None:
         return
-    queued = _may_queue(prompt, time.time())
+    watched = frozenset() if prompt.platform in ALWAYS_PUSH else _watched(prompt.home)
+    queued = _may_queue(prompt, watched)
     if not queued:
         logger.info("conduit push: kind=waiting skipped=unwatched")
-    if not queued or not waiting_dispatcher.submit(_send_waiting, request_id):
+    if not queued or not waiting_dispatcher.submit(_send_waiting, request_id, watched):
         with _prompts_lock:
             _prompts.pop(request_id, None)
 

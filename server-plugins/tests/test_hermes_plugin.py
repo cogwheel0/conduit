@@ -1819,27 +1819,41 @@ def test_unwatch_ends_the_watches_a_reply_would_match_through_its_lineage(env):
     assert env.relay.requests == []
 
 
+def test_unwatch_ends_nothing_when_the_lineage_cant_be_read_to_the_end(env, monkeypatch):
+    # An ancestor's watch it missed would still push the call's replies: the caller must not take it
+    # as done.
+    env.subscribe(Device("a"))
+    _make_lineage_db(env.home, _compressed_chain(3))
+    for session in ("api-0", "api-2"):
+        assert env.op({"op": "watch", "session_id": session, "ttl": 600})["ok"]
+    monkeypatch.setattr(env.hooks, "LINEAGE_BUDGET", -1.0)
+    assert env.op({"op": "unwatch", "session_id": "api-2"}) == {"ok": False, "error": "lineage_unavailable"}
+    assert env.store.Store(env.home).watched() == {"api-0", "api-2"}
+
+
+class _HeldDispatcher:
+    """Queues sends until ``run``, as busy send threads would."""
+
+    def __init__(self) -> None:
+        self.queued: list = []
+
+    def submit(self, fn: Any, *args: Any) -> bool:
+        self.queued.append((fn, args))
+        return True
+
+    def run(self) -> None:
+        for fn, args in self.queued:
+            fn(*args)
+        self.queued = []
+
+    def join(self) -> None:
+        pass
+
+
 def test_a_reply_that_ended_before_the_unwatch_still_pushes(env, monkeypatch):
     # The send runs on its own thread: the app's unwatch, sent once it saw the reply end, can land
-    # before the send reads the watches. The reply that ended first still counts as watched; the
-    # call's reply after it does not.
-    class _Held:
-        def __init__(self) -> None:
-            self.queued: list = []
-
-        def submit(self, fn: Any, *args: Any) -> bool:
-            self.queued.append((fn, args))
-            return True
-
-        def run(self) -> None:
-            for fn, args in self.queued:
-                fn(*args)
-            self.queued = []
-
-        def join(self) -> None:
-            pass
-
-    held = _Held()
+    # before the send. The reply that ended first was decided then; the call's reply after it was not.
+    held = _HeldDispatcher()
     monkeypatch.setattr(env.hooks, "dispatcher", held)
     device = Device("a")
     env.subscribe(device)
@@ -1847,6 +1861,23 @@ def test_a_reply_that_ended_before_the_unwatch_still_pushes(env, monkeypatch):
     _turn(env, platform="api_server", session="api-1", turn="api-1:task:typed")
     assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
     _turn(env, platform="api_server", session="api-1", turn="api-1:task:spoken")
+    held.run()
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["turn"] == "api-1:task:typed"
+
+
+def test_a_spoken_reply_still_queued_when_the_chat_is_watched_again_pushes_nothing(env, monkeypatch):
+    # Busy send threads hold the call's reply until the next typed turn watches the chat again: it was
+    # decided as its turn ended, not by that later watch.
+    held = _HeldDispatcher()
+    monkeypatch.setattr(env.hooks, "dispatcher", held)
+    device = Device("a")
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
+    _turn(env, platform="api_server", session="api-1", turn="api-1:task:spoken")
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1", turn="api-1:task:typed")
     held.run()
     [request] = env.relay.requests
     assert device.open(request)["ids"]["turn"] == "api-1:task:typed"
@@ -1861,41 +1892,34 @@ def test_a_prompt_that_comes_due_after_the_unwatch_pushes_nothing(env, later):
     assert env.relay.requests == []
 
 
-def test_a_mobile_session_is_quiet_from_its_unwatch_until_it_is_watched_again(env, later):
-    # A `mobile` session pushes without a watch, so only the unwatch's mark keeps a call quiet there.
-    device = Device("a", events=["reply", "reply_failed", "waiting"])
+def test_a_prompt_due_before_the_unwatch_still_pushes_from_a_busy_lane(env, later, monkeypatch):
+    # Decided as it came due, and carried through the lane: only an answer still drops it.
+    held = _HeldDispatcher()
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", held)
+    device = Device("wants", events=["waiting"])
     env.subscribe(device)
-    _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed")
-    assert len(env.relay.requests) == 1
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _ask(env, platform="api_server", session="api-1", request="req-1")
+    _ask(env, platform="api_server", session="api-1", request="req-2")
+    later.fire()
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ok"]
+    env.hooks.on_human_input_resolved(request_id="req-2")
+    held.run()
+    [request] = env.relay.requests
+    assert device.open(request)["dk"] == "hermes:api-1:waiting:req-1"
+
+
+@pytest.mark.parametrize("host", ["phone", "mac"])
+def test_a_mobile_sessions_typed_reply_still_pushes_after_a_call(env, host):
+    # A dashboard without a session authority runs Conduit's chats as `mobile` sessions, which push with
+    # no watch. After a call's unwatch the phone watches its next typed turn and the Mac sends nothing;
+    # either way the typed reply pushes, and so did the call's.
+    device = Device("a")
+    env.subscribe(device)
     assert env.op({"op": "unwatch", "session_id": "m-1"}) == {"ok": True, "ended": 0}
     _turn(env, platform="mobile", session="m-1", turn="m-1:task:spoken")
-    _ask(env, platform="mobile", session="m-1")
-    later.run_due(env)
-    _turn(env, platform="mobile", session="m-2", turn="m-2:task:other")
-    assert [device.open(r)["ids"].get("turn") for r in env.relay.requests] == [
-        "m-1:task:typed", "m-2:task:other"]
-    assert env.op({"op": "watch", "session_id": "m-1", "ttl": 600})["ok"]
-    _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed-again")
-    assert len(env.relay.requests) == 3
-
-
-def test_an_unwatch_mark_lasts_at_most_the_longest_watch(env):
-    env.subscribe(Device("a"))
-    start = time.time()
-    assert env.op({"op": "unwatch", "session_id": "m-1"}, now=start)["ok"]
-    store = env.store.Store(env.home)
-    assert store.quieted_since(start, start) == {"m-1"}
-    later_on = start + env.store.MAX_WATCH_TTL + 1
-    assert store.quieted_since(later_on, later_on) == set()
-
-
-def test_watches_from_an_older_plugin_still_count_and_an_older_plugin_still_reads_them(env):
-    # 1.1.x wrote only `watches`; an older plugin reading this one's file reads only `watches`.
-    store_dir = env.home / env.store.DIR_NAME
-    store_dir.mkdir(mode=0o700)
-    (store_dir / env.store.WATCHES).write_text(json.dumps({"v": 1, "watches": {"api-1": time.time() + 600}}))
-    assert env.store.Store(env.home).is_watched("api-1")
-    assert env.op({"op": "unwatch", "session_id": "api-2"})["ok"]
-    written = json.loads((store_dir / env.store.WATCHES).read_text())
-    assert list(written["watches"]) == ["api-1"]
-    assert list(written["unwatched"]) == ["api-2"]
+    if host == "phone":
+        assert env.op({"op": "watch", "session_id": "m-1", "ttl": 600})["ok"]
+    _turn(env, platform="mobile", session="m-1", turn="m-1:task:typed")
+    assert [device.open(r)["ids"]["turn"] for r in env.relay.requests] == [
+        "m-1:task:spoken", "m-1:task:typed"]
