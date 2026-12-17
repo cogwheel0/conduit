@@ -18,6 +18,7 @@ void _hermesWaitingTests() {
         'reply',
         'reply_failed',
         'cron',
+        'cron_failed',
         'waiting',
       ]);
       check(h.target(_hermes.scope).events).contains('waiting');
