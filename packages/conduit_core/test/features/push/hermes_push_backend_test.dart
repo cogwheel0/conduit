@@ -124,16 +124,18 @@ void main() {
       );
     });
 
-    test('hello: the plugin is ready', () async {
+    test('hello: the plugin is ready on a Hermes it can name', () async {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
       check(probe.pluginVersion).equals('1.0.0');
-      final request = gateway.requests.single;
+      check(probe.serverVersion).equals('0.21.6');
+      final [request, health] = gateway.requests;
       check(request.uri.toString())
           .equals('https://h.test/p/work/api/platforms/conduit/events');
       check(request.headers['Authorization']).equals('Bearer key');
       check(jsonDecode(request.data as String) as Map)
           .deepEquals({'op': 'hello'});
+      check(health.uri.toString()).equals('https://h.test/p/work/health');
     });
 
     test('hello: 503 means the plugin is missing or not loaded', () async {
@@ -263,10 +265,12 @@ void main() {
       );
     });
 
-    test('hello 200 is ready', () async {
+    test('hello 200 is ready on a Hermes it can name', () async {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
-      check(dashboard.calls.single).equals('GET /api/plugins/conduit/v1/hello');
+      check(probe.serverVersion).equals('0.21.6');
+      check(dashboard.calls)
+          .deepEquals(['GET /api/plugins/conduit/v1/hello', 'GET /api/status']);
     });
 
     test(
@@ -516,6 +520,9 @@ final class _Gateway implements HttpClientAdapter {
         reason: 'offline',
       );
     }
+    if (options.method == 'GET' && options.path.endsWith('/health')) {
+      return _json({'status': 'ok', 'version': '0.21.6'});
+    }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
     if (plainBody != null) return ResponseBody.fromString(plainBody!, status);
@@ -594,6 +601,10 @@ final class _Dashboard implements HermesDashboardClient {
     if (body != null) bodies.add(body);
     return switch (path) {
       '/api/plugins/conduit/v1/hello' => hello,
+      '/api/status' => const HermesDashboardResponse(
+        200,
+        '{"version":"0.21.6","auth_required":true}',
+      ),
       '/api/dashboard/plugins/hub' => HermesDashboardResponse(
         hubStatus,
         jsonEncode({

@@ -165,6 +165,16 @@ const String kHermesPluginPushesWaiting = '1.1.0';
 bool hermesPluginPushesWaiting(String? pluginVersion) =>
     _hermesPluginAtLeast(pluginVersion, kHermesPluginPushesWaiting);
 
+/// The first Hermes that fires the hooks a plugin pushes `waiting` from
+/// (`on_human_input_request` and `_resolved`). The plugin installs on older
+/// ones, which never fire them.
+const String kHermesFiresPromptHooks = '0.21.6';
+
+/// Whether a Hermes reporting [hermesVersion] fires the prompt hooks
+/// ([kHermesFiresPromptHooks]).
+bool hermesFiresPromptHooks(String? hermesVersion) =>
+    _hermesPluginAtLeast(hermesVersion, kHermesFiresPromptHooks);
+
 bool _hermesPluginAtLeast(String? pluginVersion, String first) {
   final version = pluginVersion == null
       ? null

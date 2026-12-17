@@ -11,7 +11,7 @@ void _hermesWaitingTests() {
     test('a Hermes connection subscribes them only where its plugin pushes '
         'them', () async {
       final h = await _Harness.start(targets: [_owui, _hermes]);
-      h.server(_hermes).probe = const PushProbe.ready(pluginVersion: '1.1.0');
+      h.server(_hermes).probe = _ready('1.1.0');
       h.server(_owui).probe = const PushProbe.ready(pluginVersion: '1.1.0');
       await h.coordinator.setEnabled(true);
       check(
@@ -35,7 +35,7 @@ void _hermesWaitingTests() {
       );
       var h = await _Harness.start(targets: [_hermes, desk]);
       for (final target in [_hermes, desk]) {
-        h.server(target).probe = const PushProbe.ready(pluginVersion: '1.1.2');
+        h.server(target).probe = _ready('1.1.2');
       }
       await h.coordinator.setEnabled(true);
       check(events(h, desk)).contains('waiting');
@@ -48,13 +48,31 @@ void _hermesWaitingTests() {
         platform: platform,
       );
       await pumpEventQueue();
-      h.server(_hermes).probe = const PushProbe.ready(pluginVersion: '1.1.2');
+      h.server(_hermes).probe = _ready('1.1.2');
       await h.coordinator.retry(_hermes.scope);
       await pumpEventQueue();
       check(h.target(desk.scope).pluginVersion).isNull();
       check(
         h.platform.config!.scopeDisabledKinds[desk.scope] ?? const <String>[],
       ).not((it) => it.contains('waiting'));
+    });
+
+    // Hermes fires the hooks the plugin pushes them from since 0.21.6; the
+    // plugin installs on 0.21.2.
+    test('a Hermes too old to fire the prompt hooks is not asked for '
+        'them', () async {
+      final h = await _Harness.start(targets: [_hermes]);
+      h.server(_hermes).probe = _ready('1.1.2', hermes: '0.21.4');
+      await h.coordinator.setEnabled(true);
+      check(events(h, _hermes)).not((it) => it.contains('waiting'));
+      check(h.target(_hermes.scope).events).not((it) => it.contains('waiting'));
+      // The plugin is current: the page has no plugin update to ask for.
+      check(
+        pushHermesPluginNeedsWaitingUpdate(
+          h.target(_hermes.scope),
+          waitingEnabled: true,
+        ),
+      ).isFalse();
     });
 
     test('an older plugin is not asked for them', () async {
@@ -67,7 +85,7 @@ void _hermesWaitingTests() {
 
     test('turning Waiting for You off and on resubscribes', () async {
       final h = await _Harness.start(targets: [_hermes]);
-      h.server(_hermes).probe = const PushProbe.ready(pluginVersion: '1.1.2');
+      h.server(_hermes).probe = _ready('1.1.2');
       await h.coordinator.setEnabled(true);
       h.settings.set(
         h.settings.state.copyWith(notificationWaitingEnabled: false),
@@ -108,3 +126,7 @@ void _hermesWaitingTests() {
     });
   });
 }
+
+/// A ready probe of a Hermes plugin [plugin] on Hermes [hermes].
+PushProbe _ready(String plugin, {String hermes = '0.23.6'}) =>
+    PushProbe.ready(pluginVersion: plugin, serverVersion: hermes);

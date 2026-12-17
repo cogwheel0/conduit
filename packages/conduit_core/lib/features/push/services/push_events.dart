@@ -11,14 +11,17 @@ import 'package:conduit_core/services/settings_service.dart';
 /// notification switches in [app].
 ///
 /// A Hermes connection asks for `waiting` only when its plugin
-/// ([pluginVersion]) pushes it: an older plugin drops a kind it doesn't
-/// know, and the app keeps alerting by itself there. With no version known
-/// yet, [waitingIfUnknown] answers instead. Open WebUI has no waiting push,
+/// ([pluginVersion]) pushes it and its Hermes ([serverVersion]) fires the
+/// hooks it pushes from: an older plugin drops a kind it doesn't know, an
+/// older Hermes never prompts it, and the app keeps alerting by itself
+/// there. With either version not known yet, [waitingIfUnknown] answers
+/// instead. Open WebUI has no waiting push,
 /// so its chats always alert from the app.
 List<String> pushSubscriptionEvents(
   PushTarget target,
   AppSettings app, {
   String? pluginVersion,
+  String? serverVersion,
   bool waitingIfUnknown = false,
 }) => [
   if (app.notificationChatEnabled) ...['reply', 'reply_failed'],
@@ -34,9 +37,10 @@ List<String> pushSubscriptionEvents(
   ],
   if (target is HermesPushTarget &&
       app.notificationWaitingEnabled &&
-      (pluginVersion == null
+      (pluginVersion == null || serverVersion == null
           ? waitingIfUnknown
-          : hermesPluginPushesWaiting(pluginVersion)))
+          : hermesPluginPushesWaiting(pluginVersion) &&
+                hermesFiresPromptHooks(serverVersion)))
     'waiting',
 ];
 

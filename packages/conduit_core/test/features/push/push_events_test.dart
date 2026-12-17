@@ -3,6 +3,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/services/push_events.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:test/test.dart';
 
 const _hermes = HermesPushTarget(
@@ -13,6 +14,39 @@ const _hermes = HermesPushTarget(
 );
 
 void main() {
+  // Only a plugin from 1.1.0 on a Hermes from 0.21.6, which fires the prompt
+  // hooks, pushes `waiting`.
+  group('pushSubscriptionEvents asks a Hermes connection for waiting', () {
+    const app = AppSettings(notificationWaitingEnabled: true);
+    bool waiting({
+      String? plugin = '1.1.2',
+      String? hermes = '0.21.6',
+      bool ifUnknown = false,
+    }) => pushSubscriptionEvents(
+      _hermes,
+      app,
+      pluginVersion: plugin,
+      serverVersion: hermes,
+      waitingIfUnknown: ifUnknown,
+    ).contains('waiting');
+
+    test('where both can send it', () {
+      check(waiting()).isTrue();
+      check(waiting(plugin: '1.1.0', hermes: '1.0.4')).isTrue();
+    });
+
+    test('not where either is too old', () {
+      check(waiting(hermes: '0.21.4')).isFalse();
+      check(waiting(plugin: '1.0.4')).isFalse();
+    });
+
+    test('with a version not known, as told', () {
+      check(waiting(hermes: null)).isFalse();
+      check(waiting(plugin: null)).isFalse();
+      check(waiting(hermes: null, ifUnknown: true)).isTrue();
+    });
+  });
+
   // An older plugin drops `waiting`: the page says what it misses.
   group('pushHermesPluginNeedsWaitingUpdate', () {
     bool needs({

@@ -95,9 +95,16 @@ extension on PushCoordinator {
     bool Function() stale,
   ) async {
     try {
-      final version = (await backend.probe()).pluginVersion;
+      final probe = await backend.probe();
+      final version = probe.pluginVersion;
       if (version == null || stale()) return;
-      _setTarget(target.scope, (t) => t.copyWith(pluginVersion: version));
+      _setTarget(
+        target.scope,
+        (t) => t.copyWith(
+          pluginVersion: version,
+          serverVersion: probe.serverVersion,
+        ),
+      );
       // An upgrade may push a kind more (`waiting`), a rollback one less.
       final record = _record(target.scope);
       if (record.sid != null &&

@@ -671,6 +671,9 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `hello` answers only once it completes.
   Future<void>? helloHeld;
 
+  /// The version Hermes reports on `/health`.
+  String hermesVersion = '0.23.6';
+
   final _arrivals = <(String, Completer<void>)>[];
 
   /// Completes when the next [op] reaches the gateway.
@@ -688,6 +691,15 @@ final class _Gateway implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (options.method == 'GET' && options.path.endsWith('/health')) {
+      return ResponseBody.fromString(
+        jsonEncode({'status': 'ok', 'version': hermesVersion}),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
     for (final arrival in [..._arrivals]) {

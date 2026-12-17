@@ -1112,7 +1112,7 @@ class PushCoordinator extends _$PushCoordinator {
       if (!probe.isReady) {
         throw _Stop(probe.status, failure: probe.failure, probe: probe);
       }
-      final events = _eventsFor(target, pluginVersion: probe.pluginVersion);
+      final events = _eventsFor(target, probe: probe);
       final needTest = forceTest || record.verifiedAt == null;
       final needSubscribe =
           needTest ||
@@ -2135,7 +2135,6 @@ class PushCoordinator extends _$PushCoordinator {
           if (_record(target.scope).optedOut || _notificationsOff(target))
             target.scope,
       ],
-      // A version not read since a restart keeps what the server was told.
       scopeDisabledKinds: pushScopeDisabledKinds({
         for (final target in targets)
           target.scope: _eventsFor(
@@ -2152,12 +2151,15 @@ class PushCoordinator extends _$PushCoordinator {
 
   List<String> _eventsFor(
     PushTarget target, {
-    String? pluginVersion,
+    PushProbe? probe,
     bool waitingIfUnknown = false,
   }) => pushSubscriptionEvents(
     target,
     ref.read(appSettingsProvider),
-    pluginVersion: pluginVersion ?? state.targets[target.scope]?.pluginVersion,
+    pluginVersion:
+        probe?.pluginVersion ?? state.targets[target.scope]?.pluginVersion,
+    serverVersion:
+        probe?.serverVersion ?? state.targets[target.scope]?.serverVersion,
     waitingIfUnknown: waitingIfUnknown,
   );
 
