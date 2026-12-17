@@ -266,6 +266,29 @@ void main() {
     expect(socket.reads, <String>['chat-a']);
   });
 
+  // What is on screen decides alerts too (#1814): a temporary chat or a
+  // Hermes session shows apart, with nothing stored to read.
+  test('a temporary chat or a Hermes session on screen shows apart from the '
+      'chats to read, until its view shows something else', () async {
+    final container = await signedIn();
+    final shown = container.read(shownChatsProvider.notifier)
+      ..show('main', 'local:temp-1')
+      ..show('quick-ask', 'local:hermes_s-1');
+    expect(container.read(shownChatsProvider), isEmpty);
+    expect(container.read(shownTemporaryChatsProvider), {
+      'main': 'local:temp-1',
+    });
+    expect(container.read(shownHermesSessionsProvider), {'quick-ask': 's-1'});
+
+    shown
+      ..show('main', null)
+      ..show('quick-ask', 'local:temp-2');
+    expect(container.read(shownTemporaryChatsProvider), {
+      'quick-ask': 'local:temp-2',
+    });
+    expect(container.read(shownHermesSessionsProvider), isEmpty);
+  });
+
   test('two views showing one chat read each change of it once', () async {
     await seedRead(serverDb, 'chat-s');
     final container = await signedIn();

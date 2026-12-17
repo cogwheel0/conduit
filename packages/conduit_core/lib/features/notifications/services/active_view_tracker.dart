@@ -14,11 +14,15 @@ part 'active_view_tracker.g.dart';
 /// The chat / channel the user is currently looking at, and the account and
 /// Hermes connection it belongs to.
 ///
-/// Derived from the existing [activeConversationProvider] and
-/// [activeChannelProvider], which are set synchronously when their pages load.
-/// This is the source of truth for notification foreground-suppression — a
-/// `NavigatorObserver` cannot recover these ids (the chat route carries no path
-/// parameter), whereas these providers already track them reactively.
+/// The selected conversation and channel ([activeConversationProvider],
+/// [activeChannelProvider]), each only while a page shows it on screen, as
+/// pages report it ([shownChatsProvider], [shownHermesSessionsProvider],
+/// [shownChannelsProvider], [shownTemporaryChatsProvider]): visible, with the
+/// app in front and nothing over it. A selection left under another page
+/// (Settings, a pushed route) is off screen, and its alerts show (#1814). A
+/// sheet or dialog over the page leaves it shown. This is the source of truth
+/// for notification foreground-suppression; the same reports decide which
+/// chats' notifications are cleared.
 class ActiveView {
   const ActiveView({
     this.chatId,
@@ -91,24 +95,35 @@ class ActiveView {
 ActiveView activeView(Ref ref) {
   final conversation = ref.watch(activeConversationProvider);
   final channel = ref.watch(activeChannelProvider);
+  final shownChat = conversation != null && _chatShown(ref, conversation);
+  final session = _hermesSessionId(conversation);
   return ActiveView(
-    chatId: conversation?.id,
-    channelId: channel?.id,
+    chatId: shownChat ? conversation.id : null,
+    channelId:
+        channel != null &&
+            ref.watch(shownChannelsProvider).containsValue(channel.id)
+        ? channel.id
+        : null,
     openWebUiAccountId: ref.watch(settledActiveAccountIdProvider),
     hermesConnectionId: ref.watch(hermesActiveConnectionIdProvider),
-    hermesSessionId: _hermesSessionId(conversation),
-    // Only while its page shows it ([ShownChats]): a LibreChat chat left
-    // selected under another page is off screen. The other backends still
-    // go by the selection (#1814).
-    libreChatAccountId:
-        isLibreChatConversation(conversation) &&
-            ref
-                .watch(shownChatsProvider)
-                .containsValue(conversationScopedId(conversation!))
+    hermesSessionId:
+        session != null &&
+            ref.watch(shownHermesSessionsProvider).containsValue(session)
+        ? session
+        : null,
+    libreChatAccountId: shownChat && isLibreChatConversation(conversation)
         ? ref.watch(activeLibreChatAccountProvider)?.id
         : null,
   );
 }
+
+/// Whether a page shows [conversation] on screen now.
+bool _chatShown(Ref ref, Conversation conversation) =>
+    isTemporaryChat(conversation.id)
+    ? ref.watch(shownTemporaryChatsProvider).containsValue(conversation.id)
+    : ref
+          .watch(shownChatsProvider)
+          .containsValue(conversationScopedId(conversation));
 
 String? _hermesSessionId(Conversation? conversation) {
   final metadata = conversation?.metadata;
