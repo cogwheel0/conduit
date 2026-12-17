@@ -1889,11 +1889,12 @@ void main() {
 
       expect(<String>[started.messageId, ...started.companionIds], ids);
       expect(finished.messageId, ids.first);
-      // Each answer ends once, before the turn does, and the turn starts
+      // Each answer ends once before the turn does, and the turn starts
       // once. (This fake server runs one model of a comparison; the other's
       // answer ends failed, which is an end all the same. It then writes the
       // first answer again, which the app shows streaming, so that is
-      // followed again after the turn's end.)
+      // followed again after the turn's end, and may end again by the time
+      // this looks: only the ends before the turn's are this turn's.)
       bool ends(EventEnvelope e) =>
           e.event == ConduitEvents.turnCompleted ||
           e.event == ConduitEvents.turnFailed;
@@ -1901,11 +1902,10 @@ void main() {
         (e) => e.event == ConduitEvents.turnFinished,
       );
       for (final id in ids) {
-        final ended = heard.where(
-          (e) => ends(e) && e.payload['messageId'] == id,
-        );
+        final ended = heard
+            .take(finishedAt)
+            .where((e) => ends(e) && e.payload['messageId'] == id);
         expect(ended, hasLength(1), reason: 'answer $id');
-        expect(heard.indexOf(ended.single), lessThan(finishedAt));
       }
       expect(
         heard

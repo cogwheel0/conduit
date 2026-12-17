@@ -19,7 +19,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use conduit_protocol::{NotificationRouteParams, NotifyKind, UiRequest, UiRequestKind};
+use conduit_protocol::{
+    NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest, UiRequestKind,
+};
 
 use super::deep_link::valid_id;
 
@@ -372,11 +374,12 @@ impl Waiting {
         Some(chat)
     }
 
-    /// The core answered about `request_id`'s alert, which `shows` (a banner
-    /// or a notification) or not: whether the question is still open, to
-    /// present the answer. One answered meanwhile shows nothing.
-    pub fn routed(&mut self, request_id: &str, shows: bool) -> bool {
-        if !self.routing.remove(request_id) {
+    /// The core answered about `request_id`'s alert, asked in `generation`,
+    /// which `shows` (a banner or a notification) or not: whether the
+    /// question is still open, to present the answer. One answered meanwhile
+    /// shows nothing, nor does an answer from an earlier daemon session.
+    pub fn routed(&mut self, request_id: &str, generation: u64, shows: bool) -> bool {
+        if generation != self.generation || !self.routing.remove(request_id) {
             return false;
         }
         let Some(chat) = self.open.get(request_id) else {
@@ -391,22 +394,28 @@ impl Waiting {
         true
     }
 
-    /// The core could not be asked about `request_id`'s alert: forgotten, so
-    /// the daemon asking it again (it does when a window subscribes, a
-    /// reconnect too) starts its grace again.
-    pub fn failed(&mut self, request_id: &str) {
-        if self.routing.remove(request_id) {
+    /// The core could not be asked about `request_id`'s alert in
+    /// `generation`: forgotten, so the daemon asking it again (it does when a
+    /// window subscribes, a reconnect too) starts its grace again.
+    pub fn failed(&mut self, request_id: &str, generation: u64) {
+        if generation == self.generation && self.routing.remove(request_id) {
             self.open.remove(request_id);
         }
     }
 
-    /// Whether the notification `identifier` may still be delivered: a
-    /// chat's waiting notification only while a question it was shown for
-    /// is open (not one settled while the system asked for permission to
-    /// notify).
-    pub fn wanted(&self, identifier: &str) -> bool {
+    /// Whether the notification `identifier` may still be delivered under
+    /// `settings`: a chat's waiting notification only while a question it
+    /// was shown for is open (not one settled while the system asked for
+    /// permission to notify, or while it was posted), and while the user
+    /// still wants waiting chats in Notification Center.
+    pub fn wanted(&self, identifier: &str, settings: &NotificationSettingsDto) -> bool {
         match identifier.strip_prefix(WAITING_PREFIX) {
-            Some(chat) => self.shown.contains_key(chat),
+            Some(chat) => {
+                self.shown.contains_key(chat)
+                    && settings.enabled
+                    && settings.system
+                    && settings.waiting
+            }
             None => true,
         }
     }
@@ -611,7 +620,15 @@ mod tests {
     /// `request_id`'s grace ran out and the core answered: its alert shows.
     fn alerted(waiting: &mut Waiting, request_id: &str) {
         assert!(waiting.due(request_id, waiting.generation()).is_some());
-        assert!(waiting.routed(request_id, true));
+        assert!(waiting.routed(request_id, waiting.generation(), true));
+    }
+
+    /// Whether `identifier` may be delivered with every switch on.
+    fn wanted(waiting: &Waiting, identifier: &str) -> bool {
+        waiting.wanted(
+            identifier,
+            &crate::stores::notifications::desktop_defaults(),
+        )
     }
 
     #[test]
@@ -623,7 +640,7 @@ mod tests {
         assert_eq!(waiting.opened(&request), None);
         assert_eq!(waiting.due("r1", waiting.generation()), Some("c1".into()));
         assert_eq!(waiting.due("r1", waiting.generation()), None);
-        assert!(waiting.routed("r1", true));
+        assert!(waiting.routed("r1", waiting.generation(), true));
         assert_eq!(waiting.due("r1", waiting.generation()), None);
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r1"), None);
@@ -644,7 +661,7 @@ mod tests {
         alerted(&mut waiting, "r2");
         // Either settling first leaves the alert for the other.
         assert_eq!(waiting.settled("r2"), None);
-        assert!(waiting.wanted(&waiting_identifier("c1")));
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         // One still within its grace does not hold the alert.
         waiting.opened(&asked("r3", UiRequestKind::HermesDecision, Some("c2")));
@@ -661,7 +678,7 @@ mod tests {
         alerted(&mut waiting, "r1");
         // The chat came on screen: the core holds r2's alert back.
         waiting.due("r2", waiting.generation());
-        assert!(waiting.routed("r2", false));
+        assert!(waiting.routed("r2", waiting.generation(), false));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r2"), None);
     }
@@ -681,9 +698,9 @@ mod tests {
         waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
         waiting.due("r1", waiting.generation());
         assert_eq!(waiting.settled("r1"), None);
-        assert!(!waiting.routed("r1", true));
-        assert!(!waiting.wanted(&waiting_identifier("c1")));
-        assert!(!waiting.routed("r9", true));
+        assert!(!waiting.routed("r1", waiting.generation(), true));
+        assert!(!wanted(&waiting, &waiting_identifier("c1")));
+        assert!(!waiting.routed("r9", waiting.generation(), true));
     }
 
     #[test]
@@ -692,12 +709,12 @@ mod tests {
         let request = asked("r1", UiRequestKind::HermesSudo, Some("c1"));
         waiting.opened(&request);
         waiting.due("r1", waiting.generation());
-        waiting.failed("r1");
-        assert!(!waiting.routed("r1", true));
+        waiting.failed("r1", waiting.generation());
+        assert!(!waiting.routed("r1", waiting.generation(), true));
         // The daemon puts it again: a new grace, and an alert.
         assert_eq!(waiting.opened(&request), Some("c1".into()));
         alerted(&mut waiting, "r1");
-        assert!(waiting.wanted(&waiting_identifier("c1")));
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
     }
 
     #[test]
@@ -705,12 +722,12 @@ mod tests {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::HermesSudo, Some("c1")));
         alerted(&mut waiting, "r1");
-        assert!(waiting.wanted(&waiting_identifier("c1")));
+        assert!(wanted(&waiting, &waiting_identifier("c1")));
         // Settled while the system asked for permission to notify.
         waiting.settled("r1");
-        assert!(!waiting.wanted(&waiting_identifier("c1")));
+        assert!(!wanted(&waiting, &waiting_identifier("c1")));
         // Anything else is not this tracker's to hold back.
-        assert!(waiting.wanted(&identifier("c1")));
+        assert!(wanted(&waiting, &identifier("c1")));
     }
 
     #[test]
@@ -723,12 +740,48 @@ mod tests {
         alerted(&mut waiting, "r1");
         waiting.due("r3", before);
         assert_eq!(waiting.reset(), vec![waiting_identifier("c1")]);
-        assert!(!waiting.wanted(&waiting_identifier("c1")));
+        assert!(!wanted(&waiting, &waiting_identifier("c1")));
         // The old session's route answer and timer raise nothing.
-        assert!(!waiting.routed("r3", true));
+        assert!(!waiting.routed("r3", before, true));
         waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
         assert_eq!(waiting.due("r2", before), None);
         assert_eq!(waiting.due("r2", waiting.generation()), Some("c2".into()));
+        // r2's route from the old session completes only now, while the new
+        // session's is out: it neither takes that route nor forgets r2.
+        assert!(!waiting.routed("r2", before, false));
+        waiting.failed("r2", before);
+        assert!(waiting.routed("r2", waiting.generation(), true));
+        assert!(wanted(&waiting, &waiting_identifier("c2")));
+    }
+
+    #[test]
+    fn a_waiting_notification_waits_on_the_switches_until_it_is_delivered() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::HermesSudo, Some("c1")));
+        alerted(&mut waiting, "r1");
+        let on = crate::stores::notifications::desktop_defaults();
+        let id = waiting_identifier("c1");
+        assert!(waiting.wanted(&id, &on));
+        // Turned off after the core chose Notification Center, while macOS
+        // asked for permission: nothing is delivered.
+        for off in [
+            NotificationSettingsDto {
+                waiting: false,
+                ..on.clone()
+            },
+            NotificationSettingsDto {
+                system: false,
+                ..on.clone()
+            },
+            NotificationSettingsDto {
+                enabled: false,
+                ..on.clone()
+            },
+        ] {
+            assert!(!waiting.wanted(&id, &off));
+            // Not this switch's to hold back.
+            assert!(waiting.wanted(&identifier("c1"), &off));
+        }
     }
 
     #[test]

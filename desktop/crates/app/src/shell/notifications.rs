@@ -206,6 +206,9 @@ impl Notifier {
     /// opened, so it has done its job).
     pub fn remove(&self, id: &str) {
         let ids = NSArray::from_retained_slice(&[NSString::from_str(id)]);
+        // One still being added is pending, not yet delivered.
+        self.center
+            .removePendingNotificationRequestsWithIdentifiers(&ids);
         self.center
             .removeDeliveredNotificationsWithIdentifiers(&ids);
     }

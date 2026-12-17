@@ -100,10 +100,10 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
                     NotifySurface::Banner | NotifySurface::System
                 );
             // Answered while the core was asked: nothing to show.
-            let open = cx
-                .default_global::<WaitingQuestions>()
-                .0
-                .routed(&request_id, shows);
+            let open =
+                cx.default_global::<WaitingQuestions>()
+                    .0
+                    .routed(&request_id, generation, shows);
             if open && in_charge {
                 let open_chat = OpenRequest::Chat { id: chat_id };
                 present(
@@ -121,7 +121,7 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
             cx.update(|cx| {
                 cx.default_global::<WaitingQuestions>()
                     .0
-                    .failed(&request_id);
+                    .failed(&request_id, generation);
             });
         }
     })
@@ -150,10 +150,27 @@ pub(super) fn reset(cx: &mut App) {
 }
 
 /// Whether the notification `identifier` may still be delivered, checked
-/// right before it is: a waiting one only while its question is open.
+/// right before it is and again once it is: a waiting one only while a
+/// question it was shown for is open and Waiting for You is still on.
 #[cfg(target_os = "macos")]
 pub(super) fn still_wanted(identifier: &str, cx: &mut App) -> bool {
-    cx.default_global::<WaitingQuestions>().0.wanted(identifier)
+    let Some(state) = cx.try_global::<AppState>() else {
+        return true;
+    };
+    let settings = state.stores.notifications.read(cx).settings().clone();
+    cx.default_global::<WaitingQuestions>()
+        .0
+        .wanted(identifier, &settings)
+}
+
+/// The notification `identifier` was handed to macOS: one no longer wanted
+/// (its question settled, or Waiting for You went off, while it was posted,
+/// when taking it back found nothing yet) is taken back now.
+#[cfg(target_os = "macos")]
+pub(super) fn posted(identifier: &str, cx: &mut App) {
+    if !still_wanted(identifier, cx) {
+        withdraw(identifier, cx);
+    }
 }
 
 /// Takes the alert `identifier` back: its in-app banner, and on the Mac

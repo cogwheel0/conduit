@@ -1,10 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/models/model.dart' show Model;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -29,16 +33,37 @@ void main() {
     temporary.deleteSync(recursive: true);
   });
 
+  /// The Hermes agent, once the connection lists it.
+  Future<Model> agentListed() {
+    final found = Completer<Model>();
+    final watch = runtime.container.listen<AsyncValue<List<Model>>>(
+      modelsProvider,
+      (_, next) {
+        final model = next.value
+            ?.where((m) => m.id.startsWith('hermes:agent:'))
+            .firstOrNull;
+        if (model != null && !found.isCompleted) found.complete(model);
+      },
+      fireImmediately: true,
+    );
+    return found.future.whenComplete(watch.close);
+  }
+
   test('a run stopped while it waits on an approval takes the question '
       'back', () async {
     final events = EventBus();
     final hermes = HermesService(runtime.container, events: events);
+    final listed = agentListed();
     await hermes.saveSettings(
       HermesSettingsEdit(
         baseUrl: hermesServer.baseUrl,
         apiKey: hermesServer.key,
       ),
     );
+    // Closed last: the turns' disposal still says things.
+    final heard = StreamController<EventEnvelope>.broadcast();
+    addTearDown(heard.close);
+    events.attach('window', heard.add);
     final uiRequests = UiRequestsService(events);
     final turns = TurnsService(
       runtime.container,
@@ -47,44 +72,26 @@ void main() {
       hermes: hermes,
     );
     addTearDown(turns.dispose);
-    final asked = <UiRequest>[];
-    final settled = <String>[];
-    events.attach('window', (envelope) {
-      switch (envelope.event) {
-        case ConduitEvents.uiRequest:
-          asked.add(UiRequest.fromJson(envelope.payload));
-        case ConduitEvents.uiSettled:
-          settled.add(UiSettled.fromJson(envelope.payload).requestId);
-      }
-    });
 
-    final models = ModelsService(runtime.container);
-    final deadline = DateTime.now().add(const Duration(seconds: 20));
-    ModelSummary? agent;
-    while (agent == null && DateTime.now().isBefore(deadline)) {
-      agent = (await models.list()).models
-          .where((m) => m.id.startsWith('hermes:agent:'))
-          .firstOrNull;
-      if (agent == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
-    }
-    await models.select(agent!.id);
+    final agent = await listed;
+    await ModelsService(runtime.container).select(agent.id);
 
+    final asking = heard.stream.firstWhere(
+      (e) => e.event == ConduitEvents.uiRequest,
+    );
     final accepted = await turns.send(
       SendTurn(text: 'Please approve the pruning', model: agent.id),
     );
     subscribeWindow(events, turns, 'window', <String>[accepted.chatId]);
-    while (asked.isEmpty && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    final request = asked.single.requestId;
+    final request = UiRequest.fromJson((await asking).payload).requestId;
+    final settling = heard.stream.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.uiSettled &&
+          e.payload['requestId'] == request,
+    );
     await turns.stop(accepted.chatId);
-    while (!settled.contains(request) && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
     // Unanswered, it would wait for ever, and a window would alert in it.
-    expect(settled, contains(request));
+    await settling;
     expect(
       uiRequests.pending.map((r) => r.requestId),
       isNot(contains(request)),

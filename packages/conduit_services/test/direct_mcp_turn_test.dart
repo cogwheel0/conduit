@@ -35,6 +35,8 @@ void main() {
   final completed = <TurnCompleted>[];
   final failed = <TurnFailed>[];
   final settled = <String>[];
+  // Every event the window hears, in order, to wait on.
+  final heard = StreamController<EventEnvelope>.broadcast();
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('direct-mcp-turn-test');
@@ -70,6 +72,7 @@ void main() {
     ui = UiRequestsService(events);
     turns = TurnsService(runtime.container, events, uiRequests: ui);
     events.attach('window', (envelope) {
+      heard.add(envelope);
       switch (envelope.event) {
         case ConduitEvents.uiRequest:
           final request = UiRequest.fromJson(envelope.payload);
@@ -92,6 +95,7 @@ void main() {
 
   tearDownAll(() async {
     await turns.dispose();
+    await heard.close();
     await provider.close();
     await mcpServer.close();
     await runtime.dispose();
@@ -170,20 +174,22 @@ void main() {
     await forgetSessionApprovals();
     asked.clear();
     answer = null;
+    final asking = heard.stream.firstWhere(
+      (e) => e.event == ConduitEvents.uiRequest,
+    );
     final accepted = await turns.send(
       SendTurn(model: model, text: 'Echo hi', toolIds: <String>[toolId]),
     );
     subscribeWindow(events, turns, 'window', <String>[accepted.chatId]);
-    final deadline = DateTime.now().add(const Duration(seconds: 30));
-    while (asked.isEmpty && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    final request = asked.single.requestId;
+    final request = UiRequest.fromJson((await asking).payload).requestId;
+    final settling = heard.stream.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.uiSettled &&
+          e.payload['requestId'] == request,
+    );
     await turns.stop(accepted.chatId);
-    while (!settled.contains(request) && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
     // Settled now, not at its five-minute deadline: a window stops alerting.
+    await settling;
     expect(settled, contains(request));
     expect(ui.pending.map((r) => r.requestId), isNot(contains(request)));
     expect(mcpServer.calls, hasLength(3));

@@ -1788,10 +1788,11 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
                     .and_then(|d| d.platform.notifier.as_ref())
                     .map(|notifier| notifier.post(&n))
             });
-            if let Some(rx) = sent
-                && let Ok(Err(e)) = rx.await
-            {
-                log::warn!("notification not delivered: {e}");
+            if let Some(rx) = sent {
+                match rx.await {
+                    Ok(Err(e)) => log::warn!("notification not delivered: {e}"),
+                    _ => cx.update(|cx| alerts::posted(&n.id, cx)),
+                }
             }
         })
         .detach();
