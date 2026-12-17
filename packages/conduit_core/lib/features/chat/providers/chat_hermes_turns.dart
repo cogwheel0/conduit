@@ -1928,6 +1928,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
+  final callStillLive = _voiceCallStillLive(ref, voiceCall);
   // The titles known for this connection's sessions; set once the turn has
   // its service.
   void announceFinished() {
@@ -1937,8 +1938,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     // title lists it by now.
     ref.invalidate(hermesSessionsProvider);
     // A stop finishes the stream too; there is no reply to tell about. A
-    // call's reply is heard while the call lasts (`_voiceCallLive`).
-    if (registry.wasStopped(cancelToken) || _voiceCallLive(ref, voiceCall)) {
+    // call's reply is heard while its call lasts (`_voiceCallStillLive`).
+    if (registry.wasStopped(cancelToken) || callStillLive()) {
       return;
     }
     final connectionId = runConnectionId;

@@ -58,17 +58,23 @@ Future<void> _watchHermesSessionForPush(
   }, cancelToken);
 }
 
-/// Whether a [voiceCall] turn's reply is heard in a call still live as it
-/// finishes: the app then adds no alert of its own, and the call's unwatch
-/// leaves no push. A call ended before it, or a typed turn, is an ordinary
-/// answer, announced as one. A host with no call controller has no call
-/// live, and none is made here.
-bool _voiceCallLive(dynamic ref, bool voiceCall) {
-  if (!voiceCall || ref.exists(chatVoiceModeControllerProvider) != true) {
-    return false;
-  }
+/// For a [voiceCall] turn starting now, whether the call that sent it is
+/// still live as its reply finishes: the reply is then heard, the app adds
+/// no alert of its own, and the call's unwatch leaves no push. A reply that
+/// outlives its call (even with a newer call live by then), or a typed
+/// turn's, is an ordinary answer, announced as one. A call is told apart by
+/// when it started.
+bool Function() _voiceCallStillLive(dynamic ref, bool voiceCall) {
+  final startedAt = voiceCall ? _liveVoiceCallStart(ref) : null;
+  return () => startedAt != null && _liveVoiceCallStart(ref) == startedAt;
+}
+
+/// When the call live in this host started, or null with none. A host with
+/// no call controller has no call live, and none is made here.
+DateTime? _liveVoiceCallStart(dynamic ref) {
+  if (ref.exists(chatVoiceModeControllerProvider) != true) return null;
   final ChatVoiceModeSnapshot call = ref.read(chatVoiceModeControllerProvider);
-  return call.isActive;
+  return call.isActive ? call.startedAt : null;
 }
 
 /// Notes that a Hermes turn in [sessionId] sends its run now, after every

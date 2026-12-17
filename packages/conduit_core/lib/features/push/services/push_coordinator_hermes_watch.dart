@@ -55,7 +55,6 @@ extension on PushCoordinator {
         target,
         sessionId,
         _hermesWatches,
-        stale: stale,
       );
       if (backend == null || stale()) return;
       // Not awaited: a first turn's wait ends with the watch.
