@@ -180,22 +180,30 @@ impl ChatStore {
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,
     /// never the drawn form, which escapes them and links their citations),
     /// joined in drawn order; a part with none stored gives its text blocks'
-    /// Markdown.
+    /// Markdown as drawn (the live words', for the part Continue Response
+    /// writes).
     pub fn whole_answer_markdown(
         &mut self,
         parts: &[String],
         cx: &mut Context<Self>,
     ) -> Task<Option<String>> {
-        let reads: Vec<(Task<Option<String>>, String)> = parts
+        let live = self.live_goes_on_in().map(|(_, live)| live);
+        let drawn: Vec<String> = parts
             .iter()
-            .map(|id| {
-                let drawn = self
+            .map(|id| match live {
+                Some(l) if &l.message_id == id => words_of(&l.text, &l.blocks).1,
+                _ => self
                     .messages()
                     .iter()
                     .find(|m| &m.id == id)
-                    .map(|m| words(m).1);
-                (self.stored_answer_text(id, cx), drawn.unwrap_or_default())
+                    .map(|m| words(m).1)
+                    .unwrap_or_default(),
             })
+            .collect();
+        let reads: Vec<(Task<Option<String>>, String)> = parts
+            .iter()
+            .zip(drawn)
+            .map(|(id, drawn)| (self.stored_answer_text(id, cx), drawn))
             .collect();
         cx.background_spawn(async move {
             let mut out = Vec::with_capacity(reads.len());

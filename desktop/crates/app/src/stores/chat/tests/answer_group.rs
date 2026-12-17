@@ -298,6 +298,47 @@ fn a_whole_answer_as_markdown_is_every_parts_stored_words(cx: &mut TestAppContex
     );
 }
 
+/// A whole answer copied as Markdown while Continue Response writes its
+/// last part: a part whose stored words can't be read gives its Markdown as
+/// drawn, the live words' for that part, not the stored copy's older ones.
+#[gpui_kit::test]
+fn a_continued_answers_markdown_falls_back_to_the_live_words(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.on::<methods::MessagesAnswerText>(|_| {
+        Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::INVALID_PARAMS,
+            "no",
+        ))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let rising = "Low water at six, and **rising**.";
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a3", &[]), cx);
+        s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+        s.on_event(&blocks("c1", "a3", vec![text_block(rising)]), cx);
+    });
+    let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
+    let copied = Rc::new(RefCell::new(None));
+    let weak = store.downgrade();
+    cx.update(|cx| {
+        let copied = copied.clone();
+        crate::views::chat::actions::with_stored_text(
+            &weak,
+            "a3",
+            &parts,
+            "drawn words".into(),
+            cx,
+            move |text, _| *copied.borrow_mut() = Some(text),
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        copied.borrow().as_deref(),
+        Some(format!("Reading the gauge.\n\nHigh water at noon.\n\n{rising}").as_str())
+    );
+}
+
 /// A row the pointer is over whose place in its answer changes (the answer
 /// grows, so the row becomes an earlier part, or another answer's) moves its
 /// hover: off the row it left, on to the one it is now part of.
