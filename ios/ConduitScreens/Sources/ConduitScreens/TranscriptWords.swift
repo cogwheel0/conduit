@@ -205,6 +205,13 @@ public struct TranscriptWords {
     }
   }
 
+  /// What an opened command's row shows: its output as written, or that it
+  /// printed nothing.
+  public func processOutput(_ block: MessageBlockDto) -> String {
+    let output = block.body ?? ""
+    return output.isEmpty ? strings.commandNoOutput : output
+  }
+
   /// What an error row says: the app's words for a failure the services
   /// recognised (`MessageBlockDto.type`, from the core's
   /// `assistantErrorWording`), else the error's own, else a fixed sentence.

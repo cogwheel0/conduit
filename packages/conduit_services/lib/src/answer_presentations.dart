@@ -288,3 +288,6 @@ bool _messageHasRunningAnswer(ChatMessage message) {
   return unfinished is List &&
       unfinished.any((id) => id is String && id.isNotEmpty);
 }
+
+String? answerModelNameOf(ChatMessage message) =>
+    messageModelNameFallback(message);

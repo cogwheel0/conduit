@@ -54,6 +54,7 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show
         serverWrittenChatsOf,
         serverWrittenKindOf,
+        serverWrittenProcessesOf,
         serverWrittenRows,
         serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
@@ -65,7 +66,6 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show
         transcriptRowIsSkipped,
         chatModelLookup,
-        messageModelNameFallback,
         assistantContentLooksLikeError;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -144,6 +144,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'answer_presentations.dart';
+export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
@@ -1644,6 +1645,7 @@ final class ChatsService {
               kind,
               content,
               chats: serverWrittenChatsOf(role, meta) ?? const {},
+              processes: serverWrittenProcessesOf(role, meta) ?? const [],
             ),
           );
   }
@@ -3567,9 +3569,6 @@ final class ChatsService {
     }
   }
 }
-
-String? answerModelNameOf(core.ChatMessage message) =>
-    messageModelNameFallback(message);
 
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();

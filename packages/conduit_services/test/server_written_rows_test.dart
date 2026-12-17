@@ -17,8 +17,8 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
 /// The messages Open WebUI's server writes into a chat (a sub-agent's
-/// report, a fired timer), as a window reads them: rows on the message,
-/// in the chat and in its tree.
+/// report, a fired timer, a command's result), as a window reads them: rows
+/// on the message, in the chat and in its tree.
 void main() {
   late Directory temporary;
   late CoreRuntime runtime;
@@ -48,6 +48,21 @@ void main() {
   const timerRow = ServerWrittenRowDto(
     kind: ServerWrittenKind.timer,
     body: 'Check the tide gauge.',
+  );
+  const command =
+      '[BACKGROUND PROCESS COMPLETE - proc_7f3a]\n'
+      'A command you started earlier has finished.\n'
+      'Command: make survey-report\n'
+      'Status: exited   Exit code: 2\n'
+      'Log: /tmp/processes/proc_7f3a.log\n'
+      '--- OUTPUT ---\n'
+      'make: *** [report] Error 2';
+  const commandRow = ServerWrittenRowDto(
+    kind: ServerWrittenKind.process,
+    outcome: SubAgentOutcome.failed,
+    title: 'make survey-report',
+    duration: '2',
+    body: 'make: *** [report] Error 2',
   );
 
   setUp(() async {
@@ -115,7 +130,8 @@ void main() {
   };
 
   /// A chat with a question, its answer, a sub-agent's report and the
-  /// answer to it, then a timer with no answer yet, pulled here.
+  /// answer to it, a timer and the answer to it, then a command's result
+  /// with no answer yet, pulled here.
   Future<void> chatWithReports() async {
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Harbour count');
     final messages = <String, dynamic>{
@@ -142,12 +158,24 @@ void main() {
           'Check the tide gauge.',
           meta: {'internal': true, 'type': 'timer'},
         ),
+        msg('a3', 't1', 'assistant', 'The gauge reads 2.1 m.'),
+        msg(
+          'p1',
+          'a3',
+          'user',
+          command,
+          meta: {
+            'internal': true,
+            'type': 'process',
+            'process_id': 'proc_7f3a',
+          },
+        ),
       ])
         m['id'] as String: m,
     };
     final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
     chat['history'] = <String, dynamic>{
-      'currentId': 't1',
+      'currentId': 'p1',
       'messages': messages,
     };
     await runtime.container
@@ -246,6 +274,8 @@ void main() {
       's1': const [reportRow],
       'a2': const <ServerWrittenRowDto>[],
       't1': const [timerRow],
+      'a3': const <ServerWrittenRowDto>[],
+      'p1': const [commandRow],
     });
     check(detail.readOnly).isFalse();
 
@@ -274,6 +304,8 @@ void main() {
           's1': const [reportRow],
           'a2': const <ServerWrittenRowDto>[],
           't1': const [timerRow],
+          'a3': const <ServerWrittenRowDto>[],
+          'p1': const [commandRow],
         });
   });
 }

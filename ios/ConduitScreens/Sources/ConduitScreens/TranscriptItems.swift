@@ -156,6 +156,8 @@ public enum TranscriptItems {
   /// Whether a block's row opens to show more.
   public static func opens(_ block: MessageBlockDto) -> Bool {
     switch block.kind {
+    // A command opens to its output, or to "No output".
+    case .details where ServerWrittenRows.isCommand(block): true
     case .reasoning, .details: !(block.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case .toolCalls: !(block.calls ?? []).isEmpty
     case .status: (block.statuses?.count ?? 0) > 1
@@ -172,7 +174,7 @@ public enum TranscriptItems {
   static func markdownBody(_ block: MessageBlockDto) -> String? {
     switch block.kind {
     case .reasoning: block.body
-    case .details: ServerWrittenRows.isTimer(block) ? nil : block.body
+    case .details: ServerWrittenRows.isTimer(block) || ServerWrittenRows.isCommand(block) ? nil : block.body
     default: nil
     }
   }

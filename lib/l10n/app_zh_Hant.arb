@@ -5597,5 +5597,9 @@
   "subAgentFinished": "子代理已完成",
   "subAgentStopped": "子代理已停止",
   "subAgentFailed": "子代理失敗",
-  "chatTimer": "計時器"
+  "chatTimer": "計時器",
+  "commandFinished": "指令已完成",
+  "commandFailed": "指令失敗",
+  "commandLost": "指令連線已中斷",
+  "commandNoOutput": "無輸出"
 }

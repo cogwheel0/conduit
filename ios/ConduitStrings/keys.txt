@@ -693,3 +693,7 @@ subAgentFinished
 subAgentStopped
 subAgentFailed
 chatTimer
+commandFinished
+commandFailed
+commandLost
+commandNoOutput

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-b7389a29f4a1";
+pub const PROTOCOL_VERSION: &str = "wire-35aea424a6a2";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6390,6 +6390,9 @@ pub enum ServerWrittenKind {
     /// A message another chat sent.
     #[serde(rename = "message")]
     Message,
+    /// A command that outlived its tool call (Open WebUI 0.14): its result.
+    #[serde(rename = "process")]
+    Process,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -6418,19 +6421,20 @@ pub enum SubAgentOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct ServerWrittenRowDto {
     pub kind: ServerWrittenKind,
-    /// `subagent`: how its run ended.
+    /// `subagent`, `process`: how its run ended (none: a command was lost).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<SubAgentOutcome>,
-    /// `subagent`: its title, else its task. `message`: the title of the
-    /// chat it came from. Empty for a timer. Plain text.
+    /// `subagent`: its title, else its task. `message`: its chat's title.
+    /// `process`: the command. Empty for a timer. Plain text.
     #[serde(default)]
     pub title: String,
-    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
     #[serde(default)]
     pub duration: String,
     /// What opens under the row: `subagent`, `message`: markdown, drawn as
     /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
-    /// images as any answer's; `timer`: its prompt, plain text.
+    /// images as any answer's; `timer`, `process`: its prompt or output, as
+    /// plain text (a command's in a fixed width, else "No output").
     #[serde(default)]
     pub body: String,
 }

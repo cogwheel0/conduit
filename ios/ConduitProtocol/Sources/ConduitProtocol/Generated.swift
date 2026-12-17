@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-b7389a29f4a1"
+public let protocolVersion = "wire-35aea424a6a2"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14716,6 +14716,8 @@ public enum ServerWrittenKind: Codable, Hashable, Sendable {
   case timer
   /// A message another chat sent.
   case message
+  /// A command that outlived its tool call (Open WebUI 0.14): its result.
+  case process
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -14724,6 +14726,7 @@ public enum ServerWrittenKind: Codable, Hashable, Sendable {
     case "subagent": self = .subagent
     case "timer": self = .timer
     case "message": self = .message
+    case "process": self = .process
     default: self = .unknown(rawValue)
     }
   }
@@ -14734,6 +14737,7 @@ public enum ServerWrittenKind: Codable, Hashable, Sendable {
     case .subagent: return "subagent"
     case .timer: return "timer"
     case .message: return "message"
+    case .process: return "process"
     case .unknown(let raw): return raw
     }
   }
@@ -14790,16 +14794,17 @@ public enum SubAgentOutcome: Codable, Hashable, Sendable {
 /// message (a message the server merged from several holds a row each).
 public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
   public var kind: ServerWrittenKind
-  /// `subagent`: how its run ended.
+  /// `subagent`, `process`: how its run ended (none: a command was lost).
   public var outcome: SubAgentOutcome?
-  /// `subagent`: its title, else its task. `message`: the title of the
-  /// chat it came from. Empty for a timer. Plain text.
+  /// `subagent`: its title, else its task. `message`: its chat's title.
+  /// `process`: the command. Empty for a timer. Plain text.
   public var title: String
-  /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+  /// `subagent`: how long it ran (`12.3s`). `process`: a failed exit code.
   public var duration: String
   /// What opens under the row: `subagent`, `message`: markdown, drawn as
   /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
-  /// images as any answer's; `timer`: its prompt, plain text.
+  /// images as any answer's; `timer`, `process`: its prompt or output, as
+  /// plain text (a command's in a fixed width, else "No output").
   public var body: String
 
   public init(

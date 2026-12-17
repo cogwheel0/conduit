@@ -12915,5 +12915,21 @@
   "chatTimer": "Timer",
   "@chatTimer": {
     "description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."
+  },
+  "commandFinished": "Command finished",
+  "@commandFinished": {
+    "description": "A line in a chat: a command the model started in the background exited with code 0, followed by the command (Open WebUI)."
+  },
+  "commandFailed": "Command failed",
+  "@commandFailed": {
+    "description": "A line in a chat: a command the model started in the background exited with an error, followed by the command and its exit code (Open WebUI)."
+  },
+  "commandLost": "Command lost",
+  "@commandLost": {
+    "description": "A line in a chat: the server lost its connection to a command the model started in the background before it finished, so how it ended is not known; it may still be running. Followed by the command (Open WebUI)."
+  },
+  "commandNoOutput": "No output",
+  "@commandNoOutput": {
+    "description": "Shown under an opened command line in a chat when the command printed nothing (Open WebUI)."
   }
 }

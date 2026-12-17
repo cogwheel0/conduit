@@ -6,7 +6,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -96,5 +96,168 @@ void main() {
     await tester.pumpAndSettle();
     check(find.textContaining('Anemones close', findRichText: true).evaluate())
         .isNotEmpty();
+  });
+
+  testWidgets('a command\'s result is a quiet line with its exit code, that '
+      'opens to its output as written, or No output', (tester) async {
+    await _pump(
+      tester,
+      const ServerWrittenRows(
+        rows: [
+          ServerWrittenRow(
+            kind: ServerWrittenKind.process,
+            outcome: SubAgentOutcome.failed,
+            title: 'cd survey\nmake report',
+            duration: '2',
+            body: '**not bold** [not a link](https://example.test/x)',
+          ),
+          ServerWrittenRow(
+            kind: ServerWrittenKind.process,
+            title: 'tail -f log',
+          ),
+        ],
+      ),
+    );
+    final failed = find.textContaining(
+      'Command failed · cd survey make report · 2',
+    );
+    final lost = find.textContaining('Command lost · tail -f log');
+    check(failed.evaluate()).isNotEmpty();
+    check(lost.evaluate()).isNotEmpty();
+
+    await tester.tap(failed);
+    await tester.tap(lost);
+    await tester.pumpAndSettle();
+    check(
+      find.text('**not bold** [not a link](https://example.test/x)').evaluate(),
+    ).isNotEmpty();
+    check(find.text('No output').evaluate()).isNotEmpty();
+  });
+
+  // A long output scrolls in a box of its own, so the answer below stays in
+  // reach; a short one is as tall as it is.
+  testWidgets('a command\'s opened output: a long one is a box of the same '
+      'height however long; a short one fits', (
+    tester,
+  ) async {
+    Future<double> opened(String output) async {
+      await _pump(
+        tester,
+        ServerWrittenRows(
+          key: UniqueKey(),
+          rows: [
+            ServerWrittenRow(
+              kind: ServerWrittenKind.process,
+              outcome: SubAgentOutcome.finished,
+              title: 'make survey-report',
+              body: output,
+            ),
+          ],
+        ),
+      );
+      await tester.tap(find.textContaining('Command finished'));
+      await tester.pumpAndSettle();
+      return tester.getSize(find.byType(ServerWrittenRows)).height;
+    }
+
+    String rows(int count) => [
+      for (var i = 0; i < count; i++) 'row ${'$i'.padLeft(5, '0')}',
+    ].join('\n');
+
+    final long = await opened(rows(3000));
+    final longer = await opened(rows(6000));
+    check(longer).equals(long);
+    final short = await opened('Wrote 3 rows.');
+    check(short).isLessThan(long);
+    check(find.text('Wrote 3 rows.').evaluate()).isNotEmpty();
+  });
+
+  testWidgets('a drag in a command\'s output scrolls it, and past its end '
+      'scrolls the page around it', (tester) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    await _pump(
+      tester,
+      ListView(
+        controller: page,
+        children: [
+          CommandOutputBox(
+            output: [for (var i = 0; i < 60; i++) 'buoy $i'].join('\n'),
+          ),
+          const SizedBox(height: 2000),
+        ],
+      ),
+    );
+    final box = find.descendant(
+      of: find.byType(CommandOutputBox),
+      matching: find.byType(Scrollable),
+    );
+    final output = tester.state<ScrollableState>(box).position;
+    await tester.drag(box, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    check(output.pixels).equals(output.maxScrollExtent);
+    check(page.offset).isGreaterThan(0);
+  });
+
+  // A selection copies the output as the program printed it, all of it:
+  // its line breaks, blank lines and long lines, short or long.
+  testWidgets('copying a command\'s output gives all its text as printed', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    Future<String?> copyAll(String output) async {
+      copied = null;
+      await _pump(tester, CommandOutputBox(key: UniqueKey(), output: output));
+      // The text registers for selection a frame after it is laid out.
+      await tester.pump();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll();
+      await tester.pump();
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pump();
+      return copied;
+    }
+
+    const short = 'Wrote 3 rows.\n\n  indented\nDone.';
+    check(await copyAll(short)).equals(short);
+    final long = [
+      'header',
+      '',
+      '${'x' * 999}😀${'x' * 200}',
+      '',
+      for (var i = 0; i < 3000; i++) 'row $i',
+    ].join('\n');
+    check(await copyAll(long)).equals(long);
+  });
+
+  // Past the server's default limit (with its limit turned off), the box
+  // shows the end, from a line's start.
+  test('an output past 100,000 characters shows its end', () {
+    final output = [for (var i = 0; i < 20000; i++) 'row $i'].join('\n');
+    final shown = CommandOutputBox.shown(output);
+    check(shown.length).isLessOrEqual(CommandOutputBox.shownAtMost + 2);
+    check(shown).startsWith('…\nrow ');
+    check(shown).endsWith('row 19999');
+    check(output.endsWith(shown.substring(2))).isTrue();
+    check(CommandOutputBox.shown('Wrote 3 rows.')).equals('Wrote 3 rows.');
   });
 }
