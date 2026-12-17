@@ -8,7 +8,8 @@ const Duration kHermesFirstWatchWait = Duration(seconds: 2);
 /// authority runs a desktop-mode chat as a `local` session like Hermes
 /// Desktop's own, and only the watch says it is Conduit's. A Hermes turn in
 /// an Open WebUI chat is never watched: that chat's server notifies about
-/// it, and it is not announced here either.
+/// it, and it is not announced here either. Nor is a voice call's turn
+/// ([voiceCall]): its reply is spoken in the call, and must not also notify.
 ///
 /// With a [cancelToken] (a turn about to start its run) it also waits, at
 /// most [kHermesFirstWatchWait], for push to say the plugin took the watch
@@ -21,9 +22,10 @@ Future<void> _watchHermesSessionForPush(
   HermesBackendService service,
   String sessionId, {
   required bool usesOpenWebUiBackend,
+  required bool voiceCall,
   CancelToken? cancelToken,
 }) async {
-  if (usesOpenWebUiBackend) return;
+  if (usesOpenWebUiBackend || voiceCall) return;
   final connectionId = service.config.connectionId;
   if (connectionId == null || connectionId.isEmpty) return;
   final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);

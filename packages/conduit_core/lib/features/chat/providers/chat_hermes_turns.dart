@@ -2209,6 +2209,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       service,
       sessionId,
       usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+      voiceCall: voiceContext != null,
       cancelToken: cancelToken,
     );
     if (cancelled()) return;
@@ -2404,6 +2405,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
               service,
               establishedSessionId,
               usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+              voiceCall: voiceContext != null,
             ),
           );
           noteRunStart(establishedSessionId);
@@ -2768,6 +2770,7 @@ Future<void> dispatchHermesRunFromChatForTest(
   String? localDocumentPromptText,
   List<String> localDocumentEnvelopes = const <String>[],
   Duration lateSessionCleanupDeadline = _hermesLateSessionCleanupDeadline,
+  String? voiceContext,
 }) {
   // This seam deliberately snapshots before invoking the async dispatcher so
   // tests exercise the same ownership boundary as production callers.
@@ -2798,6 +2801,7 @@ Future<void> dispatchHermesRunFromChatForTest(
     localDocumentEnvelopes: localDocumentEnvelopes,
     reasoningEffort: ref.read(configuredReasoningEffortProvider),
     lateSessionCleanupDeadline: lateSessionCleanupDeadline,
+    voiceContext: voiceContext,
   );
 }
 

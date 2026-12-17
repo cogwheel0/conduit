@@ -193,6 +193,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
   Future<void> Function(HermesRunRegistry registry)? whileRunning,
   bool inOpenWebUiChat = false,
   Map<String, Object> metadata = const <String, Object>{},
+  String? voiceContext,
 }) async {
   final registry = container.read(hermesRunRegistryProvider);
   final announced = <HermesTurnCompletion>[];
@@ -241,6 +242,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
     assistantSeed: placeholder,
     input: 'go',
     existingMessages: const <ChatMessage>[],
+    voiceContext: voiceContext,
   );
   await whileRunning?.call(registry);
   await dispatch;
@@ -496,6 +498,23 @@ void main() {
       await _runTurn(container);
 
       check(watched).deepEquals(['conn-1 s-1']);
+    });
+
+    // A spoken reply mid-call is heard: it does not also notify.
+    test('a voice call\'s turn in a native Hermes chat is not watched '
+        '(${desktop ? 'Desktop Gateway' : 'API server'})', () async {
+      final watched = <String>[];
+      final container = _container(
+        desktop
+            ? _DesktopTurns()
+            : _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
+        watched: watched,
+      );
+      addTearDown(container.dispose);
+
+      await _runTurn(container, voiceContext: 'Earlier in the call');
+
+      check(watched).isEmpty();
     });
   }
 
