@@ -175,11 +175,14 @@ class _ShownNotifications extends LocalNotificationService {
   int nextNotificationId() => ++_nextId;
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     bool playSound = false,
     int? id,
-  }) async => shown.add(notification.sourceId);
+  }) async {
+    shown.add(notification.sourceId);
+    return true;
+  }
 }
 
 /// An API that answers the details of a channel the list does not hold.
@@ -696,6 +699,7 @@ void main() {
       bool enabled = true,
       PushOrigin origin = PushOrigin.conduit,
       String pluginVersion = '1.1.1',
+      List<String> events = const ['reply', 'reply_failed'],
     }) => PushState(
       enabled: enabled,
       targets: {
@@ -705,6 +709,7 @@ void main() {
           optedOut: optedOut,
           origin: origin,
           pluginVersion: pluginVersion,
+          events: events,
         ),
       },
     );
@@ -748,6 +753,85 @@ void main() {
       watches.startTurn('conn-1', 's-3');
       watches.record('conn-1', 's-3', ttl: const Duration(hours: 6));
       check(covers(authority: true, id: 's-3')).isFalse();
+    });
+
+    // The plugin decides the prompt against the watch it held as the turn's
+    // run started, as it does the reply: one of the two alerts, never none.
+    test('a waiting Hermes chat counts as pushed exactly as its reply', () {
+      final target = hermes(HermesBackendMode.desktopGateway);
+      final waiting = turn.copyWith(
+        kind: NotificationKind.chatWaiting,
+        dedupKey: 'hermes:conn-1|waiting:local:1:hermes:conn-1:approval-1',
+      );
+      bool covers(String session, {List<String>? events}) =>
+          pushCoversNotification(
+            pushWith(
+              target,
+              events: events ?? const ['reply', 'reply_failed', 'waiting'],
+            ),
+            waiting.copyWith(sourceId: session),
+            watches: watches,
+            sessionAuthority: (_) => true,
+          );
+      // Watched before its run started: the push stands in for the alert.
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.startTurn('conn-1', 's-1');
+      check(covers('s-1')).isTrue();
+      // Watched only after: the app alerts by itself.
+      watches.startTurn('conn-1', 's-2');
+      watches.record('conn-1', 's-2', ttl: const Duration(hours: 6));
+      check(covers('s-2')).isFalse();
+      // Not subscribed (an older plugin, or the switch was off then).
+      check(covers('s-1', events: const ['reply', 'reply_failed'])).isFalse();
+    });
+
+    // Waiting for You was off as the turn started, so the plugin queued no
+    // push for its prompt; turning it on since changes the subscription, not
+    // that prompt.
+    test('a waiting chat whose turn started before waiting was subscribed '
+        'is left to the app', () {
+      final target = hermes(HermesBackendMode.responsesApi);
+      final waiting = turn.copyWith(kind: NotificationKind.chatWaiting);
+      final push = pushWith(
+        target,
+        events: const ['reply', 'reply_failed', 'waiting'],
+      );
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.startTurn('conn-1', 's-1', waitingPushed: false);
+      check(pushCoversNotification(push, waiting, watches: watches)).isFalse();
+      watches.startTurn('conn-1', 's-1', waitingPushed: true);
+      check(pushCoversNotification(push, waiting, watches: watches)).isTrue();
+    });
+
+    // A waiting push needs the plugin's version in every mode, unlike an API
+    // server reply: a turn sent while it was read again keeps the alert.
+    test('a waiting chat whose turn started during a version read is left '
+        'to the app', () {
+      final target = hermes(HermesBackendMode.responsesApi);
+      final waiting = turn.copyWith(kind: NotificationKind.chatWaiting);
+      final push = pushWith(
+        target,
+        events: const ['reply', 'reply_failed', 'waiting'],
+      );
+      watches.record('conn-1', 's-1', ttl: const Duration(hours: 6));
+      watches.readingVersion('conn-1', reading: true);
+      watches.startTurn('conn-1', 's-1', waitingPushed: true);
+      check(pushCoversNotification(push, waiting, watches: watches)).isFalse();
+      // Its reply still counts on the watch alone.
+      check(pushCoversNotification(push, turn, watches: watches)).isTrue();
+    });
+
+    test('an Open WebUI chat waiting is never left to a push', () {
+      final push = pushWith(
+        const OpenWebUiPushTarget(accountId: 'acct-1', label: 'Ada'),
+        origin: PushOrigin.any,
+      );
+      final frame = turn.copyWith(
+        kind: NotificationKind.chatWaiting,
+        scope: 'owui:acct-1',
+        sourceId: 'c1',
+      );
+      check(pushCoversNotification(push, frame, watches: watches)).isFalse();
     });
 
     test('nothing pushes unless push is on for the scope', () {

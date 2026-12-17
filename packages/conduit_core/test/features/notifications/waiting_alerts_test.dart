@@ -70,6 +70,51 @@ void main() {
       });
     });
 
+    // The device's notification ledger outlives the app: an alert that reused
+    // an earlier run's key would be refused as already shown.
+    test('a prompt that opens again after a restart alerts under a key of '
+        'its own', () {
+      fakeAsync((async) {
+        start();
+        alerts.onChange(_session);
+        async.elapse(WaitingAlerts.defaultGrace);
+        final before = raised.single.dedupKey;
+        alerts.dispose();
+        async.elapse(const Duration(minutes: 3));
+        start();
+        alerts.onChange(_session);
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised.single.dedupKey).not((it) => it.equals(before));
+        check(raised.single.dedupKey).startsWith('hermes:conn-1|waiting:');
+      });
+    });
+
+    test('a settled prompt names its chat, whether or not it alerted', () {
+      fakeAsync((async) {
+        final settled = <String>[];
+        final alerts = WaitingAlerts(
+          raise: (_) {},
+          withdraw: (_) {},
+          settledIn: (scope, group) => settled.add('$scope|$group'),
+        );
+        alerts.onChange(_session);
+        alerts.onChange(WaitingPromptSettled(_session.key));
+        const second = WaitingPromptOpened(
+          'hermes:conn-1:approval-8',
+          scope: NotificationScope.hermes('conn-1'),
+          chatId: 'session-9',
+          group: 'hermes:session-9',
+        );
+        alerts.onChange(second);
+        async.elapse(WaitingAlerts.defaultGrace);
+        alerts.onChange(WaitingPromptSettled(second.key));
+        check(settled).deepEquals([
+          'hermes:conn-1|hermes:session-9',
+          'hermes:conn-1|hermes:session-9',
+        ]);
+      });
+    });
+
     test('a prompt answered within the grace raises nothing', () {
       fakeAsync((async) {
         start();
@@ -145,7 +190,7 @@ void main() {
       );
     }
 
-    AppNotification alert() => appNotificationForWaitingPrompt(_session, 1);
+    AppNotification alert() => appNotificationForWaitingPrompt(_session, '1');
 
     test('is held back while its chat shows', () async {
       final shown = router(
@@ -180,6 +225,200 @@ void main() {
       }
     });
 
+    // The push and the app's own alert for one prompt have keys of their
+    // own (Hermes names the push by an id only its plugin sees): in the
+    // foreground, whichever comes second for the chat shows nothing.
+    test('in the foreground, one prompt\'s push and its alert show once, '
+        'in either order', () async {
+      final push = alert().copyWith(
+        dedupKey: 'hermes:conn-1|hermes:session-9:waiting:req-1',
+        sharesPushDedupKey: true,
+      );
+      final pushFirst = router();
+      check(await pushFirst.route(push, alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      check(await pushFirst.route(alert()))
+          .equals(NotificationSurface.suppressed);
+      check(effects).deepEquals(['banner:session-9']);
+
+      final alertFirst = router();
+      check(await alertFirst.route(alert())).equals(NotificationSurface.banner);
+      check(await alertFirst.route(push, alreadyClaimed: true))
+          .equals(NotificationSurface.suppressed);
+      check(effects).deepEquals(['banner:session-9']);
+
+      // Once that prompt is answered, the chat's next prompt pushes again.
+      await alertFirst.withdrawWaiting(alert().dedupKey);
+      final next = push.copyWith(
+        dedupKey: 'hermes:conn-1|hermes:session-9:waiting:req-2',
+      );
+      check(await alertFirst.route(next, alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+    });
+
+    AppNotification pushFor(String request) => alert().copyWith(
+      dedupKey: 'hermes:conn-1|hermes:session-9:waiting:$request',
+      sharesPushDedupKey: true,
+    );
+
+    test('a waiting push that showed nothing holds back no alert', () async {
+      var settings = _settings.copyWith(notificationInAppBanner: false);
+      var view = const ActiveView(
+        hermesConnectionId: 'conn-1',
+        hermesSessionId: 'session-9',
+      );
+      final shown = <String>[];
+      final foreground = NotificationRouter(
+        readSettings: () => settings,
+        readActiveView: () => view,
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(),
+        showInAppBanner: (n) => shown.add(n.dedupKey),
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      // Its chat on screen, then banners off.
+      check(await foreground.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.suppressed);
+      view = const ActiveView();
+      check(await foreground.route(pushFor('req-2'), alreadyClaimed: true))
+          .equals(NotificationSurface.silent);
+      settings = _settings;
+      check(await foreground.route(alert())).equals(NotificationSurface.banner);
+      check(shown).deepEquals([alert().dedupKey]);
+    });
+
+    test('a waiting push still on its way holds back the alert until it '
+        'shows, or shows nothing', () async {
+      final playing = Completer<void>();
+      final settings = _settings.copyWith(
+        notificationSound: true,
+        notificationSoundAlways: true,
+      );
+      final foreground = NotificationRouter(
+        readSettings: () => settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(playing.future),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final routing = foreground.route(pushFor('req-1'), alreadyClaimed: true);
+      final early = appNotificationForWaitingPrompt(_session, 'early');
+      check(await foreground.route(early))
+          .equals(NotificationSurface.suppressed);
+      // It ends showing nothing: its connection was signed out meanwhile.
+      foreground.signedOut('hermes:conn-1');
+      playing.complete();
+      check(await routing).equals(NotificationSurface.suppressed);
+      check(await foreground.route(alert())).equals(NotificationSurface.banner);
+    });
+
+    // Another prompt in the chat may have no push of its own.
+    test('a push holds back only the alert of a prompt already open, and '
+        'only until a prompt in the chat settles', () async {
+      var now = DateTime(2026, 12, 17, 9);
+      final foreground = NotificationRouter(
+        readSettings: () => _settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+        now: () => now,
+      );
+      AppNotification alertFor(String opening) =>
+          appNotificationForWaitingPrompt(_session, opening);
+      check(await foreground.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      // A prompt that opened a second after that push alerts ten after.
+      now = now.add(const Duration(seconds: 11));
+      final later = alertFor('later');
+      check(await foreground.route(later)).equals(NotificationSurface.banner);
+      await foreground.withdrawWaiting(later.dedupKey);
+
+      check(await foreground.route(pushFor('req-2'), alreadyClaimed: true))
+          .equals(NotificationSurface.banner);
+      // One already open when the push showed is held back...
+      now = now.add(const Duration(seconds: 5));
+      check(await foreground.route(alertFor('open')))
+          .equals(NotificationSurface.suppressed);
+      // ...until a prompt in the chat is answered.
+      foreground.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      check(await foreground.route(alertFor('still-open')))
+          .equals(NotificationSurface.banner);
+    });
+
+    // A prompt answered while its notification is still being shown leaves
+    // no hold behind it.
+    test('a prompt that settles while its notification shows holds back '
+        'nothing after', () async {
+      final posting = Completer<void>();
+      final playing = Completer<void>();
+      var sound = false;
+      final delivery = _Delivery([])..showHeld = posting.future;
+      final covered = NotificationRouter(
+        readSettings: () => _settings.copyWith(
+          notificationSound: sound,
+          notificationSoundAlways: sound,
+        ),
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        // A native page covers Flutter's: the alert posts as a notification.
+        bannerSeen: () => false,
+        localNotifications: delivery,
+        sound: _Sound(playing.future),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final posted = covered.route(alert());
+      await pumpEventQueue();
+      await covered.withdrawWaiting(alert().dedupKey);
+      covered.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      posting.complete();
+      check(await posted).equals(NotificationSurface.system);
+      check(await covered.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.system);
+
+      // A push still on its sound as the chat's prompt settles.
+      sound = true;
+      final routing = covered.route(pushFor('req-2'), alreadyClaimed: true);
+      await pumpEventQueue();
+      covered.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      playing.complete();
+      check(await routing).equals(NotificationSurface.system);
+      sound = false;
+      check(
+        await covered.route(appNotificationForWaitingPrompt(_session, 'next')),
+      ).equals(NotificationSurface.system);
+    });
+
+    // Only an alert that really posted stands in for the chat's push.
+    test('an alert whose post failed holds back no push', () async {
+      final delivery = _Delivery([])..failingShows = 1;
+      final covered = NotificationRouter(
+        readSettings: () => _settings,
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        bannerSeen: () => false,
+        localNotifications: delivery,
+        sound: _Sound(),
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      await covered.route(alert());
+      check(await covered.route(pushFor('req-1'), alreadyClaimed: true))
+          .equals(NotificationSurface.system);
+      check(delivery.effects).length.equals(1);
+    });
+
     test('shows nothing with Waiting for You off', () async {
       final off = router(
         settings: _settings.copyWith(notificationWaitingEnabled: false),
@@ -198,12 +437,42 @@ void main() {
       final taken = ['post:1', 'cancel:1:${first.dedupKey}'];
       check(effects).deepEquals(taken);
 
-      final second = appNotificationForWaitingPrompt(_session, 2);
+      final second = appNotificationForWaitingPrompt(_session, '2');
       await background.withdrawWaiting(second.dedupKey);
       check(await background.route(second))
           .equals(NotificationSurface.suppressed);
       check(effects).deepEquals(taken);
     });
+  });
+
+  test('a notification whose take-back failed is taken back with the next '
+      'one', () async {
+    final effects = <String>[];
+    final delivery = _Delivery(effects);
+    final background = NotificationRouter(
+      readSettings: () => _settings,
+      readActiveView: () => const ActiveView(),
+      isAppForeground: () => false,
+      localNotifications: delivery,
+      sound: _Sound(),
+      showInAppBanner: (_) {},
+      onChannelUnread: (_) {},
+      scopeNotificationsEnabled: (_) => true,
+    );
+    final first = appNotificationForWaitingPrompt(_session, '1');
+    final second = appNotificationForWaitingPrompt(_session, '2');
+    await background.route(first);
+    await background.route(second);
+    delivery.failingCancels = 1;
+    await background.withdrawWaiting(first.dedupKey);
+    check(effects).deepEquals(['post:1', 'post:2']);
+    await background.withdrawWaiting(second.dedupKey);
+    check(effects).deepEquals([
+      'post:1',
+      'post:2',
+      'cancel:2:${second.dedupKey}',
+      'cancel:1:${first.dedupKey}',
+    ]);
   });
 
   group('the Open WebUI prompts', () {
@@ -477,19 +746,41 @@ final class _Delivery implements NotificationDeliveryPort {
   final List<String> effects;
   var _id = 0;
 
+  /// How many cancels fail from now on.
+  var failingCancels = 0;
+
+  /// While set, a notification is posted only once it completes.
+  Future<void>? showHeld;
+
+  /// How many posts fail from now on (the platform refused them).
+  var failingShows = 0;
+
   @override
   int nextNotificationId() => ++_id;
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     required int id,
-  }) async => effects.add('post:$id');
+  }) async {
+    await showHeld;
+    if (failingShows > 0) {
+      failingShows--;
+      return false;
+    }
+    effects.add('post:$id');
+    return true;
+  }
 
   @override
-  Future<void> cancel(int id, {required String tag}) async =>
-      effects.add('cancel:$id:$tag');
+  Future<void> cancel(int id, {required String tag}) async {
+    if (failingCancels > 0) {
+      failingCancels--;
+      throw StateError('not taken back');
+    }
+    effects.add('cancel:$id:$tag');
+  }
 }
 
 final class _Sound implements NotificationSoundPort {

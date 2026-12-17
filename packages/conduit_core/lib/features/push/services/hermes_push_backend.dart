@@ -311,6 +311,28 @@ final class HermesApiPushBackend extends HermesPushBackend {
     return utf8.decode(bytes.takeBytes(), allowMalformed: true);
   }
 
+  /// The version Hermes reports on `GET /health` (mirrored under a
+  /// `/p/<profile>` prefix), or null when it can't be read.
+  Future<String?> _hermesVersion() async {
+    // A body nobody reads, refused or past the size limit, stops downloading.
+    final cancel = CancelToken();
+    try {
+      final response = await _dio.get<ResponseBody>(
+        '$_root/health',
+        cancelToken: cancel,
+      );
+      if ((response.statusCode ?? 0) != 200) {
+        cancel.cancel();
+        return null;
+      }
+      final json = HermesPushBackend._json(await _readBounded(response.data));
+      return json['version']?.toString();
+    } on Object {
+      if (!cancel.isCancelled) cancel.cancel();
+      return null;
+    }
+  }
+
   @override
   Future<Map<String, Object?>> _op(Map<String, Object?> request) async {
     final (status, json) = await _post(request);
@@ -350,7 +372,10 @@ final class HermesApiPushBackend extends HermesPushBackend {
     }
     final code = _errorCode(json);
     if (status == 200 && json['ok'] == true) {
-      return PushProbe.ready(pluginVersion: json['version']?.toString());
+      return PushProbe.ready(
+        pluginVersion: json['version']?.toString(),
+        serverVersion: await _hermesVersion(),
+      );
     }
     if (status == 503) {
       // platform_unavailable: the plugin is missing, not enabled, or the
@@ -513,13 +538,28 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
     return const {};
   }
 
+  /// The version the dashboard reports on its public `GET /api/status`, or
+  /// null when it can't be read.
+  Future<String?> _hermesVersion() async {
+    try {
+      final status = await _request('GET', '/api/status');
+      if (!status.ok) return null;
+      return HermesPushBackend._json(status.body)['version']?.toString();
+    } on Object {
+      return null;
+    }
+  }
+
   @override
   Future<PushProbe> probe() async {
     try {
       final hello = await _request('GET', _hello);
       final json = HermesPushBackend._json(hello.body);
       if (hello.ok && json['ok'] == true) {
-        return PushProbe.ready(pluginVersion: json['version']?.toString());
+        return PushProbe.ready(
+          pluginVersion: json['version']?.toString(),
+          serverVersion: await _hermesVersion(),
+        );
       }
       if (hello.status == 401 || hello.status == 403) {
         return const PushProbe(PushProbeOutcome.signInNeeded);

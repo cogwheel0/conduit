@@ -45,7 +45,8 @@ class HermesPushWatches {
   }
 
   /// What each session's latest turn found as its run started.
-  final Map<String, ({bool watched, bool versionSettled})> _turns = {};
+  final Map<String, ({bool watched, bool versionSettled, bool? waitingPushed})>
+  _turns = {};
 
   /// The connections whose plugin version is being read again.
   final Set<String> _versionReads = <String>{};
@@ -61,13 +62,22 @@ class HermesPushWatches {
 
   /// Notes that a turn in [sessionId] starts its run now: its reply counts
   /// as watched only if a watch holds now, and the plugin's version as
-  /// settled only if it isn't being read again now.
-  void startTurn(String connectionId, String sessionId) {
+  /// settled only if it isn't being read again now. [waitingPushed] is
+  /// whether the connection's subscription asks for `waiting` now, when
+  /// known: the plugin queues a prompt's push only for devices asking for
+  /// it as the prompt opens.
+  void startTurn(String connectionId, String sessionId, {bool? waitingPushed}) {
     _turns[_key(connectionId, sessionId)] = (
       watched: isWatched(connectionId, sessionId),
       versionSettled: !_versionReads.contains(connectionId),
+      waitingPushed: waitingPushed,
     );
   }
+
+  /// Whether `waiting` was subscribed as [sessionId]'s latest turn started
+  /// its run; null when no turn noted it.
+  bool? waitingPushedForTurn(String connectionId, String sessionId) =>
+      _turns[_key(connectionId, sessionId)]?.waitingPushed;
 
   /// Whether [sessionId]'s latest turn counts as watched: a watch held when
   /// its run started, and still. A session with no turn noted counts its
@@ -143,13 +153,33 @@ bool hermesPushCovers({
 
 /// Whether a plugin reporting [pluginVersion] pushes a watched session
 /// whatever platform Hermes runs it as ([kHermesPluginWatchesAnySession]).
-bool hermesPluginWatchesAnySession(String? pluginVersion) {
+bool hermesPluginWatchesAnySession(String? pluginVersion) =>
+    _hermesPluginAtLeast(pluginVersion, kHermesPluginWatchesAnySession);
+
+/// The first plugin version that pushes `waiting`, a chat waiting for the
+/// person's answer. Older ones drop a kind they don't know.
+const String kHermesPluginPushesWaiting = '1.1.0';
+
+/// Whether a plugin reporting [pluginVersion] pushes `waiting`
+/// ([kHermesPluginPushesWaiting]).
+bool hermesPluginPushesWaiting(String? pluginVersion) =>
+    _hermesPluginAtLeast(pluginVersion, kHermesPluginPushesWaiting);
+
+/// The first Hermes that fires the hooks a plugin pushes `waiting` from
+/// (`on_human_input_request` and `_resolved`). The plugin installs on older
+/// ones, which never fire them.
+const String kHermesFiresPromptHooks = '0.21.6';
+
+/// Whether a Hermes reporting [hermesVersion] fires the prompt hooks
+/// ([kHermesFiresPromptHooks]).
+bool hermesFiresPromptHooks(String? hermesVersion) =>
+    _hermesPluginAtLeast(hermesVersion, kHermesFiresPromptHooks);
+
+bool _hermesPluginAtLeast(String? pluginVersion, String first) {
   final version = pluginVersion == null
       ? null
       : ReleaseVersion.tryParse(pluginVersion);
-  return version != null &&
-      version.compareTo(ReleaseVersion.parse(kHermesPluginWatchesAnySession)) >=
-          0;
+  return version != null && version.compareTo(ReleaseVersion.parse(first)) >= 0;
 }
 
 /// What [connectionId]'s dashboard socket said in its `gateway.ready` about a

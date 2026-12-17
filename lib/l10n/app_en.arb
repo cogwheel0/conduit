@@ -5167,9 +5167,9 @@
   "@notificationWaitingTitle": {
     "description": "Title of the notifications switch for chats waiting for the user: an approval, a question or a form a run stops for."
   },
-  "notificationWaitingDescription": "Notify when a chat needs your approval or an answer, while Conduit is running.",
+  "notificationWaitingDescription": "Notify when a chat needs your approval or an answer. Hermes can notify while Conduit is closed; other backends only while it is running.",
   "@notificationWaitingDescription": {
-    "description": "Subtitle of the Waiting for You switch. Interim wording: alerts come only while the app runs. Stage 4 of #1798 (Hermes push for waiting chats) brings back a sentence saying Hermes can notify while the app is closed."
+    "description": "Subtitle of the Waiting for You switch. Hermes connections whose plugin pushes waiting chats notify while the app is closed; Open WebUI, Direct and Apple models alert only while it runs."
   },
   "notificationTargetUnavailable": "The account or connection for this notification is no longer on this device.",
   "@notificationTargetUnavailable": {
@@ -12178,6 +12178,14 @@
   "pushHermesCommandLatest": "This installs the latest published version of the plugin.",
   "@pushHermesCommandLatest": {
     "description": "Note under the copyable Hermes plugin install command when this build does not pin a plugin commit, so the command installs whatever version the plugin's repository currently publishes."
+  },
+  "pushHermesPluginUpdateForWaiting": "Update the Conduit plugin in Hermes to be notified when a chat is waiting.",
+  "@pushHermesPluginUpdateForWaiting": {
+    "description": "Note on a Hermes connection's push page when its Conduit plugin is too old to push a chat waiting for the user's approval or answer (Waiting for You is on and push works there); those chats alert only while the app runs."
+  },
+  "pushHermesUpdateForWaiting": "Update Hermes to 0.21.6 or newer to be notified when a chat is waiting.",
+  "@pushHermesUpdateForWaiting": {
+    "description": "Note on a Hermes connection's push page when its Conduit plugin is current but Hermes itself is older than 0.21.6, which never tells the plugin that a chat is waiting for the user's approval or answer (Waiting for You is on and push works there). Keep \"Hermes\" and the version number as they are."
   },
   "hermesJobCreatedNotifyFailed": "Job created, but notifications couldn't be turned on for it.",
   "@hermesJobCreatedNotifyFailed": {

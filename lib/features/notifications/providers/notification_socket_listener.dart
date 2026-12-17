@@ -91,7 +91,10 @@ NotificationRouter notificationRouter(Ref ref) {
 /// ([hermesPushCovers]: the watch and the plugin's version as the turn
 /// started, and on a dashboard its wire, from [sessionAuthority]). An Open WebUI reply pushes only when the account notifies
 /// for all chats: with [PushOrigin.conduit] the server pushes a reply only
-/// to a request Conduit sent, which the app cannot tell from the event.
+/// to a request Conduit sent, which the app cannot tell from the event. A
+/// chat waiting for the user pushes only where the subscription asks for
+/// `waiting` (a Hermes plugin that sends it), and then exactly when a reply
+/// in that session would.
 @visibleForTesting
 bool pushCoversNotification(
   PushState? push,
@@ -100,15 +103,13 @@ bool pushCoversNotification(
   bool? Function(String connectionId)? sessionAuthority,
 }) {
   if (push == null || !push.enabled) return false;
-  // No server pushes that a chat waits yet: the app subscribes Hermes to it
-  // once the plugin can send it (#1798, stage 4), and Open WebUI has no
-  // event for it.
-  if (notification.kind == NotificationKind.chatWaiting) return false;
   final target = push.targets[notification.scope];
   if (target == null ||
       target.optedOut ||
       (target.status != PushStatus.on &&
-          target.status != PushStatus.updateAvailable)) {
+          target.status != PushStatus.updateAvailable) ||
+      (notification.kind == NotificationKind.chatWaiting &&
+          !_waitingPushed(target, notification, watches))) {
     return false;
   }
   return switch (target.target) {
@@ -127,6 +128,25 @@ bool pushCoversNotification(
           target.origin == PushOrigin.any,
   };
 }
+
+/// Whether the plugin queued a push for [notification]'s waiting prompt: the
+/// subscription asks for `waiting`, and asked for it as the prompt's turn
+/// started (the plugin decides as the prompt opens; one asked for since
+/// queued nothing), with the plugin's version settled then: in every mode,
+/// unlike a reply, a waiting push needs a plugin that sends it.
+bool _waitingPushed(
+  PushTargetState target,
+  AppNotification notification,
+  HermesPushWatches watches,
+) =>
+    target.events.contains('waiting') &&
+    switch (target.target) {
+      HermesPushTarget(:final connectionId) =>
+        (watches.waitingPushedForTurn(connectionId, notification.sourceId) ??
+                true) &&
+            watches.versionSettledForTurn(connectionId, notification.sourceId),
+      _ => false,
+    };
 
 Future<bool> _claimForPush(
   Ref ref,

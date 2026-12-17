@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -12,6 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import '../models/app_notification.dart';
 import '../models/notification_scope.dart';
+import 'notification_policy.dart' show kWaitingAlertGrace;
 
 /// A prompt a run waits on the person for (an approval, a question, a
 /// form), as it opens or settles. [key] tells one prompt from every other.
@@ -66,21 +68,23 @@ void announceWaitingPrompt(dynamic ref, WaitingPromptChange change) {
   if (!changes.isClosed) changes.add(change);
 }
 
-/// The alert for [prompt], the [sequence]th this process raised. Its text is
-/// the chat's title and the device's own line: a prompt's words never reach
-/// a notification. No push shares its key (the app cannot know the server's
-/// request id), so in the background a push that covers the chat stands in
-/// for it.
+/// The alert for [prompt], raised as its [opening]: a key no other alert
+/// had, in this run or an earlier one, since the device's notification
+/// ledger outlives the app and refuses a key it holds. Its text is the
+/// chat's title and the device's own line: a prompt's words never reach a
+/// notification. No push shares its key (Hermes names a waiting push by an
+/// id only its plugin sees), so in the background a push that covers the
+/// chat stands in for it.
 AppNotification appNotificationForWaitingPrompt(
   WaitingPromptOpened prompt,
-  int sequence,
+  String opening,
 ) => AppNotification(
   kind: NotificationKind.chatWaiting,
   scope: prompt.scope.value,
   title: prompt.title ?? '',
   body: '',
   sourceId: prompt.chatId,
-  dedupKey: prompt.scope.dedupKey('waiting:local:$sequence:${prompt.key}'),
+  dedupKey: prompt.scope.dedupKey('waiting:local:$opening:${prompt.key}'),
   group: prompt.group,
   sharesPushDedupKey: false,
 );
@@ -94,12 +98,12 @@ final class WaitingAlerts {
   WaitingAlerts({
     required this.raise,
     required this.withdraw,
+    this.settledIn,
     this.grace = defaultGrace,
   });
 
-  /// How long a prompt waits before it alerts. The Hermes plugin waits as
-  /// long before it pushes.
-  static const Duration defaultGrace = Duration(seconds: 10);
+  /// How long a prompt waits before it alerts ([kWaitingAlertGrace]).
+  static const Duration defaultGrace = kWaitingAlertGrace;
 
   /// Settled keys remembered, so a prompt announced after it settled (its
   /// title still being read) stays quiet.
@@ -109,10 +113,15 @@ final class WaitingAlerts {
 
   /// Takes back the alert with this dedup key.
   final void Function(String dedupKey) withdraw;
+
+  /// Told when a prompt that opened in chat `group` of `scope` settles,
+  /// whether or not it alerted.
+  final void Function(String scope, String group)? settledIn;
   final Duration grace;
 
   final Map<String, Timer> _waiting = <String, Timer>{};
   final Map<String, String> _raised = <String, String>{};
+  final Map<String, (String, String)> _openedIn = <String, (String, String)>{};
   final LinkedHashSet<String> _settled = LinkedHashSet<String>();
   int _sequence = 0;
 
@@ -125,9 +134,13 @@ final class WaitingAlerts {
             _raised.containsKey(key)) {
           return;
         }
+        _openedIn[key] = (change.scope.value, change.group);
         _waiting[key] = Timer(grace, () {
           _waiting.remove(key);
-          final alert = appNotificationForWaitingPrompt(change, ++_sequence);
+          final alert = appNotificationForWaitingPrompt(
+            change,
+            '${clock.now().microsecondsSinceEpoch}.${++_sequence}',
+          );
           _raised[key] = alert.dedupKey;
           raise(alert);
         });
@@ -139,6 +152,9 @@ final class WaitingAlerts {
         _waiting.remove(key)?.cancel();
         final raised = _raised.remove(key);
         if (raised != null) withdraw(raised);
+        if (_openedIn.remove(key) case (final scope, final group)) {
+          settledIn?.call(scope, group);
+        }
     }
   }
 

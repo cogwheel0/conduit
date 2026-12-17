@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/ports/push_platform_port.dart';
 
@@ -226,6 +228,7 @@ final class PushTargetState {
     this.serverVersion,
     this.pluginVersion,
     this.bundledVersion,
+    this.events = const <String>[],
   });
 
   final PushTarget target;
@@ -263,6 +266,9 @@ final class PushTargetState {
   /// The version of the function bundled with this app (Open WebUI only).
   final String? bundledVersion;
 
+  /// The kinds the server pushes here, as last subscribed.
+  final List<String> events;
+
   String get scope => target.scope;
   bool get isVerified => verifiedAt != null;
 
@@ -285,8 +291,9 @@ final class PushTargetState {
     bool clearTransport = false,
     String? serverVersion,
     String? pluginVersion,
-    bool clearServerVersions = false,
+    bool versionsExactly = false,
     String? bundledVersion,
+    List<String>? events,
   }) => PushTargetState(
     target: target ?? this.target,
     status: status ?? this.status,
@@ -302,13 +309,15 @@ final class PushTargetState {
     notificationsOff: notificationsOff ?? this.notificationsOff,
     verifiedAt: clearVerifiedAt ? null : verifiedAt ?? this.verifiedAt,
     transport: clearTransport ? null : transport ?? this.transport,
-    serverVersion: clearServerVersions
-        ? null
+    // With [versionsExactly], the versions are those given, null included.
+    serverVersion: versionsExactly
+        ? serverVersion
         : serverVersion ?? this.serverVersion,
-    pluginVersion: clearServerVersions
-        ? null
+    pluginVersion: versionsExactly
+        ? pluginVersion
         : pluginVersion ?? this.pluginVersion,
     bundledVersion: bundledVersion ?? this.bundledVersion,
+    events: events ?? this.events,
   );
 
   @override
@@ -327,7 +336,8 @@ final class PushTargetState {
       other.transport == transport &&
       other.serverVersion == serverVersion &&
       other.pluginVersion == pluginVersion &&
-      other.bundledVersion == bundledVersion;
+      other.bundledVersion == bundledVersion &&
+      const ListEquality<String>().equals(other.events, events);
 
   @override
   int get hashCode => Object.hash(
@@ -345,6 +355,7 @@ final class PushTargetState {
     serverVersion,
     pluginVersion,
     bundledVersion,
+    Object.hashAll(events),
   );
 
   @override

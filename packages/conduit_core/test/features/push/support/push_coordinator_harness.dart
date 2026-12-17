@@ -685,6 +685,15 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `hello` answers only once it completes.
   Future<void>? helloHeld;
 
+  /// The version Hermes reports on `/health`.
+  String hermesVersion = '0.23.6';
+
+  /// Whether `hello` answers that the plugin isn't ready.
+  bool helloFails = false;
+
+  /// Whether `/health` fails, so Hermes's own version can't be read.
+  bool healthFails = false;
+
   final _arrivals = <(String, Completer<void>)>[];
 
   /// Completes when the next [op] reaches the gateway.
@@ -702,6 +711,15 @@ final class _Gateway implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (options.method == 'GET' && options.path.endsWith('/health')) {
+      return ResponseBody.fromString(
+        jsonEncode({'status': 'ok', 'version': hermesVersion}),
+        healthFails ? 503 : 200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
     for (final arrival in [..._arrivals]) {
@@ -711,6 +729,7 @@ final class _Gateway implements HttpClientAdapter {
     }
     if (body['op'] == 'hello') await helloHeld;
     final result = switch (body['op']) {
+      'hello' when helloFails => {'ok': false},
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
       'test' => {'ok': true, 'push_status': 201},
       'watch' when watchError != null => {'ok': false, 'error': watchError},

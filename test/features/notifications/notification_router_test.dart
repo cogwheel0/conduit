@@ -108,7 +108,7 @@ void main() {
         playSound: any(named: 'playSound'),
         id: any(named: 'id'),
       ),
-    ).thenAnswer((_) async {});
+    ).thenAnswer((_) async => true);
     when(() => sound.play()).thenAnswer((_) async {});
   });
 
@@ -522,7 +522,10 @@ void main() {
           playSound: any(named: 'playSound'),
           id: any(named: 'id'),
         ),
-      ).thenAnswer((_) async => claimsWhenShown = claims.length);
+      ).thenAnswer((_) async {
+        claimsWhenShown = claims.length;
+        return true;
+      });
       final router = build(foreground: false);
       check(
         await router.route(_chat(key: 'owui:acct-1|chat:c:m')),

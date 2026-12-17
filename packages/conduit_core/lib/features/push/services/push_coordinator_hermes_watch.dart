@@ -46,7 +46,7 @@ extension on PushCoordinator {
       }
       _watchClients.retire(before.scope);
       _hermesWatches.forget(before.connectionId);
-      _setTarget(before.scope, (t) => t.copyWith(clearServerVersions: true));
+      _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
     }
   }
 
@@ -94,16 +94,67 @@ extension on PushCoordinator {
     HermesPushBackend backend,
     bool Function() stale,
   ) async {
+    // Whether this read shows the plugin and Hermes still push `waiting`.
+    var waiting = false;
     try {
-      final version = (await backend.probe()).pluginVersion;
+      final probe = await backend.probe();
+      final version = probe.pluginVersion;
+      final hermes = probe.serverVersion;
       if (version == null || stale()) return;
-      _setTarget(target.scope, (t) => t.copyWith(pluginVersion: version));
+      final record = _record(target.scope);
+      // Replies count on the plugin's version whatever Hermes's own read did;
+      // only `waiting` needs both read now.
+      _setTarget(
+        target.scope,
+        (t) => t.copyWith(
+          versionsExactly: true,
+          pluginVersion: _version(probe, version, t.pluginVersion),
+          serverVersion: _version(probe, hermes, t.serverVersion),
+        ),
+      );
+      final events = _eventsFor(target);
+      waiting = hermes != null && events.contains('waiting');
+      if (waiting) {
+        _setTarget(
+          target.scope,
+          (t) => t.copyWith(events: record.events ?? const <String>[]),
+        );
+      }
+      // An upgrade may push a kind more (`waiting`), a rollback one less.
+      if (record.sid != null &&
+          !record.optedOut &&
+          !const ListEquality<String>().equals(record.events, events)) {
+        unawaited(_reconcile(target));
+      }
     } catch (error) {
       PushCoordinator._log('push-hermes-version-read-failed', error);
     } finally {
       if (!stale()) {
         _hermesWatches.readingVersion(target.connectionId, reading: false);
+        // A rollback, or a read that failed, stops a waiting chat counting
+        // as pushed at once, not when the subscription is next set up: the
+        // plugin may no longer send it.
+        if (!waiting) {
+          _setTarget(
+            target.scope,
+            (t) => t.copyWith(
+              events: [
+                for (final event in t.events)
+                  if (event != 'waiting') event,
+              ],
+            ),
+          );
+        }
       }
     }
   }
 }
+
+/// What a version [read] by [probe] leaves stored over [stored]: the one rule
+/// for a probe's versions. A ready probe's replace those stored, a field it
+/// couldn't read included: unknown now, not the last one seen, so nothing
+/// decided from it later counts on a stale one (`waiting` needs both read,
+/// and a setup's kinds come from its own probe alone; see
+/// `PushCoordinator._eventsFor`). Any other probe keeps what it didn't read.
+String? _version(PushProbe? probe, String? read, String? stored) =>
+    probe != null && probe.isReady ? read : read ?? stored;

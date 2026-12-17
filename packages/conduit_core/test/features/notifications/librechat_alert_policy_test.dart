@@ -154,11 +154,11 @@ final class _Delivery implements NotificationDeliveryPort {
   int nextNotificationId() => ++_id;
 
   @override
-  Future<void> show(
+  Future<bool> show(
     AppNotification notification, {
     required bool playSound,
     required int id,
-  }) async {}
+  }) async => true;
 
   @override
   Future<void> cancel(int id, {required String tag}) async {}
