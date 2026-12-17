@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -17,7 +19,8 @@ import 'support/core.dart';
 /// a Hermes model while its connection is usable (`composer.options`
 /// `voiceCall`, which the call button follows), and the call is a Standard
 /// one: what was said goes to the chat's Hermes session as a turn, and the
-/// answer is said.
+/// answer is said. The core runs as the Mac's daemon does: it holds no push
+/// subscription, and watches the Hermes turns it starts.
 void main() {
   late Directory temporary;
   late CoreRuntime runtime;
@@ -30,7 +33,10 @@ void main() {
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('hermes-calls-test');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [hermesSessionWatchWithoutPush()],
+    );
     hermesServer = await FakeHermesServer.start();
     events = EventBus();
     hermes = HermesService(runtime.container, events: events);
@@ -103,6 +109,12 @@ void main() {
     expect(chatId, startsWith('local:hermes_'));
     final sessionId = chatId.substring('local:hermes_'.length);
     await _until(() => finished.isNotEmpty);
+    // Watched, on this Hermes and with its key (the fake refuses any
+    // other), for the phones subscribed to it.
+    final watch = {'op': 'watch', 'session_id': sessionId, 'ttl': 21600};
+    expect(hermesServer.pluginOps, isNotEmpty);
+    expect(hermesServer.pluginOps, everyElement(watch));
+    final watchedBeforeCall = hermesServer.pluginOps.length;
 
     // A call in it: Standard (this Hermes has no realtime voice), its
     // words to the session, its answer said.
@@ -120,8 +132,10 @@ void main() {
     final asked = hermesServer.runRequests.last;
     expect(asked['session_id'], sessionId);
     expect(jsonEncode(asked), contains('Which way is the tide going'));
-    // Said: it listens again.
+    // Said: it listens again. The call's turn is not watched: its answer
+    // was heard.
     await window.until(() => window.listens.length == 2);
+    expect(hermesServer.pluginOps, hasLength(watchedBeforeCall));
     final ended = await calls.end();
     expect(ended.chatId, chatId);
 

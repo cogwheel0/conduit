@@ -1238,6 +1238,7 @@ Future<void> _dispatchHermesRunFromChat(
   CancelToken? preRegisteredCancelToken,
   Duration lateSessionCleanupDeadline = _hermesLateSessionCleanupDeadline,
   String? voiceContext,
+  bool voiceCall = false,
 
   /// Runs once the turn passed its preflight (a new session made, its
   /// history read) and goes to its run.
@@ -1312,6 +1313,7 @@ Future<void> _dispatchHermesRunFromChat(
         allowCapturedDatabasePersistence: allowCapturedDatabasePersistence,
         lateSessionCleanupDeadline: lateSessionCleanupDeadline,
         voiceContext: voiceContext,
+        voiceCall: voiceCall,
         onRunStarting: onRunStarting,
         truncateBeforeRowId: truncateBeforeRowId,
         truncateSeenThroughRowId: truncateSeenThroughRowId,
@@ -1349,6 +1351,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required bool allowCapturedDatabasePersistence,
   required Duration lateSessionCleanupDeadline,
   required String? voiceContext,
+  required bool voiceCall,
   required void Function()? onRunStarting,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
@@ -1580,6 +1583,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       trackLatePersistence: latePersistence.add,
       lateSessionCleanupDeadline: lateSessionCleanupDeadline,
       voiceContext: voiceContext,
+      voiceCall: voiceCall,
       onRunStarting: onRunStarting,
       truncateBeforeRowId: truncateBeforeRowId,
       truncateSeenThroughRowId: truncateSeenThroughRowId,
@@ -1763,6 +1767,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required void Function(Future<void> persistence) trackLatePersistence,
   required Duration lateSessionCleanupDeadline,
   required String? voiceContext,
+  required bool voiceCall,
   required void Function()? onRunStarting,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
@@ -2209,7 +2214,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       service,
       sessionId,
       usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-      voiceCall: voiceContext != null,
+      voiceCall: voiceCall,
       cancelToken: cancelToken,
     );
     if (cancelled()) return;
@@ -2405,7 +2410,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
               service,
               establishedSessionId,
               usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-              voiceCall: voiceContext != null,
+              voiceCall: voiceCall,
             ),
           );
           noteRunStart(establishedSessionId);
@@ -2771,6 +2776,7 @@ Future<void> dispatchHermesRunFromChatForTest(
   List<String> localDocumentEnvelopes = const <String>[],
   Duration lateSessionCleanupDeadline = _hermesLateSessionCleanupDeadline,
   String? voiceContext,
+  bool voiceCall = false,
 }) {
   // This seam deliberately snapshots before invoking the async dispatcher so
   // tests exercise the same ownership boundary as production callers.
@@ -2802,6 +2808,7 @@ Future<void> dispatchHermesRunFromChatForTest(
     reasoningEffort: ref.read(configuredReasoningEffortProvider),
     lateSessionCleanupDeadline: lateSessionCleanupDeadline,
     voiceContext: voiceContext,
+    voiceCall: voiceCall,
   );
 }
 

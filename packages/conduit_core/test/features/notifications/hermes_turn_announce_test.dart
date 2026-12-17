@@ -203,7 +203,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
   Future<void> Function(HermesRunRegistry registry)? whileRunning,
   bool inOpenWebUiChat = false,
   Map<String, Object> metadata = const <String, Object>{},
-  String? voiceContext,
+  bool voiceCall = false,
 }) async {
   final registry = container.read(hermesRunRegistryProvider);
   final announced = <HermesTurnCompletion>[];
@@ -252,7 +252,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
     assistantSeed: placeholder,
     input: 'go',
     existingMessages: const <ChatMessage>[],
-    voiceContext: voiceContext,
+    voiceCall: voiceCall,
   );
   await whileRunning?.call(registry);
   await dispatch;
@@ -522,7 +522,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await _runTurn(container, voiceContext: 'Earlier in the call');
+      await _runTurn(container, voiceCall: true);
 
       check(watched).isEmpty();
     });
@@ -583,7 +583,7 @@ void main() {
 
       test('a voice call\'s turn it starts is not watched ($kind)', () async {
         final container = mac();
-        await _runTurn(container, voiceContext: 'Earlier in the call');
+        await _runTurn(container, voiceCall: true);
         await pumpEventQueue();
         check(sent()).isEmpty();
       });
