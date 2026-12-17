@@ -243,7 +243,7 @@ that.
 - **Reach a server at home** over your own Tailscale or Headscale network,
   with Conduit's inbuilt Tailscale or the Tailscale app
   ([guide](https://conduit.mobile/docs/tailscale/)).
-- **Tracks upstream**: Conduit follows each Open WebUI release, 0.14.0 at the
+- **Tracks upstream**: Conduit follows each Open WebUI release, 0.14.1 at the
   time of writing. A server newer than the app was tested with gets a notice
   and still connects. Older servers work too; a few features need a minimum
   version and are hidden below it.

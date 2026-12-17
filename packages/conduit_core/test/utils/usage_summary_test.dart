@@ -79,16 +79,19 @@ void main() {
 
   test('Open WebUI 0.12.5: a reply over tool rounds counts every call', () {
     // `prompt_tokens`/`completion_tokens` hold the last call; the canonical
-    // counts are the reply's.
+    // counts are the reply's, and from 0.14.1 so are their details.
     final summary = UsageSummary.fromUsage(<String, dynamic>{
       'prompt_tokens': 900,
       'completion_tokens': 40,
+      'completion_tokens_details': <String, dynamic>{'reasoning_tokens': 10},
       'input_tokens': 1500,
       'output_tokens': 120,
+      'output_tokens_details': <String, dynamic>{'reasoning_tokens': 70},
       'total_tokens': 1620,
     });
     expect(summary.promptTokens, 1500);
     expect(summary.generationTokens, 120);
+    expect(summary.reasoningTokens, 70);
     // The total is the two counts shown, so it is not repeated.
     expect(summary.totalTokens, isNull);
   });
@@ -96,15 +99,18 @@ void main() {
   test('a rate keeps its call\'s count, and the reply\'s total shows', () {
     final summary = UsageSummary.fromUsage(<String, dynamic>{
       'completion_tokens': 40,
+      'completion_tokens_details': <String, dynamic>{'reasoning_tokens': 10},
       'completion_time': 2,
       'prompt_tokens': 900,
       'prompt_time': 1,
       'input_tokens': 1500,
       'output_tokens': 120,
+      'output_tokens_details': <String, dynamic>{'reasoning_tokens': 70},
       'total_tokens': 1620,
     });
     expect(summary.generationPerSecond, 20);
     expect(summary.generationTokens, 40);
+    expect(summary.reasoningTokens, 10);
     expect(summary.promptTokens, 900);
     expect(summary.totalTokens, 1620);
   });

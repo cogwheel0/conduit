@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.0
+version: 1.5.1
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -1016,7 +1016,10 @@ class Event:
         return {_text(_attr(user, "id")) for user in users or []}
 
     async def _read_many_user_valves(self, function_id: str, user_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Every recipient's valves for this function, in one query when possible."""
+        """Every recipient's valves for this function, in one query when possible.
+
+        An archived account (Open WebUI 0.14.1) keeps its valves but cannot
+        sign in, so it has none here."""
         try:
             from open_webui.models.users import Users
 
@@ -1031,6 +1034,8 @@ class Event:
         found: Dict[str, Dict[str, Any]] = {}
         slow: List[str] = list(user_ids) if users is None else []
         for user in users or []:
+            if _attr(user, "archived_at"):
+                continue
             settings = _attr(user, "settings")
             if hasattr(settings, "model_dump"):
                 settings = settings.model_dump()

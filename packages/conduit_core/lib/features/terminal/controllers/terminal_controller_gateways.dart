@@ -4,7 +4,9 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show systemTerminalLiveFeaturesProvider;
+    show
+        systemTerminalBrowserFramesProvider,
+        systemTerminalLiveFeaturesProvider;
 
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
@@ -32,6 +34,10 @@ abstract interface class TerminalBrowserGateway {
   /// browser sessions (0.13 and later). Direct terminals do not go through
   /// it.
   bool get systemTerminalLiveFeatures;
+
+  /// Whether the Open WebUI server shows its terminals' ports through
+  /// browser sessions (0.13.0 until 0.14.1).
+  bool get systemTerminalBrowserFrames;
 
   void setCurrentPath(String path);
   void setEntries(List<TerminalFileEntry> entries);
@@ -110,6 +116,10 @@ final class RiverpodTerminalControllerGateway
   @override
   bool get systemTerminalLiveFeatures =>
       _read(systemTerminalLiveFeaturesProvider);
+
+  @override
+  bool get systemTerminalBrowserFrames =>
+      _read(systemTerminalBrowserFramesProvider);
 
   @override
   TerminalConnectionState get connectionState =>

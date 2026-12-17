@@ -87,10 +87,12 @@ class UsageSummary {
     final queueTime = read('queue_time');
     final totalDuration = read('total_duration');
     final loadDuration = read('load_duration');
-    final details = usage['completion_tokens_details'];
-    final reasoning = details is Map
-        ? _number(details['reasoning_tokens'])
-        : null;
+    num? reasoningIn(String key) => switch (usage[key]) {
+      final Map<dynamic, dynamic> details => _number(
+        details['reasoning_tokens'],
+      ),
+      _ => null,
+    };
     final predictedPerSecond = read('predicted_per_second');
     final promptPerSecond = read('prompt_per_second');
     final predictedN = read('predicted_n');
@@ -114,6 +116,13 @@ class UsageSummary {
     } else {
       generationCount = outputTokens ?? completionTokens;
     }
+    // The reasoning counted with the answer shown. From Open WebUI 0.14.1
+    // `output_tokens_details` holds the reply's, as a Responses API reply's
+    // does; `completion_tokens_details` stays with the last call.
+    final reasoning = generationCount != null && generationCount == outputTokens
+        ? reasoningIn('output_tokens_details') ??
+              reasoningIn('completion_tokens_details')
+        : reasoningIn('completion_tokens_details');
 
     double? promptRate;
     num? promptCount;

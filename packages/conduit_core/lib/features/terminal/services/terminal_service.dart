@@ -1100,8 +1100,10 @@ class TerminalService {
                 ? null
                 : terminalProxySessionId(sessionScopeId),
           ),
-          // Open WebUI answers 409 without it for a terminal made per model.
+          // Open WebUI answers 409 without it for a terminal made per model:
+          // 0.14.1 reads the second name, earlier releases the first.
           'X-Terminal-Model-Id': ?server.modelId,
+          'X-Machine-Model-Id': ?server.modelId,
         },
       ),
     );

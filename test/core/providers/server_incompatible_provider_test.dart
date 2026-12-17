@@ -41,7 +41,7 @@ void main() {
     test('warns when the active server\'s config is unsupported', () async {
       final container = await _container(
         activeServer: _server('A'),
-        config: const BackendConfig(version: '0.14.1', serverId: 'A'),
+        config: const BackendConfig(version: '0.14.2', serverId: 'A'),
       );
       addTearDown(container.dispose);
 
@@ -65,7 +65,7 @@ void main() {
         // the still-cached A config must not warn for B.
         final container = await _container(
           activeServer: _server('B'),
-          config: const BackendConfig(version: '0.14.1', serverId: 'A'),
+          config: const BackendConfig(version: '0.14.2', serverId: 'A'),
         );
         addTearDown(container.dispose);
 
@@ -80,7 +80,7 @@ void main() {
       // warning about a supported server because of a stale cache.
       final container = await _container(
         activeServer: _server('A'),
-        config: const BackendConfig(version: '0.14.1'),
+        config: const BackendConfig(version: '0.14.2'),
       );
       addTearDown(container.dispose);
 
@@ -90,7 +90,7 @@ void main() {
     test('fails open when there is no active server', () async {
       final container = await _container(
         activeServer: null,
-        config: const BackendConfig(version: '0.14.1', serverId: 'A'),
+        config: const BackendConfig(version: '0.14.2', serverId: 'A'),
       );
       addTearDown(container.dispose);
 
@@ -204,6 +204,48 @@ void main() {
 
         expect(
           container.read(systemTerminalLiveFeaturesProvider),
+          isFalse,
+          reason: '${config.version} from ${config.serverId}',
+        );
+      }
+    });
+  });
+
+  group('systemTerminalBrowserFramesProvider', () {
+    test('is on for the active server from 0.13.0 until 0.14.1', () async {
+      for (final version in const ['0.13.0', '0.14.0']) {
+        final container = await _container(
+          activeServer: _server('A'),
+          config: BackendConfig(version: version, serverId: 'A'),
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(systemTerminalBrowserFramesProvider),
+          isTrue,
+          reason: version,
+        );
+      }
+    });
+
+    test('is off before 0.13.0, from 0.14.1, and while the version is '
+        'unknown', () async {
+      for (final config in const [
+        BackendConfig(version: '0.12.5', serverId: 'A'),
+        BackendConfig(version: '0.14.1', serverId: 'A'),
+        BackendConfig(version: '0.15.0', serverId: 'A'),
+        BackendConfig(version: 'main', serverId: 'A'),
+        BackendConfig(serverId: 'A'),
+        BackendConfig(version: '0.14.0', serverId: 'B'),
+      ]) {
+        final container = await _container(
+          activeServer: _server('A'),
+          config: config,
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(systemTerminalBrowserFramesProvider),
           isFalse,
           reason: '${config.version} from ${config.serverId}',
         );

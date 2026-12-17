@@ -398,14 +398,15 @@ class PushSync {
         // toggle endpoints for these axes, so the sync path always drives them
         // through desired-state reconcilers that probe before toggling and
         // confirm after. A retry after a post-toggle timeout re-probes and
-        // therefore cannot double-flip. After a folder move the server pin is
-        // known to be false, so treat it as such (the pre-move ChatResponse
-        // copy is stale).
-        final serverPinned = movedFolder ? false : resp['pinned'] == true;
+        // therefore cannot double-flip. After a folder move the server's pin
+        // is not known (the pre-move ChatResponse copy is stale): Open WebUI
+        // unpinned a moved chat before 0.14.1 and keeps its pin since, so the
+        // reconciler reads it.
+        final serverPinned = resp['pinned'] == true;
         final serverArchived = resp['archived'] == true;
         final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
         final needsPinCheck =
-            (edit.pin || movedFolder) && desiredPin != serverPinned;
+            movedFolder || (edit.pin && desiredPin != serverPinned);
         final needsArchiveCheck =
             edit.archive && chat.archived != serverArchived;
 

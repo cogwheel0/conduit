@@ -802,12 +802,14 @@ void main() {
       TerminalServerInfo target, {
       required TerminalServerFeatures features,
       bool relayed = false,
+      bool frames = true,
     }) async {
       final service = _MockTerminalService();
       final gateway = _FakeTerminalGateway(service: service)
         ..selectedTerminalId = target.selectionId
         ..selectedServer = target
-        ..systemTerminalLiveFeatures = relayed;
+        ..systemTerminalLiveFeatures = relayed
+        ..systemTerminalBrowserFrames = relayed && frames;
       when(
         () => service.authTokenForServer(target),
       ).thenReturn(target.isSystem ? 'jwt' : target.apiKey);
@@ -929,7 +931,8 @@ void main() {
       final gateway = _FakeTerminalGateway(service: opener)
         ..selectedTerminalId = server.selectionId
         ..selectedServer = server
-        ..systemTerminalLiveFeatures = true;
+        ..systemTerminalLiveFeatures = true
+        ..systemTerminalBrowserFrames = true;
       final harness = _TerminalControllerHarness(gateway);
       addTearDown(harness.dispose);
       harness.browser.setFeatures(
@@ -991,6 +994,17 @@ void main() {
       );
       check(current.openSession).isNotNull();
       check(current.bearerToken).equals('jwt');
+
+      // 0.14.1 shows a machine's pages through the port proxy only.
+      final framesRemoved = await openPreview(
+        server,
+        features: const TerminalServerFeatures(browser: true),
+        relayed: true,
+        frames: false,
+      );
+      check(framesRemoved.openSession).isNull();
+      check(framesRemoved.closeSession).isNull();
+      check(framesRemoved.bearerToken).equals('jwt');
     });
   });
 }
@@ -1066,6 +1080,8 @@ final class _FakeTerminalGateway
   bool autoConnect = false;
   @override
   bool systemTerminalLiveFeatures = false;
+  @override
+  bool systemTerminalBrowserFrames = false;
   @override
   TerminalConnectionState connectionState =
       const TerminalConnectionState.disconnected();

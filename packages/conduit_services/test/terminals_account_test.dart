@@ -600,7 +600,7 @@ final class _GatedServer {
   final List<Map<String, dynamic>> moreTerminals = <Map<String, dynamic>>[];
 
   /// The model each call to the per-model terminal named
-  /// (`X-Terminal-Model-Id`), in order.
+  /// (`X-Machine-Model-Id`, as Open WebUI 0.14.1 reads it), in order.
   final List<String?> modelIds = <String?>[];
 
   String get url => 'http://127.0.0.1:${_server.port}';
@@ -656,7 +656,7 @@ final class _GatedServer {
     }
     const perModel = '/api/v1/terminals/per-model/';
     if (path.startsWith(perModel)) {
-      modelIds.add(request.headers.value('x-terminal-model-id'));
+      modelIds.add(request.headers.value('x-machine-model-id'));
       if (path.endsWith('/api/config')) {
         if (!perModelConfigAsked.isCompleted) perModelConfigAsked.complete();
         await perModelConfigHold?.future;

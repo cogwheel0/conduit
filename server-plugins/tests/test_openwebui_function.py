@@ -91,6 +91,7 @@ class World:
         self.valves = {}
         self.encrypted = set()
         self.names = {}
+        self.archived = set()
         self.channels = {}
         self.members = {}
         self.messages = {}
@@ -211,7 +212,14 @@ def _install(monkeypatch, world, real_aiohttp=False):
                 if uid in world.encrypted and stored is not None:
                     stored = "enc:" + json.dumps(stored)
                 settings = Settings({"ui": {}, "functions": {"valves": {FID: stored}}}) if stored else None
-                users.append(SimpleNamespace(id=uid, name=world.names.get(uid, uid), settings=settings))
+                users.append(
+                    SimpleNamespace(
+                        id=uid,
+                        name=world.names.get(uid, uid),
+                        settings=settings,
+                        archived_at=1767225600 if uid in world.archived else None,
+                    )
+                )
             return users
 
     class Channels:
@@ -435,7 +443,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.5.0"
+    assert manifest["version"] == "1.5.1"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -727,6 +735,15 @@ def test_group_channel_message_reaches_other_members(world, fn):
     assert payload["a"] == "Alice"
     assert payload["b"] == "Hi @Bob, see this"
     assert payload["g"] == "channel:ch1"
+
+
+def test_an_archived_member_hears_of_nothing(world, fn):
+    # Open WebUI 0.14.1 keeps an archived account's memberships and stored
+    # valves; it cannot sign in, so its devices hear of nothing.
+    devices = channel_world(world, members=("a", "b", "c", "d"))
+    world.archived.add("b")
+    dispatch(fn, **posted(world))
+    assert sorted(post.url for post in world.posts) == sorted([devices["c"].endpoint, devices["d"].endpoint])
 
 
 def test_muted_members_hear_of_messages_that_mention_them(world, fn):
