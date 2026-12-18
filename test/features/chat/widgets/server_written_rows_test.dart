@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/server_written_rows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -111,6 +113,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Thread'));
     check(threads).deepEquals(['chat-sub-1']);
+  });
+
+  testWidgets('a screen reader opens Thread with its own tap', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final threads = <String>[];
+    await _pump(
+      tester,
+      ServerWrittenRows(
+        rows: serverWrittenRows(_user(_report, serverWritten: 'subagent'))!,
+        onOpenChat: (row) => threads.add(row.chatId!),
+      ),
+    );
+    await tester.tap(find.textContaining('Sub-agent finished'));
+    await tester.pumpAndSettle();
+
+    final node = tester.getSemantics(find.bySemanticsLabel('Thread'));
+    check(node.getSemanticsData().hasAction(SemanticsAction.tap)).isTrue();
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    check(threads).deepEquals(['chat-sub-1']);
+    semantics.dispose();
   });
 
   testWidgets('a report opens from the keyboard', (tester) async {

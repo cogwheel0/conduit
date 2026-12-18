@@ -197,7 +197,9 @@ class _Link extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      // The glyph is left unread, so the node carries the tap itself.
       excludeSemantics: true,
+      onTap: onTap,
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         actions: <Type, Action<Intent>>{
