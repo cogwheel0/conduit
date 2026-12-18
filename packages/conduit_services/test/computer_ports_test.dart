@@ -28,7 +28,11 @@ void main() {
   late TerminalsService terminals;
   late ComputerRpcService computer;
 
-  Future<void> start({String? version, bool browser = true}) async {
+  Future<void> start({
+    String? version,
+    bool browser = true,
+    bool late = false,
+  }) async {
     server = await _Server.start(browser: browser);
     addTearDown(server.close);
     final api = ApiService(
@@ -53,7 +57,10 @@ void main() {
               ServerConfig(id: 'home', name: 'Home', url: server.url),
         ),
         backendConfigProvider.overrideWith(
-          () => _Config(BackendConfig(version: version, serverId: 'home')),
+          () => _Config(
+            BackendConfig(version: version, serverId: 'home'),
+            late: late,
+          ),
         ),
       ],
     );
@@ -97,6 +104,15 @@ void main() {
     }
   });
 
+  test('a port opens in the Computer view when the server version is read '
+      'only after sign-in', () async {
+    await start(version: '0.14.2', late: true);
+    final attached = await terminals.attach(
+      const TerminalAttach(serverId: 'bench'),
+    );
+    check(attached.portsOpenIn).equals(TerminalPortsOpen.computer);
+  });
+
   test("a port opens a new tab at its address in the machine's browser, "
       "in the terminal's own scope", () async {
     await start(version: '0.14.2');
@@ -119,8 +135,22 @@ void main() {
     // The pane's scope is no saved chat, so its browser names none.
     check(server.sessionIds.toSet()).deepEquals({null});
 
-    final tabs = await computer.tabs('', terminalHandle: handle);
-    check(tabs.tabs.map((t) => t.id)).deepEquals(['tab-new']);
+    // The same port again watches the same tab: none is made.
+    await computer.close(view.handle!);
+    final again = await computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+        port: 5173,
+      ),
+    );
+    check(again.tabId).equals('tab-new');
+    check(server.created).length.equals(1);
+
+    // Open Terminal 0.19 lists no tabs; the call still goes to the handle's
+    // machine.
+    await check(computer.tabs('', terminalHandle: handle)).throws<RpcError>();
+    check(server.browserRequests).contains('browser/tabs');
     await computer.closeTab(
       ComputerTabRef(terminalHandle: handle, tabId: 'tab-new'),
     );
@@ -182,12 +212,18 @@ void main() {
 }
 
 final class _Config extends BackendConfigNotifier {
-  _Config(this._config);
+  _Config(this._config, {this.late = false});
 
   final BackendConfig _config;
 
+  /// Nothing until refreshed, as a first sign-in's cache has.
+  final bool late;
+
   @override
-  Future<BackendConfig?> build() async => _config;
+  Future<BackendConfig?> build() async => late ? null : _config;
+
+  @override
+  Future<void> refresh() async => state = AsyncData(_config);
 }
 
 /// Open WebUI with one machine ("bench"), and a direct terminal of the
@@ -250,21 +286,13 @@ final class _Server {
           'features': <String, dynamic>{'terminal': true, 'browser': browser},
         },
         ('GET', 'files/cwd') => <String, dynamic>{'cwd': '/home/bench'},
-        ('GET', 'browser/tabs') => <String, dynamic>{
-          'tabs': [
-            for (final id in created.isEmpty ? const <String>[] : ['tab-new'])
-              if (!closed.contains(id))
-                <String, dynamic>{
-                  'session_id': id,
-                  'url': 'http://localhost:5173/',
-                },
-          ],
-        },
         ('POST', 'browser/sessions') => () {
           created.add(jsonDecode(text));
           return <String, dynamic>{..._tab('tab-new'), 'mode': 'proxy'};
         }(),
-        ('PATCH', 'browser/sessions/tab-new') => _tab('tab-new'),
+        ('GET' || 'PATCH', 'browser/sessions/tab-new')
+            when !closed.contains('tab-new') =>
+          _tab('tab-new'),
         ('DELETE', 'browser/sessions/tab-new') => () {
           closed.add('tab-new');
           return <String, dynamic>{};

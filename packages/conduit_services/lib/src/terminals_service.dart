@@ -23,6 +23,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'event_bus.dart';
+import 'settled.dart';
 import 'terminal_model_scope.dart';
 
 /// The chat scope the terminal page uses when no chat is open, as mobile's
@@ -237,6 +238,7 @@ final class TerminalsService {
     }
     final service = _service();
     final features = await service.getFeatures(server, sessionScopeId: scope);
+    final portProxy = !server.isSystem || await _systemPortProxy();
     final supported = features.terminal;
     final cwd = supported
         ? await _guard(() => service.getCwd(server, sessionScopeId: scope))
@@ -254,7 +256,7 @@ final class TerminalsService {
     _handles[handle] = _Handle(server, scope, features);
     final opening = terminalPortOpening(
       isDirect: server.isDirect,
-      portProxy: _container.read(systemTerminalPortProxyProvider),
+      portProxy: portProxy,
       browserFeature: features.browser,
     );
     return TerminalAttached(
@@ -267,6 +269,28 @@ final class TerminalsService {
         TerminalPortOpening.listed => TerminalPortsOpen.listed,
       },
     );
+  }
+
+  /// Whether the server's machines still have its port proxy, from the
+  /// server's version once read. On a fresh sign-in nothing may have read
+  /// it yet, and an unknown version keeps the proxy, which Open WebUI 0.14.2
+  /// refuses: so it is read again once.
+  Future<bool> _systemPortProxy() async {
+    try {
+      await readSettled(_container, backendConfigProvider.future);
+    } on Object {
+      // Unknown, then.
+    }
+    final config = _container.read(backendConfigProvider).asData?.value;
+    final active = _container.read(activeServerProvider).asData?.value?.id;
+    if (config?.version == null || config?.serverId != active) {
+      try {
+        await _container.read(backendConfigProvider.notifier).refresh();
+      } on Object {
+        // Still unknown: the proxy answers for itself.
+      }
+    }
+    return _container.read(systemTerminalPortProxyProvider);
   }
 
   _Handle _handle(String handle) =>

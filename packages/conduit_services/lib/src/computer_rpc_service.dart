@@ -70,6 +70,10 @@ final class ComputerRpcService {
   final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
   final Map<String, _View> _views = <String, _View>{};
+
+  /// The browser tab made for a port, by terminal and port, to watch again
+  /// while it is still there.
+  final Map<String, String> _portTabs = <String, String>{};
   final Random _random = Random.secure();
   bool _disposed = false;
 
@@ -223,7 +227,15 @@ final class ComputerRpcService {
     try {
       connection = await _guard<ComputerConnection?>(() {
         final port = request.port;
-        if (port != null) return service.openBrowserAt(port);
+        if (port != null) {
+          return service
+              .openBrowserAt(port, known: _portTabs[_portKey(request)])
+              .then((connection) {
+                final tab = connection.browserSession?.id;
+                if (tab != null) _portTabs[_portKey(request)] = tab;
+                return connection;
+              });
+        }
         if (surface == ComputerSurface.browser && request.newTab) {
           return service.createBrowserTab();
         }
@@ -287,6 +299,14 @@ final class ComputerRpcService {
     );
   }
 
+  static String _portKey(ComputerOpen request) {
+    final handle = request.terminalHandle?.trim() ?? '';
+    final terminal = handle.isNotEmpty
+        ? 'terminal:$handle'
+        : 'chat:${request.chatId}';
+    return '$terminal:${request.port}';
+  }
+
   Future<ComputerTabs> tabs(String chatId, {String? terminalHandle}) async {
     final account = _session();
     final service = await _require(chatId, terminalHandle);
@@ -347,6 +367,7 @@ final class ComputerRpcService {
   Future<void> _closeViews() async {
     final views = _views.values.toList();
     _views.clear();
+    _portTabs.clear();
     for (final view in views) {
       await view.close();
     }

@@ -163,22 +163,27 @@ class ComputerService {
       ? null
       : Uri(scheme: 'http', host: 'localhost', port: port, path: '/');
 
-  /// Watches the browser tab at [port]'s [portAddress]: the tab already
-  /// there is selected as [selectBrowserTab] does, else one is made there as
-  /// [createBrowserTab] makes one. No other tab is navigated, since the agent
-  /// may be using it. Throws [ArgumentError] for a port outside 1-65535.
-  Future<ComputerConnection> openBrowserAt(int port) async {
+  /// Watches the browser tab at [port]'s [portAddress]: [known], the tab
+  /// made for the port before, while it is still there, else a new one made
+  /// there as [createBrowserTab] makes one. No other tab is navigated, since
+  /// the agent may be using it. Tabs are not listed: Open Terminal 0.19 has
+  /// no listing, and every version answers for a tab by its id. Throws
+  /// [ArgumentError] for a port outside 1-65535.
+  Future<ComputerConnection> openBrowserAt(int port, {String? known}) async {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
-    for (final tab in await browserTabs()) {
-      if (!_atAddress(tab.url, address)) continue;
+    if (known != null && known.isNotEmpty) {
       try {
-        return await selectBrowserTab(tab.id);
+        final session = ComputerBrowserSession.fromJson(
+          await _json('browser/sessions/${Uri.encodeComponent(known)}'),
+        );
+        if (_atAddress(session.url, address)) {
+          return await _connectBrowser(session);
+        }
       } on DioException catch (error) {
-        // Closed since the listing: make a new one.
+        // Closed since: make a new one.
         if (error.response?.statusCode != 404) rethrow;
       }
-      break;
     }
     return createBrowserTab(url: address.toString());
   }

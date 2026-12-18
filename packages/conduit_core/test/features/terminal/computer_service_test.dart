@@ -329,36 +329,42 @@ void main() {
     }
   });
 
-  test('a port watches the tab at its address, else makes one there', () async {
-    const chrome =
-        '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"';
-    // Only the last tab is at the port; the others merely mention it.
-    for (final (tabs, method) in [
+  test('a port watches the tab made for it while it is still there, else '
+      'makes one there, without listing tabs', () async {
+    // Open Terminal 0.19 has no tab listing; a tab is asked for by its id.
+    for (final (known, url, status, methods) in [
+      ('t3', 'http://localhost:5173/docs', 200, ['GET', 'PATCH']),
+      // Gone elsewhere, or only mentioning the port: a new tab.
       (
-        '{"session_id":"t1","url":"https://evil.example/http://localhost:5173/"},'
-            '{"session_id":"t2","url":"http://localhost:51730/"},'
-            '{"session_id":"t3","url":"http://localhost:5173/docs"}',
-        'GET',
+        't3',
+        'https://evil.example/http://localhost:5173/',
+        200,
+        ['GET', 'POST', 'PATCH'],
       ),
-      ('{"session_id":"t1","url":"https://localhost:5173/"}', 'POST'),
+      ('t3', 'http://localhost:51730/', 200, ['GET', 'POST', 'PATCH']),
+      ('t3', '', 404, ['GET', 'POST', 'PATCH']),
+      (null, '', 200, ['POST', 'PATCH']),
     ]) {
       requests.clear();
-      respond = (request) async => request.response.write(
-        request.uri.path.endsWith('/tabs')
-            ? '{"tabs":[$tabs]}'
-            : '{"id":"t3",$chrome}',
-      );
-      final connection = await service.openBrowserAt(5173);
-      expect(connection.browserSession!.id, 't3');
-      expect(requests.map((request) => request.method), [
-        'GET',
-        method,
-        'PATCH',
-      ]);
-      if (method == 'POST') {
-        expect(requests[1].data, {'url': 'http://localhost:5173/'});
+      respond = (request) async {
+        final known = request.method == 'GET';
+        if (known && status != 200) {
+          request.response.statusCode = status;
+          return;
+        }
+        final made = request.method == 'POST';
+        request.response.write(
+          '{"id":"${made ? 'new-tab' : 't3'}","url":"$url",'
+          '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
+        );
+      };
+      final connection = await service.openBrowserAt(5173, known: known);
+      expect(requests.map((request) => request.method), methods, reason: url);
+      final post = requests.where((request) => request.method == 'POST');
+      if (post.isEmpty) {
+        expect(connection.browserSession!.id, 't3');
       } else {
-        expect(requests[1].path, '/nested/browser/sessions/t3');
+        expect(post.single.data, {'url': 'http://localhost:5173/'});
       }
     }
   });
