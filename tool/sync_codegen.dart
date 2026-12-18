@@ -195,7 +195,7 @@ Map<String, String> computeInputHashes(
   final sdk = sdkVersion ?? _toolchainVersion();
   final pubFiles = [
     'pubspec.yaml',
-    'pubspec.lock',
+    if (includeGeneratedOutputs) 'pubspec.lock',
     '.gitmodules',
     for (final m in workspace.dependencies.keys)
       if (m != appMember) '$m/pubspec.yaml',
@@ -420,13 +420,29 @@ Future<void> main(List<String> args) async {
   final nextStamp = Map<String, String>.from(savedHashes);
 
   if (plan.pubGet) {
+    final preManifests = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )['pub'];
     if (!await _run('flutter pub get', const ['flutter', 'pub', 'get'], root)) {
       exitCode = 1;
       return;
     }
-    // Replan after pub get so any pubspec.lock update triggers affected codegen.
+    // Capture the candidate pub hash before validating manifest stability, and
+    // replan so any pubspec.lock change triggers affected codegen.
     inputHashes = computeInputHashes(root, workspace, codegenOrder);
-    nextStamp['pub'] = inputHashes['pub']!;
+    final postManifests = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )['pub'];
+    if (preManifests == postManifests &&
+        File(p.join(root, '.dart_tool', 'package_config.json')).existsSync()) {
+      nextStamp['pub'] = inputHashes['pub']!;
+    }
     plan = buildPlan(inputHashes);
   }
   if (plan.genL10n) {
@@ -440,6 +456,8 @@ Future<void> main(List<String> args) async {
       exitCode = 1;
       return;
     }
+    final candidateHash =
+        computeInputHashes(root, workspace, codegenOrder)['l10n']!;
     final postSources = computeInputHashes(
       root,
       workspace,
@@ -447,8 +465,7 @@ Future<void> main(List<String> args) async {
       includeGeneratedOutputs: false,
     )['l10n'];
     if (preSources == postSources && missingL10nOutputs(root).isEmpty) {
-      nextStamp['l10n'] =
-          computeInputHashes(root, workspace, codegenOrder)['l10n']!;
+      nextStamp['l10n'] = candidateHash;
     }
   }
   for (final pkg in plan.codegenPackages) {
@@ -469,6 +486,8 @@ Future<void> main(List<String> args) async {
       exitCode = 1;
       return;
     }
+    final candidateHash =
+        computeInputHashes(root, workspace, codegenOrder)[key]!;
     final postSources = computeInputHashes(
       root,
       workspace,
@@ -476,7 +495,7 @@ Future<void> main(List<String> args) async {
       includeGeneratedOutputs: false,
     )[key];
     if (preSources == postSources && missingGeneratedParts(dir).isEmpty) {
-      nextStamp[key] = computeInputHashes(root, workspace, codegenOrder)[key]!;
+      nextStamp[key] = candidateHash;
     }
   }
 
