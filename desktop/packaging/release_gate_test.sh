@@ -82,6 +82,7 @@ printf 'synthetic dSYMs zip' >"$r/Conduit-1.3.0-dSYMs.zip"
 printf 'synthetic installer 1.3.0' >"$r/Conduit-1.3.0-windows-x64-setup.exe"
 printf 'synthetic deb' >"$r/conduit-desktop_1.3.0-1_amd64.deb"
 printf 'synthetic rpm' >"$r/conduit-desktop-1.3.0-1.x86_64.rpm"
+printf 'synthetic appimage' >"$r/Conduit-1.3.0-x86_64.AppImage"
 for os in Windows Linux; do
   lower="$(printf '%s' "$os" | tr A-Z a-z)"
   printf '# Third-party notices: Conduit Desktop for %s\n\nA synthetic licence list.\n' "$os" \
@@ -137,7 +138,7 @@ windows_sums() {
 }
 linux_sums() {
   write_sums "$1" SHA256SUMS-linux.txt conduit-desktop_1.3.0-1_amd64.deb \
-    conduit-desktop-1.3.0-1.x86_64.rpm appcast-linux.xml THIRD_PARTY_NOTICES-linux.md
+    conduit-desktop-1.3.0-1.x86_64.rpm Conduit-1.3.0-x86_64.AppImage appcast-linux.xml THIRD_PARTY_NOTICES-linux.md
 }
 mac_feed "$r/appcast.xml" "$r/Conduit-1.3.0.dmg" "$tmp/key-mac.der" || fail "the Mac feed could not be made"
 winlinux_feed "$r/appcast-windows.xml" windows "$tmp/key-windows.der" 1.3.0 \
@@ -158,6 +159,7 @@ says "it says the release is complete" "passes desktop-v1.3.0"
 for f in Conduit-1.3.0.dmg Conduit-1.3.0-dSYMs.zip appcast.xml SHA256SUMS.txt \
   Conduit-1.3.0-windows-x64-setup.exe appcast-windows.xml THIRD_PARTY_NOTICES-windows.md \
   SHA256SUMS-windows.txt conduit-desktop_1.3.0-1_amd64.deb conduit-desktop-1.3.0-1.x86_64.rpm \
+  Conduit-1.3.0-x86_64.AppImage \
   appcast-linux.xml THIRD_PARTY_NOTICES-linux.md SHA256SUMS-linux.txt; do
   d="$(fresh)"
   mkdir -p "$d.aside" && mv "$d/$f" "$d.aside/"
@@ -183,6 +185,11 @@ d="$(fresh)"
 write_sums "$d" SHA256SUMS-linux.txt conduit-desktop_1.3.0-1_amd64.deb appcast-linux.xml THIRD_PARTY_NOTICES-linux.md
 expect 1 "a checksum file that leaves the .rpm out is refused" gate --dir "$d"
 says "and the refusal says so" "SHA256SUMS-linux.txt does not list conduit-desktop-1.3.0-1.x86_64.rpm"
+d="$(fresh)"
+write_sums "$d" SHA256SUMS-linux.txt conduit-desktop_1.3.0-1_amd64.deb \
+  conduit-desktop-1.3.0-1.x86_64.rpm appcast-linux.xml THIRD_PARTY_NOTICES-linux.md
+expect 1 "a checksum file that leaves the AppImage out is refused" gate --dir "$d"
+says "and the refusal says so" "SHA256SUMS-linux.txt does not list Conduit-1.3.0-x86_64.AppImage"
 d="$(fresh)"
 write_sums "$d" SHA256SUMS-windows.txt Conduit-1.3.0-windows-x64-setup.exe appcast-windows.xml \
   THIRD_PARTY_NOTICES-windows.md appcast-linux.xml
@@ -290,6 +297,7 @@ expect 2 "a beta version is refused before anything is checked" \
 expect 0 "assets names the Linux files" "$here/release_gate.sh" assets --os linux --version 1.3.0
 if [ "$(cat "$tmp/out.txt")" = "conduit-desktop_1.3.0-1_amd64.deb
 conduit-desktop-1.3.0-1.x86_64.rpm
+Conduit-1.3.0-x86_64.AppImage
 appcast-linux.xml
 THIRD_PARTY_NOTICES-linux.md
 SHA256SUMS-linux.txt" ]; then

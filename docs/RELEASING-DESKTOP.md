@@ -16,10 +16,12 @@ GitHub release. There are no beta releases; a `-beta.N` tag is refused.
   installer for x64 Windows 10 or later, **unsigned** for now (the release
   notes say how to get past SmartScreen). It updates itself through
   WinSparkle from its own signed feed.
-- **Linux:** `conduit-desktop_<version>-1_amd64.deb` and
-  `conduit-desktop-<version>-1.x86_64.rpm` (x86_64). The app says when a
+- **Linux:** `conduit-desktop_<version>-1_amd64.deb`,
+  `conduit-desktop-<version>-1.x86_64.rpm` (x86_64) and
+  `Conduit-<version>-x86_64.AppImage`. The app says when a
   newer version is out, from its own signed feed; the package manager
-  installs it.
+  installs the packages, and the AppImage is downloaded from the release
+  page (it carries no updater: a new copy replaces the old).
 
 All or nothing: a draft is complete only once every OS's files and feeds
 are on it and verify, and no feed goes live for a release that lacks any of
@@ -56,7 +58,7 @@ git tag desktop-v1.2.0 && git push origin desktop-v1.2.0
    │    build (no secrets) ─ strip, keep dSYMs ─ import Developer ID into a temporary keychain
    │    ─ sign inside out ─ notarize + staple the app ─ DMG ─ sign, notarize + staple it
    │    ─ verify ─ smoke --launch ─ sign the appcast ─ the Mac's files onto the draft
-   ├─ "notices" ─ "build-windows" (installer) + "build-linux" (.deb, .rpm), no secrets
+   ├─ "notices" ─ "build-windows" (installer) + "build-linux" (.deb, .rpm, AppImage), no secrets
    │    ─ "winlinux-feeds": each OS's feed signed with its own key
    │    ─ "smoke-windows" + "smoke-linux": installed on fresh runners
    │
@@ -316,8 +318,9 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    - `appcast.xml`, the signed Mac feed with the new item on top;
    - `SHA256SUMS.txt`, the Mac files' checksums;
    - `Conduit-1.2.0-windows-x64-setup.exe`, the unsigned Windows installer;
-   - `conduit-desktop_1.2.0-1_amd64.deb` and
-     `conduit-desktop-1.2.0-1.x86_64.rpm`;
+   - `conduit-desktop_1.2.0-1_amd64.deb`,
+     `conduit-desktop-1.2.0-1.x86_64.rpm` and
+     `Conduit-1.2.0-x86_64.AppImage`;
    - `appcast-windows.xml` and `appcast-linux.xml`, each OS's signed feed
      with the new item on top;
    - `THIRD_PARTY_NOTICES-windows.md` and `THIRD_PARTY_NOTICES-linux.md`,
@@ -333,7 +336,8 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    About shows the version. On a clean Windows VM, the installer passes
    SmartScreen with More info › Run anyway, the app starts and About shows
    the version; on Ubuntu and Fedora VMs, the .deb and the .rpm install
-   with the package manager and the app starts. (The install smokes did
+   with the package manager and the app starts; the AppImage runs too
+   (`./Conduit-1.2.0-x86_64.AppImage`). (The install smokes did
    this on fresh runners; a VM is a real desktop.) Add anything worth saying
    to the release notes.
 5. **Publish** it, only once it has its release notes (the gate passed on

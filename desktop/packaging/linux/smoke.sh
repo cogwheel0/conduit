@@ -3,8 +3,21 @@
 #
 #   desktop/packaging/linux/smoke.sh [--update-feed DIR [--update-feed-port N]] PACKAGE.deb [WORK]
 #       (Debian or Ubuntu, with sudo; CI's install smoke, or a test VM)
+#   desktop/packaging/linux/smoke.sh [--update-feed DIR [--update-feed-port N]] --appimage IMAGE [WORK]
+#       (no root: the image is extracted, never run setuid or via FUSE)
 #   desktop/packaging/linux/smoke.sh --container PACKAGE.deb|PACKAGE.rpm
 #       (as root in a clean distribution container)
+#
+# With an AppImage:
+# 1. Extracts it (--appimage-extract; no FUSE, no install), and checks the
+#    layout: AppRun, the desktop entry and the icon at the root, the app,
+#    its daemon and the notices inside, the per-size hicolor icons, and that
+#    every library the binaries need resolves with the bundled ones
+#    (LD_LIBRARY_PATH at the image's usr/lib, as AppRun sets it).
+# 2. The extracted app refuses the test harness's flags (exit 64), and runs
+#    its --smoke pass exactly as a .deb's install does (Xvfb, its own
+#    keyring, the WM_CLASS check, no conduitd left). Install, removal and
+#    the default-app checks don't apply: nothing is installed.
 #
 # With a .deb:
 # 1. Installs it with apt (which resolves its dependencies), and checks the
@@ -56,12 +69,24 @@ notices=/usr/share/doc/conduit-desktop/THIRD_PARTY_NOTICES.md
 icon_sizes="16 24 32 48 64 128 256 512"
 installed=("$app_dir" /usr/bin/conduit-desktop "$entry" "$notices")
 for n in $icon_sizes; do installed+=("/usr/share/icons/hicolor/${n}x$n/apps/conduit-desktop.png"); done
+# The binary the app checks invoke (the install's /usr/bin link, or the
+# extracted image's), and where the bundled libraries live for ldd
+# (empty for a system install, like AppRun's LD_LIBRARY_PATH).
+app_binary=/usr/bin/conduit-desktop
+ldd_path=""
 
 # Every library the package's binaries need is found.
 libraries_resolve() {
-  local f missing=""
-  for f in "$app" "$daemon" "$app_dir"/conduitd/lib/*.so*; do
-    missing+="$(ldd "$f" | awk -v f="$f" '/not found/ {print "  " f ": " $1}')"
+  local f missing="" daemon_lib_dir
+  daemon_lib_dir="$(cd "$(dirname "$daemon")/.." && pwd)/lib"
+  local libs=("$app" "$daemon")
+  if [ -d "$daemon_lib_dir" ]; then
+    for f in "$daemon_lib_dir"/*.so*; do [ -e "$f" ] && libs+=("$f"); done
+  fi
+  for f in "${libs[@]}"; do
+    local out
+    out="$(LD_LIBRARY_PATH="${ldd_path:+$ldd_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}" ldd "$f" 2>&1 || true)"
+    missing+="$(printf '%s\n' "$out" | awk -v f="$f" '/not found/ {print "  " f ": " $1}')"
   done
   [ -z "$missing" ] || die "libraries not found:
 $missing"
@@ -102,7 +127,7 @@ refuses_harness_flags() {
   for flag in --e2e --capture --probe --fixture --chat-fixture; do
     status=0
     CONDUIT_FLAVOR=dev CONDUIT_USER_DATA="$scratch/user-data" CONDUIT_LOGS="$scratch/logs" \
-      timeout 20 /usr/bin/conduit-desktop "$flag" x >/dev/null 2>&1 || status=$?
+      timeout 20 "$app_binary" "$flag" x >/dev/null 2>&1 || status=$?
     [ "$status" = 64 ] || die "$flag x: exit $status, not 64 (a build without the test harness refuses it)"
   done
   log "refuses --e2e, --capture, --probe, --fixture, --chat-fixture (exit 64)"
@@ -221,18 +246,58 @@ if [ "${1:-}" = --container ]; then
   exit 0
 fi
 
-package="${1:?usage: smoke.sh PACKAGE.deb [WORK] | --container PACKAGE}"
-case "$package" in
-  *.deb) ;;
-  *) die "the full smoke installs a .deb (an .rpm: --container)" ;;
-esac
-package="$(cd "$(dirname "$package")" && pwd)/$(basename "$package")"
-work="${2:-$(mktemp -d "${TMPDIR:-/tmp}/conduit-smoke.XXXXXX")}"
-mkdir -p "$work"
-work="$(cd "$work" && pwd)"
+mode=deb
+if [ "${1:-}" = --appimage ]; then
+  mode=appimage
+  image="${2:?usage: smoke.sh [--update-feed DIR [--update-feed-port N]] --appimage IMAGE [WORK]}"
+  case "$image" in
+    *.AppImage) ;;
+    *) die "not an AppImage: $image" ;;
+  esac
+  image="$(cd "$(dirname "$image")" && pwd)/$(basename "$image")"
+  work="${3:-$(mktemp -d "${TMPDIR:-/tmp}/conduit-smoke.XXXXXX")}"
+  mkdir -p "$work"
+  work="$(cd "$work" && pwd)"
+  [ -x "$image" ] || chmod u+x "$image"
+  root="$work/AppDir"
+  log "extracting $(basename "$image") (no FUSE, no install)"
+  (cd "$work" && "$image" --appimage-extract >/dev/null)
+  mv "$work/squashfs-root" "$root"
+  app_dir="$root/usr"
+  app="$root/usr/bin/conduit-desktop"
+  daemon="$root/usr/bin/conduitd/bin/conduitd"
+  entry="$root/usr/share/applications/conduit-desktop.desktop"
+  lib_notices="$root/usr/bin/THIRD_PARTY_NOTICES.md"
+  app_binary="$app"
+  ldd_path="$root/usr/lib"
+  [ -x "$root/AppRun" ] || die "the AppDir has no executable AppRun"
+  [ -x "$app" ] || die "the AppDir carries no conduit-desktop at usr/bin/"
+  [ -x "$daemon" ] || die "the AppDir carries no conduitd at usr/bin/conduitd/bin/"
+  [ -f "$root/usr/bin/conduitd/model_logos/catalog.json" ] || die "the AppDir carries no model logo catalog"
+  [ -f "$root/conduit-desktop.desktop" ] || die "no desktop file at the AppDir root"
+  [ -f "$root/conduit-desktop.png" ] || die "no icon at the AppDir root"
+  if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$entry"; fi
+  [ -f "$lib_notices" ] || die "no third-party notices beside the app"
+  [ "$(head -n 1 "$lib_notices")" = "# Third-party notices: Conduit Desktop for Linux" ] ||
+    die "$lib_notices is not the Linux third-party notices"
+  for n in $icon_sizes; do
+    [ -f "$root/usr/share/icons/hicolor/${n}x${n}/apps/conduit-desktop.png" ] || die "no ${n}x${n} icon"
+  done
+  libraries_resolve
+  log "the AppImage's layout and bundled libraries check out"
+else
+  package="${1:?usage: smoke.sh PACKAGE.deb [WORK] | --container PACKAGE}"
+  case "$package" in
+    *.deb) ;;
+    *) die "the full smoke installs a .deb (an .rpm: --container, an AppImage: --appimage)" ;;
+  esac
+  package="$(cd "$(dirname "$package")" && pwd)/$(basename "$package")"
+  work="${2:-$(mktemp -d "${TMPDIR:-/tmp}/conduit-smoke.XXXXXX")}"
+  mkdir -p "$work"
+  work="$(cd "$work" && pwd)"
 
-# 1. Install.
-command -v gio >/dev/null || die "the default-app check needs gio (libglib2.0-bin)"
+  # 1. Install.
+  command -v gio >/dev/null || die "the default-app check needs gio (libglib2.0-bin)"
 command -v update-desktop-database >/dev/null ||
   die "the default-app check needs update-desktop-database (desktop-file-utils)"
 [ -f /usr/share/mime/packages/freedesktop.org.xml ] ||
@@ -258,12 +323,13 @@ for n in $icon_sizes; do
   [ -f "/usr/share/icons/hicolor/${n}x$n/apps/conduit-desktop.png" ] || die "no ${n}x$n icon"
 done
 log "the /usr/bin link, the desktop entry (conduit:// registered) and the icons"
-same_default_apps "$mime_root" "$defaults_before" "installing the package"
-log "no file type the app opens has another default app (Conduit stays in Open With)"
-libraries_resolve
-has_notices
+  same_default_apps "$mime_root" "$defaults_before" "installing the package"
+  log "no file type the app opens has another default app (Conduit stays in Open With)"
+  libraries_resolve
+  has_notices
+fi
 
-# 2. The installed app.
+# 2. The app.
 refuses_harness_flags "$work/harness-check"
 log "the app's --smoke pass (profile in $work/smoke)"
 mkdir -p "$work/smoke"
@@ -314,7 +380,7 @@ env -u CONDUITD_PATH XDG_RUNTIME_DIR="$work/runtime" \
     # portal the session starts, may show a window first. Emptied first, so
     # a reused WORK never offers what an earlier run saw.
     : >"$3"
-    /usr/bin/conduit-desktop --smoke "$1" &
+    LD_LIBRARY_PATH="$6" "$5" --smoke "$1" &
     app=$!
     while kill -0 "$app" 2>/dev/null && ! grep -qx "$4 $4" "$3"; do
       { cat "$3"; xwininfo -root -tree 2>/dev/null |
@@ -322,7 +388,7 @@ env -u CONDUITD_PATH XDG_RUNTIME_DIR="$work/runtime" \
       mv "$3.next" "$3"
       sleep 0.2
     done
-    wait "$app"' sh "$report" "$keyring_data" "$work/smoke/wm-class" "$wm_class" >"$work/smoke/run.log" 2>&1 ||
+    wait "$app"' sh "$report" "$keyring_data" "$work/smoke/wm-class" "$wm_class" "$app_binary" "$ldd_path" >"$work/smoke/run.log" 2>&1 ||
   status=$?
 if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi
 case "$status" in
@@ -332,6 +398,14 @@ case "$status" in
     die "the smoke's keyring didn't store and find a secret without a prompt (secret-tool)"
     ;;
 esac
+# A renderer that can't reach a GPU shows up in the app's log long before
+# the WM_CLASS check has something to find: name it, not a timeout. The
+# bundled image must never shadow the host's GPU stack (see appimage.sh).
+if [ -f "$work/smoke/logs/conduit-desktop.log" ] &&
+  grep -q 'Failed to create surface' "$work/smoke/logs/conduit-desktop.log"; then
+  tail -n 40 "$work/smoke/logs/conduit-desktop.log" >&2
+  die "the renderer couldn't create a GPU surface (see the log above)"
+fi
 cat "$report" 2>/dev/null || true
 if [ "$status" != 0 ] || [ "$(tail -n 1 "$report" 2>/dev/null)" != "SMOKE passed" ] ||
   grep -q '^SMOKE FAILED' "$report" 2>/dev/null; then
@@ -341,7 +415,7 @@ if [ "$status" != 0 ] || [ "$(tail -n 1 "$report" 2>/dev/null)" != "SMOKE passed
   done
   die "the app's smoke pass failed (exit $status)"
 fi
-# Started through the /usr/bin link, the app found conduitd beside its own
+# Started from the packaged folder, the app found conduitd beside its own
 # binary: only a packaged release build runs in the production flavour.
 grep -q 'Conduit Desktop .* (Production), userData ' "$work/smoke/logs/conduit-desktop.log" ||
   die "the installed app didn't run in the production flavour (it found no packaged conduitd)"
@@ -361,17 +435,21 @@ for proc in /proc/[0-9]*; do
 done
 log "smoke passed; no conduitd left"
 
-# 3. Remove.
-keep="${XDG_DATA_HOME:-$HOME/.local/share}/conduit/smoke-keep.txt"
-mkdir -p "$(dirname "$keep")"
-printf 'removing the package keeps the user data\n' >"$keep"
-log "removing conduit-desktop"
-sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq conduit-desktop >/dev/null
-none_left
-if grep -q 'conduit-desktop\.desktop' /usr/share/applications/mimeinfo.cache 2>/dev/null; then
-  die "mimeinfo.cache still lists conduit-desktop.desktop"
+if [ "$mode" = deb ]; then
+  # 3. Remove.
+  keep="${XDG_DATA_HOME:-$HOME/.local/share}/conduit/smoke-keep.txt"
+  mkdir -p "$(dirname "$keep")"
+  printf 'removing the package keeps the user data\n' >"$keep"
+  log "removing conduit-desktop"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq conduit-desktop >/dev/null
+  none_left
+  if grep -q 'conduit-desktop\.desktop' /usr/share/applications/mimeinfo.cache 2>/dev/null; then
+    die "mimeinfo.cache still lists conduit-desktop.desktop"
+  fi
+  same_default_apps "$mime_root" "$defaults_before" "removing the package"
+  [ -f "$keep" ] || die "removing the package removed the user's data ($keep)"
+  log "removed: no files left, conduit:// unregistered, the default apps as before; the user data stays"
+else
+  log "the AppImage was extracted to $work, nothing was installed; nothing to remove"
 fi
-same_default_apps "$mime_root" "$defaults_before" "removing the package"
-[ -f "$keep" ] || die "removing the package removed the user's data ($keep)"
-log "removed: no files left, conduit:// unregistered, the default apps as before; the user data stays"
 log "smoke passed"

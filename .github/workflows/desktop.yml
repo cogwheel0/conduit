@@ -765,7 +765,8 @@ jobs:
               sudo apt-get install -y --no-install-recommends \
                 libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
                 libwayland-dev libfontconfig-dev libfreetype-dev \
-                dpkg-dev desktop-file-utils lintian rpm rpmlint
+                dpkg-dev desktop-file-utils lintian rpm rpmlint \
+                patchelf libvulkan1
               df -h / | tail -1
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
@@ -817,7 +818,7 @@ jobs:
                 { echo "::error::the refused build moved or staged something"; exit 1; }
       # Its update notice reads the rehearsal's feed on 127.0.0.1 (the install
       # smoke serves it), checked with the update-feeds job's throwaway key.
-      - name: Build the .deb and the .rpm
+      - name: Build the .deb, the .rpm and the AppImage
         env:
           UPDATE_KEY: ${{ needs.update-feeds.outputs.linux-key }}
         run: >-
@@ -825,6 +826,7 @@ jobs:
           --notices notices/linux/THIRD_PARTY_NOTICES.md
           --update-public-key "$UPDATE_KEY"
           --update-feed-url http://127.0.0.1:8471/appcast-linux.xml
+          --appimage
       # What Debian's and Fedora's linters say, for the record: neither
       # fails the job yet (these packages aren't Debian's or Fedora's own).
       - name: lintian and rpmlint (informational)
@@ -854,12 +856,14 @@ jobs:
           path: |
             desktop/target/linux/Conduit-0.0.0/*.deb
             desktop/target/linux/Conduit-0.0.0/*.rpm
+            desktop/target/linux/Conduit-0.0.0/*.AppImage
           if-no-files-found: error
           retention-days: 5
 
   # On a fresh Ubuntu 24.04: the .deb installed with apt, the app's smoke
   # pass under Xvfb (Mesa's software renderers) with GNOME Keyring as the
-  # Secret Service, and the removal. Then each package in a clean
+  # Secret Service, and the removal. The AppImage is extracted and smoke-
+  # tested the same way (nothing installed). Then each package in a clean
   # container of the oldest Ubuntu, Debian and the newest Fedora: its
   # dependencies alone resolve every library, and the app starts.
   install-linux:
@@ -896,6 +900,12 @@ jobs:
         run: >-
           desktop/packaging/linux/smoke.sh --update-feed feeds/linux --update-feed-port 8471
           dist/*.deb "$RUNNER_TEMP/conduit-smoke"
+      # The AppImage: extracted (no FUSE needed), laid out and smoke-tested
+      # the same way, on the same feed (the build bakes port 8471 in).
+      - name: Smoke the AppImage
+        run: >-
+          desktop/packaging/linux/smoke.sh --update-feed feeds/linux --update-feed-port 8471
+          --appimage dist/*.AppImage "$RUNNER_TEMP/conduit-smoke-appimage"
       - name: The .deb in clean Ubuntu 22.04 and Debian 12
         run: |
           for image in ubuntu:22.04 debian:12; do
@@ -913,7 +923,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: conduit-desktop-linux-smoke-${{ github.sha }}
-          path: ${{ runner.temp }}/conduit-smoke
+          path: |
+            ${{ runner.temp }}/conduit-smoke
+            ${{ runner.temp }}/conduit-smoke-appimage
           retention-days: 5
 
   # Built on D:\ (the workspace's drive), with the C runtime linked in so
