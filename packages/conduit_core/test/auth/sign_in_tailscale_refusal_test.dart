@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kTailscaleNotConnectedMessage;
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import '../support/openwebui_session_tokens.dart';
@@ -61,38 +65,72 @@ void main() {
     check(process.current.error).equals(kTailscaleNotConnectedMessage);
   });
 
-  test('Retry on a kept session\'s connection issue', () async {
-    await device.twoAccounts(a: token);
-    final process = await device.start();
-    process.auth.onAuthIssue();
-    device.server.userFailure = refused;
+  group('Retry on a kept session\'s connection issue', () {
+    late SignOutProcess process;
 
-    await process.auth.retryConnectionIssue();
+    setUp(() async {
+      await device.twoAccounts(a: token);
+      process = await device.start();
+      process.auth.onAuthIssue();
+    });
 
-    check(process.current)
+    void keptWithError(String? error) => check(process.current)
       ..has((it) => it.status, 'status').equals(AuthStatus.error)
       ..has((it) => it.token, 'token').equals(token)
-      ..has((it) => it.error, 'error').equals(kTailscaleNotConnectedMessage);
-  });
+      ..has((it) => it.error, 'error').equals(error);
 
-  test(
-    'a later Retry that fails another way no longer says Tailscale',
-    () async {
-      await device.twoAccounts(a: token);
-      final process = await device.start();
-      process.auth.onAuthIssue();
+    test('says why, until a later Retry is answered another way', () async {
       device.server.userFailure = refused;
       await process.auth.retryConnectionIssue();
-      check(process.current.error).equals(kTailscaleNotConnectedMessage);
+      keptWithError(kTailscaleNotConnectedMessage);
 
       // Tailscale connected meanwhile; the server now fails otherwise.
       device.server.userFailure = StateError('the server failed');
       await process.auth.retryConnectionIssue();
+      keptWithError(null);
+    });
 
-      check(process.current)
-        ..has((it) => it.status, 'status').equals(AuthStatus.error)
-        ..has((it) => it.token, 'token').equals(token)
-        ..has((it) => it.error, 'error').isNull();
-    },
-  );
+    test('stops saying why once the server answers for another user', () async {
+      device.server.userFailure = refused;
+      await process.auth.retryConnectionIssue();
+
+      device.server.userFailure = null;
+      device.server.answerUser = (_) async => User(
+        id: 'user-z',
+        username: 'z',
+        email: 'z@example.test',
+        role: 'user',
+      );
+      await process.auth.retryConnectionIssue();
+      keptWithError(null);
+    });
+
+    test(
+      'says why the latest Retry was refused, whatever answers last',
+      () async {
+        final reached = Completer<void>();
+        final held = Completer<void>();
+        var calls = 0;
+        device.server.answerUser = (_) async {
+          calls++;
+          if (calls == 1) {
+            reached.complete();
+            await held.future;
+            throw StateError('the server failed');
+          }
+          throw DioException(
+            requestOptions: RequestOptions(path: '/api/v1/auths/'),
+            error: refused,
+          );
+        };
+        // Two windows: the first one's answer comes last.
+        final first = process.auth.retryConnectionIssue();
+        await reached.future;
+        await process.auth.retryConnectionIssue();
+        held.complete();
+        await first;
+        keptWithError(kTailscaleNotConnectedMessage);
+      },
+    );
+  });
 }
