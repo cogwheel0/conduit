@@ -82,6 +82,11 @@ class ServerVersionCompat {
   /// port proxy.
   static const String machineBrowserFramesRemovedVersion = '0.14.1';
 
+  /// The first Open WebUI release whose machines serve no port through its
+  /// port proxy (`proxy/…` answers 403): a port opens only in the machine's
+  /// own browser.
+  static const String machinePortProxyRemovedVersion = '0.14.2';
+
   /// The first Open WebUI release that offers the coding agents on its
   /// terminals (Claude Code, Codex, Pi and others) as models.
   static const String terminalAgentsVersion = '0.13.1';
