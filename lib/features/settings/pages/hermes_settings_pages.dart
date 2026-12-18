@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/services/hermes_connection_service.
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleControllerProvider;
 import 'package:conduit_core/models/connection_attempt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -35,6 +37,8 @@ import 'hermes_page_ids.dart';
 import 'tailscale_routing_options.dart';
 
 export 'hermes_page_ids.dart';
+
+part 'hermes_connection_advanced_page.dart';
 
 /// Hermes Agent's page of Settings: whether Hermes is on, the saved
 /// connections (the one in use checked; another is switched to on a tap and
@@ -864,99 +868,6 @@ String _humanizeStatusKey(String key) => key
     .replaceAll('_', ' ')
     .replaceFirstMapped(RegExp('^.'), (match) => match.group(0)!.toUpperCase());
 
-/// A connection's Advanced page: the gateway's access headers, each removed
-/// from its menu, a row adding one; whether to trust a certificate the
-/// device cannot verify; and, for the Responses API, the memory key.
-@visibleForTesting
-NativeSheetDetailConfig buildHermesConnectionAdvancedPage(
-  AppLocalizations l10n, {
-  required String key,
-  required HermesBackendMode mode,
-  required Map<String, String> headers,
-  required bool allowSelfSigned,
-  ServerTailscaleRouting tailscaleRouting = ServerTailscaleRouting.auto,
-  required bool sessionKeyConfigured,
-  bool disabled = false,
-}) {
-  String row(String field, [String? extra]) =>
-      hermesConnectionRowId(field, key, extra);
-  return NativeSheetDetailConfig(
-    id: '$hermesConnectionAdvancedPagePrefix$key',
-    title: l10n.advancedSettings,
-    sections: [
-      NativeSheetSectionConfig(
-        title: l10n.hermesGatewayAccessHeaders,
-        footer: l10n.hermesGatewayAccessHeadersHelp,
-        items: [
-          for (final name in headers.keys)
-            NativeSheetItemConfig(
-              id: '$hermesConnectionAdvancedPagePrefix$key-header-$name',
-              title: name,
-              subtitle: '••••••',
-              sfSymbol: 'list.bullet.rectangle',
-              kind: NativeSheetItemKind.info,
-              rowActions: [
-                NativeSheetRowAction(
-                  id: row('header-remove', name),
-                  label: l10n.removeHeader,
-                  sfSymbol: 'trash',
-                  destructive: true,
-                ),
-              ],
-            ),
-          NativeSheetItemConfig(
-            id: '$hermesConnectionHeaderPagePrefix$key',
-            title: l10n.addHeader,
-            sfSymbol: 'plus.circle',
-            accent: true,
-            disabled:
-                disabled || headers.length >= HermesConfig.maxAccessHeaders,
-          ),
-        ],
-      ),
-      NativeSheetSectionConfig(
-        items: [
-          NativeSheetItemConfig(
-            id: row('self-signed'),
-            title: l10n.allowSelfSignedCertificates,
-            subtitle: l10n.allowSelfSignedCertificatesDescription,
-            sfSymbol: 'lock.open',
-            kind: NativeSheetItemKind.toggle,
-            value: allowSelfSigned,
-            disabled: disabled,
-          ),
-          NativeSheetItemConfig(
-            id: row('tailscale-routing'),
-            title: l10n.tailscaleServerRoutingLabel,
-            sfSymbol: 'network',
-            kind: NativeSheetItemKind.segment,
-            value: tailscaleRouting.storageValue,
-            options: tailscaleServerRoutingOptions(l10n),
-            disabled: disabled,
-          ),
-        ],
-      ),
-      if (mode == HermesBackendMode.responsesApi)
-        NativeSheetSectionConfig(
-          title: l10n.hermesMemoryKeyTitle,
-          footer: l10n.hermesMemoryKeyDescription,
-          items: [
-            NativeSheetItemConfig(
-              id: row('memory-key'),
-              title: l10n.hermesMemoryKeyFieldLabel,
-              sfSymbol: 'brain',
-              kind: NativeSheetItemKind.secureTextField,
-              placeholder: sessionKeyConfigured
-                  ? l10n.hermesConfiguredReplacePlaceholder
-                  : l10n.hermesMemoryKeyPlaceholder,
-              disabled: disabled,
-            ),
-          ],
-        ),
-    ],
-  );
-}
-
 /// The page adding an access header to a connection: its name and value,
 /// checked when Done adds it.
 @visibleForTesting
@@ -1723,6 +1634,10 @@ class HermesSettingsPages extends SettingsPageModule {
       headers: controller.accessHeaders,
       allowSelfSigned: controller.allowSelfSignedCertificates,
       tailscaleRouting: controller.tailscaleRouting,
+      tailscaleInBuild: _ref
+          .read(tailscaleControllerProvider)
+          .status
+          .nativeAvailable,
       sessionKeyConfigured: _saved(editor).sessionKey?.isNotEmpty == true,
       disabled: controller.operation.isBusy,
     );

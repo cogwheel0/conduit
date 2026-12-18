@@ -26,7 +26,11 @@ import 'package:conduit_core/features/visualizations/visualization_recorded.dart
     show recordedVisualizations;
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show isHeldReplyUnresolvedError, isMessageNotSentError;
+    show
+        isHeldReplyUnresolvedError,
+        isMessageNotSentError,
+        isTailscaleNotConnectedError,
+        isTailscaleNotInBuildError;
 import 'package:conduit_core/services/structured_output.dart'
     show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
@@ -300,12 +304,14 @@ final class MessageBlocks {
           // A message its send refused while preparing it.
           : isMessageNotSentError(block.text)
           ? 'messageNotSent'
-          : switch (block.relayFailure) {
-              TetherRelayFailure.interrupted => 'tetherInterrupted',
-              TetherRelayFailure.unavailable => 'tetherUnavailable',
-              TetherRelayFailure.busy => 'tetherBusy',
-              null => appleErrorType(block.text),
-            },
+          // A server set to Always that Tailscale could not reach (#1860).
+          : tailscaleAlwaysErrorType(block.text) ??
+                switch (block.relayFailure) {
+                  TetherRelayFailure.interrupted => 'tetherInterrupted',
+                  TetherRelayFailure.unavailable => 'tetherUnavailable',
+                  TetherRelayFailure.busy => 'tetherBusy',
+                  null => appleErrorType(block.text),
+                },
       hermesError: switch (block.hermes) {
         final surface? => hermesErrorDto(surface),
         null => null,
@@ -825,3 +831,12 @@ List<ChangedFileDto> changedFileDtos(List<HermesDiffFile> files) =>
           ],
         ),
     ];
+
+/// The windows' type for a reply refused because its server is set to
+/// Always use Tailscale (#1860), told by the core's English text; null for
+/// any other error.
+String? tailscaleAlwaysErrorType(String? text) {
+  if (isTailscaleNotConnectedError(text)) return 'tailscaleAlwaysNotConnected';
+  if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
+  return null;
+}

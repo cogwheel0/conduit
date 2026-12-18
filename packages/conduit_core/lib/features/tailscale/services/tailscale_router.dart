@@ -39,10 +39,17 @@ final class TailscaleProxyRoute extends TailscaleRouteDecision {
 /// ready: it is not sent at all. [pending] says waiting for the node may
 /// still let it through.
 final class TailscaleRefusedRoute extends TailscaleRouteDecision {
-  const TailscaleRefusedRoute(this.reason, {this.pending = false});
+  const TailscaleRefusedRoute(
+    this.reason, {
+    this.pending = false,
+    this.always = false,
+  });
 
   final TailscaleRefusalReason reason;
   final bool pending;
+
+  /// Whether its server is set to Always use Tailscale.
+  final bool always;
 }
 
 /// Evaluates whether outbound HTTP/WebSocket URIs should traverse Conduit's
@@ -279,6 +286,7 @@ final class TailscaleRouter {
     return TailscaleRefusedRoute(
       reason,
       pending: !hasWaited && reason == TailscaleRefusalReason.starting,
+      always: routing == ServerTailscaleRouting.always,
     );
   }
 
@@ -334,10 +342,12 @@ final class TailscaleRouter {
       case TailscaleProxyRoute():
         witnessedThrough();
         return decision.findProxyDirective;
-      case TailscaleRefusedRoute(:final reason, :final pending):
+      case TailscaleRefusedRoute(:final reason, :final pending, :final always):
         // dart:io fails the request with this before it opens a connection
         // or looks up the host.
-        throw witnessed(TailscaleRouteRefused(reason, pending: pending));
+        throw witnessed(
+          TailscaleRouteRefused(reason, pending: pending, always: always),
+        );
       case TailscaleDirectRoute():
         witnessedThrough();
         return HttpClient.findProxyFromEnvironment(

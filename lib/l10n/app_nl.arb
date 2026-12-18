@@ -5600,5 +5600,8 @@
   "commandFinished": "Opdracht voltooid",
   "commandFailed": "Opdracht mislukt",
   "commandLost": "Opdracht kwijt",
-  "commandNoOutput": "Geen uitvoer"
+  "commandNoOutput": "Geen uitvoer",
+  "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
+  "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding."
 }

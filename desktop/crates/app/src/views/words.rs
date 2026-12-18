@@ -10,8 +10,77 @@ use conduit_protocol::{
 use crate::l10n::L10n;
 use crate::stores::accounts::AccountNotice;
 
+/// Apple's on-device engine's failure (the daemon's `appleFailure.*` and
+/// `appleUnavailable.*` types) in this language; None for another type,
+/// whose block keeps the words it came with.
+pub fn apple_error_text(kind: &str, l10n: &L10n) -> Option<String> {
+    Some(match kind {
+        "appleUnavailable.systemTooOld" => l10n.desktop_apple_error_system_too_old(),
+        "appleUnavailable.deviceNotEligible" => l10n.desktop_apple_mac_not_eligible(),
+        "appleUnavailable.appleIntelligenceNotEnabled" => {
+            l10n.desktop_apple_error_intelligence_off()
+        }
+        "appleUnavailable.modelNotReady" => l10n.desktop_apple_error_model_not_ready(),
+        "appleUnavailable.notOffered" => l10n.desktop_apple_error_pcc_not_offered(),
+        "appleUnavailable.other" => l10n.desktop_apple_error_unavailable(),
+        "appleFailure.contextExceeded" => l10n.desktop_apple_error_context_exceeded(),
+        "appleFailure.notReady" => l10n.desktop_apple_error_not_ready(),
+        "appleFailure.guardrail" => l10n.desktop_apple_error_guardrail(),
+        "appleFailure.refusal" => l10n.desktop_apple_error_refusal(),
+        "appleFailure.unsupported" => l10n.desktop_apple_error_unsupported(),
+        "appleFailure.decoding" => l10n.desktop_apple_error_decoding(),
+        "appleFailure.busy" => l10n.desktop_apple_error_busy(),
+        "appleFailure.timedOut" => l10n.desktop_apple_error_timed_out(),
+        "appleFailure.invalidRequest" => l10n.desktop_apple_error_invalid_request(),
+        "appleFailure.invalidSchema" => l10n.desktop_apple_error_invalid_schema(),
+        "appleFailure.invalidToolSchema" => l10n.desktop_apple_error_invalid_tool_schema(),
+        "appleFailure.invalidStream" => l10n.desktop_apple_error_invalid_stream(),
+        "appleFailure.failed" => l10n.desktop_apple_error_failed(),
+        _ => return None,
+    })
+}
+
+/// A reply refused because its server is set to Always and Tailscale
+/// could not reach it (the daemon's `tailscaleAlways*` block types).
+pub fn refused_block(kind: &str, l10n: &L10n) -> Option<String> {
+    match kind {
+        "tailscaleAlwaysNotConnected" => Some(l10n.tailscale_always_not_connected()),
+        "tailscaleAlwaysNotInBuild" => Some(l10n.tailscale_always_not_in_build()),
+        _ => None,
+    }
+}
+
+/// The words for a request refused because its server is set to Always
+/// use Tailscale and Tailscale isn't connected (#1860), when the daemon says
+/// so (`routing: always`). A tailnet address set to Automatic, or the saved
+/// servers unread, read as a server not reached instead.
+pub fn tailscale_always_refusal(error: &RpcError, l10n: &L10n) -> Option<String> {
+    let arg = |key: &str| error.args.get(key).map(String::as_str);
+    if !matches!(error.code, ErrorCode::TailscaleNotConnected) || arg("routing") != Some("always") {
+        return None;
+    }
+    Some(if arg("reason") == Some("notInBuild") {
+        l10n.tailscale_always_not_in_build()
+    } else {
+        l10n.tailscale_always_not_connected()
+    })
+}
+
+/// A sign-in call that failed with `error`: as [`sign_in_error`] words its
+/// code, but a Tailscale refusal says Always only when the daemon says so.
+pub fn sign_in_rpc_error(error: &RpcError, l10n: &L10n) -> String {
+    if matches!(error.code, ErrorCode::TailscaleNotConnected) {
+        return tailscale_always_refusal(error, l10n)
+            .unwrap_or_else(|| l10n.desktop_couldnt_reach_server());
+    }
+    sign_in_error(error.code.as_str(), l10n)
+}
+
 /// A failed connect or server check.
 pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
+    if let Some(refused) = tailscale_always_refusal(error, l10n) {
+        return refused;
+    }
     match &error.code {
         ErrorCode::InvalidParams => l10n.desktop_invalid_server_address(),
         // A server set to always use Tailscale while it is not connected:
@@ -69,10 +138,11 @@ pub fn sign_in_error(code: &str, l10n: &L10n) -> String {
         "auth.twoStepTooManyAttempts" => l10n.two_step_too_many_attempts(),
         "auth.twoStepFailed" => l10n.two_step_failed(),
         "net.serverRedirect" => l10n.server_redirecting_https(),
-        "net.connectionFailed"
-        | "net.offline"
-        | "net.serverError"
-        | "net.tailscaleNotConnected" => l10n.desktop_couldnt_reach_server(),
+        "net.connectionFailed" | "net.offline" | "net.serverError" => {
+            l10n.desktop_couldnt_reach_server()
+        }
+        // Only a server set to Always is reported so by `auth.status`.
+        "net.tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
         "net.tlsUntrusted" => l10n.desktop_certificate_untrusted(),
         "rpc.timeout" => l10n.connection_timed_out(),
         _ => l10n.desktop_sign_in_failed(),
@@ -234,13 +304,43 @@ mod tests {
     #[test]
     fn a_tailscale_refusal_reads_as_an_unreached_server() {
         let l10n = L10n::new("en");
+        // A tailnet address set to Automatic, or the saved servers unread.
         let refused = error("net.tailscaleNotConnected", "x");
         assert_eq!(
             connect_error(&refused, &l10n),
             l10n.desktop_couldnt_reach_server()
         );
+    }
+
+    /// #1860: a server set to Always is told as that, here as on the phone.
+    #[test]
+    fn a_refusal_for_a_server_set_to_always_says_so() {
+        let l10n = L10n::new("en");
+        let mut refused = error("net.tailscaleNotConnected", "x");
+        refused.args.insert("routing".into(), "always".into());
+        refused.args.insert("reason".into(), "needsLogin".into());
+        assert_eq!(
+            connect_error(&refused, &l10n),
+            l10n.tailscale_always_not_connected()
+        );
+        refused.args.insert("reason".into(), "notInBuild".into());
+        assert_eq!(
+            connect_error(&refused, &l10n),
+            l10n.tailscale_always_not_in_build()
+        );
+        assert_eq!(
+            sign_in_rpc_error(&refused, &l10n),
+            l10n.tailscale_always_not_in_build()
+        );
+        // auth.status says only its code, which it gives only for Always.
         assert_eq!(
             sign_in_error("net.tailscaleNotConnected", &l10n),
+            l10n.tailscale_always_not_connected()
+        );
+        // A sign-in call refused for a tailnet address set to Automatic.
+        let automatic = error("net.tailscaleNotConnected", "x");
+        assert_eq!(
+            sign_in_rpc_error(&automatic, &l10n),
             l10n.desktop_couldnt_reach_server()
         );
     }

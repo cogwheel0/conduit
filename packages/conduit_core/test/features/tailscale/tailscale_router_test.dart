@@ -581,6 +581,42 @@ void main() {
     check(ranges.length).equals((32 - 10) + (128 - 48));
   });
 
+  // #1860, PR 2: only a refusal for a server set to Always is told as one.
+  test('a refusal says whether its server was set to Always', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    Object? refusalOf(Uri uri, {ServerTailscaleRouting? routing}) {
+      try {
+        router.findProxyForUri(uri, explicitOverride: routing);
+      } on TailscaleRouteRefused catch (refusal) {
+        return refusal;
+      }
+      return null;
+    }
+
+    check(refusalOf(Uri.parse('https://ai.internal.lan/api/models')))
+        .isA<TailscaleRouteRefused>()
+        .has((it) => it.always, 'always')
+        .isTrue();
+    check(
+      refusalOf(
+        Uri.parse('https://lab.tail1234.ts.net/api/models'),
+        routing: ServerTailscaleRouting.auto,
+      ),
+    ).isA<TailscaleRouteRefused>().has((it) => it.always, 'always').isFalse();
+  });
+
   group('TailscaleRouter.decide', () {
     test('routes *.ts.net, CGNAT IPv4, Tailscale IPv6, and known peer names in smartAuto', () {
       for (final url in const [

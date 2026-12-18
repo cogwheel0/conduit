@@ -13,6 +13,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../settings/pages/tailscale_routing_options.dart';
 
 const _configureTailscaleOptionId = '__tailscale_configure__';
 
@@ -229,8 +230,9 @@ class TailscalePeerPickerButton extends ConsumerWidget {
 
 /// Reusable per-server Tailscale routing override control (`Automatic` /
 /// `Always` / `Direct only`) for Open WebUI, LibreChat, Direct Connections,
-/// and Hermes forms.
-class TailscaleServerRoutingSelector extends StatelessWidget {
+/// and Hermes forms. Without the Tailscale library, `Always` is shown but
+/// cannot be chosen; a note under it says why, or what `Always` does.
+class TailscaleServerRoutingSelector extends ConsumerWidget {
   const TailscaleServerRoutingSelector({
     super.key,
     required this.value,
@@ -241,9 +243,19 @@ class TailscaleServerRoutingSelector extends StatelessWidget {
   final ValueChanged<ServerTailscaleRouting> onChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
+    final inBuild = ref.watch(
+      tailscaleControllerProvider.select(
+        (snapshot) => snapshot.status.nativeAvailable,
+      ),
+    );
+    final footer = tailscaleServerRoutingFooter(
+      l10n,
+      routing: value,
+      tailscaleInBuild: inBuild,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -267,6 +279,7 @@ class TailscaleServerRoutingSelector extends StatelessWidget {
             AdaptiveSegment(
               value: ServerTailscaleRouting.always,
               label: Text(l10n.tailscaleServerRoutingAlways),
+              enabled: inBuild,
             ),
             AdaptiveSegment(
               value: ServerTailscaleRouting.never,
@@ -274,6 +287,16 @@ class TailscaleServerRoutingSelector extends StatelessWidget {
             ),
           ],
         ),
+        if (footer != null) ...[
+          const SizedBox(height: Spacing.xs),
+          Text(
+            footer,
+            style: TextStyle(
+              fontSize: AppTypography.bodySmall,
+              color: theme.textSecondary,
+            ),
+          ),
+        ],
       ],
     );
   }

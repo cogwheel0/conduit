@@ -468,7 +468,17 @@ final class AuthService {
     final failure = classifySignInFailure(error.toString());
     return RpcError(
       code: _signInFailureCode(failure),
-      args: <String, String>{'reason': failure.name},
+      args: switch (failure) {
+        // Told as the refusal itself is (#1860): its server is set to Always.
+        SignInFailure.tailscaleAlwaysNotConnected => const <String, String>{
+          'routing': 'always',
+        },
+        SignInFailure.tailscaleAlwaysNotInBuild => const <String, String>{
+          'routing': 'always',
+          'reason': 'notInBuild',
+        },
+        _ => <String, String>{'reason': failure.name},
+      },
     );
   }
 
@@ -484,6 +494,9 @@ final class AuthService {
     SignInFailure.ldapNotEnabled => ConduitErrorCodes.ldapNotEnabled,
     SignInFailure.invalidCredentials => ConduitErrorCodes.invalidCredentials,
     SignInFailure.serverRedirect => ConduitErrorCodes.serverRedirect,
+    SignInFailure.tailscaleAlwaysNotConnected ||
+    SignInFailure.tailscaleAlwaysNotInBuild =>
+      ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,
     SignInFailure.timedOut => ConduitErrorCodes.timeout,
     SignInFailure.failed => ConduitErrorCodes.signInFailed,

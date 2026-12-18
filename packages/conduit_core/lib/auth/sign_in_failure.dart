@@ -1,5 +1,11 @@
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show
+        kTailscaleNotConnectedMessage,
+        kTailscaleNotInBuildMessage,
+        tailscaleAlwaysRefusalMessage;
+
 /// Why an Open WebUI sign-in failed, read from the message the auth state
 /// manager publishes (`AuthState.error`) or throws for it.
 ///
@@ -37,6 +43,14 @@ enum SignInFailure {
 
   /// The server answered with a redirect.
   serverRedirect,
+
+  /// Not sent: the server is set to Always use Tailscale, and Tailscale
+  /// isn't connected (#1860).
+  tailscaleAlwaysNotConnected,
+
+  /// Not sent: the server is set to Always use Tailscale, which this build
+  /// lacks.
+  tailscaleAlwaysNotInBuild,
 
   /// The request never reached the server.
   unreachable,
@@ -79,6 +93,12 @@ SignInFailure classifySignInFailure(String error) {
   if (error.contains('LDAP authentication is not enabled')) {
     return SignInFailure.ldapNotEnabled;
   }
+  if (error.contains(kTailscaleNotConnectedMessage)) {
+    return SignInFailure.tailscaleAlwaysNotConnected;
+  }
+  if (error.contains(kTailscaleNotInBuildMessage)) {
+    return SignInFailure.tailscaleAlwaysNotInBuild;
+  }
   if (error.contains('401') || error.contains('Unauthorized')) {
     return SignInFailure.invalidCredentials;
   }
@@ -93,6 +113,86 @@ SignInFailure classifySignInFailure(String error) {
     return SignInFailure.unreachable;
   }
   return SignInFailure.failed;
+}
+
+/// The fixed English words the auth state manager gives a sign-in that
+/// failed with [error], which [classifySignInFailure] reads back: never the
+/// server's own text. A request refused because its server is set to Always
+/// use Tailscale is told as that (#1860).
+String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
+  if (tailscaleAlwaysRefusalMessage(error) case final refused?) return refused;
+  final statusCode = error is DioException ? error.response?.statusCode : null;
+
+  // Only recognize the one server response that has a dedicated, safe UI
+  // message. Never surface arbitrary response text here: credential errors
+  // can reflect request data, headers, or upstream diagnostics.
+  final responseData = error is DioException ? error.response?.data : null;
+  final responseDetail = responseData is Map
+      ? responseData['detail']
+      : responseData;
+  final text = error.toString().toLowerCase();
+  final ldapDisabled =
+      responseDetail is String &&
+          responseDetail.trim().toLowerCase() ==
+              'ldap authentication is not enabled' ||
+      text.contains('ldap authentication is not enabled');
+  if (ldapDisabled) {
+    return 'LDAP authentication is not enabled';
+  }
+  if (text.contains('twostepverificationrequired')) {
+    return 'twoStepVerificationRequired';
+  }
+  if (text.contains('accountpendingapproval')) {
+    return 'accountPendingApproval';
+  }
+
+  if (statusCode == 401 ||
+      statusCode == 403 ||
+      (credentialRequest && statusCode == 400)) {
+    return '401 Unauthorized: sign-in rejected by server';
+  }
+
+  if (text.contains('apikeynolongersupported')) {
+    return 'apiKeyNoLongerSupported';
+  }
+  if (text.contains('apikeynotsupported')) {
+    return 'apiKeyNotSupported';
+  }
+  if (text.contains('authentication failed')) {
+    return '401 Unauthorized: sign-in rejected by server';
+  }
+  if (text.contains('token cannot be empty')) {
+    return 'Token cannot be empty';
+  }
+  if (text.contains('invalid token format')) {
+    return 'Invalid token format';
+  }
+  if (text.contains('no server connection available')) {
+    return 'No server connection available';
+  }
+  if (text.contains('redirect')) {
+    return 'Server redirect detected. Please check your server URL configuration.';
+  }
+
+  final timedOut =
+      error is DioException &&
+      (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout);
+  if (timedOut || text.contains('timeout')) {
+    return signInTimedOutMessage;
+  }
+
+  final connectionFailed =
+      error is DioException &&
+      (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.unknown);
+  if (connectionFailed ||
+      text.contains('socketexception') ||
+      text.contains('connection')) {
+    return signInUnreachableMessage;
+  }
+  return 'Sign-in failed. Please try again.';
 }
 
 /// What is wrong with a session token typed or pasted to sign in.

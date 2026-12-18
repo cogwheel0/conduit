@@ -26,12 +26,19 @@ enum TailscaleRefusalReason {
 
 /// A request refused before it opened a connection or looked up its host,
 /// because it must go through inbuilt Tailscale and the node is not ready.
-/// [pending] says waiting for the node may still let it through.
+/// [pending] says waiting for the node may still let it through; [always]
+/// that its server is set to Always use Tailscale, rather than a tailnet
+/// address with inbuilt Tailscale on.
 final class TailscaleRouteRefused implements IOException {
-  const TailscaleRouteRefused(this.reason, {this.pending = false});
+  const TailscaleRouteRefused(
+    this.reason, {
+    this.pending = false,
+    this.always = false,
+  });
 
   final TailscaleRefusalReason reason;
   final bool pending;
+  final bool always;
 
   // No address: this is logged.
   @override

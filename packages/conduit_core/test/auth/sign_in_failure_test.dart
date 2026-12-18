@@ -1,5 +1,9 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -29,6 +33,32 @@ void main() {
     // "timed out" is not "timeout": the manager reads it as unreachable.
     check(classifySignInFailure('SocketException: Connection timed out'))
         .equals(SignInFailure.unreachable);
+  });
+
+  // #1860: a sign-in refused because its server is set to Always use
+  // Tailscale is worded as that, and read back as that.
+  test('words a sign-in refused for a server set to Always as that', () {
+    DioException refused({required bool always}) => DioException(
+      requestOptions: RequestOptions(path: '/api/v1/auths/signin'),
+      error: TailscaleRouteRefused(
+        TailscaleRefusalReason.needsLogin,
+        always: always,
+      ),
+    );
+    final words = safeLoginFailureMessage(refused(always: true));
+    check(words).equals(kTailscaleNotConnectedMessage);
+    check(classifySignInFailure('Exception: $words'))
+        .equals(SignInFailure.tailscaleAlwaysNotConnected);
+    // A tailnet address set to Automatic: a server out of reach, as before.
+    check(safeLoginFailureMessage(refused(always: false)))
+        .equals(signInUnreachableMessage);
+  });
+
+  test('reads a sign-in refused for a server set to Always', () {
+    check(classifySignInFailure('Exception: $kTailscaleNotConnectedMessage'))
+        .equals(SignInFailure.tailscaleAlwaysNotConnected);
+    check(classifySignInFailure('Exception: $kTailscaleNotInBuildMessage'))
+        .equals(SignInFailure.tailscaleAlwaysNotInBuild);
   });
 
   test('a refusal or a code wins over a word about the connection', () {

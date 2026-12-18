@@ -5601,5 +5601,8 @@
   "commandFinished": "Comando completato",
   "commandFailed": "Comando non riuscito",
   "commandLost": "Comando perso",
-  "commandNoOutput": "Nessun output"
+  "commandNoOutput": "Nessun output",
+  "tailscaleAlwaysNotConnected": "Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.",
+  "tailscaleAlwaysNotInBuild": "Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.",
+  "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto."
 }

@@ -220,6 +220,8 @@ public struct TranscriptWords {
     case "directToolsUnsupported": return strings.directModelToolsUnsupported
     case "heldReplyStillRunning": return strings.heldReplyStillRunning
     case "messageNotSent": return strings.channelSendError
+    case "tailscaleAlwaysNotConnected": return strings.tailscaleAlwaysNotConnected
+    case "tailscaleAlwaysNotInBuild": return strings.tailscaleAlwaysNotInBuild
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy

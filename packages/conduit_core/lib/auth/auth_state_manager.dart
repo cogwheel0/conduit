@@ -3026,7 +3026,7 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       if (!rollbackUncertain) await settleStopped();
-      final failureMessage = _safeLoginFailureMessage(error);
+      final failureMessage = safeLoginFailureMessage(error);
       _logAuthenticationFailure(
         'prevalidated-proxy-session-commit-failed',
         error,
@@ -3241,7 +3241,7 @@ class AuthStateManager extends _$AuthStateManager {
         rethrow;
       }
     } catch (e, stack) {
-      final failureMessage = _safeLoginFailureMessage(e);
+      final failureMessage = safeLoginFailureMessage(e);
       _logAuthenticationFailure('api-key-login-failed', e, stackTrace: stack);
       // Don't clear the API token or publish an error over a newer attempt;
       // restore the interceptor token to the newer attempt's state instead.
@@ -3392,7 +3392,7 @@ class AuthStateManager extends _$AuthStateManager {
         _settleAtTwoStep();
         rethrow;
       }
-      final failureMessage = _safeLoginFailureMessage(
+      final failureMessage = safeLoginFailureMessage(
         e,
         credentialRequest: true,
       );
@@ -3533,7 +3533,7 @@ class AuthStateManager extends _$AuthStateManager {
         _settleAtTwoStep();
         rethrow;
       }
-      final failureMessage = _safeLoginFailureMessage(
+      final failureMessage = safeLoginFailureMessage(
         e,
         credentialRequest: true,
       );
@@ -3621,86 +3621,6 @@ class AuthStateManager extends _$AuthStateManager {
         },
       },
     );
-  }
-
-  String _safeLoginFailureMessage(
-    Object error, {
-    bool credentialRequest = false,
-  }) {
-    final statusCode = error is DioException
-        ? error.response?.statusCode
-        : null;
-
-    // Only recognize the one server response that has a dedicated, safe UI
-    // message. Never surface arbitrary response text here: credential errors
-    // can reflect request data, headers, or upstream diagnostics.
-    final responseData = error is DioException ? error.response?.data : null;
-    final responseDetail = responseData is Map
-        ? responseData['detail']
-        : responseData;
-    final text = error.toString().toLowerCase();
-    final ldapDisabled =
-        responseDetail is String &&
-            responseDetail.trim().toLowerCase() ==
-                'ldap authentication is not enabled' ||
-        text.contains('ldap authentication is not enabled');
-    if (ldapDisabled) {
-      return 'LDAP authentication is not enabled';
-    }
-    if (text.contains('twostepverificationrequired')) {
-      return 'twoStepVerificationRequired';
-    }
-    if (text.contains('accountpendingapproval')) {
-      return 'accountPendingApproval';
-    }
-
-    if (statusCode == 401 ||
-        statusCode == 403 ||
-        (credentialRequest && statusCode == 400)) {
-      return '401 Unauthorized: sign-in rejected by server';
-    }
-
-    if (text.contains('apikeynolongersupported')) {
-      return 'apiKeyNoLongerSupported';
-    }
-    if (text.contains('apikeynotsupported')) {
-      return 'apiKeyNotSupported';
-    }
-    if (text.contains('authentication failed')) {
-      return '401 Unauthorized: sign-in rejected by server';
-    }
-    if (text.contains('token cannot be empty')) {
-      return 'Token cannot be empty';
-    }
-    if (text.contains('invalid token format')) {
-      return 'Invalid token format';
-    }
-    if (text.contains('no server connection available')) {
-      return 'No server connection available';
-    }
-    if (text.contains('redirect')) {
-      return 'Server redirect detected. Please check your server URL configuration.';
-    }
-
-    final timedOut =
-        error is DioException &&
-        (error.type == DioExceptionType.connectionTimeout ||
-            error.type == DioExceptionType.sendTimeout ||
-            error.type == DioExceptionType.receiveTimeout);
-    if (timedOut || text.contains('timeout')) {
-      return signInTimedOutMessage;
-    }
-
-    final connectionFailed =
-        error is DioException &&
-        (error.type == DioExceptionType.connectionError ||
-            error.type == DioExceptionType.unknown);
-    if (connectionFailed ||
-        text.contains('socketexception') ||
-        text.contains('connection')) {
-      return signInUnreachableMessage;
-    }
-    return 'Sign-in failed. Please try again.';
   }
 
   /// Perform silent auto-login with saved credentials
@@ -4318,7 +4238,7 @@ class AuthStateManager extends _$AuthStateManager {
       // sign-in must start again, not that the password was wrong.
       final failureMessage = isConfirmedAuthFailure(e)
           ? 'twoStepSessionRejected'
-          : _safeLoginFailureMessage(e);
+          : safeLoginFailureMessage(e);
       _logAuthenticationFailure('two-step-login-failed', e, stackTrace: stack);
       if (_authAttemptSuperseded(attemptRevision)) {
         _resolveAbortedAuthAttempt(attemptRevision);
@@ -4472,7 +4392,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     Map<String, String>? attemptedCredentials,
   }) async {
-    var errorMessage = _safeLoginFailureMessage(error, credentialRequest: true);
+    var errorMessage = safeLoginFailureMessage(error, credentialRequest: true);
     final errorText = error.toString().toLowerCase();
     final statusCode = error is DioException
         ? error.response?.statusCode
