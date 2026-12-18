@@ -1,0 +1,114 @@
+name: build_runner cache
+description: >-
+  Restores (or saves on pushes to main) build_runner's AOT snapshot, asset
+  graphs, and git-ignored generated outputs owned by build_runner so
+  `dart run build_runner build` runs incrementally. Tracked generated files
+  (such as lib/platform/conduit_platform_apis.g.dart) are never cached. Always
+  run `dart run build_runner build` after restoring.
+
+inputs:
+  mode:
+    description: '`restore` or `save`'
+    required: true
+  scope:
+    description: '`packages` (conduit_core + conduit_protocol) or `all` (packages + app + platform_ui_lint cache)'
+    required: false
+    default: packages
+  primary-key:
+    description: 'Primary key from the matching restore step (required for `save`)'
+    required: false
+    default: ''
+
+outputs:
+  cache-hit:
+    description: 'Whether an exact cache hit occurred on restore'
+    value: ${{ steps.restore-packages.outputs.cache-hit || steps.restore-all.outputs.cache-hit }}
+  cache-primary-key:
+    description: 'Computed primary cache key (pass to `save`)'
+    value: ${{ steps.meta.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compute build_runner cache key
+      id: meta
+      if: inputs.primary-key == ''
+      shell: bash
+      run: |
+        dart_ver=$(dart --version 2>&1 | awk '{print $4}')
+        if [ "${{ inputs.scope }}" = "all" ]; then
+          config_hash="${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'packages/conduit_core/pubspec.yaml', 'packages/conduit_core/build.yaml', 'packages/conduit_protocol/pubspec.yaml', 'packages/conduit_protocol/build.yaml') }}"
+          sources_hash="${{ hashFiles('pigeons/**', 'l10n.yaml', 'lib/l10n/app_*.arb', 'tool/platform_ui_lint.dart', 'tool/platform_ui_allowlist.yaml', 'lib/**/*.dart', '!lib/**/*.g.dart', '!lib/**/*.freezed.dart', 'lib/platform/conduit_platform_apis.g.dart', 'packages/conduit_core/lib/**/*.dart', '!packages/conduit_core/lib/**/*.g.dart', '!packages/conduit_core/lib/**/*.freezed.dart', 'packages/conduit_protocol/lib/**/*.dart', '!packages/conduit_protocol/lib/**/*.g.dart', '!packages/conduit_protocol/lib/**/*.freezed.dart', 'packages/conduit_services/lib/**/*.dart', 'packages/conduit_markdown/lib/**/*.dart', 'packages/conduit_theme/lib/**/*.dart', 'packages/conduit_ddgs/lib/**/*.dart') }}"
+        else
+          config_hash="${{ hashFiles('pubspec.lock', 'packages/conduit_core/pubspec.yaml', 'packages/conduit_core/build.yaml', 'packages/conduit_protocol/pubspec.yaml', 'packages/conduit_protocol/build.yaml') }}"
+          sources_hash="${{ hashFiles('packages/conduit_core/lib/**/*.dart', '!packages/conduit_core/lib/**/*.g.dart', '!packages/conduit_core/lib/**/*.freezed.dart', 'packages/conduit_protocol/lib/**/*.dart', '!packages/conduit_protocol/lib/**/*.g.dart', '!packages/conduit_protocol/lib/**/*.freezed.dart', 'packages/conduit_markdown/lib/**/*.dart', 'packages/conduit_theme/lib/**/*.dart', 'packages/conduit_ddgs/lib/**/*.dart') }}"
+        fi
+        prefix="build-runner-v2-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-$dart_ver-$config_hash"
+        echo "prefix=$prefix-" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix-$sources_hash" >> "$GITHUB_OUTPUT"
+
+    - name: Restore build_runner cache (packages)
+      id: restore-packages
+      if: inputs.mode == 'restore' && inputs.scope == 'packages'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          packages/conduit_core/.dart_tool/build
+          packages/conduit_core/lib/**/*.g.dart
+          packages/conduit_core/lib/**/*.freezed.dart
+          packages/conduit_protocol/.dart_tool/build
+          packages/conduit_protocol/lib/**/*.g.dart
+          packages/conduit_protocol/lib/**/*.freezed.dart
+        key: ${{ steps.meta.outputs.key }}
+        restore-keys: ${{ steps.meta.outputs.prefix }}
+
+    - name: Restore build_runner cache (all)
+      id: restore-all
+      if: inputs.mode == 'restore' && inputs.scope == 'all'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .dart_tool/build
+          .dart_tool/platform_ui_lint_cache.json
+          lib/**/*.g.dart
+          !lib/platform/conduit_platform_apis.g.dart
+          lib/**/*.freezed.dart
+          packages/conduit_core/.dart_tool/build
+          packages/conduit_core/lib/**/*.g.dart
+          packages/conduit_core/lib/**/*.freezed.dart
+          packages/conduit_protocol/.dart_tool/build
+          packages/conduit_protocol/lib/**/*.g.dart
+          packages/conduit_protocol/lib/**/*.freezed.dart
+        key: ${{ steps.meta.outputs.key }}
+        restore-keys: ${{ steps.meta.outputs.prefix }}
+
+    - name: Save build_runner cache (packages)
+      if: inputs.mode == 'save' && inputs.scope == 'packages'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          packages/conduit_core/.dart_tool/build
+          packages/conduit_core/lib/**/*.g.dart
+          packages/conduit_core/lib/**/*.freezed.dart
+          packages/conduit_protocol/.dart_tool/build
+          packages/conduit_protocol/lib/**/*.g.dart
+          packages/conduit_protocol/lib/**/*.freezed.dart
+        key: ${{ inputs.primary-key || steps.meta.outputs.key }}
+
+    - name: Save build_runner cache (all)
+      if: inputs.mode == 'save' && inputs.scope == 'all'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .dart_tool/build
+          .dart_tool/platform_ui_lint_cache.json
+          lib/**/*.g.dart
+          !lib/platform/conduit_platform_apis.g.dart
+          lib/**/*.freezed.dart
+          packages/conduit_core/.dart_tool/build
+          packages/conduit_core/lib/**/*.g.dart
+          packages/conduit_core/lib/**/*.freezed.dart
+          packages/conduit_protocol/.dart_tool/build
+          packages/conduit_protocol/lib/**/*.g.dart
+          packages/conduit_protocol/lib/**/*.freezed.dart
+        key: ${{ inputs.primary-key || steps.meta.outputs.key }}

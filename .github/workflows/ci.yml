@@ -75,11 +75,11 @@ jobs:
           # As tool/check_changed.dart names the jobs a branch needs.
           {
             echo "computer_viewer=$(touches tool/computer_viewer assets/computer)"
-            echo "mobile=$(touches lib ':(exclude)lib/l10n/desktop' test tool assets pigeons packages third_party .gitmodules pubspec.yaml pubspec.lock analysis_options.yaml build.yaml l10n.yaml .github/actions/sqlite3-library)"
-            echo "packages=$(touches packages apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock tool/run_test_shards.dart assets/model_logos assets/release_notes desktop/crates/components/assets/themes/palettes.json ios/ConduitTheme/Sources/ConduitTheme/Generated.swift push/test-vectors .github/actions/sqlite3-library)"
-            echo "android=$(touches android native/tailscale pigeons third_party .gitmodules pubspec.yaml pubspec.lock push/test-vectors)"
-            echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
-            echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
+            echo "mobile=$(touches lib ':(exclude)lib/l10n/desktop' test tool assets pigeons packages third_party .gitmodules pubspec.yaml pubspec.lock analysis_options.yaml build.yaml l10n.yaml .github/actions/sqlite3-library .github/actions/build-runner-cache)"
+            echo "packages=$(touches packages apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock tool/run_test_shards.dart assets/model_logos assets/release_notes desktop/crates/components/assets/themes/palettes.json ios/ConduitTheme/Sources/ConduitTheme/Generated.swift push/test-vectors .github/actions/sqlite3-library .github/actions/build-runner-cache)"
+            echo "android=$(touches android native/tailscale pigeons third_party .gitmodules pubspec.yaml pubspec.lock push/test-vectors .github/actions/build-runner-cache)"
+            echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
+            echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
             echo "localization=$(touches lib/l10n ios/ConduitStrings packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
@@ -145,6 +145,11 @@ jobs:
       # downloads its library, and a bad download fails the step that
       # happened to run the hooks first (see the action).
       - uses: ./.github/actions/sqlite3-library
+      - id: codegen-cache
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: all
       # Every workspace member with codegen, not only this job's own: a
       # package is analyzed against the generated code of what it imports.
       # Each member keeps its own build cache, and the app never waited on
@@ -178,6 +183,12 @@ jobs:
           # step; the runner groups the files into a few entrypoints.
           - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
             timeout-minutes: 30
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: save
+          scope: all
+          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       # On pushes to main, each test's name and outcome, and nothing else,
       # for tool/known_failures.dart. Neither step can fail the job.
       - name: Record test results
@@ -233,6 +244,7 @@ jobs:
         id: build-cache-key
         run: |
           flutter_version=$(flutter --version --machine | jq -r .frameworkVersion)
+          echo "flutter-version=$flutter_version" >> "$GITHUB_OUTPUT"
           echo "key=gradle-build-cache-$flutter_version-${{ hashFiles('android/**', 'pubspec.lock', 'third_party/**/android/**') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: build-cache
@@ -240,7 +252,18 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
           key: ${{ steps.build-cache-key.outputs.key }}
           restore-keys: gradle-build-cache-
+      - name: Restore Robolectric Maven cache
+        id: robolectric-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ steps.build-cache-key.outputs.flutter-version }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - run: flutter pub get
+      - uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: all
       # The app compiles against its own generated code and that of the
       # packages it imports, so both generate, side by side as in the mobile
       # job.
@@ -280,6 +303,11 @@ jobs:
         with:
           path: ~/.gradle/caches/build-cache-1
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
   # Each workspace member analyzes and tests from its own directory, which
   # is what proves the pub workspace actually works per package. They share
@@ -305,6 +333,11 @@ jobs:
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
+      - id: codegen-cache
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       # Every package with codegen, not only the one being checked: a package
       # is analyzed against the generated code of what it imports. No package
       # imports the app, so the app's codegen is left to the mobile job.
@@ -317,6 +350,12 @@ jobs:
             run: dart run build_runner build
       - id: codegen
         run: ':'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: save
+          scope: packages
+          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       # A single `dart analyze` invocation avoids the ~/.dartServer plugin
       # race of concurrent analyzers while running beside the background tests.
       - name: Test conduit_core
@@ -406,17 +445,25 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job: the
-      # workspace resolves the app's path dependencies too.
+      # workspace resolves the app's path dependencies too. Skip caching the
+      # 2 GB macOS Flutter SDK (keep pub-cache only) so it never crowds out
+      # the desktop Cargo and Gradle caches under GitHub's 10 GB quota.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              cache: false
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
+      - id: codegen-cache
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
       - parallel:
@@ -426,6 +473,12 @@ jobs:
           - name: Generate code (conduit_protocol)
             working-directory: packages/conduit_protocol
             run: dart run build_runner build
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: save
+          scope: packages
+          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       - name: Build conduitd
         working-directory: apps/daemon
         run: dart build cli
@@ -456,6 +509,10 @@ jobs:
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
+      - uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
       - parallel:
@@ -490,17 +547,25 @@ jobs:
       - name: Make sure unzip is on PATH for the Flutter action
         shell: bash
         run: command -v unzip || choco install unzip -y --no-progress
-      # Only the third_party/ submodules, as in the mobile job.
+      # Only the third_party/ submodules, as in the mobile job. Skip caching
+      # the 1.8 GB Windows Flutter SDK (keep pub-cache only) so PR branches
+      # cannot duplicate it and evict the desktop Cargo caches.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              cache: false
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
+      - id: codegen-cache
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
       - parallel:
@@ -510,6 +575,12 @@ jobs:
           - name: Generate code (conduit_protocol)
             working-directory: packages/conduit_protocol
             run: dart run build_runner build
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: save
+          scope: packages
+          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       - name: Build conduitd
         working-directory: apps/daemon
         run: dart build cli
@@ -683,6 +754,25 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Compute SwiftPM cache key
+        id: swift-cache-key
+        run: |
+          swift_ver=$(swift --version | head -n 1 | shasum -a 256 | awk '{print substr($1, 1, 12)}')
+          prefix="swift-packages-${{ runner.os }}-${{ runner.arch }}-$swift_ver"
+          echo "prefix=$prefix-" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix-${{ hashFiles('ios/Conduit*/Package.swift', 'ios/Conduit*/Package.resolved', 'ios/Conduit*/Sources/**') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore SwiftPM build cache
+        id: swift-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/ConduitPushCore/.build
+            ios/ConduitProtocol/.build
+            ios/ConduitTheme/.build
+            ios/ConduitStrings/.build
+            ios/ConduitScreens/.build
+          key: ${{ steps.swift-cache-key.outputs.key }}
+          restore-keys: ${{ steps.swift-cache-key.outputs.prefix }}
       - name: Push Swift core
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.swift != 'false') }}
         run: swift test --package-path ios/ConduitPushCore
@@ -698,6 +788,17 @@ jobs:
       - name: Screens Swift
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.screens_swift != 'false') }}
         run: swift test --package-path ios/ConduitScreens
+      - name: Save SwiftPM build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.swift-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/ConduitPushCore/.build
+            ios/ConduitProtocol/.build
+            ios/ConduitTheme/.build
+            ios/ConduitStrings/.build
+            ios/ConduitScreens/.build
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
 
   tailscale-native:
     name: Tailscale native engine (Go tests)

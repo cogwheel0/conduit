@@ -519,7 +519,8 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              cache: false
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
@@ -551,6 +552,10 @@ jobs:
           path: ~/.cargo/bin/cargo-about
           key: cargo-about-${{ runner.os }}-${{ runner.arch }}-0.9.3
       - run: flutter pub get
+      - uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       - parallel:
           - name: Generate Dart code (conduit_core)
             working-directory: packages/conduit_core
@@ -794,6 +799,10 @@ jobs:
               name: conduit-desktop-notices-${{ github.sha }}
               path: notices
       - run: flutter pub get
+      - uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       - parallel:
           - name: Generate Dart code (conduit_core)
             working-directory: packages/conduit_core
@@ -947,7 +956,8 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              cache: false
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
@@ -965,6 +975,10 @@ jobs:
               name: conduit-desktop-notices-${{ github.sha }}
               path: notices
       - run: flutter pub get
+      - uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: packages
       - parallel:
           - name: Generate Dart code (conduit_core)
             working-directory: packages/conduit_core
