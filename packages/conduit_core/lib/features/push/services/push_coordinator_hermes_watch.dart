@@ -10,6 +10,20 @@ part of 'push_coordinator.dart';
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
 extension on PushCoordinator {
+  /// Whether [scope]'s turns send their watches and unwatches: while push is
+  /// on for it, and while a subscription that was on is set up again (a
+  /// plugin upgrade's new kinds, a renewal). The plugin holds a watch per
+  /// session, not per subscription, so the set-up subscription pushes it.
+  bool _hermesWatchesGo(String scope) {
+    final record = _record(scope);
+    if (record.optedOut) return false;
+    if (_isOn(scope)) return true;
+    final status = _status(scope);
+    return (status == PushStatus.settingUp || status == PushStatus.verifying) &&
+        record.sid != null &&
+        record.verifiedAt != null;
+  }
+
   bool _hermesWatchWorthWaiting(
     HermesPushTarget target,
     String sessionId,
@@ -150,11 +164,7 @@ extension PushCoordinatorHermesUnwatch on PushCoordinator {
   Future<void>? unwatchHermesSession(String connectionId, String sessionId) {
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
-    if (target is! HermesPushTarget ||
-        !_isOn(scope) ||
-        _record(scope).optedOut) {
-      return null;
-    }
+    if (target is! HermesPushTarget || !_hermesWatchesGo(scope)) return null;
     return _watchClients
         .sendUnwatch(target, sessionId, _hermesWatches)
         ?.then<void>(

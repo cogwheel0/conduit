@@ -685,6 +685,9 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `hello` answers only once it completes.
   Future<void>? helloHeld;
 
+  /// When set, `subscribe` answers only once it completes.
+  Future<void>? subscribeHeld;
+
   /// The error the plugin answers an `unwatch` with, once [unwatchHeld]
   /// completes.
   String? unwatchError;
@@ -733,6 +736,7 @@ final class _Gateway implements HttpClientAdapter {
       arrival.$2.complete();
     }
     if (body['op'] == 'hello') await helloHeld;
+    if (body['op'] == 'subscribe') await subscribeHeld;
     if (body['op'] == 'unwatch') await unwatchHeld;
     final result = switch (body['op']) {
       'hello' when helloFails => {'ok': false},

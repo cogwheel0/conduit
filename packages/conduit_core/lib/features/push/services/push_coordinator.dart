@@ -428,11 +428,7 @@ class PushCoordinator extends _$PushCoordinator {
     if (!state.enabled) return null;
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
-    if (target is! HermesPushTarget ||
-        !_isOn(scope) ||
-        _record(scope).optedOut) {
-      return null;
-    }
+    if (target is! HermesPushTarget || !_hermesWatchesGo(scope)) return null;
     final worthWaiting = _hermesWatchWorthWaiting(
       target,
       sessionId,
@@ -2425,9 +2421,11 @@ class PushCoordinator extends _$PushCoordinator {
       _records.entries.firstWhereOrNull((e) => e.value.sid == sid)?.key;
 
   bool _isOn(String scope) {
-    final status = state.targets[scope]?.status;
+    final status = _status(scope);
     return status == PushStatus.on || status == PushStatus.updateAvailable;
   }
+
+  PushStatus? _status(String scope) => state.targets[scope]?.status;
 
   _ScopeRunner _runner(String scope) =>
       _runners.putIfAbsent(scope, _ScopeRunner.new);

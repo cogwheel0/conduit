@@ -123,6 +123,34 @@ void _hermesWatchClientTests() {
       await _stateWhere(h, (_) => version() == '1.1.0');
     });
 
+    // The plugin holds a watch per session, not per subscription: one sent
+    // while the subscription that was on is set up again still counts.
+    test('a turn while the subscription is set up again still sends its '
+        'watch', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      // Upgraded: the first turn's version read sets the subscription up
+      // again, to ask the new plugin for `waiting`, and that is held.
+      h.gateway.pluginVersion = '1.1.1';
+      final held = Completer<void>();
+      h.gateway.subscribeHeld = held.future;
+      final subscribing = h.gateway.next('subscribe');
+      await h.coordinator.watchHermesSession('conn-1', 'session-1');
+      await subscribing;
+      check(h.status(_hermes.scope)).equals(PushStatus.settingUp);
+
+      final second = h.coordinator.watchHermesSession('conn-1', 'session-2');
+      check(second).isNotNull();
+      await second;
+      check(watches.isWatched('conn-1', 'session-2')).isTrue();
+      held.complete();
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.on,
+      );
+    });
+
     // Waited for only when the plugin will act on it and none is held yet.
     test('a first watch is worth waiting for; a held one is not', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
