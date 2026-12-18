@@ -592,6 +592,9 @@ final class _Factory implements PushBackendFactory {
   /// Backends opened, each a new client (and for a dashboard, a new service).
   int opens = 0;
 
+  /// While set, the next backend opened waits for it.
+  Completer<void>? openGate;
+
   /// The gateway as each Hermes backend opened with [realHermes] reaches it,
   /// in order, saying whether that backend was closed.
   final adapters = <_ClosingAdapter>[];
@@ -599,6 +602,9 @@ final class _Factory implements PushBackendFactory {
   @override
   Future<PushBackend> open(PushTarget target) async {
     opens++;
+    final gate = openGate;
+    openGate = null;
+    await gate?.future;
     final error = openErrors[target.scope];
     if (error != null) throw error;
     if (target is HermesPushTarget) {
@@ -685,10 +691,19 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `hello` answers only once it completes.
   Future<void>? helloHeld;
 
+  /// When set, `subscribe` answers only once it completes.
+  Future<void>? subscribeHeld;
+
+  /// When set, a `test` op's push reaches the device only once it completes.
+  Future<void>? testDeliveryHeld;
+
   /// The error the plugin answers an `unwatch` with, once [unwatchHeld]
   /// completes.
   String? unwatchError;
   Future<void>? unwatchHeld;
+
+  /// When set, `unsubscribe` answers only once it completes.
+  Future<void>? unsubscribeHeld;
 
   /// The version Hermes reports on `/health`.
   String hermesVersion = '0.23.6';
@@ -733,7 +748,9 @@ final class _Gateway implements HttpClientAdapter {
       arrival.$2.complete();
     }
     if (body['op'] == 'hello') await helloHeld;
+    if (body['op'] == 'subscribe') await subscribeHeld;
     if (body['op'] == 'unwatch') await unwatchHeld;
+    if (body['op'] == 'unsubscribe') await unsubscribeHeld;
     final result = switch (body['op']) {
       'hello' when helloFails => {'ok': false},
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},
@@ -748,7 +765,11 @@ final class _Gateway implements HttpClientAdapter {
     if (body['op'] == 'test') {
       final sid = body['sid'] as String;
       final nonce = body['nonce'] as String;
-      Timer.run(() => platform?.emit(PushTestReceivedEvent(sid, nonce)));
+      void deliver() => platform?.emit(PushTestReceivedEvent(sid, nonce));
+      final held = testDeliveryHeld;
+      held == null
+          ? Timer.run(deliver)
+          : unawaited(held.then((_) => deliver()));
     }
     return ResponseBody.fromString(
       jsonEncode(result),
@@ -804,6 +825,9 @@ final class _Jobs implements HermesBackendService {
 final class _Relay implements HttpClientAdapter {
   int activeKid = 1;
   int registerStatus = 200;
+
+  /// While set, a registration waits for it.
+  Completer<void>? registerGate;
   final registrations = <Map<String, dynamic>>[];
 
   @override
@@ -820,6 +844,7 @@ final class _Relay implements HttpClientAdapter {
         'providers': ['apns', 'fcm'],
       });
     }
+    await registerGate?.future;
     if (registerStatus != 200) {
       return _json({'error': 'app_not_allowed'}, registerStatus);
     }
