@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Rechercher dans le terminal",
   "desktopTerminalLoadingPorts": "Recherche des ports en écoute…",
   "desktopTerminalOpenPort": "Ouvrir {address}",
+  "desktopTerminalPortsNoBrowser": "Cette machine n’a pas de navigateur, ses ports ne peuvent donc pas être ouverts ici.",
   "desktopTerminalDeleteTitle": "Supprimer « {name} » ?",
   "desktopTerminalDeleteMessage": "Cet élément sera supprimé de l’ordinateur du terminal. Cette action est irréversible.",
   "desktopTerminalOpen": "Ouvrir",

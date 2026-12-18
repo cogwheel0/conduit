@@ -298,6 +298,11 @@ void main() {
       await service.keepAlive(connection);
       expect(requests.last.method, 'GET');
       expect(requests.last.path, '/nested/browser/tabs');
+      // A tab watched by its id is renewed by its id: Open Terminal 0.19
+      // lists no tabs.
+      await service.keepAlive(connection, byId: true);
+      expect(requests.last.method, 'GET');
+      expect(requests.last.path, '/nested/browser/sessions/agent-tab');
       expect(
         requests.every((request) => request.scope == 'chat-fixture'),
         isTrue,
@@ -327,6 +332,70 @@ void main() {
         activated == null ? ['POST', 'DELETE'] : ['POST', 'PATCH', 'DELETE'],
       );
     }
+  });
+
+  test('a port watches the tab made for it while it is still there, else '
+      'makes one there, without listing tabs', () async {
+    // Open Terminal 0.19 has no tab listing; a tab is asked for by its id.
+    for (final (known, url, status, mode, methods) in [
+      ('t3', 'http://localhost:5173/docs', 200, 'chrome', ['GET', 'PATCH']),
+      // Gone elsewhere, or only mentioning the port: a new tab.
+      (
+        't3',
+        'https://evil.example/http://localhost:5173/',
+        200,
+        'chrome',
+        ['GET', 'POST', 'PATCH'],
+      ),
+      (
+        't3',
+        'http://localhost:51730/',
+        200,
+        'chrome',
+        ['GET', 'POST', 'PATCH'],
+      ),
+      ('t3', '', 404, 'chrome', ['GET', 'POST', 'PATCH']),
+      (null, '', 200, 'chrome', ['POST', 'PATCH']),
+      // Its activation still answers a proxy: unavailable, and kept, since
+      // the tab may be in use.
+      ('t3', 'http://localhost:5173/', 200, 'proxy', ['GET', 'PATCH']),
+    ]) {
+      requests.clear();
+      respond = (request) async {
+        final known = request.method == 'GET';
+        if (known && status != 200) {
+          request.response.statusCode = status;
+          return;
+        }
+        final made = request.method == 'POST';
+        request.response.write(
+          '{"id":"${made ? 'new-tab' : 't3'}","url":"$url",'
+          '"token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"${request.method == 'PATCH' ? mode : 'chrome'}"}',
+        );
+      };
+      final opening = service.openBrowserAt(5173, known: known);
+      if (mode == 'proxy') {
+        await expectLater(opening, throwsA(isA<ComputerBrowserUnavailable>()));
+        expect(requests.map((request) => request.method), methods);
+        continue;
+      }
+      final connection = await opening;
+      expect(requests.map((request) => request.method), methods, reason: url);
+      final post = requests.where((request) => request.method == 'POST');
+      if (post.isEmpty) {
+        expect(connection.browserSession!.id, 't3');
+      } else {
+        expect(post.single.data, {'url': 'http://localhost:5173/'});
+      }
+    }
+  });
+
+  test('a port outside 1-65535 asks nothing of the terminal', () async {
+    for (final port in [0, -1, 65536]) {
+      await expectLater(service.openBrowserAt(port), throwsArgumentError);
+    }
+    expect(requests, isEmpty);
   });
 
   test('draft identifiers are never sent as saved chat scopes', () async {

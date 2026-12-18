@@ -145,6 +145,7 @@
   "desktopTerminalFind": "在終端機中尋找",
   "desktopTerminalLoadingPorts": "正在尋找監聽中的連接埠…",
   "desktopTerminalOpenPort": "打開 {address}",
+  "desktopTerminalPortsNoBrowser": "這台電腦沒有瀏覽器，因此無法在這裡開啟它的連接埠。",
   "desktopTerminalDeleteTitle": "刪除「{name}」？",
   "desktopTerminalDeleteMessage": "它將從終端機所在的電腦上刪除，且無法還原。",
   "desktopTerminalOpen": "打開",

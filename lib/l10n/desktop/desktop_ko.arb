@@ -145,6 +145,7 @@
   "desktopTerminalFind": "터미널에서 찾기",
   "desktopTerminalLoadingPorts": "수신 대기 포트를 찾는 중…",
   "desktopTerminalOpenPort": "{address} 열기",
+  "desktopTerminalPortsNoBrowser": "이 컴퓨터에는 브라우저가 없어 여기에서 포트를 열 수 없습니다.",
   "desktopTerminalDeleteTitle": "“{name}”을(를) 삭제하시겠습니까?",
   "desktopTerminalDeleteMessage": "터미널 컴퓨터에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
   "desktopTerminalOpen": "열기",

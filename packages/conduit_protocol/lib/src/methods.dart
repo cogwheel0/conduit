@@ -1861,10 +1861,11 @@ abstract final class ConduitMethods {
   // computer.*. The viewer page streams from a relay on this computer
   // (`ComputerView.streamUrl`); the daemon holds the credentials.
 
-  /// Whether a chat's header offers Computer, and which surfaces.
+  /// Whether a chat's header offers Computer, and which surfaces (for a
+  /// terminal handle: which surfaces its terminal has).
   static const String computerStatus = 'computer.status';
 
-  /// A view of a chat terminal's desktop or browser.
+  /// A view of a terminal's desktop or browser: a chat's, or a handle's.
   static const String computerOpen = 'computer.open';
 
   /// The terminal browser's tabs.

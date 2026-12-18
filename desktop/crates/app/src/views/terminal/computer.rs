@@ -1,5 +1,7 @@
 //! The Computer viewer: a chat terminal's Desktop or Browser, live, in a
-//! window of its own, as mobile's full-screen Computer page.
+//! window of its own, as mobile's full-screen Computer page. A terminal
+//! pane's listening port opens here too, on the tab of the machine's own
+//! browser at it ([`open_port`]), where the server has no port proxy.
 //!
 //! The page is mobile's own viewer (`assets/computer/viewer.js`, noVNC and
 //! the frame transport), loaded with mobile's origin (`http://127.0.0.1`)
@@ -23,9 +25,8 @@ use conduit_components::window::{
     TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region, open_window_clear_root,
 };
 use conduit_protocol::{
-    ComputerHandleRef, ComputerOpen, ComputerScope, ComputerShortcut, ComputerStatus,
-    ComputerSurfaceKind, ComputerTab, ComputerTabRef, ComputerView, ComputerViewState, Event,
-    StopTurn, events, methods,
+    ComputerHandleRef, ComputerShortcut, ComputerStatus, ComputerSurfaceKind, ComputerTab,
+    ComputerView, ComputerViewState, Event, StopTurn, events, methods,
 };
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -37,116 +38,15 @@ use gpui_kit::{
     Global, Role, SharedString, Subscription, Task, Window, WindowBounds, div, px, size,
 };
 use gpui_webview::WebView;
-use serde_json::{Value, json};
+use serde_json::json;
 
+use super::computer_target::{BrowserMemory, ComputerTarget};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 
-/// Mobile's viewer script, bundled.
-const VIEWER_JS: &str = include_str!("../../../../../../assets/computer/viewer.js");
-
-/// Where the page claims to come from: mobile's origin, which the core's
-/// relay checks on every socket.
-pub const ORIGIN: &str = "http://127.0.0.1";
-
-/// The page around the viewer, as mobile builds it; the viewer reports to
-/// the window through wry's IPC where mobile's goes through its WebView
-/// plugin.
-pub fn document() -> String {
-    format!(
-        r#"<!doctype html><html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src ws://127.0.0.1:* data:; base-uri 'none'; form-action 'none'">
-<style>
-html,body{{margin:0;width:100%;height:100%;background:transparent;overflow:auto;overscroll-behavior:none;-webkit-user-select:none;user-select:none}}
-#surface{{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:auto}}
-#surface.zoomed{{align-items:flex-start;justify-content:flex-start}}
-#frame{{display:block;max-width:100%;max-height:100%;object-fit:contain;flex-shrink:0}}
-#frame.zoomed{{max-width:none;max-height:none;width:200%;align-self:flex-start}}
-</style></head><body><div id="surface"><canvas id="frame" width="1" height="1"></canvas></div>
-<script>
-window.flutter_inappwebview = {{ callHandler: (name, message) => {{ if (name === "computer") window.ipc.postMessage(JSON.stringify(message)); }} }};
-(async () => {{{}}})();</script></body></html>"#,
-        VIEWER_JS.replace("</script", "<\\/script")
-    )
-}
-
-/// What a viewer message says.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ViewerNote {
-    /// connecting, live, reconnecting, unavailable, watching.
-    Status(String),
-    State {
-        title: String,
-        url: String,
-        back: bool,
-        forward: bool,
-    },
-    Audio {
-        available: Option<bool>,
-        enabled: bool,
-        failed: bool,
-    },
-    /// The trackpad's drag (mobile only): not a change of connection.
-    Pointer,
-}
-
-/// Reads a message the viewer posted.
-pub fn viewer_note(message: &str) -> Option<ViewerNote> {
-    let value: Value = serde_json::from_str(message).ok()?;
-    let status = value.get("status")?.as_str()?;
-    let text = |k: &str| {
-        value
-            .get(k)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
-    };
-    let flag = |k: &str| value.get(k).and_then(Value::as_bool) == Some(true);
-    Some(match status {
-        "state" => ViewerNote::State {
-            title: text("title"),
-            url: text("url"),
-            back: flag("canGoBack"),
-            forward: flag("canGoForward"),
-        },
-        "audio" => ViewerNote::Audio {
-            available: value.get("available").and_then(Value::as_bool),
-            enabled: flag("enabled"),
-            failed: flag("failed"),
-        },
-        "pointer" => ViewerNote::Pointer,
-        other => ViewerNote::Status(other.to_string()),
-    })
-}
-
-/// What the address field must be set to so it shows `url`, the page's
-/// address now, given `shown`, what the field holds: nothing while it is
-/// being edited (`editing`), or while it already shows `url`. An edit left
-/// without navigating is put back.
-fn address_sync<'a>(shown: &str, url: &'a str, editing: bool) -> Option<&'a str> {
-    (!editing && shown != url).then_some(url)
-}
-
-/// What typed text in the address field opens: mobile's rule, a bare host
-/// (or host and port) is an https address.
-pub fn address_url(typed: &str) -> String {
-    let address = typed.trim();
-    let lower = address.to_ascii_lowercase();
-    let has_scheme = address.split_once("://").is_some_and(|(s, _)| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-    }) || ["about:", "data:", "blob:", "view-source:", "mailto:"]
-        .iter()
-        .any(|p| lower.starts_with(p));
-    if has_scheme {
-        address.to_string()
-    } else {
-        format!("https://{address}")
-    }
-}
+use super::computer_page::address_sync;
+pub use super::computer_page::{ORIGIN, ViewerNote, address_url, document, viewer_note};
 
 /// A More menu command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,12 +86,34 @@ pub enum Phase {
     Unavailable,
 }
 
+/// Ends a view in the daemon (its relay), not waiting for the answer.
+fn close_remote(rpc: &crate::stores::rpc::Rpc, handle: String) {
+    let call = rpc.call::<methods::ComputerClose>(&ComputerHandleRef { handle });
+    conduit_daemon::runtime::shared().spawn(async move {
+        let _ = call.await;
+    });
+}
+
+/// The window's phase for a view in `state`. A tab the open named was
+/// activated by it, so one still waiting to be taken over could not start
+/// Chrome: activating it again on its own would only loop.
+fn view_phase(state: ComputerViewState, activated: bool) -> Phase {
+    match state {
+        ComputerViewState::Live => Phase::Connecting,
+        ComputerViewState::Empty => Phase::Empty,
+        ComputerViewState::Inactive if activated => Phase::BrowserUnavailable,
+        ComputerViewState::Inactive => Phase::Inactive,
+        ComputerViewState::BrowserUnavailable => Phase::BrowserUnavailable,
+        _ => Phase::Unavailable,
+    }
+}
+
 /// The Computer window open now (one at a time, as mobile's page).
 #[derive(Default)]
 /// Weak: a closed window's viewer (and its stream) must go with it.
 pub struct OpenComputer(
     pub  Option<(
-        String,
+        ComputerTarget,
         AnyWindowHandle,
         gpui_kit::WeakEntity<ComputerWindow>,
     )>,
@@ -201,8 +123,13 @@ impl Global for OpenComputer {}
 
 pub struct ComputerWindow {
     stores: Stores,
-    chat_id: String,
+    target: ComputerTarget,
+    /// What the browser opens again: a pane's port, then the tab shown.
+    browser: BrowserMemory,
     status: ComputerStatus,
+    /// The Computer setting as last seen: a pane's window asks the daemon
+    /// again what it may show when it changes.
+    computer_setting: bool,
     surface: ComputerSurfaceKind,
     view: Option<ComputerView>,
     phase: Phase,
@@ -275,42 +202,47 @@ impl ComputerWindow {
         self.audio_available = false;
         self.audio_on = false;
         cx.notify();
-        let call = self.rpc(cx).call::<methods::ComputerOpen>(&ComputerOpen {
-            chat_id: self.chat_id.clone(),
-            surface: self.surface,
-            tab_id: tab,
-            new_tab,
-        });
-        self._tasks.push(cx.spawn(async move |this, cx| {
+        let request = self.target.open(self.surface, tab, new_tab, &self.browser);
+        let activating = request.tab_id.is_some();
+        let rpc = self.rpc(cx);
+        let call = rpc.call::<methods::ComputerOpen>(&request);
+        // Detached: a view the window will not show (a later open replaced
+        // this one, or the window closed meanwhile) is still ended.
+        cx.spawn(async move |this, cx| {
             let result = call.await;
-            this.update(cx, |w, cx| {
-                if w.generation != generation {
-                    return;
-                }
-                match result {
-                    Ok(view) => w.adopt(view, cx),
-                    Err(e) => {
-                        log::warn!("computer.open: {e}");
-                        w.phase = Phase::Unavailable;
-                        cx.notify();
+            let made = result.as_ref().ok().and_then(|v| v.handle.clone());
+            let shown = this
+                .update(cx, |w, cx| {
+                    if w.generation != generation {
+                        return false;
                     }
-                }
-            })
-            .ok();
-        }));
+                    match result {
+                        Ok(view) => w.adopt(view, activating, cx),
+                        Err(e) => {
+                            log::warn!("computer.open: {e}");
+                            w.phase = Phase::Unavailable;
+                            cx.notify();
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if let (false, Some(handle)) = (shown, made) {
+                close_remote(&rpc, handle);
+            }
+        })
+        .detach();
         if self.surface == ComputerSurfaceKind::Browser {
             self.load_tabs(cx);
         }
     }
 
-    fn adopt(&mut self, view: ComputerView, cx: &mut Context<Self>) {
-        self.phase = match view.state {
-            ComputerViewState::Live => Phase::Connecting,
-            ComputerViewState::Empty => Phase::Empty,
-            ComputerViewState::Inactive => Phase::Inactive,
-            ComputerViewState::BrowserUnavailable => Phase::BrowserUnavailable,
-            _ => Phase::Unavailable,
-        };
+    /// `activated`: the open named its tab, which selecting activates.
+    fn adopt(&mut self, view: ComputerView, activated: bool, cx: &mut Context<Self>) {
+        self.phase = view_phase(view.state, activated);
+        if let (Phase::Connecting, Some(tab)) = (&self.phase, &view.tab_id) {
+            self.browser.showing(tab.clone());
+        }
         self.url = view.url.clone();
         self.title = view.title.clone();
         self.audio_available = view.audio;
@@ -339,7 +271,7 @@ impl ComputerWindow {
             "transport": view.transport,
             // The relay holds the token and puts it in.
             "token": "",
-            "chatId": self.chat_id,
+            "chatId": self.target.chat_id(),
             "audio": view.audio,
             "visible": true,
         });
@@ -358,12 +290,7 @@ impl ComputerWindow {
             self.eval("window.computer?.dispose()", cx);
         }
         if let Some(handle) = self.view.take().and_then(|v| v.handle) {
-            let call = self
-                .rpc(cx)
-                .call::<methods::ComputerClose>(&ComputerHandleRef { handle });
-            conduit_daemon::runtime::shared().spawn(async move {
-                let _ = call.await;
-            });
+            close_remote(&self.rpc(cx), handle);
         }
     }
 
@@ -484,7 +411,7 @@ impl ComputerWindow {
         self.stopping = true;
         cx.notify();
         let call = self.rpc(cx).call::<methods::TurnsStop>(&StopTurn {
-            chat_id: self.chat_id.clone(),
+            chat_id: self.target.chat_id().to_owned(),
             message_id: None,
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -504,6 +431,41 @@ impl ComputerWindow {
         }));
     }
 
+    /// Shows a pane's listening `port`: the browser tab at it.
+    fn show_port(&mut self, port: u16, cx: &mut Context<Self>) {
+        self.browser.click(port);
+        self.surface = ComputerSurfaceKind::Browser;
+        self.open_surface(None, false, cx);
+    }
+
+    /// The surfaces a pane's terminal has, which a chat's header gave.
+    fn load_status(&mut self, cx: &mut Context<Self>) {
+        let call = self
+            .rpc(cx)
+            .call::<methods::ComputerStatus>(&self.target.scope());
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            this.update(cx, |w, cx| match result {
+                Ok(status) => {
+                    // The port's browser stays offered: it is what is shown.
+                    let now = ComputerStatus {
+                        browser: true,
+                        ..status
+                    };
+                    let reopen = w.target.reopen_after(&w.status, &now);
+                    w.status = now;
+                    if reopen {
+                        w.surface = ComputerSurfaceKind::Browser;
+                        w.open_surface(None, false, cx);
+                    }
+                    cx.notify();
+                }
+                Err(e) => log::warn!("computer.status: {e}"),
+            })
+            .ok();
+        }));
+    }
+
     pub fn select_surface(&mut self, surface: ComputerSurfaceKind, cx: &mut Context<Self>) {
         if self.surface == surface {
             return;
@@ -513,9 +475,12 @@ impl ComputerWindow {
     }
 
     fn load_tabs(&mut self, cx: &mut Context<Self>) {
-        let call = self.rpc(cx).call::<methods::ComputerTabs>(&ComputerScope {
-            chat_id: self.chat_id.clone(),
-        });
+        if !self.target.lists_tabs() {
+            return;
+        }
+        let call = self
+            .rpc(cx)
+            .call::<methods::ComputerTabs>(&self.target.scope());
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = call.await;
             this.update(cx, |w, cx| {
@@ -531,17 +496,21 @@ impl ComputerWindow {
 
     fn run_tabs(&mut self, command: &ComputerTabsMenu, cx: &mut Context<Self>) {
         match command {
-            ComputerTabsMenu::Select(id) => self.open_surface(Some(id.clone()), false, cx),
-            ComputerTabsMenu::New => self.open_surface(None, true, cx),
+            ComputerTabsMenu::Select(id) => {
+                self.browser.chose();
+                self.open_surface(Some(id.clone()), false, cx)
+            }
+            ComputerTabsMenu::New => {
+                self.browser.chose();
+                self.open_surface(None, true, cx)
+            }
             ComputerTabsMenu::Refresh => self.load_tabs(cx),
             ComputerTabsMenu::Close(id) => {
                 let call = self
                     .rpc(cx)
-                    .call::<methods::ComputerCloseTab>(&ComputerTabRef {
-                        chat_id: self.chat_id.clone(),
-                        tab_id: id.clone(),
-                    });
+                    .call::<methods::ComputerCloseTab>(&self.target.tab_ref(id.clone()));
                 let closing_shown = self.view.as_ref().and_then(|v| v.tab_id.as_ref()) == Some(id);
+                self.browser.closed(id, closing_shown);
                 self._tasks.push(cx.spawn(async move |this, cx| {
                     let _ = call.await;
                     this.update(cx, |w, cx| {
@@ -711,7 +680,8 @@ impl ComputerWindow {
         let l = cx.l10n().clone();
         let shown = self.view.as_ref().and_then(|v| v.tab_id.clone());
         let mut menu = NativeMenu::new();
-        if self.tabs.is_empty() {
+        let lists = self.target.lists_tabs();
+        if lists && self.tabs.is_empty() {
             menu = menu.menu_with_disabled(
                 l.computer_no_tabs(),
                 true,
@@ -742,10 +712,12 @@ impl ComputerWindow {
                 Box::new(ComputerTabsMenu::Close(id)),
             );
         }
-        menu = menu.separator().menu(
-            l.computer_refresh_tabs(),
-            Box::new(ComputerTabsMenu::Refresh),
-        );
+        if lists {
+            menu = menu.separator().menu(
+                l.computer_refresh_tabs(),
+                Box::new(ComputerTabsMenu::Refresh),
+            );
+        }
         menu.show(position, window, cx);
     }
 
@@ -927,18 +899,20 @@ impl Render for ComputerWindow {
                         .disabled(!live)
                         .on_click(click(|w, _, cx| w.browser_command("reload", cx))),
                 )
-                .child(
-                    IconButton::new("computer-tabs", IconName::Layers, l.computer_tabs())
-                        .size(28., 15.)
-                        .on_click({
-                            let this = this.clone();
-                            Rc::new(move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
-                                let position = e.position();
-                                this.update(cx, |w, cx| w.tabs_menu(position, window, cx))
-                                    .ok();
-                            })
-                        }),
-                );
+                .when(!self.target.port_only(&self.status), |bar| {
+                    bar.child(
+                        IconButton::new("computer-tabs", IconName::Layers, l.computer_tabs())
+                            .size(28., 15.)
+                            .on_click({
+                                let this = this.clone();
+                                Rc::new(move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                    let position = e.position();
+                                    this.update(cx, |w, cx| w.tabs_menu(position, window, cx))
+                                        .ok();
+                                })
+                            }),
+                    )
+                });
         }
         trailing = trailing.child(
             IconButton::new("computer-more", IconName::Ellipsis, l.more())
@@ -1015,12 +989,13 @@ impl Render for ComputerWindow {
                 Button::new("computer-retry", l.retry())
                     .on_click(click(|w, _, cx| w.open_surface(None, false, cx)))
             });
-            let new_tab = matches!(self.phase, Phase::Empty).then(|| {
-                Button::new("computer-new-tab", l.computer_new_tab())
-                    .primary()
-                    .disabled(!self.controlling)
-                    .on_click(click(|w, _, cx| w.open_surface(None, true, cx)))
-            });
+            let new_tab = (self.phase == Phase::Empty && !self.target.port_only(&self.status))
+                .then(|| {
+                    Button::new("computer-new-tab", l.computer_new_tab())
+                        .primary()
+                        .disabled(!self.controlling)
+                        .on_click(click(|w, _, cx| w.open_surface(None, true, cx)))
+                });
             div()
                 .absolute()
                 .inset_0()
@@ -1068,8 +1043,55 @@ impl Render for ComputerWindow {
 
 /// Opens the Computer viewer for `chat_id` (or brings it forward).
 pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut App) {
-    if let Some((open_chat, handle, _)) = cx.default_global::<OpenComputer>().0.clone() {
-        if open_chat == chat_id
+    open_target(stores, ComputerTarget::Chat(chat_id), status, None, cx);
+}
+
+/// Opens a terminal pane's listening `port` in the Computer viewer: the
+/// tab of the machine's own browser at it, made if none is. A window
+/// already open for the pane shows that tab instead.
+pub fn open_port(stores: Stores, terminal: String, port: u16, cx: &mut App) {
+    let target = ComputerTarget::Terminal(terminal);
+    if let Some((open, handle, view)) = cx.default_global::<OpenComputer>().0.clone()
+        && open == target
+        && let Some(view) = view.upgrade()
+    {
+        view.update(cx, |w, cx| w.show_port(port, cx));
+        let _ = handle.update(cx, |_, window, cx| {
+            conduit_components::chrome::activate(window, cx)
+        });
+        return;
+    }
+    // Its own status follows (`computer.status` for the handle).
+    let status = ComputerStatus {
+        enabled: true,
+        desktop: false,
+        browser: true,
+    };
+    open_target(stores, target, status, Some(port), cx);
+}
+
+/// Closes the Computer window of a terminal pane's `terminal` handle, which
+/// goes with the pane.
+pub fn close_terminal(terminal: &str, cx: &mut App) {
+    let open = &mut cx.default_global::<OpenComputer>().0;
+    if open
+        .as_ref()
+        .is_some_and(|(t, ..)| *t == ComputerTarget::Terminal(terminal.to_owned()))
+        && let Some((_, handle, _)) = open.take()
+    {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+fn open_target(
+    stores: Stores,
+    target: ComputerTarget,
+    status: ComputerStatus,
+    port: Option<u16>,
+    cx: &mut App,
+) {
+    if let Some((open, handle, _)) = cx.default_global::<OpenComputer>().0.clone() {
+        if open == target
             && handle
                 .update(cx, |_, window, cx| {
                     conduit_components::chrome::activate(window, cx)
@@ -1086,7 +1108,7 @@ pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut Ap
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.window_min_size = Some(size(px(560.), px(420.)));
-    let chat = chat_id.clone();
+    let opened_for = target.clone();
     let opened = open_window_clear_root(options, cx, move |window, cx| {
         let (tx, mut rx) = mpsc::unbounded::<Result<ViewerNote, ()>>();
         let (ipc, loaded) = (tx.clone(), tx);
@@ -1118,12 +1140,12 @@ pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut Ap
         load_viewer(&webview, cx);
         let address = cx.new(|cx| InputState::new(window, cx));
         let shortcut = cx.new(|cx| InputState::new(window, cx));
-        let preferred = if status.desktop {
+        let preferred = if status.desktop && port.is_none() {
             ComputerSurfaceKind::Desktop
         } else {
             ComputerSurfaceKind::Browser
         };
-        let working = chat_streaming(&chat, cx);
+        let working = matches!(&target, ComputerTarget::Chat(chat) if chat_streaming(chat, cx));
         cx.new(|cx| {
             let events = cx.spawn(async move |this, cx| {
                 while let Some(note) = rx.next().await {
@@ -1141,23 +1163,34 @@ pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut Ap
                     }
                 }
             });
-            stores.connection.update(cx, |c, _| {
-                c.subscribe(
-                    "computer",
-                    &[events::TURN_STARTED, events::TURN_FINISHED],
-                    vec![chat.clone()],
-                )
-            });
+            if let ComputerTarget::Chat(chat) = &target {
+                stores.connection.update(cx, |c, _| {
+                    c.subscribe(
+                        "computer",
+                        &[events::TURN_STARTED, events::TURN_FINISHED],
+                        vec![chat.clone()],
+                    )
+                });
+            }
             let subscriptions = vec![
+                cx.observe(&stores.app_settings, |w: &mut ComputerWindow, s, cx| {
+                    let on = s.read(cx).settings().computer_enabled;
+                    if on != w.computer_setting {
+                        w.computer_setting = on;
+                        if matches!(w.target, ComputerTarget::Terminal(_)) {
+                            w.load_status(cx);
+                        }
+                    }
+                }),
                 cx.subscribe(
                     &stores.connection,
                     |w: &mut ComputerWindow, _, e: &ConnectionEvent, cx| {
                         if let ConnectionEvent::Daemon(event) = e {
                             match event.as_ref() {
-                                Event::TurnStarted(t) if t.chat_id == w.chat_id => {
+                                Event::TurnStarted(t) if w.target.driven_by(&t.chat_id) => {
                                     w.set_working(true, cx)
                                 }
-                                Event::TurnFinished(t) if t.chat_id == w.chat_id => {
+                                Event::TurnFinished(t) if w.target.driven_by(&t.chat_id) => {
                                     w.set_working(false, cx)
                                 }
                                 _ => {}
@@ -1181,7 +1214,9 @@ pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut Ap
             ];
             let mut w = ComputerWindow {
                 stores: stores.clone(),
-                chat_id: chat.clone(),
+                target: target.clone(),
+                browser: BrowserMemory::for_port(port),
+                computer_setting: stores.app_settings.read(cx).settings().computer_enabled,
                 status,
                 surface: preferred,
                 view: None,
@@ -1209,24 +1244,19 @@ pub fn open(stores: Stores, chat_id: String, status: ComputerStatus, cx: &mut Ap
                 _subscriptions: subscriptions,
             };
             w.open_surface(None, false, cx);
+            if matches!(target, ComputerTarget::Terminal(_)) {
+                w.load_status(cx);
+            }
             w
         })
     });
     match opened {
         Ok((handle, view)) => {
-            cx.default_global::<OpenComputer>().0 = Some((chat_id, handle, view.downgrade()));
+            cx.default_global::<OpenComputer>().0 = Some((opened_for, handle, view.downgrade()));
             // The relay goes with the window.
             cx.observe_release(&view, |w, cx| {
                 if let Some(h) = w.view.as_ref().and_then(|v| v.handle.clone()) {
-                    let call = w
-                        .stores
-                        .connection
-                        .read(cx)
-                        .rpc()
-                        .call::<methods::ComputerClose>(&ComputerHandleRef { handle: h });
-                    conduit_daemon::runtime::shared().spawn(async move {
-                        let _ = call.await;
-                    });
+                    close_remote(&w.stores.connection.read(cx).rpc(), h);
                 }
                 w.stores
                     .connection
@@ -1277,83 +1307,18 @@ fn load_viewer(webview: &Entity<WebView>, cx: &App) {
 mod tests {
     use super::*;
 
-    /// The address field shows where the page is now, and leaves what is
-    /// being typed into it alone.
+    /// A tab the window asked for by name that still waits to be taken over
+    /// is not activated again: the window would ask for ever.
     #[test]
-    fn the_address_field_follows_the_page_unless_being_edited() {
+    fn a_named_tab_still_waiting_is_unavailable_not_reselected() {
         assert_eq!(
-            address_sync("", "https://docs.example.com/", false),
-            Some("https://docs.example.com/")
+            view_phase(ComputerViewState::Inactive, true),
+            Phase::BrowserUnavailable
         );
         assert_eq!(
-            address_sync("https://a.example.com/", "https://b.example.com/", false),
-            Some("https://b.example.com/")
+            view_phase(ComputerViewState::Inactive, false),
+            Phase::Inactive
         );
-        assert_eq!(
-            address_sync("https://a.example.com/", "https://b.example.com/", true),
-            None,
-            "typing in the field was overwritten"
-        );
-        assert_eq!(
-            address_sync("https://a.example.com/", "https://a.example.com/", false),
-            None
-        );
-        // Typed, then left without going there: the page's address comes back.
-        assert_eq!(
-            address_sync("https://half-typ", "https://a.example.com/", false),
-            Some("https://a.example.com/")
-        );
-    }
-
-    #[test]
-    fn the_page_wraps_mobiles_viewer_and_reports_through_ipc() {
-        let page = document();
-        assert!(page.contains("connect-src ws://127.0.0.1:*"));
-        assert!(page.contains("window.ipc.postMessage"));
-        assert!(page.contains("window.computer="), "the viewer script is in");
-        assert!(!page[page.find("<script>").unwrap()..].contains("</script>\n<"));
-    }
-
-    #[test]
-    fn viewer_messages_read_as_mobile_reads_them() {
-        assert_eq!(
-            viewer_note(r#"{"status":"live"}"#),
-            Some(ViewerNote::Status("live".into()))
-        );
-        assert_eq!(
-            viewer_note(
-                r#"{"status":"state","title":"Docs","url":"https://example.com/","canGoBack":true}"#
-            ),
-            Some(ViewerNote::State {
-                title: "Docs".into(),
-                url: "https://example.com/".into(),
-                back: true,
-                forward: false,
-            })
-        );
-        assert_eq!(
-            viewer_note(r#"{"status":"audio","available":true,"enabled":false}"#),
-            Some(ViewerNote::Audio {
-                available: Some(true),
-                enabled: false,
-                failed: false,
-            })
-        );
-        assert_eq!(
-            viewer_note(r#"{"status":"pointer","dragging":true}"#),
-            Some(ViewerNote::Pointer)
-        );
-        assert_eq!(viewer_note("nonsense"), None);
-    }
-
-    #[test]
-    fn typed_addresses_become_https_as_in_a_browser() {
-        assert_eq!(address_url("example.com"), "https://example.com");
-        assert_eq!(address_url(" localhost:3000 "), "https://localhost:3000");
-        assert_eq!(
-            address_url("http://localhost:3000/x"),
-            "http://localhost:3000/x"
-        );
-        assert_eq!(address_url("about:blank"), "about:blank");
+        assert_eq!(view_phase(ComputerViewState::Empty, false), Phase::Empty);
     }
 }

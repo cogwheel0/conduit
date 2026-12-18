@@ -88,6 +88,34 @@ Set<TerminalPreviewRoute> terminalPreviewRoutes({
   };
 }
 
+/// What a listening port of a terminal opens in on the Mac.
+enum TerminalPortOpening {
+  /// The Mac's own preview, through the terminal's port proxy.
+  preview,
+
+  /// The Computer viewer, on a tab of the machine's own browser.
+  computer,
+
+  /// Nothing: listed only.
+  listed,
+}
+
+/// What the Mac opens a port of a terminal in. A direct terminal, and an
+/// Open WebUI machine while the server has its port proxy ([portProxy]:
+/// before 0.14.2, or of unknown version), open a preview. From 0.14.2 the
+/// server opens a machine's port only in the machine's own browser, which
+/// the Computer viewer shows, if it has one ([browserFeature]).
+TerminalPortOpening terminalPortOpening({
+  required bool isDirect,
+  required bool portProxy,
+  required bool browserFeature,
+}) {
+  if (isDirect || portProxy) return TerminalPortOpening.preview;
+  return browserFeature
+      ? TerminalPortOpening.computer
+      : TerminalPortOpening.listed;
+}
+
 /// Everything the app needs to show a terminal port in its own web view.
 ///
 /// The page prefers a [TerminalBrowserSession] from [openSession] and closes

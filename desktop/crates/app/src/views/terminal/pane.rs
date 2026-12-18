@@ -6,6 +6,10 @@
 //! auto-connect), keeps the files and ports live (`terminal.watch`), and
 //! lets the handle go when it closes (`terminal.detach`). A new daemon
 //! session (a restart) attaches again.
+//!
+//! A port opens in a preview, or, where the server shows a machine's ports
+//! only in its own browser (Open WebUI 0.14.2), in the Computer viewer on
+//! that browser's tab at it; the daemon says which (`portsOpenIn`).
 
 use std::rc::Rc;
 
@@ -16,8 +20,8 @@ use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, bare_input};
 use conduit_protocol::{
-    Event, TerminalAttach, TerminalAttached, TerminalHandleRef, TerminalPort, TerminalWatch,
-    events, methods,
+    Event, TerminalAttach, TerminalAttached, TerminalHandleRef, TerminalPort, TerminalPortsOpen,
+    TerminalWatch, events, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -263,6 +267,14 @@ impl TerminalPane {
         &self.ports
     }
 
+    /// What the ports open in; a preview until the daemon says.
+    pub fn ports_open_in(&self) -> TerminalPortsOpen {
+        match &self.attach {
+            Attach::Ready(a) => a.ports_open_in,
+            _ => TerminalPortsOpen::Preview,
+        }
+    }
+
     /// Whether the bar under the console says how to leave it: the console
     /// has focus, and the keyboard brought it there.
     pub fn shows_leave_hint(&self) -> bool {
@@ -275,6 +287,11 @@ impl TerminalPane {
 
     /// Attaches to the server (again), then connects, lists and watches.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
+        // The handle it replaces can still reach the machine, Computer
+        // included, in a daemon that outlived the reconnect: let it go.
+        if let Some(old) = self.handle().map(str::to_string) {
+            self.retire(old, cx);
+        }
         self.generation += 1;
         let generation = self.generation;
         self.attach = Attach::Pending;
@@ -398,7 +415,13 @@ impl TerminalPane {
         let Some(handle) = self.handle().map(str::to_string) else {
             return;
         };
-        super::preview::open(self.stores.clone(), handle, port, cx);
+        match self.ports_open_in() {
+            TerminalPortsOpen::Computer => {
+                super::computer::open_port(self.stores.clone(), handle, port, cx)
+            }
+            TerminalPortsOpen::Listed => {}
+            _ => super::preview::open(self.stores.clone(), handle, port, cx),
+        }
     }
 
     // ── Find ────────────────────────────────────────────────────────────
@@ -847,6 +870,7 @@ impl TerminalPane {
                         .child(SharedString::from(l.terminal_no_ports())),
                 );
             }
+            let opens = self.ports_open_in() != TerminalPortsOpen::Listed;
             for port in &self.ports {
                 let number = port.port;
                 let detail = [
@@ -858,44 +882,58 @@ impl TerminalPane {
                 .collect::<Vec<_>>()
                 .join(" • ");
                 let address = format!("localhost:{number}");
-                let open_label = l.desktop_terminal_open_port(&address);
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("terminal-port-{number}")))
+                let row = div()
+                    .id(SharedString::from(format!("terminal-port-{number}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .mx(px(6.))
+                    .px(px(22.))
+                    .h(px(30.))
+                    .rounded(px(6.))
+                    .child(icon(IconName::Globe, 14., r.text_subtle))
+                    .child(
+                        div()
+                            .text_size(px(m.control))
+                            .font_family(conduit_components::theme::mono_font())
+                            .text_color(r.text)
+                            .child(SharedString::from(address.clone())),
+                    )
+                    .when(!detail.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(m.small))
+                                .text_color(r.text_subtle)
+                                .child(SharedString::from(detail)),
+                        )
+                    });
+                // A number outside a port's range is listed, never opened.
+                let openable = u16::try_from(number).ok().filter(|p| opens && *p > 0);
+                list = list.child(match openable {
+                    Some(number) => row
                         .role(Role::Button)
-                        .aria_label(SharedString::from(open_label.clone()))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .mx(px(6.))
-                        .px(px(22.))
-                        .h(px(30.))
-                        .rounded(px(6.))
+                        .aria_label(SharedString::from(l.desktop_terminal_open_port(&address)))
                         .cursor_pointer()
                         .hover(|s| s.bg(r.hover))
                         .active(|s| s.bg(r.selected))
                         .keyboard_shadow(cx)
-                        .on_click(cx.listener(move |p, _, _, cx| p.open_port(number as u16, cx)))
-                        .child(icon(IconName::Globe, 14., r.text_subtle))
-                        .child(
-                            div()
-                                .text_size(px(m.control))
-                                .font_family(conduit_components::theme::mono_font())
-                                .text_color(r.text)
-                                .child(SharedString::from(address)),
-                        )
-                        .when(!detail.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(m.small))
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(detail)),
-                            )
-                        })
+                        .on_click(cx.listener(move |p, _, _, cx| p.open_port(number, cx)))
                         .child(icon(IconName::ArrowUpRight, 13., r.text_subtle)),
+                    None => row,
+                });
+            }
+            if !opens && !self.ports.is_empty() {
+                list = list.child(
+                    div()
+                        .id("terminal-ports-no-browser")
+                        .px(px(28.))
+                        .py(px(6.))
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(l.desktop_terminal_ports_no_browser())),
                 );
             }
             section = section.child(list);
@@ -928,14 +966,20 @@ impl TerminalPane {
         let label = cx.l10n().terminal_disconnected_status();
         self.console.update(cx, |c, cx| c.disconnect(&label, cx));
         if let Some(handle) = self.handle().map(str::to_string) {
-            let rpc = self.stores.connection.read(cx).rpc();
-            let call = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
-            cx.background_executor()
-                .spawn(async move {
-                    let _ = call.await;
-                })
-                .detach();
+            self.retire(handle, cx);
         }
+    }
+
+    /// Closes `handle`'s Computer window and lets the daemon's handle go.
+    fn retire(&self, handle: String, cx: &mut Context<Self>) {
+        super::computer::close_terminal(&handle, cx);
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
+        cx.background_executor()
+            .spawn(async move {
+                let _ = call.await;
+            })
+            .detach();
     }
 }
 

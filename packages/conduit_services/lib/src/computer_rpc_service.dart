@@ -17,16 +17,28 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'terminal_model_scope.dart';
+import 'terminals_service.dart';
 
 /// One open view: a relay the viewer page streams through, opened under
 /// [account] (the account session it holds the credential of).
 final class _View {
-  _View(this.account, this.service, this.connection, this.relay);
+  _View(
+    this.account,
+    this.service,
+    this.connection,
+    this.relay, {
+    this.needsSetting = false,
+  });
 
   final Object account;
   final ComputerService service;
   final ComputerConnection connection;
   final ComputerSocketRelay relay;
+
+  /// Opened through a terminal handle for more than a port's own tab (the
+  /// desktop, another tab): it needs the Computer setting, and ends when the
+  /// setting is turned off.
+  final bool needsSetting;
   Timer? heartbeat;
 
   Future<void> close() async {
@@ -35,9 +47,10 @@ final class _View {
   }
 }
 
-/// Implements `computer.*`: the Computer viewer of a chat's terminal, over
-/// the core's [ComputerService] and [ComputerSocketRelay], as mobile's
-/// viewer uses them.
+/// Implements `computer.*`: the Computer viewer of a chat's terminal, or of
+/// a terminal handle's (the Mac's terminal pane, whose listening ports open
+/// in its machine's own browser), over the core's [ComputerService] and
+/// [ComputerSocketRelay], as mobile's viewer uses them.
 ///
 /// The window gets a relay address and no credential: the relay sends the
 /// viewer's auth message on with the account's token put in
@@ -49,21 +62,39 @@ final class _View {
 /// makes none, and a request for a view of another session is refused.
 final class ComputerRpcService {
   /// [modelFor] is the model a turn in a chat runs with, which a terminal
-  /// made per model is used for.
+  /// made per model is used for. [terminals] gives the server and scope of a
+  /// terminal handle.
   ComputerRpcService(
     this._container, {
     Future<String> Function(String? chatId)? modelFor,
-  }) : _modelFor = modelFor {
+    TerminalsService? terminals,
+  }) : _modelFor = modelFor,
+       _terminals = terminals {
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
       (previous, next) => unawaited(_closeViews()),
     );
+    _settingWatch = _container.listen<bool>(computerEnabledProvider, (
+      previous,
+      next,
+    ) {
+      if (!next) unawaited(_closeNeedingSetting());
+    });
   }
 
   final ProviderContainer _container;
   final Future<String> Function(String? chatId)? _modelFor;
+  final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
+  late final ProviderSubscription<bool> _settingWatch;
   final Map<String, _View> _views = <String, _View>{};
+
+  /// The browser tab made for a port, by terminal and port, to watch again
+  /// while it is still there.
+  final Map<String, String> _portTabs = <String, String>{};
+
+  /// The open of each terminal port under way, which the next one waits for.
+  final Map<String, Future<void>> _portOpens = <String, Future<void>>{};
   final Random _random = Random.secure();
   bool _disposed = false;
 
@@ -92,6 +123,27 @@ final class ComputerRpcService {
 
   bool get _enabled => _container.read(computerEnabledProvider);
 
+  /// With the Computer setting off, a pane's window shows its port's tab
+  /// only (the maintainer's rule): no desktop, no new tab, no listing, and
+  /// no closing of other tabs through its terminal handle.
+  static const RpcError _portOnly = RpcError(
+    code: ConduitErrorCodes.unsupported,
+    debugMessage: "Computer is off: a pane shows its ports' tabs only",
+  );
+
+  /// Whether [tab] was made, or found again, for a port of the terminal
+  /// [handle].
+  bool _isPortTab(String handle, String tab) => _portTabs.entries.any(
+    (e) => e.key.startsWith('terminal:$handle:') && e.value == tab,
+  );
+
+  /// Whether a view through [handle] of [surface] at [tab] needs the setting.
+  bool _needsSetting(String handle, ComputerSurface surface, String? tab) =>
+      handle.isNotEmpty &&
+      (surface == ComputerSurface.desktop ||
+          tab == null ||
+          !_isPortTab(handle, tab));
+
   /// The chat's Computer service: the setting on, a saved chat, and a
   /// terminal selected that the chat can use. Null otherwise.
   Future<ComputerService?> _service(String chatId) async {
@@ -111,7 +163,40 @@ final class ComputerRpcService {
     return ComputerService(terminal, server, scope);
   }
 
-  Future<ComputerService> _require(String chatId) async {
+  /// The service of a terminal handle's machine, in the handle's scope. The
+  /// Computer setting is about chats, so it does not apply.
+  ComputerService _handleService(String handle) {
+    final target =
+        (_terminals ??
+                (throw const RpcError(
+                  code: ConduitErrorCodes.unsupported,
+                  debugMessage: 'no terminals here',
+                )))
+            .computerTarget(handle);
+    final terminal =
+        _container.read(terminalServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unauthenticated,
+          debugMessage: 'terminals live on the server; sign in first',
+        ));
+    return ComputerService(terminal, target.server, target.scopeId);
+  }
+
+  /// A chat's service ([chatId]), or a terminal handle's, never both.
+  Future<ComputerService> _require(
+    String chatId, [
+    String? terminalHandle,
+  ]) async {
+    final handle = terminalHandle?.trim() ?? '';
+    if (handle.isNotEmpty) {
+      if (chatId.trim().isNotEmpty) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a chat or a terminal handle, not both',
+        );
+      }
+      return _handleService(handle);
+    }
     final service = await _guard<ComputerService?>(() => _service(chatId));
     if (service == null) {
       throw const RpcError(
@@ -122,42 +207,106 @@ final class ComputerRpcService {
     return service;
   }
 
-  Future<ComputerStatus> status(String chatId) async {
-    if (!_enabled) return const ComputerStatus();
+  Future<ComputerStatus> status(String chatId, {String? terminalHandle}) async {
+    final byHandle = terminalHandle?.trim().isNotEmpty ?? false;
+    if (!_enabled && !byHandle) return const ComputerStatus();
     try {
-      final service = await _service(chatId);
+      final service = byHandle
+          ? await _require(chatId, terminalHandle)
+          : await _service(chatId);
       if (service == null) return const ComputerStatus(enabled: true);
       final capabilities = await service.capabilities();
       return ComputerStatus(
-        enabled: true,
-        desktop: capabilities.desktop,
+        enabled: _enabled,
+        // A pane's window offers the desktop only with the setting on.
+        desktop: capabilities.desktop && (_enabled || !byHandle),
         browser: capabilities.browser,
       );
+    } on RpcError catch (error) {
+      if (byHandle) rethrow;
+      DebugLogger.warning(
+        'computer status failed: ${error.code}',
+        scope: 'daemon/computer',
+      );
+      return const ComputerStatus(enabled: true);
     } on Object catch (error) {
       // A terminal that cannot say offers nothing, as mobile's header.
       DebugLogger.warning(
         'computer status failed: ${error.runtimeType}',
         scope: 'daemon/computer',
       );
-      return const ComputerStatus(enabled: true);
+      return ComputerStatus(enabled: _enabled);
+    }
+  }
+
+  /// Refuses a [ComputerOpen.port] outside 1-65535, on another surface than
+  /// the browser, or beside a tab to select or make.
+  static void _checkPort(ComputerOpen request) {
+    final port = request.port;
+    if (port == null) return;
+    if (ComputerService.portAddress(port) == null ||
+        request.surface != ComputerSurfaceKind.browser ||
+        request.newTab ||
+        (request.tabId?.trim().isNotEmpty ?? false)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a port opens alone, in the browser, from 1 to 65535',
+      );
     }
   }
 
   Future<ComputerView> open(ComputerOpen request) async {
     final account = _session();
     _requireSession(account);
-    final service = await _require(request.chatId);
+    _checkPort(request);
+    final service = await _require(request.chatId, request.terminalHandle);
     // Nothing is asked of the last account's terminal (a new tab, say) once
     // another account is in use.
     _requireSession(account);
     final surface = request.surface == ComputerSurfaceKind.desktop
         ? ComputerSurface.desktop
         : ComputerSurface.browser;
+    final terminal = request.terminalHandle?.trim() ?? '';
+    if (terminal.isNotEmpty && !_enabled) {
+      if (surface == ComputerSurface.desktop || request.newTab) throw _portOnly;
+      // Retry and Reconnect name the tab shown last: one that is not a
+      // port's shows nothing, rather than failing on every retry.
+      final tab = request.tabId?.trim() ?? '';
+      if (tab.isNotEmpty && !_isPortTab(terminal, tab)) {
+        return ComputerView(
+          surface: request.surface,
+          state: ComputerViewState.empty,
+        );
+      }
+    }
+    // A pane's window watches only the tabs it names (its port's, or one it
+    // made): with none named its browser is empty, where New Tab makes one.
+    // The browser's current tab would take a listing, which Open Terminal
+    // 0.19 does not have.
+    if (surface == ComputerSurface.browser &&
+        (request.terminalHandle?.trim().isNotEmpty ?? false) &&
+        request.port == null &&
+        !request.newTab &&
+        (request.tabId?.trim().isEmpty ?? true)) {
+      return ComputerView(
+        surface: request.surface,
+        state: ComputerViewState.empty,
+      );
+    }
+    // A tab this open made for a port, undone if its view is not published.
+    String? made;
     final ComputerConnection? connection;
     try {
       connection = await _guard<ComputerConnection?>(() {
+        final port = request.port;
+        if (port != null) {
+          return _openPort(account, service, request, port, (id) => made = id);
+        }
         if (surface == ComputerSurface.browser && request.newTab) {
-          return service.createBrowserTab();
+          return service.createBrowserTab().then((connection) {
+            made = connection.browserSession?.id;
+            return connection;
+          });
         }
         final tab = request.tabId?.trim() ?? '';
         if (surface == ComputerSurface.browser && tab.isNotEmpty) {
@@ -170,6 +319,20 @@ final class ComputerRpcService {
       return ComputerView(
         surface: request.surface,
         state: ComputerViewState.browserUnavailable,
+      );
+    } on RpcError catch (error) {
+      // A pane's window names the tab it showed last (Reconnect, Retry); once
+      // the machine no longer has it, its browser is empty, where New Tab
+      // makes one, rather than failing on every retry.
+      if (error.code != ConduitErrorCodes.notFound ||
+          (request.terminalHandle?.trim().isEmpty ?? true) ||
+          (request.tabId?.trim().isEmpty ?? true)) {
+        rethrow;
+      }
+      _requireSession(account);
+      return ComputerView(
+        surface: request.surface,
+        state: ComputerViewState.empty,
       );
     }
     _requireSession(account);
@@ -190,18 +353,49 @@ final class ComputerRpcService {
       );
     }
     final live = connection;
-    final relay = await ComputerSocketRelay.start(live, injectAuth: true);
+    final ComputerSocketRelay relay;
+    try {
+      relay = await ComputerSocketRelay.start(live, injectAuth: true);
+    } on Object {
+      // No view to own the tab this open made: it goes too.
+      await _undo(account, service, request, made);
+      rethrow;
+    }
+    final needsSetting = _needsSetting(terminal, surface, session?.id);
     try {
       _requireSession(account);
+      // Decided when published too: the setting may have been turned off.
+      if (needsSetting && !_enabled) throw _portOnly;
     } on RpcError {
       await relay.close();
+      await _undo(account, service, request, made);
       rethrow;
     }
     final handle = _newKey();
-    final view = _View(account, service, live, relay);
+    final view = _View(
+      account,
+      service,
+      live,
+      relay,
+      needsSetting: needsSetting,
+    );
+    // A view opened through a terminal handle belongs to it: it ends when the
+    // handle goes, and is not published once the handle has gone.
+    if (terminal.isNotEmpty &&
+        !(_terminals?.whileAttached(terminal, () => close(handle)) ?? false)) {
+      await relay.close();
+      await _undo(account, service, request, made);
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no such terminal handle',
+      );
+    }
     view.heartbeat = Timer.periodic(heartbeat, (_) {
       unawaited(
-        service.keepAlive(live).catchError((Object _) {
+        // A pane's view renews the tab it named, which needs no listing.
+        service.keepAlive(live, byId: terminal.isNotEmpty).catchError((
+          Object _,
+        ) {
           // The stream reports connectivity.
         }),
       );
@@ -219,9 +413,77 @@ final class ComputerRpcService {
     );
   }
 
-  Future<ComputerTabs> tabs(String chatId) async {
+  /// [ComputerService.openBrowserAt] for one port of one terminal at a
+  /// time: an open that starts while another is under way waits for it, and
+  /// then watches the tab it made instead of making another.
+  Future<ComputerConnection> _openPort(
+    Object account,
+    ComputerService service,
+    ComputerOpen request,
+    int port,
+    void Function(String tab) made,
+  ) async {
+    final key = _portKey(request);
+    final before = _portOpens[key];
+    final done = Completer<void>();
+    _portOpens[key] = done.future;
+    try {
+      await before;
+      // Decided when it is sent: nothing goes to the machine once another
+      // account is in use, the service has stopped, or the pane has gone.
+      _requireSession(account);
+      final handle = request.terminalHandle?.trim() ?? '';
+      if (handle.isNotEmpty) _terminals?.computerTarget(handle);
+      final known = _portTabs[key];
+      final connection = await service.openBrowserAt(port, known: known);
+      final tab = connection.browserSession?.id;
+      if (tab != null) {
+        _portTabs[key] = tab;
+        if (tab != known) made(tab);
+      }
+      return connection;
+    } finally {
+      done.complete();
+      if (identical(_portOpens[key], done.future)) _portOpens.remove(key);
+    }
+  }
+
+  /// Closes [made], the tab an open made (for a port, or New Tab), when its
+  /// view is not published: its pane went, its relay did not start, or the
+  /// setting it needed was turned off. A tab found again is never closed:
+  /// it may be in use.
+  Future<void> _undo(
+    Object account,
+    ComputerService service,
+    ComputerOpen request,
+    String? made,
+  ) async {
+    if (made == null) return;
+    final key = _portKey(request);
+    if (_portTabs[key] == made) _portTabs.remove(key);
+    // Nothing more goes to the last account's machine, or after the stop.
+    if (_disposed || !identical(account, _session())) return;
+    try {
+      await service.closeBrowserTab(made);
+    } on Object {
+      // The machine keeps it until it closes idle tabs.
+    }
+  }
+
+  static String _portKey(ComputerOpen request) {
+    final handle = request.terminalHandle?.trim() ?? '';
+    final terminal = handle.isNotEmpty
+        ? 'terminal:$handle'
+        : 'chat:${request.chatId}';
+    return '$terminal:${request.port}';
+  }
+
+  Future<ComputerTabs> tabs(String chatId, {String? terminalHandle}) async {
     final account = _session();
-    final service = await _require(chatId);
+    final service = await _require(chatId, terminalHandle);
+    if ((terminalHandle?.trim().isNotEmpty ?? false) && !_enabled) {
+      throw _portOnly;
+    }
     final tabs = await _guard(service.browserTabs);
     _requireSession(account);
     return ComputerTabs(
@@ -239,9 +501,21 @@ final class ComputerRpcService {
 
   Future<void> closeTab(ComputerTabRef request) async {
     final account = _session();
-    final service = await _require(request.chatId);
+    final service = await _require(request.chatId, request.terminalHandle);
+    final terminal = request.terminalHandle?.trim() ?? '';
+    if (terminal.isNotEmpty &&
+        !_enabled &&
+        !_isPortTab(terminal, request.tabId)) {
+      throw _portOnly;
+    }
     _requireSession(account);
     await _guard(() => service.closeBrowserTab(request.tabId));
+    if (terminal.isNotEmpty) {
+      _portTabs.removeWhere(
+        (key, tab) =>
+            key.startsWith('terminal:$terminal:') && tab == request.tabId,
+      );
+    }
   }
 
   Future<void> shortcut(ComputerShortcut request) async {
@@ -273,12 +547,26 @@ final class ComputerRpcService {
   Future<void> dispose() async {
     _disposed = true;
     _accountWatch.close();
+    _settingWatch.close();
     await _closeViews();
+  }
+
+  /// The setting was turned off: a pane's views of more than its ports'
+  /// tabs end.
+  Future<void> _closeNeedingSetting() async {
+    final ending = [
+      for (final entry in _views.entries)
+        if (entry.value.needsSetting) entry.key,
+    ];
+    for (final handle in ending) {
+      await close(handle);
+    }
   }
 
   Future<void> _closeViews() async {
     final views = _views.values.toList();
     _views.clear();
+    _portTabs.clear();
     for (final view in views) {
       await view.close();
     }
