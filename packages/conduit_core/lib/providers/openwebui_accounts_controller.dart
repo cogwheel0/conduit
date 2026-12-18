@@ -14,6 +14,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
@@ -635,7 +636,7 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
   String? current;
   String? failed;
   String key(AuthState auth, String sessionAccountId) =>
-      '$sessionAccountId\u0000${auth.token}';
+      '$sessionAccountId\u0000${openWebUiSessionKey(auth.token)}';
 
   Future<void> reconcile(AuthState auth, String sessionAccountId) async {
     final user = auth.user!;
@@ -656,7 +657,7 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
           .firstOrNull;
       if (existing == null) return;
       final current = ref.read(authStateManagerProvider).asData?.value;
-      if (current?.token != auth.token) return;
+      if (!sameOpenWebUiSession(current?.token, auth.token)) return;
       DebugLogger.log('duplicate-account-merged', scope: 'auth/accounts');
       // The addition this sign-in finishes, taken before the merge: that
       // account is active again while its leftovers are cleared, and another
@@ -713,7 +714,7 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
     final before = previous?.asData?.value;
     if (before != null &&
         before.isAuthenticated &&
-        before.token == auth.token) {
+        sameOpenWebUiSession(before.token, auth.token)) {
       return;
     }
     // Read synchronously, at publication: the active account is then the one

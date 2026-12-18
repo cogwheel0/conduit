@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/server_origin.dart';
 
@@ -34,7 +35,8 @@ String _newProcessCacheSalt() {
 /// A same-server account transition that reuses the ApiService object still
 /// rotates this digest because `updateAuthToken` replaces the token itself.
 String _imageCacheOwnerDigest(ApiService api) {
-  final token = api.authToken ?? '';
+  // The session, not the token: a token renewed for it keeps the key.
+  final token = openWebUiSessionKey(api.authToken) ?? '';
   final tokenDigest = token.isEmpty
       ? 'unauthenticated'
       : sha256.convert(utf8.encode(token)).toString();
@@ -116,11 +118,15 @@ String? buildSessionScopedImageCacheKey({
   if (!imageUrlIsServerOrigin(api.serverConfig.url, url)) {
     return null;
   }
+  final headers = _stableImageHeaderDigest(
+    effectiveHeaders,
+    managedToken: api.authToken,
+  );
   final digest = sha256.convert(
     utf8.encode(
       'conduit-auth-image-v3\u0000$url\u0000'
       '${_imageCacheOwnerDigest(api)}\u0000'
-      '${_stableImageHeaderDigest(effectiveHeaders)}',
+      '$headers',
     ),
   );
   return 'conduit-auth-image-$digest';
@@ -207,13 +213,21 @@ String _buildExplicitHeaderImageCacheKey({
 /// Returns a deterministic, privacy-safe identity for the exact headers that
 /// affect an image response. Header names are case-insensitive and map order is
 /// irrelevant; raw bearer, cookie, and tenant values never enter cache keys.
-String _stableImageHeaderDigest(Map<String, String>? headers) {
+String _stableImageHeaderDigest(
+  Map<String, String>? headers, {
+  String? managedToken,
+}) {
   if (headers == null || headers.isEmpty) {
     return sha256.convert(const <int>[]).toString();
   }
   final entries =
       headers.entries
-          .map((entry) => (name: entry.key.toLowerCase(), value: entry.value))
+          .map(
+            (entry) => (
+              name: entry.key.toLowerCase(),
+              value: _sessionHeaderValue(entry.key, entry.value, managedToken),
+            ),
+          )
           .toList(growable: false)
         ..sort((left, right) {
           final byName = left.name.compareTo(right.name);
@@ -230,6 +244,21 @@ String _stableImageHeaderDigest(Map<String, String>? headers) {
       ..write(entry.value);
   }
   return sha256.convert(utf8.encode(canonical.toString())).toString();
+}
+
+/// The app's own Open WebUI bearer ([managedToken], the active account's,
+/// sent to its own server) as its session ([openWebUiSessionKey]), so a
+/// token renewed for that session keeps an image's key. Any other header,
+/// another bearer included, is kept exactly: credentials something else
+/// supplied are not taken as interchangeable.
+String _sessionHeaderValue(String name, String value, String? managedToken) {
+  if (managedToken == null ||
+      managedToken.isEmpty ||
+      name.toLowerCase() != 'authorization' ||
+      value != 'Bearer $managedToken') {
+    return value;
+  }
+  return 'Bearer ${openWebUiSessionKey(managedToken) ?? managedToken}';
 }
 
 String _buildFailClosedImageCacheKey(String url) {

@@ -130,7 +130,6 @@ files:
   packages/conduit_core/lib/services/socket_service.dart: 2538
   packages/conduit_core/lib/services/streaming_helper.dart: 5492
   packages/conduit_core/lib/sync/sync_engine.dart: 1611
-  packages/conduit_core/test/auth/auth_state_manager_logout_test.dart: 1569
   packages/conduit_core/test/database/daos/chats_dao_outbox_test.dart: 2149
   packages/conduit_core/test/database/daos/chats_dao_test.dart: 1682
   packages/conduit_core/test/database/daos/outbox_dao_test.dart: 1643

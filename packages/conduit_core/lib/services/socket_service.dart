@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/integrations/personal_tool_admissions.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/models/chat_handoff.dart';
@@ -104,6 +105,7 @@ class SocketService {
   final DateTime Function() _now;
   io.Socket? _socket;
   String? _authToken;
+  Map<String, String>? _handshakeHeaders;
   bool _isConnecting = false;
   Completer<void>? _pendingForcedConnect;
   bool _disposed = false;
@@ -990,10 +992,14 @@ class SocketService {
       authToken: _authToken,
     );
     if (_authToken != null && _authToken!.isNotEmpty) {
-      builder.setAuth({'token': _authToken});
+      // Read at each handshake: a reconnect after a renewal signs in with
+      // the renewed token.
+      builder.setAuthFn((send) => send({'token': _authToken}));
     }
     if (extraHeaders.isNotEmpty) {
       builder.setExtraHeaders(extraHeaders);
+      // Kept to renew its bearer: each reconnect's handshake reads it again.
+      _handshakeHeaders = extraHeaders;
     }
 
     try {
@@ -1038,14 +1044,24 @@ class SocketService {
   /// Update the auth token used by the socket service.
   /// If connected, emits a best-effort rejoin with the new token.
   void updateAuthToken(String? token) {
-    if (_authToken != token) {
-      // Token refresh can happen while a send is between dispatch and handler
-      // attachment. The old buffered deltas cannot be trusted under the new
-      // credential, but silently clearing them would leave the eventual
-      // handler unaware that it needs an authoritative snapshot.
+    // One issued before the token in use is not a renewal: it is dropped.
+    if (!openWebUiTokenReplaces(_authToken, token)) return;
+    if (!sameOpenWebUiSession(_authToken, token)) {
+      // Another session's token can arrive while a send is between dispatch
+      // and handler attachment. The old buffered deltas cannot be trusted
+      // under it, but silently clearing them would leave the eventual
+      // handler unaware that it needs an authoritative snapshot. A token
+      // renewed for the same session keeps them.
       _dropBufferedScopesForReplayGap(SocketReplayGapReason.scopeEvicted);
     }
     _authToken = token;
+    final headers = _handshakeHeaders;
+    if (headers != null &&
+        headers.containsKey('Authorization') &&
+        token != null &&
+        token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
     if (_socket?.connected == true &&
         _authToken != null &&
         _authToken!.isNotEmpty) {

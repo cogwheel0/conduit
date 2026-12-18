@@ -24,6 +24,7 @@ import 'dart:async';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
@@ -240,13 +241,15 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     final leftUser = left.userId;
     final rightUser = right.userId;
     if (leftUser != null && rightUser != null) return leftUser == rightUser;
-    return left.token == right.token;
+    return sameOpenWebUiSession(left.token, right.token);
   }
 
   bool _sameIdentity(
     _OpenWebUiAccountIdentity left,
     _OpenWebUiAccountIdentity right,
-  ) => left.token == right.token && left.userId == right.userId;
+  ) =>
+      sameOpenWebUiSession(left.token, right.token) &&
+      left.userId == right.userId;
 
   /// Whether [accountId]'s chats are still to be deleted, by a logout that
   /// kept the account: its owner marker may have outlived them.
@@ -1051,7 +1054,7 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     final authenticated = ref.read(authStateManagerProvider).asData?.value;
     final certifiedUser = authenticated?.user;
     if (certifiedUser != null &&
-        authenticated?.token == identity.token &&
+        sameOpenWebUiSession(authenticated?.token, identity.token) &&
         certifiedUser.id == identity.userId) {
       // Recorded here, where the account and its user are known to belong
       // together, rather than from a later read of whichever is active.

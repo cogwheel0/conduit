@@ -47,7 +47,11 @@ class SocketServiceManager extends _$SocketServiceManager {
     _registerDisposeHook(buildGeneration);
     final reviewerMode = ref.watch(reviewerModeProvider);
     final authenticated = ref.watch(isAuthenticatedProvider2);
-    final token = ref.watch(authTokenProvider3);
+    // A token renewed for the same session reaches the socket in place: it
+    // signs in again on the connection it has ([_renewToken]).
+    ref.watch(openWebUiSessionKeyProvider);
+    var token = ref.read(authTokenProvider3);
+    ref.listen<String?>(authTokenProvider3, (_, next) => _renewToken(next));
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     if (reviewerMode || !authenticated || token == null || token.isEmpty) {
       _disposeService();
@@ -57,7 +61,7 @@ class SocketServiceManager extends _$SocketServiceManager {
     // A token transition may represent another user on the same server. Drop
     // the old socket synchronously, before the first await, so the provider's
     // loading fallback can never expose the prior session or its room handlers.
-    if (_service != null && _serviceToken != token) {
+    if (_service != null && !sameOpenWebUiSession(_serviceToken, token)) {
       _disposeService();
     }
 
@@ -90,6 +94,9 @@ class SocketServiceManager extends _$SocketServiceManager {
       _disposeService();
       return null;
     }
+    // The same session still, but a renewal may have landed during the wait:
+    // the socket takes the bearer as it is now, never the one read before.
+    token = ref.read(authTokenProvider3)!;
 
     final transportMode = ref.watch(
       appSettingsProvider.select((settings) => settings.socketTransportMode),
@@ -101,13 +108,14 @@ class SocketServiceManager extends _$SocketServiceManager {
 
     final requiresNewService =
         _service == null ||
-        _serviceToken != token ||
+        !sameOpenWebUiSession(_serviceToken, token) ||
         // The whole connection, not just the account: reaching the same
         // account through another route changes the URL and headers.
         _service!.serverConfig != server ||
         _service!.websocketOnly != websocketOnly ||
         _service!.allowWebsocketUpgrade != allowWebsocketUpgrade;
     if (!requiresNewService) {
+      _renewToken(token);
       // Often learnt just after the socket was made (a first sign-in): it
       // keeps the connection that is up.
       _service!.allowPolling = allowPolling;
@@ -187,6 +195,21 @@ class SocketServiceManager extends _$SocketServiceManager {
     return _service;
   }
 
+  /// Gives the live socket [token] when it renews the socket's own session.
+  void _renewToken(String? token) {
+    final service = _service;
+    if (service == null ||
+        token == null ||
+        token.isEmpty ||
+        token == _serviceToken ||
+        !sameOpenWebUiSession(token, _serviceToken) ||
+        !openWebUiTokenReplaces(_serviceToken, token)) {
+      return;
+    }
+    _serviceToken = token;
+    service.updateAuthToken(token);
+  }
+
   void _registerDisposeHook(int buildGeneration) {
     ref.onDispose(() {
       if (buildGeneration != _buildGeneration) return;
@@ -216,7 +239,7 @@ class SocketServiceManager extends _$SocketServiceManager {
     if (!ref.mounted || buildGeneration != _buildGeneration) return false;
     if (ref.read(reviewerModeProvider) ||
         !ref.read(isAuthenticatedProvider2) ||
-        ref.read(authTokenProvider3) != token ||
+        !sameOpenWebUiSession(ref.read(authTokenProvider3), token) ||
         !identical(
           ref.read(openWebUiAuthSessionEpochProvider),
           authSessionEpoch,

@@ -1,8 +1,10 @@
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 
 import 'package:conduit_core/models/browser_sign_in_config.dart';
@@ -237,6 +239,15 @@ final authTokenProvider3 = Provider<String?>((ref) {
   final authState = ref.watch(authStateManagerProvider);
   return authState.maybeWhen(data: (state) => state.token, orElse: () => null);
 });
+
+/// The signed-in Open WebUI session ([openWebUiSessionKey] of the token):
+/// unchanged while its token is renewed. Watch this, not the token, for
+/// "another session"; read the token only to send it.
+///
+/// A selection of [authTokenProvider3] rather than a provider of its own,
+/// so what watches it alongside other auth state rebuilds once per change.
+final ProviderListenable<String?> openWebUiSessionKeyProvider =
+    authTokenProvider3.select(openWebUiSessionKey);
 
 final currentUserProvider2 = Provider<User?>((ref) {
   final authState = ref.watch(authStateManagerProvider);

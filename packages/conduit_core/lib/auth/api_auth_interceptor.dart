@@ -9,6 +9,8 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'openwebui_session_key.dart';
+
 /// Immutable authorization value captured for work that must remain bound to
 /// the account session that created it, even if the shared [ApiService]
 /// interceptor is updated before the queued request reaches [onRequest].
@@ -46,6 +48,7 @@ class ApiAuthInterceptor extends Interceptor {
       'conduit.api.request_auth_token';
   static const String _requestCookieSuppressedExtraKey =
       'conduit.api.request_cookie_suppressed';
+  static const String _resentExtraKey = 'conduit.api.resent';
 
   String? _authToken;
   int _authRevision = 0;
@@ -53,6 +56,7 @@ class ApiAuthInterceptor extends Interceptor {
   final Map<String, String> customHeaders;
   bool _suppressCookieCustomHeader;
   final bool Function()? _shouldSuppressCookieCustomHeader;
+  final Future<Response<dynamic>> Function(RequestOptions options)? _resend;
 
   // Callbacks for auth events
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
@@ -102,15 +106,24 @@ class ApiAuthInterceptor extends Interceptor {
     this.customHeaders = const {},
     bool suppressCookieCustomHeader = false,
     bool Function()? shouldSuppressCookieCustomHeader,
-  }) : _serverUri = Uri.parse(serverUrl),
+    Future<Response<dynamic>> Function(RequestOptions options)? resend,
+  }) : _resend = resend,
+       _serverUri = Uri.parse(serverUrl),
        _authToken = authToken,
        _suppressCookieCustomHeader = suppressCookieCustomHeader,
        _shouldSuppressCookieCustomHeader = shouldSuppressCookieCustomHeader;
 
+  /// A token renewed for the session already in use replaces the bearer
+  /// and keeps the revision: work bound to the session goes on, with the new
+  /// token. One issued before the bearer is ignored. Any other token is
+  /// another session.
   void updateAuthToken(String? token) {
-    if (token == _authToken) return;
+    if (token == _authToken || !openWebUiTokenReplaces(_authToken, token)) {
+      return;
+    }
+    final sameSession = sameOpenWebUiSession(token, _authToken);
     _authToken = token;
-    _authRevision++;
+    if (!sameSession) _authRevision++;
   }
 
   String? get authToken => _authToken;
@@ -149,7 +162,8 @@ class ApiAuthInterceptor extends Interceptor {
   /// Whether [snapshot] is still the session requests go as: false once
   /// another has replaced it, when a request bound to it is refused.
   bool snapshotIsCurrent(ApiAuthSnapshot snapshot) =>
-      snapshot._revision == _authRevision && snapshot._token == _authToken;
+      snapshot._revision == _authRevision &&
+      sameOpenWebUiSession(snapshot._token, _authToken);
 
   String _endpointPath(String rawPath) {
     final parsed = Uri.tryParse(rawPath);
@@ -243,11 +257,9 @@ class ApiAuthInterceptor extends Interceptor {
       return;
     }
     final candidateToken = options.extra[candidateAuthTokenExtraKey];
-    final token = candidateToken is String
-        ? candidateToken
-        : snapshot is ApiAuthSnapshot
-        ? snapshot._token
-        : _authToken;
+    // A current snapshot is this session, whose newest token is the one
+    // the server still takes.
+    final token = candidateToken is String ? candidateToken : _authToken;
     final requestCookieSuppressed = cookieCustomHeaderSuppressed;
     // Bind any eventual 401/403 callback to the session that dispatched this
     // request. A response from account A must not flip account B to an error
@@ -312,6 +324,12 @@ class ApiAuthInterceptor extends Interceptor {
       handler.next(err);
       return;
     }
+    final resend = _resend;
+    if (resend != null &&
+        _refusedAnEarlierToken(err.requestOptions, err.response?.statusCode)) {
+      unawaited(_resendOnce(err, resend, handler));
+      return;
+    }
 
     final statusCode = err.response?.statusCode;
     // Classify the endpoint-relative path rather than the fully resolved URI.
@@ -363,6 +381,78 @@ class ApiAuthInterceptor extends Interceptor {
     }
 
     handler.next(err);
+  }
+
+  /// Whether [err] refused a request that went with an earlier token of the
+  /// session now in use: a renewal landed while it was out, so the refusal
+  /// says nothing of the session. Tried once more with the session's token.
+  bool _refusedAnEarlierToken(RequestOptions options, int? code) {
+    final sent = options.extra[_requestAuthTokenExtraKey];
+    final current = _authToken;
+    final data = options.data;
+    return (code == 401 || code == 403) &&
+        options.extra[_resentExtraKey] != true &&
+        options.extra[candidateAuthTokenExtraKey] is! String &&
+        sent is String &&
+        current != null &&
+        sent != current &&
+        sameOpenWebUiSession(sent, current) &&
+        data is! FormData &&
+        data is! Stream;
+  }
+
+  /// A refusal the request accepts as an answer (its `validateStatus` lets
+  /// 401 and 403 through, as a streamed chat's does) is tried once more the
+  /// same way as one that fails.
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    final options = response.requestOptions;
+    final resend = _resend;
+    if (resend == null ||
+        !_targetsServerOrigin(options) ||
+        !_refusedAnEarlierToken(options, response.statusCode)) {
+      handler.next(response);
+      return;
+    }
+    unawaited(_resendAcceptedOnce(response, resend, handler));
+  }
+
+  Future<void> _resendAcceptedOnce(
+    Response<dynamic> refused,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final body = refused.data;
+    // The refusal's own stream is not read: it is closed before the retry.
+    if (body is ResponseBody) unawaited(body.stream.listen(null).cancel());
+    final options = refused.requestOptions;
+    options.extra[_resentExtraKey] = true;
+    try {
+      handler.resolve(await resend(options));
+    } on DioException catch (again) {
+      handler.reject(again);
+    } catch (_) {
+      handler.next(refused);
+    }
+  }
+
+  Future<void> _resendOnce(
+    DioException err,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final options = err.requestOptions;
+    options.extra[_resentExtraKey] = true;
+    try {
+      handler.resolve(await resend(options));
+    } on DioException catch (again) {
+      handler.next(again);
+    } catch (_) {
+      handler.next(err);
+    }
   }
 
   /// Whether this client carries a reverse-proxy session cookie.

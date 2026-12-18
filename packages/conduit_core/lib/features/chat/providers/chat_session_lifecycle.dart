@@ -164,7 +164,7 @@ final folderDraftComparisonModelsProvider = Provider<List<Model>?>((ref) {
   // Read by the ownership check below, watched here so a sign-in change
   // recomputes this.
   ref.watch(openWebUiAuthSessionEpochProvider);
-  ref.watch(authTokenProvider3);
+  ref.watch(openWebUiSessionKeyProvider);
   ref.watch(currentUserProvider2);
   if (ref.watch(activeConversationProvider) != null ||
       ref.watch(pendingFolderIdProvider) != selection.folderId ||

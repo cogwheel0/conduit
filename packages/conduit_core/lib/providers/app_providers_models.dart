@@ -35,7 +35,7 @@ bool _sameModelCacheOwnership(
     previous.serverId == next.serverId &&
     previous.activeServerId == next.activeServerId &&
     identical(previous.authSessionEpoch, next.authSessionEpoch) &&
-    previous.authToken == next.authToken &&
+    sameOpenWebUiSession(previous.authToken, next.authToken) &&
     previous.authenticated == next.authenticated &&
     previous.databaseAccessPhase == next.databaseAccessPhase &&
     previous.certifiedDatabaseServerId == next.certifiedDatabaseServerId &&
@@ -1093,7 +1093,7 @@ class SelectedModel extends _$SelectedModel {
     ref.listen<ApiService?>(apiServiceProvider, (previous, next) {
       if (next != null) _scheduleAuthenticatedDefaultRestore();
     });
-    ref.listen<String?>(authTokenProvider3, (previous, next) {
+    ref.listen<String?>(openWebUiSessionKeyProvider, (previous, next) {
       if (previous != next &&
           ref.read(_modelAuthReadinessProvider).authenticated) {
         _scheduleAuthenticatedDefaultRestore();

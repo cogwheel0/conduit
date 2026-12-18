@@ -29,7 +29,10 @@ Future<Model?> defaultModel(Ref ref) async {
         ownerRetries < 2 &&
         !openWebUiCacheOwnershipIsCurrent(ref, ownerAtStart) &&
         ref.read(isAuthenticatedProvider2) &&
-        ref.read(authTokenProvider3) == ownerAtStart.authToken &&
+        sameOpenWebUiSession(
+          ref.read(authTokenProvider3),
+          ownerAtStart.authToken,
+        ) &&
         ref.read(activeServerProvider).value?.id ==
             ownerAtStart.activeServerId &&
         identical(ref.read(selectedModelProvider), selectedAtStart) &&
@@ -320,7 +323,10 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     return latestAuth.authenticated &&
         ownershipIsCurrent &&
         restoreIsCurrent() &&
-        ref.read(authTokenProvider3) == authenticatedTokenSnapshot &&
+        sameOpenWebUiSession(
+          ref.read(authTokenProvider3),
+          authenticatedTokenSnapshot,
+        ) &&
         identical(ref.read(apiServiceProvider), apiSnapshot) &&
         ref.read(preferredBackendProvider) == preferredBackend &&
         identical(ref.read(selectedModelProvider), selectionSnapshot);
