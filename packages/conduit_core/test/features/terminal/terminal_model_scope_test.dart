@@ -123,7 +123,11 @@ void main() {
     for (final terminal in [perModel, mine]) {
       await service.getCwd(terminal, sessionScopeId: 'chat-1');
     }
+    // Open WebUI 0.14.1 reads the model from `X-Machine-Model-Id`, earlier
+    // releases from `X-Terminal-Model-Id`.
     check(server.requests.map((r) => r.headers['X-Terminal-Model-Id']))
+        .deepEquals(['nova-chat', null]);
+    check(server.requests.map((r) => r.headers['X-Machine-Model-Id']))
         .deepEquals(['nova-chat', null]);
     check(server.requests.map((r) => r.headers['X-Session-Id']))
         .deepEquals(['chat-1', 'chat-1']);

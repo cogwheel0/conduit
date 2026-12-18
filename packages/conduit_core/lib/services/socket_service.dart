@@ -1723,6 +1723,9 @@ class SocketService {
       // read, and no user terminal open for the shell tools.
       'request:terminal' => const <String, dynamic>{},
       'request:terminal:state' => const <String, dynamic>{'connected': false},
+      // Open WebUI 0.14.1 waits for a canvas's picture with no limit. Any
+      // answer but one has the server draw the canvas itself.
+      'canvas:screenshot' => const <String, dynamic>{},
       // Conduit shows no voice avatar, so a gesture has nothing to play.
       'voice:play_animation' => const <String, dynamic>{
         'status': 'unavailable',

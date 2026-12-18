@@ -87,10 +87,12 @@ class UsageSummary {
     final queueTime = read('queue_time');
     final totalDuration = read('total_duration');
     final loadDuration = read('load_duration');
-    final details = usage['completion_tokens_details'];
-    final reasoning = details is Map
-        ? _number(details['reasoning_tokens'])
-        : null;
+    num? reasoningIn(String key) => switch (usage[key]) {
+      final Map<dynamic, dynamic> details => _number(
+        details['reasoning_tokens'],
+      ),
+      _ => null,
+    };
     final predictedPerSecond = read('predicted_per_second');
     final promptPerSecond = read('prompt_per_second');
     final predictedN = read('predicted_n');
@@ -100,6 +102,8 @@ class UsageSummary {
     // Groq/OpenAI's seconds, then a bare count.
     double? generationRate;
     num? generationCount;
+    // Whether the count shown is the reply's (`output_tokens`).
+    var replyCount = false;
     if (predictedPerSecond != null && predictedPerSecond > 0) {
       generationRate = predictedPerSecond.toDouble();
       generationCount = predictedN;
@@ -113,7 +117,15 @@ class UsageSummary {
       generationCount = completionTokens;
     } else {
       generationCount = outputTokens ?? completionTokens;
+      replyCount = outputTokens != null;
     }
+    // The reasoning counted with the answer shown. From Open WebUI 0.14.1
+    // `output_tokens_details` holds the reply's, as a Responses API reply's
+    // does; `completion_tokens_details` stays with the last call.
+    final reasoning = replyCount
+        ? reasoningIn('output_tokens_details') ??
+              reasoningIn('completion_tokens_details')
+        : reasoningIn('completion_tokens_details');
 
     double? promptRate;
     num? promptCount;

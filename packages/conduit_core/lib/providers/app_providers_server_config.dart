@@ -286,6 +286,19 @@ final systemTerminalLiveFeaturesProvider = Provider<bool>((ref) {
       true;
 });
 
+/// Whether the active Open WebUI server shows its machines' ports through
+/// browser sessions (0.13.0 until 0.14.1). Otherwise a port preview goes
+/// through the port proxy.
+final systemTerminalBrowserFramesProvider = Provider<bool>((ref) {
+  if (!ref.watch(systemTerminalLiveFeaturesProvider)) return false;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  return ServerVersionCompat.knownAtLeast(
+        config?.version,
+        ServerVersionCompat.machineBrowserFramesRemovedVersion,
+      ) ==
+      false;
+});
+
 /// Whether the active Open WebUI server offers the coding agents on its
 /// terminals as models (0.13.1 and later). False until a config confirmed to
 /// belong to the active server reports such a version: an older server lists

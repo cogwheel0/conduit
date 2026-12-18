@@ -323,7 +323,9 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                       : () => unawaited(_coordinator.connect()),
                   onDisconnect: () => unawaited(_coordinator.disconnect()),
                   onOpenFullscreen: () => unawaited(_openFullscreen()),
-                  onOpenPort: (port) => unawaited(_coordinator.openPort(port)),
+                  onOpenPort: _coordinator.canOpenPorts
+                      ? (port) => unawaited(_coordinator.openPort(port))
+                      : null,
                 )
               : TerminalFilesSection(
                   coordinator: _coordinator,

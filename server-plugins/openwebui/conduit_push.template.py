@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.0
+version: 1.5.1
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -597,6 +597,21 @@ class _Sessions(object):
                     pass
 
 
+async def _eligible(user_id: str) -> bool:
+    """Whether a push may go to this account: one read as not archived.
+
+    An archived account (Open WebUI 0.14.1) keeps its subscriptions but
+    cannot sign in, so it gets none. One that cannot be read gets none
+    either, rather than whatever its status is."""
+    try:
+        from open_webui.models.users import Users
+
+        user = await Users.get_user_by_id(user_id)
+    except Exception:
+        return False
+    return user is not None and not _attr(user, "archived_at")
+
+
 async def _read_user_valves(function_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     from open_webui.models.functions import Functions
 
@@ -785,8 +800,12 @@ class Event:
             self._locks[user_id] = lock
         return lock
 
+    @staticmethod
+    def _nonce_key(user_id: str, sid: str, nonce: Any) -> str:
+        return user_id + "|" + sid + "|" + _text(nonce)
+
     def _claim_nonce(self, user_id: str, sid: str, nonce: str) -> bool:
-        key = user_id + "|" + sid + "|" + nonce
+        key = self._nonce_key(user_id, sid, nonce)
         if key in self._nonces:
             return False
         self._nonces[key] = True
@@ -801,6 +820,8 @@ class Event:
         if not (user_id and chat_id and message_id):
             return
         kind = "reply" if name in _REPLY_FINISHED else "reply_failed"
+        if not await _eligible(user_id):
+            return
         stored = await _read_user_valves(function_id, user_id)
         targets = [
             sub
@@ -833,7 +854,7 @@ class Event:
         # The task's owner, whoever ran it (by hand, by webhook or on schedule).
         automation = await Automations.get_by_id(automation_id)
         user_id = _text(_attr(automation, "user_id"))
-        if not user_id:
+        if not user_id or not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
         targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
@@ -856,6 +877,8 @@ class Event:
         # the description and place stay here, and the device writes the time.
         event_id, user_id, start = _text(data.get("event_id")), _text(data.get("user_id")), data.get("start_at")
         if not event_id or not user_id or not isinstance(start, int) or isinstance(start, bool):
+            return
+        if not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
         targets = [sub for sub in self._usable(stored, valves) if "calendar" in sub.events]
@@ -1016,7 +1039,10 @@ class Event:
         return {_text(_attr(user, "id")) for user in users or []}
 
     async def _read_many_user_valves(self, function_id: str, user_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Every recipient's valves for this function, in one query when possible."""
+        """Every recipient's valves for this function, in one query when possible.
+
+        An archived account (Open WebUI 0.14.1) has none here (`_eligible`),
+        whichever way they are read."""
         try:
             from open_webui.models.users import Users
 
@@ -1031,6 +1057,8 @@ class Event:
         found: Dict[str, Dict[str, Any]] = {}
         slow: List[str] = list(user_ids) if users is None else []
         for user in users or []:
+            if _attr(user, "archived_at"):
+                continue
             settings = _attr(user, "settings")
             if hasattr(settings, "model_dump"):
                 settings = settings.model_dump()
@@ -1045,6 +1073,8 @@ class Event:
             if isinstance(stored, dict) and stored:
                 found[_text(_attr(user, "id"))] = stored
         for user_id in slow:
+            if users is None and not await _eligible(user_id):
+                continue
             stored = await _read_user_valves(function_id, user_id)
             if stored:
                 found[user_id] = stored
@@ -1098,7 +1128,26 @@ class Event:
         sessions: _Sessions,
         notes: Optional[Dict[str, Dict[str, Any]]],
     ) -> None:
-        results = await asyncio.gather(*(self._send(sessions, sub, note, valves) for sub, note in jobs))
+        # A send can wait its turn for a while (SEND_CONCURRENCY at a time, each
+        # up to timeout_s), so the account is read again when its first send
+        # gets one, and its other devices go by the same answer.
+        checked: List[Any] = []
+
+        async def still_eligible() -> bool:
+            if not checked:
+                checked.append(asyncio.ensure_future(_eligible(user_id)))
+            return await checked[0]
+
+        results = await asyncio.gather(
+            *(self._send(sessions, sub, note, valves, still_eligible) for sub, note in jobs)
+        )
+        if any(err == "archived" for _, err in results):
+            # Nothing is recorded for the account, so a test it held back is
+            # left to the next save with its nonce, and checked again then.
+            for sub, note in jobs:
+                if note.get("k") == "test":
+                    self._nonces.pop(self._nonce_key(user_id, sub.sid, note.get("n")), None)
+            return
         now = int(time.time())
         statuses = dict(notes or {})
         dead: Set[Tuple[str, str]] = set()
@@ -1115,10 +1164,12 @@ class Event:
         await self._commit(function_id, user_id, valves, statuses, dead)
 
     async def _send(
-        self, sessions: _Sessions, sub: _Subscription, note: Dict[str, Any], valves: Any
+        self, sessions: _Sessions, sub: _Subscription, note: Dict[str, Any], valves: Any, eligible: Any
     ) -> Tuple[Optional[int], Optional[str]]:
         """Encrypts and posts one notification. Returns (HTTP status, error category)."""
         async with self._semaphore:
+            if not await eligible():
+                return None, "archived"
             try:
                 trusted = self._trusted(sub, valves)
                 if not trusted and not await self._endpoint_is_public(sub.endpoint):

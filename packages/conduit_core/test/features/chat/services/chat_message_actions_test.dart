@@ -139,13 +139,21 @@ void main() {
       ).isNotNull().deepEquals(['f1', 'f2']);
     });
 
-    test('reads file ids, skipping notes and Hermes local references', () {
+    test('reads the ids of uploaded files and images only', () {
       final ids = editedMessageAttachmentIds(
         _message(
           'u',
           'user',
           files: [
             {'type': 'note', 'id': 'note-1'},
+            {'type': 'canvas', 'id': 'canvas-1', 'name': 'Floor plan'},
+            {'type': 'artifact', 'id': 'artifact-1', 'name': 'Timer'},
+            {'type': 'chat', 'id': 'chat-1', 'name': 'Trip ideas'},
+            {'type': 'collection', 'id': 'kb-1', 'name': 'Recipes'},
+            {'type': 'folder', 'id': 'folder-1', 'name': 'Garden'},
+            {'type': 'text', 'id': 'text-1', 'content': 'Pasted notes'},
+            {'type': 'doc', 'id': 'doc-1', 'name': 'Soil guide'},
+            {'type': 'filesystem', 'id': '/home/demo/plan.md'},
             {'source': 'hermes_local', 'id': 'local-1'},
             {'type': 'file', 'id': 'file-1'},
             {'type': 'image', 'url': '/api/v1/files/file-2/content'},
