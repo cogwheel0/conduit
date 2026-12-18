@@ -314,6 +314,38 @@ void main() {
       check(server.modelIds).isEmpty();
     });
 
+    test('a preview opened before the server lost its port proxy is refused '
+        'when asked for again', () async {
+      server.moreTerminals.add(_perModel);
+      var hasProxy = true;
+      final proxied = ProviderContainer(
+        parent: container,
+        overrides: [
+          systemTerminalPortProxyProvider.overrideWith((ref) => hasProxy),
+        ],
+      );
+      addTearDown(proxied.dispose);
+      final terminals = TerminalsService(
+        proxied,
+        modelFor: (chatId) async => 'nova-chat',
+      );
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'per-model', scopeId: 'chat-lighthouse'),
+      );
+      final port = TerminalPortRef(handle: attached.handle, port: 5173);
+      await terminals.previewPort(port);
+
+      // The version arrives, or the server is upgraded, while it is open.
+      hasProxy = false;
+      proxied.invalidate(systemTerminalPortProxyProvider);
+
+      await check(terminals.previewPort(port)).throws<RpcError>(
+        (e) =>
+            e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+      );
+    });
+
     test('a port preview names its model and chat on every request', () async {
       server.moreTerminals.add(_perModel);
       final terminals = TerminalsService(
