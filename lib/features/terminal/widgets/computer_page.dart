@@ -50,6 +50,8 @@ abstract final class ComputerMenuAction {
   static const startDrag = 'startDrag';
   static const endDrag = 'endDrag';
   static const tabs = 'tabs';
+  static const newTab = 'newTab';
+  static const closeTab = 'closeTab';
   static const zoom = 'zoom';
   static const audio = 'audio';
   static const desktopSite = 'desktopSite';
@@ -66,21 +68,25 @@ const computerKeyRow = <(String key, String label)>[
   ('ArrowRight', '→'),
 ];
 
-/// The live Desktop or Browser of the chat's terminal.
+/// The live Desktop or Browser of the chat's terminal, or of a terminal's
+/// listening [port].
 ///
 /// The user controls the screen whenever the chat's response is idle. While a
 /// response runs the agent drives, the screen is watch-only, and Take control
-/// stops the response first.
+/// stops the response first. A port's page belongs to no chat: the user
+/// controls it throughout.
 class ComputerPage extends ConsumerStatefulWidget {
   const ComputerPage({
     super.key,
     required this.service,
     required this.capabilities,
     this.initialSurface,
+    this.port,
   });
   final ComputerService service;
   final ComputerCapabilities capabilities;
   final ComputerSurface? initialSurface;
+  final ComputerViewerPort? port;
 
   @override
   ConsumerState<ComputerPage> createState() => _ComputerPageState();
@@ -103,6 +109,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   bool _audioAvailable = false, _audioEnabled = false, _audioFailed = false;
   bool _desktopSite = false, _dataSaver = false;
   ModalRoute<dynamic>? _tabsRoute;
+  late ComputerCapabilities _capabilities;
   bool _trackpad = false, _dragging = false;
   Timer? _heartbeat, _waitingRefresh;
 
@@ -117,8 +124,12 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _viewer = ComputerViewer(
-      widget.initialSurface ?? widget.capabilities.preferred,
+      widget.port != null
+          ? ComputerSurface.browser
+          : widget.initialSurface ?? widget.capabilities.preferred,
+      port: widget.port,
     );
+    _capabilities = widget.capabilities;
     _resetKeyboardText();
     _keyboardFocus.addListener(_onKeyboardFocus);
     unawaited(_open());
@@ -126,7 +137,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       final connection = _viewer.connection;
       if (connection == null || !_viewer.shouldKeepAlive) return;
       try {
-        await widget.service.keepAlive(connection);
+        await widget.service.keepAlive(connection, byId: _viewer.renewsById);
       } catch (_) {
         /* Stream reports connectivity. */
       }
@@ -134,22 +145,17 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     _waitingRefresh = Timer.periodic(ComputerViewer.waitingRefresh, (_) {
       unawaited(_refreshWaitingBrowser());
     });
+    if (widget.port != null) {
+      _listenAsPort();
+      return;
+    }
     ref.listenManual(computerServiceProvider, (_, next) {
       if (!next.isLoading &&
           !next.hasError &&
           identical(next.value, widget.service)) {
         return;
       }
-      _viewer.invalidate();
-      _keyboardFocus.unfocus();
-      unawaited(_surface.visibility(false));
-      if (mounted) setState(() {});
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _dismissTabs();
-        final route = ModalRoute.of(context);
-        if (route != null) Navigator.of(context).removeRoute(route);
-      });
+      _end();
     });
     ref.listenManual(
       chatMessagesProvider.select(
@@ -171,6 +177,77 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         if (activating) unawaited(_open());
       },
     );
+  }
+
+  /// The page's scope is gone: nothing more is shown or sent, and the page
+  /// closes.
+  void _end() {
+    _viewer.invalidate();
+    _keyboardFocus.unfocus();
+    unawaited(_surface.visibility(false));
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _dismissTabs();
+      final route = ModalRoute.of(context);
+      if (route != null) Navigator.of(context).removeRoute(route);
+    });
+  }
+
+  /// A port's page ends when what its port was listed for changes, and
+  /// follows the Computer setting: off, it shows the port's tab only.
+  void _listenAsPort() {
+    final target = ref.read(computerPortTargetProvider);
+    ref.listenManual(computerPortTargetProvider, (_, next) {
+      if (next != target) _end();
+    });
+    ref.listenManual(computerEnabledProvider, (_, on) {
+      if (!mounted) return;
+      setState(() {});
+      if (on || !_viewer.needsSetting) return;
+      _dismissTabs();
+      _keyboardFocus.unfocus();
+      if (_viewer.selected != ComputerSurface.browser) {
+        _select(ComputerSurface.browser);
+      } else {
+        unawaited(_open());
+      }
+    });
+    // Whether the machine has a desktop too, for the surface switch.
+    unawaited(
+      widget.service.capabilities().then((found) {
+        if (mounted) setState(() => _capabilities = found);
+      }, onError: (Object _) {}),
+    );
+  }
+
+  /// The surfaces the title offers: a port's page has the desktop only with
+  /// the Computer setting on.
+  ComputerCapabilities get _shownCapabilities {
+    final port = widget.port;
+    if (port == null) return _capabilities;
+    return ComputerCapabilities(
+      browser: true,
+      desktop: port.access.offersDesktop(_capabilities.desktop),
+    );
+  }
+
+  /// New Tab and Close Tab, where a port's page has them.
+  bool get _portMayCreate =>
+      widget.port?.access.allowsSurface(
+        ComputerSurface.browser,
+        newTab: true,
+      ) ??
+      true;
+
+  /// Its port's own tab a port's page may always close, as the Mac's pane;
+  /// another only with the Computer setting on.
+  bool get _portMayClose {
+    final port = widget.port;
+    final id = _viewer.connection?.browserSession?.id;
+    return port != null &&
+        id != null &&
+        port.access.allowsClose(port.terminal, id);
   }
 
   @override
@@ -206,6 +283,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   bool get _agentWorking =>
+      widget.port == null &&
       ref.read(chatMessagesProvider).any((message) => message.isStreaming);
 
   /// The user controls whenever the chat's response is idle and there is a
@@ -487,6 +565,12 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         await _surface.command({'type': action});
       case ComputerMenuAction.tabs:
         await _showTabs();
+      case ComputerMenuAction.newTab:
+        await _createTab();
+      case ComputerMenuAction.closeTab:
+        final id = _viewer.connection?.browserSession?.id;
+        final choice = (action: ComputerTabAction.close, id: id);
+        if (_viewer.acceptsChoice(choice)) await _open(change: choice);
       case ComputerMenuAction.zoom:
         setState(() => _zoomed = !_zoomed);
         await _surface.zoom(_zoomed);
@@ -612,11 +696,13 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
-    final agentWorking = ref.watch(
-      chatMessagesProvider.select(
-        (messages) => messages.any((message) => message.isStreaming),
-      ),
-    );
+    final agentWorking =
+        widget.port == null &&
+        ref.watch(
+          chatMessagesProvider.select(
+            (messages) => messages.any((message) => message.isStreaming),
+          ),
+        );
     final live = _viewer.status == 'live';
     final keyboardOpen = _keyboardFocus.hasFocus;
     final tint = theme.textPrimary;
@@ -680,7 +766,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: _ComputerTitle(
-          capabilities: widget.capabilities,
+          capabilities: _shownCapabilities,
           selected: _viewer.selected,
           host: _viewer.selected == ComputerSurface.browser
               ? Uri.tryParse(_url)?.host ?? ''
@@ -874,7 +960,26 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         ),
       AdaptivePopupMenuSection<String>(
         items: [
-          if (browser)
+          if (browser && widget.port != null) ...[
+            // A port's page lists no tabs (Open Terminal 0.19 has none).
+            if (_portMayCreate)
+              item(
+                ComputerMenuAction.newTab,
+                l10n.computerNewTab,
+                symbol: 'plus.square.on.square',
+                icon: Icons.add_box_outlined,
+                enabled: _viewer.controlling,
+              ),
+            if (_portMayClose)
+              item(
+                ComputerMenuAction.closeTab,
+                l10n.computerCloseTab,
+                symbol: 'xmark.square',
+                icon: Icons.tab_unselected_rounded,
+                enabled: _viewer.controlling,
+              ),
+          ],
+          if (browser && widget.port == null)
             item(
               ComputerMenuAction.tabs,
               l10n.computerTabs,
@@ -999,7 +1104,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
                     onPressed: () => unawaited(_open()),
                   ),
                 ),
-              if (empty && _viewer.controlling)
+              if (empty && _viewer.controlling && _portMayCreate)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: AdaptiveButton(

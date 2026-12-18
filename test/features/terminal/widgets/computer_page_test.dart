@@ -205,7 +205,7 @@ void main() {
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     addTearDown(PlatformUiCapabilities.resetDebugOverrides);
     final service = _Service();
-    when(() => service.open(any()))
+    when(() => service.open(any(), proceed: any(named: 'proceed')))
         .thenAnswer((_) async => _connection(ComputerSurface.desktop));
     await tester.pumpWidget(_harness(service, platform: TargetPlatform.iOS));
     await _frames(tester);
@@ -230,7 +230,7 @@ void main() {
     testWidgets('the user drives while idle and watches a running response '
         'until Take Control stops it (accepted: $accepted)', (tester) async {
       final service = _Service();
-      when(() => service.open(any()))
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
           .thenAnswer((_) async => _connection(ComputerSurface.desktop));
       var gates = 0;
       await tester.pumpWidget(
@@ -288,7 +288,7 @@ void main() {
     'the keyboard types on the remote screen and keeps the browser viewport',
     (tester) async {
       final service = _Service();
-      when(() => service.open(any()))
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
           .thenAnswer((_) async => _connection(ComputerSurface.browser));
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
@@ -345,7 +345,7 @@ void main() {
     tester,
   ) async {
     final service = _Service();
-    when(() => service.open(any()))
+    when(() => service.open(any(), proceed: any(named: 'proceed')))
         .thenAnswer((_) async => _connection(ComputerSurface.desktop));
     await tester.pumpWidget(_harness(service));
     await _frames(tester);
@@ -365,7 +365,8 @@ void main() {
   testWidgets('keyboard shortcuts preserve literal input', (tester) async {
     final service = _Service();
     final connection = _connection(ComputerSurface.desktop);
-    when(() => service.open(any())).thenAnswer((_) async => connection);
+    when(() => service.open(any(), proceed: any(named: 'proceed')))
+        .thenAnswer((_) async => connection);
     when(() => service.sendShortcut(connection, 'Ctrl+S'))
         .thenAnswer((_) async {});
     await tester.pumpWidget(_harness(service));
@@ -407,10 +408,11 @@ void main() {
         ),
       );
       final service = _Service();
-      when(() => service.open(any())).thenAnswer(
-        (call) async =>
-            _connection(call.positionalArguments.first as ComputerSurface),
-      );
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
+          .thenAnswer(
+            (call) async =>
+                _connection(call.positionalArguments.first as ComputerSurface),
+          );
       await tester.pumpWidget(_harness(service));
       await _frames(tester);
       var web = await _live(tester);
@@ -455,13 +457,20 @@ void main() {
   ) async {
     final service = _Service();
     var tabs = [const ComputerBrowserTab(id: 'one', title: 'Workshop')];
-    when(() => service.open(ComputerSurface.browser))
-        .thenAnswer((_) async => tabs.isEmpty ? null : _tab('one'));
+    when(
+      () =>
+          service.open(ComputerSurface.browser, proceed: any(named: 'proceed')),
+    ).thenAnswer((_) async => tabs.isEmpty ? null : _tab('one'));
     when(service.browserTabs).thenAnswer((_) async => tabs);
     when(() => service.closeBrowserTab('one')).thenAnswer((_) async {
       tabs = [];
     });
-    when(service.createBrowserTab).thenAnswer((_) async => _tab('two'));
+    when(
+      () => service.createBrowserTab(
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+      ),
+    ).thenAnswer((_) async => _tab('two'));
     await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
     await _frames(tester);
     await _live(tester);
@@ -473,17 +482,32 @@ void main() {
     verify(() => service.closeBrowserTab('one')).called(1);
     expect(find.byType(ComputerSurfaceView), findsNothing);
     expect(find.text('No browser tabs'), findsOneWidget);
-    verifyNever(service.createBrowserTab);
+    verifyNever(
+      () => service.createBrowserTab(
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+      ),
+    );
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _frames(tester);
     expect(find.text('No browser tabs'), findsOneWidget);
-    verifyNever(service.createBrowserTab);
+    verifyNever(
+      () => service.createBrowserTab(
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+      ),
+    );
 
     await tester.tap(find.text('New Tab'));
     await _frames(tester);
-    verify(service.createBrowserTab).called(1);
+    verify(
+      () => service.createBrowserTab(
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+      ),
+    ).called(1);
     await _live(tester);
     await _menu(tester, 'Browser Tabs');
     expect(find.byType(ComputerBrowserTabs), findsOneWidget);
@@ -500,12 +524,21 @@ void main() {
         '(background: $background)', (tester) async {
       final service = _Service();
       ComputerConnection? browser;
-      when(() => service.open(ComputerSurface.browser))
-          .thenAnswer((_) async => browser);
+      when(
+        () => service.open(
+          ComputerSurface.browser,
+          proceed: any(named: 'proceed'),
+        ),
+      ).thenAnswer((_) async => browser);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
       expect(find.text('No browser tabs'), findsOneWidget);
-      verify(() => service.open(ComputerSurface.browser)).called(1);
+      verify(
+        () => service.open(
+          ComputerSurface.browser,
+          proceed: any(named: 'proceed'),
+        ),
+      ).called(1);
       if (background) {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.inactive,
@@ -514,14 +547,24 @@ void main() {
       browser = _tab('agent-tab');
       await tester.pump(const Duration(seconds: 3));
       if (background) {
-        verifyNever(() => service.open(ComputerSurface.browser));
+        verifyNever(
+          () => service.open(
+            ComputerSurface.browser,
+            proceed: any(named: 'proceed'),
+          ),
+        );
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
       }
       await _frames(tester);
       expect(_view(tester).connection, same(browser));
-      verifyNever(service.createBrowserTab);
+      verifyNever(
+        () => service.createBrowserTab(
+          proceed: any(named: 'proceed'),
+          mayCleanUp: any(named: 'mayCleanUp'),
+        ),
+      );
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -531,10 +574,18 @@ void main() {
         'chat is idle: $outcome', (tester) async {
       final service = _Service();
       final gate = Completer<bool>();
-      when(() => service.open(ComputerSurface.browser))
-          .thenAnswer((_) async => _tab('proxy-tab', mode: 'proxy'));
-      when(() => service.selectBrowserTab('proxy-tab'))
-          .thenAnswer((_) async => _tab('proxy-tab'));
+      when(
+        () => service.open(
+          ComputerSurface.browser,
+          proceed: any(named: 'proceed'),
+        ),
+      ).thenAnswer((_) async => _tab('proxy-tab', mode: 'proxy'));
+      when(
+        () => service.selectBrowserTab(
+          'proxy-tab',
+          proceed: any(named: 'proceed'),
+        ),
+      ).thenAnswer((_) async => _tab('proxy-tab'));
       await tester.pumpWidget(
         _harness(
           service,
@@ -549,7 +600,12 @@ void main() {
       );
       await _frames(tester);
       if (outcome == 'idle') {
-        verify(() => service.selectBrowserTab('proxy-tab')).called(1);
+        verify(
+          () => service.selectBrowserTab(
+            'proxy-tab',
+            proceed: any(named: 'proceed'),
+          ),
+        ).called(1);
         expect(find.byType(ComputerSurfaceView), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         return;
@@ -562,14 +618,29 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.tap(find.text('Take Control'));
       await tester.pump();
-      verifyNever(() => service.selectBrowserTab('proxy-tab'));
+      verifyNever(
+        () => service.selectBrowserTab(
+          'proxy-tab',
+          proceed: any(named: 'proceed'),
+        ),
+      );
       gate.complete(outcome == 'accepted');
       await _frames(tester);
       if (outcome == 'denied') {
-        verifyNever(() => service.selectBrowserTab('proxy-tab'));
+        verifyNever(
+          () => service.selectBrowserTab(
+            'proxy-tab',
+            proceed: any(named: 'proceed'),
+          ),
+        );
         expect(find.byType(ComputerSurfaceView), findsNothing);
       } else {
-        verify(() => service.selectBrowserTab('proxy-tab')).called(1);
+        verify(
+          () => service.selectBrowserTab(
+            'proxy-tab',
+            proceed: any(named: 'proceed'),
+          ),
+        ).called(1);
         final web = await _live(tester);
         expect(web.scripts.last, 'window.computer?.control(true)');
       }
@@ -583,13 +654,26 @@ void main() {
       final service = _Service();
       final activation = Completer<ComputerConnection>();
       var mode = 'proxy';
-      when(() => service.open(ComputerSurface.browser))
-          .thenAnswer((_) async => _tab('proxy-tab', mode: mode));
-      when(() => service.selectBrowserTab('proxy-tab'))
-          .thenAnswer((_) => activation.future);
+      when(
+        () => service.open(
+          ComputerSurface.browser,
+          proceed: any(named: 'proceed'),
+        ),
+      ).thenAnswer((_) async => _tab('proxy-tab', mode: mode));
+      when(
+        () => service.selectBrowserTab(
+          'proxy-tab',
+          proceed: any(named: 'proceed'),
+        ),
+      ).thenAnswer((_) => activation.future);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
-      verify(() => service.selectBrowserTab('proxy-tab')).called(1);
+      verify(
+        () => service.selectBrowserTab(
+          'proxy-tab',
+          proceed: any(named: 'proceed'),
+        ),
+      ).called(1);
       mode = discoveredMode;
       _respond(tester, running: true);
       await _frames(tester);
@@ -600,7 +684,12 @@ void main() {
       final web = await _live(tester);
       expect(web.scripts, isNot(contains('window.computer?.control(true)')));
       expect(find.text('Agent is working'), findsOneWidget);
-      verifyNever(() => service.selectBrowserTab('proxy-tab'));
+      verifyNever(
+        () => service.selectBrowserTab(
+          'proxy-tab',
+          proceed: any(named: 'proceed'),
+        ),
+      );
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -608,8 +697,10 @@ void main() {
   testWidgets('Watch follows a tab the agent activates itself', (tester) async {
     final service = _Service();
     var mode = 'proxy';
-    when(() => service.open(ComputerSurface.browser))
-        .thenAnswer((_) async => _tab('agent-tab', mode: mode));
+    when(
+      () =>
+          service.open(ComputerSurface.browser, proceed: any(named: 'proceed')),
+    ).thenAnswer((_) async => _tab('agent-tab', mode: mode));
     await tester.pumpWidget(
       _harness(service, capabilities: _browserOnly, responding: true),
     );
@@ -620,13 +711,16 @@ void main() {
     await _frames(tester);
     final web = await _live(tester);
     expect(web.scripts, isNot(contains('window.computer?.control(true)')));
-    verifyNever(() => service.selectBrowserTab('agent-tab'));
+    verifyNever(
+      () =>
+          service.selectBrowserTab('agent-tab', proceed: any(named: 'proceed')),
+    );
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('disabling Computer releases an open viewer', (tester) async {
     final service = _Service();
-    when(() => service.open(any()))
+    when(() => service.open(any(), proceed: any(named: 'proceed')))
         .thenAnswer((_) async => _connection(ComputerSurface.desktop));
     var enabled = true;
     await tester.pumpWidget(_harness(service, enabled: () => enabled));
@@ -646,7 +740,7 @@ void main() {
     tester,
   ) async {
     final service = _Service();
-    when(() => service.open(any()))
+    when(() => service.open(any(), proceed: any(named: 'proceed')))
         .thenAnswer((_) async => _connection(ComputerSurface.desktop));
     final pending = Completer<ComputerService?>();
     var refreshing = false;
@@ -673,10 +767,14 @@ void main() {
   ) async {
     final service = _Service();
     final browser = Completer<ComputerConnection>();
-    when(() => service.open(ComputerSurface.desktop))
-        .thenAnswer((_) async => _connection(ComputerSurface.desktop));
-    when(() => service.open(ComputerSurface.browser))
-        .thenAnswer((_) => browser.future);
+    when(
+      () =>
+          service.open(ComputerSurface.desktop, proceed: any(named: 'proceed')),
+    ).thenAnswer((_) async => _connection(ComputerSurface.desktop));
+    when(
+      () =>
+          service.open(ComputerSurface.browser, proceed: any(named: 'proceed')),
+    ).thenAnswer((_) => browser.future);
     await tester.pumpWidget(_harness(service));
     await _frames(tester);
     final old = _view(tester);
@@ -709,7 +807,8 @@ void main() {
     ) async {
       final service = _Service();
       final connection = _connection(ComputerSurface.browser);
-      when(() => service.open(any())).thenAnswer((_) async => connection);
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
+          .thenAnswer((_) async => connection);
       when(service.browserTabs).thenAnswer((_) async => []);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
@@ -747,7 +846,7 @@ void main() {
       tester,
     ) async {
       final service = _Service();
-      when(() => service.open(any()))
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
           .thenAnswer((_) async => _connection(ComputerSurface.browser));
       when(service.browserTabs).thenAnswer((_) async => []);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
@@ -805,7 +904,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final service = _Service();
-      when(() => service.open(any()))
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
           .thenThrow(const ComputerBrowserUnavailable());
       await tester.pumpWidget(_harness(service, textScale: 2));
       await tester.pumpAndSettle();

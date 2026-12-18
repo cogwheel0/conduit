@@ -2196,6 +2196,7 @@
   "terminalCopied": "Copié dans le presse-papiers",
   "terminalPasteWhileDisconnected": "Connectez-vous pour coller",
   "terminalPortsToggle": "Ports à l’écoute",
+  "terminalPortsNoBrowser": "Cette machine n’a pas de navigateur, ses ports ne peuvent donc pas être ouverts ici.",
   "releaseNotesManualSubtitle": "Changelog intégré pour {currentVersion}",
   "settingsCategoryApp": "Application",
   "settingsCategoryAi": "IA",
