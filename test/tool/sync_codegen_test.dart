@@ -125,8 +125,20 @@ void main() {
       sdkVersion: 'sdk-1',
     );
     check(depChanged['codegen:.']).not((it) => it.equals(base['codegen:.']));
+    write('packages/conduit_services/lib/s.dart', 'const v = 1;\n');
 
-    // third_party pubspec or .gitmodules edit invalidates pub hash.
+    // Upstream build.yaml edit invalidates dependent app codegen.
+    write('packages/conduit_services/build.yaml', 'targets: {}\n');
+    final depBuildYamlChanged = computeInputHashes(
+      root.path,
+      workspace,
+      const [appMember],
+      sdkVersion: 'sdk-1',
+    );
+    check(depBuildYamlChanged['codegen:.'])
+        .not((it) => it.equals(base['codegen:.']));
+
+    // third_party pubspec (including nested packages) or .gitmodules edit invalidates pub hash.
     write('third_party/vad/pubspec.yaml', 'name: vad\nversion: 2.0.0\n');
     final thirdPartyChanged = computeInputHashes(
       root.path,
@@ -136,15 +148,50 @@ void main() {
     );
     check(thirdPartyChanged['pub']).not((it) => it.equals(base['pub']));
 
-    // SDK version bump invalidates pub, l10n, and codegen.
+    write(
+      'third_party/mermaid/packages/mermaid_core/pubspec.yaml',
+      'name: mermaid_core\n',
+    );
+    final nestedThirdParty = computeInputHashes(
+      root.path,
+      workspace,
+      const [appMember],
+      sdkVersion: 'sdk-1',
+    );
+    check(nestedThirdParty['pub']).not((it) => it.equals(thirdPartyChanged['pub']));
+
+    // SDK version bump invalidates pub, l10n, and codegen compared against identical files.
     final sdkChanged = computeInputHashes(
       root.path,
       workspace,
       const [appMember],
       sdkVersion: 'sdk-2',
     );
-    check(sdkChanged['pub']).not((it) => it.equals(base['pub']));
-    check(sdkChanged['l10n']).not((it) => it.equals(base['l10n']));
-    check(sdkChanged['codegen:.']).not((it) => it.equals(base['codegen:.']));
+    check(sdkChanged['pub']).not((it) => it.equals(nestedThirdParty['pub']));
+    check(sdkChanged['l10n']).not((it) => it.equals(nestedThirdParty['l10n']));
+    check(sdkChanged['codegen:.'])
+        .not((it) => it.equals(nestedThirdParty['codegen:.']));
+  });
+
+  test('missingL10nOutputs detects missing per-locale generated files', () {
+    final root = Directory.systemTemp.createTempSync('sync-codegen-l10n-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    void write(String path, String content) {
+      File('${root.path}/$path')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(content);
+    }
+
+    write('lib/l10n/app_en.arb', '{}');
+    write('lib/l10n/app_zh.arb', '{}');
+    write('lib/l10n/app_zh_Hant.arb', '{}');
+    write('lib/l10n/app_localizations.dart', '// base\n');
+    write('lib/l10n/app_localizations_zh.dart', '// zh\n');
+
+    check(missingL10nOutputs(root.path))
+        .deepEquals(['lib/l10n/app_localizations_en.dart']);
+
+    write('lib/l10n/app_localizations_en.dart', '// en\n');
+    check(missingL10nOutputs(root.path)).isEmpty();
   });
 }

@@ -18,7 +18,7 @@ import 'package:path/path.dart' as p;
 import 'check_changed.dart' show Workspace, appMember;
 import 'setup_worktree.dart' show codegenPackages;
 
-const int _stampVersion = 2;
+const int _stampVersion = 3;
 
 final RegExp _generatedPart = RegExp(
   r'''^\s*part\s+['"]([^'"]+\.(?:g|freezed)\.dart)['"]\s*;''',
@@ -98,7 +98,34 @@ String _hashFiles(String root, Iterable<String> relativePaths) {
   return sha256.convert(utf8.encode(buffer.toString())).toString();
 }
 
-List<String> _libDartFiles(String root, String pkg) {
+/// Returns repo-relative paths of any expected `app_localizations*.dart`
+/// files derived from `lib/l10n/app_*.arb` that are missing on disk.
+List<String> missingL10nOutputs(String root) {
+  final l10nDir = Directory(p.join(root, 'lib', 'l10n'));
+  if (!l10nDir.existsSync()) return const [];
+  final languages = <String>{};
+  for (final entity in l10nDir.listSync(followLinks: false)) {
+    if (entity is! File) continue;
+    final match = RegExp(r'^app_([A-Za-z0-9_]+)\.arb$')
+        .firstMatch(p.basename(entity.path));
+    if (match != null) {
+      // Flutter gen-l10n emits one file per language code (e.g. app_zh_Hant.arb
+      // writes into app_localizations_zh.dart).
+      languages.add(match.group(1)!.split('_').first.toLowerCase());
+    }
+  }
+  if (languages.isEmpty) return const [];
+  final expected = <String>[
+    'lib/l10n/app_localizations.dart',
+    for (final lang in languages) 'lib/l10n/app_localizations_$lang.dart',
+  ]..sort();
+  return [
+    for (final rel in expected)
+      if (!File(p.join(root, rel)).existsSync()) rel,
+  ];
+}
+
+List<String> _libDartFiles(String root, String pkg, {bool includeGenerated = true}) {
   final libRel = pkg == appMember ? 'lib' : '$pkg/lib';
   final dir = Directory(p.join(root, libRel));
   if (!dir.existsSync()) return const [];
@@ -106,16 +133,38 @@ List<String> _libDartFiles(String root, String pkg) {
   for (final entity in dir.listSync(recursive: true, followLinks: false)) {
     if (entity is! File || !entity.path.endsWith('.dart')) continue;
     final rel = p.relative(entity.path, from: root).split(p.separator).join('/');
-    // Generated .g.dart / .freezed.dart files are intentionally hashed too so
-    // a corrupted or hand-edited output invalidates the stamp and gets repaired
-    // on the next build_runner run (the stamp is recomputed after codegen).
     if (RegExp(r'^lib/l10n/app_localizations(?:_[a-z_]+)?\.dart$')
         .hasMatch(rel)) {
+      continue;
+    }
+    if (!includeGenerated &&
+        (rel.endsWith('.g.dart') || rel.endsWith('.freezed.dart'))) {
       continue;
     }
     out.add(rel);
   }
   return out;
+}
+
+List<String> _thirdPartyPubspecs(String root) {
+  final thirdPartyDir = Directory(p.join(root, 'third_party'));
+  if (!thirdPartyDir.existsSync()) return const [];
+  final out = <String>[];
+  void walk(Directory dir, int depth) {
+    if (depth > 4) return;
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is File && p.basename(entity.path) == 'pubspec.yaml') {
+        out.add(p.relative(entity.path, from: root).split(p.separator).join('/'));
+      } else if (entity is Directory) {
+        final name = p.basename(entity.path);
+        if (name.startsWith('.') || name == 'build') continue;
+        walk(entity, depth + 1);
+      }
+    }
+  }
+
+  walk(thirdPartyDir, 0);
+  return out..sort();
 }
 
 String _toolchainVersion() {
@@ -133,51 +182,49 @@ String _toolchainVersion() {
 
 /// Computes content hashes for `pub`, `l10n`, and each package in
 /// [codegenOrder], folding in the Dart/Flutter SDK version, `third_party/`
-/// pubspecs, `.gitmodules`, every workspace dependency's `lib/`, and existing
+/// pubspecs, `.gitmodules`, every workspace dependency's `lib/` and
+/// `build.yaml`, and (when [includeGeneratedOutputs] is true) existing
 /// generated outputs so edits or corruption invalidate the stamp.
 Map<String, String> computeInputHashes(
   String root,
   Workspace workspace,
   List<String> codegenOrder, {
   String? sdkVersion,
+  bool includeGeneratedOutputs = true,
 }) {
   final sdk = sdkVersion ?? _toolchainVersion();
-  final thirdPartyPubspecs = <String>[];
-  final thirdPartyDir = Directory(p.join(root, 'third_party'));
-  if (thirdPartyDir.existsSync()) {
-    for (final entity in thirdPartyDir.listSync(followLinks: false)) {
-      if (entity is Directory) {
-        final pubspec = File(p.join(entity.path, 'pubspec.yaml'));
-        if (pubspec.existsSync()) {
-          thirdPartyPubspecs.add(
-            p.relative(pubspec.path, from: root).split(p.separator).join('/'),
-          );
-        }
-      }
-    }
-  }
   final pubFiles = [
     'pubspec.yaml',
     'pubspec.lock',
     '.gitmodules',
     for (final m in workspace.dependencies.keys)
       if (m != appMember) '$m/pubspec.yaml',
-    ...thirdPartyPubspecs,
+    ..._thirdPartyPubspecs(root),
   ];
+  final l10nDir = Directory(p.join(root, 'lib', 'l10n'));
   final l10nFiles = [
     'l10n.yaml',
-    if (Directory(p.join(root, 'lib', 'l10n')).existsSync())
-      for (final entity in Directory(p.join(root, 'lib', 'l10n')).listSync())
+    if (l10nDir.existsSync())
+      for (final entity in l10nDir.listSync(followLinks: false))
         if (entity is File &&
-            RegExp(r'^app_[^/]+\.arb$').hasMatch(p.basename(entity.path)))
+            (RegExp(r'^app_[^/]+\.arb$').hasMatch(p.basename(entity.path)) ||
+                (includeGeneratedOutputs &&
+                    RegExp(r'^app_localizations(?:_[a-z_]+)?\.dart$')
+                        .hasMatch(p.basename(entity.path)))))
           'lib/l10n/${p.basename(entity.path)}',
   ];
 
   final memberLibHashes = <String, String>{
     for (final member in workspace.dependencies.keys)
       member: _hashFiles(root, [
-        if (member == appMember) 'pubspec.yaml' else '$member/pubspec.yaml',
-        ..._libDartFiles(root, member),
+        if (member == appMember) ...[
+          'pubspec.yaml',
+          'build.yaml',
+        ] else ...[
+          '$member/pubspec.yaml',
+          '$member/build.yaml',
+        ],
+        ..._libDartFiles(root, member, includeGenerated: includeGeneratedOutputs),
       ]),
   };
 
@@ -208,7 +255,7 @@ Map<String, String> computeInputHashes(
         '$pkg/pubspec.yaml',
         '$pkg/build.yaml',
       ],
-      ..._libDartFiles(root, pkg),
+      ..._libDartFiles(root, pkg, includeGenerated: includeGeneratedOutputs),
     ];
     final ownHash = _hashFiles(root, ownFiles);
     final deps = transitiveDeps(pkg).toList()..sort();
@@ -324,29 +371,32 @@ Future<void> main(List<String> args) async {
       appMember,
   ];
   final codegenOrder = _topologicalOrder(allCodegen, workspace);
-  final inputHashes = computeInputHashes(root, workspace, codegenOrder);
-
-  final missingGenerated = <String>{};
-  for (final pkg in codegenOrder) {
-    final pkgRoot = pkg == appMember ? root : p.join(root, pkg);
-    if (missingGeneratedParts(pkgRoot).isNotEmpty) {
-      missingGenerated.add(pkg);
-    }
-  }
 
   final stampFile = File(p.join(root, '.dart_tool', 'sync_codegen_stamp.json'));
-  final plan = planSync(
-    inputHashes: inputHashes,
-    savedHashes: _readStamp(stampFile),
-    codegenOrder: codegenOrder,
-    missingGeneratedPackages: missingGenerated,
-    packageConfigExists: File(
-      p.join(root, '.dart_tool', 'package_config.json'),
-    ).existsSync(),
-    l10nOutputExists: File(
-      p.join(root, 'lib', 'l10n', 'app_localizations.dart'),
-    ).existsSync(),
-  );
+  final savedHashes = _readStamp(stampFile);
+
+  SyncPlan buildPlan(Map<String, String> hashes) {
+    final missingGenerated = <String>{};
+    for (final pkg in codegenOrder) {
+      final pkgRoot = pkg == appMember ? root : p.join(root, pkg);
+      if (missingGeneratedParts(pkgRoot).isNotEmpty) {
+        missingGenerated.add(pkg);
+      }
+    }
+    return planSync(
+      inputHashes: hashes,
+      savedHashes: savedHashes,
+      codegenOrder: codegenOrder,
+      missingGeneratedPackages: missingGenerated,
+      packageConfigExists: File(
+        p.join(root, '.dart_tool', 'package_config.json'),
+      ).existsSync(),
+      l10nOutputExists: missingL10nOutputs(root).isEmpty,
+    );
+  }
+
+  var inputHashes = computeInputHashes(root, workspace, codegenOrder);
+  var plan = buildPlan(inputHashes);
 
   if (plan.isEmpty) {
     stdout.writeln('Generated code is up to date.');
@@ -364,19 +414,51 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  // Only update stamp entries for steps that actually ran and whose source
+  // inputs stayed unchanged across the command, so concurrent edits or skipped
+  // steps are never certified as fresh.
+  final nextStamp = Map<String, String>.from(savedHashes);
+
   if (plan.pubGet) {
     if (!await _run('flutter pub get', const ['flutter', 'pub', 'get'], root)) {
       exitCode = 1;
       return;
     }
+    // Replan after pub get so any pubspec.lock update triggers affected codegen.
+    inputHashes = computeInputHashes(root, workspace, codegenOrder);
+    nextStamp['pub'] = inputHashes['pub']!;
+    plan = buildPlan(inputHashes);
   }
   if (plan.genL10n) {
+    final preSources = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )['l10n'];
     if (!await _run('flutter gen-l10n', const ['flutter', 'gen-l10n'], root)) {
       exitCode = 1;
       return;
     }
+    final postSources = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )['l10n'];
+    if (preSources == postSources && missingL10nOutputs(root).isEmpty) {
+      nextStamp['l10n'] =
+          computeInputHashes(root, workspace, codegenOrder)['l10n']!;
+    }
   }
   for (final pkg in plan.codegenPackages) {
+    final key = 'codegen:$pkg';
+    final preSources = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )[key];
     final label = pkg == appMember ? 'codegen app' : 'codegen $pkg';
     final dir = pkg == appMember ? root : p.join(root, pkg);
     if (!await _run(
@@ -387,7 +469,16 @@ Future<void> main(List<String> args) async {
       exitCode = 1;
       return;
     }
+    final postSources = computeInputHashes(
+      root,
+      workspace,
+      codegenOrder,
+      includeGeneratedOutputs: false,
+    )[key];
+    if (preSources == postSources && missingGeneratedParts(dir).isEmpty) {
+      nextStamp[key] = computeInputHashes(root, workspace, codegenOrder)[key]!;
+    }
   }
 
-  _writeStamp(stampFile, computeInputHashes(root, workspace, codegenOrder));
+  _writeStamp(stampFile, nextStamp);
 }

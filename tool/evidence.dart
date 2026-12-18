@@ -18,7 +18,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-import 'check_changed.dart' show Workspace, planChecks;
+import 'check_changed.dart' show DesktopWorkspace, Workspace, planChecks;
 
 const String sourceTarget = 'source';
 
@@ -685,6 +685,7 @@ Future<void> main(List<String> args) async {
       final plan = planChecks(
         changed,
         workspace: Workspace.read('.'),
+        desktopWorkspace: DesktopWorkspace.read('.'),
         exists: (path) => File(path).existsSync(),
         base: base,
       );

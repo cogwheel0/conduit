@@ -122,22 +122,75 @@ import 'package:conduit/chat_page.dart';
       'test/chat_test.dart',
       'test/unrelated_test.dart',
     ]);
-    // App tests read packages/conduit_core/test/fixtures/.
+    // Dependent packages (conduit_services and app) read packages/conduit_core/test/fixtures/.
+    check(fixtureChange['packages/conduit_services']).isNotNull().deepEquals([
+      'test/chat_service_test.dart',
+      'test/other_test.dart',
+    ]);
     check(fixtureChange[appMember]).isNotNull().deepEquals([
       'test/chat_page_test.dart',
       'test/other_page_test.dart',
     ]);
+
+    // Root build.yaml must trigger the app suite even though Workspace.memberOf returns null.
+    final rootBuildYaml = graph.affectedTests(['build.yaml']);
+    check(rootBuildYaml[appMember]).isNotNull().deepEquals([
+      'test/chat_page_test.dart',
+      'test/other_page_test.dart',
+    ]);
+
+    // Edits to a third_party path package reach tests that import it.
+    final thirdPartyGraph = ImportGraph.fromSources(
+      {
+        ...files,
+        'third_party/vad/lib/vad.dart': 'class Vad {}\n',
+        'test/vad_test.dart': "import 'package:vad/vad.dart';\n",
+      },
+      workspace: workspace,
+      packageNames: {
+        ...packageNames,
+        'third_party/vad': 'vad',
+      },
+    );
+    check(
+      thirdPartyGraph.affectedTests(['third_party/vad/lib/vad.dart'])[appMember],
+    ).isNotNull().deepEquals(['test/vad_test.dart']);
+
+    // Changing a dependency of test/flutter_test_config.dart affects every app test.
+    final bootstrapGraph = ImportGraph.fromSources(
+      {
+        ...files,
+        'lib/bootstrap_dep.dart': 'void installHost() {}\n',
+        'test/flutter_test_config.dart':
+            "import 'package:conduit/bootstrap_dep.dart';\n",
+      },
+      workspace: workspace,
+      packageNames: packageNames,
+    );
+    check(
+      bootstrapGraph.affectedTests(['lib/bootstrap_dep.dart'])[appMember],
+    ).isNotNull().deepEquals([
+      'test/chat_page_test.dart',
+      'test/other_page_test.dart',
+    ]);
+
+    // dart_test.yaml selects the member's full suite.
+    check(
+      graph.affectedTests(['packages/conduit_core/dart_test.yaml'])[
+          'packages/conduit_core'],
+    ).isNotNull().deepEquals(['test/chat_test.dart', 'test/unrelated_test.dart']);
   });
 
-  test('ignores directive-like text inside comments and handles conditional imports', () {
+  test('ignores directive-like text inside comments and handles conditional and same-line imports', () {
     final graph = ImportGraph.fromSources(
       {
         'lib/a.dart': 'const a = 1;\n',
         'lib/b.dart': 'const b = 2;\n',
+        'lib/d.dart': 'const d = 3;\n',
         'lib/c.dart': '''
 // import 'a.dart';
 import 'b.dart'
-  if (dart.library.io) 'a.dart';
+  if (dart.library.io) 'a.dart'; import 'd.dart';
 ''',
         'test/c_test.dart': "import 'package:conduit/c.dart';\n",
       },
@@ -149,6 +202,9 @@ import 'b.dart'
         .isNotNull()
         .deepEquals(['test/c_test.dart']);
     check(graph.affectedTests(['lib/b.dart'])[appMember])
+        .isNotNull()
+        .deepEquals(['test/c_test.dart']);
+    check(graph.affectedTests(['lib/d.dart'])[appMember])
         .isNotNull()
         .deepEquals(['test/c_test.dart']);
   });
