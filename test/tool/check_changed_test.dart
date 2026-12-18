@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/affected_tests.dart';
 import '../../tool/check_changed.dart';
 
 final Workspace _workspace = Workspace.fromPubspecs({
@@ -353,5 +354,40 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
     check(
       crossRoot.steps.where((s) => s.name == 'Desktop build').single.command,
     ).deepEquals(['cargo', 'check', '--workspace', '--all-targets', '--locked']);
+  });
+
+  test('importGraph selects transitively affected tests across packages', () {
+    final graph = ImportGraph.fromSources(
+      {
+        'packages/conduit_markdown/lib/src/blocks.dart': 'const x = 1;\n',
+        'packages/conduit_markdown/test/blocks_test.dart':
+            "import 'package:conduit_markdown/src/blocks.dart';\n",
+        'packages/conduit_markdown/test/other_test.dart': 'void main() {}\n',
+        'packages/conduit_core/lib/render.dart':
+            "import 'package:conduit_markdown/src/blocks.dart';\n",
+        'packages/conduit_core/test/render_test.dart':
+            "import 'package:conduit_core/render.dart';\n",
+        'packages/conduit_core/test/unrelated_test.dart': 'void main() {}\n',
+      },
+      workspace: _workspace,
+      packageNames: {
+        appMember: 'conduit',
+        'packages/conduit_core': 'conduit_core',
+        'packages/conduit_markdown': 'conduit_markdown',
+        'packages/conduit_protocol': 'conduit_protocol',
+        'packages/conduit_theme': 'conduit_theme',
+        'apps/daemon': 'conduitd',
+      },
+    );
+
+    final plan = planChecks(
+      ['packages/conduit_markdown/lib/src/blocks.dart'],
+      workspace: _workspace,
+      importGraph: graph,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(_names(plan)).contains('Test conduit_core (1 file)');
+    check(_names(plan)).contains('Test conduit_markdown (1 file)');
   });
 }

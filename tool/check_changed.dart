@@ -24,6 +24,7 @@
 // Run it from the repository root, after tool/setup_worktree.dart.
 import 'dart:io';
 
+import 'affected_tests.dart' show ImportGraph;
 import 'evidence.dart' show recordChecks, sourcesNow, stepIdentity;
 import 'file_length_check.dart' show isCapped;
 import 'run_test_shards.dart' show isolatedTempEnvironment;
@@ -311,6 +312,7 @@ Plan planChecks(
   required bool Function(String path) exists,
   required String base,
   DesktopWorkspace? desktopWorkspace,
+  ImportGraph? importGraph,
 }) {
   bool any(bool Function(String path) test) => changed.any(test);
   final steps = <Step>[];
@@ -467,6 +469,7 @@ Plan planChecks(
 
   final members = workspace.dependencies.keys.toList()
     ..sort((a, b) => _order(a).compareTo(_order(b)));
+  final transitiveTests = importGraph?.affectedTests(changed);
   for (final member in members) {
     if (wholeSuiteMembers.contains(member)) {
       if (changed.any((path) => workspace.memberOf(path) == member)) {
@@ -475,6 +478,36 @@ Plan planChecks(
             'dart',
             'test',
           ], directory: member),
+        );
+      }
+      continue;
+    }
+    if (transitiveTests != null) {
+      final files = transitiveTests[member];
+      if (files == null || files.isEmpty) continue;
+      final totalInMember = importGraph!.testsByMember[member]?.length ?? 0;
+      // Above 24 files, compiling separate test entrypoints is slower than
+      // running the member's sharded suite (which is a strict superset).
+      if ((totalInMember > 0 && files.length >= totalInMember) ||
+          files.length > 24) {
+        steps.add(
+          Step(
+            'Test ${_label(member)} (sharded suite; ${files.length} affected)',
+            [
+              'dart',
+              'tool/run_test_shards.dart',
+              if (member != appMember) '--package=$member',
+            ],
+          ),
+        );
+      } else {
+        steps.add(
+          Step(
+            'Test ${_label(member)} (${files.length} '
+            '${files.length == 1 ? 'file' : 'files'})',
+            [if (member == appMember) 'flutter' else 'dart', 'test', ...files],
+            directory: member,
+          ),
         );
       }
       continue;
@@ -732,13 +765,16 @@ List<String> _testsFor(String path, {required bool inApp}) {
 
 Future<void> main(List<String> args) async {
   var list = false;
+  var affectedTests = false;
   String? ref;
   for (final arg in args) {
     if (arg == '--list') {
       list = true;
+    } else if (arg == '--affected-tests') {
+      affectedTests = true;
     } else if (arg.startsWith('-') || ref != null) {
       stderr.writeln(
-        'Usage: dart run tool/check_changed.dart [--list] [<ref>]',
+        'Usage: dart run tool/check_changed.dart [--list] [--affected-tests] [<ref>]',
       );
       exitCode = 64;
       return;
@@ -784,10 +820,14 @@ Future<void> main(List<String> args) async {
     return;
   }
   final changed = {..._lines(tracked), ..._lines(untracked)}.toList()..sort();
+  final workspace = Workspace.read('.');
   final plan = planChecks(
     changed,
-    workspace: Workspace.read('.'),
+    workspace: workspace,
     desktopWorkspace: DesktopWorkspace.read('.'),
+    importGraph: affectedTests
+        ? ImportGraph.read('.', workspace: workspace)
+        : null,
     exists: (path) => File(path).existsSync(),
     base: base,
   );
