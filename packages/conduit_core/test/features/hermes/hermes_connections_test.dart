@@ -2185,7 +2185,7 @@ void main() {
         .probe(
           container
               .read(hermesConfigProvider)
-              .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.never),
         );
     // The live renewal holds the token until the probe asks for it.
     await probeAsked.future;

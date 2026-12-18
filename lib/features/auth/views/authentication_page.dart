@@ -553,6 +553,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       SignInFailure.ldapNotEnabled => l10n.ldapNotEnabled,
       SignInFailure.invalidCredentials => l10n.invalidCredentials,
       SignInFailure.serverRedirect => l10n.serverRedirectingHttps,
+      SignInFailure.tailscaleAlwaysNotConnected =>
+        l10n.tailscaleAlwaysNotConnected,
+      SignInFailure.tailscaleAlwaysNotInBuild => l10n.tailscaleAlwaysNotInBuild,
       SignInFailure.unreachable => l10n.unableToConnectServer,
       SignInFailure.timedOut => l10n.requestTimedOut,
       SignInFailure.failed => l10n.genericSignInFailed,

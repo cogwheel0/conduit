@@ -90,6 +90,20 @@
       "name": "an error without content says an error occurred",
       "error": {},
       "expected": "generic"
+    },
+    {
+      "name": "Tailscale: a server set to Always while Tailscale isn't connected",
+      "error": {
+        "content": "This server is set to always use Tailscale, and Tailscale isn't connected."
+      },
+      "expected": "tailscaleAlwaysNotConnected"
+    },
+    {
+      "name": "Tailscale: a server set to Always in a build without Tailscale",
+      "error": {
+        "content": "This server is set to always use Tailscale, which isn't included in this build."
+      },
+      "expected": "tailscaleAlwaysNotInBuild"
     }
   ],
   "looksLikeError": [

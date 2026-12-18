@@ -10,6 +10,8 @@ import '../../../services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isTailscaleNotConnectedError,
+        isTailscaleNotInBuildError,
         isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
 import '../../direct_connections/services/direct_adapter_helpers.dart'
@@ -499,6 +501,13 @@ enum AssistantErrorWording {
   /// A held regeneration while another reply in the chat still runs.
   chatDataControlsResponseRunning,
 
+  /// Its server is set to Always use Tailscale, and Tailscale isn't
+  /// connected: nothing went to the server.
+  tailscaleAlwaysNotConnected,
+
+  /// Its server is set to Always use Tailscale, which this build lacks.
+  tailscaleAlwaysNotInBuild,
+
   /// The error's own content, as it is.
   serverText,
 
@@ -525,6 +534,12 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isMessageNotSentError(content)) {
     return AssistantErrorWording.channelSendError;
+  }
+  if (isTailscaleNotConnectedError(content)) {
+    return AssistantErrorWording.tailscaleAlwaysNotConnected;
+  }
+  if (isTailscaleNotInBuildError(content)) {
+    return AssistantErrorWording.tailscaleAlwaysNotInBuild;
   }
   switch (error.relay) {
     case TetherRelayFailure.interrupted:

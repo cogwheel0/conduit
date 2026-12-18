@@ -1167,11 +1167,7 @@ Future<void> _runLibreChatTurn(
       );
       materialize();
       refuseAdmission(error, stackTrace);
-      settle(
-        error: error is LibreChatApiException
-            ? error.message
-            : 'The LibreChat server could not answer.',
-      );
+      settle(error: _libreChatTurnError(error));
     },
     onDone: () {
       // A runner ends with Finished or Failed; anything else ended it early.

@@ -220,7 +220,7 @@ impl TwoStepView {
                             log::warn!("auth.twoStep.setup: {e}");
                             s.setup_state = SetupState::Failed;
                             if e.code.as_str() != "auth.twoStepFailed" {
-                                s.error = Some(words::sign_in_error(e.code.as_str(), cx.l10n()));
+                                s.error = Some(words::sign_in_rpc_error(&e, cx.l10n()));
                             }
                         }
                     }
@@ -307,7 +307,7 @@ impl TwoStepView {
                     .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
             }
             Err(e) => {
-                self.error = Some(words::sign_in_error(e.code.as_str(), cx.l10n()));
+                self.error = Some(words::sign_in_rpc_error(&e, cx.l10n()));
                 if self.stage(cx) != Some(TwoStepStage::RecoveryCodes) {
                     forms::focus_invalid(&self.code.clone(), window, cx);
                 }
@@ -958,6 +958,42 @@ mod tests {
             v.authenticator_answered(&asked_for, &uri, Some(true), cx)
         });
         assert_eq!(vcx.opened_url(), Some(uri));
+    }
+
+    /// A second step refused for Tailscale says Always only when the daemon
+    /// says the server is set to it; a tailnet address set to Automatic
+    /// reads as a server not reached.
+    #[gpui_kit::test]
+    fn a_refused_second_step_says_always_only_for_always(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_, view, vcx) = view(&daemon, cx);
+        let refused = |routing: Option<&str>| RpcError {
+            code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+            args: [("reason", Some("needsLogin")), ("routing", routing)]
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| (k.to_string(), v.to_string())))
+                .collect(),
+            debug_message: None,
+            retryable: true,
+        };
+        for (routing, want) in [
+            (Some("always"), "tailscale_always_not_connected"),
+            (None, "desktop_couldnt_reach_server"),
+        ] {
+            view.update_in(vcx, |v, window, cx| {
+                v.finish(Err(refused(routing)), window, cx)
+            });
+            let (shown, words) = view.read_with(vcx, |v, cx| {
+                let l = cx.l10n();
+                let words = if routing.is_some() {
+                    l.tailscale_always_not_connected()
+                } else {
+                    l.desktop_couldnt_reach_server()
+                };
+                (v.error.clone(), words)
+            });
+            assert_eq!(shown.as_deref(), Some(words.as_str()), "{want}");
+        }
     }
 
     #[test]

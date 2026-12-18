@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 
 /// The transport mode chosen by the server for a chat completion request.
@@ -259,6 +260,38 @@ const String kMessageNotSentMessage = "Your message wasn't sent. Try again.";
 /// Whether a stored reply error is [kMessageNotSentMessage].
 bool isMessageNotSentError(String? message) =>
     message?.trim() == kMessageNotSentMessage;
+
+/// The error of a reply its server's Always Tailscale routing refused while
+/// inbuilt Tailscale was not connected: nothing went to the server. The apps
+/// show it in the user's language.
+const String kTailscaleNotConnectedMessage =
+    "This server is set to always use Tailscale, and Tailscale isn't "
+    'connected.';
+
+/// [kTailscaleNotConnectedMessage] for a build without the Tailscale library.
+const String kTailscaleNotInBuildMessage =
+    'This server is set to always use Tailscale, which isn\'t included in '
+    'this build.';
+
+/// What a reply says when [error] was a request refused because its server
+/// is set to Always use Tailscale and Tailscale isn't connected: null for
+/// anything else, a tailnet address set to Automatic or the saved servers
+/// unread included, which keep the usual connection wording.
+String? tailscaleAlwaysRefusalMessage(Object? error) {
+  final refusal = tailscaleRefusalIn(error);
+  if (refusal == null || !refusal.always) return null;
+  return refusal.reason == TailscaleRefusalReason.notInBuild
+      ? kTailscaleNotInBuildMessage
+      : kTailscaleNotConnectedMessage;
+}
+
+/// Whether a stored reply error is [kTailscaleNotConnectedMessage].
+bool isTailscaleNotConnectedError(String? message) =>
+    message?.trim() == kTailscaleNotConnectedMessage;
+
+/// Whether a stored reply error is [kTailscaleNotInBuildMessage].
+bool isTailscaleNotInBuildError(String? message) =>
+    message?.trim() == kTailscaleNotInBuildMessage;
 
 /// Ends the byte stream of a held completion whose saved reply was still not
 /// finished when Conduit stopped waiting for it: the server may still be

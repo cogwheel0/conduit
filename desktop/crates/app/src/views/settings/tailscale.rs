@@ -30,7 +30,9 @@ pub type OnPick = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Reusable per-server Tailscale routing override row (`Automatic` / `Always` /
 /// `Direct only`) for Open WebUI, Direct, and Hermes forms. `locked` (a save
-/// of the form is out) dims it and takes no choice.
+/// of the form is out) dims it and takes no choice. Without the Tailscale
+/// library, `Always` is shown but cannot be chosen; the note under the row
+/// says why, or what `Always` does when it is the choice.
 pub fn server_routing_row(
     id: impl Into<SharedString>,
     current: &str,
@@ -39,16 +41,34 @@ pub fn server_routing_row(
     cx: &mut App,
 ) -> AnyElement {
     let l10n = cx.l10n().clone();
+    let in_build = cx.try_global::<crate::AppState>().is_none_or(|app| {
+        app.stores
+            .tailscale
+            .read(cx)
+            .snapshot
+            .status
+            .native_available
+    });
     let idx = SERVER_ROUTING_MODES
         .iter()
         .position(|m| *m == current)
         .unwrap_or(0);
+    let unavailable: SharedString = l10n.tailscale_unavailable_description().into();
+    let note: Option<SharedString> = if !in_build {
+        Some(unavailable.clone())
+    } else if current == "always" {
+        Some(l10n.tailscale_always_note().into())
+    } else {
+        None
+    };
     let mut control = Segmented::new(
         id.into(),
         l10n.tailscale_server_routing_label(),
         vec![
             Segment::new(l10n.tailscale_server_routing_auto()),
-            Segment::new(l10n.tailscale_server_routing_always()),
+            Segment::new(l10n.tailscale_server_routing_always())
+                .disabled(!in_build)
+                .reason(Some(unavailable)),
             Segment::new(l10n.tailscale_server_routing_never()),
         ],
         idx,
@@ -64,7 +84,7 @@ pub fn server_routing_row(
     settings_row(
         Some(IconName::Split),
         l10n.tailscale_server_routing_label(),
-        None,
+        note,
         control,
         cx,
     )
