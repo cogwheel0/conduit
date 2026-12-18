@@ -261,15 +261,20 @@ final class TailscaleRouter {
     };
   }
 
-  /// [decide] for [uri] when it names a device on the tailnet by its
-  /// MagicDNS name or a Tailscale address, which the node resolves to that
-  /// device itself; direct otherwise. A short host name is left out: the
-  /// node may look it up in ordinary DNS, and so reach the local network.
+  /// The decision for [uri] when it is not the account's own server: what
+  /// [decide] says, in every state, so a request it refuses is refused here
+  /// too. The node carries it only to a device it resolves itself, named by
+  /// its MagicDNS name or a Tailscale address, or to a server saved as
+  /// Always; a short host name stays off it (the node may look it up in
+  /// ordinary DNS, and so reach the local network).
   TailscaleRouteDecision peerDecision(Uri uri) {
-    if (!_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)))) {
-      return const TailscaleDirectRoute();
+    final decision = decide(uri);
+    if (decision is! TailscaleProxyRoute) return decision;
+    if (_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host))) ||
+        _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
+      return decision;
     }
-    return decide(uri);
+    return const TailscaleDirectRoute();
   }
 
   /// The proxy route [peerDecision] gives [uri], or null.
@@ -296,7 +301,7 @@ final class TailscaleRouter {
       case TailscaleRefusedRoute(:final reason, :final pending):
         // dart:io fails the request with this before it opens a connection
         // or looks up the host.
-        throw TailscaleRouteRefused(reason, pending: pending);
+        throw witnessed(TailscaleRouteRefused(reason, pending: pending));
       case TailscaleDirectRoute():
         return HttpClient.findProxyFromEnvironment(
           uri,
@@ -357,33 +362,44 @@ final class TailscaleRouter {
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
   /// (Android's reverse bypass): a [ServerTailscaleRouting.never] host is
   /// left out, and so is any wildcard that would cover it.
-  List<String> webViewProxiedDomains() {
+  List<String> webViewProxiedDomains() =>
+      _withoutDirectOnly(webViewMatchDomains());
+
+  List<String> _withoutDirectOnly(List<String> domains) {
     final direct = directOnlyHosts;
     bool covers(String domain, String host) =>
         domain == host ||
         (domain.startsWith('*.') && host.endsWith(domain.substring(1)));
     return [
-      for (final domain in webViewMatchDomains())
+      for (final domain in domains)
         if (!direct.any((host) => covers(domain, host))) domain,
     ];
   }
 
   /// Domains a web view must not reach while the node is not ready: servers
-  /// saved as Always, and the tailnet's while inbuilt Tailscale is on, less
-  /// any [ServerTailscaleRouting.never] host and the wildcards covering one.
-  /// Empty when nothing needs the node.
+  /// saved as Always, and the tailnet's while inbuilt Tailscale is on. Given
+  /// with [webViewExcludedDomains], which keeps Direct only hosts out; empty
+  /// when nothing needs the node.
   List<String> webViewRefusedDomains() {
     final switchOn =
         _config.enabled &&
         _status.state != TailscaleConnectionState.unavailable;
-    if (!switchOn) {
-      final direct = directOnlyHosts;
-      return [
-        for (final host in alwaysHosts)
-          if (!direct.contains(host)) host,
-      ];
-    }
-    return webViewProxiedDomains();
+    return switchOn ? webViewMatchDomains() : alwaysHosts.toList();
+  }
+
+  /// [webViewRefusedDomains] for a proxy that cannot also exclude hosts
+  /// (Android's reverse bypass), as [webViewProxiedDomains] is. While inbuilt
+  /// Tailscale is on, it also names the Tailscale address ranges: a device
+  /// not yet known by name is reached by address, which no host list names,
+  /// and Android's bypass rules (Chromium's) take address ranges.
+  List<String> webViewRefusedProxiedDomains() {
+    final switchOn =
+        _config.enabled &&
+        _status.state != TailscaleConnectionState.unavailable;
+    return [
+      ..._withoutDirectOnly(webViewRefusedDomains()),
+      if (switchOn) ...kTailscaleAddressRanges,
+    ];
   }
 
   /// Domains that WebViews must bypass (loopback, control plane, and servers
@@ -539,6 +555,13 @@ final class TailscaleHttpOverrides extends HttpOverrides {
   }
 }
 
+/// Tailscale's address ranges, as Android's web view bypass rules write
+/// them: IPv4 `100.64.0.0/10` and IPv6 `fd7a:115c:a1e0::/48`.
+const List<String> kTailscaleAddressRanges = [
+  '100.64.0.0/10',
+  'fd7a:115c:a1e0::/48',
+];
+
 /// A loopback port nothing listens on (TCP port 1, long unassigned): a web
 /// view sent there for a host that needs the node fails to load it, rather
 /// than reach it on the ordinary network.
@@ -571,20 +594,41 @@ final class _NodeWaitingHttpClient implements HttpClient {
     return runZoned(open, zoneValues: {_waitedZoneKey: true});
   }
 
-  /// Whether the wait ran out with the request still pending.
+  /// The waits under way, each woken by a change or by [close].
+  final Set<Completer<void>> _waking = <Completer<void>>{};
+  bool _forceClosed = false;
+
+  /// Whether the wait ran out with the request still pending. Fails as a
+  /// closed client's open does once [close] is forced meanwhile.
   Future<bool> _waitedForNode(Uri url) async {
     final rule = _findProxy;
     if (rule == null || !_pending(rule, url)) return false;
-    final timedOut = Completer<void>();
-    final timer = Timer(kTailscaleNodeWait, timedOut.complete);
+    var timedOut = false;
+    Completer<void>? wake;
+    void wakeUp() {
+      final waking = wake;
+      if (waking != null && !waking.isCompleted) waking.complete();
+    }
+
+    final timer = Timer(kTailscaleNodeWait, () {
+      timedOut = true;
+      wakeUp();
+    });
+    final changes = _router.changes.listen((_) => wakeUp());
     try {
       while (_pending(rule, url)) {
-        if (timedOut.isCompleted) return true;
-        await Future.any([_router.changes.first, timedOut.future]);
+        if (_forceClosed) throw StateError('Client is closed');
+        if (timedOut) return true;
+        final waking = wake = Completer<void>();
+        _waking.add(waking);
+        await waking.future;
+        _waking.remove(waking);
       }
+      if (_forceClosed) throw StateError('Client is closed');
       return false;
     } finally {
       timer.cancel();
+      unawaited(changes.cancel());
     }
   }
 
@@ -709,7 +753,15 @@ final class _NodeWaitingHttpClient implements HttpClient {
   @override
   set keyLog(Function(String line)? callback) => _inner.keyLog = callback;
   @override
-  void close({bool force = false}) => _inner.close(force: force);
+  void close({bool force = false}) {
+    if (force) {
+      _forceClosed = true;
+      for (final waking in _waking.toList()) {
+        if (!waking.isCompleted) waking.complete();
+      }
+    }
+    _inner.close(force: force);
+  }
 }
 
 String _normalizeHost(String raw) {

@@ -172,8 +172,24 @@ class ConnectivityService {
       previous,
       ready,
     ) {
-      if (previous == false && ready) unawaited(checkNow());
+      if (previous == false && ready) unawaited(_checkAfterActive());
     });
+  }
+
+  /// A check of the route as it is now: one already running may be a check
+  /// Tailscale refused before it was ready, so this one runs after it ends
+  /// rather than joining it.
+  Future<void> _checkAfterActive() async {
+    final active = _healthCheckFuture;
+    if (active != null) {
+      try {
+        await active;
+      } on Object {
+        // Its failure is its own; the check below is the one that counts.
+      }
+    }
+    if (_statusController.isClosed) return;
+    await checkNow();
   }
 
   /// A server that cannot be reached is probed sooner while the account has

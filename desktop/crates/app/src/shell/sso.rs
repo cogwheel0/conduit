@@ -428,13 +428,30 @@ mod macos {
 
     use super::*;
 
+    /// Whether a window still on its first page loads it again once `next`
+    /// is its proxy rule. One that opened without a rule tried that page
+    /// directly, and one whose rule refused it (#1860: no credentials, a
+    /// port nothing listens on) was kept from it: either loads it again
+    /// when the rule changes to a proxy that carries it. A window that went
+    /// on (to a sign-in provider, say) keeps its page.
+    pub(super) fn loads_first_page_again(
+        before: Option<&conduit_protocol::TailscaleWebViewProxyDto>,
+        next: &conduit_protocol::TailscaleWebViewProxyDto,
+        at_start: bool,
+    ) -> bool {
+        let carries = |cfg: &conduit_protocol::TailscaleWebViewProxyDto| {
+            cfg.enabled && cfg.port > 0 && !cfg.username.is_empty()
+        };
+        at_start && carries(next) && before.is_none_or(|cfg| !carries(cfg))
+    }
+
     /// Configures `WKWebsiteDataStore.proxyConfigurations` (macOS 14+) to route
     /// matching traffic through Conduit's authenticated loopback Tailscale
     /// HTTP CONNECT proxy.
     mod tailscale_proxy {
         use std::ffi::{CString, c_char, c_void};
 
-        use conduit_protocol::{TailscaleWebViewProxyDto, TailscaleWebViewProxyRequest, methods};
+        use conduit_protocol::TailscaleWebViewProxyDto;
         use gpui_kit::{App, Task};
         use objc2::msg_send;
         use objc2::rc::Retained;
@@ -463,39 +480,20 @@ mod macos {
             fn nw_release(obj: *mut c_void);
         }
 
-        /// How long a sign-in waits for the proxy settings.
-        const LOOKUP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
-
-        /// Queries `conduitd` for loopback Tailscale WebView proxy settings for
-        /// `target_url`. Returns `None` synchronously when Tailscale is known
-        /// not to be connected. The task fails when the settings cannot be
-        /// read in time: a page meant to go through the node is never loaded
-        /// directly instead.
+        /// The daemon's proxy rule for a window opening `target_url`, in
+        /// every Tailscale state ([`crate::stores::tailscale::TailscaleStore::webview_proxy`]).
         pub fn fetch(
             target_url: String,
             cx: &App,
         ) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
             let state = cx.try_global::<crate::AppState>()?;
-            if !state.stores.tailscale.read(cx).may_be_connected() {
-                return None;
-            }
-            let rpc = state.stores.connection.read(cx).rpc();
-            let call = rpc.call::<methods::TailscaleWebviewProxy>(&TailscaleWebViewProxyRequest {
-                target_url: Some(target_url),
-            });
-            let deadline = cx.background_executor().timer(LOOKUP_DEADLINE);
-            Some(cx.background_executor().spawn(async move {
-                use futures::future::{Either, select};
-                match select(Box::pin(call), Box::pin(deadline)).await {
-                    Either::Left((Ok(cfg), _)) if cfg.enabled && cfg.port > 0 => Ok(Some(cfg)),
-                    Either::Left((Ok(_), _)) => Ok(None),
-                    Either::Left((Err(e), _)) => {
-                        log::warn!("tailscale.webviewProxy: {e}");
-                        Err(format!("tailscale.webviewProxy: {e}"))
-                    }
-                    Either::Right(_) => Err("tailscale.webviewProxy: no answer in time".into()),
-                }
-            }))
+            Some(
+                state
+                    .stores
+                    .tailscale
+                    .read(cx)
+                    .webview_proxy(target_url, cx),
+            )
         }
 
         /// Keeps an open window's proxy current: a node that restarts
@@ -530,17 +528,13 @@ mod macos {
                         if applied.borrow().as_ref() == Some(&cfg) {
                             return;
                         }
-                        // A window that opened without the proxy tried its
-                        // first page directly: while it is still there, it
-                        // loads it again through the node. One that went on
-                        // (to a sign-in provider, say) keeps its page.
-                        let first = applied.borrow().is_none();
+                        let before = applied.borrow().clone();
                         let _ = webview.update(cx, |webview, _| {
                             apply(webview.raw(), &cfg);
                             let at_start = webview.raw().url().is_ok_and(|url| {
                                 url.is_empty() || url == "about:blank" || url == target
                             });
-                            if first && at_start {
+                            if super::loads_first_page_again(before.as_ref(), &cfg, at_start) {
                                 let _ = webview.raw().load_url(&target);
                             }
                         });
@@ -1245,6 +1239,43 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    fn proxy(port: i64, username: &str) -> conduit_protocol::TailscaleWebViewProxyDto {
+        conduit_protocol::TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port,
+            username: username.into(),
+            password: if username.is_empty() {
+                String::new()
+            } else {
+                "p".into()
+            },
+            match_domains: vec!["ai.internal.lan".into()],
+            excluded_domains: vec![],
+        }
+    }
+
+    /// #1860: a window whose rule refused its first page loads it again once
+    /// the rule becomes a working proxy, as one that opened with no rule
+    /// does; a window that went on keeps its page.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_first_page_kept_off_by_a_refusing_rule_loads_once_the_proxy_works() {
+        use super::macos::loads_first_page_again;
+        let refusing = proxy(1, "");
+        let working = proxy(54321, "u");
+        assert!(loads_first_page_again(Some(&refusing), &working, true));
+        assert!(loads_first_page_again(None, &working, true));
+        assert!(!loads_first_page_again(Some(&refusing), &working, false));
+        assert!(!loads_first_page_again(
+            Some(&working),
+            &proxy(54322, "u2"),
+            true
+        ));
+        assert!(!loads_first_page_again(None, &refusing, true));
+    }
 
     #[test]
     fn cookie_domains_match_like_a_browser() {

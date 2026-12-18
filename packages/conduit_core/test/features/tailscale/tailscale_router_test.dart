@@ -368,14 +368,14 @@ void main() {
         });
       });
 
-      test('a request naming no routing waits for the saved servers, then '
-          'follows theirs', () {
+      test('a request naming no routing waits for the saved servers, and '
+          'is refused as soon as they say it needs the node', () {
         fakeAsync((time) {
           final router = TailscaleRouter()
             ..updateState(
               config: const TailscaleConfig(enabled: true),
               status: const TailscaleStatus(
-                state: TailscaleConnectionState.starting,
+                state: TailscaleConnectionState.needsLogin,
               ),
             )
             ..setServerOverrides(const [], complete: false);
@@ -399,20 +399,89 @@ void main() {
               routing: ServerTailscaleRouting.always,
             ),
           ]);
-          time.elapse(const Duration(seconds: 11));
+          // Woken by the saved servers, long before the wait runs out.
+          time.elapse(const Duration(milliseconds: 10));
 
-          check(failure).isA<TailscaleRouteRefused>();
+          check(failure).isA<TailscaleRouteRefused>()
+            ..has(
+              (it) => it.reason,
+              'reason',
+            ).equals(TailscaleRefusalReason.needsLogin)
+            ..has((it) => it.pending, 'pending').isFalse();
           check(dialed).isEmpty();
           client.close(force: true);
         });
       });
+
+      test('a forced close ends the wait at once, having opened nothing', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(seconds: 1));
+          check(failure).isNull();
+          client.close(force: true);
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure).isA<StateError>();
+          check(dialed).isEmpty();
+        });
+      });
+    });
+
+    // A request to a host other than the account's own server (a picture
+    // in a chat, say) is decided as any other, in every state.
+    test('a host other than the account\'s server is refused while the node '
+        'needs a login, even unknown to it, and an Always server elsewhere '
+        'goes through the node once it is ready', () {
+      final router = notReady(TailscaleConnectionState.needsLogin);
+      for (final url in [
+        'http://100.64.9.30/tide.png',
+        'https://lab.tail1234.ts.net/tide.png',
+      ]) {
+        check(router.peerDecision(Uri.parse(url)))
+            .isA<TailscaleRefusedRoute>()
+            .has((it) => it.reason, 'reason')
+            .equals(TailscaleRefusalReason.needsLogin);
+      }
+
+      router
+        ..setServerOverrides(const [
+          (
+            url: 'https://ai.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      check(router.peerDecision(Uri.parse('https://ai.internal.lan/tide.png')))
+          .isA<TailscaleRefusedRoute>()
+          .has((it) => it.reason, 'reason')
+          .equals(TailscaleRefusalReason.off);
+
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: connectedStatus,
+      );
+      check(router.peerDecision(Uri.parse('https://ai.internal.lan/tide.png')))
+          .isA<TailscaleProxyRoute>();
+      // A short name the node may look up in ordinary DNS stays off it.
+      check(router.peerDecision(Uri.parse('http://homelab/tide.png')))
+          .isA<TailscaleDirectRoute>();
     });
   });
 
   // #1860: while the node is not ready, web views are sent nowhere for what
   // needs it, instead of the ordinary network.
   test('web views refuse Always servers while the node is not ready, and '
-      'the tailnet too while inbuilt Tailscale is on', () {
+      'the tailnet too while inbuilt Tailscale is on; a Direct only host '
+      'is an exclusion, never a gap in the rest', () {
     final router = TailscaleRouter()
       ..setServerOverrides([
         (
@@ -429,7 +498,10 @@ void main() {
         status: const TailscaleStatus(),
       );
     check(router.webViewRefusedDomains()).deepEquals(['ai.internal.lan']);
+    check(router.webViewRefusedProxiedDomains())
+        .deepEquals(['ai.internal.lan']);
 
+    // Starting: no peers yet, only the tailnet's wildcards.
     router.updateState(
       config: const TailscaleConfig(enabled: true),
       status: const TailscaleStatus(
@@ -439,9 +511,18 @@ void main() {
     );
     check(router.webViewRefusedDomains())
       ..contains('ai.internal.lan')
+      ..contains('*.ts.net')
+      ..contains('*.tail1234.ts.net');
+    check(router.webViewExcludedDomains()).contains('nas.tail1234.ts.net');
+    // Android cannot exclude: the wildcards covering the Direct only host
+    // go, and the Tailscale address ranges stand in for unnamed devices.
+    check(router.webViewRefusedProxiedDomains())
+      ..contains('ai.internal.lan')
       ..contains('tail1234.ts.net')
-      ..not((it) => it.contains('nas.tail1234.ts.net'))
-      ..not((it) => it.contains('*.ts.net'));
+      ..contains('100.64.0.0/10')
+      ..contains('fd7a:115c:a1e0::/48')
+      ..not((it) => it.contains('*.ts.net'))
+      ..not((it) => it.contains('nas.tail1234.ts.net'));
 
     router
       ..setServerOverrides(const [])

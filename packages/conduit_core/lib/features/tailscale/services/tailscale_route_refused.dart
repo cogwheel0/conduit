@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -35,6 +36,27 @@ final class TailscaleRouteRefused implements IOException {
   // No address: this is logged.
   @override
   String toString() => 'TailscaleRouteRefused(${reason.name})';
+}
+
+/// What a refused request leaves for whoever runs it: a host (the daemon's
+/// RPC session) that maps its call's failure runs the call in a zone holding
+/// one, keyed [tailscaleRefusalWitnessKey], so a failure a service made of a
+/// refusal (a lost connection, say) is still told as one.
+final class TailscaleRefusalWitness {
+  TailscaleRouteRefused? refusal;
+}
+
+/// The zone key a [TailscaleRefusalWitness] is found under.
+final Object tailscaleRefusalWitnessKey = Object();
+
+/// [refusal], noted for the zone's witness when it is final: a pending one
+/// may still go through once the node is ready.
+TailscaleRouteRefused witnessed(TailscaleRouteRefused refusal) {
+  final witness = Zone.current[tailscaleRefusalWitnessKey];
+  if (!refusal.pending && witness is TailscaleRefusalWitness) {
+    witness.refusal ??= refusal;
+  }
+  return refusal;
 }
 
 /// The refusal [error] carries, as the clients that see one wrap it: a

@@ -20,14 +20,16 @@ final tailscaleServerOverridesSyncProvider =
       final router = ref.watch(tailscaleRouterProvider);
       final entries = <({String url, ServerTailscaleRouting routing})>[];
 
-      final openWebUi = ref.watch(serverConfigsProvider).value ?? const [];
+      final openWebUiSaved = ref.watch(serverConfigsProvider);
+      final openWebUi = openWebUiSaved.value ?? const [];
       for (final server in openWebUi) {
         if (server.tailscaleRouting != ServerTailscaleRouting.auto) {
           entries.add((url: server.url, routing: server.tailscaleRouting));
         }
       }
 
-      final libreChatRegistry = ref.watch(libreChatRegistryProvider).value;
+      final libreChatSaved = ref.watch(libreChatRegistryProvider);
+      final libreChatRegistry = libreChatSaved.value;
       if (libreChatRegistry != null) {
         for (final account in libreChatRegistry.accounts) {
           if (account.server.tailscaleRouting != ServerTailscaleRouting.auto) {
@@ -39,8 +41,8 @@ final tailscaleServerOverridesSyncProvider =
         }
       }
 
-      final direct =
-          ref.watch(directConnectionProfilesProvider).value ?? const [];
+      final directSaved = ref.watch(directConnectionProfilesProvider);
+      final direct = directSaved.value ?? const [];
       for (final profile in direct) {
         if (profile.tailscaleRouting != ServerTailscaleRouting.auto) {
           entries.add((
@@ -57,6 +59,18 @@ final tailscaleServerOverridesSyncProvider =
         }
       }
 
-      router.setServerOverrides(entries);
+      // A request that names no routing of its own waits while a list is
+      // still being read (#1860). One that failed to read counts as read:
+      // its servers' own clients still name their routing, and nothing else
+      // would ever let the wait end. One that never finishes leaves such a
+      // request to wait out its ten seconds and follow what is known.
+      router.setServerOverrides(
+        entries,
+        complete: [
+          openWebUiSaved,
+          libreChatSaved,
+          directSaved,
+        ].every((saved) => saved.hasValue || saved.hasError),
+      );
       return entries;
     });

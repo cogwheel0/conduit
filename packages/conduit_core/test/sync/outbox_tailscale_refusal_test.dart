@@ -3,6 +3,8 @@
 /// it, without counting a failed try, until Tailscale connects.
 library;
 
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -84,6 +86,83 @@ void main() {
     check(completion.runs).equals(9);
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();
   });
+
+  test('Tailscale becoming ready sends what its refusal held, and leaves a '
+      'send that failed otherwise to wait out its delay', () async {
+    final completion = _PerChatCompletion();
+    for (final chatId in ['held', 'failed']) {
+      await db.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: chatId,
+          title: 'Moon phases',
+          createdAt: 1,
+          updatedAt: 1,
+          blob: const <String, dynamic>{
+            'title': 'Moon phases',
+            'history': <String, dynamic>{
+              'currentId': null,
+              'messages': <String, dynamic>{},
+            },
+          },
+        ),
+      );
+      await db.transaction(
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: chatId,
+          payload: const {
+            'assistantMessageId': 'a1',
+            'model': 'm',
+            'toolIds': <String>[],
+          },
+        ),
+      );
+    }
+    final drainer = OutboxDrainer(
+      db: db,
+      clock: clock,
+      // The other failure waits most of its first window, 2 s.
+      backoff: Backoff(jitter: () => 0.9),
+      isOnline: () => true,
+      completion: completion,
+      adapters: const [],
+    );
+
+    await drainer.drain();
+    check(completion.runs).deepEquals(['held', 'failed']);
+
+    clock.now += 1;
+    await drainer.onTailscaleReady();
+
+    check(completion.runs).deepEquals(['held', 'failed', 'held']);
+    check(await db.outboxDao.pendingForChat('held')).isEmpty();
+    check(await db.outboxDao.pendingForChat('failed')).length.equals(1);
+  });
+}
+
+/// Refuses the first run for chat `held` as Tailscale would, and fails the
+/// first for chat `failed` as an unreachable server would.
+final class _PerChatCompletion implements RequestCompletionRunner {
+  final List<String> runs = [];
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final first = !runs.contains(chatId);
+    runs.add(chatId);
+    if (!first) return;
+    throw DioException(
+      requestOptions: RequestOptions(path: '/api/chat/completions'),
+      type: chatId == 'held'
+          ? DioExceptionType.unknown
+          : DioExceptionType.connectionError,
+      error: chatId == 'held'
+          ? const TailscaleRouteRefused(TailscaleRefusalReason.needsLogin)
+          : const SocketException('no route to the server'),
+    );
+  }
 }
 
 /// Refuses its first [refusals] runs as a request to a server that must go

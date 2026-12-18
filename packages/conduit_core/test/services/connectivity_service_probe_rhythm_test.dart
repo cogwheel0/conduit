@@ -208,7 +208,8 @@ void main() {
   // #1860: a server that must go through Tailscale, while the node is not
   // ready: every probe is refused before it leaves the device.
   test('a server refused until Tailscale connects is probed about every 2 '
-      'minutes, and again the moment Tailscale is ready', () {
+      'minutes, and again the moment Tailscale is ready, after any probe '
+      'already under way', () {
     fakeAsync((async) {
       final server = _RefusedServer();
       final dio = Dio()..httpClientAdapter = server;
@@ -257,6 +258,20 @@ void main() {
       container.read(ready.notifier).value = true;
       async.elapse(const Duration(seconds: 1));
       check(server.probes).equals(5);
+
+      // Not ready again; a probe sets out, and is still out when Tailscale
+      // is ready. Its refusal is not the answer: a new probe follows it.
+      container.read(ready.notifier).value = false;
+      final held = server.hold = Completer<void>();
+      unawaited(service.checkNow());
+      async.elapse(const Duration(milliseconds: 1));
+      check(server.probes).equals(6);
+      container.read(ready.notifier).value = true;
+      async.elapse(const Duration(milliseconds: 500));
+      check(server.probes).equals(6);
+      held.complete();
+      async.elapse(const Duration(milliseconds: 500));
+      check(server.probes).equals(7);
     });
   });
 
@@ -305,6 +320,9 @@ void main() {
 final class _RefusedServer implements HttpClientAdapter {
   int probes = 0;
 
+  /// Keeps the next probe out until it completes.
+  Completer<void>? hold;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -312,6 +330,9 @@ final class _RefusedServer implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     probes += 1;
+    final held = hold;
+    hold = null;
+    await held?.future;
     throw DioException(
       requestOptions: options,
       error: const TailscaleRouteRefused(TailscaleRefusalReason.starting),

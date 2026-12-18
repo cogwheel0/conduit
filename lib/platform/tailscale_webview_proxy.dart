@@ -88,7 +88,7 @@ Future<void> _syncWebViewProxy(
             'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
             ':$kRefusingLoopbackPort',
         matchDomains: refused,
-        androidProxiedDomains: refused,
+        androidProxiedDomains: router.webViewRefusedProxiedDomains(),
         excludedDomains: router.webViewExcludedDomains(),
         refusing: true,
       );

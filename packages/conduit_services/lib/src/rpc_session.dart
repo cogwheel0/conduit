@@ -5,6 +5,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:stream_channel/stream_channel.dart';
 
+import 'tailscale_refusal_error.dart';
 import 'accounts_service.dart';
 import 'auth_service.dart';
 import 'chat_prompts_service.dart';
@@ -417,7 +418,7 @@ class RpcSession {
             debugMessage: '${namespace.name}.* is not offered by this host',
           );
         }
-        return handler(params);
+        return withTailscaleRefusals(() => handler(params));
       },
       // The window is told only the error's text; the trace stays here.
       onUnexpected: (error, stack) => DebugLogger.error(

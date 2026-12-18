@@ -573,11 +573,27 @@ void holdCoreSession(ProviderContainer container) {
   container.listen<bool>(isOnlineProvider, (previous, next) {
     if (previous == false && next) unawaited(_drainAfterReconnect(container));
   });
-  // So does inbuilt Tailscale becoming ready: a send refused while it was not
-  // waits in the outbox (#1860).
+  // Inbuilt Tailscale becoming ready sends what its refusal put off, and
+  // pulls the chat list it kept from refreshing (#1860).
   container.listen<bool>(tailscaleReadyProvider, (previous, next) {
-    if (previous == false && next) unawaited(_drainAfterReconnect(container));
+    if (previous == false && next) unawaited(_afterTailscaleReady(container));
   });
+}
+
+Future<void> _afterTailscaleReady(ProviderContainer container) async {
+  final sync = container.read(syncEngineProvider.notifier);
+  try {
+    await Future.wait([
+      sync.requestPull(reason: 'tailscale-ready'),
+      sync.drainAfterTailscaleReady(),
+    ]);
+  } on Object catch (error) {
+    DebugLogger.error(
+      'tailscale-ready-sync-failed',
+      scope: 'daemon/runtime',
+      error: error,
+    );
+  }
 }
 
 Future<void> _drainAfterReconnect(ProviderContainer container) async {

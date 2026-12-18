@@ -840,8 +840,9 @@ void main() {
 
     // #1860: never the ordinary network instead.
     test(
-      'while the node needs a login, the account\'s Always server and a '
-      'tailnet device are refused before anything is looked up or sent',
+      'while the node needs a login, an Always server of this account or '
+      'another, and a tailnet device it has never seen, are refused before '
+      'anything is looked up or sent',
       () async {
         tailscale
           ..updateState(
@@ -853,6 +854,10 @@ void main() {
           ..setServerOverrides([
             (
               url: 'http://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+            (
+              url: 'https://notes.internal.lan',
               routing: ServerTailscaleRouting.always,
             ),
           ]);
@@ -868,11 +873,18 @@ void main() {
         addTearDown(media.close);
         for (final url in [
           'http://ai.internal.lan/tide.png',
+          'https://notes.internal.lan/tide.png',
           'http://100.64.1.20/tide.png',
         ]) {
           await expectLater(
             media.fetch(url, MediaKind.image),
-            throwsA(isA<MediaFetchException>()),
+            throwsA(
+              isA<MediaFetchException>().having(
+                (it) => it.detail,
+                'detail',
+                contains('TailscaleRouteRefused(needsLogin)'),
+              ),
+            ),
             reason: url,
           );
         }

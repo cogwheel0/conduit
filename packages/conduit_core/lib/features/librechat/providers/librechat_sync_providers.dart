@@ -239,6 +239,10 @@ final class LibreChatPrimarySync implements PrimarySync {
   Future<void> drainOutbox() async => _engine?.drain();
 
   @override
+  Future<void> drainAfterTailscaleReady() async =>
+      _engine?.drainAfterTailscaleReady();
+
+  @override
   Future<void> reconcileNow() async {
     final engine = _engine;
     if (engine == null) return;

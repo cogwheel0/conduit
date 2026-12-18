@@ -15,7 +15,6 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'tailscale_refusal_error.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 
@@ -395,7 +394,6 @@ final class CalendarService {
 
   /// [error] as a refusal the window can word: `reason` names it.
   static RpcError _rpcError(Object error) {
-    if (tailscaleRefusalRpcError(error) case final refused?) return refused;
     if (error is cal.CalendarOwnerChangedException) {
       return const RpcError(
         code: ConduitErrorCodes.conflict,

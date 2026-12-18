@@ -246,6 +246,15 @@ class OutboxDrainer {
     _requestRearm();
   }
 
+  /// Inbuilt Tailscale is ready: the ops its refusal put off are due now,
+  /// then the outbox runs. Others keep their delays.
+  Future<void> onTailscaleReady() async {
+    await _db.outboxDao.releaseTailscaleRefused(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
+    await drain();
+  }
+
   /// Connectivity regained: reset backoff on every pending op (next attempt =
   /// now) so they re-run immediately, re-arm the parked ops that can go
   /// again, then drain (A6/A7).

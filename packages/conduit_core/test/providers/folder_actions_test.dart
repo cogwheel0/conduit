@@ -107,6 +107,9 @@ final class _Sync implements PrimarySync {
   Future<void> drainOutbox() async {}
 
   @override
+  Future<void> drainAfterTailscaleReady() async {}
+
+  @override
   Future<void> reconcileNow() async {}
 
   @override

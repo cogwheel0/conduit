@@ -5,12 +5,15 @@
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     NoParams, TailscaleConfigDto, TailscaleConfigPatchDto, TailscaleSnapshotDto,
-    TailscaleStatusDto, methods,
+    TailscaleStatusDto, TailscaleWebViewProxyDto, TailscaleWebViewProxyRequest, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
 use super::Stores;
 use super::rpc::Rpc;
+
+/// How long a window waits for its proxy rule.
+const WEBVIEW_PROXY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The events this store follows.
 pub const EVENTS: &[&str] = &[conduit_protocol::events::TAILSCALE_CHANGED];
@@ -43,10 +46,35 @@ impl TailscaleStore {
         }
     }
 
-    /// Whether the node may be connected: before the first read the store
-    /// does not know, and the daemon has to be asked.
-    pub fn may_be_connected(&self) -> bool {
-        !self.loaded || self.snapshot.status.state == "connected"
+    /// The proxy rule for an in-app window opening `target_url`, asked of
+    /// the daemon in every Tailscale state: off or connecting, it is the rule
+    /// that refuses what needs the node (#1860), so a window never goes
+    /// without one on its own. `None` when the daemon names no proxy; the
+    /// task fails when the rule cannot be read in time, so a page meant to go
+    /// through the node is never loaded directly instead.
+    pub fn webview_proxy(
+        &self,
+        target_url: String,
+        cx: &App,
+    ) -> Task<Result<Option<TailscaleWebViewProxyDto>, String>> {
+        let call = self
+            .rpc
+            .call::<methods::TailscaleWebviewProxy>(&TailscaleWebViewProxyRequest {
+                target_url: Some(target_url),
+            });
+        let deadline = cx.background_executor().timer(WEBVIEW_PROXY_DEADLINE);
+        cx.background_executor().spawn(async move {
+            use futures::future::{Either, select};
+            match select(Box::pin(call), Box::pin(deadline)).await {
+                Either::Left((Ok(cfg), _)) if cfg.enabled && cfg.port > 0 => Ok(Some(cfg)),
+                Either::Left((Ok(_), _)) => Ok(None),
+                Either::Left((Err(e), _)) => {
+                    log::warn!("tailscale.webviewProxy: {e}");
+                    Err(format!("tailscale.webviewProxy: {e}"))
+                }
+                Either::Right(_) => Err("tailscale.webviewProxy: no answer in time".into()),
+            }
+        })
     }
 
     /// Takes a reply to a call sent when [`Self::changes`] was `seen`. The
@@ -193,7 +221,10 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, methods};
+    use conduit_protocol::{
+        TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, TailscaleWebViewProxyDto,
+        methods,
+    };
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::TailscaleStore;
@@ -222,9 +253,51 @@ mod tests {
         assert!(!store.read_with(cx, |s, _| s.busy));
     }
 
+    /// #1860: a window asks the daemon for its proxy rule whatever the node
+    /// is doing (off, or starting), and is given the rule that refuses what
+    /// needs the node; nothing on this side decides to go without one.
+    #[gpui_kit::test]
+    fn a_window_asks_for_its_proxy_rule_while_the_node_is_off_or_starting(cx: &mut TestAppContext) {
+        for state in ["disabled", "starting"] {
+            let daemon = FakeDaemon::new();
+            let snapshot = TailscaleSnapshotDto {
+                config: TailscaleConfigDto::default(),
+                status: TailscaleStatusDto {
+                    state: state.into(),
+                    ..TailscaleStatusDto::default()
+                },
+            };
+            daemon.returns::<methods::TailscaleGet>(snapshot);
+            let refusing = TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                username: String::new(),
+                password: String::new(),
+                match_domains: vec!["ai.internal.lan".into()],
+                excluded_domains: vec![],
+            };
+            daemon.returns::<methods::TailscaleWebviewProxy>(refusing.clone());
+            let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            assert!(store.read_with(cx, |s, _| s.loaded), "{state}");
+
+            let task = store.update(cx, |s, cx| {
+                s.webview_proxy("https://ai.internal.lan/".into(), cx)
+            });
+            let rule = cx.foreground_executor().block_test(task);
+            assert!(rule == Ok(Some(refusing)), "{state}");
+            assert_eq!(
+                daemon.calls::<methods::TailscaleWebviewProxy>().len(),
+                1,
+                "{state}"
+            );
+        }
+    }
+
     /// A read or a Retry answered after a `tailscale.changed` does not undo
-    /// it, and before its first read the store does not rule out a
-    /// connected node.
+    /// it.
     #[gpui_kit::test]
     fn a_reply_does_not_undo_a_newer_change(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -242,7 +315,6 @@ mod tests {
         daemon.returns::<methods::TailscaleGet>(off.clone());
         daemon.returns::<methods::TailscaleRefresh>(off);
         let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
-        assert!(store.read_with(cx, |s, _| s.may_be_connected()));
 
         let read = daemon.hold::<methods::TailscaleGet>();
         store.update(cx, |s, cx| s.refresh(cx));
@@ -250,7 +322,8 @@ mod tests {
         store.update(cx, |s, cx| s.apply_event(connected.clone(), cx));
         read.release();
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| s.loaded && s.may_be_connected()));
+        assert!(store.read_with(cx, |s, _| s.loaded
+            && s.snapshot.status.state == "connected"));
 
         let retry = daemon.hold::<methods::TailscaleRefresh>();
         store.update(cx, |s, cx| s.refresh_live(cx));
@@ -258,6 +331,6 @@ mod tests {
         store.update(cx, |s, cx| s.apply_event(connected, cx));
         retry.release();
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| !s.busy && s.may_be_connected()));
+        assert!(store.read_with(cx, |s, _| !s.busy && s.snapshot.status.state == "connected"));
     }
 }

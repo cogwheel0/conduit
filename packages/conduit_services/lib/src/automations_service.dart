@@ -20,7 +20,6 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart' show accountSwitchCountProvider;
-import 'tailscale_refusal_error.dart';
 import 'event_bus.dart';
 import 'models_service.dart' show terminalAgentDto;
 import 'settled.dart';
@@ -777,7 +776,6 @@ final class AutomationsService {
   }
 
   static RpcError _rpcError(Object error) {
-    if (tailscaleRefusalRpcError(error) case final refused?) return refused;
     final reason = _failure(error);
     if (error is DioException && error.response == null) {
       return RpcError(

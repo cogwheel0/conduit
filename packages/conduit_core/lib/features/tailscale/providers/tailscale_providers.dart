@@ -19,8 +19,6 @@ final tailscaleRouterProvider = Provider<TailscaleRouter>(
   (ref) => TailscaleRouter.instance,
 );
 
-/// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
-/// always live in [TailscaleStorage] (platform secure storage).
 /// Whether inbuilt Tailscale is on and its node's proxy is ready. A request
 /// refused while it was not ([TailscaleRouteRefused]) is sent again when
 /// this turns true: what waits on a server coming back listens to it too.
@@ -32,6 +30,8 @@ final tailscaleReadyProvider = Provider<bool>(
   ),
 );
 
+/// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
+/// always live in [TailscaleStorage] (platform secure storage).
 final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
   (ref) =>
       () async => null,

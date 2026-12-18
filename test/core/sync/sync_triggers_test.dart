@@ -15,8 +15,6 @@ import 'package:conduit_core/features/librechat/providers/librechat_sync_provide
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
-import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReadyProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -55,9 +53,6 @@ final _authProvider = NotifierProvider<_MutableValue<bool>, bool>(
 );
 final _onlineProvider = NotifierProvider<_MutableValue<bool>, bool>(
   () => _MutableValue<bool>(true),
-);
-final _tailscaleReady = NotifierProvider<_MutableValue<bool>, bool>(
-  () => _MutableValue<bool>(false),
 );
 final _dbProvider = NotifierProvider<_MutableValue<AppDatabase?>, AppDatabase?>(
   () => _MutableValue<AppDatabase?>(null),
@@ -116,6 +111,10 @@ final class _RecordingPrimarySync implements PrimarySync {
   Future<void> drainOutbox() async => drains.add('primary:outbox');
 
   @override
+  Future<void> drainAfterTailscaleReady() async =>
+      drains.add('primary:tailscale');
+
+  @override
   Future<void> reconcileNow() async {}
 
   @override
@@ -158,7 +157,6 @@ void main() {
     container.listen(isOnlineProvider, (_, _) {});
     container.listen(appDatabaseProvider, (_, _) {});
     container.listen(syncApiClientProvider, (_, _) {});
-    container.listen(tailscaleReadyProvider, (_, _) {});
   }
 
   ProviderContainer makeContainer({bool autoDispose = true}) {
@@ -173,9 +171,6 @@ void main() {
         syncApiClientProvider.overrideWith((ref) => ref.watch(_clientProvider)),
         syncEngineProvider.overrideWith(
           () => _RecordingSyncEngine(pulls, drains),
-        ),
-        tailscaleReadyProvider.overrideWith(
-          (ref) => ref.watch(_tailscaleReady),
         ),
       ],
     );
@@ -340,32 +335,6 @@ void main() {
         check(pulls).deepEquals(['online']);
       },
     );
-  });
-
-  // #1860: a send refused while inbuilt Tailscale was not ready waits in the
-  // outbox; the node becoming ready sends it, once.
-  group('Tailscale ready edge', () {
-    test('becoming ready fires one pull and one drain; losing it fires '
-        'none', () async {
-      final container = makeContainer();
-      container.read(_authProvider.notifier).set(true);
-      container.read(_dbProvider.notifier).set(db);
-      container.read(_clientProvider.notifier).set(client);
-      container.read(syncTriggersProvider);
-      await flushMicrotasks();
-      pulls.clear();
-      drains.clear();
-
-      container.read(_tailscaleReady.notifier).set(true);
-      await flushMicrotasks();
-      check(pulls).deepEquals(['tailscale-ready']);
-      check(drains).deepEquals(['now']);
-
-      container.read(_tailscaleReady.notifier).set(false);
-      await flushMicrotasks();
-      check(pulls).deepEquals(['tailscale-ready']);
-      check(drains).deepEquals(['now']);
-    });
   });
 
   group('active conversation edge', () {

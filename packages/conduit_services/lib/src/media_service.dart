@@ -75,8 +75,10 @@ final class MediaFetchException implements Exception {
 ///   With inbuilt Tailscale on, the own server takes the route the app
 ///   reaches it by, and another site goes through the node only as a
 ///   device of the tailnet, named by its MagicDNS name or a Tailscale
-///   address ([TailscaleRouter.peerRoute]): the node resolves those to
-///   that device itself, so nothing else is reached through it.
+///   address, or as a server saved as Always
+///   ([TailscaleRouter.peerDecision]): the node resolves those itself, so
+///   nothing else is reached through it. What needs the node while it is
+///   not ready is refused, never fetched another way.
 /// * **Once.** A failure is answered as it is, never tried again here; the
 ///   window offers Try Again.
 /// * **Typed.** An image must be an image and a PDF a PDF, by the type the
@@ -136,8 +138,9 @@ final class MediaService {
         : _tailscale.peerDecision(uri);
     return switch (decision) {
       TailscaleProxyRoute() => decision,
-      TailscaleRefusedRoute(:final reason, :final pending) =>
-        throw TailscaleRouteRefused(reason, pending: pending),
+      TailscaleRefusedRoute(:final reason, :final pending) => throw witnessed(
+        TailscaleRouteRefused(reason, pending: pending),
+      ),
       TailscaleDirectRoute() => null,
     };
   }

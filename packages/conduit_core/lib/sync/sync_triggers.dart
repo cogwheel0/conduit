@@ -101,9 +101,9 @@ class SyncTriggers extends _$SyncTriggers {
       if (previous == false && next) {
         _request('tailscale-ready');
         _runEngineOperation(
-          'drain-now',
+          'drain-after-tailscale',
           reason: 'tailscale-ready',
-          run: (sync) => sync.drainNow(),
+          run: (sync) => sync.drainAfterTailscaleReady(),
         );
       }
     });

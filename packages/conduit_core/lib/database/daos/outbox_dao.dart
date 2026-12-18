@@ -741,6 +741,18 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return true;
   }
 
+  /// Makes due the pending ops a Tailscale refusal put off (their last error
+  /// is the refusal's text, `TailscaleRouteRefused(...)`), and no other: one
+  /// waiting out a delay after another failure keeps it (#1860).
+  Future<void> releaseTailscaleRefused({required int nowEpochSeconds}) {
+    return (update(outboxOps)..where(
+          (t) =>
+              t.status.equals(OutboxStatus.pending) &
+              t.lastError.like('TailscaleRouteRefused(%'),
+        ))
+        .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds)));
+  }
+
   /// Connectivity-regained backoff reset (A6/A7): re-arms every pending op for
   /// an immediate attempt. attempts/lastError are left intact.
   Future<void> resetBackoffForPending({required int nowEpochSeconds}) {

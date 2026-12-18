@@ -13,7 +13,6 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'tailscale_refusal_error.dart';
 import 'event_bus.dart';
 import 'local_transcriber.dart';
 import 'settled.dart';
@@ -555,7 +554,6 @@ final class VoiceService {
   };
 
   static RpcError _fromDio(DioException error) {
-    if (tailscaleRefusalRpcError(error) case final refused?) return refused;
     final status = error.response?.statusCode;
     return switch (status) {
       401 => const RpcError(code: ConduitErrorCodes.sessionExpired),

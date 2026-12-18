@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
@@ -5,11 +7,46 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 /// inbuilt Tailscale and the node is not ready; null for any other error.
 RpcError? tailscaleRefusalRpcError(Object? error) {
   final refusal = tailscaleRefusalIn(error);
-  if (refusal == null) return null;
-  return RpcError(
-    code: ConduitErrorCodes.tailscaleNotConnected,
-    args: <String, String>{'reason': refusal.reason.name},
-    debugMessage: refusal.toString(),
-    retryable: true,
-  );
+  return refusal == null ? null : _wire(refusal);
+}
+
+RpcError _wire(TailscaleRouteRefused refusal) => RpcError(
+  code: ConduitErrorCodes.tailscaleNotConnected,
+  args: <String, String>{'reason': refusal.reason.name},
+  debugMessage: refusal.toString(),
+  retryable: true,
+);
+
+/// The codes a service gives a request that never reached its server, which
+/// a refusal also is.
+const Set<String> _unreachedCodes = {
+  ConduitErrorCodes.connectionFailed,
+  ConduitErrorCodes.offline,
+  ConduitErrorCodes.internal,
+  ConduitErrorCodes.signInFailed,
+};
+
+/// Runs one RPC's [handler] so a request it made that was refused because
+/// its server must go through inbuilt Tailscale (#1860) fails the call as
+/// `net.tailscaleNotConnected`, however its service maps errors: a refusal
+/// it lets through, bare or wrapped (`DioException`, `ApiError`), or a
+/// request that never reached its server, told by the service's own code,
+/// when this call saw a refusal.
+Future<R> withTailscaleRefusals<R>(FutureOr<R> Function() handler) async {
+  final witness = TailscaleRefusalWitness();
+  try {
+    return await runZoned(
+      () => Future<R>.sync(handler),
+      zoneValues: {tailscaleRefusalWitnessKey: witness},
+    );
+  } on RpcError catch (error) {
+    final refusal = witness.refusal;
+    if (refusal != null && _unreachedCodes.contains(error.code)) {
+      throw _wire(refusal);
+    }
+    rethrow;
+  } catch (error) {
+    if (tailscaleRefusalRpcError(error) case final refused?) throw refused;
+    rethrow;
+  }
 }
