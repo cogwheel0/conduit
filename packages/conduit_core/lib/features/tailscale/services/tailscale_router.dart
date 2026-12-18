@@ -93,6 +93,10 @@ final class TailscaleRouter {
   /// port there needs the node too.
   final Set<String> _hostsWithAlways = {};
 
+  /// Every saved server's origin, Automatic ones included: each keeps its
+  /// own setting beside a server set to Always on its host.
+  final Set<String> _savedOrigins = {};
+
   /// Lowercase peer hostnames, FQDNs, and Tailscale IPs for O(1) lookup.
   Set<String> _peerHosts = const <String>{};
 
@@ -137,7 +141,7 @@ final class TailscaleRouter {
   /// Replaces the set of known per-server routing overrides.
   ///
   /// Each entry is `(baseUrl, routing)`. Only non-[ServerTailscaleRouting.auto]
-  /// overrides need to be stored; `auto` entries are ignored.
+  /// overrides change routes; an `auto` entry only marks its origin saved.
   /// [complete] is false while some saved servers are still being read, or
   /// could not be: a request that names no routing of its own then waits
   /// for them, and is refused if they are still unread when its wait ends.
@@ -153,19 +157,22 @@ final class TailscaleRouter {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
+    _savedOrigins.clear();
     for (final entry in entries) {
-      if (entry.routing == ServerTailscaleRouting.auto) continue;
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
-      // When connections saved for one origin disagree, Direct only wins.
       final originKey = _originKey(uri);
+      _savedOrigins.add(originKey);
+      if (entry.routing == ServerTailscaleRouting.auto) continue;
+      // When connections saved for one origin disagree, Direct only wins.
       if (_originOverrides[originKey] != ServerTailscaleRouting.never) {
         _originOverrides[originKey] = entry.routing;
       }
-      // Web view rules name hosts, not ports: when servers on one host
-      // disagree, Direct only wins.
+      // Web view rules name hosts, not ports: on a host shared by an
+      // Always server and a Direct only one, Always wins (#1860), so a web
+      // view refuses both their pages while the node is not ready.
       final host = _normalizeHost(uri.host);
-      if (_hostOverrides[host] != ServerTailscaleRouting.never) {
+      if (_hostOverrides[host] != ServerTailscaleRouting.always) {
         _hostOverrides[host] = entry.routing;
       }
       if (entry.routing == ServerTailscaleRouting.always) {
@@ -185,6 +192,7 @@ final class TailscaleRouter {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
+    _savedOrigins.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }
@@ -464,13 +472,17 @@ final class TailscaleRouter {
     password: _status.proxyPassword!,
   );
 
-  /// A saved server's own origin keeps its own routing; another port on a
-  /// host with a server saved as Always is Always too.
-  ServerTailscaleRouting _lookupServerOverride(Uri uri) =>
-      _originOverrides[_originKey(uri)] ??
-      (_hostsWithAlways.contains(_normalizeHost(uri.host))
-          ? ServerTailscaleRouting.always
-          : ServerTailscaleRouting.auto);
+  /// A saved server's own origin keeps its own routing, Automatic included;
+  /// a port no saved server owns, on a host with a server saved as Always,
+  /// is Always too.
+  ServerTailscaleRouting _lookupServerOverride(Uri uri) {
+    final origin = _originKey(uri);
+    if (_originOverrides[origin] case final saved?) return saved;
+    if (_savedOrigins.contains(origin)) return ServerTailscaleRouting.auto;
+    return _hostsWithAlways.contains(_normalizeHost(uri.host))
+        ? ServerTailscaleRouting.always
+        : ServerTailscaleRouting.auto;
+  }
 
   bool _isControlPlaneHost(String host) {
     final customControl = _parseServerUri(_config.controlUrl);

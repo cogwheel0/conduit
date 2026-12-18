@@ -24,12 +24,8 @@ final class LibreChatRegistryStore {
 
   Future<LibreChatRegistry> read() => _lock.synchronized(_read);
 
-  Future<LibreChatRegistry> _read() async {
-    final started = _alwaysFlag.readStarted();
-    final registry = await _readStored();
-    _alwaysFlag.readFinished(started, hasAlways: _holdsAlways(registry));
-    return registry;
-  }
+  Future<LibreChatRegistry> _read() =>
+      _alwaysFlag.reading(_readStored, _holdsAlways);
 
   Future<LibreChatRegistry> _readStored() async {
     final raw = await _store.read(key: key);

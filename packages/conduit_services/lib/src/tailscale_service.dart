@@ -120,11 +120,13 @@ final class TailscaleService {
     TailscaleWebViewProxyRequest request,
   ) async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();
+    final router = _container.read(tailscaleRouterProvider);
+    await _savedServersRead(router);
+    // Read after the wait: the node may have connected, or restarted with
+    // other credentials, meanwhile.
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
-    final router = _container.read(tailscaleRouterProvider);
-    await _savedServersRead(router);
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary

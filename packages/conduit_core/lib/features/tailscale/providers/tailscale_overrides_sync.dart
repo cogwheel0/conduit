@@ -27,41 +27,32 @@ final tailscaleServerOverridesSyncProvider =
 
       final openWebUiSaved = ref.watch(serverConfigsProvider);
       final openWebUi = openWebUiSaved.value ?? const [];
+      // Every saved server, Automatic ones too: a saved origin keeps its
+      // own setting beside a server set to Always on its host.
       for (final server in openWebUi) {
-        if (server.tailscaleRouting != ServerTailscaleRouting.auto) {
-          entries.add((url: server.url, routing: server.tailscaleRouting));
-        }
+        entries.add((url: server.url, routing: server.tailscaleRouting));
       }
 
       final libreChatSaved = ref.watch(libreChatRegistryProvider);
       final libreChatRegistry = libreChatSaved.value;
       if (libreChatRegistry != null) {
         for (final account in libreChatRegistry.accounts) {
-          if (account.server.tailscaleRouting != ServerTailscaleRouting.auto) {
-            entries.add((
-              url: account.server.baseUrl,
-              routing: account.server.tailscaleRouting,
-            ));
-          }
+          entries.add((
+            url: account.server.baseUrl,
+            routing: account.server.tailscaleRouting,
+          ));
         }
       }
 
       final directSaved = ref.watch(directConnectionProfilesProvider);
       final direct = directSaved.value ?? const [];
       for (final profile in direct) {
-        if (profile.tailscaleRouting != ServerTailscaleRouting.auto) {
-          entries.add((
-            url: profile.baseUrl,
-            routing: profile.tailscaleRouting,
-          ));
-        }
+        entries.add((url: profile.baseUrl, routing: profile.tailscaleRouting));
       }
 
       final hermes = ref.watch(hermesConnectionsProvider);
       for (final conn in hermes) {
-        if (conn.tailscaleRouting != ServerTailscaleRouting.auto) {
-          entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
-        }
+        entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
       }
 
       // A request that names no routing of its own is refused, after its

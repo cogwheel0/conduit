@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -178,6 +181,110 @@ void main() {
     });
   });
 
+  // Pullfrog on #1862: a server saved as Automatic on another port of a
+  // host whose other server is set to Always keeps its own setting; only a
+  // port no saved server owns is Always too.
+  group('an Automatic server beside an Always one on its host', () {
+    const host = 'http://192.168.40.7';
+    final sibling = Uri.parse('$host:11434/api/tags');
+    final unsaved = Uri.parse('$host:8443/');
+    final always = <ServerConfig>[
+      const ServerConfig(
+        id: 'lab',
+        name: 'Lab',
+        url: '$host:3000',
+        tailscaleRouting: ServerTailscaleRouting.always,
+      ),
+    ];
+
+    final lists = <String, List<Override>>{
+      'Open WebUI': [
+        serverConfigsProvider.overrideWith(
+          (ref) async => [
+            ...always,
+            const ServerConfig(id: 'tide', name: 'Tide', url: '$host:11434'),
+          ],
+        ),
+        libreChatRegistryProvider.overrideWith(_Registry.new),
+        directConnectionProfilesProvider.overrideWith(_Profiles.new),
+        hermesConnectionsProvider.overrideWithValue(const []),
+      ],
+      'LibreChat': [
+        serverConfigsProvider.overrideWith((ref) async => always),
+        libreChatRegistryProvider.overrideWith(
+          () => _ReadRegistry(
+            () async => const LibreChatRegistry(
+              accounts: [
+                LibreChatAccount(
+                  id: 'lc-1',
+                  server: LibreChatServer(baseUrl: '$host:11434'),
+                  userId: 'u-1',
+                ),
+              ],
+            ),
+          ),
+        ),
+        directConnectionProfilesProvider.overrideWith(_Profiles.new),
+        hermesConnectionsProvider.overrideWithValue(const []),
+      ],
+      'Direct connections': [
+        serverConfigsProvider.overrideWith((ref) async => always),
+        libreChatRegistryProvider.overrideWith(_Registry.new),
+        directConnectionProfilesProvider.overrideWith(
+          () => _ReadProfiles(
+            () async => [
+              DirectConnectionProfile(
+                id: 'tide-ollama',
+                name: 'Tide Ollama',
+                adapterKey: 'ollama',
+                baseUrl: '$host:11434',
+              ),
+            ],
+          ),
+        ),
+        hermesConnectionsProvider.overrideWithValue(const []),
+      ],
+      'Hermes': [
+        serverConfigsProvider.overrideWith((ref) async => always),
+        libreChatRegistryProvider.overrideWith(_Registry.new),
+        directConnectionProfilesProvider.overrideWith(_Profiles.new),
+        hermesConnectionsProvider.overrideWithValue(const [
+          HermesConnectionProfile(
+            id: 'tide-hermes',
+            name: 'Tide Hermes',
+            documentTrustPrincipalId: 'tide-hermes',
+            baseUrl: '$host:11434',
+          ),
+        ]),
+      ],
+    };
+
+    for (final MapEntry(key: list, value: overrides) in lists.entries) {
+      test('saved in $list: keeps Automatic; an unsaved port is Always', () {
+        fakeAsync((time) {
+          final router = TailscaleRouter()
+            ..updateState(
+              config: const TailscaleConfig(),
+              status: const TailscaleStatus(),
+              configLoaded: true,
+            );
+          final container = ProviderContainer(
+            overrides: [
+              tailscaleRouterProvider.overrideWithValue(router),
+              ...overrides,
+            ],
+          );
+          addTearDown(container.dispose);
+          container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+          time.elapse(Duration.zero);
+
+          check(router.decide(sibling)).isA<TailscaleDirectRoute>();
+          check(router.decide(unsaved)).isA<TailscaleRefusedRoute>();
+        });
+      });
+    }
+  });
+
   // CodeRabbit on #1862: with the built-in switch turned off, a tailnet
   // address set to Automatic is the system Tailscale app's to carry.
   test('turning the built-in switch off lets what it held go', () {
@@ -265,8 +372,7 @@ void main() {
     }
 
     void flag(SavedServerList list, {required bool holdsAlways}) {
-      final flag = AlwaysServersFlag(list);
-      flag.readFinished(flag.readStarted(), hasAlways: holdsAlways);
+      AlwaysServersFlag(list).reading(() async => 0, (_) => holdsAlways);
     }
 
     final states = <String, (TailscaleConfig, TailscaleStatus)>{

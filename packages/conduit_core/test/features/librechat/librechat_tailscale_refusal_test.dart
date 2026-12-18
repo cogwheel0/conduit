@@ -86,6 +86,9 @@ void main() {
       api: LibreChatApiService(client),
       backoff: Backoff(jitter: () => 0),
     );
+    // Runs before the database closes (teardowns run last first): the
+    // release's pull and drain end before their database goes.
+    addTearDown(engine.close);
     fake.addConversation('c1', title: 'Old', updatedAt: now);
     await engine.pull();
   });

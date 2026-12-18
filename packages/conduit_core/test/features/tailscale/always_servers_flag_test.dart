@@ -3,6 +3,7 @@
 /// list is written, and kept in step by every read.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -50,8 +51,7 @@ void main() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     // Every list starts known to hold no Always server.
     for (final list in SavedServerList.values) {
-      final flag = AlwaysServersFlag(list);
-      flag.readFinished(flag.readStarted(), hasAlways: false);
+      await AlwaysServersFlag(list).reading(() async => 0, (_) => false);
     }
     await pumpEventQueue();
     for (final list in SavedServerList.values) {
@@ -59,6 +59,110 @@ void main() {
     }
   });
   tearDown(PreferencesStore.debugReset);
+
+  Future<OptimizedStorageService> storageOver(
+    SecureKeyValueStore secure,
+  ) async {
+    final dir = await Directory.systemTemp.createTemp('always-flag');
+    addTearDown(() => dir.delete(recursive: true));
+    Hive.init(dir.path);
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final storage = OptimizedStorageService(
+      database: () => database,
+      secureStorage: secure,
+      boxes: HiveBoxes(
+        preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
+        caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
+        attachmentQueue: await Hive.openBox<dynamic>(
+          HiveBoxNames.attachmentQueue,
+        ),
+        metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
+      ),
+      workerManager: WorkerManager(maxConcurrentTasks: 1),
+    );
+    addTearDown(Hive.close);
+    return storage;
+  }
+
+  // CodeRabbit on #1862: a sign-out that keeps server details puts them back
+  // while preference writes are held; an Always server's flag goes too.
+  test('a sign-out keeping an Always server keeps it, flag first', () async {
+    const flag = AlwaysServersFlag(SavedServerList.openWebUi);
+    final secure = _Recording(flag, 'ai.internal.lan');
+    final storage = await storageOver(secure);
+    await storage.saveServerConfigs(const [
+      ServerConfig(
+        id: 'lab',
+        name: 'Lab',
+        url: 'https://ai.internal.lan',
+        tailscaleRouting: ServerTailscaleRouting.always,
+      ),
+    ]);
+
+    await PreferencesStore.blockWritesForAppDataClear();
+    final cleared = await storage.clearAllIf(
+      canClear: () => true,
+      preserveServerDetails: true,
+    );
+    PreferencesStore.resumeWritesAfterAppDataClear();
+
+    check(cleared).isTrue();
+    final kept = (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    check(kept.endpoints.single.tailscaleRouting)
+        .equals(ServerTailscaleRouting.always);
+    check(flag.mayHoldAlways).isTrue();
+    check(secure.flagAtWrite).every((it) => it.isTrue());
+  });
+
+  // CodeRabbit on #1862: a read that overlaps a save never lowers the flag.
+  test(
+    'a read of the old list during a save does not lower the flag',
+    () async {
+      const flag = AlwaysServersFlag(SavedServerList.direct);
+      final secure = _Gated('models.internal.lan');
+      final store = DirectConnectionProfileStore(
+        SecureCredentialStorage(instance: secure),
+      );
+
+      final saving = store.save([
+        DirectConnectionProfile(
+          id: 'lab-ollama',
+          name: 'Lab Ollama',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://models.internal.lan:11434',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ]);
+      await secure.writing.future;
+      check(await store.load()).isEmpty();
+      secure.gate.complete();
+      await saving;
+      await pumpEventQueue();
+
+      check(flag.mayHoldAlways).isTrue();
+    },
+  );
+
+  // CodeRabbit on #1862: a flag write that reached memory but not disk is
+  // written again, so the list never lands without a durable yes.
+  test('a flag write that failed is made again before the list', () async {
+    final prefs = _FlakyPrefs();
+    PreferencesStore.debugOverride(prefs);
+    const flag = AlwaysServersFlag(SavedServerList.libreChat);
+    await flag.reading(() async => 0, (_) => false);
+    await pumpEventQueue();
+    prefs.failNext = true;
+    var written = 0;
+
+    await check(flag.writing(() async => written++, hasAlways: true))
+        .throws<StateError>();
+    check(written).equals(0);
+    await flag.writing(() async => written++, hasAlways: true);
+
+    check(written).equals(1);
+    check(prefs.durable.values).contains(true);
+  });
 
   test('the flag reads as yes until anything says otherwise', () {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -73,26 +177,7 @@ void main() {
       const AlwaysServersFlag(SavedServerList.openWebUi),
       'ai.internal.lan',
     );
-    final dir = await Directory.systemTemp.createTemp('always-flag');
-    addTearDown(() => dir.delete(recursive: true));
-    Hive.init(dir.path);
-    final database = AppDatabase(NativeDatabase.memory());
-    addTearDown(database.close);
-    final workers = WorkerManager(maxConcurrentTasks: 1);
-    final storage = OptimizedStorageService(
-      database: () => database,
-      secureStorage: secure,
-      boxes: HiveBoxes(
-        preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
-        caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
-        attachmentQueue: await Hive.openBox<dynamic>(
-          HiveBoxNames.attachmentQueue,
-        ),
-        metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
-      ),
-      workerManager: workers,
-    );
-    addTearDown(Hive.close);
+    final storage = await storageOver(secure);
 
     await storage.saveServerConfigs(const [
       ServerConfig(
@@ -165,4 +250,40 @@ void main() {
     await pumpEventQueue();
     check(flag.mayHoldAlways).isFalse();
   });
+}
+
+/// Holds a write of the list until [gate] completes.
+final class _Gated extends InMemorySecureKeyValueStore {
+  _Gated(this.marker);
+
+  final String marker;
+  final Completer<void> writing = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (value != null && value.contains(marker)) {
+      writing.complete();
+      await gate.future;
+    }
+    return super.write(key: key, value: value);
+  }
+}
+
+/// Keeps a value in memory when its flush fails, as the daemon's store
+/// does; [durable] holds only what reached disk.
+final class _FlakyPrefs extends InMemoryKeyValueStore {
+  bool failNext = false;
+  final Map<String, bool> durable = {};
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    await super.setBool(key, value);
+    if (failNext) {
+      failNext = false;
+      return false;
+    }
+    durable[key] = value;
+    return true;
+  }
 }

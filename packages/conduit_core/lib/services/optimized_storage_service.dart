@@ -4478,6 +4478,8 @@ class OptimizedStorageService {
     await _alwaysFlag.writing(
       () => _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode()),
       hasAlways: registry.holdsTailscaleAlways,
+      // A restore or a wipe putting back what was stored.
+      throughWipe: !checkRoutes,
     );
     _registryLeftByWipe = null;
     _registryMigrationSettled = true;
@@ -4490,12 +4492,10 @@ class OptimizedStorageService {
     _cacheRegistry(registry);
   }
 
-  Future<OpenWebUiRegistry> _readRegistryFromStorageUnlocked() async {
-    final started = _alwaysFlag.readStarted();
-    final registry = await _readStoredRegistryUnlocked();
-    _alwaysFlag.readFinished(started, hasAlways: registry.holdsTailscaleAlways);
-    return registry;
-  }
+  Future<OpenWebUiRegistry> _readRegistryFromStorageUnlocked() =>
+      _alwaysFlag.reading(_readStoredRegistryUnlocked, (registry) {
+        return registry.holdsTailscaleAlways;
+      });
 
   static const _alwaysFlag = AlwaysServersFlag(SavedServerList.openWebUi);
 

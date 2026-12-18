@@ -719,7 +719,11 @@ void main() {
       }
     });
 
-    test('Direct only keeps a shared host out of web view rules', () {
+    // The maintainer's call on #1860 (Capy on #1862): a web view rule names
+    // a host, not a port, so on a host shared by an Always server and a
+    // Direct only one, Always wins there; requests keep each server's own.
+    test('on a host shared by Always and Direct only, requests keep each '
+        'server\'s own route and web views refuse the host', () {
       router.setServerOverrides([
         (
           url: 'https://box.tail1234.ts.net',
@@ -731,49 +735,48 @@ void main() {
         ),
       ]);
 
-      // Requests keep each server's own choice.
-      check(
-        router.decide(Uri.parse('https://box.tail1234.ts.net/api')),
-      ).isA<TailscaleDirectRoute>();
-      check(
-        router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')),
-      ).isA<TailscaleProxyRoute>();
-      // A web view rule names a host, not a port, so Direct only wins.
-      check(router.directOnlyHosts).contains('box.tail1234.ts.net');
-      check(router.webViewExcludedDomains()).contains('box.tail1234.ts.net');
-    });
+      check(router.decide(Uri.parse('https://box.tail1234.ts.net/api')))
+          .isA<TailscaleDirectRoute>();
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')))
+          .isA<TailscaleProxyRoute>();
+      check(router.alwaysHosts).contains('box.tail1234.ts.net');
+      check(router.directOnlyHosts)
+          .not((it) => it.contains('box.tail1234.ts.net'));
+      check(router.webViewExcludedDomains())
+          .not((it) => it.contains('box.tail1234.ts.net'));
 
-    // CodeRabbit on #1862: a server set to Always has its host refused on
-    // every port; a Direct only server on that host keeps its own origin.
-    test('another port on a host saved as Always is Always too', () {
+      // The node needs a login: the Always server and a port no saved
+      // server owns are refused, the Direct only server still goes.
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')))
+          .isA<TailscaleRefusedRoute>();
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:8443/')))
+          .isA<TailscaleRefusedRoute>();
+      check(router.decide(Uri.parse('https://box.tail1234.ts.net/api')))
+          .isA<TailscaleDirectRoute>();
+      check(router.webViewRefusedDomains()).contains('box.tail1234.ts.net');
+
+      // Capy's case: the built-in switch off, two ports of one address.
       router
-        ..setServerOverrides([
+        ..setServerOverrides(const [
           (
-            url: 'http://notes.internal.lan',
+            url: 'http://100.64.1.5:8080',
             routing: ServerTailscaleRouting.always,
           ),
-          (
-            url: 'http://notes.internal.lan:8080',
-            routing: ServerTailscaleRouting.never,
-          ),
+          (url: 'http://100.64.1.5:443', routing: ServerTailscaleRouting.never),
         ])
         ..updateState(
-          config: const TailscaleConfig(enabled: true),
-          status: const TailscaleStatus(
-            state: TailscaleConnectionState.needsLogin,
-          ),
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
         );
-      for (final url in [
-        'http://notes.internal.lan:22/',
-        'https://notes.internal.lan/',
-      ]) {
-        check(
-          router.decide(Uri.parse(url)),
-          because: url,
-        ).isA<TailscaleRefusedRoute>();
-      }
-      check(router.decide(Uri.parse('http://notes.internal.lan:8080/')))
-          .isA<TailscaleDirectRoute>();
+      check(router.webViewRefusedDomains()).deepEquals(['100.64.1.5']);
+      check(router.webViewExcludedDomains())
+          .not((it) => it.contains('100.64.1.5'));
     });
 
     test('returns direct when disabled, and refuses a tailnet address while '

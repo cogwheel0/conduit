@@ -33,15 +33,13 @@ final class DirectConnectionProfileStore {
   final SecureCredentialStorage _storage;
   Future<void> _mutationQueue = Future<void>.value();
 
-  Future<List<DirectConnectionProfile>> load() async {
-    final started = _alwaysFlag.readStarted();
+  Future<List<DirectConnectionProfile>> load() => _alwaysFlag.reading(() async {
     final raw = await _storage.getDirectConnectionProfiles();
-    final profiles = raw == null || raw.trim().isEmpty
-        ? const <DirectConnectionProfile>[]
-        : DirectConnectionProfilesDocument.decode(raw).profiles;
-    _alwaysFlag.readFinished(started, hasAlways: _holdsAlways(profiles));
-    return profiles;
-  }
+    if (raw == null || raw.trim().isEmpty) {
+      return const <DirectConnectionProfile>[];
+    }
+    return DirectConnectionProfilesDocument.decode(raw).profiles;
+  }, _holdsAlways);
 
   static const AlwaysServersFlag _alwaysFlag = AlwaysServersFlag(
     SavedServerList.direct,

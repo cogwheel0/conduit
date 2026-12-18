@@ -200,11 +200,12 @@ void main() {
     late Completer<List<ServerConfig>> saved;
     late TailscaleService service;
     late EventBus bus;
+    late _TestTailscaleRuntime runtime;
 
     void start(FakeAsync time) {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       saved = Completer<List<ServerConfig>>();
-      final runtime = _TestTailscaleRuntime();
+      runtime = _TestTailscaleRuntime();
       final container = ProviderContainer(
         overrides: [
           secureStorageProvider.overrideWithValue(
@@ -276,6 +277,76 @@ void main() {
         ]);
         time.elapse(Duration.zero);
         check(told).contains(ConduitEvents.tailscaleChanged);
+      });
+    });
+
+    // CodeRabbit on #1862: the node may connect while the rule waits; the
+    // rule given is the one for the node as it is then.
+    test('a node that connects during the wait gets its working rule', () {
+      fakeAsync((time) {
+        start(time);
+        service.configure(const TailscaleConfigPatchDto(enabled: true));
+        time.elapse(Duration.zero);
+        runtime.emitStatus(
+          const TailscaleStatus(state: TailscaleConnectionState.needsLogin),
+        );
+        time.elapse(Duration.zero);
+
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 1));
+        runtime.emitStatus(
+          const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            backendState: 'Running',
+            proxyPort: 50000,
+            proxyUsername: 'u',
+            proxyPassword: 'p',
+          ),
+        );
+        saved.complete(const []);
+        time.elapse(Duration.zero);
+        check(rule).isNotNull().has((it) => it.port, 'port').equals(50000);
+      });
+    });
+
+    // Capy on #1862, the maintainer's call: on an address shared by an
+    // Always server and a Direct only one, web views refuse the address.
+    test('a sign-in to an Always server sharing its address with a Direct '
+        'only one gets a refusing rule', () {
+      fakeAsync((time) {
+        start(time);
+        saved.complete(const [
+          ServerConfig(
+            id: 'lab',
+            name: 'Lab',
+            url: 'http://100.64.1.5:8080',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          ServerConfig(
+            id: 'tide',
+            name: 'Tide',
+            url: 'http://100.64.1.5:443',
+            tailscaleRouting: ServerTailscaleRouting.never,
+          ),
+        ]);
+        time.elapse(Duration.zero);
+        TailscaleWebViewProxyDto? rule;
+        service
+            .webviewProxy(
+              const TailscaleWebViewProxyRequest(
+                targetUrl: 'http://100.64.1.5:8080/',
+              ),
+            )
+            .then((it) => rule = it);
+        time.elapse(Duration.zero);
+        check(rule).isNotNull()
+          ..has((it) => it.enabled, 'enabled').isTrue()
+          ..has((it) => it.matchDomains, 'matchDomains').contains('100.64.1.5')
+          ..has(
+            (it) => it.excludedDomains,
+            'excludedDomains',
+          ).not((it) => it.contains('100.64.1.5'));
       });
     });
 
