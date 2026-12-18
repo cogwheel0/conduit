@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:synchronized/synchronized.dart';
+import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/conduit_core.dart';
 
 import 'package:conduit_core/auth/auth_types.dart';
@@ -4474,7 +4475,10 @@ class OptimizedStorageService {
     if (checkRoutes) {
       _refuseTakenConnection(await _registryForWriteUnlocked(), registry);
     }
-    await _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode());
+    await _alwaysFlag.writing(
+      () => _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode()),
+      hasAlways: registry.holdsTailscaleAlways,
+    );
     _registryLeftByWipe = null;
     _registryMigrationSettled = true;
     if (authorizeReads) _serverConfigsReadSuppressed = false;
@@ -4487,6 +4491,15 @@ class OptimizedStorageService {
   }
 
   Future<OpenWebUiRegistry> _readRegistryFromStorageUnlocked() async {
+    final started = _alwaysFlag.readStarted();
+    final registry = await _readStoredRegistryUnlocked();
+    _alwaysFlag.readFinished(started, hasAlways: registry.holdsTailscaleAlways);
+    return registry;
+  }
+
+  static const _alwaysFlag = AlwaysServersFlag(SavedServerList.openWebUi);
+
+  Future<OpenWebUiRegistry> _readStoredRegistryUnlocked() async {
     final stored = await _secureCredentialStorage.getOpenWebUiRegistry();
     if (stored != null) {
       _registryMigrationSettled = true;
@@ -4558,7 +4571,10 @@ class OptimizedStorageService {
     }
 
     final encoded = registry.encode();
-    await _secureCredentialStorage.saveOpenWebUiRegistry(encoded);
+    await _alwaysFlag.writing(
+      () => _secureCredentialStorage.saveOpenWebUiRegistry(encoded),
+      hasAlways: registry.holdsTailscaleAlways,
+    );
     final written = await _secureCredentialStorage.getOpenWebUiRegistry();
     if (written != encoded) {
       try {

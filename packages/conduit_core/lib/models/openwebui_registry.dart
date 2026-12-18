@@ -435,6 +435,13 @@ final class OpenWebUiRegistry {
 
   bool get isEmpty => servers.isEmpty && accounts.isEmpty;
 
+  /// Whether a route of any saved server is set to Always use Tailscale.
+  bool get holdsTailscaleAlways => servers.any(
+    (server) => server.endpoints.any(
+      (route) => route.tailscaleRouting == ServerTailscaleRouting.always,
+    ),
+  );
+
   /// The saved server whose connection a route of another server has in
   /// this registry, where that route is new or reached otherwise than in
   /// [before], the registry as stored before this write; null when none.

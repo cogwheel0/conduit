@@ -10,8 +10,11 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -174,4 +177,181 @@ void main() {
       check(releases).length.equals(1);
     });
   });
+
+  // Capy on #1862, and the maintainer's call: a list that fails to read
+  // holds back only while it may hold a server set to Always.
+  group('a saved-server list that fails to read', () {
+    setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+    tearDown(PreferencesStore.debugReset);
+
+    final own = Uri.parse('https://chat.example.org/api/v1/chats/');
+
+    /// Every list readable but [failing], which reads once [readable] says.
+    ({ProviderContainer container, TailscaleRouter router}) withFailing(
+      SavedServerList failing,
+      bool Function() readable, {
+      TailscaleConfig config = const TailscaleConfig(),
+      TailscaleStatus status = const TailscaleStatus(),
+    }) {
+      Future<T> read<T>(SavedServerList list, T value) async {
+        if (list == failing && !readable()) {
+          throw StateError('the store is unreadable');
+        }
+        return value;
+      }
+
+      final router = TailscaleRouter()
+        ..updateState(config: config, status: status, configLoaded: true);
+      final container = ProviderContainer(
+        overrides: [
+          tailscaleRouterProvider.overrideWithValue(router),
+          serverConfigsProvider.overrideWith(
+            (ref) => read(SavedServerList.openWebUi, const <ServerConfig>[]),
+          ),
+          libreChatRegistryProvider.overrideWith(
+            () => _ReadRegistry(
+              () => read(SavedServerList.libreChat, const LibreChatRegistry()),
+            ),
+          ),
+          directConnectionProfilesProvider.overrideWith(
+            () => _ReadProfiles(
+              () => read(
+                SavedServerList.direct,
+                const <DirectConnectionProfile>[],
+              ),
+            ),
+          ),
+          hermesConnectionsProvider.overrideWithValue(const []),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+      return (container: container, router: router);
+    }
+
+    void flag(SavedServerList list, {required bool holdsAlways}) {
+      final flag = AlwaysServersFlag(list);
+      flag.readFinished(flag.readStarted(), hasAlways: holdsAlways);
+    }
+
+    final states = <String, (TailscaleConfig, TailscaleStatus)>{
+      'switch off': (const TailscaleConfig(), const TailscaleStatus()),
+      'no library': (
+        const TailscaleConfig(),
+        const TailscaleStatus(state: TailscaleConnectionState.unavailable),
+      ),
+    };
+
+    for (final list in SavedServerList.values) {
+      for (final MapEntry(key: state, value: (config, status))
+          in states.entries) {
+        test('${list.name}, $state, never held an Always server: nothing '
+            'waits or is refused, the account\'s own server included', () {
+          fakeAsync((time) {
+            flag(list, holdsAlways: false);
+            time.flushMicrotasks();
+            final (:container, :router) = withFailing(
+              list,
+              () => false,
+              config: config,
+              status: status,
+            );
+            time.elapse(Duration.zero);
+            for (final waited in [false, true]) {
+              check(
+                router.decide(
+                  own,
+                  explicitOverride: ServerTailscaleRouting.auto,
+                  waited: waited,
+                ),
+              ).isA<TailscaleDirectRoute>();
+            }
+          });
+        });
+
+        test('${list.name}, $state, held an Always server: refused, read '
+            'again on its own, then let go', () {
+          fakeAsync((time) {
+            flag(list, holdsAlways: true);
+            time.flushMicrotasks();
+            var readable = false;
+            final (:container, :router) = withFailing(
+              list,
+              () => readable,
+              config: config,
+              status: status,
+            );
+            final releases = <int>[];
+            container.listen(tailscaleReleasesProvider, (_, next) {
+              releases.add(next);
+            });
+            time.elapse(Duration.zero);
+            check(
+              router.decide(
+                own,
+                explicitOverride: ServerTailscaleRouting.auto,
+                waited: true,
+              ),
+            ).isA<TailscaleRefusedRoute>();
+
+            readable = true;
+            time.elapse(const Duration(seconds: 5));
+            check(
+              router.decide(own, explicitOverride: ServerTailscaleRouting.auto),
+            ).isA<TailscaleDirectRoute>();
+            check(releases).length.equals(1);
+          });
+        });
+      }
+
+      test('${list.name}, flag never written: counts as having held one', () {
+        fakeAsync((time) {
+          final (:container, :router) = withFailing(list, () => false);
+          time.elapse(Duration.zero);
+          check(
+            router.decide(
+              own,
+              explicitOverride: ServerTailscaleRouting.auto,
+              waited: true,
+            ),
+          ).isA<TailscaleRefusedRoute>();
+        });
+      });
+    }
+
+    test('a list that keeps failing is read again on a lengthening '
+        'schedule', () {
+      fakeAsync((time) {
+        flag(SavedServerList.libreChat, holdsAlways: true);
+        time.flushMicrotasks();
+        var reads = 0;
+        withFailing(SavedServerList.libreChat, () {
+          reads++;
+          return false;
+        });
+        time.elapse(Duration.zero);
+        check(reads).equals(1);
+        for (final (after, total) in [(5, 2), (10, 3), (20, 4), (40, 5)]) {
+          time.elapse(Duration(seconds: after));
+          check(because: 'after $after s more', reads).equals(total);
+        }
+      });
+    });
+  });
+}
+
+final class _ReadRegistry extends LibreChatRegistryController {
+  _ReadRegistry(this._read);
+  final Future<LibreChatRegistry> Function() _read;
+
+  @override
+  Future<LibreChatRegistry> build() => _read();
+}
+
+final class _ReadProfiles extends DirectConnectionProfilesController {
+  _ReadProfiles(this._read);
+  final Future<List<DirectConnectionProfile>> Function() _read;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() => _read();
 }

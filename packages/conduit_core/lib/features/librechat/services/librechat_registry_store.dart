@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:synchronized/synchronized.dart';
 
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -23,6 +25,13 @@ final class LibreChatRegistryStore {
   Future<LibreChatRegistry> read() => _lock.synchronized(_read);
 
   Future<LibreChatRegistry> _read() async {
+    final started = _alwaysFlag.readStarted();
+    final registry = await _readStored();
+    _alwaysFlag.readFinished(started, hasAlways: _holdsAlways(registry));
+    return registry;
+  }
+
+  Future<LibreChatRegistry> _readStored() async {
     final raw = await _store.read(key: key);
     if (raw == null || raw.isEmpty) return const LibreChatRegistry();
     try {
@@ -33,13 +42,25 @@ final class LibreChatRegistryStore {
     }
   }
 
+  static const AlwaysServersFlag _alwaysFlag = AlwaysServersFlag(
+    SavedServerList.libreChat,
+  );
+
+  static bool _holdsAlways(LibreChatRegistry registry) => registry.accounts.any(
+    (account) =>
+        account.server.tailscaleRouting == ServerTailscaleRouting.always,
+  );
+
   /// Applies [change] to the saved registry and saves the result, one change
   /// at a time.
   Future<LibreChatRegistry> update(
     LibreChatRegistry Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
     final next = change(await _read());
-    await _store.write(key: key, value: jsonEncode(next.toJson()));
+    await _alwaysFlag.writing(
+      () => _store.write(key: key, value: jsonEncode(next.toJson())),
+      hasAlways: _holdsAlways(next),
+    );
     return next;
   });
 
@@ -99,15 +120,17 @@ final class LibreChatRegistryStore {
 
   /// Removes the registry and every LibreChat session, including any left
   /// behind by an account no longer in the registry.
-  Future<void> deleteAll() => _lock.synchronized(() async {
-    final all = await _store.readAll();
-    for (final entry in all.keys) {
-      if (entry == key ||
-          entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
-        await _store.delete(key: entry);
+  Future<void> deleteAll() => _lock.synchronized(
+    () => _alwaysFlag.writing(() async {
+      final all = await _store.readAll();
+      for (final entry in all.keys) {
+        if (entry == key ||
+            entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
+          await _store.delete(key: entry);
+        }
       }
-    }
-  });
+    }, hasAlways: false),
+  );
 }
 
 /// Session writes that [LibreChatRegistryStore.blockSessionWrites] can stop
