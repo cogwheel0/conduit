@@ -223,7 +223,6 @@ abstract class _ApiServiceBase {
       userAgent: ConduitUserAgent.value,
     );
 
-    // Initialize the consistent auth interceptor
     _authInterceptor = ApiAuthInterceptor(
       serverUrl: serverConfig.url,
       // OpenWebUI bearer ownership comes only from AuthStateManager (or an
