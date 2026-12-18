@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Trova nel terminale",
   "desktopTerminalLoadingPorts": "Ricerca delle porte in ascolto…",
   "desktopTerminalOpenPort": "Apri {address}",
+  "desktopTerminalPortsNoBrowser": "Questo computer non ha un browser, quindi le sue porte non si possono aprire qui.",
   "desktopTerminalDeleteTitle": "Eliminare «{name}»?",
   "desktopTerminalDeleteMessage": "Verrà eliminato dal computer del terminale. L’operazione non può essere annullata.",
   "desktopTerminalOpen": "Apri",

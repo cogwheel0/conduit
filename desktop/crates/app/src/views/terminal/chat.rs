@@ -122,6 +122,7 @@ impl ComputerOffer {
 pub fn computer_status(rpc: &Rpc, chat_id: String, cx: &mut App) -> Task<Option<ComputerOffer>> {
     let call = rpc.call::<methods::ComputerStatus>(&ComputerScope {
         chat_id: chat_id.clone(),
+        terminal_handle: None,
     });
     cx.background_executor().spawn(async move {
         match call.await {

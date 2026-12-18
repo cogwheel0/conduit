@@ -23,6 +23,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'event_bus.dart';
+import 'settled.dart';
 import 'terminal_model_scope.dart';
 
 /// The chat scope the terminal page uses when no chat is open, as mobile's
@@ -58,7 +59,19 @@ final class _Handle {
   /// (`terminal.watch`): files first, then ports. Empty until watched.
   final List<TerminalEventsWatcher> watchers = <TerminalEventsWatcher>[];
 
+  /// What others opened through this handle and end with it
+  /// ([TerminalsService.whileAttached]): a Computer view's relay.
+  final List<Future<void> Function()> releases = <Future<void> Function()>[];
+
   Future<void> close() async {
+    for (final release in releases) {
+      try {
+        await release();
+      } on Object {
+        // The rest still go.
+      }
+    }
+    releases.clear();
     for (final watcher in watchers) {
       watcher.stop();
     }
@@ -237,6 +250,7 @@ final class TerminalsService {
     }
     final service = _service();
     final features = await service.getFeatures(server, sessionScopeId: scope);
+    final portProxy = !server.isSystem || await _systemPortProxy();
     final supported = features.terminal;
     final cwd = supported
         ? await _guard(() => service.getCwd(server, sessionScopeId: scope))
@@ -252,11 +266,35 @@ final class TerminalsService {
     }
     final handle = _newKey();
     _handles[handle] = _Handle(server, scope, features);
+    final opening = terminalPortOpening(
+      isDirect: server.isDirect,
+      portProxy: portProxy,
+      browserFeature: features.browser,
+    );
     return TerminalAttached(
       handle: handle,
       cwd: ensureTerminalDirectoryPath(cwd ?? '/'),
       supported: supported,
+      portsOpenIn: switch (opening) {
+        TerminalPortOpening.preview => TerminalPortsOpen.preview,
+        TerminalPortOpening.computer => TerminalPortsOpen.computer,
+        TerminalPortOpening.listed => TerminalPortsOpen.listed,
+      },
     );
+  }
+
+  /// Whether the server's machines still have its port proxy, from the
+  /// server's version read now: the saved config can be older than the
+  /// server (a fresh sign-in has none, and an upgrade changes it), and a
+  /// wrong answer opens a port where 0.14.2 refuses it.
+  Future<bool> _systemPortProxy() async {
+    try {
+      await readSettled(_container, backendConfigProvider.future);
+      await _container.read(backendConfigProvider.notifier).refresh();
+    } on Object {
+      // Unknown, then: the proxy answers for itself.
+    }
+    return _container.read(systemTerminalPortProxyProvider);
   }
 
   _Handle _handle(String handle) =>
@@ -265,6 +303,23 @@ final class TerminalsService {
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no such terminal handle',
       ));
+
+  /// Ends [release] with [handle]: when it is detached, its account
+  /// changes or the service stops. False, keeping nothing, when the handle
+  /// is gone already.
+  bool whileAttached(String handle, Future<void> Function() release) {
+    final h = _handles[handle.trim()];
+    if (h == null) return false;
+    h.releases.add(release);
+    return true;
+  }
+
+  /// The server and scope [handle] names, for the Computer view of its
+  /// machine (`computer.*` with a terminal handle).
+  ({TerminalServerInfo server, String scopeId}) computerTarget(String handle) {
+    final h = _handle(handle.trim());
+    return (server: h.server, scopeId: h.scopeId);
+  }
 
   /// One directory, folders first. The shell's working directory follows,
   /// as mobile's does, so the next `ls` in a new shell is there too.

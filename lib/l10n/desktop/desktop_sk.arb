@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Hľadať v termináli",
   "desktopTerminalLoadingPorts": "Hľadajú sa načúvajúce porty…",
   "desktopTerminalOpenPort": "Otvoriť {address}",
+  "desktopTerminalPortsNoBrowser": "Tento počítač nemá prehliadač, takže jeho porty tu nemožno otvoriť.",
   "desktopTerminalDeleteTitle": "Odstrániť „{name}“?",
   "desktopTerminalDeleteMessage": "Odstráni sa z počítača terminálu. Túto akciu nie je možné vrátiť späť.",
   "desktopTerminalOpen": "Otvoriť",

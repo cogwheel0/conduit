@@ -80,6 +80,20 @@ abstract class TerminalAttach with _$TerminalAttach {
       _$TerminalAttachFromJson(json);
 }
 
+/// What a terminal's listening port opens in.
+enum TerminalPortsOpen {
+  /// A preview of the page (`terminal.previewPort`).
+  preview,
+
+  /// The Computer viewer, on a tab of the machine's own browser at the port
+  /// (`computer.open` with the handle and the port).
+  computer,
+
+  /// Nothing: the port is listed only. The server shows a machine's ports
+  /// only in its own browser, which this machine does not have.
+  listed,
+}
+
 /// Reply to `terminal.attach`: a handle for the server in that scope.
 /// The shell is `WS /terminal/{handle}`, each connection a new session;
 /// files, ports and uploads name the handle too. The daemon holds the
@@ -94,6 +108,9 @@ abstract class TerminalAttached with _$TerminalAttached {
 
     /// Whether the server says it has a terminal at all.
     @Default(true) bool supported,
+
+    /// What the terminal's listening ports open in.
+    @Default(TerminalPortsOpen.preview) TerminalPortsOpen portsOpenIn,
   }) = _TerminalAttached;
 
   factory TerminalAttached.fromJson(Map<String, dynamic> json) =>

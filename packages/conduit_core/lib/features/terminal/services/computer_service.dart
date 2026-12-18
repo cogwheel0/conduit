@@ -133,18 +133,14 @@ class ComputerService {
         ),
       );
 
-  /// Creates and selects a Chrome tab, cleaning up if activation fails.
-  Future<ComputerConnection> createBrowserTab() async {
+  /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
+  /// up if activation fails.
+  Future<ComputerConnection> createBrowserTab({String url = ''}) async {
     final session = ComputerBrowserSession.fromJson(
-      await _json('browser/sessions', method: 'POST', data: {'url': ''}),
+      await _json('browser/sessions', method: 'POST', data: {'url': url}),
     );
     try {
-      final connection = await _connectBrowser(session);
-      // An activation that still answers a proxy did not start Chrome.
-      if (connection.requiresBrowserActivation) {
-        throw const ComputerBrowserUnavailable();
-      }
-      return connection;
+      return await _activated(session);
     } catch (_) {
       // Failed Chrome startup must not consume the server's tab limit.
       try {
@@ -156,11 +152,62 @@ class ComputerService {
     }
   }
 
+  /// Where the machine's own browser reaches its listening [port]; null
+  /// outside 1-65535. The host is fixed: a server's text never picks it.
+  static Uri? portAddress(int port) => port < 1 || port > 65535
+      ? null
+      : Uri(scheme: 'http', host: 'localhost', port: port, path: '/');
+
+  /// Watches the browser tab on [port]: [known], the tab made for the port
+  /// before, while it is still on that port, wherever on it the user left it
+  /// (a click on a port shows the tab on that port, and a tab in use is never
+  /// navigated); else a new one made at [portAddress] as [createBrowserTab]
+  /// makes one. Tabs are not listed: Open Terminal 0.19 has no listing, and
+  /// every version answers for a tab by its id. Throws [ArgumentError] for a
+  /// port outside 1-65535.
+  Future<ComputerConnection> openBrowserAt(int port, {String? known}) async {
+    final address =
+        portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
+    if (known != null && known.isNotEmpty) {
+      try {
+        final session = ComputerBrowserSession.fromJson(
+          await _json('browser/sessions/${Uri.encodeComponent(known)}'),
+        );
+        if (_atAddress(session.url, address)) return await _activated(session);
+      } on DioException catch (error) {
+        // Closed since: make a new one.
+        if (error.response?.statusCode != 404) rethrow;
+      }
+    }
+    return createBrowserTab(url: address.toString());
+  }
+
+  /// Whether [url] is on [address]'s port of the machine itself, whatever
+  /// its path and query.
+  static bool _atAddress(String url, Uri address) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.scheme == address.scheme &&
+        uri.port == address.port &&
+        (uri.host == 'localhost' || uri.host == '127.0.0.1');
+  }
+
   Future<void> closeBrowserTab(String id) async {
     await _json(
       'browser/sessions/${Uri.encodeComponent(id)}',
       method: 'DELETE',
     );
+  }
+
+  /// [_connectBrowser], for a tab that must be watched now: one whose
+  /// activation still answers a proxy did not start Chrome, so it is
+  /// unavailable rather than waiting to be taken over.
+  Future<ComputerConnection> _activated(ComputerBrowserSession session) async {
+    final connection = await _connectBrowser(session);
+    if (connection.requiresBrowserActivation) {
+      throw const ComputerBrowserUnavailable();
+    }
+    return connection;
   }
 
   Future<ComputerConnection> _connectBrowser(
@@ -197,10 +244,21 @@ class ComputerService {
   }
 
   /// Renews the server's current tab without changing selection. Touching a
-  /// previously watched session can otherwise win an inactive-tab selection tie.
-  Future<void> keepAlive(ComputerConnection connection) async {
-    if (connection.browserSession == null) return;
-    await _json('browser/tabs');
+  /// previously watched session can otherwise win an inactive-tab selection
+  /// tie. With [byId], for a window that watches only tabs it named, renews
+  /// the watched tab itself, which needs no listing (Open Terminal 0.19 has
+  /// none).
+  Future<void> keepAlive(
+    ComputerConnection connection, {
+    bool byId = false,
+  }) async {
+    final session = connection.browserSession;
+    if (session == null) return;
+    await _json(
+      byId
+          ? 'browser/sessions/${Uri.encodeComponent(session.id)}'
+          : 'browser/tabs',
+    );
   }
 
   /// Sends a named key combination to the displayed surface and chat scope.

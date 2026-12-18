@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Najít v terminálu",
   "desktopTerminalLoadingPorts": "Hledání naslouchajících portů…",
   "desktopTerminalOpenPort": "Otevřít {address}",
+  "desktopTerminalPortsNoBrowser": "Tento počítač nemá prohlížeč, takže jeho porty zde nelze otevřít.",
   "desktopTerminalDeleteTitle": "Smazat „{name}“?",
   "desktopTerminalDeleteMessage": "Bude smazáno z počítače terminálu. Tuto akci nelze vrátit zpět.",
   "desktopTerminalOpen": "Otevřít",

@@ -305,7 +305,11 @@ final class ProtocolServices {
       events: events,
       modelFor: models.modelFor,
     );
-    _computer = ComputerRpcService(container, modelFor: models.modelFor);
+    _computer = ComputerRpcService(
+      container,
+      modelFor: models.modelFor,
+      terminals: _terminals,
+    );
     _voice = VoiceService(
       container,
       events: events,

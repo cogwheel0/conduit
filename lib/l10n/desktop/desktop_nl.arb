@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Zoeken in terminal",
   "desktopTerminalLoadingPorts": "Zoeken naar luisterende poorten…",
   "desktopTerminalOpenPort": "{address} openen",
+  "desktopTerminalPortsNoBrowser": "Deze computer heeft geen browser, dus de poorten kunnen hier niet worden geopend.",
   "desktopTerminalDeleteTitle": "‘{name}’ verwijderen?",
   "desktopTerminalDeleteMessage": "Het wordt van de computer van de terminal verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "desktopTerminalOpen": "Openen",
