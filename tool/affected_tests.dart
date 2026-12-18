@@ -8,82 +8,39 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import 'check_changed.dart' show Workspace, appMember, wholeSuiteMembers;
 
-final RegExp _directivePattern = RegExp(
-  r'''(?:^|\n)[ \t]*(?:import|export|part(?:\s+of)?)\s+([^;]+);''',
-  multiLine: true,
-);
-
-final RegExp _stringLiteral = RegExp(r'''['"]([^'"]+)['"]''');
-
-/// Strips `//` line comments and `/* ... */` block comments from [source]
-/// without disturbing string literals on directive lines.
-String _stripComments(String source) {
-  final out = StringBuffer();
-  var i = 0;
-  final n = source.length;
-  while (i < n) {
-    final c = source.codeUnitAt(i);
-    if (c == 0x27 || c == 0x22) {
-      // String literal: copy verbatim so `//` inside URIs survives.
-      final quote = c;
-      out.writeCharCode(c);
-      i++;
-      while (i < n) {
-        final ch = source.codeUnitAt(i);
-        out.writeCharCode(ch);
-        i++;
-        if (ch == 0x5c && i < n) {
-          out.writeCharCode(source.codeUnitAt(i));
-          i++;
-        } else if (ch == quote) {
-          break;
-        }
-      }
-      continue;
-    }
-    if (c == 0x2f && i + 1 < n) {
-      final next = source.codeUnitAt(i + 1);
-      if (next == 0x2f) {
-        i += 2;
-        while (i < n && source.codeUnitAt(i) != 0x0a) {
-          i++;
-        }
-        continue;
-      }
-      if (next == 0x2a) {
-        i += 2;
-        while (i + 1 < n &&
-            !(source.codeUnitAt(i) == 0x2a &&
-                source.codeUnitAt(i + 1) == 0x2f)) {
-          if (source.codeUnitAt(i) == 0x0a) out.writeCharCode(0x0a);
-          i++;
-        }
-        i = i + 2 <= n ? i + 2 : n;
-        continue;
-      }
-    }
-    out.writeCharCode(c);
-    i++;
-  }
-  return out.toString();
-}
-
-/// Extracts `(uris, isPart)` from the top-level directives of a Dart file.
+/// Extracts `(uri, bidirectional)` from the top-level directives of a Dart
+/// source using the analyzer parser so comments, strings, conditional URIs,
+/// and multiple directives on one line are handled according to Dart grammar.
 List<({String uri, bool bidirectional})> _extractDirectives(String source) {
-  final cleaned = _stripComments(source);
+  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
   final result = <({String uri, bool bidirectional})>[];
-  for (final match in _directivePattern.allMatches(cleaned)) {
-    final header = match.group(0)!.trimLeft();
-    final isPart = header.startsWith('part');
-    final body = match.group(1)!;
-    for (final literal in _stringLiteral.allMatches(body)) {
-      final uri = literal.group(1)!;
-      if (uri.isNotEmpty) {
-        result.add((uri: uri, bidirectional: isPart));
+  for (final directive in unit.directives) {
+    if (directive is NamespaceDirective) {
+      final primary = directive.uri.stringValue;
+      if (primary != null && primary.isNotEmpty) {
+        result.add((uri: primary, bidirectional: false));
+      }
+      for (final config in directive.configurations) {
+        final uri = config.uri.stringValue;
+        if (uri != null && uri.isNotEmpty) {
+          result.add((uri: uri, bidirectional: false));
+        }
+      }
+    } else if (directive is PartDirective) {
+      final uri = directive.uri.stringValue;
+      if (uri != null && uri.isNotEmpty) {
+        result.add((uri: uri, bidirectional: true));
+      }
+    } else if (directive is PartOfDirective) {
+      final uri = directive.uri?.stringValue;
+      if (uri != null && uri.isNotEmpty) {
+        result.add((uri: uri, bidirectional: true));
       }
     }
   }
@@ -151,10 +108,25 @@ class ImportGraph {
       }
     }
 
+    // Every test in a member implicitly executes that member's
+    // `flutter_test_config.dart` before running, so any dependency of the
+    // bootstrap affects all tests in that member.
+    for (final member in workspace.dependencies.keys) {
+      final configPath = member == appMember
+          ? 'test/flutter_test_config.dart'
+          : '$member/test/flutter_test_config.dart';
+      if (!allFiles.contains(configPath)) continue;
+      for (final relTest in testsByMember[member]!) {
+        final fullTest = member == appMember ? relTest : '$member/$relTest';
+        addEdge(configPath, fullTest);
+      }
+    }
+
     return ImportGraph._(workspace, reverseDeps, testsByMember, allFiles);
   }
 
-  /// Reads all Dart files across the workspace under [root].
+  /// Reads all Dart files across the workspace (and local path packages under
+  /// [root], such as `third_party/`) using `.dart_tool/package_config.json`.
   factory ImportGraph.read(String root, {Workspace? workspace}) {
     final ws = workspace ?? Workspace.read(root);
     final packageNames = <String, String>{};
@@ -168,6 +140,34 @@ class ImportGraph {
         multiLine: true,
       ).firstMatch(content);
       if (match != null) packageNames[member] = match.group(1)!;
+    }
+
+    final extraPackageDirs = <String>[];
+    final configFile = File(p.join(root, '.dart_tool', 'package_config.json'));
+    if (configFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(configFile.readAsStringSync());
+        if (decoded is Map<String, dynamic> && decoded['packages'] is List) {
+          final configDir = configFile.parent.uri;
+          for (final entry in decoded['packages'] as List) {
+            if (entry is! Map<String, dynamic>) continue;
+            final name = entry['name'];
+            final rootUri = entry['rootUri'];
+            if (name is! String || rootUri is! String) continue;
+            final resolved = configDir.resolve(rootUri);
+            if (resolved.scheme != 'file') continue;
+            final absDir = p.normalize(resolved.toFilePath());
+            if (!p.isWithin(root, absDir)) continue;
+            final relDir =
+                p.relative(absDir, from: root).split(p.separator).join('/');
+            if (packageNames.containsKey(relDir)) continue;
+            packageNames[relDir] = name;
+            extraPackageDirs.add(relDir);
+          }
+        }
+      } on Object {
+        // Best-effort discovery of non-workspace path packages.
+      }
     }
 
     final sources = <String, String>{};
@@ -195,6 +195,9 @@ class ImportGraph {
         scanDir('$member/lib');
         scanDir('$member/test');
       }
+    }
+    for (final dir in extraPackageDirs) {
+      scanDir('$dir/lib');
     }
 
     return ImportGraph.fromSources(
@@ -233,7 +236,9 @@ class ImportGraph {
         fullSuiteMembers.addAll(workspace.dependencies.keys);
         continue;
       }
-      if (path == 'test/flutter_test_config.dart') {
+      if (path == 'build.yaml' ||
+          path == 'dart_test.yaml' ||
+          path == 'test/flutter_test_config.dart') {
         fullSuiteMembers.add(appMember);
         continue;
       }
@@ -242,24 +247,37 @@ class ImportGraph {
         fullSuiteMembers.add(appMember);
         continue;
       }
-      if (path.startsWith('packages/conduit_core/test/fixtures/') ||
-          path.startsWith('packages/conduit_markdown/test/corpus/')) {
-        fullSuiteMembers.add(appMember);
-      }
       final member = workspace.memberOf(path);
-      if (member == null) continue;
       final baseName = path.split('/').last;
-      if (baseName == 'pubspec.yaml' || baseName == 'build.yaml') {
-        fullSuiteMembers.addAll(workspace.withDependents({member}));
-        continue;
-      }
-      if (wholeSuiteMembers.contains(member)) {
-        fullSuiteMembers.add(member);
-      }
-      if (!path.endsWith('.dart')) {
-        final testPrefix = member == appMember ? 'test/' : '$member/test/';
-        if (path.startsWith(testPrefix)) {
+      if (member != null) {
+        if (baseName == 'pubspec.yaml' || baseName == 'build.yaml') {
+          fullSuiteMembers.addAll(workspace.withDependents({member}));
+          continue;
+        }
+        if (baseName == 'dart_test.yaml') {
           fullSuiteMembers.add(member);
+          continue;
+        }
+        if (wholeSuiteMembers.contains(member)) {
+          fullSuiteMembers.add(member);
+        }
+        if (!path.endsWith('.dart')) {
+          final testPrefix = member == appMember ? 'test/' : '$member/test/';
+          if (path.startsWith(testPrefix)) {
+            // Dependent packages and the app read shared fixtures/corpus files
+            // from upstream packages' test/ directories.
+            fullSuiteMembers.addAll(workspace.withDependents({member}));
+          }
+          continue;
+        }
+      } else if (!path.endsWith('.dart')) {
+        // A pubspec edit in a vendored path package (e.g. third_party/vad/)
+        // affects every importer of its lib/ files.
+        if (baseName == 'pubspec.yaml') {
+          final libPrefix = '${p.posix.dirname(path)}/lib/';
+          for (final file in allFiles) {
+            if (file.startsWith(libPrefix)) addSeedWithGeneratedSiblings(file);
+          }
         }
         continue;
       }
