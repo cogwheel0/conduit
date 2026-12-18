@@ -238,10 +238,13 @@ Future<Map<String, int>> _inventoryViolations(
     if (_repositoryPath(path, root).startsWith(_seam)) return {};
     final normalized = p.normalize(path);
     if (!visiting.add(normalized) || !File(normalized).existsSync()) return {};
-    final unit = units.putIfAbsent(
-      normalized,
-      () => parseString(content: File(normalized).readAsStringSync()).unit,
-    );
+    var unit = units[normalized];
+    if (unit == null) {
+      final source = File(normalized).readAsStringSync();
+      fileDigests[normalized] = sha256.convert(utf8.encode(source)).toString();
+      unit = parseString(content: source, path: normalized).unit;
+      units[normalized] = unit;
+    }
     final result = <String>{};
     for (final directive in unit.directives.whereType<ExportDirective>()) {
       for (final uri in [
@@ -299,14 +302,25 @@ Future<Map<String, int>> _inventoryViolations(
     final cacheEnabled = useCache && cacheDir.existsSync();
     final cached = cacheEnabled ? _readSymbolCache(cacheFile) : <String, _CachedSymbols>{};
     final packageRoots = _workspacePackageRoots(root);
+    final partOwners = <String, Set<String>>{};
+    for (final entry in units.entries) {
+      for (final directive in entry.value.directives.whereType<PartDirective>()) {
+        final uri = directive.uri.stringValue;
+        if (uri == null) continue;
+        final target = _resolveInWorkspace(uri, entry.key, root, packageRoots);
+        if (target != null) {
+          (partOwners[target] ??= <String>{}).add(entry.key);
+        }
+      }
+    }
     final envDigest = _environmentDigest(root, allowlistPath: allowlistPath);
-    final uncached = <(File, String, String)>[];
+    final uncached = <(File, String, String, Set<String>)>[];
     final nextCache = <String, _CachedSymbols>{};
 
     for (final file in files) {
       final normalized = p.normalize(file.path);
       final path = _repositoryPath(normalized, root);
-      final digest = cacheEnabled
+      final closure = cacheEnabled
           ? _closureDigest(
               normalized,
               root: root,
@@ -314,16 +328,17 @@ Future<Map<String, int>> _inventoryViolations(
               units: units,
               fileDigests: fileDigests,
               packageRoots: packageRoots,
+              partOwners: partOwners,
             )
-          : '';
+          : (digest: '', visited: const <String>{});
       final hit = cacheEnabled ? cached[path] : null;
-      if (hit != null && hit.hash == digest) {
+      if (hit != null && hit.hash == closure.digest) {
         nextCache[path] = hit;
         for (final entry in hit.symbols.entries) {
           counts['$path|symbol|${entry.key}'] = entry.value;
         }
       } else {
-        uncached.add((file, path, digest));
+        uncached.add((file, path, closure.digest, closure.visited));
       }
     }
 
@@ -331,8 +346,9 @@ Future<Map<String, int>> _inventoryViolations(
       final collection = AnalysisContextCollection(
         includedPaths: [p.join(root, 'lib')],
       );
+      final newlyResolved = <(String, String, Set<String>, Map<String, int>)>[];
       try {
-        for (final (file, path, digest) in uncached) {
+        for (final (file, path, digest, visited) in uncached) {
           final resolved = await collection
               .contextFor(file.path)
               .currentSession
@@ -353,11 +369,34 @@ Future<Map<String, int>> _inventoryViolations(
             (diagnostic) => diagnostic.severity == Severity.error,
           );
           if (cacheEnabled && !hasResolutionErrors) {
-            nextCache[path] = _CachedSymbols(digest, symbols);
+            newlyResolved.add((path, digest, visited, symbols));
           }
         }
       } finally {
         await collection.dispose();
+      }
+      // Verify the checkout state did not change between pre-resolution
+      // hashing and analyzer completion before publishing cached symbols.
+      if (cacheEnabled &&
+          newlyResolved.isNotEmpty &&
+          _environmentDigest(root, allowlistPath: allowlistPath) == envDigest) {
+        final verifiedPaths = <String, bool>{};
+        bool unchangedOnDisk(String absPath) => verifiedPaths.putIfAbsent(
+          absPath,
+          () {
+            final expected = fileDigests[absPath];
+            final file = File(absPath);
+            if (!file.existsSync()) return expected == null;
+            if (expected == null) return false;
+            return sha256.convert(file.readAsBytesSync()).toString() ==
+                expected;
+          },
+        );
+        for (final (path, digest, visited, symbols) in newlyResolved) {
+          if (visited.every(unchangedOnDisk)) {
+            nextCache[path] = _CachedSymbols(digest, symbols);
+          }
+        }
       }
     }
 
@@ -370,7 +409,7 @@ Future<Map<String, int>> _inventoryViolations(
   );
 }
 
-const int _cacheVersion = 2;
+const int _cacheVersion = 3;
 
 class _CachedSymbols {
   const _CachedSymbols(this.hash, this.symbols);
@@ -520,20 +559,25 @@ String? _resolveInWorkspace(
     );
     return p.isWithin(pkgLib, target) ? target : null;
   }
+  if (parsed.scheme == 'file') {
+    final target = p.normalize(parsed.toFilePath());
+    return p.isWithin(root, target) ? target : null;
+  }
   if (parsed.hasScheme) return null;
-  final target = p.normalize(p.join(p.dirname(source), uri));
+  final target = p.normalize(Uri.file(source).resolveUri(parsed).toFilePath());
   return p.isWithin(root, target) ? target : null;
 }
 
 /// Content hash of [entryFile] and every file under [root] reachable through
 /// its transitive import, export, part, and part-of directives.
-String _closureDigest(
+({String digest, Set<String> visited}) _closureDigest(
   String entryFile, {
   required String root,
   required String envDigest,
   required Map<String, CompilationUnit> units,
   required Map<String, String> fileDigests,
   required Map<String, String> packageRoots,
+  required Map<String, Set<String>> partOwners,
 }) {
   final visited = <String>{};
   final queue = <String>[entryFile];
@@ -552,6 +596,11 @@ String _closureDigest(
         throwIfDiagnostics: false,
       ).unit;
       units[current] = unit;
+    } else {
+      fileDigests.putIfAbsent(
+        current,
+        () => sha256.convert(file.readAsBytesSync()).toString(),
+      );
     }
     for (final directive in unit.directives) {
       final uris = <String?>[];
@@ -563,7 +612,14 @@ String _closureDigest(
       } else if (directive is PartDirective) {
         uris.add(directive.uri.stringValue);
       } else if (directive is PartOfDirective) {
-        uris.add(directive.uri?.stringValue);
+        final partOfUri = directive.uri?.stringValue;
+        if (partOfUri != null) {
+          uris.add(partOfUri);
+        } else {
+          for (final owner in partOwners[current] ?? const <String>{}) {
+            if (!visited.contains(owner)) queue.add(owner);
+          }
+        }
       }
       for (final uri in uris) {
         if (uri == null) continue;
@@ -581,7 +637,10 @@ String _closureDigest(
       '${_repositoryPath(path, root)}:${fileDigests[path] ?? 'missing'}',
     );
   }
-  return sha256.convert(utf8.encode(buffer.toString())).toString();
+  return (
+    digest: sha256.convert(utf8.encode(buffer.toString())).toString(),
+    visited: visited,
+  );
 }
 
 String? _localPath(String uri, String source, String root) {
