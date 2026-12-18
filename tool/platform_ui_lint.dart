@@ -9,6 +9,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart' show Severity;
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -98,6 +100,7 @@ Future<void> main(List<String> args) async {
   var root = Directory.current.path;
   var allowlist = 'tool/platform_ui_allowlist.yaml';
   var inventory = false;
+  var useCache = true;
   String? baseRef;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -107,6 +110,8 @@ Future<void> main(List<String> args) async {
         allowlist = args[++i];
       case '--inventory':
         inventory = true;
+      case '--no-cache':
+        useCache = false;
       case '--base-ref':
         baseRef = args[++i];
       default:
@@ -114,8 +119,15 @@ Future<void> main(List<String> args) async {
     }
   }
   root = p.normalize(p.absolute(root));
-  final counts = await inventoryViolations(root);
+  void Function()? commitCache;
+  final counts = await _inventoryViolations(
+    root,
+    useCache: useCache,
+    allowlistPath: allowlist,
+    onPendingCacheWrite: (write) => commitCache = write,
+  );
   if (inventory) {
+    commitCache?.call();
     stdout.writeln(const JsonEncoder.withIndent('  ').convert(counts));
     return;
   }
@@ -163,33 +175,72 @@ Future<void> main(List<String> args) async {
     '${counts.values.fold(0, (a, b) => a + b)} occurrences; '
     '${errors.length} errors',
   );
-  if (errors.isNotEmpty) exitCode = 1;
+  if (errors.isNotEmpty) {
+    exitCode = 1;
+  } else {
+    commitCache?.call();
+  }
 }
 
-Future<Map<String, int>> inventoryViolations(String root) async {
+Future<Map<String, int>> inventoryViolations(
+  String root, {
+  bool useCache = true,
+  String allowlistPath = 'tool/platform_ui_allowlist.yaml',
+}) async {
+  void Function()? commitCache;
+  final counts = await _inventoryViolations(
+    root,
+    useCache: useCache,
+    allowlistPath: allowlistPath,
+    onPendingCacheWrite: (write) => commitCache = write,
+  );
+  commitCache?.call();
+  return counts;
+}
+
+Future<Map<String, int>> _inventoryViolations(
+  String root, {
+  required bool useCache,
+  required String allowlistPath,
+  required void Function(void Function() write) onPendingCacheWrite,
+}) async {
   final counts = <String, int>{};
-  final files =
+  final allLibFiles =
       Directory(p.join(root, 'lib'))
           .listSync(recursive: true, followLinks: false)
           .whereType<File>()
           .where((file) {
             final path = _repositoryPath(file.path, root);
-            return path.endsWith('.dart') &&
-                !path.startsWith(_seam) &&
-                !_generated(path, file.path);
+            return path.endsWith('.dart') && !_generated(path, file.path);
           })
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
-  final collection = AnalysisContextCollection(
-    includedPaths: [p.join(root, 'lib')],
-  );
+  final files = [
+    for (final file in allLibFiles)
+      if (!_repositoryPath(file.path, root).startsWith(_seam)) file,
+  ];
   final units = <String, CompilationUnit>{};
+  final fileDigests = <String, String>{};
+  for (final file in allLibFiles) {
+    final path = _repositoryPath(file.path, root);
+    final source = file.readAsStringSync();
+    fileDigests[p.normalize(file.path)] = sha256
+        .convert(utf8.encode(source))
+        .toString();
+    final parsed = parseString(content: source, path: file.path);
+    if (!path.startsWith(_seam) && parsed.errors.isNotEmpty) {
+      throw FormatException('Cannot lint invalid Dart: $path');
+    }
+    units[p.normalize(file.path)] = parsed.unit;
+  }
+
   Set<String> widgetExports(String path, Set<String> visiting) {
     if (_repositoryPath(path, root).startsWith(_seam)) return {};
-    if (!visiting.add(path) || !File(path).existsSync()) return {};
+    final normalized = p.normalize(path);
+    if (!visiting.add(normalized) || !File(normalized).existsSync()) return {};
     final unit = units.putIfAbsent(
-      path,
-      () => parseString(content: File(path).readAsStringSync()).unit,
+      normalized,
+      () => parseString(content: File(normalized).readAsStringSync()).unit,
     );
     final result = <String>{};
     for (final directive in unit.directives.whereType<ExportDirective>()) {
@@ -202,66 +253,335 @@ Future<Map<String, int>> inventoryViolations(String root) async {
           result.add(uri);
           continue;
         }
-        final target = _localPath(uri, path, root);
+        final target = _localPath(uri, normalized, root);
         if (target != null) result.addAll(widgetExports(target, visiting));
       }
     }
-    visiting.remove(path);
+    visiting.remove(normalized);
     return result;
   }
 
-  try {
-    for (final file in files) {
-      final path = _repositoryPath(file.path, root);
-      void record(String kind, String value) {
-        final key = '$path|$kind|$value';
-        counts.update(key, (n) => n + 1, ifAbsent: () => 1);
-      }
+  for (final file in files) {
+    final normalized = p.normalize(file.path);
+    final path = _repositoryPath(normalized, root);
+    void record(String kind, String value) {
+      final key = '$path|$kind|$value';
+      counts.update(key, (n) => n + 1, ifAbsent: () => 1);
+    }
 
-      final parsed = parseString(
-        content: file.readAsStringSync(),
-        path: file.path,
-      );
-      if (parsed.errors.isNotEmpty) {
-        throw FormatException('Cannot lint invalid Dart: $path');
+    final unit = units[normalized]!;
+    for (final directive in unit.directives.whereType<UriBasedDirective>()) {
+      if (directive is! ImportDirective && directive is! ExportDirective) {
+        continue;
       }
-      for (final directive
-          in parsed.unit.directives.whereType<UriBasedDirective>()) {
-        if (directive is! ImportDirective && directive is! ExportDirective) {
+      final uris = [
+        directive.uri.stringValue,
+        if (directive is NamespaceDirective)
+          ...directive.configurations.map((c) => c.uri.stringValue),
+      ];
+      for (final uri in uris.toSet()) {
+        if (uri == null) continue;
+        if (_widgetUri(uri)) {
+          record('package', uri);
           continue;
         }
-        final uris = [
-          directive.uri.stringValue,
-          if (directive is NamespaceDirective)
-            ...directive.configurations.map((c) => c.uri.stringValue),
-        ];
-        for (final uri in uris.toSet()) {
-          if (uri == null) continue;
-          if (_widgetUri(uri)) {
-            record('package', uri);
-            continue;
-          }
-          final target = _localPath(uri, file.path, root);
-          if (target != null && widgetExports(target, {}).isNotEmpty) {
-            record('package', 'barrel:$uri');
-          }
+        final target = _localPath(uri, normalized, root);
+        if (target != null && widgetExports(target, {}).isNotEmpty) {
+          record('package', 'barrel:$uri');
         }
       }
-      final resolved = await collection
-          .contextFor(file.path)
-          .currentSession
-          .getResolvedUnit(file.path);
-      if (resolved is! ResolvedUnitResult) {
-        throw StateError('Cannot resolve $path: $resolved');
-      }
-      resolved.unit.accept(_ControlVisitor((name) => record('symbol', name)));
     }
-  } finally {
-    await collection.dispose();
+  }
+
+  if (files.isNotEmpty) {
+    final cacheDir = Directory(p.join(root, '.dart_tool'));
+    final cacheFile = File(p.join(cacheDir.path, 'platform_ui_lint_cache.json'));
+    final cacheEnabled = useCache && cacheDir.existsSync();
+    final cached = cacheEnabled ? _readSymbolCache(cacheFile) : <String, _CachedSymbols>{};
+    final packageRoots = _workspacePackageRoots(root);
+    final envDigest = _environmentDigest(root, allowlistPath: allowlistPath);
+    final uncached = <(File, String, String)>[];
+    final nextCache = <String, _CachedSymbols>{};
+
+    for (final file in files) {
+      final normalized = p.normalize(file.path);
+      final path = _repositoryPath(normalized, root);
+      final digest = cacheEnabled
+          ? _closureDigest(
+              normalized,
+              root: root,
+              envDigest: envDigest,
+              units: units,
+              fileDigests: fileDigests,
+              packageRoots: packageRoots,
+            )
+          : '';
+      final hit = cacheEnabled ? cached[path] : null;
+      if (hit != null && hit.hash == digest) {
+        nextCache[path] = hit;
+        for (final entry in hit.symbols.entries) {
+          counts['$path|symbol|${entry.key}'] = entry.value;
+        }
+      } else {
+        uncached.add((file, path, digest));
+      }
+    }
+
+    if (uncached.isNotEmpty) {
+      final collection = AnalysisContextCollection(
+        includedPaths: [p.join(root, 'lib')],
+      );
+      try {
+        for (final (file, path, digest) in uncached) {
+          final resolved = await collection
+              .contextFor(file.path)
+              .currentSession
+              .getResolvedUnit(file.path);
+          if (resolved is! ResolvedUnitResult) {
+            throw StateError('Cannot resolve $path: $resolved');
+          }
+          final symbols = <String, int>{};
+          resolved.unit.accept(
+            _ControlVisitor((name) {
+              symbols.update(name, (n) => n + 1, ifAbsent: () => 1);
+            }),
+          );
+          for (final entry in symbols.entries) {
+            counts['$path|symbol|${entry.key}'] = entry.value;
+          }
+          final hasResolutionErrors = resolved.diagnostics.any(
+            (diagnostic) => diagnostic.severity == Severity.error,
+          );
+          if (cacheEnabled && !hasResolutionErrors) {
+            nextCache[path] = _CachedSymbols(digest, symbols);
+          }
+        }
+      } finally {
+        await collection.dispose();
+      }
+    }
+
+    if (cacheEnabled && (uncached.isNotEmpty || cached.length != nextCache.length)) {
+      onPendingCacheWrite(() => _writeSymbolCache(cacheFile, nextCache));
+    }
   }
   return Map.fromEntries(
     counts.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
   );
+}
+
+const int _cacheVersion = 2;
+
+class _CachedSymbols {
+  const _CachedSymbols(this.hash, this.symbols);
+
+  final String hash;
+  final Map<String, int> symbols;
+}
+
+Map<String, _CachedSymbols> _readSymbolCache(File file) {
+  if (!file.existsSync()) return {};
+  try {
+    final decoded = jsonDecode(file.readAsStringSync());
+    if (decoded is! Map<String, dynamic> ||
+        decoded['version'] != _cacheVersion ||
+        decoded['files'] is! Map<String, dynamic>) {
+      return {};
+    }
+    final result = <String, _CachedSymbols>{};
+    for (final entry in (decoded['files'] as Map<String, dynamic>).entries) {
+      final value = entry.value;
+      if (value is! Map<String, dynamic>) continue;
+      final hash = value['hash'];
+      final rawSymbols = value['symbols'];
+      if (hash is! String || rawSymbols is! Map<String, dynamic>) continue;
+      final symbols = <String, int>{};
+      var valid = true;
+      for (final sym in rawSymbols.entries) {
+        if (sym.value is! int) {
+          valid = false;
+          break;
+        }
+        symbols[sym.key] = sym.value as int;
+      }
+      if (valid) result[entry.key] = _CachedSymbols(hash, symbols);
+    }
+    return result;
+  } on Object {
+    return {};
+  }
+}
+
+void _writeSymbolCache(File file, Map<String, _CachedSymbols> entries) {
+  final encoded = jsonEncode({
+    'version': _cacheVersion,
+    'files': {
+      for (final entry in entries.entries)
+        entry.key: {'hash': entry.value.hash, 'symbols': entry.value.symbols},
+    },
+  });
+  final temp = File('${file.path}.tmp.$pid');
+  try {
+    temp.writeAsStringSync(encoded);
+    temp.renameSync(file.path);
+  } on Object {
+    if (temp.existsSync()) {
+      try {
+        temp.deleteSync();
+      } on Object {
+        // Best-effort cleanup of our temporary cache file.
+      }
+    }
+  }
+}
+
+String _environmentDigest(String root, {required String allowlistPath}) {
+  final buffer = StringBuffer()
+    ..writeln('v$_cacheVersion')
+    ..writeln(Platform.version)
+    ..writeln((_controls.toList()..sort()).join(','));
+  // Prefer the repository copy over Platform.script (which under `dart run`
+  // can point at a snapshot), falling back to Platform.script for synthetic
+  // test roots outside the repository.
+  final repoScript = File(p.join(root, 'tool', 'platform_ui_lint.dart'));
+  if (repoScript.existsSync()) {
+    buffer.writeln('script:${sha256.convert(repoScript.readAsBytesSync())}');
+  } else if (Platform.script.scheme == 'file') {
+    final runningScript = File.fromUri(Platform.script);
+    if (runningScript.existsSync()) {
+      buffer.writeln(
+        'script:${sha256.convert(runningScript.readAsBytesSync())}',
+      );
+    }
+  }
+  for (final relative in [
+    allowlistPath,
+    'pubspec.yaml',
+    'pubspec.lock',
+    '.dart_tool/package_config.json',
+  ]) {
+    final file = File(p.join(root, relative));
+    buffer.writeln(
+      file.existsSync()
+          ? '$relative:${sha256.convert(file.readAsBytesSync())}'
+          : '$relative:missing',
+    );
+  }
+  return sha256.convert(utf8.encode(buffer.toString())).toString();
+}
+
+/// Maps package names whose roots live inside [root] to their `lib/` directory.
+Map<String, String> _workspacePackageRoots(String root) {
+  final configFile = File(p.join(root, '.dart_tool', 'package_config.json'));
+  if (!configFile.existsSync()) return const {};
+  try {
+    final decoded = jsonDecode(configFile.readAsStringSync());
+    if (decoded is! Map<String, dynamic> || decoded['packages'] is! List) {
+      return const {};
+    }
+    final configDir = configFile.parent.uri;
+    final roots = <String, String>{};
+    for (final entry in decoded['packages'] as List) {
+      if (entry is! Map<String, dynamic>) continue;
+      final name = entry['name'];
+      final rootUri = entry['rootUri'];
+      final packageUri = entry['packageUri'] as String? ?? '';
+      if (name is! String || rootUri is! String) continue;
+      final resolvedRoot = configDir.resolve(rootUri);
+      if (resolvedRoot.scheme != 'file') continue;
+      final libDir = p.normalize(
+        resolvedRoot.resolve(packageUri).toFilePath(),
+      );
+      if (p.equals(root, libDir) || p.isWithin(root, libDir)) {
+        roots[name] = libDir;
+      }
+    }
+    return roots;
+  } on Object {
+    return const {};
+  }
+}
+
+String? _resolveInWorkspace(
+  String uri,
+  String source,
+  String root,
+  Map<String, String> packageRoots,
+) {
+  final parsed = Uri.tryParse(uri);
+  if (parsed == null) return null;
+  if (parsed.scheme == 'package') {
+    if (parsed.pathSegments.length < 2) return null;
+    final pkg = parsed.pathSegments.first;
+    final pkgLib = packageRoots[pkg];
+    if (pkgLib == null) return null;
+    final target = p.normalize(
+      p.joinAll([pkgLib, ...parsed.pathSegments.skip(1)]),
+    );
+    return p.isWithin(pkgLib, target) ? target : null;
+  }
+  if (parsed.hasScheme) return null;
+  final target = p.normalize(p.join(p.dirname(source), uri));
+  return p.isWithin(root, target) ? target : null;
+}
+
+/// Content hash of [entryFile] and every file under [root] reachable through
+/// its transitive import, export, part, and part-of directives.
+String _closureDigest(
+  String entryFile, {
+  required String root,
+  required String envDigest,
+  required Map<String, CompilationUnit> units,
+  required Map<String, String> fileDigests,
+  required Map<String, String> packageRoots,
+}) {
+  final visited = <String>{};
+  final queue = <String>[entryFile];
+  while (queue.isNotEmpty) {
+    final current = queue.removeLast();
+    if (!visited.add(current)) continue;
+    final file = File(current);
+    if (!file.existsSync()) continue;
+    var unit = units[current];
+    if (unit == null) {
+      final source = file.readAsStringSync();
+      fileDigests[current] = sha256.convert(utf8.encode(source)).toString();
+      unit = parseString(
+        content: source,
+        path: current,
+        throwIfDiagnostics: false,
+      ).unit;
+      units[current] = unit;
+    }
+    for (final directive in unit.directives) {
+      final uris = <String?>[];
+      if (directive is NamespaceDirective) {
+        uris.add(directive.uri.stringValue);
+        for (final config in directive.configurations) {
+          uris.add(config.uri.stringValue);
+        }
+      } else if (directive is PartDirective) {
+        uris.add(directive.uri.stringValue);
+      } else if (directive is PartOfDirective) {
+        uris.add(directive.uri?.stringValue);
+      }
+      for (final uri in uris) {
+        if (uri == null) continue;
+        final target = _resolveInWorkspace(uri, current, root, packageRoots);
+        if (target != null && !visited.contains(target)) {
+          queue.add(target);
+        }
+      }
+    }
+  }
+  final ordered = visited.toList()..sort();
+  final buffer = StringBuffer()..writeln(envDigest);
+  for (final path in ordered) {
+    buffer.writeln(
+      '${_repositoryPath(path, root)}:${fileDigests[path] ?? 'missing'}',
+    );
+  }
+  return sha256.convert(utf8.encode(buffer.toString())).toString();
 }
 
 String? _localPath(String uri, String source, String root) {
