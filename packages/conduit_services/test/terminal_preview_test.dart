@@ -94,13 +94,10 @@ void main() {
     return response;
   }
 
-  test('a page on the port is asked for under the port', () async {
+  test('a page on the port is asked for under the port, with the token as '
+      'it is then', () async {
     expect((await visit('/index.html')).statusCode, HttpStatus.ok);
     expect(asked, <String>['$prefix/index.html']);
-  });
-
-  test('each request goes with the token as it is then', () async {
-    await visit('/index.html');
     previewToken = 'renewed-secret';
     await visit('/index.html');
     expect(upstreamGot.skip(upstreamGot.length - 2), <String>[

@@ -220,8 +220,8 @@ void main() {
 
   test('a refusal of an earlier token of the session is answered by one '
       'try with its renewal, never reported as the session\'s', () async {
-    final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
-    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
     final workerManager = WorkerManager(worker: const InlineWorkerPort());
     final api = ApiService(
       serverConfig: const ServerConfig(
@@ -230,41 +230,69 @@ void main() {
         url: 'https://server.example',
       ),
       workerManager: workerManager,
-      authToken: first,
+      authToken: token(1),
     );
     final reported = <AuthFailureKind>[];
     api.setAuthCallbacks(onAuthTokenInvalid: reported.add);
-    final answer = Completer<void>();
+    // The server takes one bearer; a held one is refused once let go.
+    var taken = '';
+    final held = <String, Completer<void>>{};
     final sent = <String?>[];
     api.dio.httpClientAdapter = _GatedAdapter((options) async {
       final bearer = options.headers[HttpHeaders.authorizationHeader];
       sent.add(bearer as String?);
-      if (bearer == 'Bearer $first') {
-        await answer.future;
+      final gate = held.remove(bearer);
+      if (gate != null) {
+        await gate.future;
         return 401;
       }
-      return bearer == 'Bearer $renewed' ? 200 : 401;
+      return bearer == taken ? 200 : 401;
     });
     addTearDown(() {
       api.dispose();
       workerManager.dispose();
     });
 
-    final request = api.dio.get<dynamic>('/api/v1/auths/');
-    await pumpEventQueue();
-    api.updateAuthToken(renewed);
-    answer.complete();
+    Future<Response<dynamic>> renewedWhileOut(
+      int from,
+      int to,
+      Future<Response<dynamic>> Function() request,
+    ) async {
+      final gate = held['Bearer ${token(from)}'] = Completer<void>();
+      final out = request();
+      await pumpEventQueue();
+      api.updateAuthToken(token(to));
+      taken = 'Bearer ${token(to)}';
+      gate.complete();
+      return out;
+    }
 
-    check((await request).statusCode).equals(200);
-    check(sent).deepEquals(['Bearer $first', 'Bearer $renewed']);
+    final failing = await renewedWhileOut(
+      1,
+      2,
+      () => api.dio.get<dynamic>('/api/v1/auths/'),
+    );
+    check(failing.statusCode).equals(200);
+    // A request that takes a refusal as its answer (a streamed chat's) is
+    // tried once more the same way.
+    final accepting = await renewedWhileOut(
+      2,
+      3,
+      () => api.dio.get<dynamic>(
+        '/api/v1/chats/',
+        options: Options(validateStatus: (status) => status != null),
+      ),
+    );
+    check(accepting.statusCode).equals(200);
+    check(sent).deepEquals([
+      for (final exp in [1, 2, 2, 3]) 'Bearer ${token(exp)}',
+    ]);
     check(reported).isEmpty();
 
     // A refusal of the token in use is the session's, and is not tried again.
-    api.updateAuthToken(
-      sessionToken(user: 'user-1', session: 'session-a', exp: 3),
-    );
+    taken = '';
     await check(api.dio.get<dynamic>('/api/v1/auths/')).throws<DioException>();
-    check(sent).length.equals(3);
+    check(sent).length.equals(5);
     check(reported).length.equals(1);
   });
 }

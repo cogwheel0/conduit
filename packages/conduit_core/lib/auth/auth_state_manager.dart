@@ -161,6 +161,18 @@ enum FullAppDataClearOutcome {
   ownershipYielded,
 }
 
+/// [next], keeping [current]'s token when [next]'s was issued before it for
+/// the same session ([openWebUiTokenReplaces]): every publication of the
+/// auth state goes through this, so a token read before a renewal and
+/// published after it never undoes the renewal, whoever publishes it.
+@visibleForTesting
+AuthState withoutEarlierSessionToken({
+  required AuthState current,
+  required AuthState next,
+}) => openWebUiTokenReplaces(current.token, next.token)
+    ? next
+    : next.copyWith(token: current.token);
+
 @visibleForTesting
 FullAppDataClearOutcome classifyFullAppDataClearOutcome({
   required bool completeLocalCleanup,
@@ -803,6 +815,7 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   void _set(AuthState next, {bool cache = false}) {
+    next = withoutEarlierSessionToken(current: _current, next: next);
     final storage = ref.read(optimizedStorageServiceProvider);
     final shouldPersistAuthenticatedUser =
         next.user != null && next.isAuthenticated;
@@ -1353,7 +1366,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// user has been recovered or the token changed.
   void _failBootstrapWithoutCachedUser(String token) {
     final current = _current;
-    if (current.token != token || !current.hasValidToken) return;
+    if (!sameOpenWebUiSession(current.token, token)) return;
+    if (!current.hasValidToken) return;
     if (current.user != null || current.status != AuthStatus.loading) return;
     DebugLogger.auth(
       'bootstrap-without-cached-user-needs-relogin',
@@ -1445,7 +1459,6 @@ class AuthStateManager extends _$AuthStateManager {
             _update(
               (current) => current.copyWith(
                 status: AuthStatus.authenticated,
-                token: token,
                 user: user,
                 isLoading: false,
                 clearError: true,
@@ -1456,7 +1469,7 @@ class AuthStateManager extends _$AuthStateManager {
             return;
           } catch (error) {
             if (!stillOwnsValidation()) return;
-            if (_isConfirmedAuthFailure(error)) {
+            if (isConfirmedAuthFailure(error)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
               await onTokenInvalidated();
@@ -3271,7 +3284,7 @@ class AuthStateManager extends _$AuthStateManager {
         return true;
       } catch (e) {
         // If user fetch fails, the token might be invalid
-        if (_isConfirmedAuthFailure(e)) {
+        if (isConfirmedAuthFailure(e)) {
           throw Exception(
             'authentication failed: invalid token or insufficient permissions',
           );
@@ -3636,23 +3649,10 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(
-        Exception(_loginValidationMessage(error)),
+        Exception(loginValidationMessage(error)),
         stackTrace,
       );
     }
-  }
-
-  bool _isConfirmedAuthFailure(Object error) {
-    if (error is DioException) {
-      final statusCode = error.response?.statusCode;
-      return statusCode == 401 || statusCode == 403;
-    }
-
-    final text = error.toString();
-    return text.contains('401') ||
-        text.contains('403') ||
-        text.contains('Unauthorized') ||
-        text.contains('Forbidden');
   }
 
   void _logAuthenticationFailure(
@@ -3752,21 +3752,6 @@ class AuthStateManager extends _$AuthStateManager {
       return signInUnreachableMessage;
     }
     return 'Sign-in failed. Please try again.';
-  }
-
-  String _loginValidationMessage(Object error) {
-    if (error is DioException) {
-      final statusCode = error.response?.statusCode;
-      if (statusCode == 401 || statusCode == 403) {
-        return '$statusCode Unauthorized: sign-in token rejected by server';
-      }
-    }
-
-    final text = error.toString();
-    if (text.contains('401') || text.contains('Unauthorized')) {
-      return '401 Unauthorized: sign-in token rejected by server';
-    }
-    return 'Unable to validate sign-in session';
   }
 
   /// Perform silent auto-login with saved credentials
@@ -4155,7 +4140,7 @@ class AuthStateManager extends _$AuthStateManager {
         );
         return (token: saved, user: user);
       } catch (error) {
-        if (!_isConfirmedAuthFailure(error)) rethrow;
+        if (!isConfirmedAuthFailure(error)) rethrow;
         DebugLogger.auth('Saved browser sign-in session refused - renewing');
       }
     }
@@ -4382,7 +4367,7 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (e, stack) {
       // The code was right; a session the server then refuses means the
       // sign-in must start again, not that the password was wrong.
-      final failureMessage = _isConfirmedAuthFailure(e)
+      final failureMessage = isConfirmedAuthFailure(e)
           ? 'twoStepSessionRejected'
           : _safeLoginFailureMessage(e);
       _logAuthenticationFailure('two-step-login-failed', e, stackTrace: stack);
@@ -4984,7 +4969,7 @@ class AuthStateManager extends _$AuthStateManager {
         error is DioException &&
         error.response != null &&
         answeredWithWebPage(error.response!.headers);
-    if (!proxyPage && _isConfirmedAuthFailure(error)) {
+    if (!proxyPage && isConfirmedAuthFailure(error)) {
       await onTokenInvalidated();
       return;
     }
@@ -5430,13 +5415,17 @@ class AuthStateManager extends _$AuthStateManager {
     // through a client of its own built from that config: that one request,
     // with that session's proxy cookie. Without a bearer there is nothing it
     // could send.
-    final ended = token != null && token.isNotEmpty ? token : cleared.token;
+    // The newest token of the session storage cleared (renewed since the
+    // sign-out began, perhaps): it ends the session at the server.
+    final ended = token != null && token.isNotEmpty
+        ? latestOfSession(token, cleared.token)
+        : cleared.token;
     final liveClientClosed = logoutApi?.isDisposed ?? false;
     if (logoutApi != null &&
         !liveClientClosed &&
         logoutAuthSnapshot != null &&
         logoutApi.authSnapshotIsCurrent(logoutAuthSnapshot) &&
-        (ended == null || ended == clientToken)) {
+        (ended == null || sameOpenWebUiSession(ended, clientToken))) {
       _rememberRemotelyRevokedToken(ended);
       try {
         await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
@@ -5453,7 +5442,7 @@ class AuthStateManager extends _$AuthStateManager {
     var registry = await _registryForSignOut(storage);
     bool holdsEnded(String? bearer) =>
         ended != null &&
-        bearer == ended &&
+        sameOpenWebUiSession(bearer, ended) &&
         _accountInUseIsOnServer(registry, serverId);
 
     Object? revokedCopyError;
@@ -5976,7 +5965,7 @@ class AuthStateManager extends _$AuthStateManager {
     final current = _current;
     return currentRevision != logoutRevision &&
         _currentRevisionOwnsCommittedSession() &&
-        current.token == remotelyRevokedToken;
+        sameOpenWebUiSession(current.token, remotelyRevokedToken);
   }
 
   /// Durable auth ownership is transactional metadata, not presentation
@@ -5991,7 +5980,7 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   void _sanitizeRevokedCommittedSession(String? revokedToken) {
-    if (revokedToken == null || _current.token != revokedToken) return;
+    if (!sameOpenWebUiSession(_current.token, revokedToken ?? '')) return;
     _lastTransactionalSessionRevision = null;
     _cacheManager.clearAuthCache();
     _update(

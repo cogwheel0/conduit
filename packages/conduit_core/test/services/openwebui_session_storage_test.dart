@@ -13,8 +13,9 @@ import 'package:test/test.dart';
 
 import '../support/openwebui_session_tokens.dart';
 
-/// A sign-out goes with the token it began with; Open WebUI 0.14.2 may have
-/// renewed that session's token in the live slots since.
+/// Storage's checks that a session is still the one an operation began
+/// with: Open WebUI 0.14.2 may have renewed its token in the live slots
+/// since, and a renewal is the same session.
 void main() {
   late Directory tempDir;
   late WorkerManager workerManager;
@@ -48,8 +49,8 @@ void main() {
     if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
   });
 
-  test('a token renewed since the sign-out began is that session, and goes; '
-      'another session there stays', () async {
+  test('a token renewed since the sign-out began is that session: it goes, '
+      'and is the token reported; another session there stays', () async {
     final began = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
     for (final (held, goes) in [
       (sessionToken(user: 'user-a', session: 'session-a', exp: 2), true),
@@ -73,6 +74,36 @@ void main() {
 
       check(result.error).isNull();
       check(await storage.getAuthTokenStrict()).equals(goes ? null : held);
+      // What it cleared is what ends the session at the server: the
+      // renewal, not the token the sign-out began with.
+      if (goes) check(result.token).equals(held);
+    }
+  });
+
+  test('a duplicate account merges when its token was renewed since the '
+      'merge was decided; another session there declines it', () async {
+    final decided = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
+    for (final (held, merges) in [
+      (sessionToken(user: 'user-a', session: 'session-a', exp: 2), true),
+      (sessionToken(user: 'user-a', session: 'session-b', exp: 2), false),
+    ]) {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'existing', name: 'Chat', url: 'https://c.ex'),
+        const ServerConfig(id: 'added', name: 'Chat', url: 'https://c.ex'),
+      ]);
+      await storage.setActiveServerId('added');
+      await storage.saveAuthToken(held);
+
+      final merged = await storage.mergeActiveAccountInto(
+        'existing',
+        expectedSourceAccountId: 'added',
+        expectedToken: decided,
+      );
+
+      check(merged).equals(merges);
+      check(await storage.getActiveServerId()).equals(
+        merges ? 'existing' : 'added',
+      );
     }
   });
 }

@@ -325,7 +325,8 @@ class ApiAuthInterceptor extends Interceptor {
       return;
     }
     final resend = _resend;
-    if (resend != null && _refusedAnEarlierToken(err)) {
+    if (resend != null &&
+        _refusedAnEarlierToken(err.requestOptions, err.response?.statusCode)) {
       unawaited(_resendOnce(err, resend, handler));
       return;
     }
@@ -385,9 +386,7 @@ class ApiAuthInterceptor extends Interceptor {
   /// Whether [err] refused a request that went with an earlier token of the
   /// session now in use: a renewal landed while it was out, so the refusal
   /// says nothing of the session. Tried once more with the session's token.
-  bool _refusedAnEarlierToken(DioException err) {
-    final options = err.requestOptions;
-    final code = err.response?.statusCode;
+  bool _refusedAnEarlierToken(RequestOptions options, int? code) {
     final sent = options.extra[_requestAuthTokenExtraKey];
     final current = _authToken;
     final data = options.data;
@@ -400,6 +399,44 @@ class ApiAuthInterceptor extends Interceptor {
         sameOpenWebUiSession(sent, current) &&
         data is! FormData &&
         data is! Stream;
+  }
+
+  /// A refusal the request accepts as an answer (its `validateStatus` lets
+  /// 401 and 403 through, as a streamed chat's does) is tried once more the
+  /// same way as one that fails.
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    final options = response.requestOptions;
+    final resend = _resend;
+    if (resend == null ||
+        !_targetsServerOrigin(options) ||
+        !_refusedAnEarlierToken(options, response.statusCode)) {
+      handler.next(response);
+      return;
+    }
+    unawaited(_resendAcceptedOnce(response, resend, handler));
+  }
+
+  Future<void> _resendAcceptedOnce(
+    Response<dynamic> refused,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final body = refused.data;
+    // The refusal's own stream is not read: it is closed before the retry.
+    if (body is ResponseBody) unawaited(body.stream.listen(null).cancel());
+    final options = refused.requestOptions;
+    options.extra[_resentExtraKey] = true;
+    try {
+      handler.resolve(await resend(options));
+    } on DioException catch (again) {
+      handler.reject(again);
+    } catch (_) {
+      handler.next(refused);
+    }
   }
 
   Future<void> _resendOnce(

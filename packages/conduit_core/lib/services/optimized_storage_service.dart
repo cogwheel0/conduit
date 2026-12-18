@@ -4177,11 +4177,13 @@ class OptimizedStorageService {
         // token read that fails is not a changed token, so it propagates;
         // one fenced off by a sign-out is none, and the merge declines.
         if (expectedToken != null &&
-            await _retrySecureStorageRead(
-                  _getAuthTokenStrictUnlocked,
-                  scope: 'storage/optimized/token-compare-merge',
-                ) !=
-                expectedToken) {
+            !sameOpenWebUiSession(
+              await _retrySecureStorageRead(
+                _getAuthTokenStrictUnlocked,
+                scope: 'storage/optimized/token-compare-merge',
+              ),
+              expectedToken,
+            )) {
           return false;
         }
         final previousRegistry = await _snapshotRegistryUnlocked();
@@ -5585,21 +5587,25 @@ class OptimizedStorageService {
         try {
           var live = false;
           final vaulted = <String>{};
+          // The session's newest token found: what ends it at the server.
+          var newest = token;
           if (hasToken) {
             live = isThisSession(activeId, liveToken, live: true);
+            if (live) newest = latestOfSession(newest, liveToken);
             for (final config in configs) {
               // Only that server's vaults are read: another account's read
               // failing must not fail this sign-out.
               if (!_onSignedOutServer(server, registry, config.id)) continue;
-              if (isThisSession(
+              final held = await _secureCredentialStorage.getServerToken(
                 config.id,
-                await _secureCredentialStorage.getServerToken(config.id),
-              )) {
+              );
+              if (isThisSession(config.id, held)) {
                 vaulted.add(config.id);
+                newest = latestOfSession(newest, held);
               }
             }
           }
-          found = live || vaulted.isNotEmpty ? token : null;
+          found = live || vaulted.isNotEmpty ? newest : null;
           // A token found nowhere left only what has no token of its own:
           // another token in the account's slots is a sign-in since (a
           // renewal's bearer is committed as one), never this session.

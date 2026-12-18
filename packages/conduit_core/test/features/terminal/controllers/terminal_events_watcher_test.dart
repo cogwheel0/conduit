@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'fake_events_channel.dart';
@@ -21,7 +22,11 @@ void main() {
     delays = [];
   });
 
-  TerminalEventsWatcher watcher({String? path = '/workspace/', bool ports = false}) {
+  TerminalEventsWatcher watcher({
+    String? path = '/workspace/',
+    bool ports = false,
+    Map<String, dynamic> Function()? authPayload,
+  }) {
     final watcher = TerminalEventsWatcher(
       openChannel: (opened, {required kind}) {
         check(opened).equals(uri);
@@ -32,7 +37,7 @@ void main() {
       },
       uri: uri,
       kind: TerminalServerKind.system,
-      authPayload: () => auth,
+      authPayload: authPayload ?? () => auth,
       path: path,
       ports: ports,
       onEvent: events.add,
@@ -124,50 +129,30 @@ void main() {
     ]);
   });
 
-  test('a socket that drops before its first event reconnects', () async {
-    // A moment without network when the terminal opens.
-    final subject = watcher()..start();
-    await settle();
+  test('a socket that drops before its first event reconnects, signing in '
+      'with the token as it is then', () {
+    fakeAsync((async) {
+      // A moment without network when the terminal opens, while the
+      // account's token is renewed.
+      var token = 'jwt';
+      final subject = watcher(
+        authPayload: () => {'type': 'auth', 'token': token},
+      )..start();
+      async.flushMicrotasks();
 
-    channels.single.closeFromServer(1006);
-    await settle(30);
+      token = 'renewed-jwt';
+      channels.single.closeFromServer(1006);
+      async.flushMicrotasks();
+      async.elapse(const Duration(milliseconds: 10));
+      async.flushMicrotasks();
 
-    check(subject.active).isTrue();
-    check(channels).length.equals(2);
-    check(delays).deepEquals([const Duration(milliseconds: 10)]);
-    check(channels.last.decodedSent).deepEquals([
-      auth,
-      {'type': 'subscribe', 'path': '/workspace/'},
-    ]);
-  });
-
-  test('a reconnect signs in with the token as it is then', () async {
-    var token = 'renewed-before-start';
-    final subject = TerminalEventsWatcher(
-      openChannel: (_, {required kind}) {
-        final channel = FakeEventsChannel();
-        channels.add(channel);
-        return channel;
-      },
-      uri: uri,
-      kind: TerminalServerKind.system,
-      authPayload: () => {'type': 'auth', 'token': token},
-      ports: true,
-      onEvent: events.add,
-      retryDelay: (_) => const Duration(milliseconds: 10),
-    );
-    addTearDown(subject.stop);
-    subject.start();
-    await settle();
-
-    token = 'renewed-since';
-    channels.single.closeFromServer(1006);
-    await settle(30);
-
-    check(channels).length.equals(2);
-    check(channels.last.decodedSent.first as Map).deepEquals({
-      'type': 'auth',
-      'token': 'renewed-since',
+      check(subject.active).isTrue();
+      check(channels).length.equals(2);
+      check(delays).deepEquals([const Duration(milliseconds: 10)]);
+      check(channels.last.decodedSent).deepEquals([
+        {'type': 'auth', 'token': 'renewed-jwt'},
+        {'type': 'subscribe', 'path': '/workspace/'},
+      ]);
     });
   });
 

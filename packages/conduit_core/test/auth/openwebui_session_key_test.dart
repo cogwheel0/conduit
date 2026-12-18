@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -77,6 +78,39 @@ void main() {
         legacyToken(user: 'user-1', exp: 1),
       ),
     ).isTrue();
+
+    // What a holder that read the first token uses now: the renewal, never
+    // another session's token, and never an earlier one.
+    check(latestOfSession(first, renewed)).equals(renewed);
+    check(latestOfSession(renewed, first)).equals(renewed);
+    check(
+      latestOfSession(first, sessionToken(user: 'user-1', session: 'other')),
+    ).equals(first);
+    check(latestOfSession(first, null)).equals(first);
+
+    // The auth state's every publication goes through this: an earlier
+    // token of the session in use keeps the later one, and nothing else of
+    // what is published changes.
+    const signedIn = AuthState(status: AuthStatus.authenticated);
+    final kept = withoutEarlierSessionToken(
+      current: signedIn.copyWith(token: renewed),
+      next: signedIn.copyWith(token: first, error: 'published'),
+    );
+    check(kept.token).equals(renewed);
+    check(kept.error).equals('published');
+    final another = sessionToken(user: 'user-1', session: 'session-b');
+    check(
+      withoutEarlierSessionToken(
+        current: signedIn.copyWith(token: renewed),
+        next: signedIn.copyWith(token: another),
+      ).token,
+    ).equals(another);
+    check(
+      withoutEarlierSessionToken(
+        current: signedIn.copyWith(token: first),
+        next: signedIn.copyWith(token: renewed),
+      ).token,
+    ).equals(renewed);
   });
 
   test('an owner marker written before a renewal matches after it, and one '

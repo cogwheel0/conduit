@@ -118,11 +118,15 @@ String? buildSessionScopedImageCacheKey({
   if (!imageUrlIsServerOrigin(api.serverConfig.url, url)) {
     return null;
   }
+  final headers = _stableImageHeaderDigest(
+    effectiveHeaders,
+    managedToken: api.authToken,
+  );
   final digest = sha256.convert(
     utf8.encode(
       'conduit-auth-image-v3\u0000$url\u0000'
       '${_imageCacheOwnerDigest(api)}\u0000'
-      '${_stableImageHeaderDigest(effectiveHeaders)}',
+      '$headers',
     ),
   );
   return 'conduit-auth-image-$digest';
@@ -209,7 +213,10 @@ String _buildExplicitHeaderImageCacheKey({
 /// Returns a deterministic, privacy-safe identity for the exact headers that
 /// affect an image response. Header names are case-insensitive and map order is
 /// irrelevant; raw bearer, cookie, and tenant values never enter cache keys.
-String _stableImageHeaderDigest(Map<String, String>? headers) {
+String _stableImageHeaderDigest(
+  Map<String, String>? headers, {
+  String? managedToken,
+}) {
   if (headers == null || headers.isEmpty) {
     return sha256.convert(const <int>[]).toString();
   }
@@ -218,7 +225,7 @@ String _stableImageHeaderDigest(Map<String, String>? headers) {
           .map(
             (entry) => (
               name: entry.key.toLowerCase(),
-              value: _sessionHeaderValue(entry.key, entry.value),
+              value: _sessionHeaderValue(entry.key, entry.value, managedToken),
             ),
           )
           .toList(growable: false)
@@ -239,14 +246,19 @@ String _stableImageHeaderDigest(Map<String, String>? headers) {
   return sha256.convert(utf8.encode(canonical.toString())).toString();
 }
 
-/// A bearer as its session ([openWebUiSessionKey]), so a token renewed for
-/// the session keeps an image's key; any other header as it is.
-String _sessionHeaderValue(String name, String value) {
-  if (name.toLowerCase() != 'authorization' || !value.startsWith('Bearer ')) {
+/// The app's own Open WebUI bearer ([managedToken], the active account's,
+/// sent to its own server) as its session ([openWebUiSessionKey]), so a
+/// token renewed for that session keeps an image's key. Any other header,
+/// another bearer included, is kept exactly: credentials something else
+/// supplied are not taken as interchangeable.
+String _sessionHeaderValue(String name, String value, String? managedToken) {
+  if (managedToken == null ||
+      managedToken.isEmpty ||
+      name.toLowerCase() != 'authorization' ||
+      value != 'Bearer $managedToken') {
     return value;
   }
-  final token = value.substring('Bearer '.length);
-  return 'Bearer ${openWebUiSessionKey(token) ?? token}';
+  return 'Bearer ${openWebUiSessionKey(managedToken) ?? managedToken}';
 }
 
 String _buildFailClosedImageCacheKey(String url) {
