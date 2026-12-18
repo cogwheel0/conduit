@@ -337,18 +337,28 @@ void main() {
   test('a port watches the tab made for it while it is still there, else '
       'makes one there, without listing tabs', () async {
     // Open Terminal 0.19 has no tab listing; a tab is asked for by its id.
-    for (final (known, url, status, methods) in [
-      ('t3', 'http://localhost:5173/docs', 200, ['GET', 'PATCH']),
+    for (final (known, url, status, mode, methods) in [
+      ('t3', 'http://localhost:5173/docs', 200, 'chrome', ['GET', 'PATCH']),
       // Gone elsewhere, or only mentioning the port: a new tab.
       (
         't3',
         'https://evil.example/http://localhost:5173/',
         200,
+        'chrome',
         ['GET', 'POST', 'PATCH'],
       ),
-      ('t3', 'http://localhost:51730/', 200, ['GET', 'POST', 'PATCH']),
-      ('t3', '', 404, ['GET', 'POST', 'PATCH']),
-      (null, '', 200, ['POST', 'PATCH']),
+      (
+        't3',
+        'http://localhost:51730/',
+        200,
+        'chrome',
+        ['GET', 'POST', 'PATCH'],
+      ),
+      ('t3', '', 404, 'chrome', ['GET', 'POST', 'PATCH']),
+      (null, '', 200, 'chrome', ['POST', 'PATCH']),
+      // Its activation still answers a proxy: unavailable, and kept, since
+      // the tab may be in use.
+      ('t3', 'http://localhost:5173/', 200, 'proxy', ['GET', 'PATCH']),
     ]) {
       requests.clear();
       respond = (request) async {
@@ -360,10 +370,17 @@ void main() {
         final made = request.method == 'POST';
         request.response.write(
           '{"id":"${made ? 'new-tab' : 't3'}","url":"$url",'
-          '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
+          '"token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"${request.method == 'PATCH' ? mode : 'chrome'}"}',
         );
       };
-      final connection = await service.openBrowserAt(5173, known: known);
+      final opening = service.openBrowserAt(5173, known: known);
+      if (mode == 'proxy') {
+        await expectLater(opening, throwsA(isA<ComputerBrowserUnavailable>()));
+        expect(requests.map((request) => request.method), methods);
+        continue;
+      }
+      final connection = await opening;
       expect(requests.map((request) => request.method), methods, reason: url);
       final post = requests.where((request) => request.method == 'POST');
       if (post.isEmpty) {
@@ -371,26 +388,6 @@ void main() {
       } else {
         expect(post.single.data, {'url': 'http://localhost:5173/'});
       }
-    }
-  });
-
-  test("a port's tab that activation leaves in proxy mode is unavailable, "
-      'whichever way it was found', () async {
-    for (final known in ['t3', null]) {
-      requests.clear();
-      respond = (request) async =>
-          request.response.write(switch (request.method) {
-            'DELETE' => '{}',
-            // Activation still answers a proxy: Chrome did not start.
-            _ =>
-              '{"id":"t3","url":"http://localhost:5173/","token":"synthetic-ticket",'
-                  '"chrome_available":true,"mode":"proxy"}',
-          });
-      await expectLater(
-        service.openBrowserAt(5173, known: known),
-        throwsA(isA<ComputerBrowserUnavailable>()),
-        reason: '$known',
-      );
     }
   });
 

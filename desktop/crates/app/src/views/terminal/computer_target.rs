@@ -52,22 +52,25 @@ impl ComputerTarget {
     }
 
     /// `computer.open` of `surface`: a browser tab to select (`tab`), a new
-    /// one, or else the tab at `port`. The daemon refuses a port beside a
-    /// tab or on the desktop, so it goes only alone. With none of those a
-    /// pane's window asks again for the tab it `shown` last: its browser has
-    /// no current tab to find without a listing.
+    /// one, or else what the window's `browser` remembers: a pane's port
+    /// still to show, then the tab it showed last (its browser has no current
+    /// tab to find without a listing). The daemon refuses a port beside a tab
+    /// or on the desktop, so it goes only alone.
     pub fn open(
         &self,
         surface: ComputerSurfaceKind,
         tab: Option<String>,
         new_tab: bool,
-        port: Option<u16>,
-        shown: Option<String>,
+        browser: &BrowserMemory,
     ) -> ComputerOpen {
-        let browser = surface == ComputerSurfaceKind::Browser;
-        let port = port.filter(|_| browser && tab.is_none() && !new_tab);
+        let on_browser = surface == ComputerSurfaceKind::Browser;
+        let port = browser
+            .port
+            .filter(|_| on_browser && tab.is_none() && !new_tab);
         let tab = match self {
-            Self::Terminal(_) if browser && !new_tab && port.is_none() => tab.or(shown),
+            Self::Terminal(_) if on_browser && !new_tab && port.is_none() => {
+                tab.or_else(|| browser.shown.clone())
+            }
             _ => tab,
         };
         ComputerOpen {
@@ -81,52 +84,110 @@ impl ComputerTarget {
     }
 }
 
+/// What a window's browser opens again (Retry, Reconnect, a surface
+/// switch): a pane's port until its tab is live, since the user may then
+/// take the tab elsewhere, on or off the port; then the tab shown last,
+/// until it is closed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BrowserMemory {
+    port: Option<u16>,
+    shown: Option<String>,
+}
+
+impl BrowserMemory {
+    /// A window opened for `port` (a click on a port row), or for none.
+    pub fn for_port(port: Option<u16>) -> Self {
+        Self { port, shown: None }
+    }
+
+    /// A click on a port row: its tab is what to show.
+    pub fn click(&mut self, port: u16) {
+        self.port = Some(port);
+    }
+
+    /// `tab` is live: the port's request is answered.
+    pub fn showing(&mut self, tab: String) {
+        self.port = None;
+        self.shown = Some(tab);
+    }
+
+    /// The user picked another tab, or a new one.
+    pub fn chose(&mut self) {
+        self.port = None;
+    }
+
+    /// `tab` was closed; `on_screen`: it was the one shown.
+    pub fn closed(&mut self, tab: &str, on_screen: bool) {
+        if on_screen {
+            self.port = None;
+        }
+        if self.shown.as_deref() == Some(tab) {
+            self.shown = None;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use ComputerSurfaceKind::{Browser, Desktop};
 
+    fn at_port(port: u16) -> BrowserMemory {
+        BrowserMemory::for_port(Some(port))
+    }
+
     /// A port goes alone, to the browser: the daemon refuses it beside a tab
     /// to select or make, and on the desktop.
     #[test]
     fn a_port_is_asked_for_only_alone_and_in_the_browser() {
         let pane = ComputerTarget::Terminal("h1".into());
-        let open = pane.open(Browser, None, false, Some(5173), None);
+        let open = pane.open(Browser, None, false, &at_port(5173));
         assert_eq!(open.port, Some(5173));
         assert_eq!(open.terminal_handle.as_deref(), Some("h1"));
         assert_eq!(open.chat_id, "");
         for open in [
-            pane.open(Browser, Some("tab-2".into()), false, Some(5173), None),
-            pane.open(Browser, None, true, Some(5173), None),
-            pane.open(Desktop, None, false, Some(5173), None),
+            pane.open(Browser, Some("tab-2".into()), false, &at_port(5173)),
+            pane.open(Browser, None, true, &at_port(5173)),
+            pane.open(Desktop, None, false, &at_port(5173)),
         ] {
             assert_eq!(open.port, None, "{open:?}");
         }
     }
 
-    /// A pane's window opens again the tab it showed last (Reconnect,
-    /// Retry), not the browser's current one, which needs a listing; its
-    /// port, a new tab or a tab it names go first, and a chat's window
-    /// still finds the current tab.
+    /// A port's open is asked for again until its tab is live (Retry after
+    /// a failure); then the window opens the tab it showed again, wherever
+    /// the user took it, not a new one at the port; once that tab is closed,
+    /// it names nothing, and the daemon answers an empty browser.
+    #[test]
+    fn a_ports_request_ends_once_its_tab_is_live() {
+        let pane = ComputerTarget::Terminal("h1".into());
+        let mut browser = at_port(5173);
+        assert_eq!(pane.open(Browser, None, false, &browser).port, Some(5173));
+        browser.showing("tab-7".into());
+        let again = pane.open(Browser, None, false, &browser);
+        assert_eq!((again.port, again.tab_id.as_deref()), (None, Some("tab-7")));
+        browser.closed("tab-7", true);
+        let empty = pane.open(Browser, None, false, &browser);
+        assert_eq!((empty.port, empty.tab_id), (None, None));
+    }
+
+    /// A pane's window opens again the tab it showed last, not the
+    /// browser's current one, which needs a listing; a new tab or a tab it
+    /// names go first, and a chat's window still finds the current tab.
     #[test]
     fn a_panes_window_opens_its_shown_tab_again() {
         let pane = ComputerTarget::Terminal("h1".into());
-        let shown = || Some("tab-7".to_string());
+        let mut shown = BrowserMemory::default();
+        shown.showing("tab-7".into());
         assert_eq!(
-            pane.open(Browser, None, false, None, shown())
-                .tab_id
-                .as_deref(),
+            pane.open(Browser, None, false, &shown).tab_id.as_deref(),
             Some("tab-7")
         );
-        assert_eq!(
-            pane.open(Browser, None, false, Some(5173), shown()).tab_id,
-            None
-        );
-        assert_eq!(pane.open(Browser, None, true, None, shown()).tab_id, None);
-        assert_eq!(pane.open(Desktop, None, false, None, shown()).tab_id, None);
+        assert_eq!(pane.open(Browser, None, true, &shown).tab_id, None);
+        assert_eq!(pane.open(Desktop, None, false, &shown).tab_id, None);
         let chat = ComputerTarget::Chat("chat-1".into());
-        assert_eq!(chat.open(Browser, None, false, None, shown()).tab_id, None);
+        assert_eq!(chat.open(Browser, None, false, &shown).tab_id, None);
     }
 
     /// Only a chat's own response drives its screen: a pane's has none, even

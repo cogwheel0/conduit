@@ -287,8 +287,10 @@ impl TerminalPane {
 
     /// Attaches to the server (again), then connects, lists and watches.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
+        // The handle it replaces can still reach the machine, Computer
+        // included, in a daemon that outlived the reconnect: let it go.
         if let Some(old) = self.handle().map(str::to_string) {
-            super::computer::close_terminal(&old, cx);
+            self.retire(old, cx);
         }
         self.generation += 1;
         let generation = self.generation;
@@ -964,15 +966,20 @@ impl TerminalPane {
         let label = cx.l10n().terminal_disconnected_status();
         self.console.update(cx, |c, cx| c.disconnect(&label, cx));
         if let Some(handle) = self.handle().map(str::to_string) {
-            super::computer::close_terminal(&handle, cx);
-            let rpc = self.stores.connection.read(cx).rpc();
-            let call = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
-            cx.background_executor()
-                .spawn(async move {
-                    let _ = call.await;
-                })
-                .detach();
+            self.retire(handle, cx);
         }
+    }
+
+    /// Closes `handle`'s Computer window and lets the daemon's handle go.
+    fn retire(&self, handle: String, cx: &mut Context<Self>) {
+        super::computer::close_terminal(&handle, cx);
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
+        cx.background_executor()
+            .spawn(async move {
+                let _ = call.await;
+            })
+            .detach();
     }
 }
 

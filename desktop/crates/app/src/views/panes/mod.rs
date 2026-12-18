@@ -788,6 +788,48 @@ mod tests {
     use crate::stores::layout::LayoutStore;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    /// A pane that attaches again lets the handle it replaces go: in a
+    /// daemon that outlived the reconnect, that handle could still reach the
+    /// machine and its Computer.
+    #[gpui_kit::test]
+    fn attaching_again_lets_the_replaced_handle_go(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        for handle in ["handle-first", "handle-second"] {
+            daemon.once::<methods::TerminalAttach>(Ok(TerminalAttached {
+                handle: handle.into(),
+                cwd: "/".into(),
+                supported: false,
+                ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
+            }));
+        }
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let layout = cx.new(|_| LayoutStore::load(scratch.join("layout.json")));
+        let (area, vcx) =
+            cx.add_window_view(move |window, cx| AreaPane::new(stores, layout, window, cx));
+        let pane = vcx.update(|window, cx| area.update(cx, |a, cx| a.terminal("box", window, cx)));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TerminalDetach>().is_empty());
+
+        pane.update(vcx, |p, cx| p.attach(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TerminalDetach>(),
+            vec![serde_json::json!({"handle": "handle-first"})]
+        );
+        assert_eq!(
+            pane.read_with(vcx, |p, _| p.handle().map(str::to_string)),
+            Some("handle-second".into())
+        );
+    }
+
     /// A port row opens what the daemon says: a preview where the server has
     /// its port proxy (Open WebUI before 0.14.2, or a direct terminal), and
     /// nothing for a machine whose server opens ports only in its own

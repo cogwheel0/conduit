@@ -27,6 +27,7 @@ void main() {
   late ProviderContainer container;
   late TerminalsService terminals;
   late ComputerRpcService computer;
+  late Object account;
 
   /// [cached]: the version the app's saved config answers before the
   /// server is read again; [_same] for [version], [_none] for nothing saved.
@@ -43,7 +44,7 @@ void main() {
       authToken: 'token-a',
     );
     addTearDown(api.dispose);
-    final account = Object();
+    account = Object();
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
@@ -198,6 +199,12 @@ void main() {
       await terminals.detach(handle);
       await ended(detached);
 
+      // The service stopping ends what it opened.
+      final other = ComputerRpcService(container, terminals: terminals);
+      final stopped = await other.open(port(await attach()));
+      await other.dispose();
+      await ended(stopped);
+
       // Detached while its tab is being made: nothing is published.
       final late = await attach();
       final hold = server.holdCreate();
@@ -208,12 +215,8 @@ void main() {
       await check(open).throws<RpcError>(
         (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
       );
-
-      // The service stopping ends what it opened.
-      final other = ComputerRpcService(container, terminals: terminals);
-      final stopped = await other.open(port(await attach()));
-      await other.dispose();
-      await ended(stopped);
+      // The tab it made has no view: it is closed again.
+      check(server.closed).deepEquals(['tab-new']);
     },
   );
 
@@ -234,6 +237,85 @@ void main() {
     check(server.created).length.equals(1);
     check(views.map((v) => v.tabId).toSet()).deepEquals({'tab-new'});
   });
+
+  test('an open waiting behind another sends nothing once its account or '
+      'pane has gone, and a tab made for a gone pane is closed', () async {
+    for (final (lost, code, after) in [
+      (
+        'account',
+        ConduitErrorCodes.sessionExpired,
+        // The first's activation; nothing more goes to the last account.
+        ['browser/sessions/tab-new'],
+      ),
+      (
+        'pane',
+        ConduitErrorCodes.notFound,
+        // The first's activation, then its new tab closed again.
+        ['browser/sessions/tab-new', 'browser/sessions/tab-new'],
+      ),
+    ]) {
+      await start(version: '0.14.2');
+      final handle = await attach();
+      final request = ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+        port: 5173,
+      );
+      final hold = server.holdCreate();
+      final first = computer.open(request);
+      final second = computer.open(request);
+      await server.createAsked.future;
+      if (lost == 'account') {
+        account = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        container.read(openWebUiAuthSessionEpochProvider);
+      } else {
+        await terminals.detach(handle);
+      }
+      final asked = server.browserRequests.length;
+      hold.complete();
+      await Future.wait([
+        check(first).throws<RpcError>(),
+        check(second)
+            .throws<RpcError>((e) => e.has((e) => e.code, 'code').equals(code)),
+      ]);
+      check(
+        because: lost,
+        server.browserRequests.skip(asked),
+      ).deepEquals(after);
+      check(
+        because: lost,
+        server.closed,
+      ).deepEquals(lost == 'pane' ? ['tab-new'] : <String>[]);
+    }
+  });
+
+  test(
+    "a pane's tab the machine no longer has opens an empty browser",
+    () async {
+      await start(version: '0.14.2');
+      final handle = await attach();
+      final made = await computer.open(
+        ComputerOpen(
+          terminalHandle: handle,
+          surface: ComputerSurfaceKind.browser,
+          newTab: true,
+        ),
+      );
+      await computer.closeTab(
+        ComputerTabRef(terminalHandle: handle, tabId: made.tabId!),
+      );
+      // Retry or Reconnect names the tab it showed last.
+      final again = await computer.open(
+        ComputerOpen(
+          terminalHandle: handle,
+          surface: ComputerSurfaceKind.browser,
+          tabId: made.tabId,
+        ),
+      );
+      check(again.state).equals(ComputerViewState.empty);
+    },
+  );
 
   test('a port open that names no valid port or terminal asks nothing of '
       'the machine', () async {
@@ -329,12 +411,15 @@ final class _Server {
   /// The paths of the requests to the machine's browser.
   final List<String> browserRequests = <String>[];
 
-  /// Asked once a tab is being made.
-  final Completer<void> createAsked = Completer<void>();
+  /// Asked once a tab is being made, since the last [holdCreate].
+  Completer<void> createAsked = Completer<void>();
   Completer<void>? _createHold;
 
   /// Holds the making of tabs until the returned completer completes.
-  Completer<void> holdCreate() => _createHold = Completer<void>();
+  Completer<void> holdCreate() {
+    createAsked = Completer<void>();
+    return _createHold = Completer<void>();
+  }
 
   String get url => 'http://127.0.0.1:${_http.port}';
 

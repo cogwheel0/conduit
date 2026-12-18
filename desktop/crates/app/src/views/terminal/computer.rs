@@ -40,7 +40,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 use serde_json::{Value, json};
 
-use super::computer_target::ComputerTarget;
+use super::computer_target::{BrowserMemory, ComputerTarget};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
@@ -226,12 +226,8 @@ impl Global for OpenComputer {}
 pub struct ComputerWindow {
     stores: Stores,
     target: ComputerTarget,
-    /// A pane's listening port to show: the browser tab at it, until another
-    /// tab is chosen.
-    port: Option<u16>,
-    /// The browser tab last shown live, until it is closed: a pane's window
-    /// opens it again (Reconnect, Retry) without a tab listing.
-    shown: Option<String>,
+    /// What the browser opens again: a pane's port, then the tab shown.
+    browser: BrowserMemory,
     status: ComputerStatus,
     surface: ComputerSurfaceKind,
     view: Option<ComputerView>,
@@ -305,9 +301,7 @@ impl ComputerWindow {
         self.audio_available = false;
         self.audio_on = false;
         cx.notify();
-        let request = self
-            .target
-            .open(self.surface, tab, new_tab, self.port, self.shown.clone());
+        let request = self.target.open(self.surface, tab, new_tab, &self.browser);
         let activating = request.tab_id.is_some();
         let rpc = self.rpc(cx);
         let call = rpc.call::<methods::ComputerOpen>(&request);
@@ -345,8 +339,8 @@ impl ComputerWindow {
     /// `activated`: the open named its tab, which selecting activates.
     fn adopt(&mut self, view: ComputerView, activated: bool, cx: &mut Context<Self>) {
         self.phase = view_phase(view.state, activated);
-        if self.phase == Phase::Connecting && view.tab_id.is_some() {
-            self.shown = view.tab_id.clone();
+        if let (Phase::Connecting, Some(tab)) = (&self.phase, &view.tab_id) {
+            self.browser.showing(tab.clone());
         }
         self.url = view.url.clone();
         self.title = view.title.clone();
@@ -538,7 +532,7 @@ impl ComputerWindow {
 
     /// Shows a pane's listening `port`: the browser tab at it.
     fn show_port(&mut self, port: u16, cx: &mut Context<Self>) {
-        self.port = Some(port);
+        self.browser.click(port);
         self.surface = ComputerSurfaceKind::Browser;
         self.open_surface(None, false, cx);
     }
@@ -593,11 +587,11 @@ impl ComputerWindow {
     fn run_tabs(&mut self, command: &ComputerTabsMenu, cx: &mut Context<Self>) {
         match command {
             ComputerTabsMenu::Select(id) => {
-                self.port = None;
+                self.browser.chose();
                 self.open_surface(Some(id.clone()), false, cx)
             }
             ComputerTabsMenu::New => {
-                self.port = None;
+                self.browser.chose();
                 self.open_surface(None, true, cx)
             }
             ComputerTabsMenu::Refresh => self.load_tabs(cx),
@@ -606,12 +600,7 @@ impl ComputerWindow {
                     .rpc(cx)
                     .call::<methods::ComputerCloseTab>(&self.target.tab_ref(id.clone()));
                 let closing_shown = self.view.as_ref().and_then(|v| v.tab_id.as_ref()) == Some(id);
-                if closing_shown {
-                    self.port = None;
-                }
-                if self.shown.as_ref() == Some(id) {
-                    self.shown = None;
-                }
+                self.browser.closed(id, closing_shown);
                 self._tasks.push(cx.spawn(async move |this, cx| {
                     let _ = call.await;
                     this.update(cx, |w, cx| {
@@ -1301,8 +1290,7 @@ fn open_target(
             let mut w = ComputerWindow {
                 stores: stores.clone(),
                 target: target.clone(),
-                port,
-                shown: None,
+                browser: BrowserMemory::for_port(port),
                 status,
                 surface: preferred,
                 view: None,

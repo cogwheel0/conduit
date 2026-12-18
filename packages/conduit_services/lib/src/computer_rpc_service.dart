@@ -240,11 +240,15 @@ final class ComputerRpcService {
         state: ComputerViewState.empty,
       );
     }
+    // A tab this open made for a port, undone if its view is not published.
+    String? made;
     final ComputerConnection? connection;
     try {
       connection = await _guard<ComputerConnection?>(() {
         final port = request.port;
-        if (port != null) return _openPort(service, request, port);
+        if (port != null) {
+          return _openPort(account, service, request, port, (id) => made = id);
+        }
         if (surface == ComputerSurface.browser && request.newTab) {
           return service.createBrowserTab();
         }
@@ -259,6 +263,20 @@ final class ComputerRpcService {
       return ComputerView(
         surface: request.surface,
         state: ComputerViewState.browserUnavailable,
+      );
+    } on RpcError catch (error) {
+      // A pane's window names the tab it showed last (Reconnect, Retry); once
+      // the machine no longer has it, its browser is empty, where New Tab
+      // makes one, rather than failing on every retry.
+      if (error.code != ConduitErrorCodes.notFound ||
+          (request.terminalHandle?.trim().isEmpty ?? true) ||
+          (request.tabId?.trim().isEmpty ?? true)) {
+        rethrow;
+      }
+      _requireSession(account);
+      return ComputerView(
+        surface: request.surface,
+        state: ComputerViewState.empty,
       );
     }
     _requireSession(account);
@@ -294,6 +312,7 @@ final class ComputerRpcService {
     if (terminal.isNotEmpty &&
         !(_terminals?.whileAttached(terminal, () => close(handle)) ?? false)) {
       await relay.close();
+      await _undo(service, request, made);
       throw const RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no such terminal handle',
@@ -326,9 +345,11 @@ final class ComputerRpcService {
   /// time: an open that starts while another is under way waits for it, and
   /// then watches the tab it made instead of making another.
   Future<ComputerConnection> _openPort(
+    Object account,
     ComputerService service,
     ComputerOpen request,
     int port,
+    void Function(String tab) made,
   ) async {
     final key = _portKey(request);
     final before = _portOpens[key];
@@ -336,16 +357,41 @@ final class ComputerRpcService {
     _portOpens[key] = done.future;
     try {
       await before;
-      final connection = await service.openBrowserAt(
-        port,
-        known: _portTabs[key],
-      );
+      // Decided when it is sent: nothing goes to the machine once another
+      // account is in use, the service has stopped, or the pane has gone.
+      _requireSession(account);
+      final handle = request.terminalHandle?.trim() ?? '';
+      if (handle.isNotEmpty) _terminals?.computerTarget(handle);
+      final known = _portTabs[key];
+      final connection = await service.openBrowserAt(port, known: known);
       final tab = connection.browserSession?.id;
-      if (tab != null) _portTabs[key] = tab;
+      if (tab != null) {
+        _portTabs[key] = tab;
+        if (tab != known) made(tab);
+      }
       return connection;
     } finally {
       done.complete();
       if (identical(_portOpens[key], done.future)) _portOpens.remove(key);
+    }
+  }
+
+  /// Closes [made], the tab an open made for a port, when its view is not
+  /// published because its pane went meanwhile; the account is still the
+  /// one it was made under. A tab found again is never closed: it may be in
+  /// use.
+  Future<void> _undo(
+    ComputerService service,
+    ComputerOpen request,
+    String? made,
+  ) async {
+    if (made == null) return;
+    final key = _portKey(request);
+    if (_portTabs[key] == made) _portTabs.remove(key);
+    try {
+      await service.closeBrowserTab(made);
+    } on Object {
+      // The machine keeps it until it closes idle tabs.
     }
   }
 
