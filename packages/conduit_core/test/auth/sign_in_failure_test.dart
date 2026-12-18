@@ -49,16 +49,11 @@ void main() {
     check(words).equals(kTailscaleNotConnectedMessage);
     check(classifySignInFailure('Exception: $words'))
         .equals(SignInFailure.tailscaleAlwaysNotConnected);
+    check(classifySignInFailure('Exception: $kTailscaleNotInBuildMessage'))
+        .equals(SignInFailure.tailscaleAlwaysNotInBuild);
     // A tailnet address set to Automatic: a server out of reach, as before.
     check(safeLoginFailureMessage(refused(always: false)))
         .equals(signInUnreachableMessage);
-  });
-
-  test('reads a sign-in refused for a server set to Always', () {
-    check(classifySignInFailure('Exception: $kTailscaleNotConnectedMessage'))
-        .equals(SignInFailure.tailscaleAlwaysNotConnected);
-    check(classifySignInFailure('Exception: $kTailscaleNotInBuildMessage'))
-        .equals(SignInFailure.tailscaleAlwaysNotInBuild);
   });
 
   test('a refusal or a code wins over a word about the connection', () {

@@ -1,13 +1,13 @@
+import 'dart:async';
+
 import 'package:riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReleasesProvider;
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 
 /// Riverpod's default retries for a host's container, except a read
-/// Tailscale refused (#1860): nothing changes until Tailscale lets it go,
-/// and then [readAgainOnTailscaleRelease] reads it again, so a retry would
+/// Tailscale refused (#1860): nothing changes until the router would let it
+/// go, and then [TailscaleRefusedReads] reads it again, so a retry would
 /// only hold back the refusal (about 42 s of them).
 Duration? retryUnlessTailscaleRefused(int retryCount, Object error) {
   if (tailscaleRefusalIn(error) != null) return null;
@@ -15,10 +15,37 @@ Duration? retryUnlessTailscaleRefused(int retryCount, Object error) {
 }
 
 /// A host's providers whose last build Tailscale refused (#1860). They are
-/// not retried ([retryUnlessTailscaleRefused], and the daemon's own rule);
-/// [readAgainOnTailscaleRelease] reads them again when the refusal lifts.
+/// not retried ([retryUnlessTailscaleRefused], and the daemon's own rule).
+/// Each is read again as soon as the router would let its refused request
+/// go, whatever let it: the node ready, the built-in switch off, the
+/// server's routing changed or the server removed, the saved servers read.
+/// The router announces every such change ([TailscaleRouter.changes]).
 final class TailscaleRefusedReads extends ProviderObserver {
-  final Set<ProviderBase<Object?>> _refused = {};
+  TailscaleRefusedReads({TailscaleRouter? router})
+    : _router = router ?? TailscaleRouter.instance;
+
+  final TailscaleRouter _router;
+  final Map<ProviderBase<Object?>, TailscaleRouteRefused> _refused = {};
+  ProviderContainer? _container;
+  StreamSubscription<void>? _changes;
+
+  /// Reads [container]'s refused providers again as they may go.
+  void readAgainIn(ProviderContainer container) {
+    _container = container;
+    _changes = _router.changes.listen((_) => _readAgain());
+  }
+
+  @override
+  void didUpdateProvider(
+    ProviderObserverContext context,
+    Object? previousValue,
+    Object? newValue,
+  ) {
+    // An error is told to providerDidFail next; anything else is a read
+    // that went, or one under way.
+    if (newValue is AsyncError || newValue is AsyncLoading) return;
+    _refused.remove(context.provider);
+  }
 
   @override
   void providerDidFail(
@@ -26,24 +53,50 @@ final class TailscaleRefusedReads extends ProviderObserver {
     Object error,
     StackTrace stackTrace,
   ) {
-    if (tailscaleRefusalIn(error) != null) _refused.add(context.provider);
+    final refusal = tailscaleRefusalIn(error);
+    if (refusal == null) {
+      _refused.remove(context.provider);
+      return;
+    }
+    _refused[context.provider] = refusal;
+    // What lets it go may have come while the refused read was on its way.
+    if (refusal.uri != null && _goes(refusal)) scheduleMicrotask(_readAgain);
   }
 
   @override
   void didUnmountProvider(ProviderObserverContext context) =>
       _refused.remove(context.provider);
-}
 
-/// Reads [reads]' refused providers again each time Tailscale lets refused
-/// requests go: the node ready, or the built-in switch turned off.
-void readAgainOnTailscaleRelease(
-  ProviderContainer container,
-  TailscaleRefusedReads reads,
-) {
-  container.listen<int>(tailscaleReleasesProvider, (previous, next) {
-    if (previous == null || next <= previous) return;
-    final refused = reads._refused.toList();
-    reads._refused.clear();
-    refused.forEach(container.invalidate);
-  });
+  @override
+  void didDisposeProviderContainer(ProviderContainer container) {
+    if (!identical(container, _container)) return;
+    unawaited(_changes?.cancel());
+    _refused.clear();
+  }
+
+  /// Whether the router would now let [refusal]'s request go, decided as
+  /// that request was: a pending refusal had not waited for the node.
+  bool _goes(TailscaleRouteRefused refusal) {
+    final uri = refusal.uri;
+    if (uri == null) return true;
+    return _router.decide(
+          uri,
+          explicitOverride: refusal.routing,
+          waited: !refusal.pending,
+        )
+        is! TailscaleRefusedRoute;
+  }
+
+  void _readAgain() {
+    final container = _container;
+    if (container == null) return;
+    final going = [
+      for (final MapEntry(key: provider, value: refusal) in _refused.entries)
+        if (_goes(refusal)) provider,
+    ];
+    for (final provider in going) {
+      _refused.remove(provider);
+      container.invalidate(provider);
+    }
+  }
 }

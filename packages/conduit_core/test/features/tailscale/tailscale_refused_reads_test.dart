@@ -1,21 +1,75 @@
 /// A read a host's providers made while Tailscale refused it (#1860): not
-/// retried, since nothing changes until Tailscale lets it go, and read again
-/// then. The phone's container takes [retryUnlessTailscaleRefused]; the
-/// daemon's has a rule of its own.
+/// retried, since nothing changes until the router would let its request
+/// go, and read again as soon as it would, whatever changed. The phone's
+/// container takes [retryUnlessTailscaleRefused]; the daemon's has a rule of
+/// its own.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-final class _Releases extends TailscaleReleases {
-  @override
-  int build() => 0;
+const _server = 'https://ai.internal.lan';
+const _other = 'https://other.internal.lan';
+const _tailnet = 'https://100.101.102.103';
 
-  void release() => state++;
+const _on = TailscaleConfig(enabled: true);
+const _signedOut = TailscaleStatus(state: TailscaleConnectionState.needsLogin);
+const _connected = TailscaleStatus(
+  state: TailscaleConnectionState.connected,
+  proxyPort: 54321,
+  proxyUsername: 'u-session',
+  proxyPassword: 'p-secret',
+);
+
+final class _Address extends Notifier<String> {
+  @override
+  String build() => _server;
+
+  void go(String url) => state = url;
+}
+
+/// A container whose reads go through [router], as a host's do.
+final class _Bench {
+  _Bench(this.router) {
+    container = ProviderContainer(
+      observers: [reads],
+      retry: retryUnlessTailscaleRefused,
+    );
+    reads.readAgainIn(container);
+    addTearDown(container.dispose);
+  }
+
+  final TailscaleRouter router;
+  late final reads = TailscaleRefusedReads(router: router);
+  late final ProviderContainer container;
+  final address = NotifierProvider<_Address, String>(_Address.new);
+  final Map<String, int> builds = {};
+
+  /// A read of [address], counted, that fails as its request does; its
+  /// failure reported only once [gate] opens, when there is one.
+  FutureProvider<String> read({Future<void>? gate}) {
+    final provider = FutureProvider<String>((ref) async {
+      final url = ref.watch(address);
+      builds[url] = (builds[url] ?? 0) + 1;
+      Object? refusal;
+      try {
+        router.findProxyForUri(Uri.parse('$url/api/models'));
+      } on TailscaleRouteRefused catch (error) {
+        refusal = error;
+      }
+      if (gate != null) await gate;
+      if (refusal != null) throw refusal;
+      return url;
+    });
+    container.listen(provider, (_, _) {});
+    return provider;
+  }
 }
 
 void main() {
@@ -31,42 +85,122 @@ void main() {
         .equals(ProviderContainer.defaultRetry(0, Exception('offline')));
   });
 
-  test('a read Tailscale refused is read again when it lets requests go, '
-      'and one that did not fail is left alone', () async {
-    final reads = TailscaleRefusedReads();
-    final container = ProviderContainer(
-      observers: [reads],
-      retry: retryUnlessTailscaleRefused,
-      overrides: [tailscaleReleasesProvider.overrideWith(_Releases.new)],
-    );
-    addTearDown(container.dispose);
-    readAgainOnTailscaleRelease(container, reads);
+  group('a refused read is read again as soon as its request would go', () {
+    late TailscaleRouter router;
+    late _Bench bench;
 
-    var models = 0;
-    var notes = 0;
-    final modelsProvider = FutureProvider<int>((ref) async {
-      models++;
-      if (models == 1) throw refused;
-      return models;
+    void saved(String url, ServerTailscaleRouting routing) =>
+        router.setServerOverrides([(url: url, routing: routing)]);
+
+    setUp(() {
+      router = TailscaleRouter()..updateState(config: _on, status: _signedOut);
+      bench = _Bench(router);
     });
-    final notesProvider = FutureProvider<int>((ref) async => ++notes);
-    container
-      ..listen(modelsProvider, (_, _) {})
-      ..listen(notesProvider, (_, _) {});
 
-    await check(container.read(modelsProvider.future)).throws<Object>();
-    await container.read(notesProvider.future);
-    check(models).equals(1);
+    Future<FutureProvider<String>> refusedRead({Future<void>? gate}) async {
+      final provider = bench.read(gate: gate);
+      await pumpEventQueue();
+      return provider;
+    }
 
-    (container.read(tailscaleReleasesProvider.notifier) as _Releases).release();
-    await pumpEventQueue();
+    final lettingGo = <String, void Function()>{
+      'Tailscale connects': () =>
+          router.updateState(config: _on, status: _connected),
+      'its routing changes to Automatic': () =>
+          saved(_server, ServerTailscaleRouting.auto),
+      'its routing changes to Direct only': () =>
+          saved(_server, ServerTailscaleRouting.never),
+      'the server is removed': () => router.setServerOverrides([]),
+    };
+    for (final MapEntry(key: change, value: apply) in lettingGo.entries) {
+      test('when $change', () async {
+        saved(_server, ServerTailscaleRouting.always);
+        final provider = await refusedRead();
+        check(bench.container.read(provider).hasError).isTrue();
 
-    check(await container.read(modelsProvider.future)).equals(2);
-    check(notes).equals(1);
+        apply();
+        await pumpEventQueue();
 
-    // Read once more: nothing failed since, nothing more to read.
-    (container.read(tailscaleReleasesProvider.notifier) as _Releases).release();
-    await pumpEventQueue();
-    check(models).equals(2);
+        check(bench.builds[_server]).equals(2);
+        check(bench.container.read(provider).value).equals(_server);
+      });
+    }
+
+    test('when the built-in switch goes off, for a tailnet address set to '
+        'Automatic', () async {
+      bench.container.read(bench.address.notifier).go(_tailnet);
+      final provider = await refusedRead();
+      check(bench.container.read(provider).hasError).isTrue();
+
+      router.updateState(config: const TailscaleConfig(), status: _signedOut);
+      await pumpEventQueue();
+
+      check(bench.builds[_tailnet]).equals(2);
+      check(bench.container.read(provider).value).equals(_tailnet);
+    });
+
+    test('when the saved servers finish loading', () async {
+      router.setServerOverrides([], complete: false);
+      final provider = await refusedRead();
+      check(bench.container.read(provider).hasError).isTrue();
+
+      router.setServerOverrides([]);
+      await pumpEventQueue();
+
+      check(bench.builds[_server]).equals(2);
+      check(bench.container.read(provider).value).equals(_server);
+    });
+
+    test('not while every change still refuses it', () async {
+      saved(_server, ServerTailscaleRouting.always);
+      await refusedRead();
+
+      router
+        ..updateState(
+          config: _on,
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.starting,
+          ),
+        )
+        ..setServerOverrides([
+          (url: _server, routing: ServerTailscaleRouting.always),
+          (url: _other, routing: ServerTailscaleRouting.auto),
+        ]);
+      await pumpEventQueue();
+
+      check(bench.builds[_server]).equals(1);
+    });
+
+    test('not once it read something else by itself', () async {
+      saved(_server, ServerTailscaleRouting.always);
+      final provider = await refusedRead();
+      // Its own dependency moves it to another server, which answers.
+      bench.container.read(bench.address.notifier).go(_other);
+      await pumpEventQueue();
+      check(bench.container.read(provider).value).equals(_other);
+
+      // What would have let the first request go is nothing to it now.
+      router.setServerOverrides([]);
+      await pumpEventQueue();
+
+      check(bench.builds).deepEquals({_server: 1, _other: 1});
+    });
+
+    test(
+      'at once, when what lets it go came before its refusal arrived',
+      () async {
+        saved(_server, ServerTailscaleRouting.always);
+        final gate = Completer<void>();
+        final provider = await refusedRead(gate: gate.future);
+        // The routing changes while the refused read is still on its way.
+        router.setServerOverrides([]);
+        await pumpEventQueue();
+        gate.complete();
+        await pumpEventQueue();
+
+        check(bench.builds[_server]).equals(2);
+        check(bench.container.read(provider).value).equals(_server);
+      },
+    );
   });
 }

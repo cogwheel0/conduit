@@ -229,20 +229,21 @@ final class TailscaleRouter {
     }
 
     final host = tailscaleHostKey(uri.host);
-    if (host.isEmpty || isLoopbackHost(host)) {
-      return const TailscaleDirectRoute();
-    }
-
-    // Never route the coordination server itself through tsnet to avoid loops.
-    if (_isControlPlaneHost(host)) {
-      return const TailscaleDirectRoute();
-    }
+    if (host.isEmpty) return const TailscaleDirectRoute();
 
     final explicit =
         explicitOverride != null &&
             explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
         : null;
+    // This device, and the coordination server, are reached direct, unless
+    // a server there is set to Always: Always wins (#1860). The node's own
+    // control traffic never comes through here; the Go library makes it.
+    if ((isLoopbackHost(host) || _isControlPlaneHost(host)) &&
+        (explicit ?? _lookupServerOverride(uri)) !=
+            ServerTailscaleRouting.always) {
+      return const TailscaleDirectRoute();
+    }
     if (explicit == null && !_overridesLoaded && !hasWaited) {
       return const TailscaleRefusedRoute(
         TailscaleRefusalReason.starting,
@@ -346,7 +347,13 @@ final class TailscaleRouter {
         // dart:io fails the request with this before it opens a connection
         // or looks up the host.
         throw witnessed(
-          TailscaleRouteRefused(reason, pending: pending, always: always),
+          TailscaleRouteRefused(
+            reason,
+            pending: pending,
+            always: always,
+            uri: uri,
+            routing: explicitOverride,
+          ),
         );
       case TailscaleDirectRoute():
         witnessedThrough();
@@ -462,7 +469,10 @@ final class TailscaleRouter {
       excluded.add('*.tailscale.com');
       excluded.add('*.tailscale.io');
     }
-    excluded.addAll(directOnlyHosts);
+    excluded
+      ..addAll(directOnlyHosts)
+      // Always wins over this device and the control server ([decide]).
+      ..removeAll(alwaysHosts);
     return excluded.toList(growable: false);
   }
 

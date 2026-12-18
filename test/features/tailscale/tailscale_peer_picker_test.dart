@@ -393,6 +393,38 @@ void main() {
     });
   }
 
+  testWidgets('a saved Always stays shown without the library, and once '
+      'left cannot be chosen again', (tester) async {
+    ServerTailscaleRouting selected = ServerTailscaleRouting.always;
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TailscaleServerRoutingSelector(
+              value: selected,
+              onChanged: (next) => setState(() => selected = next),
+            ),
+          ),
+        ),
+        const [],
+      ),
+    );
+    await tester.pumpAndSettle();
+    Set<ServerTailscaleRouting> shown() => tester
+        .widget<SegmentedButton<ServerTailscaleRouting>>(
+          find.byType(SegmentedButton<ServerTailscaleRouting>),
+        )
+        .selected;
+    expect(shown(), {ServerTailscaleRouting.always});
+
+    await tester.tap(find.text('Automatic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Always'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(selected, ServerTailscaleRouting.auto);
+    expect(shown(), {ServerTailscaleRouting.auto});
+  });
+
   group('the device picker', () {
     testWidgets('leaving while Tailscale starts reads nothing of the form', (
       tester,

@@ -13,6 +13,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 
@@ -3597,6 +3599,10 @@ class AuthStateManager extends _$AuthStateManager {
           stackTrace,
         );
       }
+      // Its own words, which the sign-in's are made from (#1860).
+      if (tailscaleAlwaysRefusalMessage(error) != null) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       Error.throwWithStackTrace(
         Exception(loginValidationMessage(error)),
         stackTrace,
@@ -4522,7 +4528,9 @@ class AuthStateManager extends _$AuthStateManager {
           DebugLogger.auth('Silent login ignored stale network failure');
           return false;
         }
-        errorMessage = 'Connection issue - please check your network';
+        errorMessage =
+            tailscaleAlwaysRefusalMessage(error) ??
+            'Connection issue - please check your network';
         _update(
           (current) => current.copyWith(
             status: AuthStatus.error,

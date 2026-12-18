@@ -692,7 +692,7 @@ void main() {
           ),
         ],
       );
-      readAgainOnTailscaleRelease(providerContainer, refusedReads);
+      refusedReads.readAgainIn(providerContainer);
       // CarPlay can cold-launch Conduit without a visible Flutter scene, so
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);

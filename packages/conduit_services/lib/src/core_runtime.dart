@@ -363,7 +363,7 @@ final class CoreRuntime {
       ],
     );
     holdCoreSession(container);
-    readAgainOnTailscaleRelease(container, refusedReads);
+    refusedReads.readAgainIn(container);
     // Riverpod pauses a provider's listeners when nothing holds it.
     container.listen(hostPostCertificationSyncProvider, (_, _) {});
     return CoreRuntime._(container: container, window: window, host: host);

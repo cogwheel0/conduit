@@ -43,7 +43,7 @@ Future<T> readSettled<T>(
 /// as before.
 Duration? daemonProviderRetry(int retryCount, Object error) {
   if (error is Error) return null;
-  // Read again when Tailscale lets it go (`readAgainOnTailscaleRelease`).
+  // Read again when Tailscale lets it go (`TailscaleRefusedReads`).
   if (tailscaleRefusalIn(error) != null) return null;
   if (error is DioException) {
     final status = error.response?.statusCode;

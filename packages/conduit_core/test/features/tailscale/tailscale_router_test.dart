@@ -667,6 +667,54 @@ void main() {
       ).isA<TailscaleProxyRoute>();
     });
 
+    test('a server set to Always needs the node even on this device or at '
+        'the control server; set otherwise, those stay direct', () {
+      const headscale = 'https://headscale.internal.lan';
+      const config = TailscaleConfig(enabled: true, controlUrl: headscale);
+      for (final server in [
+        'http://localhost:8080',
+        'http://127.0.0.1:8080',
+        headscale,
+      ]) {
+        final uri = Uri.parse('$server/api/models');
+        final host = uri.host;
+        final router = TailscaleRouter()
+          ..setServerOverrides([
+            (url: server, routing: ServerTailscaleRouting.always),
+          ])
+          ..updateState(
+            config: config,
+            status: const TailscaleStatus(
+              state: TailscaleConnectionState.needsLogin,
+            ),
+          );
+        check(because: server, router.decide(uri))
+            .isA<TailscaleRefusedRoute>()
+            .has((it) => it.always, 'always')
+            .isTrue();
+        check(
+          because: server,
+          router.webViewExcludedDomains(),
+        ).not((it) => it.contains(host));
+
+        router.updateState(config: config, status: connectedStatus);
+        check(because: server, router.decide(uri)).isA<TailscaleProxyRoute>();
+
+        // A draft set to Always, before it is saved.
+        router.setServerOverrides(const []);
+        check(
+          because: server,
+          router.decide(uri, explicitOverride: ServerTailscaleRouting.always),
+        ).isA<TailscaleProxyRoute>();
+
+        router.setServerOverrides([
+          (url: server, routing: ServerTailscaleRouting.auto),
+        ]);
+        check(because: server, router.decide(uri)).isA<TailscaleDirectRoute>();
+        check(because: server, router.webViewExcludedDomains()).contains(host);
+      }
+    });
+
     test('respects per-server always and never overrides', () {
       router.setServerOverrides([
         (

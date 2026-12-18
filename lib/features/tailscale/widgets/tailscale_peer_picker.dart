@@ -279,7 +279,8 @@ class TailscaleServerRoutingSelector extends ConsumerWidget {
             AdaptiveSegment(
               value: ServerTailscaleRouting.always,
               label: Text(l10n.tailscaleServerRoutingAlways),
-              enabled: inBuild,
+              // A saved Always stays shown; once left, it can't be chosen.
+              enabled: inBuild || value == ServerTailscaleRouting.always,
             ),
             AdaptiveSegment(
               value: ServerTailscaleRouting.never,
