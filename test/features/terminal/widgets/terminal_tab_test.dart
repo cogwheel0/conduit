@@ -717,6 +717,7 @@ void main() {
         expect(jsonDecode(frames.first as String), {
           'type': 'auth',
           'token': 'new-jwt',
+          'chat_id': 'local:sidebar-terminal',
         });
       }
     });

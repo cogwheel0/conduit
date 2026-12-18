@@ -16,19 +16,27 @@ import '../models/terminal_models.dart';
 import 'terminal_port_preview.dart';
 
 /// The first frame on a terminal's socket: the credential, and for Open
-/// WebUI's own terminals the saved chat the session belongs to and the model
-/// a terminal made per model is used for.
+/// WebUI's own terminals the session the socket belongs to and the model a
+/// terminal made per model is used for.
+///
+/// The session is the one the terminal's requests name in `X-Session-Id`
+/// ([terminalProxySessionId]): a saved chat, or outside one a `local:` id
+/// Open WebUI reads as no chat. Open WebUI hands it to the machine, and Open
+/// Terminal 0.19 finds a terminal by its user and that session, so a socket
+/// naming another reaches none and is closed.
 Map<String, dynamic> buildTerminalWebSocketAuthPayload(
   TerminalServerInfo server, {
   required String token,
   required String sessionScopeId,
-}) => <String, dynamic>{
-  'type': 'auth',
-  'token': token,
-  if (server.isSystem && isSavedTerminalChatScopeId(sessionScopeId))
-    'chat_id': sessionScopeId,
-  if (server.isSystem) 'model_id': ?server.modelId,
-};
+}) {
+  final session = terminalProxySessionId(sessionScopeId);
+  return <String, dynamic>{
+    'type': 'auth',
+    'token': token,
+    if (server.isSystem && session.isNotEmpty) 'chat_id': session,
+    if (server.isSystem) 'model_id': ?server.modelId,
+  };
+}
 
 /// What a client sends on a terminal's events socket after the auth frame:
 /// watch [path] for file changes and, with [ports], report the listening

@@ -152,6 +152,29 @@ void main() {
       ),
     ).deepEquals({'type': 'auth', 'token': 'token', 'chat_id': 'chat-1'});
 
+    // A terminal's socket names the session its requests name: Open
+    // Terminal 0.19 finds a terminal by its user and that session, so the
+    // terminal page's socket (no chat) reached none and was closed with
+    // 4004.
+    for (final scope in [
+      'chat-1',
+      'sidebar-terminal',
+      'local:draft',
+      'temporary:socket',
+      'channel:team',
+    ]) {
+      server.requests.clear();
+      await service.getCwd(mine, sessionScopeId: scope);
+      check(
+        because: scope,
+        buildTerminalWebSocketAuthPayload(
+          mine,
+          token: 'token',
+          sessionScopeId: scope,
+        )['chat_id'],
+      ).equals(server.requests.single.headers['X-Session-Id']);
+    }
+
     // Another model: the selected terminal is that model's, and the list is
     // not read again.
     server.requests.clear();

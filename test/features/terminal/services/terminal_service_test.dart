@@ -164,7 +164,7 @@ void main() {
       expect(parentTerminalPath('/tmp/data/project/'), '/tmp/data/');
     });
 
-    test('system websocket auth carries only a saved chat id', () {
+    test('system websocket auth names the session its requests name', () {
       final system = TerminalServerInfo(
         kind: TerminalServerKind.system,
         selectionId: 'system',
@@ -192,19 +192,21 @@ void main() {
         ),
         {'type': 'auth', 'token': 'key'},
       );
-      for (final unsavedId in [
-        'sidebar-terminal',
-        'local:draft',
-        'temporary:socket',
-        'channel:team',
+      // Outside a saved chat, the `local:` session the requests carry in
+      // `X-Session-Id`, which Open WebUI reads as no chat.
+      for (final (scope, session) in [
+        ('sidebar-terminal', 'local:sidebar-terminal'),
+        ('local:draft', 'local:draft'),
+        ('temporary:socket', 'temporary:socket'),
+        ('channel:team', 'channel:team'),
       ]) {
         expect(
           buildTerminalWebSocketAuthPayload(
             system,
             token: 'token',
-            sessionScopeId: unsavedId,
+            sessionScopeId: scope,
           ),
-          {'type': 'auth', 'token': 'token'},
+          {'type': 'auth', 'token': 'token', 'chat_id': session},
         );
       }
     });
