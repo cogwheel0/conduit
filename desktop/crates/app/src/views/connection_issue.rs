@@ -23,6 +23,7 @@ use crate::shell::sso::{SsoOutcome, run_proxy_sso};
 use crate::stores::Stores;
 use crate::views::forms::{form_buttons, form_error, form_note};
 use crate::views::sign_in::server_chip;
+use crate::views::words;
 
 /// What the page is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,10 +224,16 @@ impl ConnectionIssueView {
         match result {
             Ok(snapshot) => {
                 if !snapshot.is_authenticated && !snapshot.is_loading {
+                    let l10n = cx.l10n();
                     self.error = Some(if renewing {
-                        cx.l10n().desktop_proxy_sign_in_failed()
+                        l10n.desktop_proxy_sign_in_failed()
                     } else {
-                        cx.l10n().could_not_connect_generic()
+                        words::tailscale_always_coded(
+                            snapshot.error_code.as_deref(),
+                            &snapshot.error_args,
+                            l10n,
+                        )
+                        .unwrap_or_else(|| l10n.could_not_connect_generic())
                     });
                 }
                 self.stores
@@ -235,10 +242,12 @@ impl ConnectionIssueView {
             }
             Err(e) => {
                 log::warn!("connection issue: {e}");
+                let l10n = cx.l10n();
                 self.error = Some(if renewing {
-                    cx.l10n().desktop_proxy_sign_in_failed()
+                    l10n.desktop_proxy_sign_in_failed()
                 } else {
-                    cx.l10n().could_not_connect_generic()
+                    words::tailscale_always_refusal(&e, l10n)
+                        .unwrap_or_else(|| l10n.could_not_connect_generic())
                 });
             }
         }
@@ -424,5 +433,53 @@ mod tests {
                 .is_some_and(|a| !a.is_authenticated)),
             "A's answer was adopted for B"
         );
+    }
+
+    /// A Retry refused because the server is set to Always use Tailscale
+    /// says so, from the snapshot's code and arguments or from the error.
+    #[gpui_kit::test]
+    fn a_retry_refused_for_a_server_set_to_always_says_why(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let refused: AuthSnapshot = serde_json::from_value(serde_json::json!({
+            "phase": "error", "isAuthenticated": false, "hasToken": true, "isLoading": false,
+            "errorCode": "net.tailscaleNotConnected",
+            "errorArgs": {"routing": "always", "reason": "notInBuild"},
+        }))
+        .unwrap();
+        daemon
+            .once::<methods::AuthRetry>(Ok(refused))
+            .once::<methods::AuthRetry>(Err(RpcError {
+                code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+                args: [("reason", "off"), ("routing", "always")]
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .into(),
+                debug_message: None,
+                retryable: true,
+            }));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ConnectionIssueView::new(stores, window, cx));
+        let (not_in_build, not_connected) = vcx.update(|_, cx| {
+            let l = cx.l10n();
+            (
+                l.tailscale_always_not_in_build(),
+                l.tailscale_always_not_connected(),
+            )
+        });
+        for words in [not_in_build, not_connected] {
+            view.update_in(vcx, |v, window, cx| v.retry(window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| {
+                assert_eq!(v.error.as_deref(), Some(words.as_str()))
+            });
+        }
     }
 }

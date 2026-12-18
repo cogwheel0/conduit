@@ -360,7 +360,10 @@ impl LibreChatSignInView {
                             }
                             s.busy = false;
                             s.sso = false;
-                            s.error = Some(l10n.libre_chat_sso_unfinished());
+                            s.error = Some(
+                                words::tailscale_always_refusal(&e, &l10n)
+                                    .unwrap_or_else(|| l10n.libre_chat_sso_unfinished()),
+                            );
                             cx.notify();
                         });
                         return;
@@ -1234,8 +1237,8 @@ mod tests {
 
     /// Each step whose call fails because the server is set to Always use
     /// Tailscale says so, in place of "unreachable" or "something went
-    /// wrong": `librechat.probe`, `librechat.signIn`, `librechat.verify`
-    /// and `librechat.completeSso`.
+    /// wrong": `librechat.probe`, `librechat.signIn`, `librechat.verify`,
+    /// `librechat.ssoStart` and `librechat.completeSso`.
     #[gpui_kit::test]
     fn each_step_says_why_a_server_set_to_always_was_not_reached(cx: &mut TestAppContext) {
         let refused = || RpcError {
@@ -1297,6 +1300,16 @@ mod tests {
         daemon.once::<methods::LibrechatVerify>(Err(refused()));
         view.update_in(vcx, |v, window, cx| v.verify(window, cx));
         says(vcx, "librechat.verify");
+
+        view.update_in(vcx, |v, _, _| {
+            v.step = Step::Methods;
+            v.busy = false;
+        });
+        daemon.once::<methods::LibrechatSsoStart>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| {
+            v.start_sso("openid".into(), window, cx)
+        });
+        says(vcx, "librechat.ssoStart");
 
         let round = view.read_with(vcx, |v, _| v.round);
         daemon.once::<methods::LibrechatCompleteSso>(Err(refused()));

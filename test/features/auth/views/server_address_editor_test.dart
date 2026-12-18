@@ -253,12 +253,7 @@ void main() {
       "This server is set to always use Tailscale, and Tailscale isn't "
       'connected.',
     );
-    for (var i = 0; i < 100 && refused.evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-    }
+    await tester.pumpAndSettle();
 
     check(dials.dialed).isEmpty();
     expect(refused, findsOneWidget);

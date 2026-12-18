@@ -7,6 +7,8 @@ import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -624,7 +626,7 @@ final class ServersService {
       authToken: proxy.token,
     );
     try {
-      final answered = await api.verifyAndGetConfig();
+      final answered = await refusingAlways(api.verifyAndGetConfig);
       if (answered == null) {
         return const ServerAddressSaveResult(
           outcome: ServerAddressChangeOutcome.notSaved,
