@@ -200,10 +200,19 @@ final class _TestDatabases implements DatabaseOpenerPort {
         : database.interceptWith(interceptor);
   }
 
+  /// Registered before the spawn settles, so [closed] waits for an isolate
+  /// still starting. One that fails to start sends no exit message: its
+  /// wait ends at once, and its error reaches drift.
   Future<Isolate> _spawn<T>(void Function(T) entry, T message) {
     final ended = ReceivePort();
-    _ended.add(ended.first);
-    return Isolate.spawn(entry, message, onExit: ended.sendPort);
+    final spawning = Isolate.spawn(entry, message, onExit: ended.sendPort);
+    _ended.add(
+      spawning.then<void>(
+        (_) => ended.first,
+        onError: (Object _) => ended.close(),
+      ),
+    );
+    return spawning;
   }
 
   Future<void> closed() => Future.wait(_ended);
