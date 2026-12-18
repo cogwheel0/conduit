@@ -109,8 +109,9 @@ Inputs desktopWorkflowFilter(String desktopYaml) {
 /// filter), the Mac app from the Desktop workflow's and conduitd's.
 ///
 /// The phone builds also read what those filters leave out: the notices
-/// pubspec.yaml bundles as an asset, and on iOS the Go sources ios/Podfile
-/// builds into ConduitTailscale.xcframework (the `android` filter has them).
+/// pubspec.yaml bundles as an asset, and on iOS the Go sources the Runner
+/// scheme builds into ConduitTailscale.xcframework (the `android` filter has
+/// them).
 Map<String, Inputs> targetInputs({
   required String ciYaml,
   required String desktopYaml,
@@ -252,6 +253,74 @@ class Receipt {
   };
 }
 
+/// Why the Tailscale library an iOS simulator build links is not current,
+/// or null when it is or the build links none. Without Go,
+/// native/tailscale/ensure_ios.sh links the library built before and marks
+/// the build's settings, so the app's build alone cannot say the native code
+/// is current.
+String? staleTailscaleLibrary([String root = '.']) {
+  final settings = File('$root/ios/Frameworks/ConduitTailscale.xcconfig');
+  final library = Directory(
+    '$root/ios/Frameworks/ConduitTailscale.xcframework',
+  );
+  if (!settings.existsSync() || !library.existsSync()) return null;
+  final written = settings.readAsStringSync();
+  if (!written.contains('CONDUIT_TAILSCALE_LDFLAGS')) return null;
+  // The mark stays until a build runs the script again, so a library rebuilt
+  // by hand afterwards does not clear it.
+  if (written.contains('CONDUIT_TAILSCALE_STALE = YES')) {
+    return 'the last build linked a Tailscale library older than its '
+        'sources, as no Go toolchain was found: $_rebuildLibrary';
+  }
+  final built = library.statSync().modified;
+  final sources = Directory('$root/native/tailscale');
+  if (sources.existsSync()) {
+    for (final entity in sources.listSync()) {
+      final name = entity.uri.pathSegments.last;
+      if (entity is File &&
+          (name.endsWith('.go') ||
+              const {'go.mod', 'go.sum', 'build.sh'}.contains(name)) &&
+          entity.statSync().modified.isAfter(built)) {
+        return 'native/tailscale/$name is newer than the Tailscale library '
+            'the build links: $_rebuildLibrary';
+      }
+    }
+  }
+  final app = _newestSimulatorApp(root);
+  if (app == null) {
+    return 'no simulator build of the app is in build/ios to compare with '
+        'its Tailscale library (Xcode.app builds elsewhere); build it with '
+        '`flutter build ios --simulator` or `flutter run`';
+  }
+  if (built.isAfter(app)) {
+    return 'the app was built before its Tailscale library was rebuilt, so '
+        'it links the one before: build the app again';
+  }
+  return null;
+}
+
+const _rebuildLibrary =
+    'install Go or run native/tailscale/build.sh ios, then build the app again';
+
+/// When the newest simulator build of the app in build/ios last linked its
+/// code: `flutter build`'s copy or the products of the build Flutter runs.
+/// An app Xcode.app builds into its own DerivedData is not seen.
+DateTime? _newestSimulatorApp(String root) {
+  DateTime? newest;
+  for (final app in const [
+    'build/ios/iphonesimulator/Runner.app',
+    'build/ios/Debug-iphonesimulator/Runner.app',
+  ]) {
+    for (final binary in const ['Runner.debug.dylib', 'Runner']) {
+      final file = File('$root/$app/$binary');
+      if (!file.existsSync()) continue;
+      final modified = file.statSync().modified;
+      if (newest == null || modified.isAfter(newest)) newest = modified;
+    }
+  }
+  return newest;
+}
+
 /// Why a build is not fresh, as lines to print; empty when it is fresh.
 List<String> staleness(
   String target,
@@ -274,11 +343,6 @@ List<String> staleness(
         'input files changed since:',
     for (final path in changed.take(limit)) '  $path',
     if (changed.length > limit) '  and ${changed.length - limit} more',
-    // BUILDING.md: iOS rebuilds the Go library only during `pod install`.
-    if (target == 'ios-sim' &&
-        changed.any((path) => path.startsWith('native/tailscale/')))
-      'native/tailscale changed, which the build alone does not pick up. '
-          'First run:\n  native/tailscale/build.sh ios',
     ...rebuild,
     'Then run `dart run tool/evidence.dart built $target`.',
   ];
@@ -537,6 +601,12 @@ Future<void> main(List<String> args) async {
       }
       final now = select(checkoutFiles(), targets[target]);
       if (command == 'built') {
+        final stale = target == 'ios-sim' ? staleTailscaleLibrary() : null;
+        if (stale != null) {
+          stderr.writeln('Not recorded: $stale.');
+          exitCode = 1;
+          return;
+        }
         Directory(receiptsDirectory).createSync(recursive: true);
         File('$receiptsDirectory/$target.json').writeAsStringSync(
           jsonEncode(Receipt(target, head, inputHash(now), now).toJson()),

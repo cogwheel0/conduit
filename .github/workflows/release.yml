@@ -244,19 +244,9 @@ jobs:
         with:
           xcode-version: latest-stable
 
-        #5 Cache CocoaPods
-      - name: Cache CocoaPods
-        uses: actions/cache@v4
-        with:
-          path: |
-            ios/Pods
-          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pods-
-
       # Each workspace member keeps its own build cache, and the app never
       # waited on the packages' output, so they generate side by side.
-      # CocoaPods needs only what `pub get` wrote, so it installs alongside.
+      # The Tailscale library needs only Go and Xcode, so it builds alongside.
       - parallel:
           - name: Generate code (app)
             run: dart run build_runner build
@@ -270,18 +260,17 @@ jobs:
                   echo "::endgroup::"
                 fi
               done
-          - name: Install CocoaPods
-            run: |
-              cd ios
-              pod install --verbose
+          # The Runner scheme's pre-action runs this too; here its log shows.
+          - name: Build the Tailscale library
+            run: native/tailscale/ensure_ios.sh
 
-        #6 Cache Xcode DerivedData
+        #5 Cache Xcode DerivedData
       - name: Cache Xcode DerivedData
         uses: actions/cache@v4
         with:
           path: |
             ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode-${{ hashFiles('ios/Podfile.lock', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.lock') }}
+          key: ${{ runner.os }}-xcode-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'pubspec.lock') }}
           restore-keys: |
             ${{ runner.os }}-xcode-
 
@@ -295,7 +284,7 @@ jobs:
       - name: Check the build holds no native screens
         run: dart run tool/check_ios_build_has_no_native_screens.dart build/ios/Release-iphoneos/Runner.app
 
-        #7 Create IPA from App Bundle
+        #6 Create IPA from App Bundle
       - name: Create IPA
         run: |
           mkdir -p build/ios/ipa
@@ -305,7 +294,7 @@ jobs:
           zip -r ../ipa/conduit.ipa Payload
           cd ../ipa
 
-        #8 Upload Artifacts and #9 Update Release: both only read the IPA.
+        #7 Upload Artifacts and #8 Update Release: both only read the IPA.
       - parallel:
           - name: Upload Artifacts
             uses: actions/upload-artifact@v4
