@@ -266,11 +266,16 @@ void main() {
       _plan(['packages/conduit_core/lib/src/x.dart']).leftToCi,
     ).contains('Desktop workflow (cargo tests, builds and the generated code)');
 
-    // Editing the build-runner-cache action reaches Android and Desktop jobs.
+    // Editing the build-runner-cache action reaches Dart suites, Android,
+    // Desktop daemon, and Desktop workflow jobs in CI.
     final cacheAction = _plan(['.github/actions/build-runner-cache/action.yml']);
-    check(cacheAction.leftToCi).contains('Android native tests and the foss build');
-    check(cacheAction.leftToCi)
-        .contains('Desktop workflow (cargo tests, builds and the generated code)');
+    check(cacheAction.leftToCi).deepEquals([
+      'the full Dart test suites',
+      'Android native tests and the foss build',
+      'Desktop daemon (macOS build and smoke test)',
+      'Desktop daemon (Windows and Linux build and smoke test)',
+      'Desktop workflow (cargo tests, builds and the generated code)',
+    ]);
   });
 
   test('host-agnostic Swift is checked against the package boundaries', () {

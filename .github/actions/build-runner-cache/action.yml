@@ -2,9 +2,10 @@ name: build_runner cache
 description: >-
   Restores (or saves on pushes to main) build_runner's AOT snapshot, asset
   graphs, and git-ignored generated outputs owned by build_runner so
-  `dart run build_runner build` runs incrementally. Keyed on Dart SDK and
-  builder configuration (bounded to one entry per config/scope/OS, never
-  multiplying on ordinary source edits). Tracked generated files (such as
+  `dart run build_runner build` runs incrementally. Keyed on Dart SDK,
+  builder configuration, and ISO week (bounded to weekly rotation per
+  config/scope/OS with prefix restore across week rollover, never multiplying
+  on ordinary source edits). Tracked generated files (such as
   lib/platform/conduit_platform_apis.g.dart) are never cached. Always run
   `dart run build_runner build` after restoring.
 
@@ -13,7 +14,7 @@ inputs:
     description: '`restore` or `save`'
     required: true
   scope:
-    description: '`packages` (conduit_core + conduit_protocol) or `all` (packages + app + platform_ui_lint cache)'
+    description: '`packages` (conduit_core + conduit_protocol) or `all` (packages + app)'
     required: false
     default: packages
   primary-key:
@@ -38,12 +39,15 @@ runs:
       shell: bash
       run: |
         dart_ver=$(dart --version 2>&1 | awk '{print $4}')
+        week=$(date -u +%G-W%V)
         if [ "${{ inputs.scope }}" = "all" ]; then
-          config_hash="${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'packages/conduit_core/pubspec.yaml', 'packages/conduit_core/build.yaml', 'packages/conduit_protocol/pubspec.yaml', 'packages/conduit_protocol/build.yaml', 'tool/platform_ui_lint.dart', 'tool/platform_ui_allowlist.yaml') }}"
+          config_hash="${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'packages/conduit_core/pubspec.yaml', 'packages/conduit_core/build.yaml', 'packages/conduit_protocol/pubspec.yaml', 'packages/conduit_protocol/build.yaml') }}"
         else
           config_hash="${{ hashFiles('pubspec.lock', 'packages/conduit_core/pubspec.yaml', 'packages/conduit_core/build.yaml', 'packages/conduit_protocol/pubspec.yaml', 'packages/conduit_protocol/build.yaml') }}"
         fi
-        echo "key=build-runner-v3-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-$dart_ver-$config_hash" >> "$GITHUB_OUTPUT"
+        prefix="build-runner-v4-${{ inputs.scope }}-${{ runner.os }}-${{ runner.arch }}-$dart_ver-$config_hash"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix-$week" >> "$GITHUB_OUTPUT"
 
     - name: Restore build_runner cache (packages)
       id: restore-packages
@@ -58,6 +62,7 @@ runs:
           packages/conduit_protocol/lib/**/*.g.dart
           packages/conduit_protocol/lib/**/*.freezed.dart
         key: ${{ steps.meta.outputs.key }}
+        restore-keys: ${{ steps.meta.outputs.prefix }}-
 
     - name: Restore build_runner cache (all)
       id: restore-all
@@ -66,7 +71,6 @@ runs:
       with:
         path: |
           .dart_tool/build
-          .dart_tool/platform_ui_lint_cache.json
           lib/**/*.g.dart
           !lib/platform/conduit_platform_apis.g.dart
           lib/**/*.freezed.dart
@@ -77,6 +81,7 @@ runs:
           packages/conduit_protocol/lib/**/*.g.dart
           packages/conduit_protocol/lib/**/*.freezed.dart
         key: ${{ steps.meta.outputs.key }}
+        restore-keys: ${{ steps.meta.outputs.prefix }}-
 
     - name: Save build_runner cache (packages)
       if: inputs.mode == 'save' && inputs.scope == 'packages'
@@ -97,7 +102,6 @@ runs:
       with:
         path: |
           .dart_tool/build
-          .dart_tool/platform_ui_lint_cache.json
           lib/**/*.g.dart
           !lib/platform/conduit_platform_apis.g.dart
           lib/**/*.freezed.dart

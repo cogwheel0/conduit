@@ -642,9 +642,14 @@ Plan planChecks(
       );
   }
 
+  final cacheActionChanged = any(
+    (path) => path.startsWith('.github/actions/build-runner-cache/'),
+  );
+
   return Plan(steps, [
     // A fixture or a helper under test/ can change what any test does.
     if (affected.isNotEmpty ||
+        cacheActionChanged ||
         any(
           (path) => workspace.dependencies.keys.any(
             (member) => path.startsWith(
@@ -656,18 +661,18 @@ Plan planChecks(
     if (any((path) => path.startsWith('packages/conduit_markdown/')))
       'Web-safe packages (conduit_markdown compiled to JS and run)',
     // Mirrors the changes job's `android` output in .github/workflows/ci.yml.
-    if (any(
-      (path) =>
-          path.startsWith('android/') ||
-          path.startsWith('pigeons/') ||
-          path.startsWith('third_party/') ||
-          path == 'pubspec.yaml' ||
-          path == 'pubspec.lock' ||
-          path == '.github/workflows/ci.yml' ||
-          path.startsWith('.github/actions/build-runner-cache/'),
-    ))
+    if (cacheActionChanged ||
+        any(
+          (path) =>
+              path.startsWith('android/') ||
+              path.startsWith('pigeons/') ||
+              path.startsWith('third_party/') ||
+              path == 'pubspec.yaml' ||
+              path == 'pubspec.lock' ||
+              path == '.github/workflows/ci.yml',
+        ))
       'Android native tests and the foss build',
-    if (affected.contains('apps/daemon')) ...[
+    if (affected.contains('apps/daemon') || cacheActionChanged) ...[
       'Desktop daemon (macOS build and smoke test)',
       'Desktop daemon (Windows and Linux build and smoke test)',
     ],
