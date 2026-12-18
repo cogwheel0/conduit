@@ -35,8 +35,11 @@ final class DirectConnectionProfileStore {
 
   Future<List<DirectConnectionProfile>> load() => _alwaysFlag.reading(() async {
     final raw = await _storage.getDirectConnectionProfiles();
-    if (raw == null || raw.trim().isEmpty) {
-      return const <DirectConnectionProfile>[];
+    if (raw == null) return const <DirectConnectionProfile>[];
+    if (raw.trim().isEmpty) {
+      return AlwaysServersFlag.readInPart(
+        List<DirectConnectionProfile>.unmodifiable(const []),
+      );
     }
     return DirectConnectionProfilesDocument.decode(raw).profiles;
   }, _holdsAlways);

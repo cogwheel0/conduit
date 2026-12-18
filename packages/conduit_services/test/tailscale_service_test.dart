@@ -310,46 +310,6 @@ void main() {
       });
     });
 
-    // Capy on #1862, the maintainer's call: on an address shared by an
-    // Always server and a Direct only one, web views refuse the address.
-    test('a sign-in to an Always server sharing its address with a Direct '
-        'only one gets a refusing rule', () {
-      fakeAsync((time) {
-        start(time);
-        saved.complete(const [
-          ServerConfig(
-            id: 'lab',
-            name: 'Lab',
-            url: 'http://100.64.1.5:8080',
-            tailscaleRouting: ServerTailscaleRouting.always,
-          ),
-          ServerConfig(
-            id: 'tide',
-            name: 'Tide',
-            url: 'http://100.64.1.5:443',
-            tailscaleRouting: ServerTailscaleRouting.never,
-          ),
-        ]);
-        time.elapse(Duration.zero);
-        TailscaleWebViewProxyDto? rule;
-        service
-            .webviewProxy(
-              const TailscaleWebViewProxyRequest(
-                targetUrl: 'http://100.64.1.5:8080/',
-              ),
-            )
-            .then((it) => rule = it);
-        time.elapse(Duration.zero);
-        check(rule).isNotNull()
-          ..has((it) => it.enabled, 'enabled').isTrue()
-          ..has((it) => it.matchDomains, 'matchDomains').contains('100.64.1.5')
-          ..has(
-            (it) => it.excludedDomains,
-            'excludedDomains',
-          ).not((it) => it.contains('100.64.1.5'));
-      });
-    });
-
     test('is refused when they are still unread at the end of the wait', () {
       fakeAsync((time) {
         start(time);

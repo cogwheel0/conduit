@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -249,6 +250,133 @@ void main() {
     await store.load();
     await pumpEventQueue();
     check(flag.mayHoldAlways).isFalse();
+  });
+
+  // CodeRabbit on #1862: a stored list this build could not read whole is
+  // not a read. What it could not read may be the Always server.
+  group('a stored list read only in part', () {
+    // The flag as at a first launch: yes.
+    setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+
+    Map<String, Object?> account(
+      String baseUrl,
+      String userId,
+      ServerTailscaleRouting routing,
+    ) => LibreChatAccount(
+      id: LibreChatAccount.idFor(baseUrl, userId),
+      server: LibreChatServer(baseUrl: baseUrl, tailscaleRouting: routing),
+      userId: userId,
+    ).toJson();
+    final lab = account(
+      'https://chat.internal.lan',
+      'u-1',
+      ServerTailscaleRouting.always,
+    );
+    final notes = account(
+      'https://notes.internal.lan',
+      'u-2',
+      ServerTailscaleRouting.auto,
+    );
+    const version = LibreChatRegistry.version;
+
+    // What is stored, and how many accounts are still read from it.
+    final libreChat = <String, (String, int)>{
+      'not JSON': ('{"version": $version, "accounts": [', 0),
+      'blank': ('', 0),
+      'not an object': ('[]', 0),
+      // Its accounts where this version does not look for them.
+      'from another version': (
+        jsonEncode({
+          'version': version + 1,
+          'accounts': <Object?>[],
+          'servers': [lab],
+        }),
+        0,
+      ),
+      'with accounts that are not a list': (
+        jsonEncode({
+          'version': version,
+          'accounts': {'0': lab},
+        }),
+        0,
+      ),
+      'with an account it cannot read': (
+        jsonEncode({
+          'version': version,
+          'accounts': [
+            notes,
+            {...lab, 'userId': ''},
+          ],
+        }),
+        1,
+      ),
+    };
+    for (final MapEntry(key: kind, value: (stored, kept))
+        in libreChat.entries) {
+      test('LibreChat, $kind: the flag stays yes and the list is unread, '
+          'what was read kept', () async {
+        final secure = InMemorySecureKeyValueStore();
+        await secure.write(key: LibreChatRegistryStore.key, value: stored);
+
+        final registry = await LibreChatRegistryStore(secure).read();
+        await pumpEventQueue();
+
+        check(registry.accounts).length.equals(kept);
+        check(AlwaysServersFlag.wasReadInPart(registry)).isTrue();
+        check(const AlwaysServersFlag(SavedServerList.libreChat).mayHoldAlways)
+            .isTrue();
+      });
+    }
+
+    test('Direct connections, blank: the flag stays yes and the list is '
+        'unread', () async {
+      final storage = SecureCredentialStorage(
+        instance: InMemorySecureKeyValueStore(),
+      );
+      await storage.saveDirectConnectionProfiles('  ');
+
+      final profiles = await DirectConnectionProfileStore(storage).load();
+      await pumpEventQueue();
+
+      check(profiles).isEmpty();
+      check(AlwaysServersFlag.wasReadInPart(profiles)).isTrue();
+      check(const AlwaysServersFlag(SavedServerList.direct).mayHoldAlways)
+          .isTrue();
+    });
+
+    test('LibreChat: an account saved over it makes it whole again', () async {
+      final secure = InMemorySecureKeyValueStore();
+      await secure.write(key: LibreChatRegistryStore.key, value: '[]');
+      final store = LibreChatRegistryStore(secure);
+
+      await store.update(
+        (current) => current.upsert(LibreChatAccount.fromJson(notes)!),
+      );
+      final registry = await store.read();
+      await pumpEventQueue();
+
+      check(registry.accounts).length.equals(1);
+      check(AlwaysServersFlag.wasReadInPart(registry)).isFalse();
+      check(const AlwaysServersFlag(SavedServerList.libreChat).mayHoldAlways)
+          .isFalse();
+    });
+
+    test('an absent list is read whole, as empty', () async {
+      final registry = await LibreChatRegistryStore(
+        InMemorySecureKeyValueStore(),
+      ).read();
+      final profiles = await DirectConnectionProfileStore(
+        SecureCredentialStorage(instance: InMemorySecureKeyValueStore()),
+      ).load();
+      await pumpEventQueue();
+
+      check(AlwaysServersFlag.wasReadInPart(registry)).isFalse();
+      check(AlwaysServersFlag.wasReadInPart(profiles)).isFalse();
+      check(const AlwaysServersFlag(SavedServerList.libreChat).mayHoldAlways)
+          .isFalse();
+      check(const AlwaysServersFlag(SavedServerList.direct).mayHoldAlways)
+          .isFalse();
+    });
   });
 }
 

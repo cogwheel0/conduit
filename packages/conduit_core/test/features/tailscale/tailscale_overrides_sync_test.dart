@@ -29,6 +29,15 @@ final class _Registry extends LibreChatRegistryController {
       const LibreChatRegistry(accounts: <LibreChatAccount>[]);
 }
 
+final class _Reads extends LibreChatRegistryController {
+  _Reads(this._read);
+
+  final Future<LibreChatRegistry> Function() _read;
+
+  @override
+  Future<LibreChatRegistry> build() => _read();
+}
+
 final class _Profiles extends DirectConnectionProfilesController {
   @override
   Future<List<DirectConnectionProfile>> build() async => const [];
@@ -39,8 +48,9 @@ void main() {
   final elsewhere = Uri.parse('https://pictures.example.org/tide.png');
 
   ({ProviderContainer container, TailscaleRouter router}) start(
-    Future<List<ServerConfig>> Function() saved,
-  ) {
+    Future<List<ServerConfig>> Function() saved, {
+    Future<LibreChatRegistry> Function()? libreChat,
+  }) {
     final router = TailscaleRouter()
       ..updateState(
         config: const TailscaleConfig(enabled: true),
@@ -52,7 +62,9 @@ void main() {
       overrides: [
         tailscaleRouterProvider.overrideWithValue(router),
         serverConfigsProvider.overrideWith((ref) => saved()),
-        libreChatRegistryProvider.overrideWith(_Registry.new),
+        libreChatRegistryProvider.overrideWith(
+          libreChat == null ? _Registry.new : () => _Reads(libreChat),
+        ),
         directConnectionProfilesProvider.overrideWith(_Profiles.new),
         hermesConnectionsProvider.overrideWithValue(const []),
       ],
@@ -178,6 +190,34 @@ void main() {
       time.elapse(Duration.zero);
       check(router.decide(elsewhere)).isA<TailscaleDirectRoute>();
       check(releases).length.equals(1);
+    });
+  });
+
+  // CodeRabbit on #1862: a list read only in part, its value kept for the
+  // screens, is not read; it is read again as a failed one is.
+  test('a list read only in part leaves such requests refused, and is read '
+      'again until it reads whole', () {
+    fakeAsync((time) {
+      var whole = false;
+      final (:container, :router) = start(
+        () async => const <ServerConfig>[],
+        libreChat: () async {
+          final read = LibreChatRegistry(
+            accounts: List.unmodifiable(<LibreChatAccount>[]),
+          );
+          return whole ? read : AlwaysServersFlag.readInPart(read);
+        },
+      );
+      time.elapse(Duration.zero);
+
+      check(router.decide(elsewhere, waited: true))
+          .isA<TailscaleRefusedRoute>()
+          .has((it) => it.pending, 'pending')
+          .isFalse();
+
+      whole = true;
+      time.elapse(const Duration(seconds: 5));
+      check(router.decide(elsewhere)).isA<TailscaleDirectRoute>();
     });
   });
 

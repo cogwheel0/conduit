@@ -90,17 +90,19 @@ final class _SavedListRetries {
   static const Duration _longest = Duration(minutes: 5);
 
   /// Whether [saved], [list]'s read, lets requests that name no routing go:
-  /// it is read and settled, or has never held a server set to Always. A
-  /// list being read again, or whose new read failed, keeps its last value,
-  /// which may lack a server set to Always just saved.
+  /// it is read whole and settled, or has never held a server set to
+  /// Always. A list being read again, or whose new read failed, keeps its
+  /// last value, which may lack a server set to Always just saved; one read
+  /// only in part may lack the one it could not read.
   bool settled(SavedServerList list, AsyncValue<Object?> saved) {
-    if (saved.hasValue && !saved.isLoading && !saved.hasError) {
+    final read = saved.hasValue && !saved.isLoading && !saved.hasError;
+    if (read && !AlwaysServersFlag.wasReadInPart(saved.value)) {
       _failures.remove(list);
       _timers.remove(list)?.cancel();
       return true;
     }
     if (!AlwaysServersFlag(list).mayHoldAlways) return true;
-    if (saved.hasError && !saved.isLoading) _readAgainLater(list);
+    if (read || (saved.hasError && !saved.isLoading)) _readAgainLater(list);
     return false;
   }
 

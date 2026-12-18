@@ -19,9 +19,10 @@ enum SavedServerList { openWebUi, libreChat, direct }
 /// * Only a writer raises it, before the list is stored, with a write that
 ///   reaches disk (each time: a value cached in memory proves nothing); if
 ///   that fails, the list is not stored.
-/// * Only a read lowers it, and only a read that began with no write under
-///   way and saw none begin before it ended: a read that overlaps a write
-///   may have read the list from before it.
+/// * Only a read lowers it, and only a read that found the list absent or
+///   decoded it whole ([readInPart]), began with no write under way, and
+///   saw none begin before it ended: a read that overlaps a write may have
+///   read the list from before it.
 final class AlwaysServersFlag {
   const AlwaysServersFlag(this.list);
 
@@ -36,9 +37,29 @@ final class AlwaysServersFlag {
   /// Whether the list may hold a server set to Always.
   bool get mayHoldAlways => PreferencesStore.getBool(_key) ?? true;
 
+  static final Expando<bool> _readInPart = Expando<bool>('read in part');
+
+  /// Marks [value] as what a read could take from a stored list it could
+  /// not decode whole: unreadable, from another version, or with an entry
+  /// dropped, which may have been the Always server. Callers may still show
+  /// it, but it is not a read: it lowers no flag, and while the flag says
+  /// yes, requests that name no routing wait as for a list unread. [value]
+  /// must be a new object, never a constant shared with whole reads.
+  static T readInPart<T extends Object>(T value) {
+    _readInPart[value] = true;
+    return value;
+  }
+
+  /// Whether [value] was marked by [readInPart].
+  static bool wasReadInPart(Object? value) => switch (value) {
+    // None of these can carry a mark.
+    null || num() || String() || bool() || Record() => false,
+    _ => _readInPart[value] ?? false,
+  };
+
   /// Runs [read], a read of the stored list, and sets the flag from what it
   /// found ([holdsAlways]): raised if the list holds such a server, lowered
-  /// only if no write overlapped the read.
+  /// only if it read the list whole and no write overlapped the read.
   Future<T> reading<T>(
     Future<T> Function() read,
     bool Function(T value) holdsAlways,
@@ -48,7 +69,9 @@ final class AlwaysServersFlag {
     final value = await read();
     if (holdsAlways(value)) {
       _set(true);
-    } else if (quiet && (_writeEvents[list] ?? 0) == before) {
+    } else if (!wasReadInPart(value) &&
+        quiet &&
+        (_writeEvents[list] ?? 0) == before) {
       _set(false);
     }
     return value;

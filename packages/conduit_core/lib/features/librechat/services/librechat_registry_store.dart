@@ -27,15 +27,32 @@ final class LibreChatRegistryStore {
   Future<LibreChatRegistry> _read() =>
       _alwaysFlag.reading(_readStored, _holdsAlways);
 
+  /// The stored registry; what could be read of it, marked
+  /// [AlwaysServersFlag.readInPart], when it is not all readable.
   Future<LibreChatRegistry> _readStored() async {
     final raw = await _store.read(key: key);
-    if (raw == null || raw.isEmpty) return const LibreChatRegistry();
+    if (raw == null) return const LibreChatRegistry();
+    Object? json;
     try {
-      return LibreChatRegistry.fromJson(jsonDecode(raw));
+      json = jsonDecode(raw);
     } on FormatException {
-      DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
-      return const LibreChatRegistry();
+      json = null;
     }
+    final registry = LibreChatRegistry.fromJson(json);
+    final stored = json is Map ? json['accounts'] : null;
+    if (json is Map &&
+        json['version'] == LibreChatRegistry.version &&
+        stored is List &&
+        stored.length == registry.accounts.length) {
+      return registry;
+    }
+    DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
+    return AlwaysServersFlag.readInPart(
+      LibreChatRegistry(
+        accounts: List.unmodifiable(registry.accounts),
+        activeId: registry.activeId,
+      ),
+    );
   }
 
   static const AlwaysServersFlag _alwaysFlag = AlwaysServersFlag(
