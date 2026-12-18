@@ -172,7 +172,7 @@ GoogleService-Info.plist
 relay/target/
 
 # Embedded Tailscale native build outputs (built from native/tailscale/)
-ios/Frameworks/ConduitTailscale.xcframework/
+ios/Frameworks/
 
 # T3 Code worktree setup markers (tool/setup_worktree.dart).
 .t3/

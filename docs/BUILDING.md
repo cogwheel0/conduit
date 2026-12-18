@@ -13,7 +13,7 @@ instead.
 | Flutter SDK | Flutter `3.47.0` or newer, with Dart `3.13.0` or newer |
 | Android | Java 17+, AGP 9.1.0, KGP 2.4.0, Gradle 9.3.1, Android SDK 36, Android 7.0+ (API 24) at runtime |
 | iOS | Xcode with an iOS 16.0+ deployment target |
-| Go (optional) | Go 1.27.4+ (matching `native/tailscale/go.mod`) to compile the inbuilt Tailscale library (`native/tailscale/build.sh`). Without it the app builds without inbuilt Tailscale. Android rebuilds the library when its sources change; iOS rebuilds it only during `pod install`, so after editing `native/tailscale` run `native/tailscale/build.sh ios` or `pod install` again |
+| Go (optional) | Go 1.27.4+ (matching `native/tailscale/go.mod`) to compile the inbuilt Tailscale library (`native/tailscale/build.sh`). Without it the app builds without inbuilt Tailscale. Both builds rebuild the library when its sources change: on iOS the Runner scheme runs `native/tailscale/ensure_ios.sh` before each build, which logs to `ios/Frameworks/ConduitTailscale.log`. `CONDUIT_SKIP_TAILSCALE=1` builds iOS without it |
 | Backend | An Open WebUI instance, a LibreChat server, an OpenAI-compatible API, an Ollama endpoint, or a Hermes server |
 
 Apple On-Device requires Xcode 26 and an iOS 26 device that supports Apple
@@ -154,6 +154,9 @@ XCODE_XCCONFIG_FILE="$PWD/ios/Flutter/ArmOnly.xcconfig" flutter build ios --rele
 ```
 
 `scripts/release.sh` drives the tagged release flow used by the maintainer.
+An Archive made in Xcode.app compiles the microphone and speech recognition
+permissions out of permission_handler, so it is not a supported way to make
+an iOS release.
 
 ### Native iPhone screens (TestFlight only)
 
@@ -294,6 +297,6 @@ optional location-when-in-use access for the same workflows.
 | `flutter pub get` cannot resolve `mermaid_core` | Submodules are missing. Run `git submodule update --init --recursive`. |
 | Analyzer reports errors in files you never touched | Generated code is missing. Run `dart run build_runner build`. |
 | Codegen fails with output conflicts | `dart run build_runner build --delete-conflicting-outputs` |
-| iOS device build fails | `cd ios && pod install`, then confirm signing in Xcode. |
+| iOS device build fails | Confirm signing in Xcode. |
 | Android build fails | Check the Java 17 / Gradle toolchain, then `flutter clean`. |
 | Streaming stalls against your server | Confirm `ENABLE_WEBSOCKET_SUPPORT="true"` on the Open WebUI deployment. |
