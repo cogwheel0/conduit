@@ -72,9 +72,31 @@ final class ComputerSocketRelay {
     WebSocket? local;
     WebSocket? remote;
     HttpClient? client;
+    StreamSubscription<dynamic>? viewer;
     try {
       local = await WebSocketTransformer.upgrade(request);
       _sockets.add(local);
+      // Listened to from the start, so a viewer gone before the upstream
+      // opens is seen before the relay signs in for it. Its messages wait
+      // until then; its own auth never goes on (Open WebUI would hand a
+      // later one to the machine).
+      final held = <Object?>[];
+      final viewerGone = Completer<void>();
+      void gone() {
+        if (!viewerGone.isCompleted) viewerGone.complete();
+      }
+
+      WebSocket? upstream;
+      viewer = local.listen(
+        (message) {
+          if (_isAuth(message)) return;
+          final to = upstream;
+          to == null ? held.add(message) : to.add(message);
+        },
+        onDone: gone,
+        onError: (Object _) => gone(),
+        cancelOnError: true,
+      );
       client = (_connection.createHttpClient?.call() ?? HttpClient())
         ..connectionTimeout = const Duration(seconds: 15);
       _clients.add(client);
@@ -100,14 +122,20 @@ final class ComputerSocketRelay {
         compression: CompressionOptions.compressionOff,
       ).timeout(const Duration(seconds: 20));
       _sockets.add(remote);
+      if (_closed || viewerGone.isCompleted) return;
       // Open WebUI reads a desktop socket's first message as its auth.
       if (_connection.surface == ComputerSurface.desktop) remote.add(_auth());
-      if (!_closed) {
-        await Future.wait([
-          _forward(local, remote, outgoing: true),
-          _forward(remote, local),
-        ]);
-      }
+      held.forEach(remote.add);
+      held.clear();
+      upstream = remote;
+      final toServer = remote;
+      final fromViewer = local;
+      await Future.wait([
+        viewerGone.future.then(
+          (_) => toServer.close(_closeCode(fromViewer.closeCode)),
+        ),
+        _forward(remote, local),
+      ]);
     } catch (error) {
       // Never expose URLs, browser tickets, cookies or upstream error bodies.
       final denied =
@@ -118,6 +146,7 @@ final class ComputerSocketRelay {
           ].contains(error.httpStatusCode);
       unawaited(local?.close(denied ? 4003 : 1011));
     } finally {
+      unawaited(viewer?.cancel());
       unawaited(local?.close());
       unawaited(remote?.close());
       _sockets.remove(local);
@@ -128,30 +157,18 @@ final class ComputerSocketRelay {
     }
   }
 
-  Future<void> _forward(
-    WebSocket source,
-    WebSocket target, {
-    bool outgoing = false,
-  }) async {
+  Future<void> _forward(WebSocket source, WebSocket target) async {
     try {
-      await source.forEach(
-        outgoing
-            ? (message) {
-                // The page's own auth never goes on: Open WebUI would hand
-                // a later one to the machine.
-                if (!_isAuth(message)) target.add(message);
-              }
-            : target.add,
-      );
+      await source.forEach(target.add);
     } catch (_) {
       // Closing either side tears down its peer, including held remote input.
     } finally {
-      final code = source.closeCode;
-      await target.close(
-        code == 1008 || (code != null && code >= 4000) ? code : 1000,
-      );
+      await target.close(_closeCode(source.closeCode));
     }
   }
+
+  static int _closeCode(int? code) =>
+      code == 1008 || (code != null && code >= 4000) ? code! : 1000;
 
   /// The desktop stream's auth message, from the connection alone: the
   /// session's token as it is now ([ComputerConnection.currentToken], read as
@@ -164,13 +181,21 @@ final class ComputerSocketRelay {
     'model_id': ?_connection.modelId,
   });
 
+  /// Whether Open WebUI could read [message] as an auth message: a text
+  /// frame holding an object whose `type` is `auth` (binary frames never
+  /// are). One with neither an escape nor a literal `"auth"` cannot be;
+  /// any other is decoded, and one Dart's JSON refuses but Python's may
+  /// take (`NaN`) counts as auth, as the viewer never sends one.
   static bool _isAuth(Object? message) {
-    if (message is! String || !message.contains('"auth"')) return false;
+    if (message is! String ||
+        (!message.contains('"auth"') && !message.contains(r'\'))) {
+      return false;
+    }
     try {
       final decoded = jsonDecode(message);
       return decoded is Map && decoded['type'] == 'auth';
     } on FormatException {
-      return false;
+      return true;
     }
   }
 

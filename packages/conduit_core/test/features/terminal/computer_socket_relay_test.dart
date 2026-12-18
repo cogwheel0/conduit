@@ -13,6 +13,9 @@ void main() {
   late ComputerSocketRelay relay;
   final peers = <WebSocket>[];
   final requests = <({String path, String? cookie, String? proxy})>[];
+  final received = <Object?>[];
+  Completer<void>? upgradeGate;
+  Completer<void>? peerGone;
   var reject = false;
 
   Future<ComputerSocketRelay> start({
@@ -46,6 +49,9 @@ void main() {
   setUp(() async {
     peers.clear();
     requests.clear();
+    received.clear();
+    upgradeGate = null;
+    peerGone = null;
     reject = false;
     backend = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     backend.listen((request) async {
@@ -59,9 +65,19 @@ void main() {
         await request.response.close();
         return;
       }
+      await upgradeGate?.future;
       final socket = await WebSocketTransformer.upgrade(request);
       peers.add(socket);
-      socket.listen(socket.add, onError: (_) {});
+      socket.listen(
+        (message) {
+          received.add(message);
+          socket.add(message);
+        },
+        onError: (_) {},
+        onDone: () {
+          if (peerGone case final gone? when !gone.isCompleted) gone.complete();
+        },
+      );
     });
     relay = await start();
   });
@@ -223,6 +239,15 @@ void main() {
       '{"type":"auth","token":"page-token","model_id":"other",'
       '"instance_user_id":"someone"}',
     );
+    // Read as Open WebUI reads it: escaped, spaced, or with a value only
+    // Python's JSON takes, it is still auth.
+    socket.add(r'{"type":"\u0061uth","token":"page-token"}');
+    socket.add('{ "type" : "auth" }');
+    socket.add('{"type":"auth","n":NaN}');
+    // An escaped message that is not auth goes on as it is.
+    socket.add(r'{"type":"k\u0065y"}');
+    expect(await frames.moveNext(), isTrue);
+    expect(frames.current, r'{"type":"k\u0065y"}');
     socket.add('{"type":"key","code":"auth"}');
     expect(await frames.moveNext(), isTrue);
     expect(frames.current, '{"type":"key","code":"auth"}');
@@ -265,6 +290,7 @@ void main() {
     final socket = await connect(relay.streamUri);
     final frames = StreamIterator(socket);
     socket.add('{"type":"auth","token":"page-token"}');
+    socket.add(r'{"type":"\u0061uth","token":"page-token"}');
     socket.add('{"type":"frames"}');
     expect(await frames.moveNext(), isTrue);
     expect(frames.current, '{"type":"frames"}');
@@ -272,46 +298,10 @@ void main() {
   });
 
   test('a viewer signing in after its session was renewed sends the renewed '
-      "token, never another session's", () async {
+      "token, never another session's, audio too", () async {
     final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
     final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
     final another = sessionToken(user: 'user-1', session: 'session-b');
-    var live = renewed;
-    await relay.close();
-    relay = await ComputerSocketRelay.start(
-      ComputerConnection(
-        surface: ComputerSurface.desktop,
-        streamUri: Uri.parse(
-          'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
-        ),
-        token: opened,
-        renewedToken: () => live,
-      ),
-    );
-    // The relay writes the auth message as each viewer signs in; the
-    // viewer's own goes nowhere.
-    for (final (now, expected) in [(renewed, renewed), (another, opened)]) {
-      live = now;
-      final socket = await connect(relay.streamUri);
-      final frames = StreamIterator(socket);
-      socket.add(jsonEncode({'type': 'auth', 'token': opened}));
-      expect(await frames.moveNext(), isTrue);
-      expect(jsonDecode(frames.current as String), {
-        'type': 'auth',
-        'token': expected,
-        'chat_id': '',
-      });
-      socket.add('next');
-      expect(await frames.moveNext(), isTrue);
-      expect(frames.current, 'next');
-      await socket.close();
-    }
-  });
-
-  test('a renewal between two connections of a desktop stream reaches the '
-      "second connection's auth, and its audio's", () async {
-    final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
-    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
     var live = opened;
     await relay.close();
     relay = await ComputerSocketRelay.start(
@@ -326,7 +316,16 @@ void main() {
         audioAvailable: true,
       ),
     );
-    Future<Object?> firstAuth(String endpoint) async {
+    // The relay writes the auth message as each viewer signs in, so a
+    // renewal between two connections reaches the second; the viewer's own
+    // goes nowhere.
+    for (final (now, endpoint, expected) in [
+      (opened, 'stream', opened),
+      (renewed, 'stream', renewed),
+      (renewed, 'audio', renewed),
+      (another, 'stream', opened),
+    ]) {
+      live = now;
       final socket = await connect(
         relay.streamUri.replace(
           path: relay.streamUri.path.replaceFirst(
@@ -335,23 +334,42 @@ void main() {
           ),
         ),
       );
-      final auth = jsonDecode(await socket.first as String);
-      await socket.close();
-      return auth;
-    }
-
-    expect(await firstAuth('stream'), {
-      'type': 'auth',
-      'token': opened,
-      'chat_id': 'chat-1',
-    });
-    live = renewed;
-    for (final endpoint in ['stream', 'audio']) {
-      expect(await firstAuth(endpoint), {
+      final frames = StreamIterator(socket);
+      socket.add(jsonEncode({'type': 'auth', 'token': opened}));
+      expect(await frames.moveNext(), isTrue);
+      expect(jsonDecode(frames.current as String), {
         'type': 'auth',
-        'token': renewed,
+        'token': expected,
         'chat_id': 'chat-1',
       });
+      socket.add('next');
+      expect(await frames.moveNext(), isTrue);
+      expect(frames.current, 'next');
+      await socket.close();
     }
+  });
+
+  // The relay signs in only for a viewer still there as the upstream opens.
+  test('a viewer gone before the upstream opens gets nothing sent for it, '
+      'its auth included', () async {
+    await relay.close();
+    relay = await ComputerSocketRelay.start(
+      ComputerConnection(
+        surface: ComputerSurface.desktop,
+        streamUri: Uri.parse(
+          'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
+        ),
+        token: 'synthetic-account-token',
+      ),
+    );
+    final opening = upgradeGate = Completer<void>();
+    final gone = peerGone = Completer<void>();
+    final socket = await connect(relay.streamUri);
+    socket.add('a frame before it goes');
+    await socket.close();
+    await pumpEventQueue();
+    opening.complete();
+    await gone.future;
+    expect(received, isEmpty);
   });
 }
