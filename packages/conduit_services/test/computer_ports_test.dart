@@ -170,37 +170,52 @@ void main() {
     check(status.browser).isTrue();
   });
 
-  test('a view opened through a terminal handle goes with the handle, and '
-      'one finishing after it publishes nothing', () async {
-    await start(version: '0.14.2');
-    ComputerOpen port(String handle) => ComputerOpen(
-      terminalHandle: handle,
-      surface: ComputerSurfaceKind.browser,
-      port: 5173,
-    );
+  test(
+    "a port's view ends with its window's close, its handle, or the "
+    'service, and one finishing after its handle publishes nothing',
+    () async {
+      await start(version: '0.14.2');
+      ComputerOpen port(String handle) => ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+        port: 5173,
+      );
+      Future<void> ended(ComputerView view) => check(
+        WebSocket.connect(
+          view.streamUrl!,
+          headers: <String, String>{'origin': 'http://127.0.0.1'},
+        ),
+      ).throws<Object>();
 
-    // Detaching the pane ends its view: the relay takes no viewer.
-    final handle = await attach();
-    final view = await computer.open(port(handle));
-    await terminals.detach(handle);
-    await check(
-      WebSocket.connect(
-        view.streamUrl!,
-        headers: <String, String>{'origin': 'http://127.0.0.1'},
-      ),
-    ).throws<Object>();
+      // The window closes it.
+      final handle = await attach();
+      final closed = await computer.open(port(handle));
+      await computer.close(closed.handle!);
+      await ended(closed);
 
-    // Detached while its tab is being made: nothing is published.
-    final late = await attach();
-    final hold = server.holdCreate();
-    final open = computer.open(port(late));
-    await server.createAsked.future;
-    await terminals.detach(late);
-    hold.complete();
-    await check(open).throws<RpcError>(
-      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-    );
-  });
+      // Detaching the pane ends its view.
+      final detached = await computer.open(port(handle));
+      await terminals.detach(handle);
+      await ended(detached);
+
+      // Detached while its tab is being made: nothing is published.
+      final late = await attach();
+      final hold = server.holdCreate();
+      final open = computer.open(port(late));
+      await server.createAsked.future;
+      await terminals.detach(late);
+      hold.complete();
+      await check(open).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+
+      // The service stopping ends what it opened.
+      final other = ComputerRpcService(container, terminals: terminals);
+      final stopped = await other.open(port(await attach()));
+      await other.dispose();
+      await ended(stopped);
+    },
+  );
 
   test('two opens of one port at once make one tab', () async {
     await start(version: '0.14.2');
