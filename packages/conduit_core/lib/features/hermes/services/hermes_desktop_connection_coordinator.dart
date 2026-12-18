@@ -191,12 +191,14 @@ final class HermesDesktopConnectionCoordinator {
         return hermesRecommendedDesktopAuth(
           status,
           hasAccessHeaders: config.accessHeaders.isNotEmpty,
+          // Through the node, or refused until it is ready: either way not
+          // a route the system browser has.
           systemBrowserUnreachable:
               gateway != null &&
               TailscaleRouter.instance.decide(
                 gateway,
                 explicitOverride: config.tailscaleRouting,
-              ) is TailscaleProxyRoute,
+              ) is! TailscaleDirectRoute,
         );
       });
 

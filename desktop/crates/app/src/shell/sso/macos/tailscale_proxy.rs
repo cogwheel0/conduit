@@ -1,0 +1,375 @@
+//! Configures `WKWebsiteDataStore.proxyConfigurations` (macOS 14+) to route
+//! matching traffic through Conduit's authenticated loopback Tailscale
+//! HTTP CONNECT proxy.
+
+use std::ffi::{CString, c_char, c_void};
+
+use conduit_protocol::TailscaleWebViewProxyDto;
+use gpui_kit::{App, Task};
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::NSArray;
+use wry::WebViewExtMacOS as _;
+
+#[link(name = "Network", kind = "framework")]
+unsafe extern "C" {
+    fn nw_endpoint_create_host(hostname: *const c_char, port: *const c_char) -> *mut c_void;
+    fn nw_proxy_config_create_http_connect(
+        proxy_endpoint: *mut c_void,
+        proxy_tls_options: *mut c_void,
+    ) -> *mut c_void;
+    fn nw_proxy_config_set_username_and_password(
+        proxy_config: *mut c_void,
+        username: *const c_char,
+        password: *const c_char,
+    );
+    fn nw_proxy_config_add_match_domain(config: *mut c_void, match_domain: *const c_char);
+    fn nw_proxy_config_add_excluded_domain(config: *mut c_void, excluded_domain: *const c_char);
+    fn nw_release(obj: *mut c_void);
+}
+
+/// The daemon's proxy rule for a window opening `target_url`, in
+/// every Tailscale state ([`crate::stores::tailscale::TailscaleStore::webview_proxy`]).
+pub fn fetch(
+    target_url: String,
+    cx: &App,
+) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
+    let state = cx.try_global::<crate::AppState>()?;
+    Some(
+        state
+            .stores
+            .tailscale
+            .read(cx)
+            .webview_proxy(target_url, cx),
+    )
+}
+
+/// Runs `open` with the daemon's rule for `target_url` as it stands then:
+/// a rule asked for while a `tailscale.changed` came in is asked for again.
+/// `open` (which builds the window and starts [`follow`]ing changes) runs
+/// in the same turn as that last check, so no change falls between the
+/// answer and the window's subscription. `failed` takes a lookup that
+/// failed. Without the app's state, `open` runs with no rule.
+pub fn with_current_rule<T: 'static>(
+    target_url: String,
+    cx: &mut App,
+    open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
+    failed: impl FnOnce(String) -> T + 'static,
+) -> Task<T> {
+    let Some(store) = cx
+        .try_global::<crate::AppState>()
+        .map(|state| state.stores.tailscale.clone())
+    else {
+        return open(None, cx);
+    };
+    cx.spawn(async move |cx: &mut gpui_kit::AsyncApp| {
+        let mut open = Some(open);
+        loop {
+            let (seen, asking) = cx.update(|cx| {
+                let store = store.read(cx);
+                (store.changes(), store.webview_proxy(target_url.clone(), cx))
+            });
+            let rule = match asking.await {
+                Ok(rule) => rule,
+                Err(e) => return failed(e),
+            };
+            let opened = cx.update(|cx| {
+                (store.read(cx).changes() == seen)
+                    .then(|| open.take().map(|open| open(rule, cx)))
+                    .flatten()
+            });
+            if let Some(opened) = opened {
+                return opened.await;
+            }
+        }
+    })
+}
+
+/// Keeps an open window's proxy current: a node that restarts
+/// serves its proxy on another port with other credentials, which
+/// the settings applied when the window opened no longer name, and
+/// one that connects after the window opened has a proxy to give it.
+pub fn follow(
+    target_url: String,
+    shown: super::Shown,
+    cx: &mut gpui_kit::Context<gpui_webview::WebView>,
+) {
+    let Some(store) = cx
+        .try_global::<crate::AppState>()
+        .map(|state| state.stores.tailscale.clone())
+    else {
+        return;
+    };
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(shown));
+    // Lookups answered out of order: only the newest one's answer counts.
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    cx.observe(&store, move |_, _, cx| {
+        let Some(fetching) = fetch(target_url.clone(), cx) else {
+            return;
+        };
+        let ticket = asked.get() + 1;
+        asked.set(ticket);
+        let asked = asked.clone();
+        let shown = shown.clone();
+        let target = target_url.clone();
+        cx.spawn(
+            async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
+                        cx: &mut gpui_kit::AsyncApp| {
+                // A lookup that failed keeps what the window has. No
+                // rule (nothing the page needs goes through the
+                // node) lifts the one it had.
+                let Ok(next) = fetching.await else {
+                    return;
+                };
+                if asked.get() != ticket || !shown.borrow().takes(next.as_ref()) {
+                    return;
+                }
+                let before = shown.borrow().clone();
+                let done = webview.update(cx, |webview, _| {
+                    // A rule not attached keeps what the window had, and is
+                    // asked for again at the next change.
+                    let attached = match next.as_ref() {
+                        Some(cfg) => apply(webview.raw(), cfg),
+                        None => {
+                            clear(webview.raw());
+                            true
+                        }
+                    };
+                    let at_start = before.at_start(|| current_url(webview.raw()), &target);
+                    let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
+                    if reloaded {
+                        let _ = webview.raw().load_url(&target);
+                    }
+                    (attached, reloaded)
+                });
+                if let Ok((attached, reloaded)) = done {
+                    *shown.borrow_mut() = before.after(next, attached, reloaded, &target);
+                }
+            },
+        )
+        .detach();
+    })
+    .detach();
+}
+
+/// Attaches a window's first `rule` and loads `target` under it, when it
+/// could be attached, and says what the window has. A window with no rule
+/// loads its page from the builder already.
+pub fn open_first_page(
+    webview: &wry::WebView,
+    rule: Option<&TailscaleWebViewProxyDto>,
+    target: &str,
+) -> super::Shown {
+    let Some(rule) = rule else {
+        return super::Shown::opened(None, true, target);
+    };
+    let attached = apply(webview, rule);
+    if !attached {
+        log::error!("sso: the Tailscale rule could not be attached");
+    }
+    let shown = super::Shown::opened(Some(rule.clone()), attached, target);
+    if shown.loaded {
+        let _ = webview.load_url(target);
+    }
+    shown
+}
+
+/// The web view's URL, or none while it has none: before a navigation
+/// commits, or after a first one failed. `wry`'s own `url()` unwraps that
+/// (`url_from_webview` in `lb-wry` 0.53.3, `src/wkwebview/mod.rs`), which
+/// would panic; this reads WebKit's optional `URL` as it is.
+fn current_url(webview: &wry::WebView) -> Option<String> {
+    let wk = webview.webview();
+    let url: Option<Retained<objc2_foundation::NSURL>> = unsafe { msg_send![&*wk, URL] };
+    let text: Option<Retained<objc2_foundation::NSString>> =
+        unsafe { msg_send![&*url?, absoluteString] };
+    text.map(|text| text.to_string())
+}
+
+/// Takes every proxy off `webview`'s data store: it goes as the
+/// system routes it.
+pub fn clear(webview: &wry::WebView) {
+    unsafe {
+        let wk = webview.webview();
+        let configuration: Retained<AnyObject> = msg_send![&*wk, configuration];
+        let data_store: Retained<AnyObject> = msg_send![&*configuration, websiteDataStore];
+        let empty: Retained<NSArray<AnyObject>> = msg_send![objc2::class!(NSArray), array];
+        let _: () = msg_send![&*data_store, setProxyConfigurations: &*empty];
+    }
+}
+
+/// Attaches `cfg` to `webview`'s non-persistent `WKWebsiteDataStore`
+/// via `setProxyConfigurations:` (macOS 14+). False when a rule that was
+/// needed could not be attached: a page it covers must not be loaded then.
+#[must_use]
+pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) -> bool {
+    if !cfg.enabled || cfg.port <= 0 {
+        return true;
+    }
+    let Ok(host) = CString::new(cfg.host.as_str()) else {
+        return false;
+    };
+    let Ok(port) = CString::new(cfg.port.to_string()) else {
+        return false;
+    };
+    unsafe {
+        let endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
+        if endpoint.is_null() {
+            return false;
+        }
+        let proxy = nw_proxy_config_create_http_connect(endpoint, std::ptr::null_mut());
+        nw_release(endpoint);
+        if proxy.is_null() {
+            return false;
+        }
+        if !cfg.username.is_empty()
+            && let (Ok(user), Ok(pass)) = (
+                CString::new(cfg.username.as_str()),
+                CString::new(cfg.password.as_str()),
+            )
+        {
+            nw_proxy_config_set_username_and_password(proxy, user.as_ptr(), pass.as_ptr());
+        }
+        for domain in &cfg.match_domains {
+            if let Ok(c) = CString::new(domain.as_str()) {
+                nw_proxy_config_add_match_domain(proxy, c.as_ptr());
+            }
+        }
+        for domain in &cfg.excluded_domains {
+            if let Ok(c) = CString::new(domain.as_str()) {
+                nw_proxy_config_add_excluded_domain(proxy, c.as_ptr());
+            }
+        }
+
+        let wk = webview.webview();
+        let configuration: Retained<AnyObject> = msg_send![&*wk, configuration];
+        let data_store: Retained<AnyObject> = msg_send![&*configuration, websiteDataStore];
+        let array: Retained<NSArray<AnyObject>> =
+            msg_send![objc2::class!(NSArray), arrayWithObject: proxy as *const AnyObject];
+        let _: () = msg_send![&*data_store, setProxyConfigurations: &*array];
+        nw_release(proxy);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{
+        TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, TailscaleWebViewProxyDto,
+        methods,
+    };
+    use gpui_kit::TestAppContext;
+
+    use super::{fetch, with_current_rule};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// #1860: the lookup every sign-in window makes asks the daemon whatever
+    /// the node is doing (off, or starting), and is given the rule that
+    /// refuses what needs the node; nothing on this side decides to go
+    /// without one.
+    #[gpui_kit::test]
+    fn a_sign_in_window_asks_for_its_rule_while_the_node_is_off_or_starting(
+        cx: &mut TestAppContext,
+    ) {
+        for state in ["disabled", "starting"] {
+            let daemon = FakeDaemon::new();
+            let refusing = TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                username: String::new(),
+                password: String::new(),
+                match_domains: vec!["ai.internal.lan".into()],
+                excluded_domains: vec![],
+            };
+            daemon.returns::<methods::TailscaleWebviewProxy>(refusing.clone());
+            let temp = crate::temp_dir_for_test();
+            let stores =
+                cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+            stores.tailscale.update(cx, |store, _| {
+                store.snapshot = TailscaleSnapshotDto {
+                    config: TailscaleConfigDto::default(),
+                    status: TailscaleStatusDto {
+                        state: state.into(),
+                        ..TailscaleStatusDto::default()
+                    },
+                };
+                store.loaded = true;
+            });
+            cx.update(|cx| crate::install_state_for_test(stores, cx));
+
+            let task = cx
+                .update(|cx| fetch("https://ai.internal.lan/".into(), cx))
+                .expect("the app's state is installed");
+            let rule = cx.foreground_executor().block_test(task);
+            assert!(rule == Ok(Some(refusing)), "{state}");
+            assert_eq!(
+                daemon.calls::<methods::TailscaleWebviewProxy>().len(),
+                1,
+                "{state}"
+            );
+        }
+    }
+
+    /// A `tailscale.changed` that reaches the app while a window's rule is
+    /// being asked for may leave that rule stale.
+    #[gpui_kit::test]
+    fn a_change_while_the_rule_is_asked_for_asks_again_before_the_window_opens(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        let refusing = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec!["ai.internal.lan".into()],
+            excluded_domains: vec![],
+        };
+        let none = TailscaleWebViewProxyDto {
+            enabled: false,
+            port: 0,
+            match_domains: vec![],
+            ..refusing.clone()
+        };
+        daemon
+            .once::<methods::TailscaleWebviewProxy>(Ok(none))
+            .returns::<methods::TailscaleWebviewProxy>(refusing.clone());
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let tailscale = stores.tailscale.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let task = cx.update(|cx| {
+            let opened = opened.clone();
+            with_current_rule(
+                "https://ai.internal.lan/".into(),
+                cx,
+                move |rule, _| {
+                    opened.borrow_mut().push(rule);
+                    gpui_kit::Task::ready(())
+                },
+                |_| (),
+            )
+        });
+        cx.run_until_parked();
+        tailscale.update(cx, |store, cx| {
+            store.apply_event(
+                TailscaleSnapshotDto {
+                    config: TailscaleConfigDto::default(),
+                    status: TailscaleStatusDto::default(),
+                },
+                cx,
+            )
+        });
+        held.release();
+        cx.foreground_executor().block_test(task);
+
+        assert!(*opened.borrow() == vec![Some(refusing)]);
+        assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 2);
+    }
+}

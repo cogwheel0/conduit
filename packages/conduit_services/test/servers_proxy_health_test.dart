@@ -6,13 +6,17 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -64,6 +68,29 @@ void main() {
     await status;
     check(manager.issues).equals(0);
   });
+
+  // #1860: the probe's client refused it before it left the device; the
+  // status says so rather than "could not connect".
+  test('a server Tailscale refused is told as such in the status', () async {
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    api.refuse = () => router.findProxyForUri(
+      Uri.parse('${_server.url}/health'),
+      explicitOverride: ServerTailscaleRouting.always,
+    );
+    final status = withTailscaleRefusals(
+      () => ServersService(container).status(),
+    );
+    await api.asked.future;
+    api.health.complete(HealthCheckResult.unreachable);
+    check((await status).errorCode)
+        .equals(ConduitErrorCodes.tailscaleNotConnected);
+  });
 }
 
 /// Reached through a sign-in proxy: its cookie rides on every request.
@@ -91,6 +118,9 @@ final class _Api extends ApiService {
   final asked = Completer<void>();
   final health = Completer<HealthCheckResult>();
 
+  /// Asks the route as the client's own `findProxy` would, if set.
+  void Function()? refuse;
+
   @override
   Future<BackendConfig?> verifyAndGetConfig() async => null;
 
@@ -98,6 +128,11 @@ final class _Api extends ApiService {
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
   }) {
+    try {
+      refuse?.call();
+    } on Object {
+      // The client reports a refused probe as out of reach.
+    }
     asked.complete();
     return health.future;
   }

@@ -509,6 +509,20 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     }
   });
 
+  /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
+  /// nothing else's delay is cut short.
+  Future<void> drainAfterTailscaleReady() => _whileOpen(() async {
+    if (!_refreshBoundDependencies()) return;
+    if (_inert) return;
+    final drainer = _ensureDrainer();
+    if (drainer == null) return;
+    try {
+      await drainer.onTailscaleReady();
+    } finally {
+      _clearStaleDrainerIfIdle(drainer);
+    }
+  });
+
   /// Drains only while this engine remains bound to [expectedDatabase].
   ///
   /// A durable write may finish after the user switches server or auth

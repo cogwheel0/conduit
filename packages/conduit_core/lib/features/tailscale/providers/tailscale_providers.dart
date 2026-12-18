@@ -19,6 +19,44 @@ final tailscaleRouterProvider = Provider<TailscaleRouter>(
   (ref) => TailscaleRouter.instance,
 );
 
+/// Whether inbuilt Tailscale is on and its node's proxy is ready; its
+/// turning true is one of the [tailscaleReleasesProvider] moments.
+final tailscaleReadyProvider = Provider<bool>(
+  (ref) => ref.watch(
+    tailscaleControllerProvider.select(
+      (snapshot) => snapshot.config.enabled && snapshot.status.hasProxyReady,
+    ),
+  ),
+);
+
+/// Counts the moments a request refused before may go again: inbuilt
+/// Tailscale becoming ready or turned off (#1860). What waits on a server
+/// coming back listens for it to go up: it probes again, sends what the
+/// outbox held for it and pulls.
+final tailscaleReleasesProvider = NotifierProvider<TailscaleReleases, int>(
+  TailscaleReleases.new,
+);
+
+class TailscaleReleases extends Notifier<int> {
+  @override
+  int build() {
+    ref.listen<bool>(tailscaleReadyProvider, (previous, next) {
+      if (previous == false && next) state++;
+    });
+    final router = ref.watch(tailscaleRouterProvider);
+    var switchOn = router.config.enabled;
+    final changes = router.changes.listen((_) {
+      // Turned off: a tailnet address set to Automatic is the system
+      // Tailscale app's to carry now.
+      final turnedOff = switchOn && !router.config.enabled;
+      switchOn = router.config.enabled;
+      if (turnedOff) state++;
+    });
+    ref.onDispose(changes.cancel);
+    return 0;
+  }
+}
+
 /// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
 /// always live in [TailscaleStorage] (platform secure storage).
 final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
@@ -563,7 +601,11 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     state = next;
     ref
         .read(tailscaleRouterProvider)
-        .updateState(config: next.config, status: next.status);
+        .updateState(
+          config: next.config,
+          status: next.status,
+          configLoaded: next.initialized,
+        );
   }
 
   static String _defaultNodeHostname() {

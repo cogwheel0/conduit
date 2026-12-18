@@ -460,7 +460,11 @@ void main() {
 
     await controller.updateConfig(hostname: 'renamed');
 
-    check(atStop).isA<TailscaleDirectRoute>();
+    // Neither the old node nor the ordinary network: it waits for the new one.
+    check(atStop)
+        .isA<TailscaleRefusedRoute>()
+        .has((it) => it.pending, 'pending')
+        .isTrue();
   });
 
   test('turning off stops the node once Off is saved, though the rest '

@@ -75,8 +75,10 @@ final class MediaFetchException implements Exception {
 ///   With inbuilt Tailscale on, the own server takes the route the app
 ///   reaches it by, and another site goes through the node only as a
 ///   device of the tailnet, named by its MagicDNS name or a Tailscale
-///   address ([TailscaleRouter.peerRoute]): the node resolves those to
-///   that device itself, so nothing else is reached through it.
+///   address, or as a server saved as Always
+///   ([TailscaleRouter.peerDecision]): the node resolves those itself, so
+///   nothing else is reached through it. What needs the node while it is
+///   not ready is refused, never fetched another way.
 /// * **Once.** A failure is answered as it is, never tried again here; the
 ///   window offers Try Again.
 /// * **Typed.** An image must be an image and a PDF a PDF, by the type the
@@ -127,13 +129,31 @@ final class MediaService {
     return client;
   }
 
-  /// The node's proxy for [uri], or null to go direct.
+  /// The node's proxy for [uri], or null to go direct. Throws
+  /// [TailscaleRouteRefused] for a request that must go through a node that
+  /// is not ready, which dart:io then fails before it connects. The node
+  /// reaches what it is asked without the checks a direct fetch has, so
+  /// another host goes through it only as a device it lists: another
+  /// account's server saved as Always is refused, never fetched direct.
   TailscaleProxyRoute? _nodeRouteFor(Uri uri, Uri? own) {
-    if (own != null && sameOrigin(uri, own)) {
-      final route = _tailscale.decide(uri);
-      return route is TailscaleProxyRoute ? route : null;
-    }
-    return _tailscale.peerRoute(uri);
+    final ownServer = own != null && sameOrigin(uri, own);
+    final decision = ownServer
+        ? _tailscale.decide(uri)
+        : _tailscale.peerDecision(uri);
+    final route = switch (decision) {
+      TailscaleProxyRoute() when ownServer || _tailscale.isTailnetPeer(uri) =>
+        decision,
+      TailscaleProxyRoute() => throw const MediaFetchException(
+        MediaFailure.refused,
+      ),
+      TailscaleRefusedRoute(:final reason, :final pending) => throw witnessed(
+        TailscaleRouteRefused(reason, pending: pending),
+      ),
+      TailscaleDirectRoute() => null,
+    };
+    // Through the node or direct: this request goes out.
+    witnessedThrough();
+    return route;
   }
 
   /// The node's loopback proxy, as [_nodeRouteFor] named it; the node

@@ -14,9 +14,12 @@ use crate::stores::accounts::AccountNotice;
 pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     match &error.code {
         ErrorCode::InvalidParams => l10n.desktop_invalid_server_address(),
-        ErrorCode::ConnectionFailed | ErrorCode::Offline | ErrorCode::ServerError => {
-            l10n.desktop_couldnt_reach_server()
-        }
+        // A server set to always use Tailscale while it is not connected:
+        // not reached either (#1860).
+        ErrorCode::ConnectionFailed
+        | ErrorCode::Offline
+        | ErrorCode::ServerError
+        | ErrorCode::TailscaleNotConnected => l10n.desktop_couldnt_reach_server(),
         ErrorCode::Timeout => l10n.connection_timed_out(),
         ErrorCode::TlsUntrusted => l10n.desktop_certificate_untrusted(),
         _ => l10n.could_not_connect_generic(),
@@ -66,9 +69,10 @@ pub fn sign_in_error(code: &str, l10n: &L10n) -> String {
         "auth.twoStepTooManyAttempts" => l10n.two_step_too_many_attempts(),
         "auth.twoStepFailed" => l10n.two_step_failed(),
         "net.serverRedirect" => l10n.server_redirecting_https(),
-        "net.connectionFailed" | "net.offline" | "net.serverError" => {
-            l10n.desktop_couldnt_reach_server()
-        }
+        "net.connectionFailed"
+        | "net.offline"
+        | "net.serverError"
+        | "net.tailscaleNotConnected" => l10n.desktop_couldnt_reach_server(),
         "net.tlsUntrusted" => l10n.desktop_certificate_untrusted(),
         "rpc.timeout" => l10n.connection_timed_out(),
         _ => l10n.desktop_sign_in_failed(),
@@ -223,6 +227,22 @@ mod tests {
         )
         .unwrap();
         assert!(t.contains("Avery") && t.contains("Blake"), "{t}");
+    }
+
+    /// A request refused because its server must go through Tailscale is
+    /// told as one that did not reach the server, never as wrong details.
+    #[test]
+    fn a_tailscale_refusal_reads_as_an_unreached_server() {
+        let l10n = L10n::new("en");
+        let refused = error("net.tailscaleNotConnected", "x");
+        assert_eq!(
+            connect_error(&refused, &l10n),
+            l10n.desktop_couldnt_reach_server()
+        );
+        assert_eq!(
+            sign_in_error("net.tailscaleNotConnected", &l10n),
+            l10n.desktop_couldnt_reach_server()
+        );
     }
 
     #[test]

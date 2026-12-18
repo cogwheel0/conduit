@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 
 /// A normalized message content part understood by all direct adapters.
@@ -400,7 +401,7 @@ final class DirectCompletionRun {
 
 enum DirectProviderFailureReason { changed, unsupported, tooLarge }
 
-final class DirectProviderException implements Exception {
+final class DirectProviderException implements Exception, KeepsCause {
   const DirectProviderException(
     this.message, {
     this.statusCode,
@@ -410,6 +411,7 @@ final class DirectProviderException implements Exception {
 
   final String message;
   final int? statusCode;
+  @override
   final Object? cause;
   final DirectProviderFailureReason? reason;
 

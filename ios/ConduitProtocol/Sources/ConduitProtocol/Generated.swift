@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-2d06c33ee011"
+public let protocolVersion = "wire-b2856f7faae3"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -49031,6 +49031,13 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case serverError
   /// `net.serverRedirect`
   case serverRedirect
+  /// The server must go through inbuilt Tailscale (set to Always, or a
+  /// tailnet address while inbuilt Tailscale is on) and the node is not
+  /// ready, so the request was not sent. `args.reason` says why: starting,
+  /// needsLogin, error, off or notInBuild.
+  ///
+  /// `net.tailscaleNotConnected`
+  case tailscaleNotConnected
   /// `auth.unauthenticated`
   case unauthenticated
   /// `auth.invalidCredentials`
@@ -49091,6 +49098,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "net.tlsUntrusted": self = .tlsUntrusted
     case "net.serverError": self = .serverError
     case "net.serverRedirect": self = .serverRedirect
+    case "net.tailscaleNotConnected": self = .tailscaleNotConnected
     case "auth.unauthenticated": self = .unauthenticated
     case "auth.invalidCredentials": self = .invalidCredentials
     case "auth.sessionExpired": self = .sessionExpired
@@ -49131,6 +49139,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .tlsUntrusted: return "net.tlsUntrusted"
     case .serverError: return "net.serverError"
     case .serverRedirect: return "net.serverRedirect"
+    case .tailscaleNotConnected: return "net.tailscaleNotConnected"
     case .unauthenticated: return "auth.unauthenticated"
     case .invalidCredentials: return "auth.invalidCredentials"
     case .sessionExpired: return "auth.sessionExpired"
