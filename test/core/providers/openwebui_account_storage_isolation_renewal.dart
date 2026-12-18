@@ -53,7 +53,7 @@ void _renewalTests() {
     });
 
     test('a renewal while the account is open keeps it open, its chats and '
-        'its marker', () async {
+        'its marker\'s session', () async {
       final harness = await _harness(
         initialAuth: _authenticated(
           _sessionToken(_userA, 'session-a', 1),
@@ -61,17 +61,23 @@ void _renewalTests() {
         ),
       );
       final marker = harness.markerStore.read(_server.id);
+      final renewed = _sessionToken(_userA, 'session-a', 2);
 
-      harness.auth.publish(
-        _authenticated(_sessionToken(_userA, 'session-a', 2), _userA),
-      );
+      harness.auth.publish(_authenticated(renewed, _userA));
       await harness.container
           .read(openWebUiAccountStorageIsolationProvider.notifier)
           .settled;
 
       check(harness.container.read(openWebUiDatabaseAccessProvider))
           .equals(OpenWebUiDatabaseAccessPhase.open);
-      check(harness.markerStore.read(_server.id)).equals(marker);
+      // The session's fingerprint stays; the token's own is the renewed
+      // one's, which the build before checks against the stored token.
+      check(harness.markerStore.read(_server.id)).equals(
+        openWebUiAccountOwnerMarker(token: renewed, userId: _userA.id),
+      );
+      check(
+        harness.markerStore.read(_server.id)?.sessionFingerprint,
+      ).isNotNull().equals(marker!.sessionFingerprint!);
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
     });
   });
