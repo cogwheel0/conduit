@@ -59,13 +59,8 @@ void main() {
           desktopRelay.streamUri.toString(),
           headers: {'Origin': ComputerSocketRelay.viewerOrigin},
         );
-        socket.add(
-          jsonEncode({
-            'type': 'auth',
-            'token': desktop.token,
-            'chat_id': desktop.chatId,
-          }),
-        );
+        // As the viewer sends it: no token, which the relay keeps.
+        socket.add(jsonEncode({'type': 'auth', 'chat_id': desktop.chatId}));
         final banner = await socket.first.timeout(const Duration(seconds: 15));
         expect(ascii.decode(banner as List<int>), startsWith('RFB '));
         await socket.close();
