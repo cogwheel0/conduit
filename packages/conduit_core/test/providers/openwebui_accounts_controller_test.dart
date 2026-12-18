@@ -28,6 +28,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/openwebui_session_tokens.dart';
+
 final class _LastAccountStorage implements OptimizedStorageService {
   String? active = 'a';
 
@@ -842,7 +844,16 @@ void main() {
     await container.read(authStateManagerProvider.future);
 
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'added');
-    auth.signIn('token', userA);
+    auth.signIn(sessionToken(user: 'user-a', session: 'session-a'), userA);
+    await pumpEventQueue();
+
+    check(auth.merges).deepEquals([('a', 'added')]);
+
+    // A renewal of that session is no new sign-in: nothing is merged again.
+    auth.signIn(
+      sessionToken(user: 'user-a', session: 'session-a', exp: 4102444801),
+      userA,
+    );
     await pumpEventQueue();
 
     check(auth.merges).deepEquals([('a', 'added')]);

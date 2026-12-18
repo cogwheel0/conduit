@@ -51,7 +51,7 @@ final class TerminalEventsWatcher {
     required TerminalChannelOpener openChannel,
     required Uri uri,
     required TerminalServerKind kind,
-    required Map<String, dynamic> authPayload,
+    required Map<String, dynamic> Function() authPayload,
     String? path,
     bool ports = false,
     required void Function(TerminalEvent event) onEvent,
@@ -68,7 +68,9 @@ final class TerminalEventsWatcher {
   final TerminalChannelOpener _openChannel;
   final Uri _uri;
   final TerminalServerKind _kind;
-  final Map<String, dynamic> _authPayload;
+  /// Read at each connection: a reconnect signs in with the account's
+  /// token as it is then, renewed since the watcher started.
+  final Map<String, dynamic> Function() _authPayload;
   final void Function(TerminalEvent event) _onEvent;
   final Duration Function(int attempt) _retryDelay;
 
@@ -138,7 +140,7 @@ final class TerminalEventsWatcher {
       (_) {
         if (_stopped || !identical(_channel, channel)) return;
         channel.sink
-          ..add(jsonEncode(_authPayload))
+          ..add(jsonEncode(_authPayload()))
           ..add(jsonEncode(_subscribePayload()));
         _subscribed = true;
       },

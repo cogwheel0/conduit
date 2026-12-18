@@ -80,7 +80,7 @@ bool openWebUiCacheOwnershipIsCurrent(
         ref.read(openWebUiAuthSessionEpochProvider),
         snapshot.authSessionEpoch,
       ) ||
-      ref.read(authTokenProvider3) != snapshot.authToken ||
+      !sameOpenWebUiSession(ref.read(authTokenProvider3), snapshot.authToken) ||
       ref.read(isAuthenticatedProvider2) != snapshot.authenticated ||
       ref.read(openWebUiDatabaseAccessProvider) !=
           snapshot.databaseAccessPhase ||
@@ -390,7 +390,7 @@ bool openWebUiConversationSelectionOwnerIsCurrent(
   if (ownerUserId != null && currentUserId != null) {
     return ownerUserId == currentUserId;
   }
-  return owner.authToken == current.authToken;
+  return sameOpenWebUiSession(owner.authToken, current.authToken);
 }
 
 /// Captures the single ownership token shared by all OpenWebUI conversation

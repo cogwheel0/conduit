@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/personal_valves.dart';
@@ -78,7 +79,7 @@ class PersonalValvesOwner {
       identical(api, read(apiServiceProvider)) &&
       serverId == read(activeServerProvider).asData?.value?.id &&
       userId == read(currentUserProvider2)?.id &&
-      token == read(authTokenProvider3) &&
+      sameOpenWebUiSession(token, read(authTokenProvider3)) &&
       identical(authEpoch, read(openWebUiAuthSessionEpochProvider));
 
   @override
@@ -87,12 +88,16 @@ class PersonalValvesOwner {
       identical(other.api, api) &&
       other.serverId == serverId &&
       other.userId == userId &&
-      other.token == token &&
+      sameOpenWebUiSession(other.token, token) &&
       identical(other.authEpoch, authEpoch);
 
   @override
-  int get hashCode =>
-      Object.hash(identityHashCode(api), serverId, userId, token);
+  int get hashCode => Object.hash(
+    identityHashCode(api),
+    serverId,
+    userId,
+    openWebUiSessionKey(token),
+  );
 }
 
 class PersonalValvesEditorKey {

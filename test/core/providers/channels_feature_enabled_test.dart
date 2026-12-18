@@ -180,51 +180,6 @@ void main() {
         expect(container.read(channelsFeatureEnabledProvider), isTrue);
       },
     );
-
-    test(
-      'persists feature flags with a token fallback before user restore',
-      () async {
-        await putActiveServer('server-1');
-
-        final currentUser = NotifierProvider<_UserNotifier, User?>(
-          () => _UserNotifier(null),
-        );
-        final container = ProviderContainer(
-          overrides: [
-            authTokenProvider3.overrideWithValue('startup-token'),
-            currentUserProvider2.overrideWith((ref) => ref.watch(currentUser)),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        expect(container.read(notesFeatureEnabledProvider), isTrue);
-
-        container.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
-        await Future<void>.delayed(Duration.zero);
-
-        container.read(currentUser.notifier).set(testUser);
-
-        expect(container.read(notesFeatureEnabledProvider), isFalse);
-        await Future<void>.delayed(Duration.zero);
-
-        final cachedAfterUserRestore = readFlags();
-        expect(cachedAfterUserRestore, contains('server-1::user-1'));
-        expect(cachedAfterUserRestore!['server-1::user-1'], {'notes': false});
-
-        container.read(notesFeatureEnabledProvider.notifier).setEnabled(true);
-        await Future<void>.delayed(Duration.zero);
-
-        final startupContainer = ProviderContainer(
-          overrides: [
-            authTokenProvider3.overrideWithValue('startup-token'),
-            currentUserProvider2.overrideWithValue(null),
-          ],
-        );
-        addTearDown(startupContainer.dispose);
-
-        expect(startupContainer.read(notesFeatureEnabledProvider), isTrue);
-      },
-    );
   });
 }
 

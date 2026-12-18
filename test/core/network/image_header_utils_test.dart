@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -429,6 +431,39 @@ void main() {
     expect(keyA, isNot(contains(secretA)));
     expect(keyB, isNot(contains(secretB)));
     expect(keyA, isNot(contains('tenant-a')));
+
+    // A bearer renewed for its session (Open WebUI 0.14.2) keeps the key;
+    // another session's gets another.
+    String session(String sid, int exp) =>
+        'eyJhbGciOiJIUzI1NiJ9.'
+        '${base64Url.encode(utf8.encode(jsonEncode({'id': 'user-1', 'sid': sid, 'typ': 'session', 'exp': exp}))).replaceAll('=', '')}'
+        '.signature';
+    String? keyFor(String token) {
+      api.updateAuthToken(token);
+      return buildSessionScopedImageCacheKey(
+        api: api,
+        authSessionEpoch: epoch,
+        url: imageUrl,
+        effectiveHeaders: {'Authorization': 'Bearer $token'},
+      );
+    }
+
+    final first = keyFor(session('session-a', 1));
+    expect(keyFor(session('session-a', 2)), first);
+    expect(keyFor(session('session-b', 1)), isNot(first));
+
+    // A bearer that is not the app's own stays exactly what it is, however
+    // alike its claims: something else supplied it.
+    String? keyWith(String bearer) => buildSessionScopedImageCacheKey(
+      api: api,
+      authSessionEpoch: epoch,
+      url: imageUrl,
+      effectiveHeaders: {'Authorization': 'Bearer $bearer'},
+    );
+    expect(
+      keyWith(session('session-c', 2)),
+      isNot(keyWith(session('session-c', 1))),
+    );
   });
 
   test(
@@ -474,6 +509,26 @@ void main() {
       expect(first, isNot(contains(secret)));
       expect(second, isNot(first));
       expect(buildImageCacheKeyForUrlFromContainer(container, url), isNull);
+
+      // Another origin's bearer, however session-shaped, is its own key.
+      String bearer(int exp) =>
+          'Bearer eyJhbGciOiJIUzI1NiJ9.'
+          '${base64Url.encode(utf8.encode(jsonEncode({'id': 'user-1', 'sid': 'session-a', 'typ': 'session', 'exp': exp}))).replaceAll('=', '')}'
+          '.signature';
+      expect(
+        buildImageCacheKeyForUrlFromContainer(
+          container,
+          url,
+          effectiveHeaders: {'Authorization': bearer(2)},
+        ),
+        isNot(
+          buildImageCacheKeyForUrlFromContainer(
+            container,
+            url,
+            effectiveHeaders: {'Authorization': bearer(1)},
+          ),
+        ),
+      );
     },
   );
 
