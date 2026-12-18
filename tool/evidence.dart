@@ -18,6 +18,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'affected_tests.dart' show ImportGraph;
 import 'check_changed.dart' show DesktopWorkspace, Workspace, planChecks;
 
 const String sourceTarget = 'source';
@@ -666,9 +667,21 @@ Future<void> main(List<String> args) async {
         ),
       ]);
       stdout.writeln('Recorded $outcome for $name on $target.');
-    case '--draft' || 'draft' when rest.length <= 1:
+    case '--draft' || 'draft' when rest.length <= 2:
+      var affectedTests = false;
+      String? explicitRef;
+      for (final arg in rest) {
+        if (arg == '--affected-tests') {
+          affectedTests = true;
+        } else if (explicitRef == null && !arg.startsWith('-')) {
+          explicitRef = arg;
+        } else {
+          exitCode = usage();
+          return;
+        }
+      }
       final ref =
-          rest.firstOrNull ??
+          explicitRef ??
           ['origin/main', 'main'].where((name) {
             return _git(['rev-parse', '--verify', '--quiet', name]) != null;
           }).firstOrNull;
@@ -682,10 +695,12 @@ Future<void> main(List<String> args) async {
         ..._gitZ(['diff', '--name-only', base]),
         ..._gitZ(['ls-files', '--others', '--exclude-standard']),
       }.toList()..sort();
+      final ws = Workspace.read('.');
       final plan = planChecks(
         changed,
-        workspace: Workspace.read('.'),
+        workspace: ws,
         desktopWorkspace: DesktopWorkspace.read('.'),
+        importGraph: affectedTests ? ImportGraph.read('.', workspace: ws) : null,
         exists: (path) => File(path).existsSync(),
         base: base,
       );
