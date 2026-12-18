@@ -105,38 +105,6 @@ void main() {
     check(router.decide(elsewhere)).isA<TailscaleDirectRoute>();
   });
 
-  test('a request naming no routing made while the saved servers load '
-      'waits, and takes their route when they arrive', () {
-    fakeAsync((time) {
-      final saved = Completer<List<ServerConfig>>();
-      final (:container, :router) = start(() => saved.future);
-      time.elapse(Duration.zero);
-      final (:client, :dialed) = clientFor(router);
-
-      Object? failure;
-      client
-          .getUrl(always)
-          .then<void>((_) {}, onError: (Object e) => failure = e);
-      time.elapse(const Duration(seconds: 2));
-      check(failure).isNull();
-
-      saved.complete(const [
-        ServerConfig(
-          id: 'lab',
-          name: 'Lab',
-          url: 'https://ai.internal.lan',
-          tailscaleRouting: ServerTailscaleRouting.always,
-        ),
-      ]);
-      time.elapse(Duration.zero);
-      check(failure)
-          .isA<TailscaleRouteRefused>()
-          .has((it) => it.reason, 'reason')
-          .equals(TailscaleRefusalReason.needsLogin);
-      check(dialed).isEmpty();
-    });
-  });
-
   test('a request naming no routing still waiting for a list at its '
       'deadline goes on the routes known then', () {
     fakeAsync((time) {

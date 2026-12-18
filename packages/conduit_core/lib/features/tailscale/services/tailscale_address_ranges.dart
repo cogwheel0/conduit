@@ -56,5 +56,5 @@ String _format(BigInt value, int bits) {
     bytes[i] = (rest & BigInt.from(0xff)).toInt();
     rest >>= 8;
   }
-  return tailscaleAddressText(bytes);
+  return tailscaleAddressText(bytes, keepFamily: true);
 }

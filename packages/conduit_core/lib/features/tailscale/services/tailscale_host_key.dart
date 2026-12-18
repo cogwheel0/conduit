@@ -21,6 +21,8 @@ String tailscaleHostKey(String raw) {
       host = Uri.decodeComponent(host);
     } on ArgumentError {
       // Not valid escapes: kept as written.
+    } on FormatException {
+      // Escapes that are not UTF-8: kept as written.
     }
   }
   if (host.startsWith('[') && host.endsWith(']')) {
@@ -50,15 +52,20 @@ List<int>? tailscaleAddressBytes(String host) {
 }
 
 /// [bytes] (4 or 16) as text: IPv4 dotted, an IPv4-mapped IPv6 address as
-/// its IPv4 address, any other IPv6 address compressed as RFC 5952 writes
-/// it (the longest run of zero groups, the first of equal ones, as `::`).
-String tailscaleAddressText(List<int> bytes) {
+/// its IPv4 address (as `::ffff:` and its IPv4 address when [keepFamily],
+/// for a range, whose prefix counts IPv6 bits), any other IPv6 address
+/// compressed as RFC 5952 writes it (the longest run of zero groups, the
+/// first of equal ones, as `::`).
+String tailscaleAddressText(List<int> bytes, {bool keepFamily = false}) {
   if (bytes.length == 4) return bytes.join('.');
   final mapped =
       bytes.take(10).every((byte) => byte == 0) &&
       bytes[10] == 0xff &&
       bytes[11] == 0xff;
-  if (mapped) return bytes.sublist(12).join('.');
+  if (mapped) {
+    final ipv4 = bytes.sublist(12).join('.');
+    return keepFamily ? '::ffff:$ipv4' : ipv4;
+  }
   final groups = [
     for (var i = 0; i < 16; i += 2) (bytes[i] << 8) | bytes[i + 1],
   ];

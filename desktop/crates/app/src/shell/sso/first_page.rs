@@ -4,28 +4,36 @@
 use conduit_protocol::TailscaleWebViewProxyDto;
 
 /// What a sign-in window's web view has: the rule attached to it (none:
-/// the system routes it), and whether its first page is kept from it, by
-/// a rule that refuses it (no credentials, a port nothing listens on) or
-/// by a rule that could not be attached.
+/// the system routes it), whether its first page is kept from it (by a
+/// rule that refuses it, or by one that could not be attached), and
+/// whether it has loaded a page at all: until it has, it has no URL to
+/// read.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Shown {
     pub rule: Option<TailscaleWebViewProxyDto>,
     pub kept_off: bool,
+    pub loaded: bool,
 }
 
 impl Shown {
-    /// A window that opened with `rule`, `attached` to its web view or not.
-    /// One that opened with no rule loaded its page directly; one whose rule
-    /// could not be attached has no rule and has not loaded its page.
-    pub fn opened(rule: Option<TailscaleWebViewProxyDto>, attached: bool) -> Self {
+    /// A window opening `target` with `rule`, `attached` to its web view or
+    /// not. One with no rule loads its page directly; one with a rule loads
+    /// it under it, kept off only when the rule refuses that page; one
+    /// whose rule could not be attached has no rule and loads nothing.
+    pub fn opened(rule: Option<TailscaleWebViewProxyDto>, attached: bool, target: &str) -> Self {
         if !attached {
             return Self {
                 rule: None,
                 kept_off: true,
+                loaded: false,
             };
         }
-        let kept_off = rule.as_ref().is_some_and(|rule| !carries(rule));
-        Self { rule, kept_off }
+        let kept_off = rule.as_ref().is_some_and(|rule| refuses(rule, target));
+        Self {
+            rule,
+            kept_off,
+            loaded: true,
+        }
     }
 
     /// Whether `next`, a rule just fetched, is to be attached: it differs
@@ -48,20 +56,42 @@ impl Shown {
     ) -> bool {
         at_start
             && if self.kept_off {
-                next.is_none_or(|next| carries(next) || !covers(next, target))
+                next.is_none_or(|next| !refuses(next, target))
             } else {
                 self.rule.is_none() && next.is_some_and(carries)
             }
     }
 
-    /// What the window has once `next` was `attached`, or not: a rule that
-    /// could not be attached leaves the window as it was.
-    pub fn after(&self, next: Option<TailscaleWebViewProxyDto>, attached: bool) -> Self {
+    /// What the window has once `next` was `attached`, or not, and its
+    /// first page loaded again or not: a rule that could not be attached
+    /// leaves the window as it was.
+    pub fn after(
+        &self,
+        next: Option<TailscaleWebViewProxyDto>,
+        attached: bool,
+        reloaded: bool,
+        target: &str,
+    ) -> Self {
         if !attached {
             return self.clone();
         }
-        Self::opened(next, true)
+        let kept_off = if reloaded || self.loaded {
+            next.as_ref().is_some_and(|next| refuses(next, target))
+        } else {
+            true
+        };
+        Self {
+            rule: next,
+            kept_off,
+            loaded: self.loaded || reloaded,
+        }
     }
+}
+
+/// A rule that keeps `target` off: it covers the page and does not carry
+/// it through a working proxy.
+fn refuses(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
+    !carries(rule) && covers(rule, target)
 }
 
 /// A rule that carries the page through a working proxy.
@@ -77,7 +107,7 @@ fn loads_first_page_again(
     at_start: bool,
     target: &str,
 ) -> bool {
-    Shown::opened(before.cloned(), true).loads_again(next, at_start, target)
+    Shown::opened(before.cloned(), true, target).loads_again(next, at_start, target)
 }
 
 /// Whether `rule` applies to `target`'s host, as the web view matches it: a
@@ -192,34 +222,57 @@ mod tests {
             true,
             "https://lab.tail1234.ts.net/"
         ));
+        let mut tailnet = proxy(1, "");
+        tailnet.match_domains = vec![".ts.net".into()];
         assert!(loads_first_page_again(
-            Some(&refusing),
+            Some(&tailnet),
             Some(&elsewhere),
             true,
             "https://nas.tail1234.ts.net/"
         ));
     }
 
-    /// A rule that could not be attached is no rule: the page stays kept
-    /// off until a rule is attached, the same one included, that lets it
-    /// load, a working proxy or none.
+    /// A rule that could not be attached is no rule, and nothing has loaded:
+    /// the page stays kept off until a rule is attached, the same one
+    /// included, that lets it load, a working proxy or none.
     #[test]
     fn a_rule_that_could_not_be_attached_leaves_the_first_page_pending() {
         let working = proxy(54321, "u");
         let refusing = proxy(1, "");
-        let failed = Shown::opened(Some(working.clone()), false);
-        assert!(failed.rule.is_none() && failed.kept_off);
+        let failed = Shown::opened(Some(working.clone()), false, T);
+        assert!(failed.rule.is_none() && failed.kept_off && !failed.loaded);
 
         assert!(failed.takes(Some(&working)));
         assert!(failed.loads_again(Some(&working), true, T));
         assert!(failed.loads_again(None, true, T));
         assert!(!failed.loads_again(Some(&refusing), true, T));
 
-        // Not attached again: still pending.
-        assert!(failed.after(Some(working.clone()), false) == failed);
-        // Attached: a working proxy is no longer taken again.
-        let shown = failed.after(Some(working.clone()), true);
+        // Not attached again: still pending, still nothing loaded.
+        assert!(failed.after(Some(working.clone()), false, false, T) == failed);
+        // A refusing rule attached: nothing loads, the page stays pending.
+        let refused = failed.after(Some(refusing.clone()), true, false, T);
+        assert!(refused.kept_off && !refused.loaded);
+        // A working proxy attached and the page loaded: taken no more.
+        let shown = failed.after(Some(working.clone()), true, true, T);
         assert!(!shown.takes(Some(&working)));
-        assert!(!shown.kept_off);
+        assert!(!shown.kept_off && shown.loaded);
+    }
+
+    /// A rule that refuses only other hosts leaves a page it does not cover
+    /// loaded: the same rule again is not taken, so the page is not loaded
+    /// again over what the user typed.
+    #[test]
+    fn a_rule_that_does_not_cover_the_page_does_not_keep_it_off() {
+        let mut elsewhere = proxy(1, "");
+        elsewhere.match_domains = vec!["notes.internal.lan".into()];
+        let public = "https://sign-in.example.com/";
+        let shown = Shown::opened(Some(elsewhere.clone()), true, public);
+        assert!(!shown.kept_off && shown.loaded);
+        assert!(!shown.takes(Some(&elsewhere)));
+        let after = shown.after(Some(elsewhere.clone()), true, false, public);
+        assert!(!after.kept_off);
+        // One that covers the page keeps it off.
+        let covering = Shown::opened(Some(proxy(1, "")), true, T);
+        assert!(covering.kept_off);
     }
 }

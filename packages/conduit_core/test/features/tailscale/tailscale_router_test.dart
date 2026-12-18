@@ -488,8 +488,9 @@ void main() {
   // #1860: while the node is not ready, web views are sent nowhere for what
   // needs it, instead of the ordinary network.
   test('web views refuse Always servers while the node is not ready, and '
-      'the tailnet too while inbuilt Tailscale is on; a Direct only host '
-      'is an exclusion, never a gap in the rest', () {
+      'the tailnet too while inbuilt Tailscale is on; a Direct only host is '
+      'excluded by name, and on Android, which cannot exclude, the '
+      'wildcards covering it go while the address ranges stay', () {
     final router = TailscaleRouter()
       ..setServerOverrides([
         (

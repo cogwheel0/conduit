@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:test/test.dart';
@@ -23,10 +25,32 @@ void main() {
     'münchen.de': 'xn--mnchen-3ya.de',
     'xn--bcher-kva.example': 'xn--bcher-kva.example',
     '1.2.3': '1.2.3',
+    'a%FF.example': 'a%ff.example',
   };
   for (final MapEntry(key: written, value: key) in keys.entries) {
     test('$written is $key', () {
       check(tailscaleHostKey(written)).equals(key);
     });
   }
+
+  // Every routing decision asks for a key: no host, however malformed,
+  // makes it throw.
+  test('any text has a key', () {
+    final random = Random(1860);
+    const pieces = ['%', '%FF', '%C3', '%25', '[', ']', ':', '::', '.', 'a'];
+    for (var i = 0; i < 5000; i++) {
+      final text = StringBuffer();
+      for (var j = random.nextInt(12); j > 0; j--) {
+        text.write(
+          random.nextBool()
+              ? pieces[random.nextInt(pieces.length)]
+              : String.fromCharCode(random.nextInt(0x3000)),
+        );
+      }
+      check(
+        because: '$text',
+        () => tailscaleHostKey('$text'),
+      ).returnsNormally();
+    }
+  });
 }

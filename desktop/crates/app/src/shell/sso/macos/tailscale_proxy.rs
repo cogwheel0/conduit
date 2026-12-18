@@ -126,7 +126,7 @@ pub fn follow(
                     return;
                 }
                 let before = shown.borrow().clone();
-                let attached = webview.update(cx, |webview, _| {
+                let done = webview.update(cx, |webview, _| {
                     // A rule not attached keeps what the window had, and is
                     // asked for again at the next change.
                     let attached = match next.as_ref() {
@@ -136,17 +136,20 @@ pub fn follow(
                             true
                         }
                     };
-                    let at_start = webview
-                        .raw()
-                        .url()
-                        .is_ok_and(|url| url.is_empty() || url == "about:blank" || url == target);
-                    if attached && before.loads_again(next.as_ref(), at_start, &target) {
+                    // A web view that has loaded nothing has no URL: wry
+                    // unwraps it, so it is read only once a page has loaded.
+                    let at_start = !before.loaded
+                        || webview.raw().url().is_ok_and(|url| {
+                            url.is_empty() || url == "about:blank" || url == target
+                        });
+                    let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
+                    if reloaded {
                         let _ = webview.raw().load_url(&target);
                     }
-                    attached
+                    (attached, reloaded)
                 });
-                if let Ok(attached) = attached {
-                    *shown.borrow_mut() = before.after(next, attached);
+                if let Ok((attached, reloaded)) = done {
+                    *shown.borrow_mut() = before.after(next, attached, reloaded, &target);
                 }
             },
         )
@@ -164,7 +167,7 @@ pub fn open_first_page(
     target: &str,
 ) -> super::Shown {
     let Some(rule) = rule else {
-        return super::Shown::opened(None, true);
+        return super::Shown::opened(None, true, target);
     };
     let attached = apply(webview, rule);
     if attached {
@@ -172,7 +175,7 @@ pub fn open_first_page(
     } else {
         log::error!("sso: the Tailscale rule could not be attached");
     }
-    super::Shown::opened(Some(rule.clone()), attached)
+    super::Shown::opened(Some(rule.clone()), attached, target)
 }
 
 /// Takes every proxy off `webview`'s data store: it goes as the
