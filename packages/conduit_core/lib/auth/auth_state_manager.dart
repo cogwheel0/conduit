@@ -12,7 +12,6 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
-
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -21,9 +20,11 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
+import 'package:conduit_core/auth/auth_state.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -46,6 +47,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 
+export 'package:conduit_core/auth/auth_state.dart';
 export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
     show BrowserSessionRevocation;
 
@@ -161,6 +163,19 @@ enum FullAppDataClearOutcome {
   ownershipYielded,
 }
 
+/// [credentials] with [token] in them, where a commit saves it, replaced by
+/// [retained], the token the commit writes instead.
+Map<String, String>? _rememberingRetained(
+  Map<String, String>? credentials, {
+  required String token,
+  required String retained,
+}) => credentials == null || retained == token
+    ? credentials
+    : {
+        for (final MapEntry(:key, :value) in credentials.entries)
+          key: value == token ? retained : value,
+      };
+
 @visibleForTesting
 FullAppDataClearOutcome classifyFullAppDataClearOutcome({
   required bool completeLocalCleanup,
@@ -211,77 +226,6 @@ SavedCredentialAuthApiFactory savedCredentialAuthApiFactory(Ref ref) =>
 SavedCredentialAuthApiFactory signOutRequestApiFactory(Ref ref) =>
     ({required serverConfig, required workerManager}) =>
         ApiService(serverConfig: serverConfig, workerManager: workerManager);
-
-/// Comprehensive auth state representation
-@immutable
-class AuthState {
-  const AuthState({
-    required this.status,
-    this.token,
-    this.user,
-    this.error,
-    this.isLoading = false,
-  });
-
-  final AuthStatus status;
-  final String? token;
-  final User? user;
-  final String? error;
-  final bool isLoading;
-
-  bool get isAuthenticated =>
-      status == AuthStatus.authenticated && token != null;
-  bool get hasValidToken => token != null && token!.isNotEmpty;
-  bool get needsLogin =>
-      status == AuthStatus.unauthenticated || status == AuthStatus.tokenExpired;
-
-  AuthState copyWith({
-    AuthStatus? status,
-    String? token,
-    User? user,
-    String? error,
-    bool? isLoading,
-    bool clearToken = false,
-    bool clearUser = false,
-    bool clearError = false,
-  }) {
-    return AuthState(
-      status: status ?? this.status,
-      token: clearToken ? null : (token ?? this.token),
-      user: clearUser ? null : (user ?? this.user),
-      error: clearError ? null : (error ?? this.error),
-      isLoading: isLoading ?? this.isLoading,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    return other is AuthState &&
-        other.status == status &&
-        other.token == token &&
-        other.user == user &&
-        other.error == error &&
-        other.isLoading == isLoading;
-  }
-
-  @override
-  int get hashCode => Object.hash(status, token, user, error, isLoading);
-
-  @override
-  String toString() =>
-      'AuthState(status: $status, hasToken: ${token != null}, hasUser: ${user != null}, error: $error, isLoading: $isLoading)';
-}
-
-enum AuthStatus {
-  initial,
-  loading,
-  authenticated,
-  unauthenticated,
-  tokenExpired,
-  error,
-  credentialError, // Invalid credentials - need re-login
-}
 
 /// Whether the bootstrap silent-login path should fall back to
 /// [AuthStatus.unauthenticated] after the background login resolves.
@@ -722,6 +666,13 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     bool invalidateServerProviders = false,
   }) async {
+    final retained = _retainedSessionToken(token);
+    rememberedCredentials = _rememberingRetained(
+      rememberedCredentials,
+      token: token,
+      retained: retained,
+    );
+    token = retained;
     final previousState =
         _current.isLoading || _current.status == AuthStatus.loading
         ? _lastSettledState
@@ -802,7 +753,16 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
+  /// The token a commit of [token] writes to storage, the saved sign-in,
+  /// the client and the auth state alike: the later token of its session
+  /// when the auth state holds one ([latestOfSession]), so a commit of a
+  /// token read before a renewal puts it back nowhere. Chosen once, as the
+  /// commit begins; a newer commit meanwhile supersedes this one.
+  String _retainedSessionToken(String token) =>
+      latestOfSession(token, _current.token) ?? token;
+
   void _set(AuthState next, {bool cache = false}) {
+    next = withoutEarlierSessionToken(current: _current, next: next);
     final storage = ref.read(optimizedStorageServiceProvider);
     final shouldPersistAuthenticatedUser =
         next.user != null && next.isAuthenticated;
@@ -1145,10 +1105,12 @@ class AuthStateManager extends _$AuthStateManager {
         // Fast path: trust token format to avoid blocking startup on network
         final formatOk = _isValidTokenFormat(token);
         if (formatOk) {
-          _updateApiServiceToken(token);
+          // The client gets the token the auth state keeps.
+          final kept = _retainedSessionToken(token);
+          _updateApiServiceToken(kept);
           final activated = await _activateCachedTokenSession(
             storage: storage,
-            token: token,
+            token: kept,
             reason: 'stored-token-fast-path',
             attemptRevision: attemptRevision,
             inheritedTransactionalRevision: inheritsTransactionalOwnership
@@ -1157,7 +1119,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
           if (!activated || _authAttemptSuperseded(attemptRevision)) return;
           _validateStoredTokenInBackground(
-            token: token,
+            token: kept,
             inheritedTransactionalRevision: inheritsTransactionalOwnership
                 ? inheritedTransactionalRevision
                 : null,
@@ -1353,7 +1315,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// user has been recovered or the token changed.
   void _failBootstrapWithoutCachedUser(String token) {
     final current = _current;
-    if (current.token != token || !current.hasValidToken) return;
+    if (!sameOpenWebUiSession(current.token, token)) return;
+    if (!current.hasValidToken) return;
     if (current.user != null || current.status != AuthStatus.loading) return;
     DebugLogger.auth(
       'bootstrap-without-cached-user-needs-relogin',
@@ -1381,8 +1344,8 @@ class AuthStateManager extends _$AuthStateManager {
           _sessionSafetyEpoch != validationSafetyEpoch) {
         return false;
       }
-      final current = _current;
-      return current.token == token && current.hasValidToken;
+      return _current.hasValidToken &&
+          sameOpenWebUiSession(_current.token, token);
     }
 
     void clearUnpromotedInheritedOwnership() {
@@ -1415,7 +1378,7 @@ class AuthStateManager extends _$AuthStateManager {
           if (!stillOwnsValidation()) return;
 
           final api = ref.read(apiServiceProvider);
-          if (api == null || api.authToken != token) {
+          if (api == null || !sameOpenWebUiSession(api.authToken, token)) {
             lastTransientError = StateError(
               'API service unavailable for the stored auth session',
             );
@@ -1445,7 +1408,6 @@ class AuthStateManager extends _$AuthStateManager {
             _update(
               (current) => current.copyWith(
                 status: AuthStatus.authenticated,
-                token: token,
                 user: user,
                 isLoading: false,
                 clearError: true,
@@ -1456,7 +1418,7 @@ class AuthStateManager extends _$AuthStateManager {
             return;
           } catch (error) {
             if (!stillOwnsValidation()) return;
-            if (_isConfirmedAuthFailure(error)) {
+            if (isConfirmedAuthFailure(error)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
               await onTokenInvalidated();
@@ -3017,11 +2979,11 @@ class AuthStateManager extends _$AuthStateManager {
         token: tokenStr,
         user: user,
         canCommit: () => !superseded(),
-        commitPersistenceAndPublish: ({required publish}) {
+        commitPersistenceAndPublish: ({required token, required publish}) {
           return storage.commitServerConfigCandidateSession(
             candidate: serverConfig,
             transactionId: snapshot.transactionId,
-            token: tokenStr,
+            token: token,
             canCommit: () => !superseded(),
             publish: () async {
               await publish();
@@ -3271,7 +3233,7 @@ class AuthStateManager extends _$AuthStateManager {
         return true;
       } catch (e) {
         // If user fetch fails, the token might be invalid
-        if (_isConfirmedAuthFailure(e)) {
+        if (isConfirmedAuthFailure(e)) {
           throw Exception(
             'authentication failed: invalid token or insufficient permissions',
           );
@@ -3636,23 +3598,10 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(
-        Exception(_loginValidationMessage(error)),
+        Exception(loginValidationMessage(error)),
         stackTrace,
       );
     }
-  }
-
-  bool _isConfirmedAuthFailure(Object error) {
-    if (error is DioException) {
-      final statusCode = error.response?.statusCode;
-      return statusCode == 401 || statusCode == 403;
-    }
-
-    final text = error.toString();
-    return text.contains('401') ||
-        text.contains('403') ||
-        text.contains('Unauthorized') ||
-        text.contains('Forbidden');
   }
 
   void _logAuthenticationFailure(
@@ -3752,21 +3701,6 @@ class AuthStateManager extends _$AuthStateManager {
       return signInUnreachableMessage;
     }
     return 'Sign-in failed. Please try again.';
-  }
-
-  String _loginValidationMessage(Object error) {
-    if (error is DioException) {
-      final statusCode = error.response?.statusCode;
-      if (statusCode == 401 || statusCode == 403) {
-        return '$statusCode Unauthorized: sign-in token rejected by server';
-      }
-    }
-
-    final text = error.toString();
-    if (text.contains('401') || text.contains('Unauthorized')) {
-      return '401 Unauthorized: sign-in token rejected by server';
-    }
-    return 'Unable to validate sign-in session';
   }
 
   /// Perform silent auto-login with saved credentials
@@ -4155,7 +4089,7 @@ class AuthStateManager extends _$AuthStateManager {
         );
         return (token: saved, user: user);
       } catch (error) {
-        if (!_isConfirmedAuthFailure(error)) rethrow;
+        if (!isConfirmedAuthFailure(error)) rethrow;
         DebugLogger.auth('Saved browser sign-in session refused - renewing');
       }
     }
@@ -4382,7 +4316,7 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (e, stack) {
       // The code was right; a session the server then refuses means the
       // sign-in must start again, not that the password was wrong.
-      final failureMessage = _isConfirmedAuthFailure(e)
+      final failureMessage = isConfirmedAuthFailure(e)
           ? 'twoStepSessionRejected'
           : _safeLoginFailureMessage(e);
       _logAuthenticationFailure('two-step-login-failed', e, stackTrace: stack);
@@ -4413,7 +4347,10 @@ class AuthStateManager extends _$AuthStateManager {
     BrowserSessionCommit? browserSession,
     bool Function()? canCommit,
     bool Function()? claimCommit,
-    Future<bool> Function({required FutureOr<void> Function() publish})?
+    Future<bool> Function({
+      required String token,
+      required FutureOr<void> Function() publish,
+    })?
     commitPersistenceAndPublish,
   }) async {
     if (!_claimAuthCommit(
@@ -4422,6 +4359,13 @@ class AuthStateManager extends _$AuthStateManager {
     )) {
       return false;
     }
+    final retained = _retainedSessionToken(token);
+    rememberedCredentials = _rememberingRetained(
+      rememberedCredentials,
+      token: token,
+      retained: retained,
+    );
+    token = retained;
 
     final commitRevision = _authAttemptRevision;
     if (!_canCommitAuth(canCommit)) {
@@ -4470,6 +4414,7 @@ class AuthStateManager extends _$AuthStateManager {
     try {
       if (commitPersistenceAndPublish != null) {
         final committed = await commitPersistenceAndPublish(
+          token: token,
           publish: publishSession,
         );
         if (committed) DebugLogger.auth('Silent login successful');
@@ -4984,7 +4929,7 @@ class AuthStateManager extends _$AuthStateManager {
         error is DioException &&
         error.response != null &&
         answeredWithWebPage(error.response!.headers);
-    if (!proxyPage && _isConfirmedAuthFailure(error)) {
+    if (!proxyPage && isConfirmedAuthFailure(error)) {
       await onTokenInvalidated();
       return;
     }
@@ -5430,13 +5375,17 @@ class AuthStateManager extends _$AuthStateManager {
     // through a client of its own built from that config: that one request,
     // with that session's proxy cookie. Without a bearer there is nothing it
     // could send.
-    final ended = token != null && token.isNotEmpty ? token : cleared.token;
+    // The newest token of the session storage cleared (renewed since the
+    // sign-out began, perhaps): it ends the session at the server.
+    final ended = token != null && token.isNotEmpty
+        ? latestOfSession(token, cleared.token)
+        : cleared.token;
     final liveClientClosed = logoutApi?.isDisposed ?? false;
     if (logoutApi != null &&
         !liveClientClosed &&
         logoutAuthSnapshot != null &&
         logoutApi.authSnapshotIsCurrent(logoutAuthSnapshot) &&
-        (ended == null || ended == clientToken)) {
+        (ended == null || sameOpenWebUiSession(ended, clientToken))) {
       _rememberRemotelyRevokedToken(ended);
       try {
         await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
@@ -5453,13 +5402,17 @@ class AuthStateManager extends _$AuthStateManager {
     var registry = await _registryForSignOut(storage);
     bool holdsEnded(String? bearer) =>
         ended != null &&
-        bearer == ended &&
+        sameOpenWebUiSession(bearer, ended) &&
         _accountInUseIsOnServer(registry, serverId);
 
     Object? revokedCopyError;
+    // The attempt that committed a renewal of the session this ended, which
+    // a 0.14.2 token names: never a sign-in, so this sign-out's own.
+    int? renewedAt;
     if (ref.mounted &&
         _newerCommittedSessionReusesRevokedToken(attemptRevision, ended) &&
         holdsEnded(_current.token)) {
+      if (openWebUiSessionKey(ended) != ended) renewedAt = _authAttemptRevision;
       // A server that issues the same token again may have handed it to a
       // sign-in that committed meanwhile: the server has just ended it, so
       // it goes from storage as well as from memory.
@@ -5500,13 +5453,16 @@ class AuthStateManager extends _$AuthStateManager {
       attemptRevision,
       remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
     );
+    final superseded =
+        _authAttemptSuperseded(attemptRevision) &&
+        _authAttemptRevision != renewedAt;
     if (!ref.mounted) {
       // Nothing left to publish to.
     } else if (newerOwns) {
       // A sign-in since owns auth: its state and its client are its own.
       // What this sign-out left undone, the marker holds.
     } else if (!complete &&
-        (!_authAttemptSuperseded(attemptRevision) ||
+        (!superseded ||
             _incompleteSignOutMarkerStored())) {
       // As a sign-out that could not finish always has ended: signed out,
       // the marker kept for the crash recovery, and told so. One a later
@@ -5517,11 +5473,11 @@ class AuthStateManager extends _$AuthStateManager {
         durableAuthDataCleared: false,
         error: 'Sign out did not finish. Please try again.',
       );
-    } else if (!_authAttemptSuperseded(attemptRevision) && !cleared.inUse) {
+    } else if (!superseded && !cleared.inUse) {
       // Another account was in use by then (a switch already under way when
       // the sign-out began): show it as storage holds it.
       await refresh();
-    } else if (!_authAttemptSuperseded(attemptRevision)) {
+    } else if (!superseded) {
       // Storage cleared the marker with the session; the live fence an
       // earlier failure set is released with it, as a sign-out always did.
       _publishTokenlessLogout(durableAuthDataCleared: true, markerRetired: true);
@@ -5686,10 +5642,20 @@ class AuthStateManager extends _$AuthStateManager {
     var tailscaleStoppedForWipe = false;
     var tailscaleWiped = false;
 
+    // The token whose session this ends, for telling a sign-in since from
+    // it: once the server may have been told to end it, and a 0.14.2 token
+    // at once, as a commit of its session is a renewal of it, never a
+    // sign-in. The attempt that committed such a renewal is this one's own.
+    String? endedSession() =>
+        remoteLogoutAttempted || openWebUiSessionKey(logoutToken) != logoutToken
+        ? logoutToken
+        : null;
+    int? renewedAt;
+
     Future<bool> clearAuthDataForCurrentOwnership() async {
       final storage = ref.read(optimizedStorageServiceProvider);
       while (true) {
-        final revokedToken = remoteLogoutAttempted ? logoutToken : null;
+        final revokedToken = endedSession();
         await _waitForNewerAuthAttemptToSettle(
           attemptRevision,
           remotelyRevokedToken: revokedToken,
@@ -5780,6 +5746,9 @@ class AuthStateManager extends _$AuthStateManager {
           return true;
         }
         final resurrectedRevision = _authAttemptRevision;
+        if (openWebUiSessionKey(revokedToken) != revokedToken) {
+          renewedAt = resurrectedRevision;
+        }
         _sanitizeRevokedCommittedSession(revokedToken);
         if (revokedCommitRevisionBeforeClear == resurrectedRevision) {
           // This exact transaction was already present when the locked clear
@@ -5895,10 +5864,12 @@ class AuthStateManager extends _$AuthStateManager {
       // auth data under the storage lock and retaining the restart fence when
       // that cleanup fails. Only a genuinely newer revision owns final state.
       final superseded =
-          !ref.mounted || _authAttemptRevision != attemptRevision;
+          !ref.mounted ||
+          (_authAttemptRevision != attemptRevision &&
+              _authAttemptRevision != renewedAt);
       final newerCommitted = _newerCommittedSessionOwnsAuthData(
         attemptRevision,
-        remotelyRevokedToken: remoteLogoutAttempted ? logoutToken : null,
+        remotelyRevokedToken: endedSession(),
       );
       if (newerCommitted) {
         finalizationYieldedOwnership = true;
@@ -5964,7 +5935,8 @@ class AuthStateManager extends _$AuthStateManager {
     final current = _current;
     return currentRevision != logoutRevision &&
         _currentRevisionOwnsCommittedSession() &&
-        (remotelyRevokedToken == null || current.token != remotelyRevokedToken);
+        (remotelyRevokedToken == null ||
+            !sameOpenWebUiSession(current.token, remotelyRevokedToken));
   }
 
   bool _newerCommittedSessionReusesRevokedToken(
@@ -5976,7 +5948,7 @@ class AuthStateManager extends _$AuthStateManager {
     final current = _current;
     return currentRevision != logoutRevision &&
         _currentRevisionOwnsCommittedSession() &&
-        current.token == remotelyRevokedToken;
+        sameOpenWebUiSession(current.token, remotelyRevokedToken);
   }
 
   /// Durable auth ownership is transactional metadata, not presentation
@@ -5991,7 +5963,7 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   void _sanitizeRevokedCommittedSession(String? revokedToken) {
-    if (revokedToken == null || _current.token != revokedToken) return;
+    if (!sameOpenWebUiSession(_current.token, revokedToken ?? '')) return;
     _lastTransactionalSessionRevision = null;
     _cacheManager.clearAuthCache();
     _update(

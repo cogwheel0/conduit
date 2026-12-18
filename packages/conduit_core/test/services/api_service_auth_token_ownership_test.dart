@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -10,6 +13,8 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
+
+import '../support/openwebui_session_tokens.dart';
 
 void main() {
   test('legacy ServerConfig apiKey is never used as an auth token', () async {
@@ -156,7 +161,9 @@ void main() {
     },
   );
 
-  test('logout uses POST and remains bound to its auth snapshot', () async {
+  test('logout uses POST and remains bound to its auth snapshot, through '
+      'renewals of its session', () async {
+    final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
     final workerManager = WorkerManager(worker: const InlineWorkerPort());
     final api = ApiService(
       serverConfig: const ServerConfig(
@@ -165,7 +172,7 @@ void main() {
         url: 'https://server.example',
       ),
       workerManager: workerManager,
-      authToken: 'original-session',
+      authToken: first,
     );
     final adapter = _RecordingAdapter();
     api.dio.httpClientAdapter = adapter;
@@ -175,14 +182,29 @@ void main() {
     });
 
     final original = api.captureAuthSnapshot();
+    final epoch = api.authenticationEpoch;
     await api.logout(authSnapshot: original);
     final request = adapter.requests.single;
     check(request.method).equals('POST');
     check(request.path).equals('/api/v1/auths/signout');
     check(request.headers[HttpHeaders.authorizationHeader])
-        .equals('Bearer original-session');
+        .equals('Bearer $first');
 
-    api.updateAuthToken('newer-session');
+    // A renewal is the same session: bound work goes on, with the new token.
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    api.updateAuthToken(renewed);
+    check(api.authenticationEpoch).equals(epoch);
+    await api.logout(authSnapshot: original);
+    check(adapter.requests.last.headers[HttpHeaders.authorizationHeader])
+        .equals('Bearer $renewed');
+    // One read before the renewal and handed on late does not undo it.
+    api.updateAuthToken(first);
+    check(api.authToken).equals(renewed);
+
+    api.updateAuthToken(
+      sessionToken(user: 'user-1', session: 'session-b', exp: 2),
+    );
+    check(api.authenticationEpoch).not((it) => it.equals(epoch));
     await expectLater(
       api.logout(authSnapshot: original),
       throwsA(
@@ -193,7 +215,85 @@ void main() {
         ),
       ),
     );
-    check(adapter.requests.length).equals(1);
+    check(adapter.requests.length).equals(2);
+  });
+
+  test('a refusal of an earlier token of the session is answered by one '
+      'try with its renewal, never reported as the session\'s', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    final reported = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: reported.add);
+    // The server takes one bearer; a held one is refused once let go.
+    var taken = '';
+    final held = <String, Completer<void>>{};
+    final sent = <String?>[];
+    api.dio.httpClientAdapter = _GatedAdapter((options) async {
+      final bearer = options.headers[HttpHeaders.authorizationHeader];
+      sent.add(bearer as String?);
+      final gate = held.remove(bearer);
+      if (gate != null) {
+        await gate.future;
+        return 401;
+      }
+      return bearer == taken ? 200 : 401;
+    });
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    Future<Response<dynamic>> renewedWhileOut(
+      int from,
+      int to,
+      Future<Response<dynamic>> Function() request,
+    ) async {
+      final gate = held['Bearer ${token(from)}'] = Completer<void>();
+      final out = request();
+      await pumpEventQueue();
+      api.updateAuthToken(token(to));
+      taken = 'Bearer ${token(to)}';
+      gate.complete();
+      return out;
+    }
+
+    final failing = await renewedWhileOut(
+      1,
+      2,
+      () => api.dio.get<dynamic>('/api/v1/auths/'),
+    );
+    check(failing.statusCode).equals(200);
+    // A request that takes a refusal as its answer (a streamed chat's) is
+    // tried once more the same way.
+    final accepting = await renewedWhileOut(
+      2,
+      3,
+      () => api.dio.get<dynamic>(
+        '/api/v1/chats/',
+        options: Options(validateStatus: (status) => status != null),
+      ),
+    );
+    check(accepting.statusCode).equals(200);
+    check(sent).deepEquals([
+      for (final exp in [1, 2, 2, 3]) 'Bearer ${token(exp)}',
+    ]);
+    check(reported).isEmpty();
+
+    // A refusal of the token in use is the session's, and is not tried again.
+    taken = '';
+    await check(api.dio.get<dynamic>('/api/v1/auths/')).throws<DioException>();
+    check(sent).length.equals(5);
+    check(reported).length.equals(1);
   });
 }
 
@@ -215,6 +315,28 @@ final class _RecordingAdapter implements HttpClientAdapter {
       },
     );
   }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _GatedAdapter implements HttpClientAdapter {
+  _GatedAdapter(this.status);
+
+  final Future<int> Function(RequestOptions options) status;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    '{}',
+    await status(options),
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
 
   @override
   void close({bool force = false}) {}

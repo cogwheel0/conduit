@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -4176,11 +4177,13 @@ class OptimizedStorageService {
         // token read that fails is not a changed token, so it propagates;
         // one fenced off by a sign-out is none, and the merge declines.
         if (expectedToken != null &&
-            await _retrySecureStorageRead(
-                  _getAuthTokenStrictUnlocked,
-                  scope: 'storage/optimized/token-compare-merge',
-                ) !=
-                expectedToken) {
+            !sameOpenWebUiSession(
+              await _retrySecureStorageRead(
+                _getAuthTokenStrictUnlocked,
+                scope: 'storage/optimized/token-compare-merge',
+              ),
+              expectedToken,
+            )) {
           return false;
         }
         final previousRegistry = await _snapshotRegistryUnlocked();
@@ -5335,8 +5338,9 @@ class OptimizedStorageService {
   /// when in use, otherwise in its vault. With no token known (a switch had
   /// taken it off the client), what the account holds is this session. With
   /// a token found nowhere, the account's slots are cleared only when they
-  /// hold no token: another token there came with a sign-in since (a
-  /// renewal's bearer is committed as one), and is never this session. With
+  /// hold no token: another token there came with a sign-in since (as a
+  /// browser sign-in's renewal does), and is never this session; one that
+  /// renews this session's (Open WebUI 0.14.2) is this session. With
   /// no account known there is no server to tell it by, and only the live
   /// slots can hold it, as for a sign-out of the account in use.
   ///
@@ -5537,7 +5541,8 @@ class OptimizedStorageService {
           // the account in use deletes them. The account's own vault is its
           // by its id, with nothing to attribute: it goes too (empty while
           // the account is in use; its session after a switch or a park).
-          final ended = await heldById();
+          // What ends it at the server is the newest token of it deleted.
+          var ended = latestOfSession(await heldById(), liveToken);
           try {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
@@ -5549,7 +5554,10 @@ class OptimizedStorageService {
               final held = await _secureCredentialStorage.getServerToken(
                 accountId,
               );
-              if (!hasToken || held == null || held == token) {
+              if (!hasToken ||
+                  held == null ||
+                  sameOpenWebUiSession(held, token)) {
+                ended = latestOfSession(ended, held);
                 await _clearVaultedAccountUnlocked(accountId, dropped);
               }
             } catch (_) {}
@@ -5581,21 +5589,25 @@ class OptimizedStorageService {
         try {
           var live = false;
           final vaulted = <String>{};
+          // The session's newest token found: what ends it at the server.
+          var newest = token;
           if (hasToken) {
             live = isThisSession(activeId, liveToken, live: true);
+            if (live) newest = latestOfSession(newest, liveToken);
             for (final config in configs) {
               // Only that server's vaults are read: another account's read
               // failing must not fail this sign-out.
               if (!_onSignedOutServer(server, registry, config.id)) continue;
-              if (isThisSession(
+              final held = await _secureCredentialStorage.getServerToken(
                 config.id,
-                await _secureCredentialStorage.getServerToken(config.id),
-              )) {
+              );
+              if (isThisSession(config.id, held)) {
                 vaulted.add(config.id);
+                newest = latestOfSession(newest, held);
               }
             }
           }
-          found = live || vaulted.isNotEmpty ? token : null;
+          found = live || vaulted.isNotEmpty ? newest : null;
           // A token found nowhere left only what has no token of its own:
           // another token in the account's slots is a sign-in since (a
           // renewal's bearer is committed as one), never this session.
@@ -5641,7 +5653,9 @@ class OptimizedStorageService {
             // account in use, its live slots holding another token): only the
             // copy goes. That session's sign-in, browser session and cookies
             // are its own.
-            if (id == activeId && liveToken != null && liveToken != token) {
+            if (id == activeId &&
+                liveToken != null &&
+                !sameOpenWebUiSession(liveToken, token)) {
               await _clearStaleVaultCopyUnlocked(id);
             } else {
               await _clearVaultedAccountUnlocked(id, dropped);
@@ -5677,7 +5691,9 @@ class OptimizedStorageService {
     required String? held,
     required bool live,
   }) {
-    if (token == null || token.isEmpty || held != token) return false;
+    if (token == null || token.isEmpty || !sameOpenWebUiSession(held, token)) {
+      return false;
+    }
     if (server == null || id == null) return live;
     return _onSignedOutServer(server, registry, id);
   }

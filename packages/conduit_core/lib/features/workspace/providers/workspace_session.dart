@@ -1,5 +1,6 @@
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -30,7 +31,8 @@ class WorkspaceSessionIdentity {
       activeServerProvider.select((value) => value.asData?.value?.id),
     );
     final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
-    final token = ref.watch(authTokenProvider3);
+    ref.watch(openWebUiSessionKeyProvider);
+    final token = ref.read(authTokenProvider3);
     if (api == null || serverId == null || userId == null || token == null) {
       return null;
     }
@@ -70,7 +72,7 @@ class WorkspaceSessionIdentity {
         identical(api, ref.read(apiServiceProvider)) &&
         serverId == ref.read(activeServerProvider).asData?.value?.id &&
         userId == ref.read(currentUserProvider2)?.id &&
-        token == ref.read(authTokenProvider3);
+        sameOpenWebUiSession(token, ref.read(authTokenProvider3));
   }
 
   void ensureCurrent(Ref ref) {

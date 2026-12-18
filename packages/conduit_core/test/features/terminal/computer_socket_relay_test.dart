@@ -6,6 +6,8 @@ import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:test/test.dart';
 
+import '../../support/openwebui_session_tokens.dart';
+
 void main() {
   late HttpServer backend;
   late ComputerSocketRelay relay;
@@ -267,5 +269,89 @@ void main() {
     expect(await frames.moveNext(), isTrue);
     expect(frames.current, '{"type":"frames"}');
     await socket.close();
+  });
+
+  test('a viewer signing in after its session was renewed sends the renewed '
+      "token, never another session's", () async {
+    final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    final another = sessionToken(user: 'user-1', session: 'session-b');
+    var live = renewed;
+    await relay.close();
+    relay = await ComputerSocketRelay.start(
+      ComputerConnection(
+        surface: ComputerSurface.desktop,
+        streamUri: Uri.parse(
+          'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
+        ),
+        token: opened,
+        renewedToken: () => live,
+      ),
+    );
+    // The relay writes the auth message as each viewer signs in; the
+    // viewer's own goes nowhere.
+    for (final (now, expected) in [(renewed, renewed), (another, opened)]) {
+      live = now;
+      final socket = await connect(relay.streamUri);
+      final frames = StreamIterator(socket);
+      socket.add(jsonEncode({'type': 'auth', 'token': opened}));
+      expect(await frames.moveNext(), isTrue);
+      expect(jsonDecode(frames.current as String), {
+        'type': 'auth',
+        'token': expected,
+        'chat_id': '',
+      });
+      socket.add('next');
+      expect(await frames.moveNext(), isTrue);
+      expect(frames.current, 'next');
+      await socket.close();
+    }
+  });
+
+  test('a renewal between two connections of a desktop stream reaches the '
+      "second connection's auth, and its audio's", () async {
+    final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    var live = opened;
+    await relay.close();
+    relay = await ComputerSocketRelay.start(
+      ComputerConnection(
+        surface: ComputerSurface.desktop,
+        streamUri: Uri.parse(
+          'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
+        ),
+        token: opened,
+        renewedToken: () => live,
+        chatId: 'chat-1',
+        audioAvailable: true,
+      ),
+    );
+    Future<Object?> firstAuth(String endpoint) async {
+      final socket = await connect(
+        relay.streamUri.replace(
+          path: relay.streamUri.path.replaceFirst(
+            RegExp(r'/stream$'),
+            '/$endpoint',
+          ),
+        ),
+      );
+      final auth = jsonDecode(await socket.first as String);
+      await socket.close();
+      return auth;
+    }
+
+    expect(await firstAuth('stream'), {
+      'type': 'auth',
+      'token': opened,
+      'chat_id': 'chat-1',
+    });
+    live = renewed;
+    for (final endpoint in ['stream', 'audio']) {
+      expect(await firstAuth(endpoint), {
+        'type': 'auth',
+        'token': renewed,
+        'chat_id': 'chat-1',
+      });
+    }
   });
 }

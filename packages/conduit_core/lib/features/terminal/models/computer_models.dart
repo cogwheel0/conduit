@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
+
 /// Capabilities advertised by Open Terminal's /api/config endpoint.
 /// Older terminals omit these flags; never probe their Computer endpoints.
 class ComputerCapabilities {
@@ -96,6 +98,7 @@ class ComputerConnection {
     required this.streamUri,
     this.transport = 'frames',
     this.token,
+    this.renewedToken,
     this.chatId = '',
     this.modelId,
     this.browserSession,
@@ -109,6 +112,16 @@ class ComputerConnection {
   final Uri streamUri;
   final String transport;
   final String? token;
+
+  /// The account's token as it is now, read each time a viewer signs in:
+  /// the session renews it, and a viewer that reconnects later must not
+  /// send one the server has let expire.
+  final String? Function()? renewedToken;
+
+  /// [token], or the one [renewedToken] gives when it renews [token]'s own
+  /// session; never another session's.
+  String? get currentToken => latestOfSession(token, renewedToken?.call());
+
   final String chatId;
 
   /// The model a terminal made per model is used for, which its sockets'

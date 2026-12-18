@@ -39,6 +39,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
+part 'openwebui_account_storage_isolation_renewal.dart';
+
 const _server = ServerConfig(
   id: 'same-server',
   name: 'Same server',
@@ -517,19 +519,6 @@ _harness({
   );
 }
 
-/// Account summaries whose write fails after a turn, as one refused during
-/// a sign-out does.
-final class _FailingAccountSummaries extends OpenWebUiAccountSummaries {
-  @override
-  Map<String, OpenWebUiAccountSummary> build() => const {};
-
-  @override
-  Future<void> recordUser(String accountId, User user) async {
-    await Future<void>.delayed(Duration.zero);
-    throw StateError('preference writes are closed');
-  }
-}
-
 final class _ThrowingActiveConversation extends ActiveConversationNotifier {
   @override
   Conversation? build() => _openWebUiConversation(
@@ -543,13 +532,6 @@ final class _ThrowingActiveConversation extends ActiveConversationNotifier {
       throw StateError('active conversation clear failed');
     }
     super.set(conversation);
-  }
-}
-
-final class _ThrowingActiveChatIds extends ActiveChatIds {
-  @override
-  void setAll(Set<String> chatIds, {int? since}) {
-    throw StateError('active chat ids clear failed');
   }
 }
 
@@ -3190,4 +3172,6 @@ void main() {
           .deepEquals(['account-a-chat']);
     });
   });
+
+  _renewalTests();
 }

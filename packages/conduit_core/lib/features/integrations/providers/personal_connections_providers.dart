@@ -334,7 +334,7 @@ class PersonalConnectionsSession {
 PersonalConnectionsSession? _claim(Ref ref, {required bool readOnly}) {
   final api = ref.watch(apiServiceProvider);
   ref.watch(openWebUiAuthSessionEpochProvider);
-  ref.watch(authTokenProvider3);
+  ref.watch(openWebUiSessionKeyProvider);
   if (api == null) return null;
   final ownership = captureOpenWebUiCacheOwnership(ref, api: api);
   if (ownership == null) return null;

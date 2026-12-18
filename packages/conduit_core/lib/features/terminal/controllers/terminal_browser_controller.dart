@@ -247,9 +247,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
           openChannel: _gateway.openChannel,
           uri: service.buildEventsWebSocketUri(server),
           kind: server.kind,
-          authPayload: buildTerminalWebSocketAuthPayload(
+          authPayload: () => buildTerminalWebSocketAuthPayload(
             server,
-            token: token ?? '',
+            token: service.authTokenForServer(server) ?? '',
             sessionScopeId: sessionScopeId,
           ),
           path: path,

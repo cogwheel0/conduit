@@ -153,11 +153,13 @@ final class ComputerSocketRelay {
     }
   }
 
-  /// The desktop stream's auth message, from the connection alone: its token,
-  /// chat and the model a terminal made per model is used for.
+  /// The desktop stream's auth message, from the connection alone: the
+  /// session's token as it is now ([ComputerConnection.currentToken], read as
+  /// each socket signs in), the chat, and the model a terminal made per model
+  /// is used for.
   String _auth() => jsonEncode({
     'type': 'auth',
-    'token': _connection.token ?? '',
+    'token': _connection.currentToken ?? '',
     'chat_id': _connection.chatId,
     'model_id': ?_connection.modelId,
   });

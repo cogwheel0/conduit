@@ -27,7 +27,10 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
   if (reviewerMode) {
     return null;
   }
-  final authToken = ref.watch(apiAuthTokenMirrorProvider);
+  // A token renewed for the same session reaches the live client in place
+  // (below); only another session builds a new one.
+  ref.watch(apiAuthTokenMirrorProvider.select(openWebUiSessionKey));
+  final authToken = ref.read(apiAuthTokenMirrorProvider);
   final activeServer = ref.watch(activeServerProvider);
   final workerManager = ref.watch(workerManagerProvider);
   final liveFence = ref.watch(incompleteLogoutFenceProvider);
@@ -79,6 +82,12 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         authManager.onAuthIssue(kind);
       };
 
+      ref.listen<String?>(apiAuthTokenMirrorProvider, (_, next) {
+        // Another session's token is never this client's: it is replaced.
+        if (sameOpenWebUiSession(next, apiService.authToken)) {
+          apiService.updateAuthToken(next);
+        }
+      });
       ref.onDispose(apiService.dispose);
       return apiService;
     },
@@ -105,9 +114,11 @@ final openWebUiAccountAvailableProvider = Provider<bool>((ref) {
 /// server. Their identity therefore cannot distinguish user A's late async work
 /// from a later user B session. Rebuilding this object on every auth-state
 /// transition gives all server-bound work an ABA-safe ownership boundary.
+/// A token renewed for the same session is no transition
+/// ([openWebUiSessionKeyProvider]).
 final openWebUiAuthSessionEpochProvider = Provider<Object>((ref) {
   ref.watch(isAuthenticatedProvider2);
-  ref.watch(authTokenProvider3);
+  ref.watch(openWebUiSessionKeyProvider);
   ref.watch(currentUserProvider2.select((user) => user?.id));
   return Object();
 });
