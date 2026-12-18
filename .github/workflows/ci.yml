@@ -252,8 +252,16 @@ jobs:
               for path in sorted(root.rglob("*")):
                   if path.suffix in (".kt", ".java") and path.is_file():
                       text = path.read_text(encoding="utf-8", errors="ignore")
-                      for m in re.finditer(r"@Config\s*\((?:[^()]*|\([^()]*\))*\)", text):
-                          matches.add(re.sub(r"\s+", " ", m.group(0)).strip())
+                      for m in re.finditer(r"@Config\s*\(", text):
+                          depth, i = 1, m.end()
+                          while i < len(text) and depth > 0:
+                              if text[i] == "(":
+                                  depth += 1
+                              elif text[i] == ")":
+                                  depth -= 1
+                              i += 1
+                          if depth == 0:
+                              matches.add(re.sub(r"\s+", " ", text[m.start():i]).strip())
           print(hashlib.sha256("\n".join(sorted(matches)).encode()).hexdigest()[:12])
           PY
           )
