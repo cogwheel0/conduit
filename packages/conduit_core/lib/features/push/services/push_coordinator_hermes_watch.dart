@@ -1,8 +1,12 @@
 part of 'push_coordinator.dart';
 
-/// Each coordinator's scopes whose running setup began while push was on for
-/// them, with their Hermes connection ([_setUpBegins]).
-final _setUpsFromOn = Expando<Map<String, String?>>('push setups begun on');
+/// Each coordinator's scopes with a setup running, with their Hermes
+/// connection, and whether that setup lets their turns' watches go
+/// ([_setUpBegins]).
+final _setUpsRunning =
+    Expando<Map<String, ({String? connectionId, bool allows})>>(
+      'push setups running',
+    );
 
 /// A turn's watch, through its connection's cached client
 /// ([HermesWatchClients]).
@@ -14,34 +18,39 @@ final _setUpsFromOn = Expando<Map<String, String?>>('push setups begun on');
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
 extension on PushCoordinator {
-  Map<String, String?> get _setUpFromOn => _setUpsFromOn[this] ??= {};
+  Map<String, ({String? connectionId, bool allows})> get _setUps =>
+      _setUpsRunning[this] ??= {};
 
-  /// Whether [scope]'s turns send their watches: while push is on for it,
-  /// and through a setup that began while it was on ([_setUpBegins]). The
-  /// plugin holds a watch per session, not per subscription, so the
-  /// subscription set up again pushes it.
+  /// Whether [scope]'s turns may send a watch now: while push is on for it,
+  /// and through a setup that began while it was on ([_setUpBegins]); never
+  /// while its push is being removed. The plugin holds a watch per session,
+  /// not per subscription, so the subscription set up again pushes it. Asked
+  /// as a watch is admitted, and again as it is about to be sent.
   bool _hermesWatchesGo(String scope) {
-    if (_record(scope).optedOut) return false;
+    if (_record(scope).optedOut || _runner(scope).removal != null) {
+      return false;
+    }
     if (_isOn(scope)) return true;
     final status = _status(scope);
     return (status == PushStatus.settingUp || status == PushStatus.verifying) &&
-        _setUpFromOn.containsKey(scope);
+        (_setUps[scope]?.allows ?? false);
   }
 
-  /// A setup of [scope] begins. Over the subscription it has ([subscribed]),
-  /// one that begins while push is on keeps its turns' watches going until
-  /// it ends; one that makes a new subscription (the first, or on another
-  /// server) sends none. A setup queued behind one that stopped keeps what
-  /// that one began with. Meanwhile a turn's reply doesn't count as pushed:
-  /// the subscription may not be live as the plugin sends it.
-  void _setUpBegins(String scope, {required bool subscribed}) {
-    if (!subscribed) return _setUpEnded(scope);
-    if (!_isOn(scope)) return;
-    final target = _target(scope);
-    final connectionId = target is HermesPushTarget
-        ? target.connectionId
-        : null;
-    _setUpFromOn[scope] = connectionId;
+  /// A setup of [target] begins. While it runs, a turn's reply doesn't count
+  /// as pushed, however it began: the subscription may not be live as the
+  /// plugin sends it. Its turns' watches go on only when it began while push
+  /// was on, over the subscription the target has ([subscribed]), for the
+  /// server the target reaches now; a setup queued behind one that stopped
+  /// keeps what that one began with.
+  void _setUpBegins(PushTarget target, {required bool subscribed}) {
+    final scope = target.scope;
+    final now = _target(scope);
+    final connectionId = now is HermesPushTarget ? now.connectionId : null;
+    final allows =
+        subscribed &&
+        now?.serverIdentity == target.serverIdentity &&
+        (_isOn(scope) || (_setUps[scope]?.allows ?? false));
+    _setUps[scope] = (connectionId: connectionId, allows: allows);
     if (connectionId != null) {
       _hermesWatches.resubscribing(connectionId, on: true);
     }
@@ -51,8 +60,8 @@ extension on PushCoordinator {
   /// setup run holding the scope's lock ends its own ([_reconcile]); an
   /// install or a probe reported meanwhile leaves it to that run.
   void _setUpEnded(String scope) {
-    if (!_setUpFromOn.containsKey(scope)) return;
-    final connectionId = _setUpFromOn.remove(scope);
+    final ended = _setUps.remove(scope);
+    final connectionId = ended?.connectionId;
     if (connectionId != null) {
       _hermesWatches.resubscribing(connectionId, on: false);
     }
@@ -113,6 +122,8 @@ extension on PushCoordinator {
         target,
         sessionId,
         _hermesWatches,
+        allowed: () =>
+            _target(target.scope) == target && _hermesWatchesGo(target.scope),
       );
       if (backend == null || stale()) return;
       // Not awaited: a first turn's wait ends with the watch.

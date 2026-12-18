@@ -592,6 +592,9 @@ final class _Factory implements PushBackendFactory {
   /// Backends opened, each a new client (and for a dashboard, a new service).
   int opens = 0;
 
+  /// While set, the next backend opened waits for it.
+  Completer<void>? openGate;
+
   /// The gateway as each Hermes backend opened with [realHermes] reaches it,
   /// in order, saying whether that backend was closed.
   final adapters = <_ClosingAdapter>[];
@@ -599,6 +602,9 @@ final class _Factory implements PushBackendFactory {
   @override
   Future<PushBackend> open(PushTarget target) async {
     opens++;
+    final gate = openGate;
+    openGate = null;
+    await gate?.future;
     final error = openErrors[target.scope];
     if (error != null) throw error;
     if (target is HermesPushTarget) {
@@ -696,6 +702,9 @@ final class _Gateway implements HttpClientAdapter {
   String? unwatchError;
   Future<void>? unwatchHeld;
 
+  /// When set, `unsubscribe` answers only once it completes.
+  Future<void>? unsubscribeHeld;
+
   /// The version Hermes reports on `/health`.
   String hermesVersion = '0.23.6';
 
@@ -741,6 +750,7 @@ final class _Gateway implements HttpClientAdapter {
     if (body['op'] == 'hello') await helloHeld;
     if (body['op'] == 'subscribe') await subscribeHeld;
     if (body['op'] == 'unwatch') await unwatchHeld;
+    if (body['op'] == 'unsubscribe') await unsubscribeHeld;
     final result = switch (body['op']) {
       'hello' when helloFails => {'ok': false},
       'hello' => {'ok': true, 'plugin': 'conduit', 'version': pluginVersion},

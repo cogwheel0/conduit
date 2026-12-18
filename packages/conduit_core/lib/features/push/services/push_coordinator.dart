@@ -1063,7 +1063,7 @@ class PushCoordinator extends _$PushCoordinator {
       await _saveRecord(scope, record);
     }
 
-    _setUpBegins(scope, subscribed: record.sid != null);
+    _setUpBegins(target, subscribed: record.sid != null);
     _setTarget(
       scope,
       (t) => t.copyWith(
