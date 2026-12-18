@@ -53,14 +53,16 @@ final tailscaleServerOverridesSyncProvider =
       // A list still loading (a re-read included) may hold a server set
       // to Always that a request naming no routing must follow, so the
       // router holds such a request for it; see [TailscaleRouter.decide].
-      // A list that failed holds what it last read, or nothing.
+      // A list that failed holds what it last read, or nothing: Riverpod's
+      // retries of a failed read, and the waits between them, count as
+      // failed, not loading.
       router.setServerOverrides(
         entries,
         complete: ![
           openWebUiSaved,
           libreChatSaved,
           directSaved,
-        ].any((saved) => saved.isLoading),
+        ].any((saved) => saved.isLoading && !saved.retrying),
       );
       return entries;
     });

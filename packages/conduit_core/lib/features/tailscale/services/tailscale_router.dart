@@ -646,9 +646,14 @@ final class _NodeWaitingHttpClient implements HttpClient {
   final Set<Completer<void>> _waking = <Completer<void>>{};
   bool _forceClosed = false;
 
+  /// Closed, forced or not: a new open fails before any wait, as the inner
+  /// client's would.
+  bool _closed = false;
+
   /// Whether the wait ran out with the request still pending. Fails as a
   /// closed client's open does once [close] is forced meanwhile.
   Future<bool> _waitedForNode(Uri url) async {
+    if (_closed) throw StateError('Client is closed');
     final rule = _findProxy;
     if (rule == null || !_pending(rule, url)) return false;
     var timedOut = false;
@@ -802,6 +807,7 @@ final class _NodeWaitingHttpClient implements HttpClient {
   set keyLog(Function(String line)? callback) => _inner.keyLog = callback;
   @override
   void close({bool force = false}) {
+    _closed = true;
     if (force) {
       _forceClosed = true;
       for (final waking in _waking.toList()) {

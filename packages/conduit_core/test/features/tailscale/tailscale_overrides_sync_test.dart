@@ -307,14 +307,15 @@ void main() {
   group('a saved-server list that fails to read', () {
     final own = Uri.parse('https://chat.example.org/api/v1/chats/');
 
-    /// Every list readable but [failing].
+    /// Every list readable but [failing], which throws [failure].
     TailscaleRouter withFailing(
       String failing, {
+      required Object failure,
       required TailscaleConfig config,
       required TailscaleStatus status,
     }) {
       Future<T> read<T>(String list, T value) async {
-        if (list == failing) throw StateError('the store is unreadable');
+        if (list == failing) throw failure;
         return value;
       }
 
@@ -352,25 +353,43 @@ void main() {
       ),
     };
 
+    // CodeRabbit on #1862: Riverpod retries an Exception (not an Error),
+    // and reports the list loading while it waits to: that is a failed
+    // list too.
+    final failures = <String, Object>{
+      'an error': StateError('the store is unreadable'),
+      'a retried exception': const FormatException('the store is unreadable'),
+    };
+
     for (final list in ['Open WebUI', 'LibreChat', 'Direct']) {
       for (final MapEntry(key: state, value: (config, status))
           in states.entries) {
-        test('$list, $state: nothing waits or is refused, the account\'s '
-            'own server included', () {
-          fakeAsync((time) {
-            final router = withFailing(list, config: config, status: status);
-            time.elapse(Duration.zero);
-            for (final waited in [false, true]) {
-              check(
-                router.decide(
-                  own,
-                  explicitOverride: ServerTailscaleRouting.auto,
-                  waited: waited,
-                ),
-              ).isA<TailscaleDirectRoute>();
-            }
+        for (final MapEntry(key: kind, value: failure) in failures.entries) {
+          test('$list, $state, $kind: nothing waits or is refused, the '
+              'account\'s own server included', () {
+            fakeAsync((time) {
+              final router = withFailing(
+                list,
+                failure: failure,
+                config: config,
+                status: status,
+              );
+              for (final after in [Duration.zero, const Duration(seconds: 1)]) {
+                time.elapse(after);
+                for (final waited in [false, true]) {
+                  check(
+                    because: 'after $after',
+                    router.decide(
+                      own,
+                      explicitOverride: ServerTailscaleRouting.auto,
+                      waited: waited,
+                    ),
+                  ).isA<TailscaleDirectRoute>();
+                }
+              }
+            });
           });
-        });
+        }
       }
     }
 

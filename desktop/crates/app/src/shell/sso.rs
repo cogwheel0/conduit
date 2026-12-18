@@ -527,8 +527,11 @@ mod macos {
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    tailscale_proxy::apply(webview.raw(), cfg);
-                    let _ = webview.raw().load_url(&start);
+                    if tailscale_proxy::apply(webview.raw(), cfg) {
+                        let _ = webview.raw().load_url(&start);
+                    } else {
+                        log::error!("sso: the Tailscale rule could not be attached");
+                    }
                 }
                 tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview
@@ -739,8 +742,11 @@ mod macos {
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    tailscale_proxy::apply(webview.raw(), cfg);
-                    let _ = webview.raw().load_url(&start);
+                    if tailscale_proxy::apply(webview.raw(), cfg) {
+                        let _ = webview.raw().load_url(&start);
+                    } else {
+                        log::error!("sso: the Tailscale rule could not be attached");
+                    }
                 }
                 tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview
@@ -925,8 +931,11 @@ mod macos {
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
                 if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    tailscale_proxy::apply(webview.raw(), cfg);
-                    let _ = webview.raw().load_url(&plan.login_url);
+                    if tailscale_proxy::apply(webview.raw(), cfg) {
+                        let _ = webview.raw().load_url(&plan.login_url);
+                    } else {
+                        log::error!("sso: the Tailscale rule could not be attached");
+                    }
                 }
                 tailscale_proxy::follow(plan.login_url.clone(), tailscale_proxy_cfg.clone(), cx);
                 webview

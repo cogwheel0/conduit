@@ -12,8 +12,10 @@ use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 use super::Stores;
 use super::rpc::Rpc;
 
-/// How long a window waits for its proxy rule.
-const WEBVIEW_PROXY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a window waits for its proxy rule: past the daemon's own wait
+/// for saved-server lists still loading (`kTailscaleNodeWait` in the core,
+/// ten seconds) and its reply.
+const WEBVIEW_PROXY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// The events this store follows.
 pub const EVENTS: &[&str] = &[conduit_protocol::events::TAILSCALE_CHANGED];
@@ -226,7 +228,10 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, methods};
+    use conduit_protocol::{
+        TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, TailscaleWebViewProxyDto,
+        methods,
+    };
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::TailscaleStore;
@@ -291,5 +296,37 @@ mod tests {
         retry.release();
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| !s.busy && s.snapshot.status.state == "connected"));
+    }
+
+    /// CodeRabbit on #1862: the daemon answers a window's rule after waiting
+    /// up to ten seconds for saved-server lists still loading; the window
+    /// waits that long and more, so a rule that comes is never missed.
+    #[gpui_kit::test]
+    fn a_rule_the_daemon_answers_after_its_wait_for_the_lists_is_taken(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let rule = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec!["ai.internal.lan".into()],
+            excluded_domains: vec![],
+        };
+        daemon.returns::<methods::TailscaleWebviewProxy>(rule.clone());
+        let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        let asked = cx.update(|cx| {
+            store
+                .read(cx)
+                .webview_proxy("https://ai.internal.lan/".into(), cx)
+        });
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(11));
+        held.release();
+        cx.run_until_parked();
+        let answer = cx.foreground_executor().block_test(asked);
+        assert!(answer == Ok(Some(rule)));
     }
 }

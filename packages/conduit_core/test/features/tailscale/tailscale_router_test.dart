@@ -423,6 +423,24 @@ void main() {
           check(dialed).isEmpty();
         });
       });
+
+      // CodeRabbit on #1862: a closed client refuses a new open before any
+      // wait, as dart:io's does.
+      test('after a close, a new open fails at once, without a wait', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          client.close();
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure).isA<StateError>();
+          check(dialed).isEmpty();
+        });
+      });
     });
 
     // A request to a host other than the account's own server (a picture

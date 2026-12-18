@@ -28,6 +28,7 @@ import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -77,6 +78,9 @@ void main() {
       db: db,
       api: LibreChatApiService(client),
       backoff: Backoff(jitter: () => 0),
+      // Still through the refusal and the release: only the release can
+      // send what was held, never a retry falling due.
+      clock: const _FrozenClock(),
     );
     // Runs before the database closes (teardowns run last first): the
     // release's pull and drain end before their database goes.
@@ -188,6 +192,13 @@ final class _ThroughRouter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _FrozenClock implements SyncClock {
+  const _FrozenClock();
+
+  @override
+  int nowEpochSeconds() => 1800000000;
 }
 
 final class _Flag extends Notifier<bool> {

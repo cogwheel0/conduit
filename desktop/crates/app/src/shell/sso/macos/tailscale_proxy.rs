@@ -126,25 +126,35 @@ pub fn follow(
                     return;
                 }
                 let before = applied.borrow().clone();
-                let _ = webview.update(cx, |webview, _| {
-                    match next.as_ref() {
+                let attached = webview.update(cx, |webview, _| {
+                    // A rule not attached keeps the one before, and is
+                    // asked for again at the next change.
+                    let attached = match next.as_ref() {
                         Some(cfg) => apply(webview.raw(), cfg),
-                        None => clear(webview.raw()),
-                    }
+                        None => {
+                            clear(webview.raw());
+                            true
+                        }
+                    };
                     let at_start = webview
                         .raw()
                         .url()
                         .is_ok_and(|url| url.is_empty() || url == "about:blank" || url == target);
-                    if super::loads_first_page_again(
-                        before.as_ref(),
-                        next.as_ref(),
-                        at_start,
-                        &target,
-                    ) {
+                    if attached
+                        && super::loads_first_page_again(
+                            before.as_ref(),
+                            next.as_ref(),
+                            at_start,
+                            &target,
+                        )
+                    {
                         let _ = webview.raw().load_url(&target);
                     }
+                    attached
                 });
-                *applied.borrow_mut() = next;
+                if matches!(attached, Ok(true)) {
+                    *applied.borrow_mut() = next;
+                }
             },
         )
         .detach();
@@ -165,26 +175,28 @@ pub fn clear(webview: &wry::WebView) {
 }
 
 /// Attaches `cfg` to `webview`'s non-persistent `WKWebsiteDataStore`
-/// via `setProxyConfigurations:` (macOS 14+).
-pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) {
+/// via `setProxyConfigurations:` (macOS 14+). False when a rule that was
+/// needed could not be attached: a page it covers must not be loaded then.
+#[must_use]
+pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) -> bool {
     if !cfg.enabled || cfg.port <= 0 {
-        return;
+        return true;
     }
     let Ok(host) = CString::new(cfg.host.as_str()) else {
-        return;
+        return false;
     };
     let Ok(port) = CString::new(cfg.port.to_string()) else {
-        return;
+        return false;
     };
     unsafe {
         let endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
         if endpoint.is_null() {
-            return;
+            return false;
         }
         let proxy = nw_proxy_config_create_http_connect(endpoint, std::ptr::null_mut());
         nw_release(endpoint);
         if proxy.is_null() {
-            return;
+            return false;
         }
         if !cfg.username.is_empty()
             && let (Ok(user), Ok(pass)) = (
@@ -213,6 +225,7 @@ pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) {
         let _: () = msg_send![&*data_store, setProxyConfigurations: &*array];
         nw_release(proxy);
     }
+    true
 }
 
 #[cfg(test)]
