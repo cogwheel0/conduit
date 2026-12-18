@@ -9,9 +9,6 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
-import 'package:conduit_core/providers/storage_providers.dart'
-    show optimizedStorageServiceProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -289,18 +286,7 @@ void main() {
 
   /// The model list read again from the server, and held there, so the
   /// next request that needs it waits: what lets it go.
-  Future<Completer<void>> holdModels() async {
-    final hold = owui.holdModels = Completer<void>();
-    addTearDown(() {
-      if (!hold.isCompleted) hold.complete();
-    });
-    // No cached list to answer with first.
-    await runtime.container
-        .read(optimizedStorageServiceProvider)
-        .saveLocalModels(const []);
-    runtime.container.invalidate(modelsProvider);
-    return hold;
-  }
+  Future<Completer<void>> holdModels() => holdModelListAtServer(runtime, owui);
 
   step('a chat asked for by its old id answers with its transcript, under '
       'its current id', () async {

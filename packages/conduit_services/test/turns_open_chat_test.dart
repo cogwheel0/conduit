@@ -41,7 +41,6 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
-        optimizedStorageServiceProvider,
         pendingFolderIdProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider;
@@ -1991,13 +1990,8 @@ void main() {
       runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
       final chatId = await chatOpenInApp('A passing thought');
       final stored = owui.chats.stored.keys.toSet();
-      final models = owui.holdModels = Completer<void>();
-      owui.modelsAsked = Completer<void>();
+      final models = await holdModelListAtServer(runtime, owui);
       final made = owui.chats.holdNewChats = Completer<void>();
-      await runtime.container
-          .read(optimizedStorageServiceProvider)
-          .saveLocalModels(const []);
-      runtime.container.invalidate(modelsProvider);
       final saving = turns.saveTemporary(chatId);
       if (at != 'start') await owui.modelsAsked.future;
       if (at == 'create') models.complete();

@@ -9,10 +9,7 @@ import 'package:conduit_core/database/local_conversation_loader.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show
-        modelsProvider,
-        optimizedStorageServiceProvider,
-        userPermissionsProvider;
+    show userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -252,18 +249,8 @@ void main() {
   /// The model list read again from the server and held there, with no
   /// cached list to answer from first, so the continuation's model lookup
   /// waits on it; [FakeOwuiAuthServer.modelsAsked] says it got there.
-  Future<Completer<void>> holdModelList() async {
-    final hold = owui.holdModels = Completer<void>();
-    owui.modelsAsked = Completer<void>();
-    addTearDown(() {
-      if (!hold.isCompleted) hold.complete();
-    });
-    await runtime.container
-        .read(optimizedStorageServiceProvider)
-        .saveLocalModels(const []);
-    runtime.container.invalidate(modelsProvider);
-    return hold;
-  }
+  Future<Completer<void>> holdModelList() =>
+      holdModelListAtServer(runtime, owui);
 
   /// Stops a continuation while [hold] holds one of its waits, which
   /// [asked] says it reached: nothing is sent, and the answer stays.
