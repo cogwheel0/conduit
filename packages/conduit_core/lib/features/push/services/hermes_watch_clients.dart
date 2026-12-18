@@ -68,18 +68,21 @@ final class HermesWatchClients {
   /// Runs [request] once the session's previous watch or unwatch has
   /// answered or failed: the plugin applies them in the order the turns sent
   /// them, and a late answer never undoes what a newer request recorded.
-  /// [request] is told whether its connection is still the one it was
-  /// queued for; one whose connection moved ([retire]) before its turn
-  /// answers null without opening a client or sending anything.
+  /// [request] is told whether it may still go: its connection is the one it
+  /// was queued for, and [allowed] still says yes. One whose connection
+  /// moved ([retire]) or that is no longer allowed before its turn answers
+  /// null without opening a client or sending anything.
   Future<T?> _afterPrevious<T>(
     HermesPushTarget target,
     String sessionId,
-    Future<T> Function(bool Function() current) request,
-  ) {
+    Future<T> Function(bool Function() current) request, {
+    bool Function()? allowed,
+  }) {
     final generation = this.generation(target.scope);
     bool current() =>
         (_saved?.call(target) ?? true) &&
-        this.generation(target.scope) == generation;
+        this.generation(target.scope) == generation &&
+        (allowed?.call() ?? true);
     final key = '${target.scope}|$sessionId';
     final result = (_sessionRequests[key] ?? Future<void>.value()).then<T?>(
       (_) => current() ? request(current) : null,
@@ -101,14 +104,17 @@ final class HermesWatchClients {
   /// [watches] unless the connection moved meanwhile. Answers the client, or
   /// null when it is not a Hermes one or the connection moved first; throws
   /// when the watch fails.
+  /// [allowed] is asked again as the watch is about to be sent.
   Future<HermesPushBackend?> sendWatch(
     HermesPushTarget target,
     String sessionId,
-    HermesPushWatches watches,
-  ) => _afterPrevious<HermesPushBackend?>(
+    HermesPushWatches watches, {
+    bool Function()? allowed,
+  }) => _afterPrevious<HermesPushBackend?>(
     target,
     sessionId,
     (current) => _watch(target, sessionId, watches, current),
+    allowed: allowed,
   );
 
   Future<HermesPushBackend?> _watch(
@@ -118,7 +124,7 @@ final class HermesWatchClients {
     bool Function() current,
   ) async {
     final backend = await forTarget(target);
-    if (backend is! HermesPushBackend) return null;
+    if (backend is! HermesPushBackend || !current()) return null;
     await backend.watch(sessionId);
     if (!current()) return backend;
     // The plugin's watch runs out on the server's clock, counted from when
@@ -156,7 +162,7 @@ final class HermesWatchClients {
     bool Function() current,
   ) async {
     final backend = await forTarget(target);
-    if (backend is! HermesPushBackend) return;
+    if (backend is! HermesPushBackend || !current()) return;
     // Counted as ended from now, answered or not: the plugin may end it
     // before the answer comes, so a turn starting meanwhile waits for its own
     // watch, and alerts itself if push won't.
@@ -214,11 +220,12 @@ final class HermesWatchClients {
 
   /// [scope]'s connection was moved or removed: closes its client, and makes
   /// what a watch or a version read still in flight learns about the old
-  /// server stale. A watch or unwatch still queued for it is dropped.
+  /// server stale. A watch or unwatch still queued for it sends nothing when
+  /// its turn comes; one already sent still holds back the session's next
+  /// request until it answers, as the plugin applies them in order.
   void retire(String scope) {
     release(scope);
     _generations[scope] = generation(scope) + 1;
-    _sessionRequests.removeWhere((key, _) => key.startsWith('$scope|'));
   }
 
   /// Retires the client of each Hermes connection in [previous] that

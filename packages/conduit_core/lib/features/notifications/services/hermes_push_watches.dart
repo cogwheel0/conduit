@@ -86,15 +86,32 @@ class HermesPushWatches {
     }
   }
 
+  /// The connections whose push subscription is being set up again.
+  final Set<String> _resubscribing = <String>{};
+
+  /// Notes whether [connectionId]'s push subscription is being set up again:
+  /// the plugin may send a reply before it is live, so a turn starting then
+  /// doesn't count on its watch.
+  void resubscribing(String connectionId, {required bool on}) {
+    if (on) {
+      _resubscribing.add(connectionId);
+    } else {
+      _resubscribing.remove(connectionId);
+    }
+  }
+
   /// Notes that a turn in [sessionId] starts its run now: its reply counts
-  /// as watched only if a watch holds now, and the plugin's version as
+  /// as watched only if a watch holds now, outside a subscription's
+  /// set-up ([resubscribing]), and the plugin's version as
   /// settled only if it isn't being read again now. [waitingPushed] is
   /// whether the connection's subscription asks for `waiting` now, when
   /// known: the plugin queues a prompt's push only for devices asking for
   /// it as the prompt opens.
   void startTurn(String connectionId, String sessionId, {bool? waitingPushed}) {
     _turns[_key(connectionId, sessionId)] = (
-      watched: isWatched(connectionId, sessionId),
+      watched:
+          isWatched(connectionId, sessionId) &&
+          !_resubscribing.contains(connectionId),
       versionSettled: !_versionReads.contains(connectionId),
       waitingPushed: waitingPushed,
     );
