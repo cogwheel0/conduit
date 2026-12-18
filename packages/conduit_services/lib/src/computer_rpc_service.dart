@@ -428,7 +428,20 @@ final class ComputerRpcService {
       );
     }
     final session = connection.browserSession;
+    // A port's own view never needs the setting. Its tab is committed only
+    // once the view is published, so the request says it is a port's.
+    final needsSetting =
+        terminal.isNotEmpty &&
+        _ports.needsSetting(terminal, surface, session?.id) &&
+        !(request.port != null && session != null);
     if (connection.requiresBrowserActivation) {
+      // Nothing of a tab the pane may no longer show.
+      if (needsSetting && !_enabled) {
+        return ComputerView(
+          surface: request.surface,
+          state: ComputerViewState.empty,
+        );
+      }
       return ComputerView(
         surface: request.surface,
         state: ComputerViewState.inactive,
@@ -439,12 +452,6 @@ final class ComputerRpcService {
     }
     final live = connection;
     final relay = await ComputerSocketRelay.start(live, injectAuth: true);
-    // A port's own view never needs the setting. Its tab is committed only
-    // once the view is published, so the request says it is a port's.
-    final needsSetting =
-        terminal.isNotEmpty &&
-        _ports.needsSetting(terminal, surface, session?.id) &&
-        !(request.port != null && session != null);
     try {
       _requireSession(account);
       // Decided when published too: the setting may have been turned off.
@@ -523,9 +530,11 @@ final class ComputerRpcService {
       throw _portOnly;
     }
     _requireSession(account);
+    // Gone from the browser for every terminal in it, a chat's included;
+    // unless the account changed meanwhile.
+    final closed = _ports.closing(service, request.tabId);
     await _guard(() => service.closeBrowserTab(request.tabId));
-    // Gone from the browser for every terminal in it, a chat's included.
-    _ports.forget(service, request.tabId);
+    closed();
   }
 
   Future<void> shortcut(ComputerShortcut request) async {

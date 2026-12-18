@@ -169,14 +169,20 @@ void main() {
     // A tab closed in its browser, through any terminal there; another
     // machine's tab of the same id is another tab.
     final shut = await open(ports);
-    final elsewhere = ComputerService(
-      service.terminal,
-      TerminalServerInfo(
-        kind: TerminalServerKind.direct,
-        selectionId: 'elsewhere',
-        baseUrl: service.server.baseUrl,
-        apiKey: 'synthetic-terminal-key',
-      ),
+    ComputerService direct(String id, String address, String scope) =>
+        ComputerService(
+          service.terminal,
+          TerminalServerInfo(
+            kind: TerminalServerKind.direct,
+            selectionId: id,
+            baseUrl: Uri.parse(address),
+            apiKey: 'synthetic-terminal-key',
+          ),
+          scope,
+        );
+    final elsewhere = direct(
+      'elsewhere',
+      'http://127.0.0.1:9',
       'sidebar-terminal',
     );
     ports.forget(elsewhere, 'tab-3');
@@ -186,12 +192,14 @@ void main() {
     final chat = ComputerService(service.terminal, service.server, 'chat-1');
     ports.forget(chat, 'tab-3');
     expect(shut.closed, isFalse);
-    final draft = ComputerService(
-      service.terminal,
-      service.server,
+    // The same address with a trailing slash, saved as another entry, and
+    // a draft's scope: the same browser.
+    final same = direct(
+      'fixture-again',
+      '${service.server.baseUrl}/',
       'local:draft-1',
     );
-    ports.forget(draft, 'tab-3');
+    ports.forget(same, 'tab-3');
     expect(shut.closed, isTrue);
     shut.commit();
     expect(ports.isPortTab('pane-1', 'tab-3'), isFalse);
@@ -202,8 +210,10 @@ void main() {
     // A close in the next account is not one in the last: an open of the
     // last still under way does not make it count for the next one's.
     final pending = await open(ports);
-    ports.clear();
     final upcoming = 'tab-${made.length + 1}';
+    // A close begun in the last account, which finishes in the next.
+    final lastClosed = ports.closing(service, upcoming);
+    ports.clear();
     ports.forget(service, upcoming);
     final fresh = await ports.open(
       service,
@@ -215,6 +225,8 @@ void main() {
     expect(fresh.connection.browserSession!.id, upcoming);
     expect(fresh.closed, isFalse);
     fresh.commit();
+    expect(ports.isPortTab('pane-1', upcoming), isTrue);
+    lastClosed();
     expect(ports.isPortTab('pane-1', upcoming), isTrue);
     pending.commit();
   });

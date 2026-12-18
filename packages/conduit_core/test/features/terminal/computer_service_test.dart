@@ -436,6 +436,8 @@ void main() {
       // closed by the id its making answered; a tab found again is kept.
       (null, '', null, 'other', null, true, ['POST', 'PATCH', 'DELETE']),
       ('t3', here, null, 'other', null, true, ['GET', 'PATCH']),
+      // A lookup that answers for another tab: nothing is activated.
+      ('t3', here, null, 'misread', null, true, ['GET']),
       // Refused after the lookup: the tab found is not activated, and none
       // is made in place of one gone.
       ('t3', here, null, 'chrome', refused, true, ['GET']),
@@ -470,8 +472,11 @@ void main() {
           return;
         }
         final activation = request.method == 'PATCH';
+        final misread =
+            (activation && mode == 'other') ||
+            (request.method == 'GET' && mode == 'misread');
         request.response.write(
-          '{"id":"${activation && mode == 'other' ? 'other-tab' : id}",'
+          '{"id":"${misread ? 'other-tab' : id}",'
           '"url":"$url","token":"synthetic-ticket","chrome_available":true,'
           '"mode":"${activation && mode == 'proxy' ? 'proxy' : 'chrome'}"}',
         );
@@ -573,6 +578,25 @@ void main() {
     }
   });
 
+  test('a read that answers for another tab than the one asked for is '
+      'refused, and nothing more is sent', () async {
+    respond = (request) async => request.response.write(
+      '{"current_session_id":"t3","id":"other-tab","url":"",'
+      '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
+    );
+    await expectLater(
+      service.open(ComputerSurface.browser),
+      throwsFormatException,
+    );
+    expect(requests.map((r) => '${r.method} ${r.path}'), [
+      'GET /nested/browser/tabs',
+      'GET /nested/browser/sessions/t3',
+    ]);
+    requests.clear();
+    await expectLater(service.selectBrowserTab('t3'), throwsFormatException);
+    expect(requests.map((r) => r.method), ['GET']);
+  });
+
   test('a port outside 1-65535 asks nothing of the terminal', () async {
     for (final port in [0, -1, 65536]) {
       await expectLater(service.openBrowserAt(port), throwsArgumentError);
@@ -629,37 +653,35 @@ void main() {
     },
   );
 
-  test(
-    'failed new-tab startup removes only the newly created session',
-    () async {
-      respond = (request) async {
-        if (request.method == 'PATCH') {
-          request.response.statusCode = 409;
-          request.response.write('{}');
-        } else {
-          request.response.write(
-            '{"id":"new-tab","token":"synthetic-capability","chrome_available":true}',
-          );
-        }
-      };
-      await expectLater(
-        service.createBrowserTab(),
-        throwsA(isA<DioException>()),
-      );
-      expect(requests.map((request) => request.method), [
-        'POST',
-        'PATCH',
-        'DELETE',
-      ]);
-      expect(requests.last.path, '/nested/browser/sessions/new-tab');
-      requests.clear();
-      await expectLater(
-        service.selectBrowserTab('existing'),
-        throwsA(isA<DioException>()),
-      );
-      expect(requests.map((request) => request.method), ['GET', 'PATCH']);
-    },
-  );
+  test('failed new-tab startup removes only the newly created session', () async {
+    respond = (request) async {
+      if (request.method == 'PATCH') {
+        request.response.statusCode = 409;
+        request.response.write('{}');
+      } else {
+        // A tab read answers for itself; one made is `new-tab`.
+        final id = request.method == 'GET'
+            ? request.uri.pathSegments.last
+            : 'new-tab';
+        request.response.write(
+          '{"id":"$id","token":"synthetic-capability","chrome_available":true}',
+        );
+      }
+    };
+    await expectLater(service.createBrowserTab(), throwsA(isA<DioException>()));
+    expect(requests.map((request) => request.method), [
+      'POST',
+      'PATCH',
+      'DELETE',
+    ]);
+    expect(requests.last.path, '/nested/browser/sessions/new-tab');
+    requests.clear();
+    await expectLater(
+      service.selectBrowserTab('existing'),
+      throwsA(isA<DioException>()),
+    );
+    expect(requests.map((request) => request.method), ['GET', 'PATCH']);
+  });
 
   test(
     'shortcuts target the displayed tab and validate before sending',

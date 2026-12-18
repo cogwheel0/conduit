@@ -107,10 +107,7 @@ class ComputerService {
       if (current is! String || current.isEmpty) return null;
       proceed?.call();
       try {
-        final session = ComputerBrowserSession.fromJson(
-          await _json('browser/sessions/${Uri.encodeComponent(current)}'),
-        );
-        return _browserConnection(session);
+        return _browserConnection(await _tab(current));
       } on DioException catch (error) {
         if (error.response?.statusCode != 404 || rechecked) rethrow;
         rechecked = true;
@@ -142,11 +139,22 @@ class ComputerService {
     String id, {
     void Function()? proceed,
   }) async {
+    final session = await _tab(id);
+    proceed?.call();
+    return _connectBrowser(session);
+  }
+
+  /// The tab [id], as the machine answers for it. An answer for another tab
+  /// is refused: what is watched, activated, kept and closed is always the
+  /// tab asked for.
+  Future<ComputerBrowserSession> _tab(String id) async {
     final session = ComputerBrowserSession.fromJson(
       await _json('browser/sessions/${Uri.encodeComponent(id)}'),
     );
-    proceed?.call();
-    return _connectBrowser(session);
+    if (session.id != id) {
+      throw const FormatException('The machine answered for another tab');
+    }
+    return session;
   }
 
   /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
@@ -214,11 +222,7 @@ class ComputerService {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
     if (known != null && known.isNotEmpty) {
-      final session = await _missingAs404(
-        () async => ComputerBrowserSession.fromJson(
-          await _json('browser/sessions/${Uri.encodeComponent(known)}'),
-        ),
-      );
+      final session = await _missingAs404(() => _tab(known));
       proceed?.call();
       if (session != null && _atAddress(session.url, address)) {
         final connection = await _missingAs404(() => _activated(session));
@@ -286,7 +290,7 @@ class ComputerService {
         data: {'mode': 'chrome', 'active': true},
       ),
     );
-    // What is watched, kept and closed later is the tab asked for.
+    // As [_tab]: the tab asked for, or nothing.
     if (selected.id != session.id) {
       throw const FormatException('Activation answered another tab');
     }

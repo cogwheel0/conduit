@@ -332,7 +332,8 @@ void main() {
   });
 
   test('Retry of a named tab does not activate it once its account or pane '
-      'has gone, or the setting it needs went off', () async {
+      'has gone, or the setting it needs went off, nor shows anything of it '
+      'once the setting went off during its activation', () async {
     for (final lost in ['account', 'pane', 'setting']) {
       await start(version: '0.14.2', computerOn: true);
       final handle = await attach();
@@ -379,6 +380,34 @@ void main() {
       }
       check(because: lost, server.activated.skip(activated)).isEmpty();
     }
+
+    // Off while its activation is under way, which leaves it waiting to be
+    // taken over: the window gets nothing of it.
+    await start(version: '0.14.2', computerOn: true);
+    final handle = await attach();
+    final made = await computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+        newTab: true,
+      ),
+    );
+    final activating = server.hold('PATCH');
+    server.activationMode = 'proxy';
+    final retry = computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+        tabId: made.tabId,
+      ),
+    );
+    await server.asked('PATCH');
+    turn(false);
+    activating.complete();
+    final view = await retry;
+    check(view.state).equals(ComputerViewState.empty);
+    check(view.tabId).isNull();
+    check(view.url).isEmpty();
   });
 
   test(
@@ -509,6 +538,40 @@ void main() {
       ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
     );
     check(server.browserRequests.skip(before).first).equals('browser/sessions');
+  });
+
+  test('a close that finishes after the account changed forgets nothing of '
+      "the next account's, even a tab of the same id", () async {
+    await start(version: '0.14.2', computerOn: true);
+    const browser = ComputerSurfaceKind.browser;
+    final before = await attach();
+    await computer.open(
+      ComputerOpen(terminalHandle: before, surface: browser, port: 5173),
+    );
+    final deleting = server.hold('DELETE');
+    final closing = computer.closeTab(
+      ComputerTabRef(terminalHandle: before, tabId: 'tab-new'),
+    );
+    await server.asked('DELETE');
+    account = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    container.read(openWebUiAuthSessionEpochProvider);
+    // The next account's pane, in the same browser, gets the same id.
+    final handle = await attach();
+    server.nextTabId = 'tab-new';
+    final opened = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(opened.tabId).equals('tab-new');
+    deleting.complete();
+    await closing;
+    // Its port's tab is still remembered: the next open looks it up.
+    final asked = server.browserRequests.length;
+    await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(server.browserRequests.skip(asked).first)
+        .equals('browser/sessions/tab-new');
   });
 
   test("with the setting on a pane's window has the desktop, New Tab and the "
@@ -669,6 +732,16 @@ final class _Server {
   /// The bodies of the tabs made, in order.
   final List<Object?> created = <Object?>[];
 
+  /// The ids of the tabs made, in order.
+  final List<String> _made = <String>[];
+
+  /// The id the next tab made gets, as a machine that reuses an id would.
+  String? nextTabId;
+
+  /// What an activation answers: `chrome`, or `proxy` for a tab left
+  /// waiting to be taken over.
+  String activationMode = 'chrome';
+
   /// The tabs closed, in order.
   final List<String> closed = <String>[];
 
@@ -718,11 +791,9 @@ final class _Server {
     const prefix = 'browser/sessions/';
     if (!path.startsWith(prefix)) return null;
     final id = path.substring(prefix.length);
-    final made = [
-      for (var i = 1; i <= created.length; i++)
-        i == 1 ? 'tab-new' : 'tab-new-$i',
-    ];
-    return made.contains(id) && !closed.contains(id) ? id : null;
+    // Open while made more often than closed.
+    final made = _made.where((tab) => tab == id).length;
+    return made > closed.where((tab) => tab == id).length ? id : null;
   }
 
   Map<String, dynamic> _tab(String id) => <String, dynamic>{
@@ -757,9 +828,11 @@ final class _Server {
         ('GET', 'desktop') => <String, dynamic>{'transport': 'frames'},
         ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
-          final id = created.length == 1
-              ? 'tab-new'
-              : 'tab-new-${created.length}';
+          final id =
+              nextTabId ??
+              (created.length == 1 ? 'tab-new' : 'tab-new-${created.length}');
+          nextTabId = null;
+          _made.add(id);
           await _held('POST');
           return <String, dynamic>{..._tab(id), 'mode': 'proxy'};
         }(),
@@ -773,10 +846,12 @@ final class _Server {
           final id = _live(at)!;
           activated.add(id);
           await _held('PATCH');
-          return _tab(id);
+          return <String, dynamic>{..._tab(id), 'mode': activationMode};
         }(),
-        ('DELETE', final at) when _live(at) != null => () {
-          closed.add(_live(at)!);
+        ('DELETE', final at) when _live(at) != null => await () async {
+          final id = _live(at)!;
+          await _held('DELETE');
+          closed.add(id);
           return <String, dynamic>{};
         }(),
         _ => null,

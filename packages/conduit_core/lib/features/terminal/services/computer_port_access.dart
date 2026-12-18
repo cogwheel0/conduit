@@ -91,13 +91,22 @@ final class ComputerPortAccess {
     }
   }
 
-  /// The browser [service] reaches: the machine sees a saved chat's scope
-  /// and nothing of any other, so those share one.
-  static _Browser _browserOf(ComputerService service) => (
-    server: service.server.selectionId,
-    model: service.server.modelId ?? '',
-    scope: service.chatId,
-  );
+  /// The browser [service] reaches: where its requests go (an Open WebUI
+  /// machine by its id; a direct terminal by its address, as requests are
+  /// sent to it, so two entries differing by a trailing slash are one), its
+  /// model, and the scope the machine sees: a saved chat's, or none for any
+  /// other, which therefore share one.
+  static _Browser _browserOf(ComputerService service) {
+    final server = service.server;
+    final address = server.baseUrl.toString().replaceFirst(RegExp(r'/+$'), '');
+    return (
+      server: server.isSystem
+          ? 'machine:${server.systemRoot}/${server.systemServerId}'
+          : 'direct:$address',
+      model: server.modelId ?? '',
+      scope: service.chatId,
+    );
+  }
 
   void _release(_Port key, Completer<void> turn, _Opening opening) {
     if (turn.isCompleted) return;
@@ -129,6 +138,17 @@ final class ComputerPortAccess {
     if (_opening.containsKey(opening)) {
       (_closedWhileOpening[opening] ??= <String>{}).add(tab);
     }
+  }
+
+  /// [tab] is being closed in [service]'s browser; call what this returns
+  /// once it is, to [forget] it. A close that finishes after [clear] forgets
+  /// nothing: the last account's memory went with it, and the next
+  /// account's tabs are not its.
+  void Function() closing(ComputerService service, String tab) {
+    final account = _account;
+    return () {
+      if (account == _account) forget(service, tab);
+    };
   }
 
   /// The account changed: no tab of the last one is watched again, nor
