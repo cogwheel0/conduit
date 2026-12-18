@@ -27,6 +27,7 @@ import 'package:uuid/uuid.dart';
 import 'account_scope.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+import 'tailscale_refusal_error.dart';
 import 'voice_service.dart';
 
 /// Implements `servers.*` over the core: editing the server an account is
@@ -896,9 +897,10 @@ final class ServersService {
       ServerStatus(
         activeServerId: activeId,
         reachability: ServerReachability.unreachable,
-        errorCode: error is RpcError
-            ? error.code
-            : ConduitErrorCodes.connectionFailed,
+        errorCode: failureCodeOf(
+          error,
+          other: ConduitErrorCodes.connectionFailed,
+        ),
         maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
       );
 

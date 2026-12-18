@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'package:conduit_core/auth/openwebui_server_address.dart'
@@ -114,6 +115,470 @@ void main() {
 
     check(await requestLine.future).startsWith('GET http://ai.internal.lan');
     check(upgraded).equals('https://ai.internal.lan');
+  });
+
+  // #1860: every routing x node state x host kind. A request that needs the
+  // node (Always, or a tailnet address with inbuilt Tailscale on) is refused
+  // while the node is not ready, never sent on the ordinary network. Labels
+  // come from the outcome's type, so this runs against the router before the
+  // change too.
+  group('the routing table', () {
+    String outcome(TailscaleRouteDecision decision) {
+      final type = decision.runtimeType.toString();
+      if (type == 'TailscaleDirectRoute') return 'direct';
+      if (type == 'TailscaleProxyRoute') return 'node';
+      final dynamic refused = decision;
+      final pending = refused.pending == true ? ', waits' : '';
+      // An enum's `name` is an extension, out of reach of a dynamic call.
+      final reason = '${refused.reason}'.split('.').last;
+      return 'refused ($reason$pending)';
+    }
+
+    final states = <String, TailscaleRouter Function()>{
+      'unread': TailscaleRouter.new,
+      'off': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        ),
+      'not in this build': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus.unavailable(),
+        ),
+      'starting': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.starting,
+          ),
+        ),
+      'connecting': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.connecting,
+          ),
+        ),
+      'needs login': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.needsLogin,
+          ),
+        ),
+      'error': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(state: TailscaleConnectionState.error),
+        ),
+      'connected': () => TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: connectedStatus,
+        ),
+    };
+    final hosts = {
+      'tailnet': Uri.parse('https://homelab.tail1234.ts.net/api/models'),
+      'tailnet IP': Uri.parse('http://100.64.1.20:8080/api/models'),
+      'ordinary': Uri.parse('https://chat.example.com/api/models'),
+    };
+    const waits = 'refused (starting, waits)';
+    final expected = <(ServerTailscaleRouting, String), String>{
+      for (final state in states.keys)
+        (ServerTailscaleRouting.never, state): 'direct',
+      (ServerTailscaleRouting.always, 'unread'): waits,
+      (ServerTailscaleRouting.always, 'off'): 'refused (off)',
+      (ServerTailscaleRouting.always, 'not in this build'):
+          'refused (notInBuild)',
+      (ServerTailscaleRouting.always, 'starting'): waits,
+      (ServerTailscaleRouting.always, 'connecting'): waits,
+      (ServerTailscaleRouting.always, 'needs login'): 'refused (needsLogin)',
+      (ServerTailscaleRouting.always, 'error'): 'refused (error)',
+      (ServerTailscaleRouting.always, 'connected'): 'node',
+    };
+    // Automatic: a tailnet address needs the node only while inbuilt
+    // Tailscale is on; an ordinary address never does.
+    final automaticTailnet = {
+      'unread': waits,
+      'off': 'direct',
+      'not in this build': 'direct',
+      'starting': waits,
+      'connecting': waits,
+      'needs login': 'refused (needsLogin)',
+      'error': 'refused (error)',
+      'connected': 'node',
+    };
+
+    for (final routing in ServerTailscaleRouting.values) {
+      for (final MapEntry(key: state, value: make) in states.entries) {
+        for (final MapEntry(key: kind, value: uri) in hosts.entries) {
+          final want = routing == ServerTailscaleRouting.auto
+              ? (kind == 'ordinary' ? 'direct' : automaticTailnet[state]!)
+              : expected[(routing, state)]!;
+          test('${routing.name}, $state, $kind: $want', () {
+            check(outcome(make().decide(uri, explicitOverride: routing)))
+                .equals(want);
+          });
+        }
+      }
+    }
+  });
+
+  // #1860: a refused request fails before dart:io opens a connection or
+  // looks its host up, which it does only through the connection factory.
+  group('a refused request', () {
+    TailscaleRouter notReady(TailscaleConnectionState state) =>
+        TailscaleRouter()..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: TailscaleStatus(state: state),
+        );
+
+    test('fails before any connection or lookup, from a plain client and '
+        'from the app-wide one', () async {
+      final router = notReady(TailscaleConnectionState.needsLogin);
+      final plain = HttpClient();
+      final waiting = TailscaleHttpOverrides(router: router)
+          .createHttpClient(null);
+      for (final client in [plain, waiting]) {
+        addTearDown(() => client.close(force: true));
+        applyTailscaleProxyToHttpClient(
+          client,
+          router: router,
+          explicitOverride: ServerTailscaleRouting.always,
+        );
+        var touched = false;
+        client.connectionFactory = (uri, proxyHost, proxyPort) {
+          touched = true;
+          throw StateError('the network was touched');
+        };
+        await check(
+          client.getUrl(Uri.parse('https://chat.example.com/api/models')),
+        ).throws<TailscaleRouteRefused>(
+          (it) => it
+            ..has(
+              (it) => it.reason,
+              'reason',
+            ).equals(TailscaleRefusalReason.needsLogin)
+            ..has((it) => it.pending, 'pending').isFalse(),
+        );
+        check(touched).isFalse();
+      }
+    });
+
+    group('while the node starts', () {
+      ({HttpClient client, List<String> dialed}) startingClient(
+        TailscaleRouter router,
+      ) {
+        final client = TailscaleHttpOverrides(router: router)
+            .createHttpClient(null);
+        applyTailscaleProxyToHttpClient(
+          client,
+          router: router,
+          explicitOverride: ServerTailscaleRouting.always,
+        );
+        final dialed = <String>[];
+        client.connectionFactory = (uri, proxyHost, proxyPort) {
+          dialed.add('$proxyHost:$proxyPort');
+          return Future.error(const SocketException('test stops here'));
+        };
+        return (client: client, dialed: dialed);
+      }
+
+      test('waits, and goes through the node once it connects', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(seconds: 3));
+          check(dialed).isEmpty();
+          router.updateState(
+            config: const TailscaleConfig(enabled: true),
+            status: connectedStatus,
+          );
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(dialed).deepEquals(['127.0.0.1:54321']);
+          check(failure).isA<SocketException>();
+          client.close(force: true);
+        });
+      });
+
+      test('is refused at ten seconds when the node never connects, having '
+          'touched nothing', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.connecting);
+          final (:client, :dialed) = startingClient(router);
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(milliseconds: 9990));
+          check(failure).isNull();
+          time.elapse(const Duration(milliseconds: 20));
+
+          check(failure).isA<TailscaleRouteRefused>()
+            ..has(
+              (it) => it.reason,
+              'reason',
+            ).equals(TailscaleRefusalReason.starting)
+            ..has((it) => it.pending, 'pending').isFalse();
+          check(dialed).isEmpty();
+          client.close(force: true);
+        });
+      });
+
+      test('stops waiting at once when the node needs a login', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(seconds: 2));
+          router.updateState(
+            config: const TailscaleConfig(enabled: true),
+            status: const TailscaleStatus(
+              state: TailscaleConnectionState.needsLogin,
+            ),
+          );
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure)
+              .isA<TailscaleRouteRefused>()
+              .has((it) => it.reason, 'reason')
+              .equals(TailscaleRefusalReason.needsLogin);
+          check(dialed).isEmpty();
+          client.close(force: true);
+        });
+      });
+
+      test('a request naming no routing waits for the saved servers, and '
+          'is refused as soon as they say it needs the node', () {
+        fakeAsync((time) {
+          final router = TailscaleRouter()
+            ..updateState(
+              config: const TailscaleConfig(enabled: true),
+              status: const TailscaleStatus(
+                state: TailscaleConnectionState.needsLogin,
+              ),
+            )
+            ..setServerOverrides(const [], complete: false);
+          final client = TailscaleHttpOverrides(router: router)
+              .createHttpClient(null);
+          final dialed = <String>[];
+          client.connectionFactory = (uri, proxyHost, proxyPort) {
+            dialed.add('$proxyHost:$proxyPort');
+            return Future.error(const SocketException('test stops here'));
+          };
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(seconds: 1));
+          check(failure).isNull();
+          router.setServerOverrides(const [
+            (
+              url: 'https://chat.example.com',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]);
+          // Woken by the saved servers, long before the wait runs out.
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure).isA<TailscaleRouteRefused>()
+            ..has(
+              (it) => it.reason,
+              'reason',
+            ).equals(TailscaleRefusalReason.needsLogin)
+            ..has((it) => it.pending, 'pending').isFalse();
+          check(dialed).isEmpty();
+          client.close(force: true);
+        });
+      });
+
+      test('a forced close ends the wait at once, having opened nothing', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+
+          time.elapse(const Duration(seconds: 1));
+          check(failure).isNull();
+          client.close(force: true);
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure).isA<StateError>();
+          check(dialed).isEmpty();
+        });
+      });
+
+      test('after a close, a new open fails at once, without a wait', () {
+        fakeAsync((time) {
+          final router = notReady(TailscaleConnectionState.starting);
+          final (:client, :dialed) = startingClient(router);
+          client.close();
+          Object? failure;
+          client
+              .getUrl(Uri.parse('https://chat.example.com/api/models'))
+              .then<void>((_) {}, onError: (Object e) => failure = e);
+          time.elapse(const Duration(milliseconds: 10));
+
+          check(failure).isA<StateError>();
+          check(dialed).isEmpty();
+        });
+      });
+    });
+
+    // A request to a host other than the account's own server (a picture
+    // in a chat, say) is decided as any other, in every state.
+    test('a host other than the account\'s server is refused while the node '
+        'needs a login, even unknown to it, and an Always server elsewhere '
+        'goes through the node once it is ready', () {
+      final router = notReady(TailscaleConnectionState.needsLogin);
+      for (final url in [
+        'http://100.64.9.30/tide.png',
+        'https://lab.tail1234.ts.net/tide.png',
+      ]) {
+        check(router.peerDecision(Uri.parse(url)))
+            .isA<TailscaleRefusedRoute>()
+            .has((it) => it.reason, 'reason')
+            .equals(TailscaleRefusalReason.needsLogin);
+      }
+
+      router
+        ..setServerOverrides(const [
+          (
+            url: 'https://ai.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      check(router.peerDecision(Uri.parse('https://ai.internal.lan/tide.png')))
+          .isA<TailscaleRefusedRoute>()
+          .has((it) => it.reason, 'reason')
+          .equals(TailscaleRefusalReason.off);
+
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: connectedStatus,
+      );
+      check(router.peerDecision(Uri.parse('https://ai.internal.lan/tide.png')))
+          .isA<TailscaleProxyRoute>();
+      // A short name the node may look up in ordinary DNS stays off it.
+      check(router.peerDecision(Uri.parse('http://homelab/tide.png')))
+          .isA<TailscaleDirectRoute>();
+    });
+  });
+
+  // #1860: while the node is not ready, web views are sent nowhere for what
+  // needs it, instead of the ordinary network.
+  test('web views refuse Always servers while the node is not ready, and '
+      'the tailnet too while inbuilt Tailscale is on; a Direct only host is '
+      'excluded by name, and on Android, which cannot exclude, the '
+      'wildcards covering it go while the address ranges stay', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides([
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+        (
+          url: 'https://nas.tail1234.ts.net',
+          routing: ServerTailscaleRouting.never,
+        ),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
+    check(router.webViewRefusedDomains()).deepEquals(['ai.internal.lan']);
+    check(router.webViewRefusedProxiedDomains())
+        .deepEquals(['ai.internal.lan']);
+
+    // Starting: no peers yet, only the tailnet's wildcards.
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(
+        state: TailscaleConnectionState.connecting,
+        magicDnsSuffix: 'tail1234.ts.net',
+      ),
+    );
+    check(router.webViewRefusedDomains())
+      ..contains('ai.internal.lan')
+      ..contains('*.ts.net')
+      ..contains('*.tail1234.ts.net');
+    check(router.webViewExcludedDomains()).contains('nas.tail1234.ts.net');
+    // Android cannot exclude: the wildcards covering the Direct only host
+    // go, and the Tailscale address ranges stand in for unnamed devices.
+    check(router.webViewRefusedProxiedDomains())
+      ..contains('ai.internal.lan')
+      ..contains('tail1234.ts.net')
+      ..contains('100.64.0.0/10')
+      ..contains('fd7a:115c:a1e0::/48')
+      ..not((it) => it.contains('*.ts.net'))
+      ..not((it) => it.contains('nas.tail1234.ts.net'));
+
+    router
+      ..setServerOverrides(const [])
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
+    check(router.webViewRefusedDomains()).isEmpty();
+  });
+
+  // The app sends a server saved as Direct only on a Tailscale address
+  // direct; Android's web view must not refuse it either.
+  test('Android\'s refused ranges leave out a Direct only server\'s '
+      'address, and keep the rest of the tailnet refused', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [
+        (url: 'http://100.64.9.30:8080', routing: ServerTailscaleRouting.never),
+        (
+          url: 'http://[fd7a:115c:a1e0::5]',
+          routing: ServerTailscaleRouting.never,
+        ),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    check(router.decide(Uri.parse('http://100.64.9.30:8080/')))
+        .isA<TailscaleDirectRoute>();
+
+    final rules = router.webViewRefusedProxiedDomains();
+    final ranges = rules.where((rule) => rule.contains('/')).toList();
+    check(_inAny(ranges, '100.64.9.30')).isFalse();
+    check(_inAny(ranges, 'fd7a:115c:a1e0::5')).isFalse();
+    for (final refused in [
+      '100.64.9.31',
+      '100.64.9.29',
+      '100.64.0.1',
+      '100.127.255.254',
+      'fd7a:115c:a1e0::4',
+      'fd7a:115c:a1e0:ffff::1',
+    ]) {
+      check(because: refused, _inAny(ranges, refused)).isTrue();
+    }
+    // One address costs a block per bit below the range's prefix.
+    check(ranges.length).equals((32 - 10) + (128 - 48));
   });
 
   group('TailscaleRouter.decide', () {
@@ -271,7 +736,11 @@ void main() {
       }
     });
 
-    test('Direct only keeps a shared host out of web view rules', () {
+    // A web view rule names a host, not a port, so on a host shared by an
+    // Always server and a Direct only one, Always wins there; requests keep
+    // each server's own.
+    test('on a host shared by Always and Direct only, requests keep each '
+        'server\'s own route and web views refuse the host', () {
       router.setServerOverrides([
         (
           url: 'https://box.tail1234.ts.net',
@@ -283,19 +752,103 @@ void main() {
         ),
       ]);
 
-      // Requests keep each server's own choice.
-      check(
-        router.decide(Uri.parse('https://box.tail1234.ts.net/api')),
-      ).isA<TailscaleDirectRoute>();
-      check(
-        router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')),
-      ).isA<TailscaleProxyRoute>();
-      // A web view rule names a host, not a port, so Direct only wins.
-      check(router.directOnlyHosts).contains('box.tail1234.ts.net');
-      check(router.webViewExcludedDomains()).contains('box.tail1234.ts.net');
+      check(router.decide(Uri.parse('https://box.tail1234.ts.net/api')))
+          .isA<TailscaleDirectRoute>();
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')))
+          .isA<TailscaleProxyRoute>();
+      check(router.alwaysHosts).contains('box.tail1234.ts.net');
+      check(router.directOnlyHosts)
+          .not((it) => it.contains('box.tail1234.ts.net'));
+      check(router.webViewExcludedDomains())
+          .not((it) => it.contains('box.tail1234.ts.net'));
+
+      // The node needs a login: the Always server and a port no saved
+      // server owns are refused, the Direct only server still goes.
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:11434/api')))
+          .isA<TailscaleRefusedRoute>();
+      check(router.decide(Uri.parse('http://box.tail1234.ts.net:8443/')))
+          .isA<TailscaleRefusedRoute>();
+      check(router.decide(Uri.parse('https://box.tail1234.ts.net/api')))
+          .isA<TailscaleDirectRoute>();
+      check(router.webViewRefusedDomains()).contains('box.tail1234.ts.net');
+
+      // Capy's case: the built-in switch off, two ports of one address.
+      router
+        ..setServerOverrides(const [
+          (
+            url: 'http://100.64.1.5:8080',
+            routing: ServerTailscaleRouting.always,
+          ),
+          (url: 'http://100.64.1.5:443', routing: ServerTailscaleRouting.never),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      check(router.webViewRefusedDomains()).deepEquals(['100.64.1.5']);
+      check(router.webViewExcludedDomains())
+          .not((it) => it.contains('100.64.1.5'));
     });
 
-    test('returns direct when disabled or disconnected', () {
+    final spellings = <String, (String saved, String asked)>{
+      'IPv6, compressed then expanded': (
+        'http://[fd7a:115c:a1e0::20]:8080',
+        'http://[fd7a:115c:a1e0:0:0:0:0:20]:8443/',
+      ),
+      'IPv6, expanded then compressed': (
+        'http://[FD7A:115C:A1E0:0:0:0:0:20]:8080',
+        'http://[fd7a:115c:a1e0::20]:8443/',
+      ),
+      'IPv4, then IPv4-mapped IPv6': (
+        'http://100.64.1.5:8080',
+        'http://[::ffff:100.64.1.5]:8443/',
+      ),
+      'IPv6 with a zone': (
+        'http://[fe80::1]:8080',
+        'http://[fe80::1%25en0]:8443/',
+      ),
+      'a name in capitals with a trailing dot': (
+        'https://AI.Internal.LAN:8080',
+        'https://ai.internal.lan.:8443/',
+      ),
+      'an international name, then its A-label': (
+        'https://bücher.example:8080',
+        'https://xn--bcher-kva.example:8443/',
+      ),
+    };
+    for (final MapEntry(key: kind, value: (saved, asked))
+        in spellings.entries) {
+      test('$kind: another port is Always, a saved one keeps its own, and '
+          'web views name the host once', () {
+        final savedUri = Uri.parse(saved);
+        final directOnly = savedUri.replace(port: 9000).toString();
+        router
+          ..setServerOverrides([
+            (url: saved, routing: ServerTailscaleRouting.always),
+            (url: directOnly, routing: ServerTailscaleRouting.never),
+          ])
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          );
+        final askedUri = Uri.parse(asked);
+
+        check(router.decide(askedUri, waited: true))
+            .isA<TailscaleRefusedRoute>();
+        check(router.decide(askedUri.replace(port: 9000), waited: true))
+            .isA<TailscaleDirectRoute>();
+        check(router.webViewRefusedDomains()).length.equals(1);
+      });
+    }
+
+    test('returns direct when disabled, and refuses a tailnet address while '
+        'the node needs a login', () {
       router.updateState(
         config: const TailscaleConfig(enabled: false),
         status: connectedStatus,
@@ -313,7 +866,7 @@ void main() {
       );
       check(
         router.decide(Uri.parse('https://homelab.tail1234.ts.net/')),
-      ).isA<TailscaleDirectRoute>();
+      ).isA<TailscaleRefusedRoute>();
     });
 
     test('validates proxy credentials only for active loopback port', () {
@@ -344,4 +897,25 @@ void main() {
       check(ipOnly.preferredServerUrl).equals('http://100.64.0.9');
     });
   });
+}
+
+/// Whether [address] falls in any of [ranges] (CIDR blocks).
+bool _inAny(List<String> ranges, String address) {
+  final target = InternetAddress(address);
+  BigInt valueOf(List<int> bytes) => bytes.fold(
+    BigInt.zero,
+    (value, byte) => (value << 8) | BigInt.from(byte),
+  );
+  for (final range in ranges) {
+    final [base, prefix] = range.split('/');
+    final block = InternetAddress(base);
+    if (block.type != target.type) continue;
+    final bits = block.rawAddress.length * 8;
+    final shift = bits - int.parse(prefix);
+    if (valueOf(block.rawAddress) >> shift ==
+        valueOf(target.rawAddress) >> shift) {
+      return true;
+    }
+  }
+  return false;
 }

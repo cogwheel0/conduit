@@ -6,6 +6,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/tailscale_release_sync.dart';
 
 part 'sync_triggers.g.dart';
 
@@ -91,6 +94,23 @@ class SyncTriggers extends _$SyncTriggers {
           run: (sync) => sync.drainNow(),
         );
       }
+    });
+
+    // A Tailscale refusal lifting (the node ready, or the saved servers read):
+    // what it held is sent, as when the connection comes back (#1860).
+    ref.listen(tailscaleReleasesProvider, (previous, next) {
+      if (previous == null || next <= previous) return;
+      unawaited(
+        syncAfterTailscaleRelease(ref.read)
+            .catchError((Object error, StackTrace stackTrace) {
+              DebugLogger.error(
+                'engine-operation-failed',
+                scope: 'sync/triggers/tailscale-ready',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }),
+      );
     });
 
     // Active-conversation change: drain the outbox so a completion deferred

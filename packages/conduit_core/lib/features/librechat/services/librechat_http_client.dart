@@ -248,6 +248,7 @@ LibreChatApiException libreChatErrorOf(
   if (response == null) {
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
+      cause: cause,
     );
   }
   return LibreChatApiException.fromResponse(

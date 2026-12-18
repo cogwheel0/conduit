@@ -9,6 +9,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/models/server_config.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -68,6 +70,7 @@ class ConnectivityService {
   StreamSubscription<Uri>? _transportFailureSubscription;
   StreamSubscription<Uri>? _successfulTrafficSubscription;
   ProviderSubscription<AsyncValue<bool>>? _workWaitingSubscription;
+  ProviderSubscription<int>? _tailscaleReadySubscription;
   Timer? _pollTimer;
   DateTime? _pollDeadline;
   bool _pollForcesProbe = false;
@@ -161,6 +164,35 @@ class ConnectivityService {
       (_, next) => _setWorkWaiting(next.value ?? false),
       fireImmediately: true,
     );
+
+    // A check refused while inbuilt Tailscale was not ready, or the saved
+    // servers unread, left the server counted as out of reach (#1860): its
+    // coming back, which drains the outbox and reconnects the socket, is
+    // checked for as the refusal lifts.
+    _tailscaleReadySubscription = _ref.listen<int>(tailscaleReleasesProvider, (
+      previous,
+      next,
+    ) {
+      if (previous != null && next > previous) {
+        unawaited(_checkAfterActive());
+      }
+    });
+  }
+
+  /// A check of the route as it is now: one already running may be a check
+  /// Tailscale refused before it was ready, so this one runs after it ends
+  /// rather than joining it.
+  Future<void> _checkAfterActive() async {
+    final active = _healthCheckFuture;
+    if (active != null) {
+      try {
+        await active;
+      } on Object {
+        // Its failure is its own; the check below is the one that counts.
+      }
+    }
+    if (_statusController.isClosed) return;
+    await checkNow();
   }
 
   /// A server that cannot be reached is probed sooner while the account has
@@ -627,6 +659,8 @@ class ConnectivityService {
     _successfulTrafficSubscription = null;
     _workWaitingSubscription?.close();
     _workWaitingSubscription = null;
+    _tailscaleReadySubscription?.close();
+    _tailscaleReadySubscription = null;
     _cancelNoNetworkGrace();
     _lifecycleSubscription?.cancel();
     _lifecycleSubscription = null;

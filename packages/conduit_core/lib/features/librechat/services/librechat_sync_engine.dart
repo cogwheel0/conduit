@@ -419,6 +419,19 @@ final class LibreChatSyncEngine {
     });
   }
 
+  /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
+  /// nothing else's delay is cut short.
+  Future<void> drainAfterTailscaleReady() async {
+    if (_closed) return;
+    await _holdingDatabase(() async {
+      final earlier = _drain == null ? _drainsByDatabase[db] : _drainBefore;
+      if (earlier != null) await earlier;
+      if (_closed) return;
+      await _drainer.releaseTailscaleHeld();
+      await drain();
+    });
+  }
+
   /// Runs the outbox: queued renames, pins, archives, deletes and sends.
   ///
   /// Completes once the work queued when it was called has run: a call made

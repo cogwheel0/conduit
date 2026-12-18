@@ -4,9 +4,11 @@ import 'package:riverpod/riverpod.dart' show Provider;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
@@ -129,6 +131,12 @@ class OutboxDrainer {
   final Set<int> _underWay = <int>{};
   final Set<int> _dueOnFailure = <int>{};
 
+  /// The ops under way as inbuilt Tailscale became ready
+  /// ([releaseTailscaleHeld]): the release passed them by, so one refused
+  /// all the same (it was asked before) goes again at once. Another failure
+  /// keeps its delay.
+  final Set<int> _dueOnRefusal = <int>{};
+
   /// Completed by a drain asked for while one waits on a re-arm.
   Completer<void>? _rerunAsked;
 
@@ -243,6 +251,22 @@ class OutboxDrainer {
       );
     }
     _requestRearm();
+  }
+
+  /// Inbuilt Tailscale is ready: the ops its refusal put off are due now,
+  /// then the outbox runs. Others keep their delays.
+  Future<void> onTailscaleReady() async {
+    await releaseTailscaleHeld();
+    await drain();
+  }
+
+  /// Makes due what Tailscale's refusal held, and what is under way now if
+  /// it turns out refused too; no drain of its own.
+  Future<void> releaseTailscaleHeld() {
+    _dueOnRefusal.addAll(_underWay);
+    return _db.outboxDao.releaseTailscaleRefused(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
   }
 
   /// Connectivity regained: reset backoff on every pending op (next attempt =
@@ -371,6 +395,7 @@ class OutboxDrainer {
       } finally {
         _underWay.remove(op.seq);
         _dueOnFailure.remove(op.seq);
+        _dueOnRefusal.remove(op.seq);
         _busy.remove(busyKey);
       }
     }
@@ -528,6 +553,23 @@ class OutboxDrainer {
       return;
     }
     final message = error.toString();
+    // The server must go through Tailscale and the node is not ready: nothing
+    // left the device. Paced as offline; the node connecting drains it.
+    if (tailscaleRefusalIn(error) case final refusal?) {
+      DebugLogger.error(
+        'outbox op refused until Tailscale connects',
+        scope: 'outbox/drain',
+        data: {'seq': op.seq, 'kind': kind.name, 'reason': refusal.reason.name},
+      );
+      await _db.outboxDao.markDeferred(
+        op.seq,
+        error: tailscaleHeldError(refusal),
+        nextAttemptAt: _dueOnRefusal.remove(op.seq)
+            ? _clock.nowEpochSeconds()
+            : _retryAt(op, _clock.nowEpochSeconds() + _offlineRetrySeconds),
+      );
+      return;
+    }
     if (error is OutboxDeferralException) {
       DebugLogger.error(
         'outbox op deferred without attempt',

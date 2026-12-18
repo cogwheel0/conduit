@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'support/null_sink.dart';
@@ -821,6 +822,38 @@ void main() {
       expect(seen, isEmpty);
     });
 
+    // The node reaches what it is asked, unvetted, and a link can name any
+    // port on another account's server.
+    test('another account\'s server saved as Always is not fetched through '
+        'the node, nor direct', () async {
+      tailscale.setServerOverrides([
+        (url: 'http://notes.internal.lan', routing: ServerTailscaleRouting.always),
+      ]);
+      // An address a direct fetch would take: only the route refuses it.
+      final looked = <String>[];
+      final media = MediaService(
+        tailscale: tailscale,
+        ownServer: () async => Uri.parse('http://ai.internal.lan/'),
+        lookup: (host) async {
+          looked.add(host);
+          return [InternetAddress('192.168.40.2')];
+        },
+      );
+      addTearDown(media.close);
+      for (final url in [
+        'http://notes.internal.lan/tide.png',
+        'http://notes.internal.lan:22/tide.png',
+      ]) {
+        await expectLater(
+          media.fetch(url, MediaKind.image),
+          throwsA(_failure(MediaFailure.refused)),
+          reason: url,
+        );
+      }
+      expect(looked, isEmpty);
+      expect(seen, isEmpty);
+    });
+
     test('the account\'s own server takes the route the app reaches it by',
         () async {
       tailscale.setServerOverrides([
@@ -837,6 +870,91 @@ void main() {
       );
       expect(got.bytes, _png);
     });
+
+    test('a picture asked for while a saved-server list loads goes once the '
+        'wait is over', () {
+      fakeAsync((time) {
+        tailscale.setServerOverrides(const [], complete: false);
+        final looked = <String>[];
+        final media = MediaService(
+          tailscale: tailscale,
+          lookup: (host) async {
+            looked.add(host);
+            throw const SocketException('test stops here');
+          },
+        );
+        Object? failure;
+        HttpOverrides.runZoned(
+          () => media
+              .fetch('http://pictures.example.org/tide.png', MediaKind.image)
+              .then<void>((_) {}, onError: (Object e) => failure = e),
+          createHttpClient: TailscaleHttpOverrides(router: tailscale)
+              .createHttpClient,
+        );
+        time.elapse(const Duration(seconds: 9));
+        expect(looked, isEmpty);
+        time.elapse(const Duration(seconds: 2));
+        expect(looked, ['pictures.example.org']);
+        expect(failure, isNot(isA<TailscaleRouteRefused>()));
+        media.close();
+        time.flushMicrotasks();
+      });
+    });
+
+    // #1860: never the ordinary network instead.
+    test(
+      'while the node needs a login, an Always server of this account or '
+      'another, and a tailnet device it has never seen, are refused before '
+      'anything is looked up or sent',
+      () async {
+        tailscale
+          ..updateState(
+            config: const TailscaleConfig(enabled: true),
+            status: const TailscaleStatus(
+              state: TailscaleConnectionState.needsLogin,
+            ),
+          )
+          ..setServerOverrides([
+            (
+              url: 'http://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+            (
+              url: 'https://notes.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]);
+        final looked = <String>[];
+        final media = MediaService(
+          tailscale: tailscale,
+          ownServer: () async => Uri.parse('http://ai.internal.lan/'),
+          lookup: (host) async {
+            looked.add(host);
+            return [InternetAddress.loopbackIPv4];
+          },
+        );
+        addTearDown(media.close);
+        for (final url in [
+          'http://ai.internal.lan/tide.png',
+          'https://notes.internal.lan/tide.png',
+          'http://100.64.1.20/tide.png',
+        ]) {
+          await expectLater(
+            media.fetch(url, MediaKind.image),
+            throwsA(
+              isA<MediaFetchException>().having(
+                (it) => it.detail,
+                'detail',
+                contains('TailscaleRouteRefused(needsLogin)'),
+              ),
+            ),
+            reason: url,
+          );
+        }
+        expect(looked, isEmpty);
+        expect(seen, isEmpty);
+      },
+    );
   });
 }
 

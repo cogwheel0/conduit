@@ -35,6 +35,8 @@ import 'package:conduit_core/features/chat/services/request_completion_runner.da
     show chatRequestCompletionRunnerProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
@@ -47,6 +49,7 @@ import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show readAloudLiveDeviceSpeechProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/sync/tailscale_release_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show syncApiClientProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -571,6 +574,26 @@ void holdCoreSession(ProviderContainer container) {
   container.listen<bool>(isOnlineProvider, (previous, next) {
     if (previous == false && next) unawaited(_drainAfterReconnect(container));
   });
+  // A Tailscale refusal lifting (the node ready, or the saved servers read)
+  // sends what it put off, and pulls the chat list it kept from refreshing
+  // (#1860).
+  container.listen<int>(tailscaleReleasesProvider, (previous, next) {
+    if (previous != null && next > previous) {
+      unawaited(_afterTailscaleReady(container));
+    }
+  });
+}
+
+Future<void> _afterTailscaleReady(ProviderContainer container) async {
+  try {
+    await syncAfterTailscaleRelease(container.read);
+  } on Object catch (error) {
+    DebugLogger.error(
+      'tailscale-ready-sync-failed',
+      scope: 'daemon/runtime',
+      error: error,
+    );
+  }
 }
 
 Future<void> _drainAfterReconnect(ProviderContainer container) async {
