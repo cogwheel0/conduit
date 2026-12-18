@@ -68,6 +68,19 @@ void main() {
       ).isFalse();
     });
 
+    test('asks for groups only when the provider lists it', () {
+      check(OidcProviderMetadata.fromJson(_document()).supportsGroups)
+          .isFalse();
+      check(
+        OidcProviderMetadata.fromJson(_document(scopes: ['openid', 'email']))
+            .supportsGroups,
+      ).isFalse();
+      check(
+        OidcProviderMetadata.fromJson(_document(scopes: ['openid', 'groups']))
+            .supportsGroups,
+      ).isTrue();
+    });
+
     test('is refused when the issuer or an endpoint is not https', () {
       for (final document in [
         _document(issuer: 'http://kc.example.com/realms/acme'),

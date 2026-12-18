@@ -82,6 +82,11 @@ final class OidcProviderMetadata {
   /// which Open WebUI needs to tell which client a token was issued to.
   final bool hasIntrospectionEndpoint;
 
+  /// Whether a sign-in may ask for `groups`, so the token carries the user's
+  /// groups for Open WebUI's role and group management. Only a provider that
+  /// lists it is asked: some refuse a scope they do not know.
+  bool get supportsGroups => scopesSupported?.contains('groups') ?? false;
+
   /// Whether a sign-in may ask for `offline_access`. Only a provider that
   /// lists it is asked: some refuse a scope they do not know.
   bool get supportsOfflineAccess =>
