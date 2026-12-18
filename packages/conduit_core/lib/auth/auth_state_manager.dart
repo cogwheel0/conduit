@@ -12,7 +12,6 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
-
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -24,6 +23,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -1381,8 +1381,8 @@ class AuthStateManager extends _$AuthStateManager {
           _sessionSafetyEpoch != validationSafetyEpoch) {
         return false;
       }
-      final current = _current;
-      return current.token == token && current.hasValidToken;
+      return _current.hasValidToken &&
+          sameOpenWebUiSession(_current.token, token);
     }
 
     void clearUnpromotedInheritedOwnership() {
@@ -1415,7 +1415,7 @@ class AuthStateManager extends _$AuthStateManager {
           if (!stillOwnsValidation()) return;
 
           final api = ref.read(apiServiceProvider);
-          if (api == null || api.authToken != token) {
+          if (api == null || !sameOpenWebUiSession(api.authToken, token)) {
             lastTransientError = StateError(
               'API service unavailable for the stored auth session',
             );

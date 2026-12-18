@@ -87,6 +87,7 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'active');
     await const PreferencesOpenWebUiAccountOwnerMarkerStore().write('active', (
       tokenFingerprint: 'fingerprint',
+      sessionFingerprint: null,
       userId: 'user-1',
     ));
 
@@ -143,7 +144,11 @@ void main() {
     });
     const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
     for (final id in ['active', 'owner']) {
-      await markers.write(id, (tokenFingerprint: 'fp-$id', userId: 'user-1'));
+      await markers.write(id, (
+        tokenFingerprint: 'fp-$id',
+        sessionFingerprint: null,
+        userId: 'user-1',
+      ));
     }
 
     final configs = await newStorage().getServerConfigsStrict();
@@ -169,7 +174,11 @@ void main() {
     });
     const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
     for (final id in ['active', 'owner']) {
-      await markers.write(id, (tokenFingerprint: 'fp-$id', userId: 'user-1'));
+      await markers.write(id, (
+        tokenFingerprint: 'fp-$id',
+        sessionFingerprint: null,
+        userId: 'user-1',
+      ));
     }
     secureStore.heldReads.add(_credentialsKey);
     final storage = newStorage();
@@ -210,7 +219,11 @@ void main() {
       });
       const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
       for (final id in ['active', 'owner']) {
-        await markers.write(id, (tokenFingerprint: 'fp-$id', userId: 'user-1'));
+        await markers.write(id, (
+        tokenFingerprint: 'fp-$id',
+        sessionFingerprint: null,
+        userId: 'user-1',
+      ));
       }
       secureStore.heldReads.add(_credentialsKey);
       final storage = newStorage();
@@ -239,7 +252,11 @@ void main() {
     });
     const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
     for (final id in ['active', 'owner']) {
-      await markers.write(id, (tokenFingerprint: 'fp-$id', userId: 'user-1'));
+      await markers.write(id, (
+        tokenFingerprint: 'fp-$id',
+        sessionFingerprint: null,
+        userId: 'user-1',
+      ));
     }
     final storage = newStorage();
 

@@ -120,14 +120,7 @@ class ComputerConnection {
 
   /// [token], or the one [renewedToken] gives when it renews [token]'s own
   /// session; never another session's.
-  String? get currentToken {
-    final renewed = renewedToken?.call();
-    return renewed != null &&
-            renewed.isNotEmpty &&
-            sameOpenWebUiSession(renewed, token)
-        ? renewed
-        : token;
-  }
+  String? get currentToken => latestOfSession(token, renewedToken?.call());
 
   final String chatId;
 

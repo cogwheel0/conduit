@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
@@ -397,9 +398,10 @@ final class TerminalsService {
     final link = _link(h.server);
     final token = _token(h.server);
     if (token == null && h.server.isSystem) return const TerminalWatching();
-    final auth = buildTerminalWebSocketAuthPayload(
+    // Read at each connection: a reconnect after a renewal signs in with it.
+    Map<String, dynamic> auth() => buildTerminalWebSocketAuthPayload(
       h.server,
-      token: token ?? '',
+      token: latestOfSession(token, _token(h.server)) ?? '',
       sessionScopeId: h.scopeId,
     );
     final uri = link.service.buildEventsWebSocketUri(h.server);
@@ -545,7 +547,7 @@ final class TerminalsService {
     // The credentials are the account's in use now, read before any await
     // with the service that gives the address: after a switch they are
     // another account's, for another server.
-    final token = _token(h.server);
+    final opened = _token(h.server);
     WebSocketChannel? upstream;
     try {
       final link = _link(h.server);
@@ -557,6 +559,8 @@ final class TerminalsService {
       upstream = _connect(h.server, uri, link);
       await upstream.ready;
       _requireSession(link.account);
+      // A renewal of that session may have landed during the waits.
+      final token = latestOfSession(opened, _token(h.server));
       if (token == null || token.isEmpty) {
         throw StateError('no credential for this terminal');
       }
@@ -667,9 +671,10 @@ final class TerminalsService {
       terminalBaseUri: h.server.baseUrl,
     ).pageUri(Uri(scheme: 'http', host: 'localhost', port: request.port));
     final service = _service();
+    final opened = _token(h.server);
     final preview = await PortPreview.start(
       upstream: base,
-      token: _token(h.server),
+      token: () => latestOfSession(opened, _token(h.server)),
       key: _newKey(),
       cookies: service.proxyCookiesForServer(h.server),
       // Every page, script and socket of the preview names the instance, as
@@ -787,7 +792,9 @@ final class PortPreview {
   final HttpServer _server;
   final String _key;
   final Uri _upstream;
-  final String? _token;
+
+  /// Read for each request: the session's token as it is then.
+  final String? Function() _token;
 
   /// A sign-in proxy's cookies (by name) and headers, for Open WebUI's own
   /// terminals behind one; empty otherwise.
@@ -804,7 +811,7 @@ final class PortPreview {
 
   static Future<PortPreview> start({
     required Uri upstream,
-    required String? token,
+    required String? Function() token,
     required String key,
     Map<String, String> cookies = const <String, String>{},
     Map<String, String> headers = const <String, String>{},
@@ -901,7 +908,7 @@ final class PortPreview {
           [for (final e in _cookies.entries) '${e.key}=${e.value}'].join('; '),
         );
       }
-      final token = _token;
+      final token = _token();
       if (token != null && token.isNotEmpty) {
         forward.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
@@ -960,7 +967,7 @@ final class PortPreview {
         for (final e in _cookies.entries) '${e.key}=${e.value}',
       ].join('; ');
     }
-    final token = _token;
+    final token = _token();
     if (token != null && token.isNotEmpty) {
       headers[HttpHeaders.authorizationHeader] = 'Bearer $token';
     }

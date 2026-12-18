@@ -8,8 +8,15 @@ import '../persistence/persistence_keys.dart';
 import '../persistence/preferences_store.dart';
 import 'openwebui_session_key.dart';
 
+/// [tokenFingerprint] is the token's own digest, exactly as builds before
+/// 0.14.2's sessions wrote it, so going back to one of them on this profile
+/// never reads the marker as another owner's (which purges). A token that
+/// names a session also records [sessionFingerprint], its session's digest,
+/// which a token renewed for that session still matches. Builds before it
+/// ignore the field.
 typedef OpenWebUiAccountOwnerMarker = ({
   String tokenFingerprint,
+  String? sessionFingerprint,
   String userId,
 });
 
@@ -39,6 +46,7 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
       final decoded = jsonDecode(encoded);
       if (decoded is! Map || decoded['version'] != 1) return null;
       final tokenFingerprint = decoded['tokenFingerprint'];
+      final sessionFingerprint = decoded['sessionFingerprint'];
       final userId = decoded['userId'];
       if (tokenFingerprint is! String ||
           tokenFingerprint.isEmpty ||
@@ -46,7 +54,14 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
           userId.isEmpty) {
         return null;
       }
-      return (tokenFingerprint: tokenFingerprint, userId: userId);
+      return (
+        tokenFingerprint: tokenFingerprint,
+        sessionFingerprint: sessionFingerprint is String &&
+                sessionFingerprint.isNotEmpty
+            ? sessionFingerprint
+            : null,
+        userId: userId,
+      );
     } catch (_) {
       return null;
     }
@@ -65,6 +80,7 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
       jsonEncode(<String, Object>{
         'version': 1,
         'tokenFingerprint': marker.tokenFingerprint,
+        'sessionFingerprint': ?marker.sessionFingerprint,
         'userId': marker.userId,
       }),
     );
@@ -79,21 +95,25 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
   }
 }
 
-/// One-way digest of [token]'s session ([openWebUiSessionKey]): a token
-/// renewed for the same session keeps it, so a marker written before a
-/// renewal still matches after it.
 @visibleForTesting
-String openWebUiAccountTokenFingerprint(String token) =>
-    _digest(openWebUiSessionKey(token) ?? token);
+String openWebUiAccountTokenFingerprint(String token) => _digest(token);
+
+/// One-way digest of [token]'s session ([openWebUiSessionKey]), or null for
+/// a token that names none: one renewed for the session has the same.
+String? _sessionFingerprint(String token) {
+  final key = openWebUiSessionKey(token);
+  return key == null || key == token ? null : _digest(key);
+}
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 
-/// Whether [recorded] fingerprints [token]: as its session, or as the token
-/// itself, which is how a marker was written before sessions were told
-/// apart.
-bool _fingerprints(String recorded, String token) =>
-    recorded == openWebUiAccountTokenFingerprint(token) ||
-    recorded == _digest(token);
+/// Whether [marker] was written for [token]: for the token itself, or for
+/// the session a renewed token still names.
+bool _fingerprints(OpenWebUiAccountOwnerMarker marker, String token) {
+  if (marker.tokenFingerprint == _digest(token)) return true;
+  final session = marker.sessionFingerprint;
+  return session != null && session == _sessionFingerprint(token);
+}
 
 OpenWebUiAccountOwnerMarker? openWebUiAccountOwnerMarker({
   required String token,
@@ -105,6 +125,7 @@ OpenWebUiAccountOwnerMarker? openWebUiAccountOwnerMarker({
   }
   return (
     tokenFingerprint: openWebUiAccountTokenFingerprint(token),
+    sessionFingerprint: _sessionFingerprint(token),
     userId: normalizedUserId,
   );
 }
@@ -118,13 +139,13 @@ bool openWebUiAccountOwnerMarkerMatches({
   return expected != null &&
       marker != null &&
       marker.userId == expected.userId &&
-      _fingerprints(marker.tokenFingerprint, token);
+      _fingerprints(marker, token);
 }
 
 bool openWebUiAccountOwnerMarkerMatchesToken({
   required OpenWebUiAccountOwnerMarker? marker,
   required String token,
-}) => marker != null && _fingerprints(marker.tokenFingerprint, token);
+}) => marker != null && _fingerprints(marker, token);
 
 final openWebUiAccountOwnerMarkerStoreProvider =
     Provider<OpenWebUiAccountOwnerMarkerStore>(
@@ -164,7 +185,10 @@ final class OpenWebUiValidatedIdentityLedger {
   static String? _key(String token, String? userId) {
     final normalized = userId?.trim();
     if (token.isEmpty || normalized == null || normalized.isEmpty) return null;
-    return '${openWebUiAccountTokenFingerprint(token)}:$normalized';
+    // In memory only: a session the server accepted vouches for its
+    // renewals too.
+    final session = _sessionFingerprint(token) ?? _digest(token);
+    return '$session:$normalized';
   }
 }
 

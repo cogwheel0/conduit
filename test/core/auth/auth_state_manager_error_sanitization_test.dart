@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -190,6 +192,34 @@ void main() {
       ]) {
         check(visible).not((value) => value.contains(secret));
       }
+    });
+  });
+
+  test('a renewal of the stored token\'s session landing during its '
+      'background validation does not end the validation', () {
+    fakeAsync((async) {
+      final storage = _Storage();
+      when(() => storage.getAuthTokenStrict())
+          .thenAnswer((_) async => _sessionToken(4102444800));
+      when(() => storage.getLocalUserWithAvatar())
+          .thenAnswer((_) async => null);
+      when(() => storage.saveLocalUser(any())).thenAnswer((_) async {});
+      final api = _RenewedDuringValidationApi(_sessionToken(4102444801));
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(authStateManagerProvider.future);
+      async.elapse(const Duration(seconds: 7));
+
+      check(api.asked).equals(2);
+      final auth = container.read(authStateManagerProvider).requireValue;
+      check(auth.status).equals(AuthStatus.authenticated);
+      check(auth.user?.id).equals('user-1');
     });
   });
 
@@ -389,4 +419,55 @@ final class _LdapDisabledAuthApi extends ApiService {
       ),
     );
   }
+}
+
+/// An Open WebUI 0.14.2 access token for one session, unsigned.
+String _sessionToken(int exp) {
+  String segment(Object json) =>
+      base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+  return '${segment({'alg': 'HS256'})}.'
+      '${segment({'id': 'user-1', 'sid': 'session-a', 'typ': 'session', 'exp': exp})}'
+      '.signature';
+}
+
+/// Its first check of the session fails for the network, and the session's
+/// token is renewed meanwhile; the next check succeeds.
+final class _RenewedDuringValidationApi extends ApiService {
+  _RenewedDuringValidationApi(this.renewed)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'renewal-test',
+          name: 'Renewal test',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final String renewed;
+  var asked = 0;
+
+  @override
+  Future<User> getCurrentUser({
+    bool suppressAuthFailureNotification = false,
+    String? candidateAuthToken,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    asked++;
+    if (asked == 1) {
+      updateAuthToken(renewed);
+      throw DioException(
+        requestOptions: RequestOptions(path: '/api/v1/auths/'),
+        type: DioExceptionType.connectionError,
+      );
+    }
+    return const User(
+      id: 'user-1',
+      username: 'user',
+      email: 'user@example.test',
+      role: 'user',
+    );
+  }
+
+  @override
+  Future<bool> checkHealth() async => true;
 }

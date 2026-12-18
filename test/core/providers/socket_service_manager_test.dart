@@ -307,7 +307,6 @@ void main() {
         epoch: epoch,
       ));
       await container.read(socketServiceManagerProvider.future);
-      await _flushMicrotasks();
 
       check(harness.services).deepEquals(<_TestSocketService>[service]);
       check(service.disposeCalls).equals(0);
@@ -319,10 +318,57 @@ void main() {
         epoch: Object(),
       ));
       await container.read(socketServiceManagerProvider.future);
-      await _flushMicrotasks();
 
       check(harness.services).length.equals(2);
       check(service.disposeCalls).equals(1);
+    });
+
+    test('a renewal while a build waits for the server reaches the socket '
+        'that build makes, and is not rolled back', () async {
+      final epoch = Object();
+      final pendingServer = Completer<ServerConfig?>();
+      final harness = _SocketManagerHarness(
+        initialServer: pendingServer.future,
+        initialAuth: (
+          authenticated: true,
+          token: _sessionToken('session-a', 1),
+          epoch: epoch,
+        ),
+      );
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        socketServiceManagerProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+
+      // No socket yet: the build that is waiting makes it.
+      final renewed = _sessionToken('session-a', 2);
+      harness.setAuth(
+        container,
+        (authenticated: true, token: renewed, epoch: epoch),
+      );
+      pendingServer.complete(serverA);
+      final service =
+          await container.read(socketServiceManagerProvider.future)
+              as _TestSocketService;
+      check(service.authToken).equals(renewed);
+
+      // A socket exists: a rebuild that waits while a renewal lands keeps
+      // the renewal.
+      container.invalidate(socketServiceManagerProvider);
+      final rebuilding = container.read(socketServiceManagerProvider.future);
+      final again = _sessionToken('session-a', 3);
+      harness.setAuth(
+        container,
+        (authenticated: true, token: again, epoch: epoch),
+      );
+      check(await rebuilding).identicalTo(service);
+
+      check(harness.services).deepEquals(<_TestSocketService>[service]);
+      check(service.renewedTokens).deepEquals([again]);
     });
 
     test('hands chat handoffs to the coordinator while it owns them', () async {

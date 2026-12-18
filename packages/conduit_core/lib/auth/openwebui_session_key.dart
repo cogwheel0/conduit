@@ -27,6 +27,35 @@ String? openWebUiSessionKey(String? token) {
   return 'openwebui-session\u0000$userId\u0000$sessionId';
 }
 
+/// Whether [next] may take the place of [current]: always, unless both
+/// belong to one session and [next] was issued before [current] (`iat`,
+/// then `exp`). A holder that read a token, waited, and then hands it on
+/// must not undo a renewal that landed while it waited.
+bool openWebUiTokenReplaces(String? current, String? next) {
+  if (current == null || next == null || current == next) return true;
+  if (!sameOpenWebUiSession(current, next)) return true;
+  final was = jwtClaims(current);
+  final now = jwtClaims(next);
+  for (final claim in const ['iat', 'exp']) {
+    final before = was?[claim];
+    final after = now?[claim];
+    if (before is! num || after is! num) continue;
+    if (after != before) return after > before;
+  }
+  return true;
+}
+
+/// [current] when it renews [captured]'s session, otherwise [captured]:
+/// what a holder that read [captured] earlier sends now. Never another
+/// session's token.
+String? latestOfSession(String? captured, String? current) =>
+    current != null &&
+        current.isNotEmpty &&
+        sameOpenWebUiSession(captured, current) &&
+        openWebUiTokenReplaces(captured, current)
+    ? current
+    : captured;
+
 /// Whether [a] and [b] belong to the same Open WebUI session
 /// ([openWebUiSessionKey]).
 bool sameOpenWebUiSession(String? a, String? b) =>

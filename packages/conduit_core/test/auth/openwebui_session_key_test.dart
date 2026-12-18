@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/conduit_core.dart';
 import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
@@ -54,6 +57,28 @@ void main() {
     check(sameOpenWebUiSession(null, legacy)).isFalse();
   });
 
+  test('within a session a token issued earlier never replaces a later one',
+      () {
+    final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    check(openWebUiTokenReplaces(first, renewed)).isTrue();
+    check(openWebUiTokenReplaces(renewed, first)).isFalse();
+    // Another session, a sign-out, and tokens naming no session always do.
+    check(
+      openWebUiTokenReplaces(
+        renewed,
+        sessionToken(user: 'user-1', session: 'session-b', exp: 1),
+      ),
+    ).isTrue();
+    check(openWebUiTokenReplaces(renewed, null)).isTrue();
+    check(
+      openWebUiTokenReplaces(
+        legacyToken(user: 'user-1', exp: 2),
+        legacyToken(user: 'user-1', exp: 1),
+      ),
+    ).isTrue();
+  });
+
   test('an owner marker written before a renewal matches after it, and one '
       'written by a build before sessions still matches its token', () {
     final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
@@ -76,6 +101,7 @@ void main() {
 
     final older = (
       tokenFingerprint: sha256.convert(utf8.encode(renewed)).toString(),
+      sessionFingerprint: null,
       userId: 'user-1',
     );
     check(
@@ -89,4 +115,50 @@ void main() {
       openWebUiAccountOwnerMarkerMatchesToken(marker: older, token: renewed),
     ).isTrue();
   });
+
+  test('a marker this build writes reads as the same owner to the build '
+      'before it, for the same token', () async {
+    PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
+    await PreferencesStore.ensureInitialized();
+    addTearDown(PreferencesStore.debugReset);
+    const store = PreferencesOpenWebUiAccountOwnerMarkerStore();
+    for (final token in [
+      sessionToken(user: 'user-1', session: 'session-a'),
+      legacyToken(user: 'user-1'),
+    ]) {
+      await store.write(
+        'server-1',
+        openWebUiAccountOwnerMarker(token: token, userId: 'user-1')!,
+      );
+      final key = PreferencesStore.keys()
+          .singleWhere((k) => k.startsWith(PreferenceKeys.openWebUiAccountOwnerPrefix));
+      check(
+        _baseOwnerMarkerMatches(
+          PreferencesStore.getString(key),
+          token: token,
+          userId: 'user-1',
+        ),
+      ).isTrue();
+    }
+  });
+}
+
+/// The owner-marker check of the build before this change (6e4ef0df7a,
+/// `PreferencesOpenWebUiAccountOwnerMarkerStore.read` and
+/// `openWebUiAccountOwnerMarkerMatches`): a mismatch there purges the
+/// account's database on a cold start, so a profile this build wrote must
+/// still pass it.
+bool _baseOwnerMarkerMatches(
+  String? encoded,
+  {required String token, required String userId}
+) {
+  if (encoded == null || encoded.isEmpty) return false;
+  final decoded = jsonDecode(encoded);
+  if (decoded is! Map || decoded['version'] != 1) return false;
+  final fingerprint = decoded['tokenFingerprint'];
+  final owner = decoded['userId'];
+  if (fingerprint is! String || fingerprint.isEmpty) return false;
+  if (owner is! String || owner.isEmpty) return false;
+  return fingerprint == sha256.convert(utf8.encode(token)).toString() &&
+      owner == userId.trim();
 }

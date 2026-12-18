@@ -482,7 +482,10 @@ _FeatureAvailabilityScope? _featureAvailabilityScope(Ref ref) {
 String? _featureAvailabilityTokenUserId(String? token) {
   final trimmed = token?.trim();
   if (trimmed == null || trimmed.isEmpty) return null;
-  final digest = sha256.convert(utf8.encode(trimmed)).toString();
+  // The session's, so a renewal keeps the scope (the token's own for a
+  // token that names none, as before).
+  final session = openWebUiSessionKey(trimmed) ?? trimmed;
+  final digest = sha256.convert(utf8.encode(session)).toString();
   return '__token_${digest.substring(0, 24)}';
 }
 

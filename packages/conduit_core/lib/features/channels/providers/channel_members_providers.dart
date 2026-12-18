@@ -154,13 +154,18 @@ class ChannelMembersOwner {
       identical(other.api, api) &&
       other.serverId == serverId &&
       other.userId == userId &&
-      other.token == token &&
+      sameOpenWebUiSession(other.token, token) &&
       identical(other.authEpoch, authEpoch) &&
       other.channelId == channelId;
 
   @override
-  int get hashCode =>
-      Object.hash(identityHashCode(api), serverId, userId, token, channelId);
+  int get hashCode => Object.hash(
+    identityHashCode(api),
+    serverId,
+    userId,
+    openWebUiSessionKey(token),
+    channelId,
+  );
 }
 
 /// What the signed-in account may do to this channel's membership.

@@ -50,7 +50,7 @@ class SocketServiceManager extends _$SocketServiceManager {
     // A token renewed for the same session reaches the socket in place: it
     // signs in again on the connection it has ([_renewToken]).
     ref.watch(openWebUiSessionKeyProvider);
-    final token = ref.read(authTokenProvider3);
+    var token = ref.read(authTokenProvider3);
     ref.listen<String?>(authTokenProvider3, (_, next) => _renewToken(next));
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     if (reviewerMode || !authenticated || token == null || token.isEmpty) {
@@ -94,6 +94,9 @@ class SocketServiceManager extends _$SocketServiceManager {
       _disposeService();
       return null;
     }
+    // The same session still, but a renewal may have landed during the wait:
+    // the socket takes the bearer as it is now, never the one read before.
+    token = ref.read(authTokenProvider3)!;
 
     final transportMode = ref.watch(
       appSettingsProvider.select((settings) => settings.socketTransportMode),
@@ -199,7 +202,8 @@ class SocketServiceManager extends _$SocketServiceManager {
         token == null ||
         token.isEmpty ||
         token == _serviceToken ||
-        !sameOpenWebUiSession(token, _serviceToken)) {
+        !sameOpenWebUiSession(token, _serviceToken) ||
+        !openWebUiTokenReplaces(_serviceToken, token)) {
       return;
     }
     _serviceToken = token;

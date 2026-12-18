@@ -225,7 +225,46 @@ void main() {
         expect(startupContainer.read(notesFeatureEnabledProvider), isTrue);
       },
     );
+
+    test('a token renewed before the user is restored keeps the token '
+        'fallback scope and its flags', () async {
+      await putActiveServer('server-1');
+      String session(int exp) {
+        String segment(Object json) =>
+            base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+        return '${segment({'alg': 'HS256'})}.'
+            '${segment({'id': 'user-1', 'sid': 'session-a', 'typ': 'session', 'exp': exp})}'
+            '.signature';
+      }
+
+      final token = NotifierProvider<_TokenNotifier, String>(
+        () => _TokenNotifier(session(1)),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authTokenProvider3.overrideWith((ref) => ref.watch(token)),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
+
+      container.read(token.notifier).set(session(2));
+
+      expect(container.read(notesFeatureEnabledProvider), isFalse);
+    });
   });
+}
+
+class _TokenNotifier extends Notifier<String> {
+  _TokenNotifier(this._initial);
+
+  final String _initial;
+
+  @override
+  String build() => _initial;
+
+  void set(String token) => state = token;
 }
 
 class _ActiveServerNotifier extends Notifier<ServerConfig?> {

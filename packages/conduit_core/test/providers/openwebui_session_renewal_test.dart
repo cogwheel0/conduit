@@ -16,7 +16,9 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
-import 'package:riverpod/misc.dart' show Override;
+import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/chat/providers/personal_valves_providers.dart';
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -130,6 +132,45 @@ void main() {
         container.read(apiServiceProvider),
       ).not((it) => it.identicalTo(api));
     }
+  });
+
+  test('owners captured before and after a renewal are one key; another '
+      'session\'s is another', () async {
+    final container = _container();
+    await container.read(activeServerProvider.future);
+    T read<T>(ProviderListenable<T> provider) => container.read(provider);
+    (Object?, Object?) owners() => (
+      PersonalValvesOwner.capture(read),
+      ChannelMembersOwner.capture(read, 'channel-1'),
+    );
+    _publish(
+      container,
+      sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+      'user-1',
+    );
+    final before = owners();
+
+    _publish(
+      container,
+      sessionToken(user: 'user-1', session: 'session-a', exp: 2),
+      'user-1',
+    );
+    final renewed = owners();
+    check(before.$1).isNotNull();
+    check(before.$2).isNotNull();
+    check(renewed.$1 == before.$1).isTrue();
+    check(renewed.$1.hashCode).equals(before.$1.hashCode);
+    check(renewed.$2 == before.$2).isTrue();
+    check(renewed.$2.hashCode).equals(before.$2.hashCode);
+
+    _publish(
+      container,
+      sessionToken(user: 'user-1', session: 'session-b'),
+      'user-1',
+    );
+    final another = owners();
+    check(another.$1 == before.$1).isFalse();
+    check(another.$2 == before.$2).isFalse();
   });
 
   test('an outbox drain held across a renewal sends its change, and the '

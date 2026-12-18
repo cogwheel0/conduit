@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -5335,8 +5336,9 @@ class OptimizedStorageService {
   /// when in use, otherwise in its vault. With no token known (a switch had
   /// taken it off the client), what the account holds is this session. With
   /// a token found nowhere, the account's slots are cleared only when they
-  /// hold no token: another token there came with a sign-in since (a
-  /// renewal's bearer is committed as one), and is never this session. With
+  /// hold no token: another token there came with a sign-in since (as a
+  /// browser sign-in's renewal does), and is never this session; one that
+  /// renews this session's (Open WebUI 0.14.2) is this session. With
   /// no account known there is no server to tell it by, and only the live
   /// slots can hold it, as for a sign-out of the account in use.
   ///
@@ -5549,7 +5551,9 @@ class OptimizedStorageService {
               final held = await _secureCredentialStorage.getServerToken(
                 accountId,
               );
-              if (!hasToken || held == null || held == token) {
+              if (!hasToken ||
+                  held == null ||
+                  sameOpenWebUiSession(held, token)) {
                 await _clearVaultedAccountUnlocked(accountId, dropped);
               }
             } catch (_) {}
@@ -5641,7 +5645,9 @@ class OptimizedStorageService {
             // account in use, its live slots holding another token): only the
             // copy goes. That session's sign-in, browser session and cookies
             // are its own.
-            if (id == activeId && liveToken != null && liveToken != token) {
+            if (id == activeId &&
+                liveToken != null &&
+                !sameOpenWebUiSession(liveToken, token)) {
               await _clearStaleVaultCopyUnlocked(id);
             } else {
               await _clearVaultedAccountUnlocked(id, dropped);
@@ -5677,7 +5683,11 @@ class OptimizedStorageService {
     required String? held,
     required bool live,
   }) {
-    if (token == null || token.isEmpty || held != token) return false;
+    if (token == null ||
+        token.isEmpty ||
+        !sameOpenWebUiSession(held, token)) {
+      return false;
+    }
     if (server == null || id == null) return live;
     return _onSignedOutServer(server, registry, id);
   }

@@ -235,6 +235,7 @@ abstract class _ApiServiceBase {
       customHeaders: serverConfig.customHeaders,
       suppressCookieCustomHeader: suppressCookieCustomHeader,
       shouldSuppressCookieCustomHeader: shouldSuppressCookieCustomHeader,
+      resend: (options) => _dio.fetch<dynamic>(options),
     );
 
     // Add interceptors in order of priority:

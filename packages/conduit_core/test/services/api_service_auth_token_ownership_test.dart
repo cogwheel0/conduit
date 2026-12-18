@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart' show AuthFailureKind;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -158,48 +160,8 @@ void main() {
     },
   );
 
-  test('logout uses POST and remains bound to its auth snapshot', () async {
-    final workerManager = WorkerManager(worker: const InlineWorkerPort());
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'server',
-        name: 'Server',
-        url: 'https://server.example',
-      ),
-      workerManager: workerManager,
-      authToken: 'original-session',
-    );
-    final adapter = _RecordingAdapter();
-    api.dio.httpClientAdapter = adapter;
-    addTearDown(() {
-      api.dispose();
-      workerManager.dispose();
-    });
-
-    final original = api.captureAuthSnapshot();
-    await api.logout(authSnapshot: original);
-    final request = adapter.requests.single;
-    check(request.method).equals('POST');
-    check(request.path).equals('/api/v1/auths/signout');
-    check(request.headers[HttpHeaders.authorizationHeader])
-        .equals('Bearer original-session');
-
-    api.updateAuthToken('newer-session');
-    await expectLater(
-      api.logout(authSnapshot: original),
-      throwsA(
-        isA<DioException>().having(
-          (error) => error.type,
-          'type',
-          DioExceptionType.cancel,
-        ),
-      ),
-    );
-    check(adapter.requests.length).equals(1);
-  });
-
-  test('a renewed token keeps work bound to its session, and is the one '
-      'sent', () async {
+  test('logout uses POST and remains bound to its auth snapshot, through '
+      'renewals of its session', () async {
     final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
     final workerManager = WorkerManager(worker: const InlineWorkerPort());
     final api = ApiService(
@@ -217,22 +179,92 @@ void main() {
       api.dispose();
       workerManager.dispose();
     });
-    final snapshot = api.captureAuthSnapshot();
-    final epoch = api.authenticationEpoch;
 
+    final original = api.captureAuthSnapshot();
+    final epoch = api.authenticationEpoch;
+    await api.logout(authSnapshot: original);
+    final request = adapter.requests.single;
+    check(request.method).equals('POST');
+    check(request.path).equals('/api/v1/auths/signout');
+    check(request.headers[HttpHeaders.authorizationHeader])
+        .equals('Bearer $first');
+
+    // A renewal is the same session: bound work goes on, with the new token.
     final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
     api.updateAuthToken(renewed);
     check(api.authenticationEpoch).equals(epoch);
-    check(api.authSnapshotIsCurrent(snapshot)).isTrue();
-    await api.logout(authSnapshot: snapshot);
-    check(adapter.requests.single.headers[HttpHeaders.authorizationHeader])
+    await api.logout(authSnapshot: original);
+    check(adapter.requests.last.headers[HttpHeaders.authorizationHeader])
         .equals('Bearer $renewed');
+    // One read before the renewal and handed on late does not undo it.
+    api.updateAuthToken(first);
+    check(api.authToken).equals(renewed);
 
     api.updateAuthToken(
       sessionToken(user: 'user-1', session: 'session-b', exp: 2),
     );
     check(api.authenticationEpoch).not((it) => it.equals(epoch));
-    check(api.authSnapshotIsCurrent(snapshot)).isFalse();
+    await expectLater(
+      api.logout(authSnapshot: original),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.type,
+          'type',
+          DioExceptionType.cancel,
+        ),
+      ),
+    );
+    check(adapter.requests.length).equals(2);
+  });
+
+  test('a refusal of an earlier token of the session is answered by one '
+      'try with its renewal, never reported as the session\'s', () async {
+    final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: first,
+    );
+    final reported = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: reported.add);
+    final answer = Completer<void>();
+    final sent = <String?>[];
+    api.dio.httpClientAdapter = _GatedAdapter((options) async {
+      final bearer = options.headers[HttpHeaders.authorizationHeader];
+      sent.add(bearer as String?);
+      if (bearer == 'Bearer $first') {
+        await answer.future;
+        return 401;
+      }
+      return bearer == 'Bearer $renewed' ? 200 : 401;
+    });
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    final request = api.dio.get<dynamic>('/api/v1/auths/');
+    await pumpEventQueue();
+    api.updateAuthToken(renewed);
+    answer.complete();
+
+    check((await request).statusCode).equals(200);
+    check(sent).deepEquals(['Bearer $first', 'Bearer $renewed']);
+    check(reported).isEmpty();
+
+    // A refusal of the token in use is the session's, and is not tried again.
+    api.updateAuthToken(
+      sessionToken(user: 'user-1', session: 'session-a', exp: 3),
+    );
+    await check(api.dio.get<dynamic>('/api/v1/auths/')).throws<DioException>();
+    check(sent).length.equals(3);
+    check(reported).length.equals(1);
   });
 }
 
@@ -254,6 +286,28 @@ final class _RecordingAdapter implements HttpClientAdapter {
       },
     );
   }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _GatedAdapter implements HttpClientAdapter {
+  _GatedAdapter(this.status);
+
+  final Future<int> Function(RequestOptions options) status;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    '{}',
+    await status(options),
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
 
   @override
   void close({bool force = false}) {}

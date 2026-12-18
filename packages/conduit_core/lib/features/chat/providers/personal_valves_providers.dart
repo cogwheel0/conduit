@@ -88,12 +88,16 @@ class PersonalValvesOwner {
       identical(other.api, api) &&
       other.serverId == serverId &&
       other.userId == userId &&
-      other.token == token &&
+      sameOpenWebUiSession(other.token, token) &&
       identical(other.authEpoch, authEpoch);
 
   @override
-  int get hashCode =>
-      Object.hash(identityHashCode(api), serverId, userId, token);
+  int get hashCode => Object.hash(
+    identityHashCode(api),
+    serverId,
+    userId,
+    openWebUiSessionKey(token),
+  );
 }
 
 class PersonalValvesEditorKey {

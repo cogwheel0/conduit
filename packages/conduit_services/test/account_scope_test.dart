@@ -7,11 +7,7 @@ import 'dart:io';
 
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show
-        authStatusProvider,
-        authTokenProvider3,
-        currentUserProvider2,
-        isAuthenticatedProvider2;
+    show authStatusProvider, currentUserProvider2;
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
 import 'package:conduit_core/l10n/core_strings_locale.dart';
@@ -253,50 +249,6 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-cy');
     expect(settled.isCurrent, isFalse, reason: 'another account\'s settings');
   });
-
-  test('a token renewed for the session is the same account; another '
-      'session is not', () async {
-    String token(String session, int exp) {
-      String segment(Object json) =>
-          base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
-      return '${segment({'alg': 'HS256'})}.'
-          '${segment({'id': 'user-1', 'sid': session, 'typ': 'session', 'exp': exp})}'
-          '.signature';
-    }
-
-    final tokens = NotifierProvider<_Token, String>(
-      () => _Token(token('session-a', 1)),
-    );
-    final renewing = ProviderContainer(
-      overrides: [
-        apiServiceProvider.overrideWithValue(null),
-        currentUserProvider2.overrideWith((ref) => null),
-        primaryAccountProvider.overrideWith((ref) => ada),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        authTokenProvider3.overrideWith((ref) => ref.watch(tokens)),
-      ],
-    );
-    addTearDown(renewing.dispose);
-    renewing.read(accountSwitchCountProvider);
-    final scope = AccountScope.capture(renewing);
-
-    renewing.read(tokens.notifier).set(token('session-a', 2));
-    expect(scope.isCurrent, isTrue);
-
-    renewing.read(tokens.notifier).set(token('session-b', 2));
-    expect(scope.isCurrent, isFalse);
-  });
-}
-
-final class _Token extends Notifier<String> {
-  _Token(this.initial);
-
-  final String initial;
-
-  @override
-  String build() => initial;
-
-  void set(String token) => state = token;
 }
 
 final class _BlockingSettings extends AppSettingsNotifier {

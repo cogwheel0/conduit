@@ -7,6 +7,7 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
 
+import '../support/openwebui_session_tokens.dart';
 import 'fake_engine_io_server.dart';
 
 // Issue #848: an Open WebUI server with ENABLE_WEBSOCKET_SUPPORT=false serves
@@ -63,15 +64,21 @@ void main() {
       check((event['data'] as Map)['type']).equals('chat:completion');
     });
 
-    test('a session the server forgets is replaced by a new one', () async {
+    test('a session the server forgets is replaced by a new one, signed in '
+        'with the token renewed meanwhile', () async {
+      final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+      final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
       final service = SocketService(
         serverConfig: _config(server),
+        authToken: opened,
         allowWebsocketUpgrade: false,
       );
       addTearDown(service.dispose);
       check(await service.ensureConnected(timeout: const Duration(seconds: 5)))
           .isTrue();
       final first = service.sessionId;
+      service.updateAuthToken(renewed);
+      final handshakes = server.requests.length;
 
       // A server restart: the next poll is refused as an unknown session.
       server.failNextPollWith = 400;
@@ -83,6 +90,17 @@ void main() {
 
       check(service.isConnected).isTrue();
       check(service.sessionId).isNotNull().not((it) => it.equals(first!));
+      // The new connection's handshake and its CONNECT carry the renewal.
+      final reconnection = server.requests
+          .skip(handshakes)
+          .skipWhile((r) => r.uri.queryParameters.containsKey('sid'));
+      check(reconnection).isNotEmpty();
+      check(
+        reconnection.map((r) => r.authorization).toSet(),
+      ).deepEquals({'Bearer $renewed'});
+      check(
+        server.received.where((packet) => packet.startsWith('40')).last,
+      ).contains('"token":"$renewed"');
     });
   });
 

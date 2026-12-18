@@ -314,26 +314,6 @@ void main() {
     ).isNull();
   });
 
-  test('a token renewed for the session keeps the key; another session gets '
-      'another', () {
-    String session(String sid, int exp) =>
-        'eyJhbGciOiJIUzI1NiJ9.'
-        '${base64Url.encode(utf8.encode(jsonEncode({'id': 'user-1', 'sid': sid, 'typ': 'session', 'exp': exp}))).replaceAll('=', '')}'
-        '.signature';
-    const imageUrl = 'https://openwebui.example.com/api/v1/files/a/content';
-    String? keyFor(String token) => buildSessionScopedImageCacheKey(
-      api: buildKeyedApi(authToken: token),
-      authSessionEpoch: Object(),
-      url: imageUrl,
-      effectiveHeaders: {'Authorization': 'Bearer $token'},
-    );
-
-    final first = keyFor(session('session-a', 1));
-    check(first).isNotNull();
-    check(keyFor(session('session-a', 2))).equals(first);
-    check(keyFor(session('session-b', 1))).not((it) => it.equals(first));
-  });
-
   test('the same logical owner gets identical keys across process restarts '
       '(fresh objects, same server and token)', () {
     // Two independent ApiService/epoch objects with the same persisted server
@@ -451,6 +431,26 @@ void main() {
     expect(keyA, isNot(contains(secretA)));
     expect(keyB, isNot(contains(secretB)));
     expect(keyA, isNot(contains('tenant-a')));
+
+    // A bearer renewed for its session (Open WebUI 0.14.2) keeps the key;
+    // another session's gets another.
+    String session(String sid, int exp) =>
+        'eyJhbGciOiJIUzI1NiJ9.'
+        '${base64Url.encode(utf8.encode(jsonEncode({'id': 'user-1', 'sid': sid, 'typ': 'session', 'exp': exp}))).replaceAll('=', '')}'
+        '.signature';
+    String? keyFor(String token) {
+      api.updateAuthToken(token);
+      return buildSessionScopedImageCacheKey(
+        api: api,
+        authSessionEpoch: epoch,
+        url: imageUrl,
+        effectiveHeaders: {'Authorization': 'Bearer $token'},
+      );
+    }
+
+    final first = keyFor(session('session-a', 1));
+    expect(keyFor(session('session-a', 2)), first);
+    expect(keyFor(session('session-b', 1)), isNot(first));
   });
 
   test(

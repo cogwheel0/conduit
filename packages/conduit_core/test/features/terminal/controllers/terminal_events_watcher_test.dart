@@ -32,7 +32,7 @@ void main() {
       },
       uri: uri,
       kind: TerminalServerKind.system,
-      authPayload: auth,
+      authPayload: () => auth,
       path: path,
       ports: ports,
       onEvent: events.add,
@@ -141,6 +141,36 @@ void main() {
     ]);
   });
 
+  test('a reconnect signs in with the token as it is then', () async {
+    var token = 'renewed-before-start';
+    final subject = TerminalEventsWatcher(
+      openChannel: (_, {required kind}) {
+        final channel = FakeEventsChannel();
+        channels.add(channel);
+        return channel;
+      },
+      uri: uri,
+      kind: TerminalServerKind.system,
+      authPayload: () => {'type': 'auth', 'token': token},
+      ports: true,
+      onEvent: events.add,
+      retryDelay: (_) => const Duration(milliseconds: 10),
+    );
+    addTearDown(subject.stop);
+    subject.start();
+    await settle();
+
+    token = 'renewed-since';
+    channels.single.closeFromServer(1006);
+    await settle(30);
+
+    check(channels).length.equals(2);
+    check(channels.last.decodedSent.first as Map).deepEquals({
+      'type': 'auth',
+      'token': 'renewed-since',
+    });
+  });
+
   test('a failed handshake is tried again, waiting longer each time', () async {
     final subject = watcher()..start();
     channels.single.failHandshake();
@@ -178,7 +208,7 @@ void main() {
       openChannel: (_, {required kind}) => throw ArgumentError('bad address'),
       uri: uri,
       kind: TerminalServerKind.system,
-      authPayload: auth,
+      authPayload: () => auth,
       path: '/workspace/',
       onEvent: events.add,
       retryDelay: (attempt) {

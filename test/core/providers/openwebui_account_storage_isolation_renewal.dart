@@ -65,7 +65,6 @@ void _renewalTests() {
       harness.auth.publish(
         _authenticated(_sessionToken(_userA, 'session-a', 2), _userA),
       );
-      await Future<void>.delayed(Duration.zero);
       await harness.container
           .read(openWebUiAccountStorageIsolationProvider.notifier)
           .settled;
