@@ -6,11 +6,12 @@ import 'dart:typed_data';
 /// spellings of one host are one key:
 ///
 /// * percent-escapes, as `Uri` writes a host's non-ASCII bytes, decoded;
-/// * brackets around an IPv6 literal dropped, and its zone (`%en0`, `%25en0`
-///   in a URI) dropped: a zone names the link, not another address;
+/// * brackets around an IPv6 literal dropped;
 /// * lowercased, and trailing dots dropped;
-/// * an IP address in its canonical text: IPv6 compressed (RFC 5952), and
-///   an IPv4-mapped IPv6 address (`::ffff:100.64.1.5`) as its IPv4 address;
+/// * an IP address in its canonical text: IPv6 compressed (RFC 5952) and
+///   without its zone (`%en0`, `%25en0` in a URI: it names the link, not
+///   another address), and an IPv4-mapped IPv6 address (`::ffff:100.64.1.5`)
+///   as its IPv4 address;
 /// * any other name label by label, a non-ASCII label as its punycode
 ///   A-label (`bücher` → `xn--bcher-kva`, RFC 3492). Nothing else of IDNA
 ///   is applied: no Unicode normalisation, no width or `ß` folding.
@@ -26,8 +27,6 @@ String tailscaleHostKey(String raw) {
   if (host.startsWith('[') && host.endsWith(']')) {
     host = host.substring(1, host.length - 1);
   }
-  final zone = host.indexOf('%');
-  if (zone >= 0 && host.contains(':')) host = host.substring(0, zone);
   host = host.toLowerCase();
   while (host.endsWith('.')) {
     host = host.substring(0, host.length - 1);
