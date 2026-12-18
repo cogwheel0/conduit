@@ -145,6 +145,7 @@
   "desktopTerminalFind": "ターミナル内を検索",
   "desktopTerminalLoadingPorts": "待ち受けポートを確認中…",
   "desktopTerminalOpenPort": "{address} を開く",
+  "desktopTerminalPortsNoBrowser": "このコンピュータにはブラウザがないため、ここではポートを開けません。",
   "desktopTerminalDeleteTitle": "“{name}”を削除しますか？",
   "desktopTerminalDeleteMessage": "ターミナルのコンピュータから削除されます。この操作は取り消せません。",
   "desktopTerminalOpen": "開く",

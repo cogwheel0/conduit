@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Znajdź w terminalu",
   "desktopTerminalLoadingPorts": "Wyszukiwanie nasłuchujących portów…",
   "desktopTerminalOpenPort": "Otwórz {address}",
+  "desktopTerminalPortsNoBrowser": "Ten komputer nie ma przeglądarki, więc nie można tu otworzyć jego portów.",
   "desktopTerminalDeleteTitle": "Usunąć „{name}”?",
   "desktopTerminalDeleteMessage": "Element zostanie usunięty z komputera terminala. Tej operacji nie można cofnąć.",
   "desktopTerminalOpen": "Otwórz",

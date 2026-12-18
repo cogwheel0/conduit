@@ -8,10 +8,12 @@
 //! * [`files`], [`viewer`]: the file browser and showing a file.
 //! * [`preview`]: a listening port's page in a window.
 //! * [`chat`]: the terminal inside a chat (a shown file, Computer, the
-//!   composer's Terminal section); [`computer`]: the Computer viewer.
+//!   composer's Terminal section); [`computer`]: the Computer viewer, of a
+//!   chat's terminal or a pane's ([`computer_target`]).
 
 pub mod chat;
 pub mod computer;
+pub mod computer_target;
 pub mod console;
 pub mod emulator;
 pub mod files;

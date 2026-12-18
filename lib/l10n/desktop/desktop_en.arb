@@ -713,12 +713,16 @@
   },
   "desktopTerminalOpenPort": "Open {address}",
   "@desktopTerminalOpenPort": {
-    "description": "Accessibility label of a listening port's row, which opens its preview. {address} is like localhost:5173.",
+    "description": "Accessibility label of a listening port's row, which opens its page. {address} is like localhost:5173.",
     "placeholders": {
       "address": {
         "type": "String"
       }
     }
+  },
+  "desktopTerminalPortsNoBrowser": "This machine has no browser, so its ports can't be opened here.",
+  "@desktopTerminalPortsNoBrowser": {
+    "description": "Shown under a terminal's Listening Ports when the server (Open WebUI 0.14.2 and later) opens a machine's ports only in the machine's own browser and this machine has none, so the ports are listed but cannot be opened."
   },
   "desktopTerminalDeleteTitle": "Delete “{name}”?",
   "@desktopTerminalDeleteTitle": {

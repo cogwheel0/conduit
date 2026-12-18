@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Найти в терминале",
   "desktopTerminalLoadingPorts": "Поиск прослушиваемых портов…",
   "desktopTerminalOpenPort": "Открыть {address}",
+  "desktopTerminalPortsNoBrowser": "На этом компьютере нет браузера, поэтому его порты здесь не открыть.",
   "desktopTerminalDeleteTitle": "Удалить «{name}»?",
   "desktopTerminalDeleteMessage": "Объект будет удалён с компьютера терминала. Это действие нельзя отменить.",
   "desktopTerminalOpen": "Открыть",

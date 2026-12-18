@@ -145,6 +145,7 @@
   "desktopTerminalFind": "Buscar en la terminal",
   "desktopTerminalLoadingPorts": "Buscando puertos a la escucha…",
   "desktopTerminalOpenPort": "Abrir {address}",
+  "desktopTerminalPortsNoBrowser": "Este equipo no tiene navegador, así que sus puertos no se pueden abrir aquí.",
   "desktopTerminalDeleteTitle": "¿Eliminar «{name}»?",
   "desktopTerminalDeleteMessage": "Se eliminará del ordenador de la terminal. No se puede deshacer.",
   "desktopTerminalOpen": "Abrir",

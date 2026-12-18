@@ -788,6 +788,50 @@ mod tests {
     use crate::stores::layout::LayoutStore;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    /// A port row opens what the daemon says: a preview where the server has
+    /// its port proxy (Open WebUI before 0.14.2, or a direct terminal), and
+    /// nothing for a machine whose server opens ports only in its own
+    /// browser, which it lacks.
+    #[gpui_kit::test]
+    fn a_port_row_asks_for_a_preview_only_where_the_daemon_says(cx: &mut TestAppContext) {
+        use conduit_protocol::TerminalPortsOpen;
+        for (open_in, previews) in [
+            (TerminalPortsOpen::Preview, 1),
+            (TerminalPortsOpen::Listed, 0),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::TerminalAttach>(TerminalAttached {
+                handle: "handle-avery".into(),
+                cwd: "/".into(),
+                supported: false,
+                ports_open_in: open_in,
+            });
+            let temp = crate::temp_dir_for_test();
+            let scratch = temp.path().to_path_buf();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                Stores::for_test(daemon.rpc(), &scratch, cx)
+            });
+            stores.accounts.update(cx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+            });
+            let layout = cx.new(|_| LayoutStore::load(scratch.join("layout.json")));
+            let (area, vcx) =
+                cx.add_window_view(move |window, cx| AreaPane::new(stores, layout, window, cx));
+            let pane =
+                vcx.update(|window, cx| area.update(cx, |a, cx| a.terminal("box", window, cx)));
+            vcx.run_until_parked();
+            pane.update(vcx, |p, cx| p.open_port(5173, cx));
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::TerminalPreviewPort>().len(),
+                previews,
+                "{open_in:?}"
+            );
+            assert!(daemon.calls::<methods::ComputerOpen>().is_empty());
+        }
+    }
+
     /// Another account signing in lets the last one's terminal go at once:
     /// its handle is detached without another terminal being opened.
     #[gpui_kit::test]
@@ -797,6 +841,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
@@ -845,6 +890,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
