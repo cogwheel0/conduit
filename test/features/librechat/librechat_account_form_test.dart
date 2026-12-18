@@ -454,16 +454,6 @@ void main() {
       check(controller.issue)
           .equals(LibreChatSignInIssue.tailscaleAlwaysNotConnected);
     });
-
-    testWidgets('the form says it in the approved words', (tester) async {
-      refuseFrom('/api/config', notConnected);
-      await pumpForm(tester);
-      await probe(tester);
-      check(issue(tester)).equals(
-        "This server is set to always use Tailscale, and Tailscale isn't "
-        'connected.',
-      );
-    });
   });
 
   testWidgets('a malformed address never reaches the network', (

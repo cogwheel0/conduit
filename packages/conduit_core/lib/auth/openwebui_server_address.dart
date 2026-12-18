@@ -11,7 +11,7 @@ import '../features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3;
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
-    show whenAlwaysRefused;
+    show refusingAlways, whenAlwaysRefused;
 import '../features/tailscale/services/tailscale_router.dart'
     show applyTailscaleProxyToHttpClient;
 import '../models/openwebui_registry.dart';
@@ -1166,7 +1166,9 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       case HealthCheckResult.healthy:
         break;
     }
-    if (await check.verifyAndGetConfig() == null) {
+    // A refusal after /health answered fails the check as one, not as a
+    // server that is not Open WebUI.
+    if (await refusingAlways(check.verifyAndGetConfig) == null) {
       return unusable(ServerAddressProblem.notOpenWebUi);
     }
     return ServerAddressAnswered(config, sessionRevision);

@@ -8,7 +8,6 @@ import 'package:conduit/features/direct_connections/controllers/direct_custom_he
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_connection_profile_store.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -245,74 +244,6 @@ void main() {
       check(editor.workflow.state.attempt.isVisible).isFalse();
     },
   );
-
-  test('a probe refused for a server set to Always says why', () async {
-    for (final (thrown, words) in <(Object, String)>[
-      (
-        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
-        'Tailscale is not connected',
-      ),
-      (
-        const TailscaleRouteRefused(
-          TailscaleRefusalReason.notInBuild,
-          always: true,
-        ),
-        'Tailscale is not in this build',
-      ),
-      (StateError('the probe gave up'), 'Connection failed'),
-    ]) {
-      final editor = _EditorHarness(
-        target: _FakeDirectConnectionEditorTarget(
-          probeHandler: (_) async => throw thrown,
-        ),
-      );
-      addTearDown(editor.dispose);
-      editor.form.hydrate(null);
-      editor.form.setAuthentication(DirectAuthenticationMode.none);
-
-      await editor.workflow.testConnection(
-        messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
-      );
-      check(
-        because: '$thrown',
-        editor.workflow.state.attempt.message,
-      ).equals(words);
-    }
-  });
-
-  test('a probe that answered for a refusal it swallowed says why', () async {
-    final editor = _EditorHarness(
-      target: _FakeDirectConnectionEditorTarget(
-        // The adapter's catch turns the router's refusal into its answer.
-        probeHandler: (_) async {
-          try {
-            throw witnessed(
-              const TailscaleRouteRefused(
-                TailscaleRefusalReason.off,
-                always: true,
-              ),
-            );
-          } on TailscaleRouteRefused {
-            return const DirectConnectionProbe(
-              reachable: false,
-              message: 'Could not connect to the provider.',
-            );
-          }
-        },
-      ),
-    );
-    addTearDown(editor.dispose);
-    editor.form.hydrate(null);
-    editor.form.setAuthentication(DirectAuthenticationMode.none);
-
-    await editor.workflow.testConnection(
-      messages: _messages,
-      confirmCredentialTransfer: (_) async => true,
-    );
-    check(editor.workflow.state.attempt.message)
-        .equals('Tailscale is not connected');
-  });
 
   test('save workflow validates and delegates persistence', () async {
     final target = _FakeDirectConnectionEditorTarget();

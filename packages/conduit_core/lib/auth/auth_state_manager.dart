@@ -4853,6 +4853,11 @@ class AuthStateManager extends _$AuthStateManager {
         _current.token != token) {
       return;
     }
+    // Refused for a server set to Always: the issue stays, and says why.
+    if (tailscaleAlwaysRefusalMessage(error) case final refused?) {
+      _update((current) => current.copyWith(error: refused));
+      return;
+    }
     final proxyPage =
         error is DioException &&
         error.response != null &&
