@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/chat/utils/unlisted_chat_navigation.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -42,6 +43,17 @@ FutureOr<Conversation?> resolveHandedBackChat(
       ) ??
       _unlistedChat(ref, chatId, availability, sharing: sharing);
 }
+
+/// A chat a native page hands back to open by its id: a report's Thread in
+/// the chat on screen opens as that report's Open WebUI chat
+/// ([threadChatNamedIn]), never in the store the sidebar's lookup would
+/// choose; any other as [resolveHandedBackChat] finds it.
+FutureOr<Conversation?> resolveNativeHandedChat(dynamic ref, String chatId) =>
+    threadChatNamedIn(
+      ref.read(activeConversationProvider) as Conversation?,
+      chatId,
+    ) ??
+    resolveHandedBackChat(ref, chatId);
 
 Future<Conversation?> _unlistedChat(
   dynamic ref,

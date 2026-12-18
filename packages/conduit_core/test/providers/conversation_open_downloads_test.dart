@@ -16,6 +16,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -496,9 +497,7 @@ void main() {
       check(answer.content).equals('The top');
       check(answer.isStreaming).isFalse();
       final stored = await db.messagesDao.getMessage('writing', 'writing-a');
-      check(
-        (jsonDecode(stored!.payload) as Map)['isStreaming'],
-      ).equals(false);
+      check((jsonDecode(stored!.payload) as Map)['isStreaming']).equals(false);
       final after = (await db.chatsDao.getChat('writing'))!;
       check(after.updatedAt).equals(before.updatedAt);
       check(after.dirty).equals(before.dirty);
@@ -540,17 +539,14 @@ void main() {
       );
       check(loaded.messages.last.content).equals('The top one, by the');
       check(loaded.messages.last.isStreaming).isFalse();
-      check(
-        (await db.messagesDao.getMessage('owed', 'owed-a'))!.dirty,
-      ).isTrue();
+      check((await db.messagesDao.getMessage('owed', 'owed-a'))!.dirty)
+          .isTrue();
 
       // The server's copy changes again, its answer the older checkpoint.
       await storeWriting('owed', updatedAt: 160);
       final stored = (await db.messagesDao.getMessage('owed', 'owed-a'))!;
       check(stored.content).equals('The top one, by the');
-      check(
-        (jsonDecode(stored.payload) as Map)['isStreaming'],
-      ).equals(false);
+      check((jsonDecode(stored.payload) as Map)['isStreaming']).equals(false);
       check(await db.outboxDao.activeForChat('owed')).isNotEmpty();
     });
 
@@ -572,28 +568,27 @@ void main() {
 
       final snapshotRead = Completer<void>();
       reads.armed = snapshotRead;
-      final loading = container.read(
-        loadConversationProvider('racing').future,
-      );
+      final loading = container.read(loadConversationProvider('racing').future);
       // The open has read the answer as still being written; the settle
       // then waits on the lock.
       await snapshotRead.future;
       // The run's own last write, under the chat's lock as runs take it.
       final row = (await db.messagesDao.getMessage('racing', 'racing-a'))!;
-      await (db.update(db.messages)..where((t) => t.id.equals('racing-a')))
-          .write(
-            MessagesCompanion(
-              content: const Value('The top one.'),
-              payload: Value(
-                jsonEncode(<String, dynamic>{
-                  ...jsonDecode(row.payload) as Map<String, dynamic>,
-                  'content': 'The top one.',
-                  'isStreaming': false,
-                  'done': true,
-                }),
-              ),
-            ),
-          );
+      await (db.update(
+        db.messages,
+      )..where((t) => t.id.equals('racing-a'))).write(
+        MessagesCompanion(
+          content: const Value('The top one.'),
+          payload: Value(
+            jsonEncode(<String, dynamic>{
+              ...jsonDecode(row.payload) as Map<String, dynamic>,
+              'content': 'The top one.',
+              'isStreaming': false,
+              'done': true,
+            }),
+          ),
+        ),
+      );
       release.complete();
       await held;
 
@@ -795,13 +790,75 @@ void main() {
       loadConversationProvider(conversationScopedId(chat)).future,
     );
 
+    test("a report's Thread in the chat on screen opens as its Open WebUI "
+        "chat, whatever store the sidebar would choose", () async {
+      // LibreChat in charge of the sidebar, and an on-device chat listed
+      // under the same raw id.
+      final onDevice = annotateConversationStorage(
+        Conversation(
+          id: 'chat-sub-1',
+          title: 'Rock pools',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+        ChatStorageKind.directLocal,
+      );
+      final container = open(
+        more: [
+          conversationsProvider.overrideWith(() => _LoadedList([onDevice])),
+          sidebarTabAvailabilityProvider.overrideWithValue(withChats),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+        ],
+      );
+      await container.read(conversationsProvider.future);
+      // The chat on screen, whose report names the sub-agent's chat.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'chat-lead',
+              title: 'Tide pool notes',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: [
+                ChatMessage(
+                  id: 's1',
+                  role: 'user',
+                  content:
+                      '[ASYNC SUBAGENT COMPLETE - deleg_1]\n'
+                      'Title: Tide pool facts\n'
+                      'Original task: List three facts\n'
+                      'Subagent chat: chat-sub-1\n'
+                      'Status: completed   Duration: 1.0s\n'
+                      '--- RESULT ---\n'
+                      'Anemones close at low tide.',
+                  timestamp: DateTime.utc(2026),
+                  serverWritten: 'subagent',
+                  serverWrittenChats: const {'deleg_1': 'chat-sub-1'},
+                ),
+              ],
+            ),
+          );
+
+      final chat = await resolveNativeHandedChat(container, 'chat-sub-1');
+      check(chat?.id).equals('chat-sub-1');
+      check(chatStorageKindOf(chat)).equals(ChatStorageKind.openWebUi);
+      // Any other id: as the sidebar would find it (LibreChat's, here).
+      check(
+        chatStorageKindOf(
+          await resolveNativeHandedChat(container, 'chat-elsewhere'),
+        ),
+      ).equals(ChatStorageKind.libreChat);
+    });
+
     test('one in the loaded list answers at once', () async {
       final container = openWithList();
       await container.read(conversationsProvider.future);
 
-      check(
-        resolveHandedBackChat(container, 'chat-listed'),
-      ).identicalTo(listedChat);
+      check(resolveHandedBackChat(container, 'chat-listed'))
+          .identicalTo(listedChat);
     });
 
     test('one past the loaded list opens from the copy stored here', () async {
@@ -819,33 +876,37 @@ void main() {
       check(opened.messages.single.content).equals('hello');
     });
 
-    test('one deleted here, its delete not yet at the server, does not open',
-        () async {
-      await store('chat-deleted');
-      await db.chatsDao.tombstoneWithOutbox('chat-deleted');
-      final container = openWithList();
+    test(
+      'one deleted here, its delete not yet at the server, does not open',
+      () async {
+        await store('chat-deleted');
+        await db.chatsDao.tombstoneWithOutbox('chat-deleted');
+        final container = openWithList();
 
-      check(await handBack(container, 'chat-deleted')).isNull();
-      check(await handBack(container, 'chat-deleted', sharing: true)).isNull();
-    });
+        check(await handBack(container, 'chat-deleted')).isNull();
+        check(await handBack(container, 'chat-deleted', sharing: true))
+            .isNull();
+      },
+    );
 
-    test('one deleted here while it is being looked up does not open',
-        () async {
-      await store('chat-going');
-      await store('chat-going-too');
-      final container = openWithList(
-        extra: [
-          chatDatabaseRepositoryProvider.overrideWithValue(
-            _DeletedOnceFound(db, directDb, db.chatsDao.tombstoneWithOutbox),
-          ),
-        ],
-      );
+    test(
+      'one deleted here while it is being looked up does not open',
+      () async {
+        await store('chat-going');
+        await store('chat-going-too');
+        final container = openWithList(
+          extra: [
+            chatDatabaseRepositoryProvider.overrideWithValue(
+              _DeletedOnceFound(db, directDb, db.chatsDao.tombstoneWithOutbox),
+            ),
+          ],
+        );
 
-      check(await handBack(container, 'chat-going')).isNull();
-      check(
-        await handBack(container, 'chat-going-too', sharing: true),
-      ).isNull();
-    });
+        check(await handBack(container, 'chat-going')).isNull();
+        check(await handBack(container, 'chat-going-too', sharing: true))
+            .isNull();
+      },
+    );
 
     test('one whose on-device copy goes while it is being looked up does '
         'not open from the server when the account deleted its own', () async {
@@ -913,20 +974,23 @@ void main() {
       check(await db.chatsDao.getChat('chat-shared')).isNull();
     });
 
-    test('one shared is read in full once, as nothing reads it after', () async {
-      server.seedChat(
-        id: 'chat-elsewhere',
-        blob: _blob('chat-elsewhere'),
-        createdAt: 100,
-        updatedAt: 150,
-      );
-      final container = openWithList();
+    test(
+      'one shared is read in full once, as nothing reads it after',
+      () async {
+        server.seedChat(
+          id: 'chat-elsewhere',
+          blob: _blob('chat-elsewhere'),
+          createdAt: 100,
+          updatedAt: 150,
+        );
+        final container = openWithList();
 
-      final chat = await handBack(container, 'chat-elsewhere', sharing: true);
+        final chat = await handBack(container, 'chat-elsewhere', sharing: true);
 
-      check(chat?.messages.single.content).equals('hello');
-      check(client.chatFetchStarts).deepEquals(['chat-elsewhere']);
-    });
+        check(chat?.messages.single.content).equals('hello');
+        check(client.chatFetchStarts).deepEquals(['chat-elsewhere']);
+      },
+    );
 
     test('one stored under another account does not open', () async {
       final otherAccount = AppDatabase(NativeDatabase.memory());
@@ -939,9 +1003,7 @@ void main() {
 
       final chat = await handBack(container, 'chat-other');
       await check(openAsTheSelectionDoes(container, chat!)).throws<Object>();
-      check(
-        await handBack(container, 'chat-other', sharing: true),
-      ).isNull();
+      check(await handBack(container, 'chat-other', sharing: true)).isNull();
     });
 
     test('with no account, one not stored here does not open: on-device '

@@ -150,7 +150,7 @@ import '../services/file_attachment_service.dart';
 
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
-    show resolveHandedBackChat;
+    show resolveNativeHandedChat;
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
@@ -5451,7 +5451,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) unawaited(openComputerWorkspace(context, ref));
         },
         resolveChat: (chatId) =>
-            mounted ? resolveHandedBackChat(ref, chatId) : null,
+            mounted ? resolveNativeHandedChat(ref, chatId) : null,
         openChat: (chat) async {
           if (mounted) await openSidebarConversation(context, ref, chat);
         },
