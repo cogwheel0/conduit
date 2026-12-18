@@ -34,6 +34,7 @@ void main() {
       authToken: 'synthetic-webui-token',
       workerManager: WorkerManager(),
     );
+    addTearDown(api.dispose);
     service = ComputerService(
       TerminalService(api),
       TerminalServerInfo(
@@ -82,9 +83,18 @@ void main() {
     final first = await open(ports);
     expect(first.made, 'tab-1');
     final asked = requests.length;
-    final second = open(ports);
+    var secondWent = false;
+    final second = ports.open(
+      service,
+      terminal: 'pane-1',
+      port: 5173,
+      proceed: () => secondWent = true,
+      mayCleanUp: () => true,
+    );
     await pumpEventQueue();
-    expect(requests.length, asked, reason: 'the second went on early');
+    // Its turn would have come before any request of its own.
+    expect(secondWent, isFalse, reason: 'the second went on early');
+    expect(requests.length, asked);
     first.commit();
     final watched = await second;
     expect(watched.connection.browserSession!.id, 'tab-1');
@@ -156,13 +166,57 @@ void main() {
     stale.commit();
     expect(ports.isPortTab('pane-1', 'tab-2'), isFalse);
 
+    // A tab closed in its browser, through any terminal there; another
+    // machine's tab of the same id is another tab.
     final shut = await open(ports);
-    ports.forget('pane-1', 'tab-3');
+    final elsewhere = ComputerService(
+      service.terminal,
+      TerminalServerInfo(
+        kind: TerminalServerKind.direct,
+        selectionId: 'elsewhere',
+        baseUrl: service.server.baseUrl,
+        apiKey: 'synthetic-terminal-key',
+      ),
+      'sidebar-terminal',
+    );
+    ports.forget(elsewhere, 'tab-3');
+    expect(shut.closed, isFalse);
+    // A saved chat's browser is its own; any other scope is the machine's
+    // one browser, whatever the host calls it.
+    final chat = ComputerService(service.terminal, service.server, 'chat-1');
+    ports.forget(chat, 'tab-3');
+    expect(shut.closed, isFalse);
+    final draft = ComputerService(
+      service.terminal,
+      service.server,
+      'local:draft-1',
+    );
+    ports.forget(draft, 'tab-3');
     expect(shut.closed, isTrue);
     shut.commit();
     expect(ports.isPortTab('pane-1', 'tab-3'), isFalse);
     final next = await open(ports);
     expect(next.closed, isFalse);
+    next.commit();
+
+    // A close in the next account is not one in the last: an open of the
+    // last still under way does not make it count for the next one's.
+    final pending = await open(ports);
+    ports.clear();
+    final upcoming = 'tab-${made.length + 1}';
+    ports.forget(service, upcoming);
+    final fresh = await ports.open(
+      service,
+      terminal: 'pane-1',
+      port: 3000,
+      proceed: () {},
+      mayCleanUp: () => true,
+    );
+    expect(fresh.connection.browserSession!.id, upcoming);
+    expect(fresh.closed, isFalse);
+    fresh.commit();
+    expect(ports.isPortTab('pane-1', upcoming), isTrue);
+    pending.commit();
   });
 
   test(
@@ -221,10 +275,13 @@ void main() {
       expect(ports.isPortTab('pane-1', 'tab-2'), isFalse);
       setting = false;
       expect(ports.showsTab('pane-1', 'tab-2'), isFalse);
-      ports.forget('pane-1', 'tab-2');
-      expect(ports.isPortTab('pane-1|nested', 'tab-2'), isTrue);
-      ports.forget('pane-1', 'tab-1');
+      // Both terminals are in one browser: a tab closed there is gone for
+      // each of them.
+      ports.forget(service, 'tab-1');
       expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
+      expect(ports.isPortTab('pane-1|nested', 'tab-2'), isTrue);
+      ports.forget(service, 'tab-2');
+      expect(ports.isPortTab('pane-1|nested', 'tab-2'), isFalse);
     },
   );
 }

@@ -286,6 +286,10 @@ class ComputerService {
         data: {'mode': 'chrome', 'active': true},
       ),
     );
+    // What is watched, kept and closed later is the tab asked for.
+    if (selected.id != session.id) {
+      throw const FormatException('Activation answered another tab');
+    }
     return _browserConnection(selected);
   }
 

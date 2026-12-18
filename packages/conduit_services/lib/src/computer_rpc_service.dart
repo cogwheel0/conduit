@@ -20,6 +20,11 @@ import 'package:riverpod/riverpod.dart';
 import 'terminal_model_scope.dart';
 import 'terminals_service.dart';
 
+/// A named tab a pane may no longer show: its window shows an empty browser.
+final class _NotShown implements Exception {
+  const _NotShown();
+}
+
 /// One open view: a relay the viewer page streams through, opened under
 /// [account] (the account session it holds the credential of).
 final class _View {
@@ -331,10 +336,25 @@ final class ComputerRpcService {
         }
         final tab = request.tabId?.trim() ?? '';
         if (surface == ComputerSurface.browser && tab.isNotEmpty) {
-          return service.selectBrowserTab(tab, proceed: proceed);
+          // Shown only while the pane may show it: not activated once the
+          // setting went off while it was being read.
+          return service.selectBrowserTab(
+            tab,
+            proceed: () {
+              proceed();
+              if (terminal.isNotEmpty && !_ports.showsTab(terminal, tab)) {
+                throw const _NotShown();
+              }
+            },
+          );
         }
         return service.open(surface, proceed: proceed);
       });
+    } on _NotShown {
+      return ComputerView(
+        surface: request.surface,
+        state: ComputerViewState.empty,
+      );
     } on ComputerBrowserUnavailable {
       _requireSession(account);
       return ComputerView(
@@ -504,7 +524,8 @@ final class ComputerRpcService {
     }
     _requireSession(account);
     await _guard(() => service.closeBrowserTab(request.tabId));
-    if (terminal.isNotEmpty) _ports.forget(terminal, request.tabId);
+    // Gone from the browser for every terminal in it, a chat's included.
+    _ports.forget(service, request.tabId);
   }
 
   Future<void> shortcut(ComputerShortcut request) async {

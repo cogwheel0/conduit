@@ -224,6 +224,8 @@ void main() {
     'removed',
     'unauthorized',
     'missing',
+    // Refused once its tab answers 404: the listing is not read again.
+    'refused',
   ]) {
     test('a tab closed during attachment handles $outcome', () async {
       var lists = 0;
@@ -255,6 +257,22 @@ void main() {
           request.response.statusCode = outcome == 'unauthorized' ? 401 : 404;
         }
       };
+      if (outcome == 'refused') {
+        var asked = 0;
+        await expectLater(
+          service.open(
+            ComputerSurface.browser,
+            proceed: () {
+              if (++asked == 2) throw StateError('gone');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(asked, 2);
+        expect(lists, 1);
+        expect(requests, hasLength(2));
+        return;
+      }
       if (outcome == 'empty') {
         expect(await service.open(ComputerSurface.browser), isNull);
       } else if (outcome == 'replacement') {
@@ -377,13 +395,14 @@ void main() {
     // Open Terminal 0.19 has no tab listing; a tab is asked for by its id.
     const here = 'http://localhost:5173/';
     const refused = 'refused', refused404 = 'refused like a 404';
-    for (final (known, url, status, mode, stop, cleanUp, methods) in [
-      ('t3', '${here}docs', 200, 'chrome', null, true, ['GET', 'PATCH']),
+    const refusedLater = 'refused at the second check';
+    for (final (known, url, gone, mode, stop, cleanUp, methods) in [
+      ('t3', '${here}docs', null, 'chrome', null, true, ['GET', 'PATCH']),
       // Gone elsewhere, or only mentioning the port: a new tab.
       (
         't3',
         'https://evil.example/$here',
-        200,
+        null,
         'chrome',
         null,
         true,
@@ -392,44 +411,72 @@ void main() {
       (
         't3',
         'http://localhost:51730/',
-        200,
+        null,
         'chrome',
         null,
         true,
         ['GET', 'POST', 'PATCH'],
       ),
-      ('t3', '', 404, 'chrome', null, true, ['GET', 'POST', 'PATCH']),
-      (null, '', 200, 'chrome', null, true, ['POST', 'PATCH']),
+      ('t3', '', 'lookup', 'chrome', null, true, ['GET', 'POST', 'PATCH']),
+      // Closed between its lookup and its activation: a new tab.
+      (
+        't3',
+        here,
+        'activation',
+        'chrome',
+        null,
+        true,
+        ['GET', 'PATCH', 'POST', 'PATCH'],
+      ),
+      (null, '', null, 'chrome', null, true, ['POST', 'PATCH']),
       // Its activation still answers a proxy: unavailable, and kept, since
       // the tab may be in use.
-      ('t3', here, 200, 'proxy', null, true, ['GET', 'PATCH']),
+      ('t3', here, null, 'proxy', null, true, ['GET', 'PATCH']),
+      // An activation that answers for another tab: refused. A tab made is
+      // closed by the id its making answered; a tab found again is kept.
+      (null, '', null, 'other', null, true, ['POST', 'PATCH', 'DELETE']),
+      ('t3', here, null, 'other', null, true, ['GET', 'PATCH']),
       // Refused after the lookup: the tab found is not activated, and none
       // is made in place of one gone.
-      ('t3', here, 200, 'chrome', refused, true, ['GET']),
-      ('t3', '', 404, 'chrome', refused, true, ['GET']),
+      ('t3', here, null, 'chrome', refused, true, ['GET']),
+      ('t3', '', 'lookup', 'chrome', refused, true, ['GET']),
+      // Refused once the tab found is gone at its activation: none made.
+      (
+        't3',
+        here,
+        'activation',
+        'chrome',
+        refusedLater,
+        true,
+        ['GET', 'PATCH'],
+      ),
       // A refusal shaped like the machine's 404 is still the caller's.
-      ('t3', here, 200, 'chrome', refused404, true, ['GET']),
+      ('t3', here, null, 'chrome', refused404, true, ['GET']),
       // A tab made: closed again, unless cleanup may not reach the machine
       // (another account is in use, say) or cannot say.
-      (null, '', 200, 'chrome', refused, true, ['POST', 'DELETE']),
-      (null, '', 200, 'chrome', refused, false, ['POST']),
-      (null, '', 200, 'chrome', refused, null, ['POST']),
+      (null, '', null, 'chrome', refused, true, ['POST', 'DELETE']),
+      (null, '', null, 'chrome', refused, false, ['POST']),
+      (null, '', null, 'chrome', refused, null, ['POST']),
     ]) {
       requests.clear();
       respond = (request) async {
-        final known = request.method == 'GET';
-        if (known && status != 200) {
-          request.response.statusCode = status;
+        final id = request.method == 'POST'
+            ? 'new-tab'
+            : request.uri.pathSegments.last;
+        if (id == 't3' &&
+            ((gone == 'lookup' && request.method == 'GET') ||
+                (gone == 'activation' && request.method == 'PATCH'))) {
+          request.response.statusCode = 404;
           return;
         }
-        final made = request.method == 'POST';
+        final activation = request.method == 'PATCH';
         request.response.write(
-          '{"id":"${made ? 'new-tab' : 't3'}","url":"$url",'
-          '"token":"synthetic-ticket","chrome_available":true,'
-          '"mode":"${request.method == 'PATCH' ? mode : 'chrome'}"}',
+          '{"id":"${activation && mode == 'other' ? 'other-tab' : id}",'
+          '"url":"$url","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"${activation && mode == 'proxy' ? 'proxy' : 'chrome'}"}',
         );
       };
-      final reason = '$known $url $status $stop $cleanUp';
+      final reason = '$known $url $gone $mode $stop $cleanUp';
       // The 404-shaped refusal comes once: read as the machine's answer, the
       // open would go on to make a tab.
       var asked = 0;
@@ -441,21 +488,23 @@ void main() {
         5173,
         known: known,
         proceed: () {
-          if (stop == refused) throw StateError(refused);
-          if (stop == refused404 && asked++ == 0) throw missing;
+          asked++;
+          if (stop == refused || (stop == refusedLater && asked == 2)) {
+            throw StateError(refused);
+          }
+          if (stop == refused404 && asked == 1) throw missing;
         },
         mayCleanUp: () => cleanUp ?? (throw StateError('cleanup')),
       );
-      if (stop != null || mode == 'proxy') {
+      if (stop != null || mode != 'chrome') {
         await expectLater(
           opening,
-          throwsA(
-            stop == refused
-                ? isA<StateError>().having((e) => e.message, 'message', refused)
-                : stop == refused404
-                ? same(missing)
-                : isA<ComputerBrowserUnavailable>(),
-          ),
+          throwsA(switch ((stop, mode)) {
+            (refused404, _) => same(missing),
+            (null, 'proxy') => isA<ComputerBrowserUnavailable>(),
+            (null, _) => isFormatException,
+            _ => isA<StateError>().having((e) => e.message, 'message', refused),
+          }),
           reason: reason,
         );
         expect(
@@ -463,6 +512,10 @@ void main() {
           methods,
           reason: reason,
         );
+        final deletes = requests.where((r) => r.method == 'DELETE');
+        if (deletes.isNotEmpty) {
+          expect(deletes.single.path, '/nested/browser/sessions/new-tab');
+        }
         continue;
       }
       final opened = await opening;
@@ -473,11 +526,12 @@ void main() {
       );
       final post = requests.where((request) => request.method == 'POST');
       expect(opened.made, post.isNotEmpty, reason: reason);
-      if (post.isEmpty) {
-        expect(opened.connection.browserSession!.id, 't3');
-      } else {
-        expect(post.single.data, {'url': here});
-      }
+      expect(
+        opened.connection.browserSession!.id,
+        post.isEmpty ? 't3' : 'new-tab',
+        reason: reason,
+      );
+      if (post.isNotEmpty) expect(post.single.data, {'url': here});
     }
   });
 

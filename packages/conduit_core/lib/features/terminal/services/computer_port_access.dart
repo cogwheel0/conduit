@@ -9,24 +9,28 @@ import 'computer_service.dart';
 /// and what the Computer setting allows.
 ///
 /// A terminal is named by the host ([open]'s `terminal`), and its memory
-/// is the account's: the host [clear]s it when the account changes.
+/// is the account's: the host [clear]s it when the account changes. Several
+/// terminals can share one browser (a machine's, in one scope); a tab closed
+/// in it is gone for all of them.
 final class ComputerPortAccess {
   ComputerPortAccess({required bool Function() settingOn})
     : _settingOn = settingOn;
 
   final bool Function() _settingOn;
 
-  /// The tab committed for each terminal's port.
-  final Map<_Port, String> _tabs = <_Port, String>{};
+  /// The tab committed for each terminal's port, and the browser it is in.
+  final Map<_Port, ({String tab, _Browser browser})> _tabs =
+      <_Port, ({String tab, _Browser browser})>{};
 
   /// The open of each terminal's port under way, which the next one waits
   /// for until it is committed or abandoned.
   final Map<_Port, Future<void>> _queue = <_Port, Future<void>>{};
 
-  /// How many opens of each terminal's ports are under way, and the tabs
-  /// closed through it meanwhile, which none of them commits.
-  final Map<String, int> _opening = <String, int>{};
-  final Map<String, Set<String>> _closedWhileOpening = <String, Set<String>>{};
+  /// How many opens are under way in each browser of an account, and the
+  /// tabs closed in it meanwhile, which none of them commits.
+  final Map<_Opening, int> _opening = <_Opening, int>{};
+  final Map<_Opening, Set<String>> _closedWhileOpening =
+      <_Opening, Set<String>>{};
 
   /// Counts [clear]s: an open from before the last one commits nothing.
   int _account = 0;
@@ -56,12 +60,14 @@ final class ComputerPortAccess {
     final before = _queue[key];
     final turn = Completer<void>();
     _queue[key] = turn.future;
-    _opening.update(terminal, (count) => count + 1, ifAbsent: () => 1);
-    final account = _account;
+    final browser = _browserOf(service);
+    final opening = (account: _account, browser: browser);
+    _opening.update(opening, (count) => count + 1, ifAbsent: () => 1);
     try {
       await before;
       proceed();
-      final known = _tabs[key];
+      final remembered = _tabs[key];
+      final known = remembered?.browser == browser ? remembered!.tab : null;
       final opened = await service.openBrowserAt(
         port,
         known: known,
@@ -74,40 +80,54 @@ final class ComputerPortAccess {
         service,
         key,
         turn,
-        account,
+        opening,
         opened.connection,
         made: opened.made ? tab : null,
         replaced: opened.made ? known : null,
       );
     } catch (_) {
-      _release(key, turn);
+      _release(key, turn, opening);
       rethrow;
     }
   }
 
-  void _release(_Port key, Completer<void> turn) {
+  /// The browser [service] reaches: the machine sees a saved chat's scope
+  /// and nothing of any other, so those share one.
+  static _Browser _browserOf(ComputerService service) => (
+    server: service.server.selectionId,
+    model: service.server.modelId ?? '',
+    scope: service.chatId,
+  );
+
+  void _release(_Port key, Completer<void> turn, _Opening opening) {
     if (turn.isCompleted) return;
     turn.complete();
     if (identical(_queue[key], turn.future)) _queue.remove(key);
-    final left = (_opening[key.terminal] ?? 1) - 1;
+    final left = (_opening[opening] ?? 1) - 1;
     if (left > 0) {
-      _opening[key.terminal] = left;
+      _opening[opening] = left;
     } else {
-      _opening.remove(key.terminal);
-      _closedWhileOpening.remove(key.terminal);
+      _opening.remove(opening);
+      _closedWhileOpening.remove(opening);
     }
   }
 
   /// Whether [tab] was committed for a port of [terminal].
-  bool isPortTab(String terminal, String tab) =>
-      _tabs.entries.any((e) => e.key.terminal == terminal && e.value == tab);
+  bool isPortTab(String terminal, String tab) => _tabs.entries.any(
+    (e) => e.key.terminal == terminal && e.value.tab == tab,
+  );
 
-  /// [tab] was closed: no port of [terminal] watches it again, nor does an
-  /// open of one under way commit it.
-  void forget(String terminal, String tab) {
-    _tabs.removeWhere((key, value) => key.terminal == terminal && value == tab);
-    if (_opening.containsKey(terminal)) {
-      (_closedWhileOpening[terminal] ??= <String>{}).add(tab);
+  /// [tab] was closed in [service]'s browser: no port of any terminal in
+  /// that browser watches it again, nor does an open in it under way commit
+  /// it. Another browser's tab of the same id is not touched.
+  void forget(ComputerService service, String tab) {
+    final browser = _browserOf(service);
+    _tabs.removeWhere(
+      (_, value) => value.browser == browser && value.tab == tab,
+    );
+    final opening = (account: _account, browser: browser);
+    if (_opening.containsKey(opening)) {
+      (_closedWhileOpening[opening] ??= <String>{}).add(tab);
     }
   }
 
@@ -176,7 +196,7 @@ final class ComputerPortOpen {
     this._service,
     this._key,
     this._turn,
-    this._account,
+    this._opening,
     this.connection, {
     this.made,
     String? replaced,
@@ -186,7 +206,7 @@ final class ComputerPortOpen {
   final ComputerService _service;
   final _Port _key;
   final Completer<void> _turn;
-  final int _account;
+  final _Opening _opening;
   final ComputerConnection connection;
 
   /// The tab this open made; null when it found its tab again.
@@ -200,15 +220,16 @@ final class ComputerPortOpen {
   /// [commit] or [abandon] was called; only the first counts.
   bool get settled => _settling;
 
-  /// Its tab was closed through its terminal ([ComputerPortAccess.forget])
-  /// while it was under way: its view has nothing to show.
+  /// Its tab was closed in its browser ([ComputerPortAccess.forget]),
+  /// through any terminal, while it was under way: its view has nothing to
+  /// show.
   bool get closed {
     final tab = connection.browserSession?.id;
     return tab != null &&
-        (_access._closedWhileOpening[_key.terminal]?.contains(tab) ?? false);
+        (_access._closedWhileOpening[_opening]?.contains(tab) ?? false);
   }
 
-  bool get _sameAccount => _account == _access._account;
+  bool get _sameAccount => _opening.account == _access._account;
 
   /// Its view is shown: the port's tab is this one from now on, unless it
   /// was [closed] or the account has changed since it started.
@@ -216,8 +237,10 @@ final class ComputerPortOpen {
     if (_settling) return;
     _settling = true;
     final tab = connection.browserSession?.id;
-    if (tab != null && _sameAccount && !closed) _access._tabs[_key] = tab;
-    _access._release(_key, _turn);
+    if (tab != null && _sameAccount && !closed) {
+      _access._tabs[_key] = (tab: tab, browser: _opening.browser);
+    }
+    _access._release(_key, _turn, _opening);
   }
 
   /// Its view is not shown: a tab it made is closed while [mayCleanUp]
@@ -228,16 +251,24 @@ final class ComputerPortOpen {
   Future<void> abandon({required bool Function() mayCleanUp}) async {
     if (_settling) return;
     _settling = true;
-    if (_replaced != null && _sameAccount && _access._tabs[_key] == _replaced) {
+    if (_replaced != null &&
+        _sameAccount &&
+        _access._tabs[_key]?.tab == _replaced) {
       _access._tabs.remove(_key);
     }
     try {
       await ComputerPortAccess.undo(_service, made, mayCleanUp: mayCleanUp);
     } finally {
-      _access._release(_key, _turn);
+      _access._release(_key, _turn, _opening);
     }
   }
 }
 
 /// A terminal's port, as the host names the terminal.
 typedef _Port = ({String terminal, int port});
+
+/// A machine's browser in one scope: the tabs its terminals share.
+typedef _Browser = ({String server, String model, String scope});
+
+/// A browser as an account's ([ComputerPortAccess.clear] starts another).
+typedef _Opening = ({int account, _Browser browser});

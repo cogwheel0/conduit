@@ -332,8 +332,8 @@ void main() {
   });
 
   test('Retry of a named tab does not activate it once its account or pane '
-      'has gone', () async {
-    for (final lost in ['account', 'pane']) {
+      'has gone, or the setting it needs went off', () async {
+    for (final lost in ['account', 'pane', 'setting']) {
       await start(version: '0.14.2', computerOn: true);
       final handle = await attach();
       final made = await computer.open(
@@ -357,8 +357,11 @@ void main() {
         account = Object();
         container.invalidate(openWebUiAuthSessionEpochProvider);
         container.read(openWebUiAuthSessionEpochProvider);
-      } else {
+      } else if (lost == 'pane') {
         await terminals.detach(handle);
+      } else {
+        // A new tab, not a port's: shown only with the setting on.
+        turn(false);
       }
       final activated = server.activated.length;
       hold.complete();
@@ -368,6 +371,8 @@ void main() {
               .has((e) => e.code, 'code')
               .equals(ConduitErrorCodes.sessionExpired),
         );
+      } else if (lost == 'setting') {
+        check((await retry).state).equals(ComputerViewState.empty);
       } else {
         // A gone pane's window shows nothing either way.
         await retry.then<void>((_) {}, onError: (Object _) {});
@@ -475,6 +480,35 @@ void main() {
     );
     check(server.browserRequests.skip(before).first).equals('browser/sessions');
     check(next.tabId).equals('tab-new-2');
+  });
+
+  test("a port's tab closed through another pane on the machine while the "
+      'port opens it again is not shown, nor remembered', () async {
+    await start(version: '0.14.2', computerOn: true);
+    // Two panes on one machine, in one scope: one browser.
+    final handle = await attach();
+    final other = await attach();
+    const browser = ComputerSurfaceKind.browser;
+    final first = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(first.tabId).equals('tab-new');
+    final activating = server.hold('PATCH');
+    final reopen = computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    await server.asked('PATCH');
+    await computer.closeTab(
+      ComputerTabRef(terminalHandle: other, tabId: 'tab-new'),
+    );
+    check(server.closed).deepEquals(['tab-new']);
+    activating.complete();
+    check((await reopen).state).equals(ComputerViewState.empty);
+    final before = server.browserRequests.length;
+    await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(server.browserRequests.skip(before).first).equals('browser/sessions');
   });
 
   test("with the setting on a pane's window has the desktop, New Tab and the "
