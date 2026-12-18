@@ -212,22 +212,27 @@ class ComputerService {
   /// [proceed] and [mayCleanUp] are [createBrowserTab]'s: asked before each
   /// request after the first, and before closing a tab this made. Whatever
   /// [proceed] throws ends the open as it is, never read as the machine's
-  /// answer.
+  /// answer. [onGone] is told as soon as [known] is found gone or off the
+  /// port, before a new tab is asked for, which can still fail.
   Future<ComputerPortTab> openBrowserAt(
     int port, {
     String? known,
     void Function()? proceed,
     bool Function()? mayCleanUp,
+    void Function()? onGone,
   }) async {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
     if (known != null && known.isNotEmpty) {
       final session = await _missingAs404(() => _tab(known));
+      final there = session != null && _atAddress(session.url, address);
+      if (!there) onGone?.call();
       proceed?.call();
-      if (session != null && _atAddress(session.url, address)) {
+      if (there) {
         final connection = await _missingAs404(() => _activated(session));
         if (connection != null) return (connection: connection, made: false);
         // Closed between the two.
+        onGone?.call();
         proceed?.call();
       }
     }

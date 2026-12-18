@@ -86,6 +86,7 @@ class _Ports extends Fake implements ComputerService {
     String? known,
     void Function()? proceed,
     bool Function()? mayCleanUp,
+    void Function()? onGone,
   }) async {
     asked.add('open $port known $known');
     if (known != null && _open.contains(known)) {
