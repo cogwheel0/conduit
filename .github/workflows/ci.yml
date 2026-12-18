@@ -317,11 +317,11 @@ jobs:
             run: dart run build_runner build
       - id: codegen
         run: ':'
-      # The tests run in the background while the analyzer goes through the
-      # packages one at a time: analyzers started together race to build
-      # the analyzer plugin they share under ~/.dartServer, and crash.
+      # A single `dart analyze` invocation avoids the ~/.dartServer plugin
+      # race of concurrent analyzers while running beside the background tests.
       - name: Test conduit_core
         run: dart tool/run_test_shards.dart --package=packages/conduit_core -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_core.json' || '' }}
+        timeout-minutes: 15
         background: true
       - name: Test conduit_ddgs
         working-directory: packages/conduit_ddgs
@@ -339,36 +339,17 @@ jobs:
         working-directory: packages/conduit_theme
         run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_theme.json' || '' }}
         background: true
-      # Every package is analyzed even when an earlier one fails, as long as
-      # the code generated.
-      - name: Analyze conduit_core
+      - name: Analyze workspace packages
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_core
-        run: dart analyze --fatal-infos
-      - name: Analyze conduit_ddgs
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_ddgs
-        run: dart analyze --fatal-infos
-      - name: Analyze conduit_markdown
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_markdown
-        run: dart analyze --fatal-infos
-      - name: Analyze conduit_protocol
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_protocol
-        run: dart analyze --fatal-infos
-      - name: Analyze conduit_theme
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_theme
-        run: dart analyze --fatal-infos
-      - name: Analyze conduit_services
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_services
-        run: dart analyze --fatal-infos
-      - name: Analyze conduitd
-        if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: apps/daemon
-        run: dart analyze --fatal-infos
+        run: >-
+          dart analyze --fatal-infos
+          packages/conduit_core
+          packages/conduit_ddgs
+          packages/conduit_markdown
+          packages/conduit_protocol
+          packages/conduit_theme
+          packages/conduit_services
+          apps/daemon
       - name: Wait for the tests
         wait-all:
       # The desktop sidecar, after conduit_core's tests rather than beside
@@ -381,10 +362,12 @@ jobs:
       # The protocol's services, in the same sequence for the same reason.
       - name: Test conduit_services
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        run: dart tool/run_test_shards.dart --package=packages/conduit_services --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_services.json' || '' }}
+        run: dart tool/run_test_shards.dart --package=packages/conduit_services --shards=8 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_services.json' || '' }}
+        timeout-minutes: 15
       - name: Test conduitd
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
         run: dart tool/run_test_shards.dart --package=apps/daemon --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduitd.json' || '' }}
+        timeout-minutes: 15
       # On pushes to main, each test's name and outcome, and nothing else,
       # for tool/known_failures.dart. Neither step can fail the job.
       - name: Record test results
