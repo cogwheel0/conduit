@@ -22,6 +22,7 @@
 // the plugin they share under ~/.dartServer.
 //
 // Run it from the repository root, after tool/setup_worktree.dart.
+import 'dart:async';
 import 'dart:io';
 
 import 'affected_tests.dart' show ImportGraph;
@@ -472,7 +473,9 @@ Plan planChecks(
   final transitiveTests = importGraph?.affectedTests(changed);
   for (final member in members) {
     if (wholeSuiteMembers.contains(member)) {
-      if (changed.any((path) => workspace.memberOf(path) == member)) {
+      final graphSelected = transitiveTests?[member]?.isNotEmpty ?? false;
+      if (graphSelected ||
+          changed.any((path) => workspace.memberOf(path) == member)) {
         steps.add(
           Step('Test ${_label(member)} (whole suite)', const [
             'dart',
@@ -935,6 +938,49 @@ Future<String> _run(Step step) async {
   final runEnv = tempDir == null
       ? env
       : isolatedTempEnvironment(tempDir.path, base: env);
+  Process? child;
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
+
+  void cleanupTemp() {
+    if (tempDir != null && tempDir.existsSync()) {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Best-effort cleanup of per-run temp folder.
+      }
+    }
+  }
+
+  if (tempDir != null) {
+    for (final signal in [
+      ProcessSignal.sigint,
+      if (!Platform.isWindows) ...[ProcessSignal.sighup, ProcessSignal.sigterm],
+    ]) {
+      subscriptions.add(
+        signal.watch().listen((received) async {
+          final running = child;
+          if (running != null) {
+            running.kill(received);
+            await running.exitCode.timeout(
+              const Duration(seconds: 5),
+              onTimeout: () {
+                running.kill(ProcessSignal.sigkill);
+                return running.exitCode;
+              },
+            );
+          }
+          cleanupTemp();
+          final status = received == ProcessSignal.sigterm
+              ? 143
+              : received == ProcessSignal.sighup
+              ? 129
+              : 130;
+          exit(status);
+        }),
+      );
+    }
+  }
+
   try {
     final process = await Process.start(
       step.command.first,
@@ -950,6 +996,7 @@ Future<String> _run(Step step) async {
           Platform.isWindows &&
           const {'flutter', 'dart'}.contains(step.command.first),
     );
+    child = process;
     return await process.exitCode == 0 ? 'pass' : 'FAIL';
   } on ProcessException catch (error) {
     // 2 is "no such file" on POSIX and on Windows. Any other start error,
@@ -958,13 +1005,10 @@ Future<String> _run(Step step) async {
     stderr.writeln('Cannot start ${step.command.first}. Is it installed?');
     return 'FAIL';
   } finally {
-    if (tempDir != null && tempDir.existsSync()) {
-      try {
-        tempDir.deleteSync(recursive: true);
-      } on FileSystemException {
-        // Best-effort cleanup of per-run temp folder.
-      }
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
     }
+    cleanupTemp();
   }
 }
 

@@ -368,6 +368,7 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
         'packages/conduit_core/test/render_test.dart':
             "import 'package:conduit_core/render.dart';\n",
         'packages/conduit_core/test/unrelated_test.dart': 'void main() {}\n',
+        'packages/conduit_protocol/test/golden_test.dart': 'void main() {}\n',
       },
       workspace: _workspace,
       packageNames: {
@@ -389,5 +390,15 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
     );
     check(_names(plan)).contains('Test conduit_core (1 file)');
     check(_names(plan)).contains('Test conduit_markdown (1 file)');
+
+    // pubspec.lock selects whole-suite members through the import graph.
+    final lockPlan = planChecks(
+      ['pubspec.lock'],
+      workspace: _workspace,
+      importGraph: graph,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(_names(lockPlan)).contains('Test conduit_protocol (whole suite)');
   });
 }
