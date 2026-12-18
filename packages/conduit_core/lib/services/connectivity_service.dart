@@ -9,6 +9,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReadyProvider;
 import 'package:conduit_core/models/server_config.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -68,6 +70,7 @@ class ConnectivityService {
   StreamSubscription<Uri>? _transportFailureSubscription;
   StreamSubscription<Uri>? _successfulTrafficSubscription;
   ProviderSubscription<AsyncValue<bool>>? _workWaitingSubscription;
+  ProviderSubscription<bool>? _tailscaleReadySubscription;
   Timer? _pollTimer;
   DateTime? _pollDeadline;
   bool _pollForcesProbe = false;
@@ -161,6 +164,16 @@ class ConnectivityService {
       (_, next) => _setWorkWaiting(next.value ?? false),
       fireImmediately: true,
     );
+
+    // A check refused while inbuilt Tailscale was not ready left the server
+    // counted as out of reach (#1860): its coming back, which drains the
+    // outbox and reconnects the socket, is checked for as the node is ready.
+    _tailscaleReadySubscription = _ref.listen<bool>(tailscaleReadyProvider, (
+      previous,
+      ready,
+    ) {
+      if (previous == false && ready) unawaited(checkNow());
+    });
   }
 
   /// A server that cannot be reached is probed sooner while the account has
@@ -627,6 +640,8 @@ class ConnectivityService {
     _successfulTrafficSubscription = null;
     _workWaitingSubscription?.close();
     _workWaitingSubscription = null;
+    _tailscaleReadySubscription?.close();
+    _tailscaleReadySubscription = null;
     _cancelNoNetworkGrace();
     _lifecycleSubscription?.cancel();
     _lifecycleSubscription = null;

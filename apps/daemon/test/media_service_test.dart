@@ -837,6 +837,49 @@ void main() {
       );
       expect(got.bytes, _png);
     });
+
+    // #1860: never the ordinary network instead.
+    test(
+      'while the node needs a login, the account\'s Always server and a '
+      'tailnet device are refused before anything is looked up or sent',
+      () async {
+        tailscale
+          ..updateState(
+            config: const TailscaleConfig(enabled: true),
+            status: const TailscaleStatus(
+              state: TailscaleConnectionState.needsLogin,
+            ),
+          )
+          ..setServerOverrides([
+            (
+              url: 'http://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]);
+        final looked = <String>[];
+        final media = MediaService(
+          tailscale: tailscale,
+          ownServer: () async => Uri.parse('http://ai.internal.lan/'),
+          lookup: (host) async {
+            looked.add(host);
+            return [InternetAddress.loopbackIPv4];
+          },
+        );
+        addTearDown(media.close);
+        for (final url in [
+          'http://ai.internal.lan/tide.png',
+          'http://100.64.1.20/tide.png',
+        ]) {
+          await expectLater(
+            media.fetch(url, MediaKind.image),
+            throwsA(isA<MediaFetchException>()),
+            reason: url,
+          );
+        }
+        expect(looked, isEmpty);
+        expect(seen, isEmpty);
+      },
+    );
   });
 }
 

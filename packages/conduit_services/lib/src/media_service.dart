@@ -127,13 +127,19 @@ final class MediaService {
     return client;
   }
 
-  /// The node's proxy for [uri], or null to go direct.
+  /// The node's proxy for [uri], or null to go direct. Throws
+  /// [TailscaleRouteRefused] for a request that must go through a node that
+  /// is not ready, which dart:io then fails before it connects.
   TailscaleProxyRoute? _nodeRouteFor(Uri uri, Uri? own) {
-    if (own != null && sameOrigin(uri, own)) {
-      final route = _tailscale.decide(uri);
-      return route is TailscaleProxyRoute ? route : null;
-    }
-    return _tailscale.peerRoute(uri);
+    final decision = own != null && sameOrigin(uri, own)
+        ? _tailscale.decide(uri)
+        : _tailscale.peerDecision(uri);
+    return switch (decision) {
+      TailscaleProxyRoute() => decision,
+      TailscaleRefusedRoute(:final reason, :final pending) =>
+        throw TailscaleRouteRefused(reason, pending: pending),
+      TailscaleDirectRoute() => null,
+    };
   }
 
   /// The node's loopback proxy, as [_nodeRouteFor] named it; the node

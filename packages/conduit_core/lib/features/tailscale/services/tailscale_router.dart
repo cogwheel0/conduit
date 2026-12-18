@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+
+export 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 /// Result of evaluating whether a URI should route through inbuilt Tailscale.
 sealed class TailscaleRouteDecision {
@@ -29,6 +33,16 @@ final class TailscaleProxyRoute extends TailscaleRouteDecision {
   String get findProxyDirective => 'PROXY $username:$password@$host:$port';
 }
 
+/// A request that must go through inbuilt Tailscale while the node is not
+/// ready: it is not sent at all. [pending] says waiting for the node may
+/// still let it through.
+final class TailscaleRefusedRoute extends TailscaleRouteDecision {
+  const TailscaleRefusedRoute(this.reason, {this.pending = false});
+
+  final TailscaleRefusalReason reason;
+  final bool pending;
+}
+
 /// Evaluates whether outbound HTTP/WebSocket URIs should traverse Conduit's
 /// embedded `tsnet` loopback proxy, honoring global routing mode, smart
 /// Tailscale host detection, and per-server overrides.
@@ -41,6 +55,22 @@ final class TailscaleRouter {
 
   TailscaleConfig _config = const TailscaleConfig();
   TailscaleStatus _status = const TailscaleStatus();
+
+  /// Whether [_config] is the saved one.
+  bool _configLoaded = false;
+
+  /// Whether the switch is known: read from storage, or turned on since.
+  bool get _switchKnown => _configLoaded || _config.enabled;
+
+  /// Whether every saved server's override is known; false while the saved
+  /// servers are still being read.
+  bool _overridesLoaded = true;
+
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+
+  /// Fires when the node's state or the saved overrides change, so a request
+  /// waiting for the node can decide again.
+  Stream<void> get changes => _changes.stream;
 
   /// Normalized origin (`scheme://host:port` or `host`) -> per-server override.
   final Map<String, ServerTailscaleRouting> _originOverrides = {};
@@ -59,9 +89,11 @@ final class TailscaleRouter {
   void updateState({
     required TailscaleConfig config,
     required TailscaleStatus status,
+    bool configLoaded = true,
   }) {
     _config = config;
     _status = status;
+    _configLoaded = configLoaded;
     final hosts = <String>{};
     final addresses = <String>{};
     for (final peer in status.peers) {
@@ -82,15 +114,20 @@ final class TailscaleRouter {
     }
     _peerHosts = Set.unmodifiable(hosts);
     _peerAddresses = Set.unmodifiable(addresses);
+    _changes.add(null);
   }
 
   /// Replaces the set of known per-server routing overrides.
   ///
   /// Each entry is `(baseUrl, routing)`. Only non-[ServerTailscaleRouting.auto]
   /// overrides need to be stored; `auto` entries are ignored.
+  /// [complete] is false while some saved servers are still being read:
+  /// a request that names no routing of its own then waits for them.
   void setServerOverrides(
-    Iterable<({String url, ServerTailscaleRouting routing})> entries,
-  ) {
+    Iterable<({String url, ServerTailscaleRouting routing})> entries, {
+    bool complete = true,
+  }) {
+    _overridesLoaded = complete;
     _originOverrides.clear();
     _hostOverrides.clear();
     for (final entry in entries) {
@@ -109,32 +146,39 @@ final class TailscaleRouter {
         _hostOverrides[host] = entry.routing;
       }
     }
+    _changes.add(null);
   }
 
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
     _config = const TailscaleConfig();
     _status = const TailscaleStatus();
+    _configLoaded = false;
+    _overridesLoaded = true;
     _originOverrides.clear();
     _hostOverrides.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }
 
-  /// Decides whether [uri] should go direct or through the loopback `tsnet`
-  /// proxy. An [explicitOverride] of Always or Direct only is the asking
+  /// Decides whether [uri] goes direct, through the loopback `tsnet` proxy,
+  /// or nowhere. An [explicitOverride] of Always or Direct only is the asking
   /// connection's own route. Automatic follows the route saved for the
   /// address, the one every client of it takes (sockets, images and web
   /// views too), so a draft set back to Automatic is tried on that route
   /// until it is saved.
+  ///
+  /// A request that needs the node (Always, or a tailnet address while
+  /// inbuilt Tailscale is on) is refused while the node is not ready, never
+  /// sent on the ordinary network. The refusal is pending while the node is
+  /// starting or the settings are unread; once [waited] for, Always and a
+  /// tailnet address with the switch on stay refused, and a tailnet address
+  /// whose switch never became known goes direct, as when it is off.
   TailscaleRouteDecision decide(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
+    bool waited = false,
   }) {
-    if (!_config.enabled || !_status.hasProxyReady) {
-      return const TailscaleDirectRoute();
-    }
-
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'http' &&
         scheme != 'https' &&
@@ -153,55 +197,112 @@ final class TailscaleRouter {
       return const TailscaleDirectRoute();
     }
 
-    final effectiveOverride =
-        (explicitOverride != null &&
-            explicitOverride != ServerTailscaleRouting.auto)
+    final explicit =
+        explicitOverride != null &&
+            explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
-        : _lookupServerOverride(uri);
-
-    switch (effectiveOverride) {
-      case ServerTailscaleRouting.never:
-        return const TailscaleDirectRoute();
-      case ServerTailscaleRouting.always:
-        return _proxyDecision();
-      case ServerTailscaleRouting.auto:
-        break;
+        : null;
+    if (explicit == null && !_overridesLoaded && !waited) {
+      return const TailscaleRefusedRoute(
+        TailscaleRefusalReason.starting,
+        pending: true,
+      );
+    }
+    final routing = explicit ?? _lookupServerOverride(uri);
+    if (routing == ServerTailscaleRouting.never) {
+      return const TailscaleDirectRoute();
     }
 
-    if (isTailscaleTargetHost(
+    final bool needsNode;
+    if (routing == ServerTailscaleRouting.always) {
+      needsNode = true;
+    } else if (!isTailscaleTargetHost(
       host,
       magicDnsSuffix: _status.magicDnsSuffix,
       knownPeerHosts: _peerHosts,
     )) {
+      needsNode = false;
+    } else if (!_switchKnown) {
+      if (!waited) {
+        return const TailscaleRefusedRoute(
+          TailscaleRefusalReason.starting,
+          pending: true,
+        );
+      }
+      needsNode = false;
+    } else {
+      // Off, or not in this build: the system Tailscale app may carry it.
+      needsNode =
+          _config.enabled &&
+          _status.state != TailscaleConnectionState.unavailable;
+    }
+    if (!needsNode) return const TailscaleDirectRoute();
+
+    if (_config.enabled && _status.hasProxyReady) {
       return _proxyDecision();
     }
-
-    return const TailscaleDirectRoute();
+    final reason = _notReadyReason();
+    return TailscaleRefusedRoute(
+      reason,
+      pending: !waited && reason == TailscaleRefusalReason.starting,
+    );
   }
 
-  /// The proxy route for [uri] when it names a device on the tailnet by its
-  /// MagicDNS name or a Tailscale address, which the node resolves to that
-  /// device itself; null otherwise. A short host name is left out: the node
-  /// may look it up in ordinary DNS, and so reach the local network.
-  TailscaleProxyRoute? peerRoute(Uri uri) {
-    if (!_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)))) {
-      return null;
+  TailscaleRefusalReason _notReadyReason() {
+    if (!_switchKnown) return TailscaleRefusalReason.starting;
+    if (_status.state == TailscaleConnectionState.unavailable) {
+      return TailscaleRefusalReason.notInBuild;
     }
-    final route = decide(uri);
+    if (!_config.enabled) return TailscaleRefusalReason.off;
+    return switch (_status.state) {
+      TailscaleConnectionState.needsLogin => TailscaleRefusalReason.needsLogin,
+      TailscaleConnectionState.error => TailscaleRefusalReason.error,
+      _ => TailscaleRefusalReason.starting,
+    };
+  }
+
+  /// [decide] for [uri] when it names a device on the tailnet by its
+  /// MagicDNS name or a Tailscale address, which the node resolves to that
+  /// device itself; direct otherwise. A short host name is left out: the
+  /// node may look it up in ordinary DNS, and so reach the local network.
+  TailscaleRouteDecision peerDecision(Uri uri) {
+    if (!_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)))) {
+      return const TailscaleDirectRoute();
+    }
+    return decide(uri);
+  }
+
+  /// The proxy route [peerDecision] gives [uri], or null.
+  TailscaleProxyRoute? peerRoute(Uri uri) {
+    final route = peerDecision(uri);
     return route is TailscaleProxyRoute ? route : null;
   }
 
-  /// Returns a `dart:io` `HttpClient.findProxy` string for [uri].
+  /// Returns a `dart:io` `HttpClient.findProxy` string for [uri]; throws
+  /// [TailscaleRouteRefused] for a request [decide] refuses.
   String findProxyForUri(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
     Map<String, String>? environment,
   }) {
-    final decision = decide(uri, explicitOverride: explicitOverride);
-    if (decision is TailscaleProxyRoute) {
-      return decision.findProxyDirective;
+    final decision = decide(
+      uri,
+      explicitOverride: explicitOverride,
+      waited: Zone.current[_waitedZoneKey] == true,
+    );
+    switch (decision) {
+      case TailscaleProxyRoute():
+        return decision.findProxyDirective;
+      case TailscaleRefusedRoute(:final reason, :final pending):
+        // dart:io fails the request with this before it opens a connection
+        // or looks up the host.
+        throw TailscaleRouteRefused(reason, pending: pending);
+      case TailscaleDirectRoute():
+        return HttpClient.findProxyFromEnvironment(
+          uri,
+          environment: environment,
+        );
     }
-    return HttpClient.findProxyFromEnvironment(uri, environment: environment);
   }
 
   /// Returns the proxy credentials if `(host, port)` matches our active local
@@ -215,10 +316,7 @@ final class TailscaleRouter {
     if (port != null && port != _status.proxyPort) return null;
     final cleanHost = _normalizeHost(host);
     if (cleanHost != '127.0.0.1' && cleanHost != 'localhost') return null;
-    return (
-      username: _status.proxyUsername!,
-      password: _status.proxyPassword!,
-    );
+    return (username: _status.proxyUsername!, password: _status.proxyPassword!);
   }
 
   /// Domains that WebViews should match for Tailscale proxying in smart mode.
@@ -270,6 +368,24 @@ final class TailscaleRouter {
     ];
   }
 
+  /// Domains a web view must not reach while the node is not ready: servers
+  /// saved as Always, and the tailnet's while inbuilt Tailscale is on, less
+  /// any [ServerTailscaleRouting.never] host and the wildcards covering one.
+  /// Empty when nothing needs the node.
+  List<String> webViewRefusedDomains() {
+    final switchOn =
+        _config.enabled &&
+        _status.state != TailscaleConnectionState.unavailable;
+    if (!switchOn) {
+      final direct = directOnlyHosts;
+      return [
+        for (final host in alwaysHosts)
+          if (!direct.contains(host)) host,
+      ];
+    }
+    return webViewProxiedDomains();
+  }
+
   /// Domains that WebViews must bypass (loopback, control plane, and servers
   /// explicitly set to [ServerTailscaleRouting.never]).
   List<String> webViewExcludedDomains() {
@@ -319,8 +435,7 @@ final class TailscaleRouter {
     if (host == 'ts.net' || host.endsWith('.ts.net')) return true;
 
     final suffix = _normalizeHost(magicDnsSuffix ?? '');
-    if (suffix.isNotEmpty &&
-        (host == suffix || host.endsWith('.$suffix'))) {
+    if (suffix.isNotEmpty && (host == suffix || host.endsWith('.$suffix'))) {
       return true;
     }
 
@@ -373,10 +488,8 @@ void applyTailscaleProxyToHttpClient(
   ServerTailscaleRouting? explicitOverride,
 }) {
   final activeRouter = router ?? TailscaleRouter.instance;
-  client.findProxy = (Uri uri) => activeRouter.findProxyForUri(
-    uri,
-    explicitOverride: explicitOverride,
-  );
+  client.findProxy = (Uri uri) =>
+      activeRouter.findProxyForUri(uri, explicitOverride: explicitOverride);
   client.authenticateProxy =
       (String host, int port, String scheme, String? realm) async {
         final creds = activeRouter.credentialsForProxy(host, port);
@@ -395,11 +508,9 @@ void applyTailscaleProxyToHttpClient(
 /// traffic (Dio, WebSockets, Socket.IO, image caches, etc.) through
 /// [TailscaleRouter] when inbuilt Tailscale is active.
 final class TailscaleHttpOverrides extends HttpOverrides {
-  TailscaleHttpOverrides({
-    TailscaleRouter? router,
-    HttpOverrides? previous,
-  }) : _router = router ?? TailscaleRouter.instance,
-       _previous = previous;
+  TailscaleHttpOverrides({TailscaleRouter? router, HttpOverrides? previous})
+    : _router = router ?? TailscaleRouter.instance,
+      _previous = previous;
 
   final TailscaleRouter _router;
   final HttpOverrides? _previous;
@@ -417,12 +528,188 @@ final class TailscaleHttpOverrides extends HttpOverrides {
 
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    final client = _previous != null
-        ? _previous.createHttpClient(context)
-        : super.createHttpClient(context);
+    final client = _NodeWaitingHttpClient(
+      _previous != null
+          ? _previous.createHttpClient(context)
+          : super.createHttpClient(context),
+      _router,
+    );
     applyTailscaleProxyToHttpClient(client, router: _router);
     return client;
   }
+}
+
+/// A loopback port nothing listens on (TCP port 1, long unassigned): a web
+/// view sent there for a host that needs the node fails to load it, rather
+/// than reach it on the ordinary network.
+const int kRefusingLoopbackPort = 1;
+
+/// How long a request waits for the node while it starts, before it is
+/// refused: long enough for a node with saved keys to connect at launch.
+const Duration kTailscaleNodeWait = Duration(seconds: 10);
+
+/// Set while a request opens after its wait: its refusal is then final.
+final Object _waitedZoneKey = Object();
+
+/// An [HttpClient] whose requests first wait, up to [kTailscaleNodeWait],
+/// while its proxy rule refuses them only because the node is starting.
+/// The wait asks the client's own rule, so a server's explicit routing
+/// counts; everything else is the inner client's.
+final class _NodeWaitingHttpClient implements HttpClient {
+  _NodeWaitingHttpClient(this._inner, this._router);
+
+  final HttpClient _inner;
+  final TailscaleRouter _router;
+  String Function(Uri url)? _findProxy;
+
+  /// Opens [url] with [open], after waiting while the rule says pending.
+  Future<HttpClientRequest> _afterWait(
+    Uri url,
+    Future<HttpClientRequest> Function() open,
+  ) async {
+    if (!await _waitedForNode(url)) return open();
+    return runZoned(open, zoneValues: {_waitedZoneKey: true});
+  }
+
+  /// Whether the wait ran out with the request still pending.
+  Future<bool> _waitedForNode(Uri url) async {
+    final rule = _findProxy;
+    if (rule == null || !_pending(rule, url)) return false;
+    final timedOut = Completer<void>();
+    final timer = Timer(kTailscaleNodeWait, timedOut.complete);
+    try {
+      while (_pending(rule, url)) {
+        if (timedOut.isCompleted) return true;
+        await Future.any([_router.changes.first, timedOut.future]);
+      }
+      return false;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static bool _pending(String Function(Uri url) rule, Uri url) {
+    try {
+      rule(url);
+      return false;
+    } on TailscaleRouteRefused catch (refusal) {
+      return refusal.pending;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) =>
+      _afterWait(url, () => _inner.openUrl(method, url));
+
+  @override
+  Future<HttpClientRequest> open(
+    String method,
+    String host,
+    int port,
+    String path,
+  ) => _afterWait(
+    Uri(scheme: 'http', host: host, port: port, path: path),
+    () => _inner.open(method, host, port, path),
+  );
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) => openUrl('get', url);
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => openUrl('post', url);
+  @override
+  Future<HttpClientRequest> putUrl(Uri url) => openUrl('put', url);
+  @override
+  Future<HttpClientRequest> deleteUrl(Uri url) => openUrl('delete', url);
+  @override
+  Future<HttpClientRequest> patchUrl(Uri url) => openUrl('patch', url);
+  @override
+  Future<HttpClientRequest> headUrl(Uri url) => openUrl('head', url);
+  @override
+  Future<HttpClientRequest> get(String host, int port, String path) =>
+      open('get', host, port, path);
+  @override
+  Future<HttpClientRequest> post(String host, int port, String path) =>
+      open('post', host, port, path);
+  @override
+  Future<HttpClientRequest> put(String host, int port, String path) =>
+      open('put', host, port, path);
+  @override
+  Future<HttpClientRequest> delete(String host, int port, String path) =>
+      open('delete', host, port, path);
+  @override
+  Future<HttpClientRequest> patch(String host, int port, String path) =>
+      open('patch', host, port, path);
+  @override
+  Future<HttpClientRequest> head(String host, int port, String path) =>
+      open('head', host, port, path);
+
+  @override
+  set findProxy(String Function(Uri url)? f) {
+    _findProxy = f;
+    _inner.findProxy = f;
+  }
+
+  @override
+  Duration get idleTimeout => _inner.idleTimeout;
+  @override
+  set idleTimeout(Duration value) => _inner.idleTimeout = value;
+  @override
+  Duration? get connectionTimeout => _inner.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? value) => _inner.connectionTimeout = value;
+  @override
+  int? get maxConnectionsPerHost => _inner.maxConnectionsPerHost;
+  @override
+  set maxConnectionsPerHost(int? value) => _inner.maxConnectionsPerHost = value;
+  @override
+  bool get autoUncompress => _inner.autoUncompress;
+  @override
+  set autoUncompress(bool value) => _inner.autoUncompress = value;
+  @override
+  String? get userAgent => _inner.userAgent;
+  @override
+  set userAgent(String? value) => _inner.userAgent = value;
+  @override
+  set authenticate(
+    Future<bool> Function(Uri url, String scheme, String? realm)? f,
+  ) => _inner.authenticate = f;
+  @override
+  void addCredentials(
+    Uri url,
+    String realm,
+    HttpClientCredentials credentials,
+  ) => _inner.addCredentials(url, realm, credentials);
+  @override
+  set connectionFactory(
+    Future<ConnectionTask<Socket>> Function(
+      Uri url,
+      String? proxyHost,
+      int? proxyPort,
+    )?
+    f,
+  ) => _inner.connectionFactory = f;
+  @override
+  set authenticateProxy(
+    Future<bool> Function(String host, int port, String scheme, String? realm)?
+    f,
+  ) => _inner.authenticateProxy = f;
+  @override
+  void addProxyCredentials(
+    String host,
+    int port,
+    String realm,
+    HttpClientCredentials credentials,
+  ) => _inner.addProxyCredentials(host, port, realm, credentials);
+  @override
+  set badCertificateCallback(
+    bool Function(X509Certificate cert, String host, int port)? callback,
+  ) => _inner.badCertificateCallback = callback;
+  @override
+  set keyLog(Function(String line)? callback) => _inner.keyLog = callback;
+  @override
+  void close({bool force = false}) => _inner.close(force: force);
 }
 
 String _normalizeHost(String raw) {

@@ -6,6 +6,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReadyProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -88,6 +90,19 @@ class SyncTriggers extends _$SyncTriggers {
         _runEngineOperation(
           'drain-now',
           reason: 'online',
+          run: (sync) => sync.drainNow(),
+        );
+      }
+    });
+
+    // Inbuilt Tailscale ready: what was refused while it was not is sent, as
+    // when the connection comes back (#1860).
+    ref.listen(tailscaleReadyProvider, (previous, next) {
+      if (previous == false && next) {
+        _request('tailscale-ready');
+        _runEngineOperation(
+          'drain-now',
+          reason: 'tailscale-ready',
           run: (sync) => sync.drainNow(),
         );
       }

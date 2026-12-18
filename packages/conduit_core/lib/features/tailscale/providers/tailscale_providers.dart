@@ -21,6 +21,17 @@ final tailscaleRouterProvider = Provider<TailscaleRouter>(
 
 /// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
 /// always live in [TailscaleStorage] (platform secure storage).
+/// Whether inbuilt Tailscale is on and its node's proxy is ready. A request
+/// refused while it was not ([TailscaleRouteRefused]) is sent again when
+/// this turns true: what waits on a server coming back listens to it too.
+final tailscaleReadyProvider = Provider<bool>(
+  (ref) => ref.watch(
+    tailscaleControllerProvider.select(
+      (snapshot) => snapshot.config.enabled && snapshot.status.hasProxyReady,
+    ),
+  ),
+);
+
 final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
   (ref) =>
       () async => null,
@@ -563,7 +574,11 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     state = next;
     ref
         .read(tailscaleRouterProvider)
-        .updateState(config: next.config, status: next.status);
+        .updateState(
+          config: next.config,
+          status: next.status,
+          configLoaded: next.initialized,
+        );
   }
 
   static String _defaultNodeHostname() {

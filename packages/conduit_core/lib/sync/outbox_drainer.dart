@@ -7,6 +7,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
@@ -528,6 +529,24 @@ class OutboxDrainer {
       return;
     }
     final message = error.toString();
+    // The server must go through Tailscale and the node is not ready: nothing
+    // left the device. Paced as offline; the node connecting drains it.
+    if (tailscaleRefusalIn(error) case final refusal?) {
+      DebugLogger.error(
+        'outbox op refused until Tailscale connects',
+        scope: 'outbox/drain',
+        data: {'seq': op.seq, 'kind': kind.name, 'reason': refusal.reason.name},
+      );
+      await _db.outboxDao.markDeferred(
+        op.seq,
+        error: refusal.toString(),
+        nextAttemptAt: _retryAt(
+          op,
+          _clock.nowEpochSeconds() + _offlineRetrySeconds,
+        ),
+      );
+      return;
+    }
     if (error is OutboxDeferralException) {
       DebugLogger.error(
         'outbox op deferred without attempt',

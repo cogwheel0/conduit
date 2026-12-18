@@ -113,6 +113,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'apple_models_service.dart' show appleErrorType;
+import 'tailscale_refusal_error.dart';
 import 'chat_prompts_service.dart';
 import 'chats_service.dart' show ChatTurns;
 import 'composer_wire.dart';
@@ -6777,6 +6778,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   static RpcError _rpcErrorFor(Object error) {
     if (error is RpcError) return error;
+    if (tailscaleRefusalRpcError(error) case final refused?) return refused;
     if (error is DirectChatInputException) {
       return RpcError(
         code: ConduitErrorCodes.invalidParams,

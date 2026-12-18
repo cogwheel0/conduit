@@ -74,55 +74,38 @@ Future<void> _syncWebViewProxy(
     final status = snapshot.status;
     final config = snapshot.config;
     if (!config.enabled || !status.hasProxyReady) {
-      await controller.clearProxyOverride();
-      return;
-    }
-
-    final proxyUrl =
-        'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
-        ':${status.proxyPort}';
-    final matchDomains = router.webViewMatchDomains();
-    final excludedDomains = router.webViewExcludedDomains();
-
-    if (Platform.isIOS) {
-      await controller.setProxyOverride(
-        settings: ProxySettings(
-          proxyRules: <ProxyRule>[
-            ProxyRule(
-              url: proxyUrl,
-              username: status.proxyUsername,
-              password: status.proxyPassword,
-              matchDomains: matchDomains,
-              excludedDomains: excludedDomains,
-              allowFailover: true,
-            ),
-          ],
-        ),
+      // A server set to Always, and the tailnet while inbuilt Tailscale is
+      // on, must not be reached on the ordinary network (#1860): send them
+      // to a loopback port nothing listens on, so their pages fail to load.
+      final refused = router.webViewRefusedDomains();
+      if (refused.isEmpty) {
+        await controller.clearProxyOverride();
+        return;
+      }
+      await _setProxy(
+        controller,
+        proxyUrl:
+            'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
+            ':$kRefusingLoopbackPort',
+        matchDomains: refused,
+        androidProxiedDomains: refused,
+        excludedDomains: router.webViewExcludedDomains(),
+        refusing: true,
       );
       return;
     }
 
-    if (Platform.isAndroid) {
-      final supportsOverride = await WebViewFeature.isFeatureSupported(
-        WebViewFeature.PROXY_OVERRIDE,
-      );
-      if (!supportsOverride) return;
-      final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
-        WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
-      );
-
-      // Without reverse bypass the whole web view goes through the node,
-      // whose dialer reaches hosts outside the tailnet directly.
-      await controller.setProxyOverride(
-        settings: ProxySettings(
-          proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
-          bypassRules: supportsReverseBypass
-              ? router.webViewProxiedDomains()
-              : excludedDomains,
-          reverseBypassEnabled: supportsReverseBypass,
-        ),
-      );
-    }
+    await _setProxy(
+      controller,
+      proxyUrl:
+          'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
+          ':${status.proxyPort}',
+      username: status.proxyUsername,
+      password: status.proxyPassword,
+      matchDomains: router.webViewMatchDomains(),
+      androidProxiedDomains: router.webViewProxiedDomains(),
+      excludedDomains: router.webViewExcludedDomains(),
+    );
   } catch (error) {
     DebugLogger.warning(
       'webview-proxy-sync-failed',
@@ -138,6 +121,61 @@ Future<void> _syncWebViewProxy(
 /// tells anyone who connects). Chromium resolves every `*.localhost` name
 /// to loopback, so the proxy goes by one only this process knows, and only
 /// a challenge from that name is the proxy's.
+/// Points in-app web views at [proxyUrl] for [matchDomains] only. Every
+/// domain matched must go through the node, so none falls back to the
+/// ordinary network when the proxy cannot be reached. An Android web view
+/// without reverse bypass cannot proxy only some domains: while [refusing],
+/// it is left without a proxy rather than refuse every site.
+Future<void> _setProxy(
+  ProxyController controller, {
+  required String proxyUrl,
+  bool refusing = false,
+  String? username,
+  String? password,
+  required List<String> matchDomains,
+  required List<String> androidProxiedDomains,
+  required List<String> excludedDomains,
+}) async {
+  if (Platform.isIOS) {
+    await controller.setProxyOverride(
+      settings: ProxySettings(
+        proxyRules: <ProxyRule>[
+          ProxyRule(
+            url: proxyUrl,
+            username: username,
+            password: password,
+            matchDomains: matchDomains,
+            excludedDomains: excludedDomains,
+            allowFailover: false,
+          ),
+        ],
+      ),
+    );
+    return;
+  }
+  if (!Platform.isAndroid) return;
+  final supportsOverride = await WebViewFeature.isFeatureSupported(
+    WebViewFeature.PROXY_OVERRIDE,
+  );
+  if (!supportsOverride) return;
+  final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
+    WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
+  );
+  if (!supportsReverseBypass && refusing) {
+    await controller.clearProxyOverride();
+    return;
+  }
+  await controller.setProxyOverride(
+    settings: ProxySettings(
+      proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
+      bypassRules: supportsReverseBypass
+          ? androidProxiedDomains
+          : excludedDomains,
+      reverseBypassEnabled: supportsReverseBypass,
+    ),
+  );
+}
+
 @visibleForTesting
 final String androidProxyHost = () {
   final random = Random.secure();

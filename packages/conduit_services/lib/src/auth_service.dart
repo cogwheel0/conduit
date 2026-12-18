@@ -19,6 +19,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'tailscale_refusal_error.dart';
 import 'account_scope.dart';
 import 'event_bus.dart';
 import 'settled.dart';
@@ -465,6 +466,7 @@ final class AuthService {
   /// A failed sign-in as a code, read from what the core threw: its words
   /// are fixed phrases and codes, never server prose.
   static RpcError _signInError(Object error) {
+    if (tailscaleRefusalRpcError(error) case final refused?) return refused;
     final failure = classifySignInFailure(error.toString());
     return RpcError(
       code: _signInFailureCode(failure),

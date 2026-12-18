@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-35aea424a6a2";
+pub const PROTOCOL_VERSION: &str = "wire-49ca9131bf7d";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -20472,6 +20472,13 @@ pub enum ErrorCode {
     ServerError,
     /// `net.serverRedirect`
     ServerRedirect,
+    /// The server must go through inbuilt Tailscale (set to Always, or a
+    /// tailnet address while inbuilt Tailscale is on) and the node is not
+    /// ready, so the request was not sent. `args.reason` says why: starting,
+    /// needsLogin, error, off or notInBuild.
+    ///
+    /// `net.tailscaleNotConnected`
+    TailscaleNotConnected,
     /// `auth.unauthenticated`
     Unauthenticated,
     /// `auth.invalidCredentials`
@@ -20534,6 +20541,7 @@ impl ErrorCode {
             Self::TlsUntrusted => "net.tlsUntrusted",
             Self::ServerError => "net.serverError",
             Self::ServerRedirect => "net.serverRedirect",
+            Self::TailscaleNotConnected => "net.tailscaleNotConnected",
             Self::Unauthenticated => "auth.unauthenticated",
             Self::InvalidCredentials => "auth.invalidCredentials",
             Self::SessionExpired => "auth.sessionExpired",
@@ -20574,6 +20582,7 @@ impl ErrorCode {
             "net.tlsUntrusted" => Self::TlsUntrusted,
             "net.serverError" => Self::ServerError,
             "net.serverRedirect" => Self::ServerRedirect,
+            "net.tailscaleNotConnected" => Self::TailscaleNotConnected,
             "auth.unauthenticated" => Self::Unauthenticated,
             "auth.invalidCredentials" => Self::InvalidCredentials,
             "auth.sessionExpired" => Self::SessionExpired,

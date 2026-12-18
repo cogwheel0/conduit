@@ -86,11 +86,24 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
+    final router = _container.read(tailscaleRouterProvider);
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
-      return const TailscaleWebViewProxyDto(enabled: false);
+      // What needs the node goes to a loopback port nothing listens on, so
+      // the window fails to load it rather than reach it on the ordinary
+      // network (#1860).
+      final refused = router.webViewRefusedDomains();
+      if (refused.isEmpty) return const TailscaleWebViewProxyDto();
+      return TailscaleWebViewProxyDto(
+        enabled: true,
+        port: kRefusingLoopbackPort,
+        matchDomains: [
+          for (final domain in refused)
+            domain.startsWith('*.') ? domain.substring(1) : domain,
+        ],
+        excludedDomains: router.webViewExcludedDomains(),
+      );
     }
 
-    final router = _container.read(tailscaleRouterProvider);
     final targetUri = request.targetUrl != null
         ? Uri.tryParse(request.targetUrl!.trim())
         : null;

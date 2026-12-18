@@ -35,6 +35,8 @@ import 'package:conduit_core/features/chat/services/request_completion_runner.da
     show chatRequestCompletionRunnerProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReadyProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
@@ -569,6 +571,11 @@ void holdCoreSession(ProviderContainer container) {
   // alone. Nothing else drains the outbox then: an op that failed as the
   // connection went would wait for the next send.
   container.listen<bool>(isOnlineProvider, (previous, next) {
+    if (previous == false && next) unawaited(_drainAfterReconnect(container));
+  });
+  // So does inbuilt Tailscale becoming ready: a send refused while it was not
+  // waits in the outbox (#1860).
+  container.listen<bool>(tailscaleReadyProvider, (previous, next) {
     if (previous == false && next) unawaited(_drainAfterReconnect(container));
   });
 }

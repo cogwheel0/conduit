@@ -6,6 +6,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleReadyProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/connectivity_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -202,6 +205,61 @@ void main() {
     });
   }
 
+  // #1860: a server that must go through Tailscale, while the node is not
+  // ready: every probe is refused before it leaves the device.
+  test('a server refused until Tailscale connects is probed about every 2 '
+      'minutes, and again the moment Tailscale is ready', () {
+    fakeAsync((async) {
+      final server = _RefusedServer();
+      final dio = Dio()..httpClientAdapter = server;
+      final network = _Network();
+      addTearDown(network.dispose);
+      final ready = NotifierProvider<_Flag, bool>(_Flag.new);
+      final container = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith(
+            (_) async => const ServerConfig(
+              id: 'server',
+              name: 'Server',
+              url: 'https://server.example',
+            ),
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          tailscaleReadyProvider.overrideWith((ref) => ref.watch(ready)),
+        ],
+      );
+      addTearDown(container.dispose);
+      unawaited(container.read(activeServerProvider.future));
+      async.flushMicrotasks();
+      final serviceProvider = Provider<ConnectivityService>((ref) {
+        final service = ConnectivityService(
+          dio,
+          ref,
+          network,
+          false,
+          FakeAppLifecycle(),
+        );
+        ref.onDispose(service.dispose);
+        return service;
+      });
+      final service = container.listen(serviceProvider, (_, _) {}).read();
+      async.elapse(const Duration(seconds: 10));
+      check(server.probes).equals(3);
+      check(service.currentStatus).equals(ConnectivityStatus.offline);
+
+      // Refused, nothing spins: the next probe is the rhythm's.
+      async.elapse(const Duration(seconds: 85));
+      check(server.probes).equals(3);
+      async.elapse(const Duration(seconds: 60));
+      check(server.probes).equals(4);
+
+      // Long before the rhythm's next probe, two minutes away.
+      container.read(ready.notifier).value = true;
+      async.elapse(const Duration(seconds: 1));
+      check(server.probes).equals(5);
+    });
+  });
+
   test('once nothing waits to be sent, the server is probed about every 2 '
       'minutes again', () {
     fakeAsync((async) {
@@ -240,6 +298,35 @@ void main() {
       check(server.probes).equals(4);
     });
   });
+}
+
+/// A server that must go through Tailscale while the node is not ready:
+/// each probe is refused before it is sent.
+final class _RefusedServer implements HttpClientAdapter {
+  int probes = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    probes += 1;
+    throw DioException(
+      requestOptions: options,
+      error: const TailscaleRouteRefused(TailscaleRefusalReason.starting),
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _Flag extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  set value(bool next) => state = next;
 }
 
 /// Spreads nothing: every probe comes at its rhythm's exact time.

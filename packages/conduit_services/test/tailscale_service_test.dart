@@ -162,9 +162,20 @@ void main() {
     expect(received, snapshots);
     check(disconnected.status.state).equals('disabled');
 
+    // Off, the server saved as Always is sent nowhere instead of on the
+    // ordinary network (#1860); the tailnet is left to the system app.
     final proxyAfterDisconnect = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
     );
-    check(proxyAfterDisconnect.enabled).isFalse();
+    check(proxyAfterDisconnect.enabled).isTrue();
+    check(proxyAfterDisconnect.port).equals(kRefusingLoopbackPort);
+    check(proxyAfterDisconnect.username).isEmpty();
+    check(proxyAfterDisconnect.matchDomains).deepEquals(['ai.internal.lan']);
+
+    TailscaleRouter.instance.setServerOverrides(const []);
+    final nothingRefused = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
+    );
+    check(nothingRefused.enabled).isFalse();
   });
 }
