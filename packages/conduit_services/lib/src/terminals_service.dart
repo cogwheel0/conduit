@@ -649,6 +649,15 @@ final class TerminalsService {
     final session = _session();
     final h = _handle(request.handle);
     const scripts = <String>[terminalPreviewNavigationScript];
+    // Before a preview already open: one opened while the server's version
+    // was unknown, or before its upgrade, would show the refusal as a page.
+    if (h.server.isSystem &&
+        !_container.read(systemTerminalPortProxyProvider)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'the server opens a machine\'s ports only in its browser',
+      );
+    }
     final existing = h.previews[request.port];
     if (existing != null) {
       return TerminalPreview(url: existing.entryUrl, scripts: scripts);

@@ -23,6 +23,7 @@ import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'support/fake_terminal_server.dart';
+import 'support/live_port_preview.dart';
 import '../../../packages/conduit_services/test/support/local_owui.dart';
 import 'support/runtime.dart';
 import '../../../packages/conduit_services/test/support/window.dart';
@@ -3432,42 +3433,12 @@ void main() {
             ),
           );
 
-          // The preview lands on the page asked for; a request with Open
-          // WebUI's proxy prefix in it loses the prefix.
-          final preview = await terminals.previewPort(
+          await expectLivePortPreview(
+            terminals,
             TerminalPortRef(handle: handle, port: 5173),
+            version: (await servers.status()).version,
+            api: runtime.container.read(apiServiceProvider)!,
           );
-          expect(preview.scripts, isNotEmpty);
-          final client = HttpClient();
-          addTearDown(() => client.close(force: true));
-          final entry = Uri.parse(preview.url);
-          final first = await client.getUrl(
-            entry.replace(queryParameters: <String, String>{'to': '/about'}),
-          );
-          first.followRedirects = false;
-          final keyed = await first.close();
-          expect(keyed.headers.value('location'), '/about');
-          final cookie = keyed.cookies.single;
-          await keyed.drain<void>();
-          final about = await client.getUrl(entry.replace(path: '/about'));
-          about.cookies.add(cookie);
-          final shown = await about.close();
-          expect(
-            await utf8.decoder.bind(shown).join(),
-            contains('About the Log'),
-          );
-          // Open WebUI 0.13.5 serves its terminals as machines.
-          final machines = await runtime.container
-              .read(apiServiceProvider)!
-              .servesMachines();
-          final root = machines == true ? 'machines' : 'terminals';
-          final style = await client.getUrl(
-            entry.replace(path: '/api/v1/$root/buildbox/proxy/5173/style.css'),
-          );
-          style.cookies.add(cookie);
-          final css = await style.close();
-          expect(css.statusCode, HttpStatus.ok);
-          expect(await utf8.decoder.bind(css).join(), contains('font:'));
 
           await terminals.detach(handle);
           final before = count;
