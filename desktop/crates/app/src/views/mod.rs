@@ -56,6 +56,8 @@ pub mod sidebar_keys;
 pub mod sidebar_model;
 pub mod sign_in;
 pub mod status;
+#[cfg(test)]
+mod tailscale_always_tests;
 pub mod tasks;
 pub mod terminal;
 pub mod toasts;

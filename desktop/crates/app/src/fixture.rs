@@ -654,6 +654,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
             is_version_supported: true,
             max_supported_version: "0.13.2".into(),
             error_code: None,
+            error_args: Default::default(),
         })
     });
     let speech = {

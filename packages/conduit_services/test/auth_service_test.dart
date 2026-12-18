@@ -13,7 +13,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kTailscaleNotConnectedMessage;
+    show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
@@ -376,6 +376,28 @@ void main() {
       container.invalidate(authStateManagerProvider);
       await container.read(authStateManagerProvider.future);
       check((await auth.status()).errorCode).equals(code);
+    });
+  }
+
+  // A sign-in refused for a server set to Always says which refusal, so a
+  // build without the Tailscale library is told as one.
+  for (final (error, args) in [
+    (kTailscaleNotConnectedMessage, {'routing': 'always'}),
+    (
+      kTailscaleNotInBuildMessage,
+      {'routing': 'always', 'reason': 'notInBuild'},
+    ),
+  ]) {
+    test('a sign-in refused with "$error" carries $args', () async {
+      manager.built = AuthState(status: AuthStatus.error, error: error);
+      container.invalidate(authStateManagerProvider);
+      await container.read(authStateManagerProvider.future);
+      check(await auth.status())
+        ..has(
+          (it) => it.errorCode,
+          'errorCode',
+        ).equals(ConduitErrorCodes.tailscaleNotConnected)
+        ..has((it) => it.errorArgs, 'errorArgs').deepEquals(args);
     });
   }
 

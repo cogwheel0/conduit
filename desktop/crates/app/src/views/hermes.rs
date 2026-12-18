@@ -520,6 +520,7 @@ mod tests {
     use serde_json::json;
 
     use super::HermesView;
+    use crate::l10n::ActiveL10n as _;
     use crate::stores::Stores;
     use crate::stores::rpc::fake::FakeDaemon;
 
@@ -567,5 +568,47 @@ mod tests {
         let calls = daemon.calls::<methods::HermesSignIn>();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["connection"], "0a1b2c3d:7");
+    }
+
+    /// Test, for a server set to Always use Tailscale while Tailscale isn't
+    /// connected, says so: `hermes.test` fails with the refusal.
+    #[gpui_kit::test]
+    fn test_says_why_a_server_set_to_always_was_not_reached(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesSettings>(
+            serde_json::from_value::<HermesSettings>(json!({
+                "baseUrl": "https://agent.internal.lan:8642", "mode": "responses",
+                "tailscaleRouting": "always",
+            }))
+            .unwrap(),
+        );
+        daemon.once::<methods::HermesTest>(Err(conduit_daemon::RpcError {
+            code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+            args: [("reason", "notInBuild"), ("routing", "always")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            debug_message: None,
+            retryable: true,
+        }));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| HermesView::new(stores, true, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.base_url.update(cx, |i, cx| {
+                i.set_value("https://agent.internal.lan:8642", window, cx)
+            });
+            v.test(window, cx);
+        });
+        vcx.run_until_parked();
+        let words = vcx.update(|_, cx| cx.l10n().tailscale_always_not_in_build());
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error.as_deref(), Some(words.as_str()))
+        });
     }
 }

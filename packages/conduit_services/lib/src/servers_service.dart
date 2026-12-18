@@ -901,6 +901,7 @@ final class ServersService {
           error,
           other: ConduitErrorCodes.connectionFailed,
         ),
+        errorArgs: failureArgsOf(error),
         maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
       );
 

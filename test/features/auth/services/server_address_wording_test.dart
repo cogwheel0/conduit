@@ -41,6 +41,10 @@ void main() {
     ServerAddressProblem.mutualTlsConnectionClosed: (l) =>
         l.mutualTlsConnectionClosed,
     ServerAddressProblem.unreachable: (l) => l.couldNotConnectGeneric,
+    ServerAddressProblem.tailscaleAlwaysNotConnected: (l) =>
+        l.tailscaleAlwaysNotConnected,
+    ServerAddressProblem.tailscaleAlwaysNotInBuild: (l) =>
+        l.tailscaleAlwaysNotInBuild,
     ServerAddressProblem.notOpenWebUi: (l) => l.serverNotOpenWebUI,
     ServerAddressProblem.serverUnavailable: (l) => l.serverErrorUnavailable,
     ServerAddressProblem.serverError: (l) => l.serverErrorGeneric,
