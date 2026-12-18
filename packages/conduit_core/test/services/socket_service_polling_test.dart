@@ -67,7 +67,11 @@ void main() {
     test('a session the server forgets is replaced by a new one, signed in '
         'with the token renewed meanwhile', () async {
       final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
-      final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+      final renewed = sessionToken(
+        user: 'user-1',
+        session: 'session-a',
+        exp: 2,
+      );
       final service = SocketService(
         serverConfig: _config(server),
         authToken: opened,

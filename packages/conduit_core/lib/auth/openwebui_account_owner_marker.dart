@@ -56,8 +56,8 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
       }
       return (
         tokenFingerprint: tokenFingerprint,
-        sessionFingerprint: sessionFingerprint is String &&
-                sessionFingerprint.isNotEmpty
+        sessionFingerprint:
+            sessionFingerprint is String && sessionFingerprint.isNotEmpty
             ? sessionFingerprint
             : null,
         userId: userId,

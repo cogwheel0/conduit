@@ -57,8 +57,8 @@ void main() {
     check(sameOpenWebUiSession(null, legacy)).isFalse();
   });
 
-  test('within a session a token issued earlier never replaces a later one',
-      () {
+  test('within a session a token issued earlier never replaces one issued '
+      'later', () {
     final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
     final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
     check(openWebUiTokenReplaces(first, renewed)).isTrue();
@@ -126,12 +126,19 @@ void main() {
       sessionToken(user: 'user-1', session: 'session-a'),
       legacyToken(user: 'user-1'),
     ]) {
-      await store.write(
-        'server-1',
-        openWebUiAccountOwnerMarker(token: token, userId: 'user-1')!,
+      final marker = openWebUiAccountOwnerMarker(
+        token: token,
+        userId: 'user-1',
+      )!;
+      // What Hermes keys its saved continuation proof on, and revokes it
+      // under: the token's own digest, as before.
+      check(
+        marker.tokenFingerprint,
+      ).equals(sha256.convert(utf8.encode(token)).toString());
+      await store.write('server-1', marker);
+      final key = PreferencesStore.keys().singleWhere(
+        (k) => k.startsWith(PreferenceKeys.openWebUiAccountOwnerPrefix),
       );
-      final key = PreferencesStore.keys()
-          .singleWhere((k) => k.startsWith(PreferenceKeys.openWebUiAccountOwnerPrefix));
       check(
         _baseOwnerMarkerMatches(
           PreferencesStore.getString(key),
@@ -149,9 +156,10 @@ void main() {
 /// account's database on a cold start, so a profile this build wrote must
 /// still pass it.
 bool _baseOwnerMarkerMatches(
-  String? encoded,
-  {required String token, required String userId}
-) {
+  String? encoded, {
+  required String token,
+  required String userId,
+}) {
   if (encoded == null || encoded.isEmpty) return false;
   final decoded = jsonDecode(encoded);
   if (decoded is! Map || decoded['version'] != 1) return false;

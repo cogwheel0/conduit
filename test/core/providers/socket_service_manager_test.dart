@@ -346,14 +346,15 @@ void main() {
 
       // No socket yet: the build that is waiting makes it.
       final renewed = _sessionToken('session-a', 2);
-      harness.setAuth(
-        container,
-        (authenticated: true, token: renewed, epoch: epoch),
-      );
+      harness.setAuth(container, (
+        authenticated: true,
+        token: renewed,
+        epoch: epoch,
+      ));
       pendingServer.complete(serverA);
-      final service =
-          await container.read(socketServiceManagerProvider.future)
-              as _TestSocketService;
+      final service = await container.read(
+        socketServiceManagerProvider.future,
+      ) as _TestSocketService;
       check(service.authToken).equals(renewed);
 
       // A socket exists: a rebuild that waits while a renewal lands keeps
@@ -361,10 +362,11 @@ void main() {
       container.invalidate(socketServiceManagerProvider);
       final rebuilding = container.read(socketServiceManagerProvider.future);
       final again = _sessionToken('session-a', 3);
-      harness.setAuth(
-        container,
-        (authenticated: true, token: again, epoch: epoch),
-      );
+      harness.setAuth(container, (
+        authenticated: true,
+        token: again,
+        epoch: epoch,
+      ));
       check(await rebuilding).identicalTo(service);
 
       check(harness.services).deepEquals(<_TestSocketService>[service]);

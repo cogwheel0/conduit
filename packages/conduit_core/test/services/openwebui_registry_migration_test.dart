@@ -220,10 +220,10 @@ void main() {
       const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
       for (final id in ['active', 'owner']) {
         await markers.write(id, (
-        tokenFingerprint: 'fp-$id',
-        sessionFingerprint: null,
-        userId: 'user-1',
-      ));
+          tokenFingerprint: 'fp-$id',
+          sessionFingerprint: null,
+          userId: 'user-1',
+        ));
       }
       secureStore.heldReads.add(_credentialsKey);
       final storage = newStorage();

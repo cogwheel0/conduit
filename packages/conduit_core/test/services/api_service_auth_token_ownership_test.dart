@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/auth/api_auth_interceptor.dart' show AuthFailureKind;
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';

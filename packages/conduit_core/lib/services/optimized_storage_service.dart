@@ -5683,9 +5683,7 @@ class OptimizedStorageService {
     required String? held,
     required bool live,
   }) {
-    if (token == null ||
-        token.isEmpty ||
-        !sameOpenWebUiSession(held, token)) {
+    if (token == null || token.isEmpty || !sameOpenWebUiSession(held, token)) {
       return false;
     }
     if (server == null || id == null) return live;
