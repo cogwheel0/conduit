@@ -1,28 +1,27 @@
-import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 
 /// [ranges] (CIDR blocks such as `100.64.0.0/10`) with each address in
 /// [hosts] that falls inside one cut out, as the fewest blocks that still
 /// cover the rest: an address costs one block per bit below its range's
 /// prefix (22 in `100.64.0.0/10`, 80 in a `/48`). Hosts that are names, or
-/// outside every range, change nothing.
+/// outside every range, change nothing. Addresses are read and written in
+/// Dart ([tailscaleAddressBytes]), the same on every OS.
 List<String> addressRangesWithout(List<String> ranges, Iterable<String> hosts) {
-  final addresses = [for (final host in hosts) ?InternetAddress.tryParse(host)];
+  final addresses = [for (final host in hosts) ?tailscaleAddressBytes(host)];
   return [for (final range in ranges) ..._rangeWithout(range, addresses)];
 }
 
-Iterable<String> _rangeWithout(
-  String range,
-  List<InternetAddress> addresses,
-) sync* {
+Iterable<String> _rangeWithout(String range, List<List<int>> addresses) sync* {
   final [base, prefix] = range.split('/');
-  final block = InternetAddress(base);
-  final bits = block.rawAddress.length * 8;
+  final block = tailscaleAddressBytes(base)!;
+  final bits = block.length * 8;
   final cut = [
     for (final address in addresses)
-      if (address.type == block.type) _valueOf(address.rawAddress),
+      if (address.length == block.length) _valueOf(address),
   ];
-  yield* _split(_valueOf(block.rawAddress), int.parse(prefix), bits, cut);
+  yield* _split(_valueOf(block), int.parse(prefix), bits, cut);
 }
 
 Iterable<String> _split(
@@ -57,5 +56,5 @@ String _format(BigInt value, int bits) {
     bytes[i] = (rest & BigInt.from(0xff)).toInt();
     rest >>= 8;
   }
-  return InternetAddress.fromRawAddress(bytes).address;
+  return tailscaleAddressText(bytes);
 }

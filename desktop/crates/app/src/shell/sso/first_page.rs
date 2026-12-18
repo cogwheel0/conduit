@@ -1,32 +1,83 @@
 //! Whether a sign-in window reloads its first page when its Tailscale web
-//! view rule changes (#1860).
+//! view rule changes.
 
 use conduit_protocol::TailscaleWebViewProxyDto;
 
-/// Whether a window still on its first page, `target`, loads it again once
-/// `next` is its proxy rule (none: the system routes it). One that opened
-/// without a rule tried that page directly, so it loads it again once a
-/// proxy carries it. One whose rule refused it (#1860: no credentials, a
-/// port nothing listens on) was kept from it, so it loads it again once a
-/// proxy carries it, or no rule refuses it any more: none at all, or one
-/// that refuses only other hosts (a server set to Always). A window that
-/// went on (to a sign-in provider, say) keeps its page.
-pub(super) fn loads_first_page_again(
+/// What a sign-in window's web view has: the rule attached to it (none:
+/// the system routes it), and whether its first page is kept from it, by
+/// a rule that refuses it (no credentials, a port nothing listens on) or
+/// by a rule that could not be attached.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Shown {
+    pub rule: Option<TailscaleWebViewProxyDto>,
+    pub kept_off: bool,
+}
+
+impl Shown {
+    /// A window that opened with `rule`, `attached` to its web view or not.
+    /// One that opened with no rule loaded its page directly; one whose rule
+    /// could not be attached has no rule and has not loaded its page.
+    pub fn opened(rule: Option<TailscaleWebViewProxyDto>, attached: bool) -> Self {
+        if !attached {
+            return Self {
+                rule: None,
+                kept_off: true,
+            };
+        }
+        let kept_off = rule.as_ref().is_some_and(|rule| !carries(rule));
+        Self { rule, kept_off }
+    }
+
+    /// Whether `next`, a rule just fetched, is to be attached: it differs
+    /// from the one attached, or the first page is still kept off.
+    pub fn takes(&self, next: Option<&TailscaleWebViewProxyDto>) -> bool {
+        self.kept_off || self.rule.as_ref() != next
+    }
+
+    /// Whether a window still on its first page, `target`, loads it again
+    /// once `next` is attached. One kept from it loads it once a proxy
+    /// carries it, or no rule refuses it any more: none at all, or one
+    /// that refuses only other hosts (a server set to Always). One that
+    /// loaded it directly loads it again once a proxy carries it. A window
+    /// that went on (to a sign-in provider, say) keeps its page.
+    pub fn loads_again(
+        &self,
+        next: Option<&TailscaleWebViewProxyDto>,
+        at_start: bool,
+        target: &str,
+    ) -> bool {
+        at_start
+            && if self.kept_off {
+                next.is_none_or(|next| carries(next) || !covers(next, target))
+            } else {
+                self.rule.is_none() && next.is_some_and(carries)
+            }
+    }
+
+    /// What the window has once `next` was `attached`, or not: a rule that
+    /// could not be attached leaves the window as it was.
+    pub fn after(&self, next: Option<TailscaleWebViewProxyDto>, attached: bool) -> Self {
+        if !attached {
+            return self.clone();
+        }
+        Self::opened(next, true)
+    }
+}
+
+/// A rule that carries the page through a working proxy.
+fn carries(rule: &TailscaleWebViewProxyDto) -> bool {
+    rule.enabled && rule.port > 0 && !rule.username.is_empty()
+}
+
+/// [`Shown::loads_again`] for a window whose `before` rule was attached.
+#[cfg(test)]
+fn loads_first_page_again(
     before: Option<&TailscaleWebViewProxyDto>,
     next: Option<&TailscaleWebViewProxyDto>,
     at_start: bool,
     target: &str,
 ) -> bool {
-    let carries =
-        |cfg: &TailscaleWebViewProxyDto| cfg.enabled && cfg.port > 0 && !cfg.username.is_empty();
-    at_start
-        && match (before, next) {
-            (None, Some(next)) => carries(next),
-            (Some(before), next) if !carries(before) => {
-                next.is_none_or(|next| carries(next) || !covers(next, target))
-            }
-            _ => false,
-        }
+    Shown::opened(before.cloned(), true).loads_again(next, at_start, target)
 }
 
 /// Whether `rule` applies to `target`'s host, as the web view matches it: a
@@ -72,7 +123,7 @@ mod tests {
         }
     }
 
-    /// #1860: a window whose rule refused its first page loads it again once
+    /// A window whose rule refused its first page loads it again once
     /// the rule becomes a working proxy, as one that opened with no rule
     /// does; a window that went on keeps its page.
     #[test]
@@ -101,8 +152,8 @@ mod tests {
         assert!(!loads_first_page_again(None, Some(&refusing), true, T));
     }
 
-    /// CodeRabbit on #1862: inbuilt Tailscale turned off to use the system
-    /// app's, say. A page a refusing rule kept off loads; one a working
+    /// Inbuilt Tailscale turned off to use the system app's, say. A page a
+    /// refusing rule kept off loads; one a working
     /// proxy carried, or one that never had a rule, is left as it is.
     #[test]
     fn a_first_page_kept_off_by_a_refusing_rule_loads_once_no_rule_is_needed() {
@@ -113,7 +164,7 @@ mod tests {
         assert!(!loads_first_page_again(None, None, true, T));
     }
 
-    /// CodeRabbit on #1862: a refusing rule that still names another server
+    /// A refusing rule that still names another server
     /// (one set to Always) does not keep a page it does not cover from
     /// loading; one that covers the page does, as do its suffixes.
     #[test]
@@ -147,5 +198,28 @@ mod tests {
             true,
             "https://nas.tail1234.ts.net/"
         ));
+    }
+
+    /// A rule that could not be attached is no rule: the page stays kept
+    /// off until a rule is attached, the same one included, that lets it
+    /// load, a working proxy or none.
+    #[test]
+    fn a_rule_that_could_not_be_attached_leaves_the_first_page_pending() {
+        let working = proxy(54321, "u");
+        let refusing = proxy(1, "");
+        let failed = Shown::opened(Some(working.clone()), false);
+        assert!(failed.rule.is_none() && failed.kept_off);
+
+        assert!(failed.takes(Some(&working)));
+        assert!(failed.loads_again(Some(&working), true, T));
+        assert!(failed.loads_again(None, true, T));
+        assert!(!failed.loads_again(Some(&refusing), true, T));
+
+        // Not attached again: still pending.
+        assert!(failed.after(Some(working.clone()), false) == failed);
+        // Attached: a working proxy is no longer taken again.
+        let shown = failed.after(Some(working.clone()), true);
+        assert!(!shown.takes(Some(&working)));
+        assert!(!shown.kept_off);
     }
 }

@@ -105,9 +105,6 @@ void main() {
     check(router.decide(elsewhere)).isA<TailscaleDirectRoute>();
   });
 
-  // Pullfrog on #1862: at launch, a request to a server saved as Always
-  // went out before its list was read. It waits for the lists, and is
-  // decided again when they arrive.
   test('a request naming no routing made while the saved servers load '
       'waits, and takes their route when they arrive', () {
     fakeAsync((time) {
@@ -140,8 +137,6 @@ void main() {
     });
   });
 
-  // The maintainer's call on #1862: the wait ends on the routes known by
-  // then. A list that never loads holds nothing back (#1864).
   test('a request naming no routing still waiting for a list at its '
       'deadline goes on the routes known then', () {
     fakeAsync((time) {
@@ -163,9 +158,6 @@ void main() {
     });
   });
 
-  // Pullfrog on #1862: a server saved as Automatic on another port of a
-  // host whose other server is set to Always keeps its own setting; only a
-  // port no saved server owns is Always too.
   group('an Automatic server beside an Always one on its host', () {
     const host = 'http://192.168.40.7';
     final sibling = Uri.parse('$host:11434/api/tags');
@@ -267,8 +259,8 @@ void main() {
     }
   });
 
-  // CodeRabbit on #1862: with the built-in switch turned off, a tailnet
-  // address set to Automatic is the system Tailscale app's to carry.
+  // With the built-in switch off, a tailnet address set to Automatic is
+  // the system Tailscale app's to carry.
   test('turning the built-in switch off lets what it held go', () {
     fakeAsync((time) {
       final router = TailscaleRouter()
@@ -302,8 +294,6 @@ void main() {
     });
   });
 
-  // Capy on #1862, and the maintainer's call: a list that fails to read
-  // counts as read, and holds nothing back (#1864).
   group('a saved-server list that fails to read', () {
     final own = Uri.parse('https://chat.example.org/api/v1/chats/');
 
@@ -353,9 +343,8 @@ void main() {
       ),
     };
 
-    // CodeRabbit on #1862: Riverpod retries an Exception (not an Error),
-    // and reports the list loading while it waits to: that is a failed
-    // list too.
+    // Riverpod retries an Exception (not an Error), and reports the list
+    // loading while it waits to: that is a failed list too.
     final failures = <String, Object>{
       'an error': StateError('the store is unreadable'),
       'a retried exception': const FormatException('the store is unreadable'),
@@ -393,8 +382,8 @@ void main() {
       }
     }
 
-    // CodeRabbit on #1862: a list being read again (after a save, say)
-    // keeps its last value, which may lack a server just saved as Always.
+    // A list being read again (after a save, say) keeps its last value,
+    // which may lack a server just saved as Always.
     test('a list read again waits like one loading, and once its read has '
         'failed holds nothing back', () {
       fakeAsync((time) {

@@ -510,19 +510,15 @@ final class TailscaleRouter {
 
   /// RFC 6598 CGNAT range (`100.64.0.0/10`) used by Tailscale IPv4 addresses.
   static bool isTailscaleIpv4(String rawHost) {
-    final addr = InternetAddress.tryParse(tailscaleHostKey(rawHost));
-    if (addr == null || addr.type != InternetAddressType.IPv4) return false;
-    final bytes = addr.rawAddress;
-    if (bytes.length != 4) return false;
+    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    if (bytes == null || bytes.length != 4) return false;
     return bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
   }
 
   /// Tailscale IPv6 ULA range (`fd7a:115c:a1e0::/48`).
   static bool isTailscaleIpv6(String rawHost) {
-    final addr = InternetAddress.tryParse(tailscaleHostKey(rawHost));
-    if (addr == null || addr.type != InternetAddressType.IPv6) return false;
-    final bytes = addr.rawAddress;
-    if (bytes.length != 16) return false;
+    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    if (bytes == null || bytes.length != 16) return false;
     return bytes[0] == 0xfd &&
         bytes[1] == 0x7a &&
         bytes[2] == 0x11 &&
@@ -540,8 +536,11 @@ final class TailscaleRouter {
         host == '0.0.0.0') {
       return true;
     }
-    final addr = InternetAddress.tryParse(host);
-    return addr?.isLoopback ?? false;
+    final bytes = tailscaleAddressBytes(host);
+    if (bytes == null) return false;
+    return bytes.length == 4
+        ? bytes[0] == 127
+        : bytes.take(15).every((byte) => byte == 0) && bytes[15] == 1;
   }
 }
 

@@ -92,7 +92,7 @@ pub fn with_current_rule<T: 'static>(
 /// one that connects after the window opened has a proxy to give it.
 pub fn follow(
     target_url: String,
-    applied: Option<TailscaleWebViewProxyDto>,
+    shown: super::Shown,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
 ) {
     let Some(store) = cx
@@ -101,7 +101,7 @@ pub fn follow(
     else {
         return;
     };
-    let applied = std::rc::Rc::new(std::cell::RefCell::new(applied));
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(shown));
     // Lookups answered out of order: only the newest one's answer counts.
     let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
     cx.observe(&store, move |_, _, cx| {
@@ -111,7 +111,7 @@ pub fn follow(
         let ticket = asked.get() + 1;
         asked.set(ticket);
         let asked = asked.clone();
-        let applied = applied.clone();
+        let shown = shown.clone();
         let target = target_url.clone();
         cx.spawn(
             async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
@@ -122,12 +122,12 @@ pub fn follow(
                 let Ok(next) = fetching.await else {
                     return;
                 };
-                if asked.get() != ticket || *applied.borrow() == next {
+                if asked.get() != ticket || !shown.borrow().takes(next.as_ref()) {
                     return;
                 }
-                let before = applied.borrow().clone();
+                let before = shown.borrow().clone();
                 let attached = webview.update(cx, |webview, _| {
-                    // A rule not attached keeps the one before, and is
+                    // A rule not attached keeps what the window had, and is
                     // asked for again at the next change.
                     let attached = match next.as_ref() {
                         Some(cfg) => apply(webview.raw(), cfg),
@@ -140,26 +140,39 @@ pub fn follow(
                         .raw()
                         .url()
                         .is_ok_and(|url| url.is_empty() || url == "about:blank" || url == target);
-                    if attached
-                        && super::loads_first_page_again(
-                            before.as_ref(),
-                            next.as_ref(),
-                            at_start,
-                            &target,
-                        )
-                    {
+                    if attached && before.loads_again(next.as_ref(), at_start, &target) {
                         let _ = webview.raw().load_url(&target);
                     }
                     attached
                 });
-                if matches!(attached, Ok(true)) {
-                    *applied.borrow_mut() = next;
+                if let Ok(attached) = attached {
+                    *shown.borrow_mut() = before.after(next, attached);
                 }
             },
         )
         .detach();
     })
     .detach();
+}
+
+/// Attaches a window's first `rule` and loads `target` under it, when it
+/// could be attached, and says what the window has. A window with no rule
+/// loads its page from the builder already.
+pub fn open_first_page(
+    webview: &wry::WebView,
+    rule: Option<&TailscaleWebViewProxyDto>,
+    target: &str,
+) -> super::Shown {
+    let Some(rule) = rule else {
+        return super::Shown::opened(None, true);
+    };
+    let attached = apply(webview, rule);
+    if attached {
+        let _ = webview.load_url(target);
+    } else {
+        log::error!("sso: the Tailscale rule could not be attached");
+    }
+    super::Shown::opened(Some(rule.clone()), attached)
 }
 
 /// Takes every proxy off `webview`'s data store: it goes as the
@@ -287,9 +300,8 @@ mod tests {
         }
     }
 
-    /// CodeRabbit on #1862: a `tailscale.changed` that reaches the app while
-    /// a sign-in window's rule is being asked for may leave that rule stale.
-    /// The rule is asked for again, and the window opens under the newest.
+    /// A `tailscale.changed` that reaches the app while a window's rule is
+    /// being asked for may leave that rule stale.
     #[gpui_kit::test]
     fn a_change_while_the_rule_is_asked_for_asks_again_before_the_window_opens(
         cx: &mut TestAppContext,

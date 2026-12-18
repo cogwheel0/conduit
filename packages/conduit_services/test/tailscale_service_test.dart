@@ -193,9 +193,9 @@ void main() {
     check(nothingRefused.enabled).isFalse();
   });
 
-  // CodeRabbit on #1862: a sign-in window's rule, asked for while a saved
-  // list is still loading, would name none of its servers: the daemon waits
-  // for the list, as a request does, then answers from what it knows.
+  // A sign-in window's rule, asked for while a saved list is still loading,
+  // would name none of its servers: the daemon waits for the list, as a
+  // request does, then answers from what it knows.
   group('a web view rule asked for while the saved servers load', () {
     late Completer<List<ServerConfig>> saved;
     late TailscaleService service;
@@ -260,8 +260,8 @@ void main() {
       });
     });
 
-    // CodeRabbit on #1862: an open sign-in window follows tailscale.changed;
-    // a saved server's routing changing must reach it too.
+    // An open sign-in window follows tailscale.changed, so a saved
+    // server's routing changing must reach it there.
     test('the saved servers changing is told as a Tailscale change', () {
       fakeAsync((time) {
         start(time);
@@ -280,8 +280,6 @@ void main() {
       });
     });
 
-    // CodeRabbit on #1862: the node may connect while the rule waits; the
-    // rule given is the one for the node as it is then.
     test('a node that connects during the wait gets its working rule', () {
       fakeAsync((time) {
         start(time);
@@ -310,8 +308,6 @@ void main() {
       });
     });
 
-    // CodeRabbit on #1862: the rule after the wait names what goes through
-    // the node then, a tailnet address the node doesn't list included.
     test('names a tailnet address through a connected node when a list is '
         'still loading at the end of the wait', () {
       fakeAsync((time) {
@@ -345,8 +341,6 @@ void main() {
       });
     });
 
-    // The maintainer's call on #1862: a list that never loads holds
-    // nothing back (#1864).
     test('answers from what it knows when they are still loading at the '
         'end of the wait', () {
       fakeAsync((time) {

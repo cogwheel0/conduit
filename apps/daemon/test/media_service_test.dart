@@ -822,8 +822,8 @@ void main() {
       expect(seen, isEmpty);
     });
 
-    // CodeRabbit on #1862: the node reaches what it is asked, unvetted; a
-    // link names any port on another account's server.
+    // The node reaches what it is asked, unvetted, and a link can name any
+    // port on another account's server.
     test('another account\'s server saved as Always is not fetched through '
         'the node, nor direct', () async {
       tailscale.setServerOverrides([
@@ -871,8 +871,6 @@ void main() {
       expect(got.bytes, _png);
     });
 
-    // CodeRabbit on #1862: once a request has waited for saved-server lists
-    // still loading, it goes on the routes known then; a picture too.
     test('a picture asked for while a saved-server list loads goes once the '
         'wait is over', () {
       fakeAsync((time) {

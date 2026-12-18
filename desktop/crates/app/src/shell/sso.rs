@@ -431,7 +431,7 @@ mod macos {
 
     use super::*;
 
-    pub(super) use super::first_page::loads_first_page_again;
+    pub(super) use super::first_page::Shown;
 
     mod tailscale_proxy;
 
@@ -526,14 +526,12 @@ mod macos {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
-                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    if tailscale_proxy::apply(webview.raw(), cfg) {
-                        let _ = webview.raw().load_url(&start);
-                    } else {
-                        log::error!("sso: the Tailscale rule could not be attached");
-                    }
-                }
-                tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
+                let shown = tailscale_proxy::open_first_page(
+                    webview.raw(),
+                    tailscale_proxy_cfg.as_ref(),
+                    &start,
+                );
+                tailscale_proxy::follow(start.clone(), shown, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -741,14 +739,12 @@ mod macos {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
-                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    if tailscale_proxy::apply(webview.raw(), cfg) {
-                        let _ = webview.raw().load_url(&start);
-                    } else {
-                        log::error!("sso: the Tailscale rule could not be attached");
-                    }
-                }
-                tailscale_proxy::follow(start.clone(), tailscale_proxy_cfg.clone(), cx);
+                let shown = tailscale_proxy::open_first_page(
+                    webview.raw(),
+                    tailscale_proxy_cfg.as_ref(),
+                    &start,
+                );
+                tailscale_proxy::follow(start.clone(), shown, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -930,14 +926,12 @@ mod macos {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
                 crate::shell::web_media::guard(webview.raw());
-                if let Some(cfg) = tailscale_proxy_cfg.as_ref() {
-                    if tailscale_proxy::apply(webview.raw(), cfg) {
-                        let _ = webview.raw().load_url(&plan.login_url);
-                    } else {
-                        log::error!("sso: the Tailscale rule could not be attached");
-                    }
-                }
-                tailscale_proxy::follow(plan.login_url.clone(), tailscale_proxy_cfg.clone(), cx);
+                let shown = tailscale_proxy::open_first_page(
+                    webview.raw(),
+                    tailscale_proxy_cfg.as_ref(),
+                    &plan.login_url,
+                );
+                tailscale_proxy::follow(plan.login_url.clone(), shown, cx);
                 webview
             });
             cx.new(|_| SsoWindow {

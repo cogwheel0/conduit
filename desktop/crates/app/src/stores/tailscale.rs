@@ -298,9 +298,8 @@ mod tests {
         assert!(store.read_with(cx, |s, _| !s.busy && s.snapshot.status.state == "connected"));
     }
 
-    /// CodeRabbit on #1862: the daemon answers a window's rule after waiting
-    /// up to ten seconds for saved-server lists still loading; the window
-    /// waits that long and more, so a rule that comes is never missed.
+    /// The daemon answers a window's rule after waiting up to ten seconds
+    /// for saved-server lists still loading.
     #[gpui_kit::test]
     fn a_rule_the_daemon_answers_after_its_wait_for_the_lists_is_taken(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();

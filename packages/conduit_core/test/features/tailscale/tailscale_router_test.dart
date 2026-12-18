@@ -424,8 +424,6 @@ void main() {
         });
       });
 
-      // CodeRabbit on #1862: a closed client refuses a new open before any
-      // wait, as dart:io's does.
       test('after a close, a new open fails at once, without a wait', () {
         fakeAsync((time) {
           final router = notReady(TailscaleConnectionState.starting);
@@ -543,8 +541,8 @@ void main() {
     check(router.webViewRefusedDomains()).isEmpty();
   });
 
-  // Capy on #1862: a server saved as Direct only on a Tailscale address is
-  // sent direct by the app; Android's web view must not refuse it either.
+  // The app sends a server saved as Direct only on a Tailscale address
+  // direct; Android's web view must not refuse it either.
   test('Android\'s refused ranges leave out a Direct only server\'s '
       'address, and keep the rest of the tailnet refused', () {
     final router = TailscaleRouter()
@@ -737,9 +735,9 @@ void main() {
       }
     });
 
-    // The maintainer's call on #1860 (Capy on #1862): a web view rule names
-    // a host, not a port, so on a host shared by an Always server and a
-    // Direct only one, Always wins there; requests keep each server's own.
+    // A web view rule names a host, not a port, so on a host shared by an
+    // Always server and a Direct only one, Always wins there; requests keep
+    // each server's own.
     test('on a host shared by Always and Direct only, requests keep each '
         'server\'s own route and web views refuse the host', () {
       router.setServerOverrides([
@@ -797,8 +795,6 @@ void main() {
           .not((it) => it.contains('100.64.1.5'));
     });
 
-    // CodeRabbit on #1862: one host written two ways is one host, for a
-    // server set to Always on every port and for one saved beside it.
     final spellings = <String, (String saved, String asked)>{
       'IPv6, compressed then expanded': (
         'http://[fd7a:115c:a1e0::20]:8080',
