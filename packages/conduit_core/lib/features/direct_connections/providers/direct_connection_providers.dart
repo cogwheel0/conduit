@@ -342,7 +342,7 @@ final openWebUiDirectIdentityKeyProvider = directDeviceTrustKeyProvider;
 final openWebUiDirectConnectionStoreProvider =
     Provider<OpenWebUiDirectConnectionStore?>((ref) {
       final isAuthenticated = ref.watch(isAuthenticatedProvider2);
-      final token = ref.watch(authTokenProvider3);
+      final token = ref.watch(openWebUiSessionKeyProvider);
       final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
       // Recreate the store on same-server session transitions so late reads
       // can be rejected by object identity even when the API instance survives.

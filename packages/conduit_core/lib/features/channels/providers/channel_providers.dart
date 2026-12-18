@@ -21,7 +21,7 @@ class ChannelsList extends _$ChannelsList {
   @override
   Future<List<Channel>> build() async {
     final api = ref.watch(apiServiceProvider);
-    final token = ref.watch(authTokenProvider3);
+    final token = ref.watch(openWebUiSessionKeyProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     if (api == null) return [];
     final generation = _beginRequest();
@@ -66,7 +66,7 @@ class ChannelsList extends _$ChannelsList {
     if (!ref.mounted ||
         generation != _requestGeneration ||
         !identical(ref.read(apiServiceProvider), api) ||
-        ref.read(authTokenProvider3) != token ||
+        ref.read(openWebUiSessionKeyProvider) != token ||
         !identical(
           ref.read(openWebUiAuthSessionEpochProvider),
           authSessionEpoch,
@@ -82,7 +82,7 @@ class ChannelsList extends _$ChannelsList {
 
   Future<void> refresh() async {
     final api = ref.read(apiServiceProvider);
-    final token = ref.read(authTokenProvider3);
+    final token = ref.read(openWebUiSessionKeyProvider);
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     if (api == null) {
       _requestGeneration += 1;

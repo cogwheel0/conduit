@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 /// Why an Open WebUI sign-in failed, read from the message the auth state
 /// manager publishes (`AuthState.error`) or throws for it.
 ///
@@ -119,4 +121,35 @@ JwtTokenProblem? jwtSignInTokenProblem(String? value) {
   }
   if (trimmed.length < 10) return JwtTokenProblem.tooShort;
   return null;
+}
+
+/// Whether [error] is the server refusing a session or a sign-in (401 or
+/// 403), not a connection that failed.
+bool isConfirmedAuthFailure(Object error) {
+  if (error is DioException) {
+    final statusCode = error.response?.statusCode;
+    return statusCode == 401 || statusCode == 403;
+  }
+
+  final text = error.toString();
+  return text.contains('401') ||
+      text.contains('403') ||
+      text.contains('Unauthorized') ||
+      text.contains('Forbidden');
+}
+
+/// What a sign-in whose issued token the server then refused shows.
+String loginValidationMessage(Object error) {
+  if (error is DioException) {
+    final statusCode = error.response?.statusCode;
+    if (statusCode == 401 || statusCode == 403) {
+      return '$statusCode Unauthorized: sign-in token rejected by server';
+    }
+  }
+
+  final text = error.toString();
+  if (text.contains('401') || text.contains('Unauthorized')) {
+    return '401 Unauthorized: sign-in token rejected by server';
+  }
+  return 'Unable to validate sign-in session';
 }

@@ -20,6 +20,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -2385,7 +2386,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _currentPromptCommand == command &&
         _currentPromptCommand.startsWith('\$') &&
         identical(ref.read(apiServiceProvider), api) &&
-        ref.read(authTokenProvider3) == token &&
+        sameOpenWebUiSession(ref.read(authTokenProvider3), token) &&
         _openWebUiSkillsAvailable;
   }
 
@@ -2446,7 +2447,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         if (mounted &&
             !_isDeactivated &&
             identical(ref.read(apiServiceProvider), api) &&
-            ref.read(authTokenProvider3) == token) {
+            sameOpenWebUiSession(ref.read(authTokenProvider3), token)) {
           ref.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
         }
       },

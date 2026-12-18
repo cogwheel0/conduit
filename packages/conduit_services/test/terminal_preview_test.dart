@@ -21,10 +21,15 @@ void main() {
   final asked = <String>[];
   // The Authorization header of every request that reached elsewhere.
   final elsewhereGot = <String?>[];
+  // The Authorization header of every request that reached the port proxy.
+  final upstreamGot = <String?>[];
+  var previewToken = 'preview-secret';
 
   setUp(() async {
     asked.clear();
     elsewhereGot.clear();
+    upstreamGot.clear();
+    previewToken = 'preview-secret';
     elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     elsewhere.listen((request) async {
       elsewhereGot.add(request.headers.value('authorization'));
@@ -34,6 +39,7 @@ void main() {
     upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     upstream.listen((request) async {
       asked.add(request.uri.path);
+      upstreamGot.add(request.headers.value('authorization'));
       await request.drain<void>();
       if (request.uri.path.endsWith('/inside')) {
         request.response
@@ -51,7 +57,7 @@ void main() {
     });
     preview = await PortPreview.start(
       upstream: Uri.parse('http://127.0.0.1:${upstream.port}$prefix/'),
-      token: 'preview-secret',
+      token: () => previewToken,
       key: 'entry-key',
     );
     browser = HttpClient();
@@ -88,9 +94,16 @@ void main() {
     return response;
   }
 
-  test('a page on the port is asked for under the port', () async {
+  test('a page on the port is asked for under the port, with the token as '
+      'it is then', () async {
     expect((await visit('/index.html')).statusCode, HttpStatus.ok);
     expect(asked, <String>['$prefix/index.html']);
+    previewToken = 'renewed-secret';
+    await visit('/index.html');
+    expect(upstreamGot.skip(upstreamGot.length - 2), <String>[
+      'Bearer preview-secret',
+      'Bearer renewed-secret',
+    ]);
   });
 
   test('a redirect goes to the browser, not on with the credential', () async {
@@ -293,7 +306,7 @@ void main() {
         upstream: Uri.parse(
           'http://127.0.0.1:${terminal.port}/api/v1/terminals/box/proxy/5173/',
         ),
-        token: 'terminal-token',
+        token: () => 'terminal-token',
         key: 'visit-key',
         cookies: const {'gate': 'open'},
         headers: const {'x-access': 'harbour'},

@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart' show AsyncValue;
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -175,7 +176,7 @@ Future<void> renewProxySessionInPlace(
     if (!mayCommit() ||
         current == null ||
         current.status != AuthStatus.error ||
-        current.token != kept?.token) {
+        !sameOpenWebUiSession(current.token, kept?.token)) {
       return;
     }
     await authManager.retryConnectionIssue();
