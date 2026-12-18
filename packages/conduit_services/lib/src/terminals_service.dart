@@ -59,7 +59,19 @@ final class _Handle {
   /// (`terminal.watch`): files first, then ports. Empty until watched.
   final List<TerminalEventsWatcher> watchers = <TerminalEventsWatcher>[];
 
+  /// What others opened through this handle and end with it
+  /// ([TerminalsService.whileAttached]): a Computer view's relay.
+  final List<Future<void> Function()> releases = <Future<void> Function()>[];
+
   Future<void> close() async {
+    for (final release in releases) {
+      try {
+        await release();
+      } on Object {
+        // The rest still go.
+      }
+    }
+    releases.clear();
     for (final watcher in watchers) {
       watcher.stop();
     }
@@ -272,23 +284,15 @@ final class TerminalsService {
   }
 
   /// Whether the server's machines still have its port proxy, from the
-  /// server's version once read. On a fresh sign-in nothing may have read
-  /// it yet, and an unknown version keeps the proxy, which Open WebUI 0.14.2
-  /// refuses: so it is read again once.
+  /// server's version read now: the saved config can be older than the
+  /// server (a fresh sign-in has none, and an upgrade changes it), and a
+  /// wrong answer opens a port where 0.14.2 refuses it.
   Future<bool> _systemPortProxy() async {
     try {
       await readSettled(_container, backendConfigProvider.future);
+      await _container.read(backendConfigProvider.notifier).refresh();
     } on Object {
-      // Unknown, then.
-    }
-    final config = _container.read(backendConfigProvider).asData?.value;
-    final active = _container.read(activeServerProvider).asData?.value?.id;
-    if (config?.version == null || config?.serverId != active) {
-      try {
-        await _container.read(backendConfigProvider.notifier).refresh();
-      } on Object {
-        // Still unknown: the proxy answers for itself.
-      }
+      // Unknown, then: the proxy answers for itself.
     }
     return _container.read(systemTerminalPortProxyProvider);
   }
@@ -299,6 +303,16 @@ final class TerminalsService {
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no such terminal handle',
       ));
+
+  /// Ends [release] with [handle]: when it is detached, its account
+  /// changes or the service stops. False, keeping nothing, when the handle
+  /// is gone already.
+  bool whileAttached(String handle, Future<void> Function() release) {
+    final h = _handles[handle.trim()];
+    if (h == null) return false;
+    h.releases.add(release);
+    return true;
+  }
 
   /// The server and scope [handle] names, for the Computer view of its
   /// machine (`computer.*` with a terminal handle).

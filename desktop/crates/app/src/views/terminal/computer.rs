@@ -188,6 +188,28 @@ pub enum Phase {
     Unavailable,
 }
 
+/// Ends a view in the daemon (its relay), not waiting for the answer.
+fn close_remote(rpc: &crate::stores::rpc::Rpc, handle: String) {
+    let call = rpc.call::<methods::ComputerClose>(&ComputerHandleRef { handle });
+    conduit_daemon::runtime::shared().spawn(async move {
+        let _ = call.await;
+    });
+}
+
+/// The window's phase for a view in `state`. A tab the open named was
+/// activated by it, so one still waiting to be taken over could not start
+/// Chrome: activating it again on its own would only loop.
+fn view_phase(state: ComputerViewState, activated: bool) -> Phase {
+    match state {
+        ComputerViewState::Live => Phase::Connecting,
+        ComputerViewState::Empty => Phase::Empty,
+        ComputerViewState::Inactive if activated => Phase::BrowserUnavailable,
+        ComputerViewState::Inactive => Phase::Inactive,
+        ComputerViewState::BrowserUnavailable => Phase::BrowserUnavailable,
+        _ => Phase::Unavailable,
+    }
+}
+
 /// The Computer window open now (one at a time, as mobile's page).
 #[derive(Default)]
 /// Weak: a closed window's viewer (and its stream) must go with it.
@@ -207,6 +229,9 @@ pub struct ComputerWindow {
     /// A pane's listening port to show: the browser tab at it, until another
     /// tab is chosen.
     port: Option<u16>,
+    /// The browser tab last shown live, until it is closed: a pane's window
+    /// opens it again (Reconnect, Retry) without a tab listing.
+    shown: Option<String>,
     status: ComputerStatus,
     surface: ComputerSurfaceKind,
     view: Option<ComputerView>,
@@ -280,44 +305,49 @@ impl ComputerWindow {
         self.audio_available = false;
         self.audio_on = false;
         cx.notify();
-        let call = self
-            .rpc(cx)
-            .call::<methods::ComputerOpen>(&self.target.open(
-                self.surface,
-                tab,
-                new_tab,
-                self.port,
-            ));
-        self._tasks.push(cx.spawn(async move |this, cx| {
+        let request = self
+            .target
+            .open(self.surface, tab, new_tab, self.port, self.shown.clone());
+        let activating = request.tab_id.is_some();
+        let rpc = self.rpc(cx);
+        let call = rpc.call::<methods::ComputerOpen>(&request);
+        // Detached: a view the window will not show (a later open replaced
+        // this one, or the window closed meanwhile) is still ended.
+        cx.spawn(async move |this, cx| {
             let result = call.await;
-            this.update(cx, |w, cx| {
-                if w.generation != generation {
-                    return;
-                }
-                match result {
-                    Ok(view) => w.adopt(view, cx),
-                    Err(e) => {
-                        log::warn!("computer.open: {e}");
-                        w.phase = Phase::Unavailable;
-                        cx.notify();
+            let made = result.as_ref().ok().and_then(|v| v.handle.clone());
+            let shown = this
+                .update(cx, |w, cx| {
+                    if w.generation != generation {
+                        return false;
                     }
-                }
-            })
-            .ok();
-        }));
+                    match result {
+                        Ok(view) => w.adopt(view, activating, cx),
+                        Err(e) => {
+                            log::warn!("computer.open: {e}");
+                            w.phase = Phase::Unavailable;
+                            cx.notify();
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if let (false, Some(handle)) = (shown, made) {
+                close_remote(&rpc, handle);
+            }
+        })
+        .detach();
         if self.surface == ComputerSurfaceKind::Browser {
             self.load_tabs(cx);
         }
     }
 
-    fn adopt(&mut self, view: ComputerView, cx: &mut Context<Self>) {
-        self.phase = match view.state {
-            ComputerViewState::Live => Phase::Connecting,
-            ComputerViewState::Empty => Phase::Empty,
-            ComputerViewState::Inactive => Phase::Inactive,
-            ComputerViewState::BrowserUnavailable => Phase::BrowserUnavailable,
-            _ => Phase::Unavailable,
-        };
+    /// `activated`: the open named its tab, which selecting activates.
+    fn adopt(&mut self, view: ComputerView, activated: bool, cx: &mut Context<Self>) {
+        self.phase = view_phase(view.state, activated);
+        if self.phase == Phase::Connecting && view.tab_id.is_some() {
+            self.shown = view.tab_id.clone();
+        }
         self.url = view.url.clone();
         self.title = view.title.clone();
         self.audio_available = view.audio;
@@ -365,12 +395,7 @@ impl ComputerWindow {
             self.eval("window.computer?.dispose()", cx);
         }
         if let Some(handle) = self.view.take().and_then(|v| v.handle) {
-            let call = self
-                .rpc(cx)
-                .call::<methods::ComputerClose>(&ComputerHandleRef { handle });
-            conduit_daemon::runtime::shared().spawn(async move {
-                let _ = call.await;
-            });
+            close_remote(&self.rpc(cx), handle);
         }
     }
 
@@ -583,6 +608,9 @@ impl ComputerWindow {
                 let closing_shown = self.view.as_ref().and_then(|v| v.tab_id.as_ref()) == Some(id);
                 if closing_shown {
                     self.port = None;
+                }
+                if self.shown.as_ref() == Some(id) {
+                    self.shown = None;
                 }
                 self._tasks.push(cx.spawn(async move |this, cx| {
                     let _ = call.await;
@@ -1274,6 +1302,7 @@ fn open_target(
                 stores: stores.clone(),
                 target: target.clone(),
                 port,
+                shown: None,
                 status,
                 surface: preferred,
                 view: None,
@@ -1313,15 +1342,7 @@ fn open_target(
             // The relay goes with the window.
             cx.observe_release(&view, |w, cx| {
                 if let Some(h) = w.view.as_ref().and_then(|v| v.handle.clone()) {
-                    let call = w
-                        .stores
-                        .connection
-                        .read(cx)
-                        .rpc()
-                        .call::<methods::ComputerClose>(&ComputerHandleRef { handle: h });
-                    conduit_daemon::runtime::shared().spawn(async move {
-                        let _ = call.await;
-                    });
+                    close_remote(&w.stores.connection.read(cx).rpc(), h);
                 }
                 w.stores
                     .connection
@@ -1371,6 +1392,21 @@ fn load_viewer(webview: &Entity<WebView>, cx: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tab the window asked for by name that still waits to be taken over
+    /// is not activated again: the window would ask for ever.
+    #[test]
+    fn a_named_tab_still_waiting_is_unavailable_not_reselected() {
+        assert_eq!(
+            view_phase(ComputerViewState::Inactive, true),
+            Phase::BrowserUnavailable
+        );
+        assert_eq!(
+            view_phase(ComputerViewState::Inactive, false),
+            Phase::Inactive
+        );
+        assert_eq!(view_phase(ComputerViewState::Empty, false), Phase::Empty);
+    }
 
     /// The address field shows where the page is now, and leaves what is
     /// being typed into it alone.

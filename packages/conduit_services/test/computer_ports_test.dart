@@ -28,10 +28,12 @@ void main() {
   late TerminalsService terminals;
   late ComputerRpcService computer;
 
+  /// [cached]: the version the app's saved config answers before the
+  /// server is read again; [_same] for [version], [_none] for nothing saved.
   Future<void> start({
     String? version,
+    String? cached = _same,
     bool browser = true,
-    bool late = false,
   }) async {
     server = await _Server.start(browser: browser);
     addTearDown(server.close);
@@ -59,7 +61,11 @@ void main() {
         backendConfigProvider.overrideWith(
           () => _Config(
             BackendConfig(version: version, serverId: 'home'),
-            late: late,
+            first: switch (cached) {
+              _same => BackendConfig(version: version, serverId: 'home'),
+              _none => null,
+              _ => BackendConfig(version: cached, serverId: 'home'),
+            },
           ),
         ),
       ],
@@ -78,21 +84,24 @@ void main() {
 
   test("a port opens in what the server version and the machine's browser "
       'allow', () async {
-    for (final (version, browser, serverId, expected) in [
-      ('0.14.2', true, 'bench', TerminalPortsOpen.computer),
-      ('0.15.0', true, 'bench', TerminalPortsOpen.computer),
-      ('0.14.2', false, 'bench', TerminalPortsOpen.listed),
-      ('0.14.1', true, 'bench', TerminalPortsOpen.preview),
-      (null, true, 'bench', TerminalPortsOpen.preview),
+    for (final (version, cached, browser, serverId, expected) in [
+      ('0.14.2', _same, true, 'bench', TerminalPortsOpen.computer),
+      ('0.15.0', _same, true, 'bench', TerminalPortsOpen.computer),
+      ('0.14.2', _same, false, 'bench', TerminalPortsOpen.listed),
+      ('0.14.1', _same, true, 'bench', TerminalPortsOpen.preview),
+      (null, _same, true, 'bench', TerminalPortsOpen.preview),
+      // Saved before a fresh sign-in read it, or before an upgrade.
+      ('0.14.2', _none, true, 'bench', TerminalPortsOpen.computer),
+      ('0.14.2', '0.14.1', true, 'bench', TerminalPortsOpen.computer),
       // A direct terminal's own port proxy is not Open WebUI's.
-      ('0.14.2', false, _Server.directId, TerminalPortsOpen.preview),
+      ('0.14.2', _same, false, _Server.directId, TerminalPortsOpen.preview),
     ]) {
-      await start(version: version, browser: browser);
+      await start(version: version, cached: cached, browser: browser);
       final attached = await terminals.attach(
         TerminalAttach(serverId: serverId.replaceAll('{url}', server.url)),
       );
       check(
-        because: '$version, browser $browser, $serverId',
+        because: '$version (saved $cached), browser $browser, $serverId',
         attached.portsOpenIn,
       ).equals(expected);
       if (expected == TerminalPortsOpen.preview) {
@@ -102,15 +111,6 @@ void main() {
         check(preview.url).startsWith('http://127.0.0.1:');
       }
     }
-  });
-
-  test('a port opens in the Computer view when the server version is read '
-      'only after sign-in', () async {
-    await start(version: '0.14.2', late: true);
-    final attached = await terminals.attach(
-      const TerminalAttach(serverId: 'bench'),
-    );
-    check(attached.portsOpenIn).equals(TerminalPortsOpen.computer);
   });
 
   test("a port opens a new tab at its address in the machine's browser, "
@@ -155,8 +155,69 @@ void main() {
       ComputerTabRef(terminalHandle: handle, tabId: 'tab-new'),
     );
     check(server.closed).deepEquals(['tab-new']);
+    // With its tab closed, the window's browser opens empty (where New Tab
+    // makes one) without a tab listing, which Open Terminal 0.19 lacks.
+    final asked = server.browserRequests.length;
+    final empty = await computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.browser,
+      ),
+    );
+    check(empty.state).equals(ComputerViewState.empty);
+    check(server.browserRequests.skip(asked)).isEmpty();
     final status = await computer.status('', terminalHandle: handle);
     check(status.browser).isTrue();
+  });
+
+  test('a view opened through a terminal handle goes with the handle, and '
+      'one finishing after it publishes nothing', () async {
+    await start(version: '0.14.2');
+    ComputerOpen port(String handle) => ComputerOpen(
+      terminalHandle: handle,
+      surface: ComputerSurfaceKind.browser,
+      port: 5173,
+    );
+
+    // Detaching the pane ends its view: the relay takes no viewer.
+    final handle = await attach();
+    final view = await computer.open(port(handle));
+    await terminals.detach(handle);
+    await check(
+      WebSocket.connect(
+        view.streamUrl!,
+        headers: <String, String>{'origin': 'http://127.0.0.1'},
+      ),
+    ).throws<Object>();
+
+    // Detached while its tab is being made: nothing is published.
+    final late = await attach();
+    final hold = server.holdCreate();
+    final open = computer.open(port(late));
+    await server.createAsked.future;
+    await terminals.detach(late);
+    hold.complete();
+    await check(open).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+  });
+
+  test('two opens of one port at once make one tab', () async {
+    await start(version: '0.14.2');
+    final handle = await attach();
+    final request = ComputerOpen(
+      terminalHandle: handle,
+      surface: ComputerSurfaceKind.browser,
+      port: 5173,
+    );
+    final hold = server.holdCreate();
+    final first = computer.open(request);
+    final second = computer.open(request);
+    await server.createAsked.future;
+    hold.complete();
+    final views = await Future.wait([first, second]);
+    check(server.created).length.equals(1);
+    check(views.map((v) => v.tabId).toSet()).deepEquals({'tab-new'});
   });
 
   test('a port open that names no valid port or terminal asks nothing of '
@@ -211,16 +272,19 @@ void main() {
   });
 }
 
+const _same = 'same';
+const _none = 'none';
+
 final class _Config extends BackendConfigNotifier {
-  _Config(this._config, {this.late = false});
+  _Config(this._config, {required this.first});
 
   final BackendConfig _config;
 
-  /// Nothing until refreshed, as a first sign-in's cache has.
-  final bool late;
+  /// What the saved config answers until the server is read again.
+  final BackendConfig? first;
 
   @override
-  Future<BackendConfig?> build() async => late ? null : _config;
+  Future<BackendConfig?> build() async => first;
 
   @override
   Future<void> refresh() async => state = AsyncData(_config);
@@ -249,6 +313,13 @@ final class _Server {
 
   /// The paths of the requests to the machine's browser.
   final List<String> browserRequests = <String>[];
+
+  /// Asked once a tab is being made.
+  final Completer<void> createAsked = Completer<void>();
+  Completer<void>? _createHold;
+
+  /// Holds the making of tabs until the returned completer completes.
+  Completer<void> holdCreate() => _createHold = Completer<void>();
 
   String get url => 'http://127.0.0.1:${_http.port}';
 
@@ -286,8 +357,10 @@ final class _Server {
           'features': <String, dynamic>{'terminal': true, 'browser': browser},
         },
         ('GET', 'files/cwd') => <String, dynamic>{'cwd': '/home/bench'},
-        ('POST', 'browser/sessions') => () {
+        ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
+          if (!createAsked.isCompleted) createAsked.complete();
+          await _createHold?.future;
           return <String, dynamic>{..._tab('tab-new'), 'mode': 'proxy'};
         }(),
         ('GET' || 'PATCH', 'browser/sessions/tab-new')

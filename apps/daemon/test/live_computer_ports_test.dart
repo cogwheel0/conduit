@@ -39,10 +39,9 @@ void main() {
     () {
       late Directory temporary;
       late CoreRuntime runtime;
+      late EventBus events;
       late TerminalsService terminals;
       late ComputerRpcService computer;
-      late String handle;
-      late String token;
       String? page;
       final tabs = <String>{};
 
@@ -79,22 +78,29 @@ void main() {
         ];
       }
 
-      Future<ComputerView> openPort() async {
-        final view = await computer.open(
-          ComputerOpen(
-            terminalHandle: handle,
-            surface: ComputerSurfaceKind.browser,
-            port: port,
-          ),
+      /// The next ports [handle]'s watch reports that pass [test]: the
+      /// machine's port-change events, as the pane receives them.
+      Future<void> portsWhere(bool Function(List<TerminalPort> ports) test) {
+        final seen = Completer<void>();
+        events.attach('ports', (event) {
+          if (event.event != ConduitEvents.terminalChanged) return;
+          final ports = TerminalChanged.fromJson(event.payload).ports;
+          if (ports != null && test(ports) && !seen.isCompleted) {
+            seen.complete();
+          }
+        });
+        events.subscribe(
+          'ports',
+          EventSubscription(events: <String>[ConduitEvents.terminalChanged]),
         );
-        if (view.tabId != null) tabs.add(view.tabId!);
-        return view;
+        return seen.future;
       }
 
       setUpAll(() async {
         temporary = Directory.systemTemp.createTempSync('conduitd-ports');
         runtime = await startTestRuntime(temporary);
-        final accounts = AccountsService(runtime.container, events: EventBus());
+        events = EventBus();
+        final accounts = AccountsService(runtime.container, events: events);
         final auth = AuthService(runtime.container);
         await auth.status();
         await accounts.list();
@@ -110,14 +116,8 @@ void main() {
           ),
         );
         expect(signedIn.isAuthenticated, isTrue);
-        token = runtime.container.read(apiServiceProvider)!.authToken!;
-        terminals = TerminalsService(runtime.container);
+        terminals = TerminalsService(runtime.container, events: events);
         computer = ComputerRpcService(runtime.container, terminals: terminals);
-        final started = await request('POST', 'execute', {
-          'command': _pageCommand(port, title),
-          'background': true,
-        });
-        page = started['id'] as String?;
       });
 
       tearDownAll(() async {
@@ -144,35 +144,51 @@ void main() {
       });
 
       test(
-        'a machine with a browser opens its ports in the Computer view',
+        "a port opens its page in the machine's browser, without a "
+        'navigate, a credential or a second tab, and goes with its pane',
         () async {
+          final token = runtime.container.read(apiServiceProvider)!.authToken!;
           final attached = await terminals.attach(
             TerminalAttach(serverId: machine!),
           );
-          handle = attached.handle;
+          final handle = attached.handle;
           expect(attached.portsOpenIn, TerminalPortsOpen.computer);
-          final listed = await _eventually(() async {
-            final ports = await terminals.ports(handle);
-            return ports.ports.any((p) => p.port == port);
-          });
-          expect(listed, isTrue, reason: 'the page never listened');
-        },
-      );
+          Future<ComputerView> open({int? at, bool newTab = false}) async {
+            final view = await computer.open(
+              ComputerOpen(
+                terminalHandle: handle,
+                surface: ComputerSurfaceKind.browser,
+                port: at,
+                newTab: newTab,
+              ),
+            );
+            if (view.tabId != null) tabs.add(view.tabId!);
+            return view;
+          }
 
-      test(
-        'a port opens a tab showing its page, with no navigate sent',
-        () async {
-          final view = await openPort();
+          // The page listens: the pane's watch reports its port.
+          final listening = portsWhere(
+            (ports) => ports.any((p) => p.port == port),
+          );
+          terminals.watch(TerminalWatch(handle: handle, path: '/tmp/'));
+          final started = await request('POST', 'execute', {
+            'command': _pageCommand(port, title),
+            'background': true,
+          });
+          page = started['id'] as String?;
+          await listening;
+
+          // Opened through the daemon's relay, the stream reports the page's
+          // own title at the port's address: no navigate was sent.
+          final view = await open(at: port);
           expect(view.state, ComputerViewState.live);
-          // The stream, through the daemon's relay, reports the page's own
-          // title at the port's address.
           expect(await _watch(view, title), address);
           await computer.close(view.handle!);
-
           // The server's view of the tab holds the page's own text, and its
           // picture of it is a PNG.
-          final listed = await serverTabs();
-          expect(listed.map((t) => (t['url'], t['title'])), [(address, title)]);
+          expect((await serverTabs()).map((t) => (t['url'], t['title'])), [
+            (address, title),
+          ]);
           final tab = await request('POST', 'browser/manage', {
             'method': 'view',
             'session_id': tabs.single,
@@ -187,62 +203,68 @@ void main() {
           expect(shot.data!.take(4), [0x89, 0x50, 0x4E, 0x47]);
           final out = Platform.environment['CONDUIT_PORTS_SHOT_OUT'];
           if (out != null) File(out).writeAsBytesSync(shot.data!);
-        },
-        timeout: const Timeout(Duration(minutes: 2)),
-      );
 
-      test('the same port again watches the same tab', () async {
-        final first = tabs.single;
-        final view = await openPort();
-        expect(view.tabId, first);
-        await computer.close(view.handle!);
-        expect(await serverTabs(), hasLength(1));
-      });
+          // The same port again watches the same tab.
+          final again = await open(at: port);
+          expect(again.tabId, view.tabId);
+          await computer.close(again.handle!);
+          expect(await serverTabs(), hasLength(1));
 
-      test("the machine's page gets nothing of the account", () async {
-        final log = await run('cat /tmp/lamp-$port/requests.log');
-        expect(log.contains(token), isFalse);
-        final entries = [
-          for (final line in const LineSplitter().convert(log))
-            if (line.trim().startsWith('{'))
-              jsonDecode(line) as Map<String, dynamic>,
-        ];
-        expect(entries, isNotEmpty);
-        for (final entry in entries) {
-          final headers = {
-            for (final key in (entry['headers'] as Map).keys)
-              (key as String).toLowerCase(),
-          };
-          expect(headers, isNot(contains('authorization')));
-          expect(headers, isNot(contains('cookie')));
-        }
-        // What the page's own script finds in document.cookie: nothing.
-        expect(entries.map((e) => e['path']), contains('/beacon?cookie='));
-      });
+          // The page got nothing of the account, and found no cookie.
+          final log = await run('cat /tmp/lamp-$port/requests.log');
+          expect(log.contains(token), isFalse);
+          final entries = [
+            for (final line in const LineSplitter().convert(log))
+              if (line.trim().startsWith('{'))
+                jsonDecode(line) as Map<String, dynamic>,
+          ];
+          expect(entries, isNotEmpty);
+          for (final entry in entries) {
+            final headers = {
+              for (final key in (entry['headers'] as Map).keys)
+                (key as String).toLowerCase(),
+            };
+            expect(headers, isNot(contains('authorization')));
+            expect(headers, isNot(contains('cookie')));
+          }
+          expect(entries.map((e) => e['path']), contains('/beacon?cookie='));
 
-      test('the pane and the Computer reach the same machine', () async {
-        // Chrome's requests, made for the Computer, wrote this file; the
-        // pane lists it through its own calls.
-        final listing = await terminals.list(
-          TerminalPath(handle: handle, path: '/tmp/lamp-$port/'),
-        );
-        expect(listing.entries.map((e) => e.name), contains('requests.log'));
-      });
+          // The pane reaches the same machine: it lists the file Chrome's
+          // requests, made for the Computer, wrote.
+          final listing = await terminals.list(
+            TerminalPath(handle: handle, path: '/tmp/lamp-$port/'),
+          );
+          expect(listing.entries.map((e) => e.name), contains('requests.log'));
 
-      test(
-        'a closed port leaves the list, and opening it again keeps its tab',
-        () async {
+          // A closed port leaves the list; opening it again keeps its tab.
+          final closed = portsWhere(
+            (ports) => ports.every((p) => p.port != port),
+          );
           await request('DELETE', 'execute/$page');
           page = null;
-          final gone = await _eventually(() async {
-            final ports = await terminals.ports(handle);
-            return ports.ports.every((p) => p.port != port);
-          });
-          expect(gone, isTrue);
-          final view = await openPort();
-          expect(view.state, ComputerViewState.live);
-          expect(view.tabId, tabs.first);
-          await computer.close(view.handle!);
+          await closed;
+          final kept = await open(at: port);
+          expect(kept.state, ComputerViewState.live);
+          expect(kept.tabId, view.tabId);
+          await computer.close(kept.handle!);
+
+          // Its tab closed, the browser is empty, and New Tab makes one.
+          await computer.closeTab(
+            ComputerTabRef(terminalHandle: handle, tabId: view.tabId!),
+          );
+          expect((await open()).state, ComputerViewState.empty);
+          final made = await open(newTab: true);
+          expect(made.state, ComputerViewState.live);
+
+          // The pane going ends its view: the relay takes no viewer.
+          await terminals.detach(handle);
+          await expectLater(
+            WebSocket.connect(
+              made.streamUrl!,
+              headers: <String, String>{'origin': 'http://127.0.0.1'},
+            ),
+            throwsA(anything),
+          );
         },
       );
 
@@ -295,17 +317,9 @@ http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_fo
       "cd $dir && exec python3 serve.py $port '$title'";
 }
 
-Future<bool> _eventually(Future<bool> Function() check) async {
-  for (var i = 0; i < 30; i++) {
-    if (await check()) return true;
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
-  return false;
-}
-
-/// Where the page a viewer of [view] sees is, once its title is [title]
-/// (empty if it never is). The picture goes over VNC; the stream's state
-/// messages carry the page's title and address.
+/// Where the page a viewer of [view] sees is, once its title is [title].
+/// The picture goes over VNC; the stream's state messages carry the page's
+/// title and address.
 Future<String> _watch(ComputerView view, String title) async {
   final socket = await WebSocket.connect(
     view.streamUrl!,
@@ -331,10 +345,7 @@ Future<String> _watch(ComputerView view, String title) async {
       shown.complete('${message['url'] ?? ''}');
     }
   });
-  final url = await shown.future.timeout(
-    const Duration(seconds: 45),
-    onTimeout: () => '',
-  );
+  final url = await shown.future;
   await subscription.cancel();
   await socket.close();
   return url;

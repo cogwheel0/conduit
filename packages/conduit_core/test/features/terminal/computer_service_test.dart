@@ -298,6 +298,11 @@ void main() {
       await service.keepAlive(connection);
       expect(requests.last.method, 'GET');
       expect(requests.last.path, '/nested/browser/tabs');
+      // A tab watched by its id is renewed by its id: Open Terminal 0.19
+      // lists no tabs.
+      await service.keepAlive(connection, byId: true);
+      expect(requests.last.method, 'GET');
+      expect(requests.last.path, '/nested/browser/sessions/agent-tab');
       expect(
         requests.every((request) => request.scope == 'chat-fixture'),
         isTrue,
@@ -366,6 +371,26 @@ void main() {
       } else {
         expect(post.single.data, {'url': 'http://localhost:5173/'});
       }
+    }
+  });
+
+  test("a port's tab that activation leaves in proxy mode is unavailable, "
+      'whichever way it was found', () async {
+    for (final known in ['t3', null]) {
+      requests.clear();
+      respond = (request) async =>
+          request.response.write(switch (request.method) {
+            'DELETE' => '{}',
+            // Activation still answers a proxy: Chrome did not start.
+            _ =>
+              '{"id":"t3","url":"http://localhost:5173/","token":"synthetic-ticket",'
+                  '"chrome_available":true,"mode":"proxy"}',
+          });
+      await expectLater(
+        service.openBrowserAt(5173, known: known),
+        throwsA(isA<ComputerBrowserUnavailable>()),
+        reason: '$known',
+      );
     }
   });
 

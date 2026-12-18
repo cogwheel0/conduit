@@ -74,6 +74,9 @@ final class ComputerRpcService {
   /// The browser tab made for a port, by terminal and port, to watch again
   /// while it is still there.
   final Map<String, String> _portTabs = <String, String>{};
+
+  /// The open of each terminal port under way, which the next one waits for.
+  final Map<String, Future<void>> _portOpens = <String, Future<void>>{};
   final Random _random = Random.secure();
   bool _disposed = false;
 
@@ -223,19 +226,25 @@ final class ComputerRpcService {
     final surface = request.surface == ComputerSurfaceKind.desktop
         ? ComputerSurface.desktop
         : ComputerSurface.browser;
+    // A pane's window watches only the tabs it names (its port's, or one it
+    // made): with none named its browser is empty, where New Tab makes one.
+    // The browser's current tab would take a listing, which Open Terminal
+    // 0.19 does not have.
+    if (surface == ComputerSurface.browser &&
+        (request.terminalHandle?.trim().isNotEmpty ?? false) &&
+        request.port == null &&
+        !request.newTab &&
+        (request.tabId?.trim().isEmpty ?? true)) {
+      return ComputerView(
+        surface: request.surface,
+        state: ComputerViewState.empty,
+      );
+    }
     final ComputerConnection? connection;
     try {
       connection = await _guard<ComputerConnection?>(() {
         final port = request.port;
-        if (port != null) {
-          return service
-              .openBrowserAt(port, known: _portTabs[_portKey(request)])
-              .then((connection) {
-                final tab = connection.browserSession?.id;
-                if (tab != null) _portTabs[_portKey(request)] = tab;
-                return connection;
-              });
-        }
+        if (port != null) return _openPort(service, request, port);
         if (surface == ComputerSurface.browser && request.newTab) {
           return service.createBrowserTab();
         }
@@ -279,9 +288,23 @@ final class ComputerRpcService {
     }
     final handle = _newKey();
     final view = _View(account, service, live, relay);
+    // A view opened through a terminal handle belongs to it: it ends when the
+    // handle goes, and is not published once the handle has gone.
+    final terminal = request.terminalHandle?.trim() ?? '';
+    if (terminal.isNotEmpty &&
+        !(_terminals?.whileAttached(terminal, () => close(handle)) ?? false)) {
+      await relay.close();
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no such terminal handle',
+      );
+    }
     view.heartbeat = Timer.periodic(heartbeat, (_) {
       unawaited(
-        service.keepAlive(live).catchError((Object _) {
+        // A pane's view renews the tab it named, which needs no listing.
+        service.keepAlive(live, byId: terminal.isNotEmpty).catchError((
+          Object _,
+        ) {
           // The stream reports connectivity.
         }),
       );
@@ -297,6 +320,33 @@ final class ComputerRpcService {
       title: session?.title ?? '',
       url: session?.url ?? '',
     );
+  }
+
+  /// [ComputerService.openBrowserAt] for one port of one terminal at a
+  /// time: an open that starts while another is under way waits for it, and
+  /// then watches the tab it made instead of making another.
+  Future<ComputerConnection> _openPort(
+    ComputerService service,
+    ComputerOpen request,
+    int port,
+  ) async {
+    final key = _portKey(request);
+    final before = _portOpens[key];
+    final done = Completer<void>();
+    _portOpens[key] = done.future;
+    try {
+      await before;
+      final connection = await service.openBrowserAt(
+        port,
+        known: _portTabs[key],
+      );
+      final tab = connection.browserSession?.id;
+      if (tab != null) _portTabs[key] = tab;
+      return connection;
+    } finally {
+      done.complete();
+      if (identical(_portOpens[key], done.future)) _portOpens.remove(key);
+    }
   }
 
   static String _portKey(ComputerOpen request) {
