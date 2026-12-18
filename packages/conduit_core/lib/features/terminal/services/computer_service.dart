@@ -133,10 +133,11 @@ class ComputerService {
         ),
       );
 
-  /// Creates and selects a Chrome tab, cleaning up if activation fails.
-  Future<ComputerConnection> createBrowserTab() async {
+  /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
+  /// up if activation fails.
+  Future<ComputerConnection> createBrowserTab({String url = ''}) async {
     final session = ComputerBrowserSession.fromJson(
-      await _json('browser/sessions', method: 'POST', data: {'url': ''}),
+      await _json('browser/sessions', method: 'POST', data: {'url': url}),
     );
     try {
       final connection = await _connectBrowser(session);
@@ -154,6 +155,40 @@ class ComputerService {
       }
       rethrow;
     }
+  }
+
+  /// Where the machine's own browser reaches its listening [port]; null
+  /// outside 1-65535. The host is fixed: a server's text never picks it.
+  static Uri? portAddress(int port) => port < 1 || port > 65535
+      ? null
+      : Uri(scheme: 'http', host: 'localhost', port: port, path: '/');
+
+  /// Watches the browser tab at [port]'s [portAddress]: the tab already
+  /// there is selected as [selectBrowserTab] does, else one is made there as
+  /// [createBrowserTab] makes one. No other tab is navigated, since the agent
+  /// may be using it. Throws [ArgumentError] for a port outside 1-65535.
+  Future<ComputerConnection> openBrowserAt(int port) async {
+    final address =
+        portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
+    for (final tab in await browserTabs()) {
+      if (!_atAddress(tab.url, address)) continue;
+      try {
+        return await selectBrowserTab(tab.id);
+      } on DioException catch (error) {
+        // Closed since the listing: make a new one.
+        if (error.response?.statusCode != 404) rethrow;
+      }
+      break;
+    }
+    return createBrowserTab(url: address.toString());
+  }
+
+  static bool _atAddress(String url, Uri address) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.scheme == address.scheme &&
+        uri.port == address.port &&
+        (uri.host == 'localhost' || uri.host == '127.0.0.1');
   }
 
   Future<void> closeBrowserTab(String id) async {

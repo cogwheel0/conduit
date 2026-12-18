@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-42af05bbe052";
+pub const PROTOCOL_VERSION: &str = "wire-2d06c33ee011";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7924,12 +7924,16 @@ pub enum ComputerViewState {
     Unknown,
 }
 
-/// Params naming the chat whose terminal is meant: `computer.status`,
-/// `computer.tabs`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Params naming the terminal meant: a chat's (`chatId`), or a terminal
+/// handle's (`terminalHandle`, from `terminal.attach`), never both:
+/// `computer.status`, `computer.tabs`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerScope {
+    #[serde(default)]
     pub chat_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_handle: Option<String>,
 }
 
 /// Reply to `computer.status`: whether the chat's header offers Computer.
@@ -7947,12 +7951,16 @@ pub struct ComputerStatus {
     pub browser: bool,
 }
 
-/// Params for `computer.open`. Opening never makes anything on its own: a
-/// browser tab is selected only with `tabId`, and made only with `newTab`.
+/// Params for `computer.open`, naming the terminal as `ComputerScope` does.
+/// Opening never makes anything on its own: a browser tab is selected only
+/// with `tabId`, and made only with `newTab` or `port`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerOpen {
+    #[serde(default)]
     pub chat_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_handle: Option<String>,
     pub surface: ComputerSurfaceKind,
     /// A browser tab to select and watch (which takes it over).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7960,6 +7968,11 @@ pub struct ComputerOpen {
     /// Opens a new browser tab and watches it.
     #[serde(default)]
     pub new_tab: bool,
+    /// A listening port of the terminal's machine: watches the browser tab
+    /// at `http://localhost:{port}/`, made if no tab is there. The daemon
+    /// makes the address; only 1-65535, with no `tabId` or `newTab`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<i64>,
 }
 
 /// Reply to `computer.open`: a view of the surface. When `state` is
@@ -8021,11 +8034,15 @@ pub struct ComputerTabs {
     pub tabs: Vec<ComputerTab>,
 }
 
-/// Params for `computer.closeTab`.
+/// Params for `computer.closeTab`, naming the terminal as `ComputerScope`
+/// does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerTabRef {
+    #[serde(default)]
     pub chat_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_handle: Option<String>,
     pub tab_id: String,
 }
 
@@ -18246,6 +18263,26 @@ pub struct TerminalAttach {
     pub scope_id: String,
 }
 
+/// What a terminal's listening port opens in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerminalPortsOpen {
+    /// A preview of the page (`terminal.previewPort`).
+    #[serde(rename = "preview")]
+    Preview,
+    /// The Computer viewer, on a tab of the machine's own browser at the port
+    /// (`computer.open` with the handle and the port).
+    #[serde(rename = "computer")]
+    Computer,
+    /// Nothing: the port is listed only. The server shows a machine's ports
+    /// only in its own browser, which this machine does not have.
+    #[serde(rename = "listed")]
+    Listed,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// Reply to `terminal.attach`: a handle for the server in that scope.
 /// The shell is `WS /terminal/{handle}`, each connection a new session;
 /// files, ports and uploads name the handle too. The daemon holds the
@@ -18260,6 +18297,9 @@ pub struct TerminalAttached {
     /// Whether the server says it has a terminal at all.
     #[serde(default = "default_terminal_attached_supported")]
     pub supported: bool,
+    /// What the terminal's listening ports open in.
+    #[serde(default = "default_terminal_attached_ports_open_in")]
+    pub ports_open_in: TerminalPortsOpen,
 }
 
 fn default_terminal_attached_cwd() -> String {
@@ -18268,6 +18308,10 @@ fn default_terminal_attached_cwd() -> String {
 
 fn default_terminal_attached_supported() -> bool {
     true
+}
+
+fn default_terminal_attached_ports_open_in() -> TerminalPortsOpen {
+    TerminalPortsOpen::Preview
 }
 
 /// Params naming a path through a handle.
@@ -26619,7 +26663,8 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
-    /// Whether a chat's header offers Computer, and which surfaces.
+    /// Whether a chat's header offers Computer, and which surfaces (for a
+    /// terminal handle: which surfaces its terminal has).
     ///
     /// `computer.status`: ComputerScope -> ComputerStatus.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -26631,7 +26676,7 @@ pub mod methods {
         type Result = super::ComputerStatus;
     }
 
-    /// A view of a chat terminal's desktop or browser.
+    /// A view of a terminal's desktop or browser: a chat's, or a handle's.
     ///
     /// `computer.open`: ComputerOpen -> ComputerView.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

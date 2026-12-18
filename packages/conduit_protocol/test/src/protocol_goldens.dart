@@ -3630,7 +3630,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "handle": "h1",
   "cwd": "/home/ada",
-  "supported": false
+  "supported": false,
+  "portsOpenIn": "computer"
 }''',
 
   'terminalPath': r'''
@@ -6102,12 +6103,27 @@ const Map<String, String> protocolGoldens = <String, String>{
   "browser": false
 }''',
 
+  'computerScopeTerminal': r'''
+{
+  "chatId": "",
+  "terminalHandle": "h1"
+}''',
+
   'computerOpen': r'''
 {
   "chatId": "c1",
   "surface": "browser",
   "tabId": "tab-2",
   "newTab": false
+}''',
+
+  'computerOpenPort': r'''
+{
+  "chatId": "",
+  "terminalHandle": "h1",
+  "surface": "browser",
+  "newTab": false,
+  "port": 5173
 }''',
 
   'computerView': r'''
@@ -6156,6 +6172,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   'computerTabRef': r'''
 {
   "chatId": "c1",
+  "tabId": "tab-2"
+}''',
+
+  'computerTabRefTerminal': r'''
+{
+  "chatId": "",
+  "terminalHandle": "h1",
   "tabId": "tab-2"
 }''',
 

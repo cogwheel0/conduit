@@ -23,11 +23,15 @@ enum ComputerViewState {
   browserUnavailable,
 }
 
-/// Params naming the chat whose terminal is meant: `computer.status`,
-/// `computer.tabs`.
+/// Params naming the terminal meant: a chat's ([chatId]), or a terminal
+/// handle's ([terminalHandle], from `terminal.attach`), never both:
+/// `computer.status`, `computer.tabs`.
 @freezed
 abstract class ComputerScope with _$ComputerScope {
-  const factory ComputerScope({required String chatId}) = _ComputerScope;
+  const factory ComputerScope({
+    @Default('') String chatId,
+    String? terminalHandle,
+  }) = _ComputerScope;
 
   factory ComputerScope.fromJson(Map<String, dynamic> json) =>
       _$ComputerScopeFromJson(json);
@@ -49,12 +53,14 @@ abstract class ComputerStatus with _$ComputerStatus {
       _$ComputerStatusFromJson(json);
 }
 
-/// Params for `computer.open`. Opening never makes anything on its own: a
-/// browser tab is selected only with [tabId], and made only with [newTab].
+/// Params for `computer.open`, naming the terminal as [ComputerScope] does.
+/// Opening never makes anything on its own: a browser tab is selected only
+/// with [tabId], and made only with [newTab] or [port].
 @freezed
 abstract class ComputerOpen with _$ComputerOpen {
   const factory ComputerOpen({
-    required String chatId,
+    @Default('') String chatId,
+    String? terminalHandle,
     required ComputerSurfaceKind surface,
 
     /// A browser tab to select and watch (which takes it over).
@@ -62,6 +68,11 @@ abstract class ComputerOpen with _$ComputerOpen {
 
     /// Opens a new browser tab and watches it.
     @Default(false) bool newTab,
+
+    /// A listening port of the terminal's machine: watches the browser tab
+    /// at `http://localhost:{port}/`, made if no tab is there. The daemon
+    /// makes the address; only 1-65535, with no [tabId] or [newTab].
+    int? port,
   }) = _ComputerOpen;
 
   factory ComputerOpen.fromJson(Map<String, dynamic> json) =>
@@ -122,11 +133,13 @@ abstract class ComputerTabs with _$ComputerTabs {
       _$ComputerTabsFromJson(json);
 }
 
-/// Params for `computer.closeTab`.
+/// Params for `computer.closeTab`, naming the terminal as [ComputerScope]
+/// does.
 @freezed
 abstract class ComputerTabRef with _$ComputerTabRef {
   const factory ComputerTabRef({
-    required String chatId,
+    @Default('') String chatId,
+    String? terminalHandle,
     required String tabId,
   }) = _ComputerTabRef;
 

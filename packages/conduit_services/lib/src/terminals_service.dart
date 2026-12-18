@@ -252,10 +252,20 @@ final class TerminalsService {
     }
     final handle = _newKey();
     _handles[handle] = _Handle(server, scope, features);
+    final opening = terminalPortOpening(
+      isDirect: server.isDirect,
+      portProxy: _container.read(systemTerminalPortProxyProvider),
+      browserFeature: features.browser,
+    );
     return TerminalAttached(
       handle: handle,
       cwd: ensureTerminalDirectoryPath(cwd ?? '/'),
       supported: supported,
+      portsOpenIn: switch (opening) {
+        TerminalPortOpening.preview => TerminalPortsOpen.preview,
+        TerminalPortOpening.computer => TerminalPortsOpen.computer,
+        TerminalPortOpening.listed => TerminalPortsOpen.listed,
+      },
     );
   }
 
@@ -265,6 +275,13 @@ final class TerminalsService {
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no such terminal handle',
       ));
+
+  /// The server and scope [handle] names, for the Computer view of its
+  /// machine (`computer.*` with a terminal handle).
+  ({TerminalServerInfo server, String scopeId}) computerTarget(String handle) {
+    final h = _handle(handle.trim());
+    return (server: h.server, scopeId: h.scopeId);
+  }
 
   /// One directory, folders first. The shell's working directory follows,
   /// as mobile's does, so the next `ls` in a new shell is there too.

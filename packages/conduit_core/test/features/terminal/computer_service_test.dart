@@ -329,6 +329,47 @@ void main() {
     }
   });
 
+  test('a port watches the tab at its address, else makes one there', () async {
+    const chrome =
+        '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"';
+    // Only the last tab is at the port; the others merely mention it.
+    for (final (tabs, method) in [
+      (
+        '{"session_id":"t1","url":"https://evil.example/http://localhost:5173/"},'
+            '{"session_id":"t2","url":"http://localhost:51730/"},'
+            '{"session_id":"t3","url":"http://localhost:5173/docs"}',
+        'GET',
+      ),
+      ('{"session_id":"t1","url":"https://localhost:5173/"}', 'POST'),
+    ]) {
+      requests.clear();
+      respond = (request) async => request.response.write(
+        request.uri.path.endsWith('/tabs')
+            ? '{"tabs":[$tabs]}'
+            : '{"id":"t3",$chrome}',
+      );
+      final connection = await service.openBrowserAt(5173);
+      expect(connection.browserSession!.id, 't3');
+      expect(requests.map((request) => request.method), [
+        'GET',
+        method,
+        'PATCH',
+      ]);
+      if (method == 'POST') {
+        expect(requests[1].data, {'url': 'http://localhost:5173/'});
+      } else {
+        expect(requests[1].path, '/nested/browser/sessions/t3');
+      }
+    }
+  });
+
+  test('a port outside 1-65535 asks nothing of the terminal', () async {
+    for (final port in [0, -1, 65536]) {
+      await expectLater(service.openBrowserAt(port), throwsArgumentError);
+    }
+    expect(requests, isEmpty);
+  });
+
   test('draft identifiers are never sent as saved chat scopes', () async {
     final draft = ComputerService(
       service.terminal,

@@ -1090,10 +1090,7 @@ class RpcSession {
       ConduitMethodSpecs.messagesEditAnswer,
       (r) async => ChatResult(chat: await _requireChats().editAnswer(r)),
     );
-    _on(
-      ConduitMethodSpecs.messagesAddPair,
-      (r) => _requireChats().addPair(r),
-    );
+    _on(ConduitMethodSpecs.messagesAddPair, (r) => _requireChats().addPair(r));
     _on(
       ConduitMethodSpecs.chatsSetCurrent,
       (r) async => ChatResult(chat: await _requireChats().setCurrent(r)),
@@ -2007,12 +2004,14 @@ class RpcSession {
     // computer.*.
     _on(
       ConduitMethodSpecs.computerStatus,
-      (p) => _requireComputer().status(p.chatId),
+      (p) =>
+          _requireComputer().status(p.chatId, terminalHandle: p.terminalHandle),
     );
     _on(ConduitMethodSpecs.computerOpen, (p) => _requireComputer().open(p));
     _on(
       ConduitMethodSpecs.computerTabs,
-      (p) => _requireComputer().tabs(p.chatId),
+      (p) =>
+          _requireComputer().tabs(p.chatId, terminalHandle: p.terminalHandle),
     );
     _on(ConduitMethodSpecs.computerCloseTab, (p) async {
       await _requireComputer().closeTab(p);

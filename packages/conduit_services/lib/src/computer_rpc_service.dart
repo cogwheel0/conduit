@@ -17,6 +17,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'terminal_model_scope.dart';
+import 'terminals_service.dart';
 
 /// One open view: a relay the viewer page streams through, opened under
 /// [account] (the account session it holds the credential of).
@@ -35,9 +36,10 @@ final class _View {
   }
 }
 
-/// Implements `computer.*`: the Computer viewer of a chat's terminal, over
-/// the core's [ComputerService] and [ComputerSocketRelay], as mobile's
-/// viewer uses them.
+/// Implements `computer.*`: the Computer viewer of a chat's terminal, or of
+/// a terminal handle's (the Mac's terminal pane, whose listening ports open
+/// in its machine's own browser), over the core's [ComputerService] and
+/// [ComputerSocketRelay], as mobile's viewer uses them.
 ///
 /// The window gets a relay address and no credential: the relay sends the
 /// viewer's auth message on with the account's token put in
@@ -49,11 +51,14 @@ final class _View {
 /// makes none, and a request for a view of another session is refused.
 final class ComputerRpcService {
   /// [modelFor] is the model a turn in a chat runs with, which a terminal
-  /// made per model is used for.
+  /// made per model is used for. [terminals] gives the server and scope of a
+  /// terminal handle.
   ComputerRpcService(
     this._container, {
     Future<String> Function(String? chatId)? modelFor,
-  }) : _modelFor = modelFor {
+    TerminalsService? terminals,
+  }) : _modelFor = modelFor,
+       _terminals = terminals {
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
       (previous, next) => unawaited(_closeViews()),
@@ -62,6 +67,7 @@ final class ComputerRpcService {
 
   final ProviderContainer _container;
   final Future<String> Function(String? chatId)? _modelFor;
+  final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
   final Map<String, _View> _views = <String, _View>{};
   final Random _random = Random.secure();
@@ -111,7 +117,40 @@ final class ComputerRpcService {
     return ComputerService(terminal, server, scope);
   }
 
-  Future<ComputerService> _require(String chatId) async {
+  /// The service of a terminal handle's machine, in the handle's scope. The
+  /// Computer setting is about chats, so it does not apply.
+  ComputerService _handleService(String handle) {
+    final target =
+        (_terminals ??
+                (throw const RpcError(
+                  code: ConduitErrorCodes.unsupported,
+                  debugMessage: 'no terminals here',
+                )))
+            .computerTarget(handle);
+    final terminal =
+        _container.read(terminalServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unauthenticated,
+          debugMessage: 'terminals live on the server; sign in first',
+        ));
+    return ComputerService(terminal, target.server, target.scopeId);
+  }
+
+  /// A chat's service ([chatId]), or a terminal handle's, never both.
+  Future<ComputerService> _require(
+    String chatId, [
+    String? terminalHandle,
+  ]) async {
+    final handle = terminalHandle?.trim() ?? '';
+    if (handle.isNotEmpty) {
+      if (chatId.trim().isNotEmpty) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a chat or a terminal handle, not both',
+        );
+      }
+      return _handleService(handle);
+    }
     final service = await _guard<ComputerService?>(() => _service(chatId));
     if (service == null) {
       throw const RpcError(
@@ -122,31 +161,58 @@ final class ComputerRpcService {
     return service;
   }
 
-  Future<ComputerStatus> status(String chatId) async {
-    if (!_enabled) return const ComputerStatus();
+  Future<ComputerStatus> status(String chatId, {String? terminalHandle}) async {
+    final byHandle = terminalHandle?.trim().isNotEmpty ?? false;
+    if (!_enabled && !byHandle) return const ComputerStatus();
     try {
-      final service = await _service(chatId);
+      final service = byHandle
+          ? await _require(chatId, terminalHandle)
+          : await _service(chatId);
       if (service == null) return const ComputerStatus(enabled: true);
       final capabilities = await service.capabilities();
       return ComputerStatus(
-        enabled: true,
+        enabled: _enabled,
         desktop: capabilities.desktop,
         browser: capabilities.browser,
       );
+    } on RpcError catch (error) {
+      if (byHandle) rethrow;
+      DebugLogger.warning(
+        'computer status failed: ${error.code}',
+        scope: 'daemon/computer',
+      );
+      return const ComputerStatus(enabled: true);
     } on Object catch (error) {
       // A terminal that cannot say offers nothing, as mobile's header.
       DebugLogger.warning(
         'computer status failed: ${error.runtimeType}',
         scope: 'daemon/computer',
       );
-      return const ComputerStatus(enabled: true);
+      return ComputerStatus(enabled: _enabled);
+    }
+  }
+
+  /// Refuses a [ComputerOpen.port] outside 1-65535, on another surface than
+  /// the browser, or beside a tab to select or make.
+  static void _checkPort(ComputerOpen request) {
+    final port = request.port;
+    if (port == null) return;
+    if (ComputerService.portAddress(port) == null ||
+        request.surface != ComputerSurfaceKind.browser ||
+        request.newTab ||
+        (request.tabId?.trim().isNotEmpty ?? false)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a port opens alone, in the browser, from 1 to 65535',
+      );
     }
   }
 
   Future<ComputerView> open(ComputerOpen request) async {
     final account = _session();
     _requireSession(account);
-    final service = await _require(request.chatId);
+    _checkPort(request);
+    final service = await _require(request.chatId, request.terminalHandle);
     // Nothing is asked of the last account's terminal (a new tab, say) once
     // another account is in use.
     _requireSession(account);
@@ -156,6 +222,8 @@ final class ComputerRpcService {
     final ComputerConnection? connection;
     try {
       connection = await _guard<ComputerConnection?>(() {
+        final port = request.port;
+        if (port != null) return service.openBrowserAt(port);
         if (surface == ComputerSurface.browser && request.newTab) {
           return service.createBrowserTab();
         }
@@ -219,9 +287,9 @@ final class ComputerRpcService {
     );
   }
 
-  Future<ComputerTabs> tabs(String chatId) async {
+  Future<ComputerTabs> tabs(String chatId, {String? terminalHandle}) async {
     final account = _session();
-    final service = await _require(chatId);
+    final service = await _require(chatId, terminalHandle);
     final tabs = await _guard(service.browserTabs);
     _requireSession(account);
     return ComputerTabs(
@@ -239,7 +307,7 @@ final class ComputerRpcService {
 
   Future<void> closeTab(ComputerTabRef request) async {
     final account = _session();
-    final service = await _require(request.chatId);
+    final service = await _require(request.chatId, request.terminalHandle);
     _requireSession(account);
     await _guard(() => service.closeBrowserTab(request.tabId));
   }
