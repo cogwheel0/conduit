@@ -76,4 +76,31 @@ void main() {
       }
     });
   });
+
+  group('systemTerminalPortProxyProvider', () {
+    test('is on until the active server says 0.14.2, and while the version '
+        'is unknown', () async {
+      for (final (config, available) in const [
+        (BackendConfig(version: '0.13.0', serverId: 'A'), true),
+        (BackendConfig(version: '0.14.1', serverId: 'A'), true),
+        (BackendConfig(version: '0.14.2', serverId: 'A'), false),
+        (BackendConfig(version: '0.15.0', serverId: 'A'), false),
+        (BackendConfig(version: 'main', serverId: 'A'), true),
+        (BackendConfig(serverId: 'A'), true),
+        (BackendConfig(version: '0.14.2', serverId: 'B'), true),
+      ]) {
+        final container = await _container(
+          activeServer: _server('A'),
+          config: config,
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(systemTerminalPortProxyProvider),
+          available,
+          reason: '${config.version} from ${config.serverId}',
+        );
+      }
+    });
+  });
 }
