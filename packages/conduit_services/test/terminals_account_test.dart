@@ -284,6 +284,36 @@ void main() {
       check(server.modelIds).deepEquals(['nova-new', 'nova-new']);
     });
 
+    test('a port preview of a machine is refused where the server has no '
+        'port proxy (Open WebUI 0.14.2)', () async {
+      server.moreTerminals.add(_perModel);
+      final proxied = ProviderContainer(
+        parent: container,
+        overrides: [systemTerminalPortProxyProvider.overrideWithValue(false)],
+      );
+      addTearDown(proxied.dispose);
+      final terminals = TerminalsService(
+        proxied,
+        modelFor: (chatId) async => 'nova-chat',
+      );
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'per-model', scopeId: 'chat-lighthouse'),
+      );
+      server.modelIds.clear();
+
+      await check(
+        terminals.previewPort(
+          TerminalPortRef(handle: attached.handle, port: 5173),
+        ),
+      ).throws<RpcError>(
+        (e) =>
+            e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+      );
+      // Nothing was asked of the server: it answers 403 to every proxy path.
+      check(server.modelIds).isEmpty();
+    });
+
     test('a port preview names its model and chat on every request', () async {
       server.moreTerminals.add(_perModel);
       final terminals = TerminalsService(

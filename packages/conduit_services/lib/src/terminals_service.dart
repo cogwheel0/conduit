@@ -653,6 +653,13 @@ final class TerminalsService {
     if (existing != null) {
       return TerminalPreview(url: existing.entryUrl, scripts: scripts);
     }
+    if (h.server.isSystem &&
+        !_container.read(systemTerminalPortProxyProvider)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'the server opens a machine\'s ports only in its browser',
+      );
+    }
     // The port proxy's root for this port: `{terminal}/proxy/{port}/`.
     final base = TerminalPreviewNavigator.proxy(
       terminalBaseUri: h.server.baseUrl,
