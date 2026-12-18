@@ -1369,7 +1369,7 @@
         primaryAction: UIAction { [weak self] _ in self?.handOff?(.sidebar) }, menu: nil)
       sidebar.accessibilityLabel = strings.sidebarButtonLabel
       // Back to the chat a report's Thread was opened from, at its row.
-      threadTrail.shows(facts.chatId)
+      if threadTrail.shows(facts.chatId) { transcript?.landAt = nil }
       if threadTrail.backShows(on: facts.chatId) {
         let back = UIBarButtonItem(
           title: nil, image: UIImage(systemName: "chevron.backward"),

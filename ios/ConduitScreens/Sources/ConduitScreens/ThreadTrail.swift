@@ -19,9 +19,9 @@ public struct ThreadTrail: Equatable, Sendable {
   }
 
   private var steps: [Step] = []
-  /// A Thread whose chat has not shown yet: it joins the trail once it does,
-  /// so a slow or failed open leaves Back as it was.
-  private var pending: Step?
+  /// Threads whose chats have not shown yet: each joins the trail once its
+  /// chat does, so a slow or failed open leaves Back as it was.
+  private var pending: [Step] = []
   /// Back was pressed on the last step: it stays until the chat it goes to
   /// shows, so a cancelled or failed open keeps its Back.
   private var returning = false
@@ -31,37 +31,47 @@ public struct ThreadTrail: Equatable, Sendable {
   /// Thread opened `chat` from the chat `from`, whose list had `topRow` at
   /// its top.
   public mutating func opened(_ chat: String, from: String, topRow: String?, open: Set<String> = []) {
-    pending = Step(from: from, to: chat, topRow: topRow, open: open)
+    pending.removeAll { $0.to == chat }
+    pending.append(Step(from: from, to: chat, topRow: topRow, open: open))
   }
 
-  /// The page shows `chatId` now.
-  public mutating func shows(_ chatId: String?) {
-    if let step = pending {
-      switch chatId {
-      case step.to:
-        if steps.last?.to != step.from { steps = [] }
-        steps.append(step)
-        pending = nil
-        returning = false
-        return
-      // Still on its way: the trail as it was meanwhile.
-      case step.from: break
-      default: pending = nil
+  /// The page shows `chatId` now. True when a return Back started is given
+  /// up (another chat shows, or a Thread's does), so whatever it was to bring
+  /// back goes.
+  @discardableResult
+  public mutating func shows(_ chatId: String?) -> Bool {
+    let wasReturning = returning
+    // A Thread's chat: after the trail up to the chat it was opened from.
+    if let index = pending.lastIndex(where: { $0.to == chatId }) {
+      let step = pending.remove(at: index)
+      if let source = steps.lastIndex(where: { $0.to == step.from }) {
+        steps.removeSubrange((source + 1)...)
+      } else {
+        steps = []
       }
+      steps.append(step)
+      returning = false
+      return wasReturning
     }
-    guard let last = steps.last else { return }
+    // Threads tapped on a chat still shown, or on the trail, wait for theirs.
+    let onTrail = Set(steps.flatMap { [$0.from, $0.to] })
+    pending.removeAll { $0.from != chatId && !onTrail.contains($0.from) }
+    guard let last = steps.last else { return false }
     switch chatId {
     // Still on the opened chat: Back not pressed, or its open did not go.
-    case last.to: return
+    case last.to: return false
     // Back went through, or Thread's chat has not arrived yet.
     case last.from where returning:
       steps.removeLast()
       returning = false
-    case last.from: return
+      return false
+    case last.from: return false
     // Another chat from the sidebar, or a new chat: no way back.
     default:
       steps = []
+      pending = []
       returning = false
+      return wasReturning
     }
   }
 

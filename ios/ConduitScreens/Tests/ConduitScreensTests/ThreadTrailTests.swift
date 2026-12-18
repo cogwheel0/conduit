@@ -100,4 +100,33 @@ final class ThreadTrailTests: XCTestCase {
     trail.shows("chat-lead")
     XCTAssertNil(trail.back())
   }
+
+  func testASecondThreadTappedBeforeTheFirstShowsKeepsTheWayToTheRoot() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    // Two reports' Threads tapped while the first's chat is on its way.
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.opened("chat-sub-3", from: "chat-sub-1", topRow: "r2")
+    trail.shows("chat-sub-2")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-2"))
+    // The second lands after it: it takes the first's place, from the same chat.
+    trail.shows("chat-sub-3")
+    XCTAssertEqual(trail.back()?.from, "chat-sub-1")
+    trail.shows("chat-sub-1")
+    XCTAssertEqual(trail.back()?.from, "chat-lead", "the way to the root, kept")
+  }
+
+  func testABackGivenUpOnSaysSoOnlyThen() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    _ = trail.back()
+    XCTAssertFalse(trail.shows("chat-sub-1"), "still on its way")
+    XCTAssertTrue(trail.shows("chat-other"), "another chat: the return is given up")
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    _ = trail.back()
+    XCTAssertFalse(trail.shows("chat-lead"), "it arrived")
+  }
 }
