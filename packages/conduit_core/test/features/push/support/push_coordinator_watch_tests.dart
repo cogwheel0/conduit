@@ -363,6 +363,79 @@ void _hermesWatchClientTests() {
       check(await testing).isTrue();
     });
 
+    // Only the setup that began while push was on ends its watches: an
+    // install that fails meanwhile (a stale confirmation) leaves them.
+    test('an install that fails while a setup runs leaves that setup its '
+        'watches', () async {
+      const dashboard = HermesPushTarget(
+        connectionId: 'conn-2',
+        label: 'Desk Hermes',
+        baseUrl: 'https://hermes-desk.test',
+        mode: HermesBackendMode.desktopGateway,
+        credentialsRevision: 'rev-1',
+      );
+      final h = await _Harness.start(targets: [dashboard]);
+      h.server(dashboard).probe = const PushProbe(
+        PushProbeOutcome.ready,
+        pluginVersion: '1.1.1',
+        canInstallHermesPlugin: true,
+      );
+      await h.coordinator.setEnabled(true);
+      check(h.status(dashboard.scope)).equals(PushStatus.on);
+      // A retry registers a new endpoint, held, while setting up.
+      final registering = h.relay.registerGate = Completer<void>();
+      final subscribing = h.server(dashboard).subscribeGate = Completer<void>();
+      final retrying = h.coordinator.retry(dashboard.scope);
+      await _stateWhere(
+        h,
+        (s) => s.targets[dashboard.scope]!.status == PushStatus.settingUp,
+      );
+      h.server(dashboard).installError = const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'not_admin'),
+      );
+      check(await h.coordinator.installHermesPlugin(dashboard.scope)).isFalse();
+      registering.complete();
+      await _stateWhere(
+        h,
+        (s) => s.targets[dashboard.scope]!.status == PushStatus.verifying,
+      );
+      check(h.coordinator.watchHermesSession('conn-2', 'turn')).isNotNull();
+      subscribing.complete();
+      await retrying;
+    });
+
+    // Opted out, this device sends its connection's gateway nothing more
+    // about watches: a call's unwatch included, and a watch still queued.
+    test("an opted-out connection takes no call's unwatch", () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      await h.coordinator.watchHermesSession('conn-1', 'turn');
+      await h.coordinator.setTargetOptedOut(_hermes.scope, true);
+      final sent = h.gateway.ops.length;
+      check(h.coordinator.unwatchHermesSession('conn-1', 'turn')).isNull();
+      check(h.gateway.ops.skip(sent)).not((it) => it.contains('unwatch'));
+    });
+
+    test('a watch queued behind a request still out is dropped when the '
+        'connection opts out', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      await h.coordinator.watchHermesSession('conn-1', 'turn');
+      final held = Completer<void>();
+      h.gateway.unwatchHeld = held.future;
+      final unwatching = h.gateway.next('unwatch');
+      final unwatch = h.coordinator.unwatchHermesSession('conn-1', 'turn');
+      await unwatching;
+      // Asked again while the unwatch is out: it waits behind it.
+      final queued = h.coordinator.watchHermesSession('conn-1', 'turn');
+      await h.coordinator.setTargetOptedOut(_hermes.scope, true);
+      final sent = h.gateway.ops.length;
+      held.complete();
+      await unwatch;
+      await queued;
+      check(h.gateway.ops.skip(sent)).not((it) => it.contains('watch'));
+    });
+
     // Waited for only when the plugin will act on it and none is held yet.
     test('a first watch is worth waiting for; a held one is not', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);

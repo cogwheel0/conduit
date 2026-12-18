@@ -1,5 +1,9 @@
 part of 'push_coordinator.dart';
 
+/// Each coordinator's scopes whose running setup began while push was on for
+/// them, with their Hermes connection ([_setUpBegins]).
+final _setUpsFromOn = Expando<Map<String, String?>>('push setups begun on');
+
 /// A turn's watch, through its connection's cached client
 /// ([HermesWatchClients]).
 ///
@@ -9,10 +13,6 @@ part of 'push_coordinator.dart';
 /// [HermesWatchClients.versionReadInterval], so an upgraded (or rolled back)
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
-/// Each coordinator's scopes whose running setup began while push was on for
-/// them, with their Hermes connection ([_setUpBegins]).
-final _setUpsFromOn = Expando<Map<String, String?>>('push setups begun on');
-
 extension on PushCoordinator {
   Map<String, String?> get _setUpFromOn => _setUpsFromOn[this] ??= {};
 
@@ -47,7 +47,9 @@ extension on PushCoordinator {
     }
   }
 
-  /// [scope]'s setup ended, or the target was removed or moved.
+  /// [scope]'s setup ended, or the target was removed or moved. Only the
+  /// setup run holding the scope's lock ends its own ([_reconcile]); an
+  /// install or a probe reported meanwhile leaves it to that run.
   void _setUpEnded(String scope) {
     if (!_setUpFromOn.containsKey(scope)) return;
     final connectionId = _setUpFromOn.remove(scope);
@@ -66,6 +68,15 @@ extension on PushCoordinator {
     sessionId,
     pluginVersion,
   );
+
+  /// [scope]'s push ended here (turned off, opted out, released): its client
+  /// closes, a watch or unwatch still queued for it is dropped, and the
+  /// watches this app holds for it are forgotten, so nothing more about
+  /// watches reaches its gateway from this device.
+  void _endHermesWatches(String scope, PushTarget? target) {
+    _watchClients.retire(scope);
+    if (target is HermesPushTarget) _hermesWatches.forget(target.connectionId);
+  }
 
   /// Forgets what each Hermes connection moved to another server, profile
   /// or key (or removed) learned from its old one: its watches, its wire and

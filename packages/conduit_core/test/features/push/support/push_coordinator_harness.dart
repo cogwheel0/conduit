@@ -815,6 +815,9 @@ final class _Jobs implements HermesBackendService {
 final class _Relay implements HttpClientAdapter {
   int activeKid = 1;
   int registerStatus = 200;
+
+  /// While set, a registration waits for it.
+  Completer<void>? registerGate;
   final registrations = <Map<String, dynamic>>[];
 
   @override
@@ -831,6 +834,7 @@ final class _Relay implements HttpClientAdapter {
         'providers': ['apns', 'fcm'],
       });
     }
+    await registerGate?.future;
     if (registerStatus != 200) {
       return _json({'error': 'app_not_allowed'}, registerStatus);
     }
