@@ -90,10 +90,10 @@ final class TailscaleService {
     return toDto(_container.read(tailscaleControllerProvider));
   }
 
-  /// Waits, as long as a request would, for the saved servers that may hold
-  /// one set to Always (#1860): a rule made before they are read names none
-  /// of them, and a window would load such a server's page directly.
-  /// Refused if they are still unread then.
+  /// Waits, as long as a request would, for saved-server lists still
+  /// loading (#1860): a rule made before they arrive names none of their
+  /// servers set to Always. The rule is then made from what is known, as a
+  /// request goes on ([TailscaleRouter.decide]).
   Future<void> _savedServersRead(TailscaleRouter router) async {
     if (router.serversRead) return;
     final read = Completer<void>();
@@ -108,11 +108,6 @@ final class TailscaleService {
     } finally {
       timer.cancel();
       unawaited(changes.cancel());
-    }
-    if (!router.serversRead) {
-      throw witnessed(
-        const TailscaleRouteRefused(TailscaleRefusalReason.starting),
-      );
     }
   }
 

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:synchronized/synchronized.dart';
-import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/conduit_core.dart';
 
 import 'package:conduit_core/auth/auth_types.dart';
@@ -4475,12 +4474,7 @@ class OptimizedStorageService {
     if (checkRoutes) {
       _refuseTakenConnection(await _registryForWriteUnlocked(), registry);
     }
-    await _alwaysFlag.writing(
-      () => _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode()),
-      hasAlways: registry.holdsTailscaleAlways,
-      // A restore or a wipe putting back what was stored.
-      throughWipe: !checkRoutes,
-    );
+    await _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode());
     _registryLeftByWipe = null;
     _registryMigrationSettled = true;
     if (authorizeReads) _serverConfigsReadSuppressed = false;
@@ -4492,14 +4486,7 @@ class OptimizedStorageService {
     _cacheRegistry(registry);
   }
 
-  Future<OpenWebUiRegistry> _readRegistryFromStorageUnlocked() =>
-      _alwaysFlag.reading(_readStoredRegistryUnlocked, (registry) {
-        return registry.holdsTailscaleAlways;
-      });
-
-  static const _alwaysFlag = AlwaysServersFlag(SavedServerList.openWebUi);
-
-  Future<OpenWebUiRegistry> _readStoredRegistryUnlocked() async {
+  Future<OpenWebUiRegistry> _readRegistryFromStorageUnlocked() async {
     final stored = await _secureCredentialStorage.getOpenWebUiRegistry();
     if (stored != null) {
       _registryMigrationSettled = true;
@@ -4571,10 +4558,7 @@ class OptimizedStorageService {
     }
 
     final encoded = registry.encode();
-    await _alwaysFlag.writing(
-      () => _secureCredentialStorage.saveOpenWebUiRegistry(encoded),
-      hasAlways: registry.holdsTailscaleAlways,
-    );
+    await _secureCredentialStorage.saveOpenWebUiRegistry(encoded);
     final written = await _secureCredentialStorage.getOpenWebUiRegistry();
     if (written != encoded) {
       try {

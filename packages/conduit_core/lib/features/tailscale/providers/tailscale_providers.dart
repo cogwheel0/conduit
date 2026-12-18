@@ -30,8 +30,7 @@ final tailscaleReadyProvider = Provider<bool>(
 );
 
 /// Counts the moments a request refused before may go again: inbuilt
-/// Tailscale becoming ready or turned off, and the saved servers being read
-/// after a request was refused for want of them (#1860). What waits on a server
+/// Tailscale becoming ready or turned off (#1860). What waits on a server
 /// coming back listens for it to go up: it probes again, sends what the
 /// outbox held for it and pulls.
 final tailscaleReleasesProvider = NotifierProvider<TailscaleReleases, int>(
@@ -45,16 +44,13 @@ class TailscaleReleases extends Notifier<int> {
       if (previous == false && next) state++;
     });
     final router = ref.watch(tailscaleRouterProvider);
-    var seen = router.serversReadReleases;
     var switchOn = router.config.enabled;
     final changes = router.changes.listen((_) {
       // Turned off: a tailnet address set to Automatic is the system
       // Tailscale app's to carry now.
       final turnedOff = switchOn && !router.config.enabled;
       switchOn = router.config.enabled;
-      if (router.serversReadReleases == seen && !turnedOff) return;
-      seen = router.serversReadReleases;
-      state++;
+      if (turnedOff) state++;
     });
     ref.onDispose(changes.cancel);
     return 0;

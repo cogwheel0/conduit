@@ -10,12 +10,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
@@ -24,11 +19,8 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
-import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -166,28 +158,6 @@ void main() {
     check(fake.conversations['c1']!['title']).equals('Tide tables');
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();
   });
-
-  test('a rename refused while the saved servers were unread goes once they '
-      'are read', () async {
-    final saved = Completer<List<ServerConfig>>();
-    final container = triggers([
-      tailscaleReadyProvider.overrideWithValue(false),
-      serverConfigsProvider.overrideWith((ref) => saved.future),
-      libreChatRegistryProvider.overrideWith(_Registry.new),
-      directConnectionProfilesProvider.overrideWith(_Profiles.new),
-      hermesConnectionsProvider.overrideWithValue(const []),
-    ]);
-    container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
-    await container.read(libreChatRegistryProvider.future);
-    await container.read(directConnectionProfilesProvider.future);
-    await renameRefused();
-
-    saved.complete(const []);
-    await sent();
-
-    check(fake.conversations['c1']!['title']).equals('Tide tables');
-    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
-  });
 }
 
 const _connected = TailscaleStatus(
@@ -225,15 +195,4 @@ final class _Flag extends Notifier<bool> {
   bool build() => false;
 
   set value(bool next) => state = next;
-}
-
-final class _Registry extends LibreChatRegistryController {
-  @override
-  Future<LibreChatRegistry> build() async =>
-      const LibreChatRegistry(accounts: <LibreChatAccount>[]);
-}
-
-final class _Profiles extends DirectConnectionProfilesController {
-  @override
-  Future<List<DirectConnectionProfile>> build() async => const [];
 }

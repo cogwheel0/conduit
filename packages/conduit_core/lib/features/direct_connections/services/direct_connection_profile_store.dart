@@ -1,7 +1,5 @@
 import 'package:collection/collection.dart';
 
-import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/services/secure_credential_storage.dart';
@@ -33,25 +31,11 @@ final class DirectConnectionProfileStore {
   final SecureCredentialStorage _storage;
   Future<void> _mutationQueue = Future<void>.value();
 
-  Future<List<DirectConnectionProfile>> load() => _alwaysFlag.reading(() async {
+  Future<List<DirectConnectionProfile>> load() async {
     final raw = await _storage.getDirectConnectionProfiles();
-    if (raw == null) return const <DirectConnectionProfile>[];
-    if (raw.trim().isEmpty) {
-      return AlwaysServersFlag.readInPart(
-        List<DirectConnectionProfile>.unmodifiable(const []),
-      );
-    }
+    if (raw == null || raw.trim().isEmpty) return const [];
     return DirectConnectionProfilesDocument.decode(raw).profiles;
-  }, _holdsAlways);
-
-  static const AlwaysServersFlag _alwaysFlag = AlwaysServersFlag(
-    SavedServerList.direct,
-  );
-
-  static bool _holdsAlways(List<DirectConnectionProfile> profiles) =>
-      profiles.any(
-        (profile) => profile.tailscaleRouting == ServerTailscaleRouting.always,
-      );
+  }
 
   /// Persists profiles after independently enforcing origin-bound credential
   /// safety against the currently durable document.
@@ -122,10 +106,7 @@ final class DirectConnectionProfileStore {
   });
 
   Future<void> clear() => _serializeMutation(() async {
-    await _alwaysFlag.writing(
-      _storage.deleteDirectConnectionProfiles,
-      hasAlways: false,
-    );
+    await _storage.deleteDirectConnectionProfiles();
     await PreferencesStore.put(
       PreferenceKeys.directConnectionsConfigured,
       false,
@@ -142,11 +123,8 @@ final class DirectConnectionProfileStore {
         throw StateError('Direct connection profile ids must be unique.');
       }
     }
-    await _alwaysFlag.writing(
-      () => _storage.saveDirectConnectionProfiles(
-        DirectConnectionProfilesDocument(profiles).encode(),
-      ),
-      hasAlways: _holdsAlways(profiles),
+    await _storage.saveDirectConnectionProfiles(
+      DirectConnectionProfilesDocument(profiles).encode(),
     );
     await PreferencesStore.put(
       PreferenceKeys.directConnectionsConfigured,

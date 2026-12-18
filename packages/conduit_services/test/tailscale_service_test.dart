@@ -194,9 +194,9 @@ void main() {
   });
 
   // CodeRabbit on #1862: a sign-in window's rule, asked for while a saved
-  // list that may hold an Always server is unread, would name none of its
-  // servers: the daemon waits for the list, as a request does, then says no.
-  group('a web view rule asked for while the saved servers are unread', () {
+  // list is still loading, would name none of its servers: the daemon waits
+  // for the list, as a request does, then answers from what it knows.
+  group('a web view rule asked for while the saved servers load', () {
     late Completer<List<ServerConfig>> saved;
     late TailscaleService service;
     late EventBus bus;
@@ -310,15 +310,18 @@ void main() {
       });
     });
 
-    test('is refused when they are still unread at the end of the wait', () {
+    // The maintainer's call on #1862: a list that never loads holds
+    // nothing back (#1864).
+    test('answers from what it knows when they are still loading at the '
+        'end of the wait', () {
       fakeAsync((time) {
         start(time);
-        Object? failure;
-        service
-            .webviewProxy(request)
-            .then<void>((_) {}, onError: (Object error) => failure = error);
-        time.elapse(const Duration(seconds: 11));
-        check(failure).isA<TailscaleRouteRefused>();
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 9));
+        check(rule).isNull();
+        time.elapse(const Duration(seconds: 2));
+        check(rule).isNotNull().has((it) => it.enabled, 'enabled').isFalse();
       });
     });
   });

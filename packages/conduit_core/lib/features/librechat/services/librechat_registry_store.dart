@@ -3,8 +3,6 @@ import 'dart:convert';
 
 import 'package:synchronized/synchronized.dart';
 
-import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/always_servers_flag.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -24,45 +22,16 @@ final class LibreChatRegistryStore {
 
   Future<LibreChatRegistry> read() => _lock.synchronized(_read);
 
-  Future<LibreChatRegistry> _read() =>
-      _alwaysFlag.reading(_readStored, _holdsAlways);
-
-  /// The stored registry; what could be read of it, marked
-  /// [AlwaysServersFlag.readInPart], when it is not all readable.
-  Future<LibreChatRegistry> _readStored() async {
+  Future<LibreChatRegistry> _read() async {
     final raw = await _store.read(key: key);
-    if (raw == null) return const LibreChatRegistry();
-    Object? json;
+    if (raw == null || raw.isEmpty) return const LibreChatRegistry();
     try {
-      json = jsonDecode(raw);
+      return LibreChatRegistry.fromJson(jsonDecode(raw));
     } on FormatException {
-      json = null;
+      DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
+      return const LibreChatRegistry();
     }
-    final registry = LibreChatRegistry.fromJson(json);
-    final stored = json is Map ? json['accounts'] : null;
-    if (json is Map &&
-        json['version'] == LibreChatRegistry.version &&
-        stored is List &&
-        stored.length == registry.accounts.length) {
-      return registry;
-    }
-    DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
-    return AlwaysServersFlag.readInPart(
-      LibreChatRegistry(
-        accounts: List.unmodifiable(registry.accounts),
-        activeId: registry.activeId,
-      ),
-    );
   }
-
-  static const AlwaysServersFlag _alwaysFlag = AlwaysServersFlag(
-    SavedServerList.libreChat,
-  );
-
-  static bool _holdsAlways(LibreChatRegistry registry) => registry.accounts.any(
-    (account) =>
-        account.server.tailscaleRouting == ServerTailscaleRouting.always,
-  );
 
   /// Applies [change] to the saved registry and saves the result, one change
   /// at a time.
@@ -70,10 +39,7 @@ final class LibreChatRegistryStore {
     LibreChatRegistry Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
     final next = change(await _read());
-    await _alwaysFlag.writing(
-      () => _store.write(key: key, value: jsonEncode(next.toJson())),
-      hasAlways: _holdsAlways(next),
-    );
+    await _store.write(key: key, value: jsonEncode(next.toJson()));
     return next;
   });
 
@@ -133,17 +99,15 @@ final class LibreChatRegistryStore {
 
   /// Removes the registry and every LibreChat session, including any left
   /// behind by an account no longer in the registry.
-  Future<void> deleteAll() => _lock.synchronized(
-    () => _alwaysFlag.writing(() async {
-      final all = await _store.readAll();
-      for (final entry in all.keys) {
-        if (entry == key ||
-            entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
-          await _store.delete(key: entry);
-        }
+  Future<void> deleteAll() => _lock.synchronized(() async {
+    final all = await _store.readAll();
+    for (final entry in all.keys) {
+      if (entry == key ||
+          entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
+        await _store.delete(key: entry);
       }
-    }, hasAlways: false),
-  );
+    }
+  });
 }
 
 /// Session writes that [LibreChatRegistryStore.blockSessionWrites] can stop

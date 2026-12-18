@@ -63,21 +63,12 @@ final class TailscaleRouter {
   /// Whether the switch is known: read from storage, or turned on since.
   bool get _switchKnown => _configLoaded || _config.enabled;
 
-  /// Whether every saved server's override is known; false while the saved
-  /// servers are still being read, or could not be.
+  /// Whether no saved-server list is still loading.
   bool _overridesLoaded = true;
 
-  /// Whether a request was refused because the saved servers were unread.
-  bool _refusedUnread = false;
-
-  /// Whether every saved-server list that may hold a server set to Always
-  /// has been read: until then a request that names no routing is held.
+  /// Whether no saved-server list is still loading: until then a request
+  /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
-
-  /// How many times the saved servers were read after a request was refused
-  /// for want of them: each lets what was refused go again.
-  int get serversReadReleases => _serversReadReleases;
-  int _serversReadReleases = 0;
 
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
@@ -142,17 +133,11 @@ final class TailscaleRouter {
   ///
   /// Each entry is `(baseUrl, routing)`. Only non-[ServerTailscaleRouting.auto]
   /// overrides change routes; an `auto` entry only marks its origin saved.
-  /// [complete] is false while some saved servers are still being read, or
-  /// could not be: a request that names no routing of its own then waits
-  /// for them, and is refused if they are still unread when its wait ends.
+  /// [complete] is false while a saved-server list is still loading.
   void setServerOverrides(
     Iterable<({String url, ServerTailscaleRouting routing})> entries, {
     bool complete = true,
   }) {
-    if (complete && !_overridesLoaded && _refusedUnread) {
-      _refusedUnread = false;
-      _serversReadReleases++;
-    }
     _overridesLoaded = complete;
     _originOverrides.clear();
     _hostOverrides.clear();
@@ -188,7 +173,6 @@ final class TailscaleRouter {
     _status = const TailscaleStatus();
     _configLoaded = false;
     _overridesLoaded = true;
-    _refusedUnread = false;
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
@@ -209,9 +193,14 @@ final class TailscaleRouter {
   /// sent on the ordinary network. The refusal is pending while the node is
   /// starting or the settings are unread; once [waited] for, Always and a
   /// tailnet address with the switch on stay refused, and a tailnet address
-  /// whose switch never became known goes direct, as when it is off. A
-  /// request that names no routing is refused while the saved servers are
-  /// unread, since one of them may be set to Always.
+  /// whose switch never became known goes direct, as when it is off.
+  ///
+  /// A request that names no routing waits while a saved-server list is
+  /// still loading, since a server in it may be set to Always, and decides
+  /// again when the lists arrive. Once [waited] for, it follows the
+  /// overrides known so far: a list that never loads, or failed, holds
+  /// nothing back, so a server set to Always in it is not known here
+  /// (#1864).
   TailscaleRouteDecision decide(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
@@ -240,11 +229,10 @@ final class TailscaleRouter {
             explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
         : null;
-    if (explicit == null && !_overridesLoaded) {
-      _refusedUnread = true;
-      return TailscaleRefusedRoute(
+    if (explicit == null && !_overridesLoaded && !waited) {
+      return const TailscaleRefusedRoute(
         TailscaleRefusalReason.starting,
-        pending: !waited,
+        pending: true,
       );
     }
     final routing = explicit ?? _lookupServerOverride(uri);
