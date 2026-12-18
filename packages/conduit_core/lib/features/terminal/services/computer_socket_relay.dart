@@ -82,11 +82,12 @@ final class ComputerSocketRelay {
       _clients.add(upstreamClient);
       // Listened to from the start, so a viewer gone before the upstream
       // opens is seen before the relay signs in for it, and the upstream is
-      // given up at once. Its messages wait until then, within
-      // [_heldLimit]; its own auth never goes on (Open WebUI would hand a
-      // later one to the machine).
+      // given up at once. Everything it sends until then counts against
+      // [_heldLimit] before it is read, and waits; its own auth never goes
+      // on (Open WebUI would hand a later one to the machine).
       final held = <Object?>[];
-      var heldBytes = 0;
+      var early = 0;
+      var earlyBytes = 0;
       final viewerGone = Completer<void>();
       WebSocket? upstream;
       void gone() {
@@ -100,24 +101,28 @@ final class ComputerSocketRelay {
 
       viewer = fromViewer.listen(
         (message) {
-          if (_closed || viewerGone.isCompleted || _isAuth(message)) return;
+          if (_closed || viewerGone.isCompleted) return;
           final to = upstream;
-          if (to != null) {
-            try {
-              to.add(message);
-            } on Object {
-              // The upstream closed under it: this viewer is done.
+          if (to == null) {
+            early++;
+            earlyBytes += message is String
+                ? _utf8Length(message)
+                : (message as List<int>).length;
+            if (early > _heldLimit.messages || earlyBytes > _heldLimit.bytes) {
+              unawaited(fromViewer.close(1008));
               gone();
+              return;
             }
+          }
+          if (_isAuth(message)) return;
+          if (to == null) {
+            held.add(message);
             return;
           }
-          held.add(message);
-          heldBytes += message is String
-              ? message.length
-              : (message as List<int>).length;
-          if (held.length > _heldLimit.messages ||
-              heldBytes > _heldLimit.bytes) {
-            unawaited(fromViewer.close(1008));
+          try {
+            to.add(message);
+          } on Object {
+            // The upstream closed under it: this viewer is done.
             gone();
           }
         },
@@ -195,6 +200,20 @@ final class ComputerSocketRelay {
   /// sends a few small control messages then (its input waits for the
   /// stream); far more ends the viewer, never a stream cut short.
   static const _heldLimit = (messages: 256, bytes: 64 * 1024);
+
+  /// A received text frame's payload size, counted without encoding it. It
+  /// arrived as UTF-8, so its surrogates come in pairs: two each.
+  static int _utf8Length(String text) {
+    var bytes = 0;
+    for (final unit in text.codeUnits) {
+      bytes += unit < 0x80
+          ? 1
+          : unit < 0x800 || (unit >= 0xD800 && unit <= 0xDFFF)
+          ? 2
+          : 3;
+    }
+    return bytes;
+  }
 
   static int _closeCode(int? code) =>
       code == 1008 || (code != null && code >= 4000) ? code! : 1000;

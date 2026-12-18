@@ -14,6 +14,7 @@ void main() {
   final peers = <WebSocket>[];
   final requests = <({String path, String? cookie, String? proxy})>[];
   final received = <Object?>[];
+  final heldSockets = <Socket>[];
   var holdUpgrade = false;
   Completer<void>? upgradeHeld;
   Completer<void>? peerGone;
@@ -51,6 +52,7 @@ void main() {
     peers.clear();
     requests.clear();
     received.clear();
+    heldSockets.clear();
     holdUpgrade = false;
     upgradeHeld = null;
     peerGone = null;
@@ -70,6 +72,7 @@ void main() {
       if (holdUpgrade) {
         // Never answered: its connection closing is the relay giving up.
         final held = await request.response.detachSocket(writeHeaders: false);
+        heldSockets.add(held);
         upgradeHeld?.complete();
         held.listen(
           (_) {},
@@ -101,6 +104,9 @@ void main() {
     await relay.close();
     for (final socket in peers) {
       unawaited(socket.close());
+    }
+    for (final held in heldSockets) {
+      held.destroy();
     }
     await backend.close(force: true);
   });
@@ -395,28 +401,32 @@ void main() {
       await gone.future;
       expect(received, isEmpty);
     }
-  }, timeout: const Timeout(Duration(seconds: 10)));
+  });
 
   // The bundled viewer sends a few small control messages before its stream
-  // opens (its input waits for the stream): far more ends the viewer.
+  // opens (its input waits for the stream): far more ends the viewer, counted
+  // in UTF-8 bytes and including what the relay drops.
   test('a viewer that sends too much before the upstream opens is closed, '
       'and the upstream given up', () async {
-    await relay.close();
-    relay = await ComputerSocketRelay.start(signingIn());
-    holdUpgrade = true;
-    final opening = upgradeHeld = Completer<void>();
-    final gone = peerGone = Completer<void>();
-    final socket = await connect(relay.streamUri);
-    await opening.future;
-    final chunk = 'x' * 1024;
-    for (var i = 0; i < 80; i++) {
-      socket.add(chunk);
+    for (final (name, messages) in [
+      ('80 KiB of small frames', List.filled(80, 'x' * 1024)),
+      ('one frame of 66,000 UTF-8 bytes', ['\u4e2d' * 22000]),
+      ('300 auth messages', List.filled(300, '{"type":"auth"}')),
+    ]) {
+      await relay.close();
+      relay = await ComputerSocketRelay.start(signingIn());
+      holdUpgrade = true;
+      final opening = upgradeHeld = Completer<void>();
+      final gone = peerGone = Completer<void>();
+      final socket = await connect(relay.streamUri);
+      await opening.future;
+      messages.forEach(socket.add);
+      await socket.drain<void>();
+      expect(socket.closeCode, 1008, reason: name);
+      await gone.future;
+      expect(received, isEmpty, reason: name);
     }
-    await socket.drain<void>();
-    expect(socket.closeCode, 1008);
-    await gone.future;
-    expect(received, isEmpty);
-  }, timeout: const Timeout(Duration(seconds: 10)));
+  });
 
   // A viewer's input that arrives as the relay closes goes nowhere, quietly.
   test("viewer input arriving as the relay closes raises nothing", () async {
