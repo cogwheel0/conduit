@@ -20,12 +20,16 @@ Duration? retryUnlessTailscaleRefused(int retryCount, Object error) {
 /// go, whatever let it: the node ready, the built-in switch off, the
 /// server's routing changed or the server removed, the saved servers read.
 /// The router announces every such change ([TailscaleRouter.changes]).
+/// A provider's state in the container that owns it: a child container's
+/// scoped provider is reported here too, and read again there.
+typedef _Read = ({ProviderContainer container, ProviderBase<Object?> provider});
+
 final class TailscaleRefusedReads extends ProviderObserver {
   TailscaleRefusedReads({TailscaleRouter? router})
     : _router = router ?? TailscaleRouter.instance;
 
   final TailscaleRouter _router;
-  final Map<ProviderBase<Object?>, TailscaleRouteRefused> _refused = {};
+  final Map<_Read, TailscaleRouteRefused> _refused = {};
   ProviderContainer? _container;
   StreamSubscription<void>? _changes;
 
@@ -44,7 +48,7 @@ final class TailscaleRefusedReads extends ProviderObserver {
     // An error is told to providerDidFail next; anything else is a read
     // that went, or one under way.
     if (newValue is AsyncError || newValue is AsyncLoading) return;
-    _refused.remove(context.provider);
+    _refused.remove(_read(context));
   }
 
   @override
@@ -55,24 +59,28 @@ final class TailscaleRefusedReads extends ProviderObserver {
   ) {
     final refusal = tailscaleRefusalIn(error);
     if (refusal == null) {
-      _refused.remove(context.provider);
+      _refused.remove(_read(context));
       return;
     }
-    _refused[context.provider] = refusal;
+    _refused[_read(context)] = refusal;
     // What lets it go may have come while the refused read was on its way.
     if (refusal.uri != null && _goes(refusal)) scheduleMicrotask(_readAgain);
   }
 
   @override
   void didUnmountProvider(ProviderObserverContext context) =>
-      _refused.remove(context.provider);
+      _refused.remove(_read(context));
 
   @override
   void didDisposeProviderContainer(ProviderContainer container) {
+    _refused.removeWhere((read, _) => identical(read.container, container));
     if (!identical(container, _container)) return;
     unawaited(_changes?.cancel());
     _refused.clear();
   }
+
+  static _Read _read(ProviderObserverContext context) =>
+      (container: context.container, provider: context.provider);
 
   /// Whether the router would now let [refusal]'s request go, decided as
   /// that request was: a pending refusal had not waited for the node.
@@ -80,23 +88,21 @@ final class TailscaleRefusedReads extends ProviderObserver {
     final uri = refusal.uri;
     if (uri == null) return true;
     return _router.decide(
-          uri,
-          explicitOverride: refusal.routing,
-          waited: !refusal.pending,
-        )
-        is! TailscaleRefusedRoute;
+      uri,
+      explicitOverride: refusal.routing,
+      waited: !refusal.pending,
+    ) is! TailscaleRefusedRoute;
   }
 
   void _readAgain() {
-    final container = _container;
-    if (container == null) return;
+    if (_container == null) return;
     final going = [
-      for (final MapEntry(key: provider, value: refusal) in _refused.entries)
-        if (_goes(refusal)) provider,
+      for (final MapEntry(key: read, value: refusal) in _refused.entries)
+        if (_goes(refusal)) read,
     ];
-    for (final provider in going) {
-      _refused.remove(provider);
-      container.invalidate(provider);
+    for (final read in going) {
+      _refused.remove(read);
+      read.container.invalidate(read.provider);
     }
   }
 }

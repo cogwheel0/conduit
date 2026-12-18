@@ -466,8 +466,17 @@ final class TailscaleRouter {
     if (controlUri != null && controlUri.host.isNotEmpty) {
       excluded.add(tailscaleHostKey(controlUri.host));
     } else {
-      excluded.add('*.tailscale.com');
-      excluded.add('*.tailscale.io');
+      // A wildcard covering a server set to Always would let the web view
+      // reach it direct: the control server is then named instead.
+      final always = alwaysHosts;
+      bool covers(String domain) =>
+          always.any((host) => host == domain || host.endsWith('.$domain'));
+      excluded.addAll(
+        covers('tailscale.com')
+            ? const ['controlplane.tailscale.com', 'login.tailscale.com']
+            : const ['*.tailscale.com'],
+      );
+      if (!covers('tailscale.io')) excluded.add('*.tailscale.io');
     }
     excluded
       ..addAll(directOnlyHosts)

@@ -186,6 +186,30 @@ void main() {
       check(bench.builds).deepEquals({_server: 1, _other: 1});
     });
 
+    test('in the child container that owns it', () async {
+      saved(_server, ServerTailscaleRouting.always);
+      var builds = 0;
+      final scoped = FutureProvider<String>((ref) async {
+        builds++;
+        router.findProxyForUri(Uri.parse('$_server/api/models'));
+        return _server;
+      }, dependencies: const []);
+      final child = ProviderContainer(
+        parent: bench.container,
+        overrides: [scoped],
+      );
+      addTearDown(child.dispose);
+      child.listen(scoped, (_, _) {});
+      await pumpEventQueue();
+      check(child.read(scoped).hasError).isTrue();
+
+      router.setServerOverrides([]);
+      await pumpEventQueue();
+
+      check(builds).equals(2);
+      check(child.read(scoped).value).equals(_server);
+    });
+
     test(
       'at once, when what lets it go came before its refusal arrived',
       () async {

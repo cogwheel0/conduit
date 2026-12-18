@@ -715,6 +715,28 @@ void main() {
       }
     });
 
+    test('web views keep a server set to Always under the default control '
+        'domains, and still exclude the control server itself', () {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides([
+          (
+            url: 'https://chat.tailscale.com',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ]);
+      check(router.webViewExcludedDomains())
+        ..not((it) => it.contains('*.tailscale.com'))
+        ..not((it) => it.contains('chat.tailscale.com'))
+        ..contains('controlplane.tailscale.com')
+        ..contains('login.tailscale.com')
+        ..contains('*.tailscale.io');
+      check(router.webViewRefusedDomains()).contains('chat.tailscale.com');
+    });
+
     test('respects per-server always and never overrides', () {
       router.setServerOverrides([
         (
