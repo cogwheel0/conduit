@@ -19,6 +19,7 @@ import 'package:conduit_core/features/navigation/providers/sidebar_availability_
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -851,6 +852,26 @@ void main() {
           await resolveNativeHandedChat(container, 'chat-elsewhere'),
         ),
       ).equals(ChatStorageKind.libreChat);
+
+      // A Thread inside that chat opened the next sub-agent's; Back from it
+      // hands back its own parent, which no list or store holds.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'chat-sub-2',
+              title: 'Rock pool depths',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              metadata: const {
+                kUnlistedChatMetadataKey: true,
+                kUnlistedChatParentMetadataKey: 'chat-sub-1',
+              },
+            ),
+          );
+      final parent = await resolveNativeHandedChat(container, 'chat-sub-1');
+      check(parent?.id).equals('chat-sub-1');
+      check(chatStorageKindOf(parent)).equals(ChatStorageKind.openWebUi);
     });
 
     test('one in the loaded list answers at once', () async {

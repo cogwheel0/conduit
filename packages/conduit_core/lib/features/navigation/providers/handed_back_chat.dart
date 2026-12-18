@@ -44,14 +44,19 @@ FutureOr<Conversation?> resolveHandedBackChat(
       _unlistedChat(ref, chatId, availability, sharing: sharing);
 }
 
-/// A chat a native page hands back to open by its id: a report's Thread in
-/// the chat on screen opens as that report's Open WebUI chat
-/// ([threadChatNamedIn]), never in the store the sidebar's lookup would
-/// choose; any other as [resolveHandedBackChat] finds it.
+/// A chat a native page hands back to open by its id: one the chat on
+/// screen names (a report's Thread, or the chat it was started from) opens
+/// in that chat's store and account ([chatNamedBy]), never in the one the
+/// sidebar's lookup would choose; any other as [resolveHandedBackChat] finds
+/// it.
 FutureOr<Conversation?> resolveNativeHandedChat(dynamic ref, String chatId) =>
-    threadChatNamedIn(
+    chatNamedBy(
       ref.read(activeConversationProvider) as Conversation?,
       chatId,
+      (ref.read(
+            conversationsProvider,
+          ) as AsyncValue<List<Conversation>>).value ??
+          const <Conversation>[],
     ) ??
     resolveHandedBackChat(ref, chatId);
 

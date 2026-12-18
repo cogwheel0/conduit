@@ -11,11 +11,19 @@ import 'package:conduit_core/providers/app_providers.dart'
 Conversation subAgentChatToOpen(String chatId, {required String title}) =>
     _openWebUiChat(chatId, title);
 
-/// The chat a report's Thread in [shown] opens, when a page hands back
-/// [chatId] alone: the Open WebUI chat the report names, in the store and
-/// account of the chat it sits in, as the Flutter page's Thread opens it.
-/// Null when no report in [shown] names it.
-Conversation? threadChatNamedIn(Conversation? shown, String chatId) {
+/// The chat the chat on screen [shown] names as [chatId], when a page hands
+/// back that id alone: a report's Thread in it, or the chat it was started
+/// from, in its own store and account (Open WebUI's), as the Flutter page's
+/// Thread and Back open them; [listed] as for Back. Null when [shown] names
+/// no such chat.
+Conversation? chatNamedBy(
+  Conversation? shown,
+  String chatId,
+  Iterable<Conversation> listed,
+) {
+  if (unlistedChatParentId(shown) == chatId) {
+    return unlistedChatParentToOpen(shown, listed);
+  }
   for (final message in shown?.messages ?? const []) {
     for (final row
         in serverWrittenRows(message) ?? const <ServerWrittenRow>[]) {
