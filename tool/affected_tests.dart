@@ -267,13 +267,15 @@ class ImportGraph {
         if (wholeSuiteMembers.contains(member)) {
           fullSuiteMembers.add(member);
         }
-        if (!path.endsWith('.dart')) {
-          final testPrefix = member == appMember ? 'test/' : '$member/test/';
-          if (path.startsWith(testPrefix)) {
-            // Dependent packages and the app read shared fixtures/corpus files
-            // from upstream packages' test/ directories.
-            fullSuiteMembers.addAll(workspace.withDependents({member}));
-          }
+        if (!path.endsWith('.dart') ||
+            !allFiles.contains(path) ||
+            !_isIndexedDartSource(path, member)) {
+          // Non-Dart resources (fixtures, assets, scripts) and Dart files
+          // outside indexed lib/test/tool roots (e.g. bin/, package tool/,
+          // integration_test/, example/, benchmark/, scripts/, or deleted
+          // files) have no reliable static import edges and fall back to the
+          // member and its dependents.
+          fullSuiteMembers.addAll(workspace.withDependents({member}));
           continue;
         }
       } else {
@@ -333,6 +335,15 @@ class ImportGraph {
       for (final key in orderedKeys) key: selected[key]!.toList()..sort(),
     };
   }
+}
+
+bool _isIndexedDartSource(String path, String member) {
+  if (member == appMember) {
+    return path.startsWith('lib/') ||
+        path.startsWith('test/') ||
+        (path.startsWith('tool/') && !path.startsWith('tool/pigeon_codegen/'));
+  }
+  return path.startsWith('$member/lib/') || path.startsWith('$member/test/');
 }
 
 bool _isTestFile(String path, String member) {

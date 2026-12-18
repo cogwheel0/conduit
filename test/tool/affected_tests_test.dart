@@ -184,6 +184,52 @@ import 'package:conduit/chat_page.dart';
           'packages/conduit_core'],
     ).isNotNull().deepEquals(['test/chat_test.dart', 'test/unrelated_test.dart']);
 
+    // Executable and other unindexed Dart directories inside a member (bin/,
+    // package tool/, integration_test/, example/, benchmark/, scripts/) must
+    // fall back to that member and its dependents rather than selecting nothing.
+    for (final unindexed in [
+      'packages/conduit_core/bin/cli.dart',
+      'packages/conduit_core/tool/gen.dart',
+      'packages/conduit_core/integration_test/e2e_test.dart',
+      'packages/conduit_core/example/main.dart',
+      'packages/conduit_core/benchmark/bench.dart',
+      'packages/conduit_core/scripts/helper.dart',
+    ]) {
+      final result = graph.affectedTests([unindexed]);
+      check(result['packages/conduit_core']).isNotNull().deepEquals([
+        'test/chat_test.dart',
+        'test/unrelated_test.dart',
+      ]);
+      check(result['packages/conduit_services']).isNotNull().deepEquals([
+        'test/chat_service_test.dart',
+        'test/other_test.dart',
+      ]);
+      check(result[appMember]).isNotNull().deepEquals([
+        'test/chat_page_test.dart',
+        'test/other_page_test.dart',
+      ]);
+    }
+
+    // Root-level executable/script directories (bin/, integration_test/,
+    // example/, benchmark/, scripts/) fall back to all workspace suites.
+    for (final rootUnindexed in [
+      'bin/cli.dart',
+      'integration_test/app_test.dart',
+      'example/main.dart',
+      'benchmark/bench.dart',
+      'scripts/release.sh',
+    ]) {
+      final result = graph.affectedTests([rootUnindexed]);
+      check(result['packages/conduit_core']).isNotNull().deepEquals([
+        'test/chat_test.dart',
+        'test/unrelated_test.dart',
+      ]);
+      check(result[appMember]).isNotNull().deepEquals([
+        'test/chat_page_test.dart',
+        'test/other_page_test.dart',
+      ]);
+    }
+
     // Unmapped non-member paths (e.g. push/test-vectors/ or assets/) fall back
     // to all workspace suites so external fixture readers are never skipped.
     final externalFixture = graph.affectedTests([
@@ -225,6 +271,7 @@ import 'package:conduit/chat_page.dart';
     );
     write('third_party/vad/lib/vad.dart', 'class Vad {}\n');
     write('test/vad_test.dart', "import 'package:vad/vad.dart';\n");
+    write('test/unrelated_test.dart', 'void main() {}\n');
 
     final relRoot = p.relative(temp.path, from: Directory.current.path);
     final graph = ImportGraph.read(relRoot);
