@@ -141,8 +141,9 @@ abstract interface class SyncApiClient {
   /// never reads as a mass delete on the pull side).
   Future<bool> probeChatExists(String id);
 
-  /// GET `/api/v1/folders/` plus `/api/v1/folders/shared` — (raw folder
-  /// maps, featureEnabled=false on 403). Shared entries carry `shared: true`,
+  /// GET `/api/v1/folders/` plus `/api/v1/folders/shared` (or, from Open
+  /// WebUI 0.14.1, the one list holding both) — (raw folder maps,
+  /// featureEnabled=false on 403). Shared entries carry `shared: true`,
   /// `owner_name` and `permission`; owned entries win on an id collision.
   /// Throws when either list cannot be fetched so the caller never replaces
   /// the folders table from a partial result.
@@ -429,6 +430,28 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
     final (owned, enabled) = await api.getFolders(authSnapshot: _session);
     if (!enabled) return (owned, false);
+    // Open WebUI 0.14.1 lists the folders shared with the account among its
+    // own, each with `write_access`, and serves no `/folders/shared`: a
+    // folder of another user is shared. Unread, the account throws, as a
+    // failed shared route does.
+    if (owned.any((raw) => raw.containsKey('write_access'))) {
+      final me = await sessionUserId();
+      if (me == null) throw StateError('The session names no user');
+      return (
+        [
+          for (final raw in owned)
+            if (raw['user_id'] == null || raw['user_id'] == me)
+              raw
+            else
+              {
+                ...raw,
+                'shared': true,
+                'permission': raw['write_access'] == true ? 'write' : 'read',
+              },
+        ],
+        true,
+      );
+    }
     // Shared folders ride the same pull so they land in the folders table
     // tagged `shared: true` (kept verbatim in rawExtra). Owned wins on an id
     // collision. A shared-route failure propagates on purpose: the pull feeds

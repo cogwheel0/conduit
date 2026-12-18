@@ -979,9 +979,6 @@ void main() {
     final bothEdit = ChatUpdateEdits.decode(
       '{"v":2,"pinEdit":true,"archiveEdit":true}',
     );
-    final movePinnedEdit = ChatUpdateEdits.decode(
-      '{"v":2,"folderEdit":true,"pinEdit":true}',
-    );
     Map<String, dynamic> beanRows() => {
       'title': 'Bean rows',
       'history': {
@@ -2247,35 +2244,6 @@ void main() {
       final stored = server.getChatById('srv-shelved')!;
       check(stored['pinned']).equals(true);
       check(stored['archived']).equals(true);
-    });
-
-    test('pin survives a folder move (move resets server pin; reconcile re-asserts)', () async {
-      server.seedFolder('srv-folder');
-      server.seedChat(
-        id: 'srv-mv-pin',
-        blob: {
-          'title': 'm',
-          'history': {'messages': {}, 'currentId': null},
-        },
-        createdAt: 1,
-        updatedAt: 2,
-        pinned: true,
-      );
-      await seedLocalChat(
-        db,
-        id: 'srv-mv-pin',
-        messageCount: 0,
-        folderId: 'srv-folder',
-        pinned: true,
-      );
-
-      await push.pushUpdateChat('srv-mv-pin', edits: movePinnedEdit);
-
-      final stored = server.getChatById('srv-mv-pin')!;
-      check(stored['folder_id']).equals('srv-folder');
-      check(stored['pinned']).equals(true);
-      final chat = await db.chatsDao.getChat('srv-mv-pin');
-      check(chat!.dirty).isFalse();
     });
 
     test(

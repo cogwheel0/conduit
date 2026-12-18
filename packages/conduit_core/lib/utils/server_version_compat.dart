@@ -17,10 +17,10 @@ class ServerVersionCompat {
   /// Servers reporting a `/api/config` `version` strictly greater than this are
   /// shown a compatibility warning. Bump this (and re-verify against
   /// `openwebui-src/`) whenever a newer server release is validated.
-  static const String maxSupportedVersion = '0.14.0';
+  static const String maxSupportedVersion = '0.14.1';
 
   /// Parsed [maxSupportedVersion] components: `[major, minor, patch]`.
-  static const List<int> _maxSupported = [0, 14, 0];
+  static const List<int> _maxSupported = [0, 14, 1];
 
   /// Whether [rawVersion] is within the supported range (<= [maxSupportedVersion]).
   ///
@@ -76,6 +76,11 @@ class ServerVersionCompat {
   /// and browser sessions, and that makes port previews report where a link
   /// leads instead of following it.
   static const String terminalLiveFeaturesVersion = '0.13.0';
+
+  /// The first Open WebUI release whose machines no longer show a page
+  /// through a browser session (`browser/view/…/frame`), only through the
+  /// port proxy.
+  static const String machineBrowserFramesRemovedVersion = '0.14.1';
 
   /// The first Open WebUI release that offers the coding agents on its
   /// terminals (Claude Code, Codex, Pi and others) as models.

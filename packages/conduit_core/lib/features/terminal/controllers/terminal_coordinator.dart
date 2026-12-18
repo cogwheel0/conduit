@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/app_providers.dart'
-    show systemTerminalLiveFeaturesProvider;
+    show
+        systemTerminalBrowserFramesProvider,
+        systemTerminalLiveFeaturesProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/terminal_models.dart';
@@ -110,6 +112,14 @@ final class TerminalCoordinator<S extends TerminalScreen>
         if (previous != next && _gateway.isActive) {
           _browserController.liveFeaturesChanged();
         }
+        if (previous != next) _relayChange();
+      },
+    );
+    // So is whether its ports open in the app ([canOpenPorts]).
+    _browserFramesSubscription = listen<bool>(
+      systemTerminalBrowserFramesProvider,
+      (previous, next) {
+        if (previous != next) _relayChange();
       },
     );
   }
@@ -128,6 +138,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
   late final ProviderSubscription<String> _sessionScopeSubscription;
   late final ProviderSubscription<TerminalSidebarPanel> _panelSubscription;
   late final ProviderSubscription<bool> _liveFeaturesSubscription;
+  late final ProviderSubscription<bool> _browserFramesSubscription;
   late final ProviderSubscription<AsyncValue<TerminalServerInfo?>>
   _selectedServerSubscription;
   ProviderSubscription<AsyncValue<List<TerminalServerInfo>>>?
@@ -139,6 +150,9 @@ final class TerminalCoordinator<S extends TerminalScreen>
   bool get loadingFiles => _browserController.loadingFiles;
   bool get loadingPorts => _browserController.loadingPorts;
   bool get terminalSupported => _contextController.terminalSupported;
+
+  /// Whether the selected terminal's ports open in the app's preview.
+  bool get canOpenPorts => _browserController.canOpenPorts;
 
   /// Starts initial synchronization after the widget's first frame.
   void start() {
@@ -257,6 +271,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
     _sessionScopeSubscription.close();
     _panelSubscription.close();
     _liveFeaturesSubscription.close();
+    _browserFramesSubscription.close();
     _selectedServerSubscription.close();
     _singleServerDefaultPanelSubscription?.close();
     _contextController

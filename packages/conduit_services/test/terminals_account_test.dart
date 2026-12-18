@@ -284,6 +284,48 @@ void main() {
       check(server.modelIds).deepEquals(['nova-new', 'nova-new']);
     });
 
+    test('a port preview names its model and chat on every request', () async {
+      server.moreTerminals.add(_perModel);
+      final terminals = TerminalsService(
+        container,
+        modelFor: (chatId) async => 'nova-chat',
+      );
+      addTearDown(terminals.dispose);
+      final attached = await terminals.attach(
+        const TerminalAttach(serverId: 'per-model', scopeId: 'chat-lighthouse'),
+      );
+      server.modelIds.clear();
+      server.sessionIds.clear();
+
+      final preview = await terminals.previewPort(
+        TerminalPortRef(handle: attached.handle, port: 5173),
+      );
+      final browser = HttpClient();
+      addTearDown(() => browser.close(force: true));
+      final entry =
+          await (await browser.getUrl(Uri.parse(preview.url))
+                ..followRedirects = false)
+              .close();
+      await entry.drain<void>();
+      final page =
+          await (await browser.getUrl(
+                  Uri.parse(preview.url).replace(path: '/app.js', query: ''),
+                )
+                ..followRedirects = false
+                ..headers.set(
+                  HttpHeaders.cookieHeader,
+                  entry.cookies.map((c) => '${c.name}=${c.value}').join('; '),
+                ))
+              .close();
+      await page.drain<void>();
+
+      // Open WebUI 0.14.1 answers 409 for a machine made per model without
+      // its model, and reads the chat from the same request.
+      check(page.statusCode).equals(HttpStatus.ok);
+      check(server.modelIds).deepEquals(['nova-chat']);
+      check(server.sessionIds).deepEquals(['chat-lighthouse']);
+    });
+
     test(
       'an attach still out when the service stops leaves no handle',
       () async {
@@ -600,8 +642,11 @@ final class _GatedServer {
   final List<Map<String, dynamic>> moreTerminals = <Map<String, dynamic>>[];
 
   /// The model each call to the per-model terminal named
-  /// (`X-Terminal-Model-Id`), in order.
+  /// (`X-Machine-Model-Id`, as Open WebUI 0.14.1 reads it), in order.
   final List<String?> modelIds = <String?>[];
+
+  /// The chat scope each of those calls named (`X-Session-Id`), in order.
+  final List<String?> sessionIds = <String?>[];
 
   String get url => 'http://127.0.0.1:${_server.port}';
 
@@ -656,7 +701,8 @@ final class _GatedServer {
     }
     const perModel = '/api/v1/terminals/per-model/';
     if (path.startsWith(perModel)) {
-      modelIds.add(request.headers.value('x-terminal-model-id'));
+      modelIds.add(request.headers.value('x-machine-model-id'));
+      sessionIds.add(request.headers.value('x-session-id'));
       if (path.endsWith('/api/config')) {
         if (!perModelConfigAsked.isCompleted) perModelConfigAsked.complete();
         await perModelConfigHold?.future;
