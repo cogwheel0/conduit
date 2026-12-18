@@ -87,6 +87,7 @@ List<String> buildDockerArgs({
   return [
     'run',
     '--rm',
+    '--pull=never',
     '--network=none',
     '-v',
     '$repoRoot:/work:ro',
@@ -97,7 +98,7 @@ List<String> buildDockerArgs({
     '--tmpfs',
     '/work/$normalizedPkg/.dart_tool:rw,mode=1777',
     '-v',
-    '$packageConfigPath:/tmp/package_config.json:ro',
+    '$packageConfigPath:/work/.dart_tool/package_config.json:ro',
     '-e',
     'PUB_CACHE=/root/.pub-cache',
     '-e',
@@ -106,7 +107,7 @@ List<String> buildDockerArgs({
     '/work/$normalizedPkg',
     image,
     'dart',
-    '--packages=/tmp/package_config.json',
+    '--packages=/work/.dart_tool/package_config.json',
     testBinPath,
     ...testArgs,
   ];

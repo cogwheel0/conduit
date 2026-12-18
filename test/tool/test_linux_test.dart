@@ -45,4 +45,19 @@ void main() {
     check(result.testBinPath)
         .equals('/root/.pub-cache/hosted/pub.dev/test-1.26.0/bin/test.dart');
   });
+
+  test('buildDockerArgs overlays workspace package_config for child compilers and disables pulls', () {
+    final args = buildDockerArgs(
+      repoRoot: '/Users/dev/conduit',
+      pubCacheDir: '/Users/dev/.pub-cache',
+      packageConfigPath: '/tmp/cfg/package_config.json',
+      packageDir: 'packages/conduit_core',
+      testBinPath: '/root/.pub-cache/hosted/pub.dev/test-1.26.0/bin/test.dart',
+      image: 'dart:3.14.0',
+      testArgs: const ['test/foo_test.dart'],
+    );
+    check(args).contains('--pull=never');
+    check(args).contains('/tmp/cfg/package_config.json:/work/.dart_tool/package_config.json:ro');
+    check(args).contains('--packages=/work/.dart_tool/package_config.json');
+  });
 }
