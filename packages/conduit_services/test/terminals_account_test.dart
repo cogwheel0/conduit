@@ -575,6 +575,43 @@ void main() {
       check(server.writes).isEmpty();
     });
 
+    test('a token renewed for the session keeps the view; another session '
+        'closes it', () async {
+      final first = _sessionToken('session-a', 1);
+      api.updateAuthToken(first);
+      final tokens = NotifierProvider<_Token, String>(() => _Token(first));
+      final renewing = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => api),
+          primaryAccountKindProvider.overrideWith(
+            (ref) => PrimaryAccountKind.openWebUi,
+          ),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          authTokenProvider3.overrideWith((ref) => ref.watch(tokens)),
+          currentUserProvider2.overrideWith((ref) => null),
+          computerEnabledProvider.overrideWithValue(true),
+          selectedTerminalIdProvider.overrideWith(_Box.new),
+        ],
+      );
+      addTearDown(renewing.dispose);
+      final computer = ComputerRpcService(renewing);
+      addTearDown(computer.dispose);
+      final view = await computer.open(
+        const ComputerOpen(chatId: chat, surface: ComputerSurfaceKind.desktop),
+      );
+      final shortcut = ComputerShortcut(handle: view.handle!, key: 'Ctrl+S');
+
+      renewing.read(tokens.notifier).set(_sessionToken('session-a', 2));
+      await pumpEventQueue();
+      await computer.shortcut(shortcut);
+      check(server.shortcuts).length.equals(1);
+
+      renewing.read(tokens.notifier).set(_sessionToken('session-b', 2));
+      await pumpEventQueue();
+      await check(computer.shortcut(shortcut)).throws<RpcError>();
+      check(server.shortcuts).length.equals(1);
+    });
+
     test('nothing opens once the service is shut down', () async {
       final computer = ComputerRpcService(container);
       final hold = Completer<void>();
@@ -605,6 +642,26 @@ const _perModel = <String, dynamic>{
   'template_id': 'bench-model',
   'scope': 'model',
 };
+
+final class _Token extends Notifier<String> {
+  _Token(this.initial);
+
+  final String initial;
+
+  @override
+  String build() => initial;
+
+  void set(String token) => state = token;
+}
+
+/// An Open WebUI 0.14.2 access token for [session], unsigned.
+String _sessionToken(String session, int exp) {
+  String segment(Object json) =>
+      base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+  return '${segment({'alg': 'HS256'})}.'
+      '${segment({'id': 'user-1', 'sid': session, 'typ': 'session', 'exp': exp})}'
+      '.signature';
+}
 
 final class _Box extends SelectedTerminalId {
   @override

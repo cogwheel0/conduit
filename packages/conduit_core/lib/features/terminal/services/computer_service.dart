@@ -81,6 +81,7 @@ class ComputerService {
         streamUri: _socketUri('desktop/stream'),
         transport: transport as String,
         token: terminal.authTokenForServer(server) ?? '',
+        renewedToken: () => terminal.authTokenForServer(server),
         chatId: chatId,
         modelId: server.modelId,
         audioAvailable: info['audio'] == true,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
@@ -276,6 +277,54 @@ void main() {
       check(service.disposeCalls).equals(1);
     });
 
+    test('a token renewed for the session signs the live socket in again; '
+        'another session gets a new socket', () async {
+      final epoch = Object();
+      final harness = _SocketManagerHarness(
+        initialServer: Future<ServerConfig?>.value(serverA),
+        initialAuth: (
+          authenticated: true,
+          token: _sessionToken('session-a', 1),
+          epoch: epoch,
+        ),
+      );
+      final container = harness.createContainer();
+      final subscription = container.listen(
+        socketServiceManagerProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      addTearDown(container.dispose);
+      final service = await container.read(
+        socketServiceManagerProvider.future,
+      ) as _TestSocketService;
+
+      final renewed = _sessionToken('session-a', 2);
+      harness.setAuth(container, (
+        authenticated: true,
+        token: renewed,
+        epoch: epoch,
+      ));
+      await container.read(socketServiceManagerProvider.future);
+      await _flushMicrotasks();
+
+      check(harness.services).deepEquals(<_TestSocketService>[service]);
+      check(service.disposeCalls).equals(0);
+      check(service.renewedTokens).deepEquals([renewed]);
+
+      harness.setAuth(container, (
+        authenticated: true,
+        token: _sessionToken('session-b', 2),
+        epoch: Object(),
+      ));
+      await container.read(socketServiceManagerProvider.future);
+      await _flushMicrotasks();
+
+      check(harness.services).length.equals(2);
+      check(service.disposeCalls).equals(1);
+    });
+
     test('hands chat handoffs to the coordinator while it owns them', () async {
       final asked = <String>[];
       final harness = _SocketManagerHarness(
@@ -436,6 +485,10 @@ final class _TestSocketService implements SocketService {
 
   int connectCalls = 0;
   int disposeCalls = 0;
+  final renewedTokens = <String?>[];
+
+  @override
+  void updateAuthToken(String? token) => renewedTokens.add(token);
   SocketChatHandoffHandler? handoffHandler;
 
   @override
@@ -459,6 +512,15 @@ final class _TestSocketService implements SocketService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// An Open WebUI 0.14.2 access token for [session], unsigned.
+String _sessionToken(String session, int exp) {
+  String segment(Object json) =>
+      base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+  return '${segment({'alg': 'HS256'})}.'
+      '${segment({'id': 'user-1', 'sid': session, 'typ': 'session', 'exp': exp})}'
+      '.signature';
 }
 
 Future<void> _flushMicrotasks() async {

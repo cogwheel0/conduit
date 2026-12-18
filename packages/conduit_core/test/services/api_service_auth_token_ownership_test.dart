@@ -11,6 +11,8 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
 
+import '../support/openwebui_session_tokens.dart';
+
 void main() {
   test('legacy ServerConfig apiKey is never used as an auth token', () async {
     final workerManager = WorkerManager(worker: const InlineWorkerPort());
@@ -194,6 +196,43 @@ void main() {
       ),
     );
     check(adapter.requests.length).equals(1);
+  });
+
+  test('a renewed token keeps work bound to its session, and is the one '
+      'sent', () async {
+    final first = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: first,
+    );
+    final adapter = _RecordingAdapter();
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final snapshot = api.captureAuthSnapshot();
+    final epoch = api.authenticationEpoch;
+
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    api.updateAuthToken(renewed);
+    check(api.authenticationEpoch).equals(epoch);
+    check(api.authSnapshotIsCurrent(snapshot)).isTrue();
+    await api.logout(authSnapshot: snapshot);
+    check(adapter.requests.single.headers[HttpHeaders.authorizationHeader])
+        .equals('Bearer $renewed');
+
+    api.updateAuthToken(
+      sessionToken(user: 'user-1', session: 'session-b', exp: 2),
+    );
+    check(api.authenticationEpoch).not((it) => it.equals(epoch));
+    check(api.authSnapshotIsCurrent(snapshot)).isFalse();
   });
 }
 

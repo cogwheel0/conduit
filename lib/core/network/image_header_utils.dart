@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/server_origin.dart';
 
@@ -34,7 +35,8 @@ String _newProcessCacheSalt() {
 /// A same-server account transition that reuses the ApiService object still
 /// rotates this digest because `updateAuthToken` replaces the token itself.
 String _imageCacheOwnerDigest(ApiService api) {
-  final token = api.authToken ?? '';
+  // The session, not the token: a token renewed for it keeps the key.
+  final token = openWebUiSessionKey(api.authToken) ?? '';
   final tokenDigest = token.isEmpty
       ? 'unauthenticated'
       : sha256.convert(utf8.encode(token)).toString();
@@ -213,7 +215,12 @@ String _stableImageHeaderDigest(Map<String, String>? headers) {
   }
   final entries =
       headers.entries
-          .map((entry) => (name: entry.key.toLowerCase(), value: entry.value))
+          .map(
+            (entry) => (
+              name: entry.key.toLowerCase(),
+              value: _sessionHeaderValue(entry.key, entry.value),
+            ),
+          )
           .toList(growable: false)
         ..sort((left, right) {
           final byName = left.name.compareTo(right.name);
@@ -230,6 +237,16 @@ String _stableImageHeaderDigest(Map<String, String>? headers) {
       ..write(entry.value);
   }
   return sha256.convert(utf8.encode(canonical.toString())).toString();
+}
+
+/// A bearer as its session ([openWebUiSessionKey]), so a token renewed for
+/// the session keeps an image's key; any other header as it is.
+String _sessionHeaderValue(String name, String value) {
+  if (name.toLowerCase() != 'authorization' || !value.startsWith('Bearer ')) {
+    return value;
+  }
+  final token = value.substring('Bearer '.length);
+  return 'Bearer ${openWebUiSessionKey(token) ?? token}';
 }
 
 String _buildFailClosedImageCacheKey(String url) {

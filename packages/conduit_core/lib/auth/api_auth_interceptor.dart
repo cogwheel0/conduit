@@ -9,6 +9,8 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'openwebui_session_key.dart';
+
 /// Immutable authorization value captured for work that must remain bound to
 /// the account session that created it, even if the shared [ApiService]
 /// interceptor is updated before the queued request reaches [onRequest].
@@ -107,10 +109,14 @@ class ApiAuthInterceptor extends Interceptor {
        _suppressCookieCustomHeader = suppressCookieCustomHeader,
        _shouldSuppressCookieCustomHeader = shouldSuppressCookieCustomHeader;
 
+  /// A token renewed for the session already in use replaces the bearer
+  /// and keeps the revision: work bound to the session goes on, with the new
+  /// token. Any other token is another session.
   void updateAuthToken(String? token) {
     if (token == _authToken) return;
+    final sameSession = sameOpenWebUiSession(token, _authToken);
     _authToken = token;
-    _authRevision++;
+    if (!sameSession) _authRevision++;
   }
 
   String? get authToken => _authToken;
@@ -149,7 +155,8 @@ class ApiAuthInterceptor extends Interceptor {
   /// Whether [snapshot] is still the session requests go as: false once
   /// another has replaced it, when a request bound to it is refused.
   bool snapshotIsCurrent(ApiAuthSnapshot snapshot) =>
-      snapshot._revision == _authRevision && snapshot._token == _authToken;
+      snapshot._revision == _authRevision &&
+      sameOpenWebUiSession(snapshot._token, _authToken);
 
   String _endpointPath(String rawPath) {
     final parsed = Uri.tryParse(rawPath);
@@ -243,11 +250,9 @@ class ApiAuthInterceptor extends Interceptor {
       return;
     }
     final candidateToken = options.extra[candidateAuthTokenExtraKey];
-    final token = candidateToken is String
-        ? candidateToken
-        : snapshot is ApiAuthSnapshot
-        ? snapshot._token
-        : _authToken;
+    // A current snapshot is this session, whose newest token is the one
+    // the server still takes.
+    final token = candidateToken is String ? candidateToken : _authToken;
     final requestCookieSuppressed = cookieCustomHeaderSuppressed;
     // Bind any eventual 401/403 callback to the session that dispatched this
     // request. A response from account A must not flip account B to an error

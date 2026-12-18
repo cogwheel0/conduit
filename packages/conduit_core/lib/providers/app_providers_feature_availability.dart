@@ -464,8 +464,8 @@ _FeatureAvailabilityScope? _featureAvailabilityScope(Ref ref) {
   if (serverId == null) return null;
 
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
-  final tokenUserId = _featureAvailabilityTokenUserId(
-    ref.watch(authTokenProvider3),
+  final tokenUserId = ref.watch(
+    authTokenProvider3.select(_featureAvailabilityTokenUserId),
   );
   if (userId != null && userId.isNotEmpty) {
     return _FeatureAvailabilityScope(

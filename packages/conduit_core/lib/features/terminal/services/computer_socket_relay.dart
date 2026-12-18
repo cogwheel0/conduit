@@ -148,7 +148,11 @@ final class ComputerSocketRelay {
     WebSocket target, {
     bool outgoing = false,
   }) async {
-    final rewrite = outgoing && (_injectAuth || _connection.modelId != null);
+    final rewrite =
+        outgoing &&
+        (_injectAuth ||
+            _connection.modelId != null ||
+            _connection.renewedToken != null);
     try {
       await source.forEach(
         rewrite ? (message) => target.add(_withContext(message)) : target.add,
@@ -168,6 +172,12 @@ final class ComputerSocketRelay {
   /// message; any other message as it is.
   Object? _withContext(Object? message) {
     if (message is! String || !message.contains('"auth"')) return message;
+    final token = _connection.currentToken;
+    if (!_injectAuth &&
+        _connection.modelId == null &&
+        token == _connection.token) {
+      return message;
+    }
     final Object? decoded;
     try {
       decoded = jsonDecode(message);
@@ -177,7 +187,13 @@ final class ComputerSocketRelay {
     if (decoded is! Map || decoded['type'] != 'auth') return message;
     return jsonEncode({
       ...decoded,
-      if (_injectAuth) 'token': _connection.token ?? '',
+      if (_injectAuth)
+        'token': token ?? ''
+      // The viewer holds the token the view opened with; one renewed for
+      // that session goes on in its place.
+      else if (decoded['token'] case final String sent
+          when sent == _connection.token)
+        'token': token,
       'model_id': ?_connection.modelId,
     });
   }

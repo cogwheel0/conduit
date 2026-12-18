@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -140,7 +141,7 @@ class ChannelMembersOwner {
         serverId == read(activeServerProvider).value?.id &&
         (capturedUser == null ||
             capturedUser == read(currentUserProvider2)?.id) &&
-        token == read(authTokenProvider3) &&
+        sameOpenWebUiSession(token, read(authTokenProvider3)) &&
         identical(authEpoch, read(openWebUiAuthSessionEpochProvider)) &&
         databaseAccessPhase == read(openWebUiDatabaseAccessProvider) &&
         certifiedDatabaseServerId ==
@@ -366,7 +367,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         ref.listen<T>(provider, (_, _) => _retireIfStale());
     check(apiServiceProvider);
     check(activeServerProvider);
-    check(authTokenProvider3);
+    check(openWebUiSessionKeyProvider);
     check(currentUserProvider2);
     check(openWebUiAuthSessionEpochProvider);
     check(openWebUiDatabaseAccessProvider);

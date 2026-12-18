@@ -6,6 +6,8 @@ import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:test/test.dart';
 
+import '../../support/openwebui_session_tokens.dart';
+
 void main() {
   late HttpServer backend;
   late ComputerSocketRelay relay;
@@ -251,5 +253,45 @@ void main() {
       'model_id': 'nova-chat',
     });
     await perModel.close();
+  });
+
+  test('a viewer signing in after its session was renewed sends the renewed '
+      "token, never another session's", () async {
+    final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-1', session: 'session-a', exp: 2);
+    final another = sessionToken(user: 'user-1', session: 'session-b');
+    var live = renewed;
+    for (final injectAuth in [true, false]) {
+      await relay.close();
+      relay = await ComputerSocketRelay.start(
+        ComputerConnection(
+          surface: ComputerSurface.desktop,
+          streamUri: Uri.parse(
+            'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
+          ),
+          token: opened,
+          renewedToken: () => live,
+        ),
+        injectAuth: injectAuth,
+      );
+      // The phone's viewer was handed the token the view opened with; the
+      // Mac's sends none.
+      final sent = jsonEncode({
+        'type': 'auth',
+        'token': injectAuth ? '' : opened,
+      });
+      for (final (now, expected) in [(renewed, renewed), (another, opened)]) {
+        live = now;
+        final socket = await connect(relay.streamUri);
+        final frames = StreamIterator(socket);
+        socket.add(sent);
+        expect(await frames.moveNext(), isTrue);
+        expect(jsonDecode(frames.current as String), {
+          'type': 'auth',
+          'token': expected,
+        });
+        await socket.close();
+      }
+    }
   });
 }

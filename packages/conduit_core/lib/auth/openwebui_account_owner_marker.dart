@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import '../persistence/persistence_keys.dart';
 import '../persistence/preferences_store.dart';
+import 'openwebui_session_key.dart';
 
 typedef OpenWebUiAccountOwnerMarker = ({
   String tokenFingerprint,
@@ -78,9 +79,21 @@ final class PreferencesOpenWebUiAccountOwnerMarkerStore
   }
 }
 
+/// One-way digest of [token]'s session ([openWebUiSessionKey]): a token
+/// renewed for the same session keeps it, so a marker written before a
+/// renewal still matches after it.
 @visibleForTesting
 String openWebUiAccountTokenFingerprint(String token) =>
-    sha256.convert(utf8.encode(token)).toString();
+    _digest(openWebUiSessionKey(token) ?? token);
+
+String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
+
+/// Whether [recorded] fingerprints [token]: as its session, or as the token
+/// itself, which is how a marker was written before sessions were told
+/// apart.
+bool _fingerprints(String recorded, String token) =>
+    recorded == openWebUiAccountTokenFingerprint(token) ||
+    recorded == _digest(token);
 
 OpenWebUiAccountOwnerMarker? openWebUiAccountOwnerMarker({
   required String token,
@@ -102,15 +115,16 @@ bool openWebUiAccountOwnerMarkerMatches({
   required String? userId,
 }) {
   final expected = openWebUiAccountOwnerMarker(token: token, userId: userId);
-  return expected != null && marker == expected;
+  return expected != null &&
+      marker != null &&
+      marker.userId == expected.userId &&
+      _fingerprints(marker.tokenFingerprint, token);
 }
 
 bool openWebUiAccountOwnerMarkerMatchesToken({
   required OpenWebUiAccountOwnerMarker? marker,
   required String token,
-}) =>
-    marker != null &&
-    marker.tokenFingerprint == openWebUiAccountTokenFingerprint(token);
+}) => marker != null && _fingerprints(marker.tokenFingerprint, token);
 
 final openWebUiAccountOwnerMarkerStoreProvider =
     Provider<OpenWebUiAccountOwnerMarkerStore>(

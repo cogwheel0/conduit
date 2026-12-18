@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/integrations/personal_tool_admissions.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/models/chat_handoff.dart';
@@ -1038,11 +1039,12 @@ class SocketService {
   /// Update the auth token used by the socket service.
   /// If connected, emits a best-effort rejoin with the new token.
   void updateAuthToken(String? token) {
-    if (_authToken != token) {
-      // Token refresh can happen while a send is between dispatch and handler
-      // attachment. The old buffered deltas cannot be trusted under the new
-      // credential, but silently clearing them would leave the eventual
-      // handler unaware that it needs an authoritative snapshot.
+    if (!sameOpenWebUiSession(_authToken, token)) {
+      // Another session's token can arrive while a send is between dispatch
+      // and handler attachment. The old buffered deltas cannot be trusted
+      // under it, but silently clearing them would leave the eventual
+      // handler unaware that it needs an authoritative snapshot. A token
+      // renewed for the same session keeps them.
       _dropBufferedScopesForReplayGap(SocketReplayGapReason.scopeEvicted);
     }
     _authToken = token;
