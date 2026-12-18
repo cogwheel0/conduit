@@ -30,6 +30,7 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/desktop.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/actions/build-runner-cache/**'
   pull_request:
     paths:
       - 'desktop/**'
@@ -50,6 +51,7 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/desktop.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/actions/build-runner-cache/**'
   # Every job, on any branch: Actions › Desktop › Run workflow.
   workflow_dispatch:
 
@@ -141,7 +143,8 @@ jobs:
               apps/daemon/native apps/daemon/pubspec.yaml \
               native/tailscale \
               packages/conduit_services/pubspec.yaml pubspec.lock \
-              .github/workflows/desktop.yml .github/workflows/release-desktop.yml |
+              .github/workflows/desktop.yml .github/workflows/release-desktop.yml \
+              .github/actions/build-runner-cache |
               grep -q .; then
             packages=true
           fi

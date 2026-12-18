@@ -56,6 +56,7 @@ const List<String> desktopWorkflowPaths = [
   'packages/conduit_markdown/pubspec.yaml',
   '.github/workflows/desktop.yml',
   '.github/workflows/release-desktop.yml',
+  '.github/actions/build-runner-cache/',
 ];
 
 /// One command of the plan.
@@ -662,7 +663,8 @@ Plan planChecks(
           path.startsWith('third_party/') ||
           path == 'pubspec.yaml' ||
           path == 'pubspec.lock' ||
-          path == '.github/workflows/ci.yml',
+          path == '.github/workflows/ci.yml' ||
+          path.startsWith('.github/actions/build-runner-cache/'),
     ))
       'Android native tests and the foss build',
     if (affected.contains('apps/daemon')) ...[

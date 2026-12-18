@@ -244,7 +244,9 @@ jobs:
         id: build-cache-key
         run: |
           flutter_version=$(flutter --version --machine | jq -r .frameworkVersion)
+          robolectric_sdks=$(grep -rh '@Config' android/app/src/test 2>/dev/null | sort -u | sha256sum | awk '{print substr($1, 1, 12)}')
           echo "flutter-version=$flutter_version" >> "$GITHUB_OUTPUT"
+          echo "robolectric-sdks=$robolectric_sdks" >> "$GITHUB_OUTPUT"
           echo "key=gradle-build-cache-$flutter_version-${{ hashFiles('android/**', 'pubspec.lock', 'third_party/**/android/**') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: build-cache
@@ -257,7 +259,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ steps.build-cache-key.outputs.flutter-version }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          key: robolectric-${{ runner.os }}-${{ steps.build-cache-key.outputs.flutter-version }}-${{ steps.build-cache-key.outputs.robolectric-sdks }}-${{ hashFiles('android/app/build.gradle.kts') }}
           restore-keys: robolectric-${{ runner.os }}-
       - run: flutter pub get
       - uses: ./.github/actions/build-runner-cache
@@ -758,9 +760,7 @@ jobs:
         id: swift-cache-key
         run: |
           swift_ver=$(swift --version | head -n 1 | shasum -a 256 | awk '{print substr($1, 1, 12)}')
-          prefix="swift-packages-${{ runner.os }}-${{ runner.arch }}-$swift_ver"
-          echo "prefix=$prefix-" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix-${{ hashFiles('ios/Conduit*/Package.swift', 'ios/Conduit*/Package.resolved', 'ios/Conduit*/Sources/**') }}" >> "$GITHUB_OUTPUT"
+          echo "key=swift-packages-v2-${{ runner.os }}-${{ runner.arch }}-$swift_ver-${{ hashFiles('ios/Conduit*/Package.swift', 'ios/Conduit*/Package.resolved') }}" >> "$GITHUB_OUTPUT"
       - name: Restore SwiftPM build cache
         id: swift-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -772,7 +772,6 @@ jobs:
             ios/ConduitStrings/.build
             ios/ConduitScreens/.build
           key: ${{ steps.swift-cache-key.outputs.key }}
-          restore-keys: ${{ steps.swift-cache-key.outputs.prefix }}
       - name: Push Swift core
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.swift != 'false') }}
         run: swift test --package-path ios/ConduitPushCore
