@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
+
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -15,9 +17,18 @@ import 'event_bus.dart';
 final class TailscaleService {
   TailscaleService(this._container, {required EventBus events})
     : _events = events {
-    _overridesSubscription = _container.listen<void>(
+    // A saved server's routing changing changes the web view rules too: an
+    // open sign-in window asks for its rule again on tailscale.changed.
+    _overridesSubscription = _container.listen<List<Object?>>(
       tailscaleServerOverridesSyncProvider,
-      (_, _) {},
+      (previous, next) {
+        if (previous == null || _closed) return;
+        if (const ListEquality<Object?>().equals(previous, next)) return;
+        _events.publish(
+          ConduitEvents.tailscaleChanged,
+          payload: toDto(_container.read(tailscaleControllerProvider)).toJson(),
+        );
+      },
       fireImmediately: true,
     );
     _subscription = _container.listen<TailscaleSnapshot>(
@@ -38,7 +49,7 @@ final class TailscaleService {
   final ProviderContainer _container;
   final EventBus _events;
   ProviderSubscription<TailscaleSnapshot>? _subscription;
-  ProviderSubscription<void>? _overridesSubscription;
+  ProviderSubscription<Object?>? _overridesSubscription;
   bool _closed = false;
 
   Future<TailscaleSnapshotDto> get() async {
@@ -79,18 +90,55 @@ final class TailscaleService {
     return toDto(_container.read(tailscaleControllerProvider));
   }
 
+  /// Waits, as long as a request would, for saved-server lists still
+  /// loading (#1860): a rule made before they arrive names none of their
+  /// servers set to Always. The rule is then made from what is known, as a
+  /// request goes on ([TailscaleRouter.decide]).
+  Future<void> _savedServersRead(TailscaleRouter router) async {
+    if (router.serversRead) return;
+    final read = Completer<void>();
+    final changes = router.changes.listen((_) {
+      if (router.serversRead && !read.isCompleted) read.complete();
+    });
+    final timer = Timer(kTailscaleNodeWait, () {
+      if (!read.isCompleted) read.complete();
+    });
+    try {
+      await read.future;
+    } finally {
+      timer.cancel();
+      unawaited(changes.cancel());
+    }
+  }
+
   Future<TailscaleWebViewProxyDto> webviewProxy(
     TailscaleWebViewProxyRequest request,
   ) async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();
+    final router = _container.read(tailscaleRouterProvider);
+    await _savedServersRead(router);
+    // Read after the wait: the node may have connected, or restarted with
+    // other credentials, meanwhile.
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
-      return const TailscaleWebViewProxyDto(enabled: false);
+      // What needs the node goes to a loopback port nothing listens on, so
+      // the window fails to load it rather than reach it on the ordinary
+      // network (#1860).
+      final refused = router.webViewRefusedDomains();
+      if (refused.isEmpty) return const TailscaleWebViewProxyDto();
+      return TailscaleWebViewProxyDto(
+        enabled: true,
+        port: kRefusingLoopbackPort,
+        matchDomains: [
+          for (final domain in refused)
+            domain.startsWith('*.') ? domain.substring(1) : domain,
+        ],
+        excludedDomains: router.webViewExcludedDomains(),
+      );
     }
 
-    final router = _container.read(tailscaleRouterProvider);
     final targetUri = request.targetUrl != null
         ? Uri.tryParse(request.targetUrl!.trim())
         : null;
@@ -100,7 +148,7 @@ final class TailscaleService {
     final targetProxied =
         targetUri != null &&
         targetUri.host.isNotEmpty &&
-        router.decide(targetUri) is TailscaleProxyRoute;
+        router.decide(targetUri, waited: true) is TailscaleProxyRoute;
 
     final excluded = <String>{
       'localhost',

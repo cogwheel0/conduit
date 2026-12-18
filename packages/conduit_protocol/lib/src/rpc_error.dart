@@ -130,6 +130,12 @@ abstract final class ConduitErrorCodes {
   static const String serverError = 'net.serverError';
   static const String serverRedirect = 'net.serverRedirect';
 
+  /// The server must go through inbuilt Tailscale (set to Always, or a
+  /// tailnet address while inbuilt Tailscale is on) and the node is not
+  /// ready, so the request was not sent. `args.reason` says why: starting,
+  /// needsLogin, error, off or notInBuild.
+  static const String tailscaleNotConnected = 'net.tailscaleNotConnected';
+
   // Auth.
   static const String unauthenticated = 'auth.unauthenticated';
   static const String invalidCredentials = 'auth.invalidCredentials';

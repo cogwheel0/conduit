@@ -20,43 +20,49 @@ final tailscaleServerOverridesSyncProvider =
       final router = ref.watch(tailscaleRouterProvider);
       final entries = <({String url, ServerTailscaleRouting routing})>[];
 
-      final openWebUi = ref.watch(serverConfigsProvider).value ?? const [];
+      final openWebUiSaved = ref.watch(serverConfigsProvider);
+      final openWebUi = openWebUiSaved.value ?? const [];
+      // Every saved server, Automatic ones too: a saved origin keeps its
+      // own setting beside a server set to Always on its host.
       for (final server in openWebUi) {
-        if (server.tailscaleRouting != ServerTailscaleRouting.auto) {
-          entries.add((url: server.url, routing: server.tailscaleRouting));
-        }
+        entries.add((url: server.url, routing: server.tailscaleRouting));
       }
 
-      final libreChatRegistry = ref.watch(libreChatRegistryProvider).value;
+      final libreChatSaved = ref.watch(libreChatRegistryProvider);
+      final libreChatRegistry = libreChatSaved.value;
       if (libreChatRegistry != null) {
         for (final account in libreChatRegistry.accounts) {
-          if (account.server.tailscaleRouting != ServerTailscaleRouting.auto) {
-            entries.add((
-              url: account.server.baseUrl,
-              routing: account.server.tailscaleRouting,
-            ));
-          }
-        }
-      }
-
-      final direct =
-          ref.watch(directConnectionProfilesProvider).value ?? const [];
-      for (final profile in direct) {
-        if (profile.tailscaleRouting != ServerTailscaleRouting.auto) {
           entries.add((
-            url: profile.baseUrl,
-            routing: profile.tailscaleRouting,
+            url: account.server.baseUrl,
+            routing: account.server.tailscaleRouting,
           ));
         }
       }
 
-      final hermes = ref.watch(hermesConnectionsProvider);
-      for (final conn in hermes) {
-        if (conn.tailscaleRouting != ServerTailscaleRouting.auto) {
-          entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
-        }
+      final directSaved = ref.watch(directConnectionProfilesProvider);
+      final direct = directSaved.value ?? const [];
+      for (final profile in direct) {
+        entries.add((url: profile.baseUrl, routing: profile.tailscaleRouting));
       }
 
-      router.setServerOverrides(entries);
+      final hermes = ref.watch(hermesConnectionsProvider);
+      for (final conn in hermes) {
+        entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
+      }
+
+      // A list still loading (a re-read included) may hold a server set
+      // to Always that a request naming no routing must follow, so the
+      // router holds such a request for it; see [TailscaleRouter.decide].
+      // A list that failed holds what it last read, or nothing: Riverpod's
+      // retries of a failed read, and the waits between them, count as
+      // failed, not loading.
+      router.setServerOverrides(
+        entries,
+        complete: ![
+          openWebUiSaved,
+          libreChatSaved,
+          directSaved,
+        ].any((saved) => saved.isLoading && !saved.retrying),
+      );
       return entries;
     });

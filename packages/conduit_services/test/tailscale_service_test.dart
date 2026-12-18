@@ -1,9 +1,17 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show serverConfigsProvider;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -13,6 +21,7 @@ import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/tailscale_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -74,6 +83,11 @@ void main() {
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        // The saved servers, read as a host reads them.
+        serverConfigsProvider.overrideWith((ref) async => const []),
+        libreChatRegistryProvider.overrideWith(_Registry.new),
+        directConnectionProfilesProvider.overrideWith(_Profiles.new),
+        hermesConnectionsProvider.overrideWithValue(const []),
       ],
     );
     final bus = EventBus();
@@ -162,9 +176,193 @@ void main() {
     expect(received, snapshots);
     check(disconnected.status.state).equals('disabled');
 
+    // Off, the server saved as Always is sent nowhere instead of on the
+    // ordinary network (#1860); the tailnet is left to the system app.
     final proxyAfterDisconnect = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
     );
-    check(proxyAfterDisconnect.enabled).isFalse();
+    check(proxyAfterDisconnect.enabled).isTrue();
+    check(proxyAfterDisconnect.port).equals(kRefusingLoopbackPort);
+    check(proxyAfterDisconnect.username).isEmpty();
+    check(proxyAfterDisconnect.matchDomains).deepEquals(['ai.internal.lan']);
+
+    TailscaleRouter.instance.setServerOverrides(const []);
+    final nothingRefused = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
+    );
+    check(nothingRefused.enabled).isFalse();
   });
+
+  // A sign-in window's rule, asked for while a saved list is still loading,
+  // would name none of its servers: the daemon waits for the list, as a
+  // request does, then answers from what it knows.
+  group('a web view rule asked for while the saved servers load', () {
+    late Completer<List<ServerConfig>> saved;
+    late TailscaleService service;
+    late EventBus bus;
+    late _TestTailscaleRuntime runtime;
+
+    void start(FakeAsync time) {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      saved = Completer<List<ServerConfig>>();
+      runtime = _TestTailscaleRuntime();
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore(),
+          ),
+          tailscaleRuntimePortProvider.overrideWithValue(runtime),
+          tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+          serverConfigsProvider.overrideWith((ref) => saved.future),
+          libreChatRegistryProvider.overrideWith(_Registry.new),
+          directConnectionProfilesProvider.overrideWith(_Profiles.new),
+          hermesConnectionsProvider.overrideWithValue(const []),
+        ],
+      );
+      bus = EventBus();
+      service = TailscaleService(container, events: bus);
+      addTearDown(() {
+        service.close();
+        container.dispose();
+        runtime.dispose();
+        PreferencesStore.debugReset();
+      });
+      time.elapse(Duration.zero);
+    }
+
+    const request = TailscaleWebViewProxyRequest(
+      targetUrl: 'https://ai.internal.lan/',
+    );
+
+    test('waits for them, then answers with their rule', () {
+      fakeAsync((time) {
+        start(time);
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 2));
+        check(rule).isNull();
+
+        saved.complete(const [
+          ServerConfig(
+            id: 'lab',
+            name: 'Lab',
+            url: 'https://ai.internal.lan',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+        ]);
+        time.elapse(Duration.zero);
+        check(rule).isNotNull()
+          ..has((it) => it.enabled, 'enabled').isTrue()
+          ..has(
+            (it) => it.matchDomains,
+            'matchDomains',
+          ).contains('ai.internal.lan');
+      });
+    });
+
+    // An open sign-in window follows tailscale.changed, so a saved
+    // server's routing changing must reach it there.
+    test('the saved servers changing is told as a Tailscale change', () {
+      fakeAsync((time) {
+        start(time);
+        final told = <String>[];
+        bus.attach('window', (event) => told.add(event.event));
+        saved.complete(const [
+          ServerConfig(
+            id: 'lab',
+            name: 'Lab',
+            url: 'https://ai.internal.lan',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+        ]);
+        time.elapse(Duration.zero);
+        check(told).contains(ConduitEvents.tailscaleChanged);
+      });
+    });
+
+    test('a node that connects during the wait gets its working rule', () {
+      fakeAsync((time) {
+        start(time);
+        service.configure(const TailscaleConfigPatchDto(enabled: true));
+        time.elapse(Duration.zero);
+        runtime.emitStatus(
+          const TailscaleStatus(state: TailscaleConnectionState.needsLogin),
+        );
+        time.elapse(Duration.zero);
+
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 1));
+        runtime.emitStatus(
+          const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            backendState: 'Running',
+            proxyPort: 50000,
+            proxyUsername: 'u',
+            proxyPassword: 'p',
+          ),
+        );
+        saved.complete(const []);
+        time.elapse(Duration.zero);
+        check(rule).isNotNull().has((it) => it.port, 'port').equals(50000);
+      });
+    });
+
+    test('names a tailnet address through a connected node when a list is '
+        'still loading at the end of the wait', () {
+      fakeAsync((time) {
+        start(time);
+        service.configure(const TailscaleConfigPatchDto(enabled: true));
+        time.elapse(Duration.zero);
+        runtime.emitStatus(
+          const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            backendState: 'Running',
+            proxyPort: 50000,
+            proxyUsername: 'u',
+            proxyPassword: 'p',
+          ),
+        );
+        time.elapse(Duration.zero);
+
+        TailscaleWebViewProxyDto? rule;
+        service
+            .webviewProxy(
+              const TailscaleWebViewProxyRequest(
+                targetUrl: 'http://100.64.1.20/',
+              ),
+            )
+            .then((it) => rule = it);
+        time.elapse(const Duration(seconds: 11));
+        check(rule)
+            .isNotNull()
+            .has((it) => it.matchDomains, 'matchDomains')
+            .contains('100.64.1.20');
+      });
+    });
+
+    test('answers from what it knows when they are still loading at the '
+        'end of the wait', () {
+      fakeAsync((time) {
+        start(time);
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 9));
+        check(rule).isNull();
+        time.elapse(const Duration(seconds: 2));
+        check(rule).isNotNull().has((it) => it.enabled, 'enabled').isFalse();
+      });
+    });
+  });
+}
+
+final class _Registry extends LibreChatRegistryController {
+  @override
+  Future<LibreChatRegistry> build() async =>
+      const LibreChatRegistry(accounts: <LibreChatAccount>[]);
+}
+
+final class _Profiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => const [];
 }
