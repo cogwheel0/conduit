@@ -71,7 +71,8 @@ abstract class ComputerOpen with _$ComputerOpen {
 
     /// A listening port of the terminal's machine: watches the browser tab
     /// at `http://localhost:{port}/`, made if no tab is there. The daemon
-    /// makes the address; only 1-65535, with no [tabId] or [newTab].
+    /// makes the address; only 1-65535, with no [tabId] or [newTab]. It
+    /// needs a current [terminalHandle], and is refused with a [chatId].
     int? port,
   }) = _ComputerOpen;
 

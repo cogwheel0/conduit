@@ -69,7 +69,15 @@ class ComputerService {
   /// An empty browser returns null; proxy connections require explicit
   /// takeover and [selectBrowserTab] before streaming. Tab creation is
   /// explicit through [createBrowserTab].
-  Future<ComputerConnection?> open(ComputerSurface surface) async {
+  ///
+  /// Every operation here that asks the machine more than once takes
+  /// [proceed], and asks it before each request after the first: it throws
+  /// once the work is no longer wanted (another account, a stopped host, a
+  /// view gone), and nothing more is sent.
+  Future<ComputerConnection?> open(
+    ComputerSurface surface, {
+    void Function()? proceed,
+  }) async {
     if (surface == ComputerSurface.desktop) {
       final info = await _json('desktop');
       final transport = info['transport'] ?? 'vnc';
@@ -97,14 +105,13 @@ class ComputerService {
     while (true) {
       final current = tabs['current_session_id'];
       if (current is! String || current.isEmpty) return null;
+      proceed?.call();
       try {
-        final session = ComputerBrowserSession.fromJson(
-          await _json('browser/sessions/${Uri.encodeComponent(current)}'),
-        );
-        return _browserConnection(session);
+        return _browserConnection(await _tab(current));
       } on DioException catch (error) {
         if (error.response?.statusCode != 404 || rechecked) rethrow;
         rechecked = true;
+        proceed?.call();
         // The agent may have closed this tab. A removed server still fails
         // the fresh listing; do not misrepresent it as an empty browser.
         tabs = await _json('browser/tabs');
@@ -127,29 +134,64 @@ class ComputerService {
 
   /// Selects the tab and activates Chrome mode, changing server state.
   /// Throws [ComputerBrowserUnavailable] if the session cannot use Chrome.
-  Future<ComputerConnection> selectBrowserTab(String id) async =>
-      _connectBrowser(
-        ComputerBrowserSession.fromJson(
-          await _json('browser/sessions/${Uri.encodeComponent(id)}'),
-        ),
-      );
+  /// [proceed] is [open]'s, asked before the activation.
+  Future<ComputerConnection> selectBrowserTab(
+    String id, {
+    void Function()? proceed,
+  }) async {
+    final session = await _tab(id);
+    proceed?.call();
+    return _connectBrowser(session);
+  }
+
+  /// The tab [id], as the machine answers for it. An answer for another tab
+  /// is refused: what is watched, activated, kept and closed is always the
+  /// tab asked for.
+  Future<ComputerBrowserSession> _tab(String id) async {
+    final session = ComputerBrowserSession.fromJson(
+      await _json('browser/sessions/${Uri.encodeComponent(id)}'),
+    );
+    if (session.id != id) {
+      throw const FormatException('The machine answered for another tab');
+    }
+    return session;
+  }
 
   /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
   /// up if activation fails.
-  Future<ComputerConnection> createBrowserTab({String url = ''}) async {
-    final session = ComputerBrowserSession.fromJson(
-      await _json('browser/sessions', method: 'POST', data: {'url': url}),
+  ///
+  /// [proceed] is asked before each request after the first, and throws
+  /// once the work is no longer wanted; the tab made is then closed while
+  /// [mayCleanUp] allows (both default to yes).
+  Future<ComputerConnection> createBrowserTab({
+    String url = '',
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
+    final made = await _json(
+      'browser/sessions',
+      method: 'POST',
+      data: {'url': url},
     );
     try {
+      final session = ComputerBrowserSession.fromJson(made);
+      proceed?.call();
       return await _activated(session);
     } catch (_) {
       // Failed Chrome startup must not consume the server's tab limit.
-      try {
-        await closeBrowserTab(session.id);
-      } catch (_) {
-        /* Keep the original error. */
-      }
+      await _closeMade(made['id'], mayCleanUp);
       rethrow;
+    }
+  }
+
+  /// Closes [id], a tab just made, while [mayCleanUp] allows, keeping the
+  /// error that ended its open whatever happens here.
+  Future<void> _closeMade(Object? id, bool Function()? mayCleanUp) async {
+    if (id is! String || id.isEmpty) return;
+    try {
+      if (mayCleanUp?.call() ?? true) await closeBrowserTab(id);
+    } catch (_) {
+      // The machine keeps it until it closes idle tabs.
     }
   }
 
@@ -163,24 +205,48 @@ class ComputerService {
   /// before, while it is still on that port, wherever on it the user left it
   /// (a click on a port shows the tab on that port, and a tab in use is never
   /// navigated); else a new one made at [portAddress] as [createBrowserTab]
-  /// makes one. Tabs are not listed: Open Terminal 0.19 has no listing, and
-  /// every version answers for a tab by its id. Throws [ArgumentError] for a
-  /// port outside 1-65535.
-  Future<ComputerConnection> openBrowserAt(int port, {String? known}) async {
+  /// makes one, and [ComputerPortTab.made] says so. Tabs are not listed:
+  /// Open Terminal 0.19 has no listing, and every version answers for a tab
+  /// by its id. Throws [ArgumentError] for a port outside 1-65535.
+  ///
+  /// [proceed] and [mayCleanUp] are [createBrowserTab]'s: asked before each
+  /// request after the first, and before closing a tab this made. Whatever
+  /// [proceed] throws ends the open as it is, never read as the machine's
+  /// answer.
+  Future<ComputerPortTab> openBrowserAt(
+    int port, {
+    String? known,
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
     if (known != null && known.isNotEmpty) {
-      try {
-        final session = ComputerBrowserSession.fromJson(
-          await _json('browser/sessions/${Uri.encodeComponent(known)}'),
-        );
-        if (_atAddress(session.url, address)) return await _activated(session);
-      } on DioException catch (error) {
-        // Closed since: make a new one.
-        if (error.response?.statusCode != 404) rethrow;
+      final session = await _missingAs404(() => _tab(known));
+      proceed?.call();
+      if (session != null && _atAddress(session.url, address)) {
+        final connection = await _missingAs404(() => _activated(session));
+        if (connection != null) return (connection: connection, made: false);
+        // Closed between the two.
+        proceed?.call();
       }
     }
-    return createBrowserTab(url: address.toString());
+    final connection = await createBrowserTab(
+      url: address.toString(),
+      proceed: proceed,
+      mayCleanUp: mayCleanUp,
+    );
+    return (connection: connection, made: true);
+  }
+
+  /// [request]'s answer, or null when the machine has no such tab.
+  static Future<T?> _missingAs404<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 404) rethrow;
+      return null;
+    }
   }
 
   /// Whether [url] is on [address]'s port of the machine itself, whatever
@@ -224,6 +290,10 @@ class ComputerService {
         data: {'mode': 'chrome', 'active': true},
       ),
     );
+    // As [_tab]: the tab asked for, or nothing.
+    if (selected.id != session.id) {
+      throw const FormatException('Activation answered another tab');
+    }
     return _browserConnection(selected);
   }
 
@@ -297,3 +367,7 @@ class ComputerService {
 class ComputerBrowserUnavailable implements Exception {
   const ComputerBrowserUnavailable();
 }
+
+/// A port's tab, watched by [ComputerService.openBrowserAt]: [made] when
+/// that made it, rather than finding the port's tab again.
+typedef ComputerPortTab = ({ComputerConnection connection, bool made});
