@@ -800,8 +800,12 @@ class Event:
             self._locks[user_id] = lock
         return lock
 
+    @staticmethod
+    def _nonce_key(user_id: str, sid: str, nonce: Any) -> str:
+        return user_id + "|" + sid + "|" + _text(nonce)
+
     def _claim_nonce(self, user_id: str, sid: str, nonce: str) -> bool:
-        key = user_id + "|" + sid + "|" + nonce
+        key = self._nonce_key(user_id, sid, nonce)
         if key in self._nonces:
             return False
         self._nonces[key] = True
@@ -1138,6 +1142,11 @@ class Event:
             *(self._send(sessions, sub, note, valves, still_eligible) for sub, note in jobs)
         )
         if any(err == "archived" for _, err in results):
+            # Nothing is recorded for the account, so a test it held back is
+            # left to the next save with its nonce, and checked again then.
+            for sub, note in jobs:
+                if note.get("k") == "test":
+                    self._nonces.pop(self._nonce_key(user_id, sub.sid, note.get("n")), None)
             return
         now = int(time.time())
         statuses = dict(notes or {})

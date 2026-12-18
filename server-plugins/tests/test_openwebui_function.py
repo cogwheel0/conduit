@@ -1483,6 +1483,23 @@ def test_test_push_is_sent_once_per_nonce(world, fn, plugin):
     assert len(world.posts) == 2
 
 
+def test_a_test_push_held_back_by_an_unread_account_is_tried_again(world, fn):
+    # The account is read again as the test leaves; a failed read sends and
+    # records nothing, and the same nonce goes out on the next save.
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    world.fail.add("get_user")
+    dispatch(fn, **valves_updated())
+    assert world.posts == [] and world.writes == []
+
+    world.fail.discard("get_user")
+    dispatch(fn, **valves_updated())
+    (post,) = world.posts
+    assert phone.open(post)["n"] == "nonce-0001"
+    assert world.status("u1")[phone.sid]["nonce"] == "nonce-0001"
+
+
 def test_test_push_ignores_events_and_origin(world, fn):
     quiet = Device(events=[], test={"nonce": "nonce-quiet", "at": int(time.time())})
     world.subscribe("u1", quiet)
