@@ -82,8 +82,8 @@ abstract class ComputerOpen with _$ComputerOpen {
 
 /// Reply to `computer.open`: a view of the surface. When [state] is
 /// `live`, [streamUrl] is a socket on this computer that relays the
-/// surface; the daemon holds every credential, and the viewer's own auth
-/// message is sent on with the account's token put in. [handle] names the
+/// surface; the daemon holds every credential, writes a desktop stream's
+/// auth message itself, and drops any the viewer sends. [handle] names the
 /// view until `computer.close`.
 @freezed
 abstract class ComputerView with _$ComputerView {

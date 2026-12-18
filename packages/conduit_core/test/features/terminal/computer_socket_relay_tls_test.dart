@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -146,11 +147,12 @@ void main() {
           isNot(contains('PRIVATE KEY')),
         );
         final socket = await connect(connection);
+        final frames = StreamIterator(socket);
+        expect(await frames.moveNext(), isTrue);
+        expect(jsonDecode(frames.current as String)['type'], 'auth');
         socket.add('synthetic frame');
-        expect(
-          await socket.first.timeout(const Duration(seconds: 5)),
-          'synthetic frame',
-        );
+        expect(await frames.moveNext(), isTrue);
+        expect(frames.current, 'synthetic frame');
         await socket.close();
       },
     );

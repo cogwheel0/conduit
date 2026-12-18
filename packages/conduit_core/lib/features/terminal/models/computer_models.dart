@@ -142,14 +142,14 @@ class ComputerConnection {
   bool get requiresBrowserActivation =>
       browserSession != null && browserSession!.mode != 'chrome';
 
-  /// Includes the stream URL and optional token, excluding native proxy
-  /// cookies, headers and the HTTP-client factory. Replace the upstream URL
-  /// with the scoped relay URL before passing this map to the WebView.
+  /// Includes the stream URL, excluding the account's token (the relay
+  /// authenticates), native proxy cookies, headers and the HTTP-client
+  /// factory. Replace the upstream URL with the scoped relay URL before
+  /// passing this map to the WebView.
   Map<String, dynamic> toViewerConfig() => {
     'surface': surface.name,
     'url': streamUri.toString(),
     'transport': transport,
-    if (token != null) 'token': token,
     'chatId': chatId,
     'audio': audioAvailable,
   };
