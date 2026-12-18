@@ -475,20 +475,12 @@ mod macos {
         proxy: bool,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
-        let proxy_task = tailscale_proxy::fetch(start.clone(), cx);
-        if let Some(proxy_task) = proxy_task {
-            return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = match proxy_task.await {
-                    Ok(cfg) => cfg,
-                    Err(e) => return SsoOutcome::Failed(e),
-                };
-                let inner = cx.update(|cx| {
-                    run_with_proxy(origin, start, server_url, title, proxy, proxy_cfg, cx)
-                });
-                inner.await
-            });
-        }
-        run_with_proxy(origin, start, server_url, title, proxy, None, cx)
+        tailscale_proxy::with_current_rule(
+            start.clone(),
+            cx,
+            move |rule, cx| run_with_proxy(origin, start, server_url, title, proxy, rule, cx),
+            SsoOutcome::Failed,
+        )
     }
 
     fn run_with_proxy(
@@ -674,17 +666,12 @@ mod macos {
         title: String,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
-        if let Some(proxy_task) = tailscale_proxy::fetch(plan.start_url.clone(), cx) {
-            return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = match proxy_task.await {
-                    Ok(cfg) => cfg,
-                    Err(e) => return SsoOutcome::Failed(e),
-                };
-                let inner = cx.update(|cx| run_librechat_with_proxy(plan, title, proxy_cfg, cx));
-                inner.await
-            });
-        }
-        run_librechat_with_proxy(plan, title, None, cx)
+        tailscale_proxy::with_current_rule(
+            plan.start_url.clone(),
+            cx,
+            move |rule, cx| run_librechat_with_proxy(plan, title, rule, cx),
+            SsoOutcome::Failed,
+        )
     }
 
     fn run_librechat_with_proxy(
@@ -860,27 +847,22 @@ mod macos {
         rpc: crate::stores::rpc::Rpc,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
-        if let Some(proxy_task) = tailscale_proxy::fetch(plan.login_url.clone(), cx) {
-            return cx.spawn(async move |cx: &mut AsyncApp| {
-                let proxy_cfg = match proxy_task.await {
-                    Ok(cfg) => cfg,
-                    Err(e) => return DashboardOutcome::Failed(e),
-                };
-                let inner = cx.update(|cx| {
-                    run_hermes_dashboard_with_proxy(
-                        plan,
-                        connection_id,
-                        connection,
-                        title,
-                        rpc,
-                        proxy_cfg,
-                        cx,
-                    )
-                });
-                inner.await
-            });
-        }
-        run_hermes_dashboard_with_proxy(plan, connection_id, connection, title, rpc, None, cx)
+        tailscale_proxy::with_current_rule(
+            plan.login_url.clone(),
+            cx,
+            move |rule, cx| {
+                run_hermes_dashboard_with_proxy(
+                    plan,
+                    connection_id,
+                    connection,
+                    title,
+                    rpc,
+                    rule,
+                    cx,
+                )
+            },
+            DashboardOutcome::Failed,
+        )
     }
 
     fn run_hermes_dashboard_with_proxy(

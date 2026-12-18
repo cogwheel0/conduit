@@ -45,6 +45,47 @@ pub fn fetch(
     )
 }
 
+/// Runs `open` with the daemon's rule for `target_url` as it stands then:
+/// a rule asked for while a `tailscale.changed` came in is asked for again.
+/// `open` (which builds the window and starts [`follow`]ing changes) runs
+/// in the same turn as that last check, so no change falls between the
+/// answer and the window's subscription. `failed` takes a lookup that
+/// failed. Without the app's state, `open` runs with no rule.
+pub fn with_current_rule<T: 'static>(
+    target_url: String,
+    cx: &mut App,
+    open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
+    failed: impl FnOnce(String) -> T + 'static,
+) -> Task<T> {
+    let Some(store) = cx
+        .try_global::<crate::AppState>()
+        .map(|state| state.stores.tailscale.clone())
+    else {
+        return open(None, cx);
+    };
+    cx.spawn(async move |cx: &mut gpui_kit::AsyncApp| {
+        let mut open = Some(open);
+        loop {
+            let (seen, asking) = cx.update(|cx| {
+                let store = store.read(cx);
+                (store.changes(), store.webview_proxy(target_url.clone(), cx))
+            });
+            let rule = match asking.await {
+                Ok(rule) => rule,
+                Err(e) => return failed(e),
+            };
+            let opened = cx.update(|cx| {
+                (store.read(cx).changes() == seen)
+                    .then(|| open.take().map(|open| open(rule, cx)))
+                    .flatten()
+            });
+            if let Some(opened) = opened {
+                return opened.await;
+            }
+        }
+    })
+}
+
 /// Keeps an open window's proxy current: a node that restarts
 /// serves its proxy on another port with other credentials, which
 /// the settings applied when the window opened no longer name, and
@@ -182,7 +223,7 @@ mod tests {
     };
     use gpui_kit::TestAppContext;
 
-    use super::fetch;
+    use super::{fetch, with_current_rule};
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// #1860: the lookup every sign-in window makes asks the daemon whatever
@@ -231,5 +272,67 @@ mod tests {
                 "{state}"
             );
         }
+    }
+
+    /// CodeRabbit on #1862: a `tailscale.changed` that reaches the app while
+    /// a sign-in window's rule is being asked for may leave that rule stale.
+    /// The rule is asked for again, and the window opens under the newest.
+    #[gpui_kit::test]
+    fn a_change_while_the_rule_is_asked_for_asks_again_before_the_window_opens(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        let refusing = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec!["ai.internal.lan".into()],
+            excluded_domains: vec![],
+        };
+        let none = TailscaleWebViewProxyDto {
+            enabled: false,
+            port: 0,
+            match_domains: vec![],
+            ..refusing.clone()
+        };
+        daemon
+            .once::<methods::TailscaleWebviewProxy>(Ok(none))
+            .returns::<methods::TailscaleWebviewProxy>(refusing.clone());
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let tailscale = stores.tailscale.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let task = cx.update(|cx| {
+            let opened = opened.clone();
+            with_current_rule(
+                "https://ai.internal.lan/".into(),
+                cx,
+                move |rule, _| {
+                    opened.borrow_mut().push(rule);
+                    gpui_kit::Task::ready(())
+                },
+                |_| (),
+            )
+        });
+        cx.run_until_parked();
+        tailscale.update(cx, |store, cx| {
+            store.apply_event(
+                TailscaleSnapshotDto {
+                    config: TailscaleConfigDto::default(),
+                    status: TailscaleStatusDto::default(),
+                },
+                cx,
+            )
+        });
+        held.release();
+        cx.foreground_executor().block_test(task);
+
+        assert!(*opened.borrow() == vec![Some(refusing)]);
+        assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 2);
     }
 }

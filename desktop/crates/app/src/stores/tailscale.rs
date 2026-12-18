@@ -77,6 +77,11 @@ impl TailscaleStore {
         })
     }
 
+    /// How many `tailscale.changed` events this store has taken.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// Takes a reply to a call sent when [`Self::changes`] was `seen`. The
     /// daemon sends `tailscale.changed` for every change, so one that came
     /// since is at least as new as the reply.
