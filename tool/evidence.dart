@@ -4,7 +4,8 @@
 //   dart run tool/evidence.dart check <target>   before a run: exit 1 when the
 //                                                 build is older than its sources
 //   dart run tool/evidence.dart record <target> <name> <pass|fail|skip>
-//   dart run tool/evidence.dart --draft          what was and was not verified
+//   dart run tool/evidence.dart --draft [--affected-tests] [<ref>]
+//                                                 what was and was not verified
 //
 // A target is ios-sim, android-play, android-foss or mac, or `source` for a
 // check that reads the whole checkout. tool/check_changed.dart records its
@@ -573,7 +574,7 @@ Usage:
   dart run tool/evidence.dart built <target>
   dart run tool/evidence.dart check <target>
   dart run tool/evidence.dart record <target> <name> <pass|fail|skip>
-  dart run tool/evidence.dart --draft [<ref>]
+  dart run tool/evidence.dart --draft [--affected-tests] [<ref>]
 Targets: ios-sim, android-play, android-foss, mac; `record` also takes source.''';
 
 Future<void> main(List<String> args) async {
