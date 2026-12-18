@@ -163,6 +163,12 @@ void main() {
       isNot(contains('synthetic-header')),
     );
     expect(connection.toViewerConfig(), isNot(contains('proxyCookies')));
+    // The relay authenticates the stream: the viewer holds no account token.
+    expect(connection.toViewerConfig(), isNot(contains('token')));
+    expect(
+      jsonEncode(connection.toViewerConfig()),
+      isNot(contains('synthetic-webui-token')),
+    );
     expect(connection.streamUri.query, isEmpty);
     expect(
       connection.streamUri.path,

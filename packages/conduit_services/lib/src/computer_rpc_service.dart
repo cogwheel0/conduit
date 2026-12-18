@@ -52,9 +52,9 @@ final class _View {
 /// in its machine's own browser), over the core's [ComputerService] and
 /// [ComputerSocketRelay], as mobile's viewer uses them.
 ///
-/// The window gets a relay address and no credential: the relay sends the
-/// viewer's auth message on with the account's token put in
-/// (`injectAuth`), and adds a sign-in proxy's cookies and headers itself.
+/// The window gets a relay address and no credential: the relay writes the
+/// desktop stream's auth message with the account's token itself, and adds
+/// a sign-in proxy's cookies and headers itself.
 ///
 /// A view belongs to the account session it was opened under: its relay
 /// holds that account's token and its proxy's cookies. When the account
@@ -355,7 +355,7 @@ final class ComputerRpcService {
     final live = connection;
     final ComputerSocketRelay relay;
     try {
-      relay = await ComputerSocketRelay.start(live, injectAuth: true);
+      relay = await ComputerSocketRelay.start(live);
     } on Object {
       // No view to own the tab this open made: it goes too.
       await _undo(account, service, request, made);

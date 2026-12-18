@@ -134,8 +134,12 @@ void main() {
           path: relay.streamUri.path.replaceAll('/stream', '/audio'),
         ),
       );
+      final audio = StreamIterator(socket);
+      expect(await audio.moveNext(), isTrue);
+      expect(jsonDecode(audio.current as String)['type'], 'auth');
       socket.add('audio');
-      expect(await socket.first, 'audio');
+      expect(await audio.moveNext(), isTrue);
+      expect(audio.current, 'audio');
       await socket.close();
       expect(requests.last.path, '/nested/desktop/audio');
       await expectLater(
@@ -184,72 +188,84 @@ void main() {
     },
   );
 
-  test(
-    'a host that keeps the token gets it put into the viewer auth messages',
-    () async {
-      await relay.close();
-      relay = await ComputerSocketRelay.start(
-        ComputerConnection(
-          surface: ComputerSurface.desktop,
-          streamUri: Uri.parse(
-            'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
-          ),
-          token: 'synthetic-account-token',
-          chatId: 'chat-1',
-          modelId: 'nova-chat',
-        ),
-        injectAuth: true,
-      );
-      final socket = await connect(relay.streamUri);
-      final frames = StreamIterator(socket);
-      socket.add('{"type":"auth","token":"","chat_id":"chat-1"}');
-      expect(await frames.moveNext(), isTrue);
-      // A terminal made per model is that model's machine: it is named too.
-      expect(jsonDecode(frames.current as String), {
-        'type': 'auth',
-        'token': 'synthetic-account-token',
-        'chat_id': 'chat-1',
-        'model_id': 'nova-chat',
-      });
-      // Anything else, an auth-looking word included, goes on unchanged.
-      socket.add('{"type":"key","code":"auth"}');
-      expect(await frames.moveNext(), isTrue);
-      expect(frames.current, '{"type":"key","code":"auth"}');
-      socket.add([1, 2, 3]);
-      expect(await frames.moveNext(), isTrue);
-      expect(frames.current, [1, 2, 3]);
-      await socket.close();
-    },
-  );
-
-  test('without the host option the viewer auth goes on as written', () async {
-    final socket = await connect(relay.streamUri);
-    final frames = StreamIterator(socket);
-    socket.add('{"type":"auth","token":"viewer-token"}');
-    expect(await frames.moveNext(), isTrue);
-    expect(frames.current, '{"type":"auth","token":"viewer-token"}');
-    await socket.close();
-
-    // Only a terminal made per model's model is put in.
-    await relay.close();
-    relay = await ComputerSocketRelay.start(
+  ComputerConnection desktop({String? modelId, bool audio = false}) =>
       ComputerConnection(
         surface: ComputerSurface.desktop,
         streamUri: Uri.parse(
           'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
         ),
-        modelId: 'nova-chat',
-      ),
-    );
-    final perModel = await connect(relay.streamUri);
-    final modelFrames = StreamIterator(perModel);
-    perModel.add('{"type":"auth","token":"viewer-token"}');
-    expect(await modelFrames.moveNext(), isTrue);
-    expect(jsonDecode(modelFrames.current as String), {
+        token: 'synthetic-account-token',
+        chatId: 'chat-1',
+        modelId: modelId,
+        audioAvailable: audio,
+      );
+
+  test('a desktop socket opens with the relay\'s own auth message, and the '
+      'viewer\'s auth messages go nowhere', () async {
+    await relay.close();
+    relay = await ComputerSocketRelay.start(desktop(modelId: 'nova-chat'));
+    final socket = await connect(relay.streamUri);
+    final frames = StreamIterator(socket);
+    // The server reads the first message as the auth message; the viewer
+    // holds no token, so the relay writes it from what it was given.
+    expect(await frames.moveNext(), isTrue);
+    expect(jsonDecode(frames.current as String), {
       'type': 'auth',
-      'token': 'viewer-token',
+      'token': 'synthetic-account-token',
+      'chat_id': 'chat-1',
       'model_id': 'nova-chat',
     });
-    await perModel.close();
+    // What the page sends as auth never goes on, whatever it names; anything
+    // else goes on as it is, an auth-looking word included.
+    socket.add(
+      '{"type":"auth","token":"page-token","model_id":"other",'
+      '"instance_user_id":"someone"}',
+    );
+    socket.add('{"type":"key","code":"auth"}');
+    expect(await frames.moveNext(), isTrue);
+    expect(frames.current, '{"type":"key","code":"auth"}');
+    socket.add([1, 2, 3]);
+    expect(await frames.moveNext(), isTrue);
+    expect(frames.current, [1, 2, 3]);
+    await socket.close();
+  });
+
+  test(
+    'a desktop socket opened again authenticates again, audio too',
+    () async {
+      await relay.close();
+      relay = await ComputerSocketRelay.start(desktop(audio: true));
+      for (final endpoint in ['stream', 'stream', 'audio']) {
+        final socket = await connect(
+          relay.streamUri.replace(
+            path: relay.streamUri.path.replaceFirst(
+              RegExp(r'/stream$'),
+              '/$endpoint',
+            ),
+          ),
+        );
+        expect(jsonDecode(await socket.first as String), {
+          'type': 'auth',
+          'token': 'synthetic-account-token',
+          'chat_id': 'chat-1',
+        });
+        await socket.close();
+      }
+      expect(requests.map((r) => r.path.split('/').last), [
+        'stream',
+        'stream',
+        'audio',
+      ]);
+    },
+  );
+
+  test('a browser socket gets no auth message, and passes on none', () async {
+    final socket = await connect(relay.streamUri);
+    final frames = StreamIterator(socket);
+    socket.add('{"type":"auth","token":"page-token"}');
+    socket.add('{"type":"frames"}');
+    expect(await frames.moveNext(), isTrue);
+    expect(frames.current, '{"type":"frames"}');
+    await socket.close();
   });
 }
