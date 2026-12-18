@@ -1,11 +1,35 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/platform_ui_lint.dart';
 
 void main() {
+  late Directory kernelDir;
+  late String lintDill;
+
+  setUpAll(() async {
+    kernelDir = Directory.systemTemp.createTempSync('platform-ui-lint-dill-');
+    lintDill = '${kernelDir.path}/platform_ui_lint.dill';
+    final compiled = await Process.run('dart', [
+      'compile',
+      'kernel',
+      File('tool/platform_ui_lint.dart').absolute.path,
+      '-o',
+      lintDill,
+    ]);
+    expect(compiled.exitCode, 0, reason: compiled.stderr.toString());
+  });
+
+  tearDownAll(() {
+    if (kernelDir.existsSync()) kernelDir.deleteSync(recursive: true);
+  });
+
+  Future<ProcessResult> runLint(List<String> args) =>
+      Process.run('dart', [lintDill, ...args]);
+
   test('resolved controls, conditional imports and feature barrels cannot bypass the seam', () async {
     final root = Directory.systemTemp.createTempSync('platform-ui-lint-');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -101,12 +125,7 @@ void main() {
       'lib/authored.g.dart',
       "import 'package:material_ui/material_ui.dart';\n",
     );
-    final result = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
-      '--root',
-      root.path,
-      '--inventory',
-    ]);
+    final result = await runLint(['--root', root.path, '--inventory']);
     expect(result.exitCode, 0, reason: result.stderr.toString());
     final counts = jsonDecode(result.stdout as String);
     expect(counts, {
@@ -120,20 +139,21 @@ void main() {
       'lib/uses_kit.dart|symbol|ElevatedButton': 1,
     });
 
-    // Warm cache hit returns identical counts, and changing an imported
-    // typedef invalidates the consumer's cached entry.
+    // Default run without --cache never writes a cache file; opt-in --cache
+    // populates and reuses it, and invalidates when an imported typedef edits.
     final cacheFile = File(
       '${root.path}/.dart_tool/platform_ui_lint_cache.json',
     );
-    expect(cacheFile.existsSync(), isTrue);
-    final warmResult = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
+    expect(cacheFile.existsSync(), isFalse);
+    final cachedCold = await runLint([
       '--root',
       root.path,
       '--inventory',
+      '--cache',
     ]);
-    expect(warmResult.exitCode, 0, reason: warmResult.stderr.toString());
-    expect(jsonDecode(warmResult.stdout as String), counts);
+    expect(cachedCold.exitCode, 0, reason: cachedCold.stderr.toString());
+    expect(jsonDecode(cachedCold.stdout as String), counts);
+    expect(cacheFile.existsSync(), isTrue);
 
     write(
       'lib/shared/widgets/platform_ui/vocabulary.dart',
@@ -141,11 +161,11 @@ void main() {
           "import 'package:material_ui/material_ui.dart' as m;\n"
           'typedef SeamButtonAlias = m.Theme;\n',
     );
-    final invalidatedResult = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
+    final invalidatedResult = await runLint([
       '--root',
       root.path,
       '--inventory',
+      '--cache',
     ]);
     expect(
       invalidatedResult.exitCode,
@@ -157,8 +177,8 @@ void main() {
     expect(invalidated['lib/cross_file_alias.dart|symbol|ElevatedButton'], 2);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
-  test('cache skips failing runs, broken files, and hashes generated dependencies', () async {
-    final root = Directory.systemTemp.createTempSync('platform-ui-cache-a-');
+  test('cache digests invalidate on lint script, allowlist, generated dependencies, and part-of owners', () {
+    final root = Directory.systemTemp.createTempSync('platform-ui-digest-');
     addTearDown(() => root.deleteSync(recursive: true));
     void write(String path, String source) {
       File('${root.path}/$path')
@@ -178,83 +198,74 @@ void main() {
             'packageUri': 'lib/',
             'languageVersion': '3.13',
           },
-          {
-            'name': 'material_ui',
-            'rootUri': '../material/',
-            'packageUri': 'lib/',
-            'languageVersion': '3.13',
-          },
         ],
       }),
     );
-    write('material/lib/material_ui.dart', 'class ElevatedButton {}\n');
-    write(
-      'lib/shared/widgets/platform_ui/vocabulary.dart',
-      "export 'package:material_ui/material_ui.dart' show ElevatedButton;\n",
-    );
-    write(
-      'lib/a.dart',
-      "import 'shared/widgets/platform_ui/vocabulary.dart';\n"
-          'final b = ElevatedButton();\n',
-    );
+    write('tool/platform_ui_lint.dart', '// v1\n');
     write('tool/platform_ui_allowlist.yaml', 'version: 1\nexceptions: []\n');
-
-    // A failing CLI run (new violation) must not write a cache file.
-    final cacheFile = File(
-      '${root.path}/.dart_tool/platform_ui_lint_cache.json',
-    );
-    final failing = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
-      '--root',
-      root.path,
-    ]);
-    expect(failing.exitCode, 1);
-    expect(cacheFile.existsSync(), isFalse);
-
-    // Broken files are not cached; generated dependencies parsed during barrel
-    // checks still contribute their content hash to the closure digest.
-    write(
-      'lib/broken.dart',
-      "import 'package:missing_pkg/missing.dart';\nfinal x = MissingButton();\n",
-    );
     write('lib/l10n/app_localizations.dart', 'class AppLocalizations {}\n');
     write(
       'lib/uses_l10n.dart',
       "import 'l10n/app_localizations.dart';\nAppLocalizations? l;\n",
     );
-    final firstInv = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
-      '--root',
-      root.path,
-      '--inventory',
-    ]);
-    expect(firstInv.exitCode, 0, reason: firstInv.stderr.toString());
-    final firstCached =
-        jsonDecode(cacheFile.readAsStringSync())['files']
-            as Map<String, dynamic>;
-    expect(firstCached.containsKey('lib/broken.dart'), isFalse);
-    final hashBeforeL10n =
-        (firstCached['lib/uses_l10n.dart'] as Map<String, dynamic>)['hash'];
+    write('lib/owner.dart', "library owner;\npart 'part_file.dart';\nconst a = 1;\n");
+    write('lib/part_file.dart', 'part of owner;\n');
 
+    final env1 = environmentDigest(root.path);
+    write('tool/platform_ui_allowlist.yaml', 'version: 1\n# changed\nexceptions: []\n');
+    final envAfterAllowlist = environmentDigest(root.path);
+    expect(envAfterAllowlist, isNot(env1));
+
+    write('tool/platform_ui_lint.dart', '// v2\n');
+    final envAfterScript = environmentDigest(root.path);
+    expect(envAfterScript, isNot(envAfterAllowlist));
+
+    // Generated file already present in preParsedUnits (as widgetExports leaves it)
+    // must still be hashed so editing it invalidates the importer's closure digest.
+    final l10nPath = '${root.path}/lib/l10n/app_localizations.dart';
+    final preParsed = {
+      l10nPath: parseString(content: File(l10nPath).readAsStringSync()).unit,
+    };
+    final beforeL10n = closureDigestFor(
+      root.path,
+      'lib/uses_l10n.dart',
+      preParsedUnits: preParsed,
+    );
     write(
       'lib/l10n/app_localizations.dart',
       'class AppLocalizations { String get hello => "hi"; }\n',
     );
-    final secondInv = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
-      '--root',
+    final afterL10n = closureDigestFor(
       root.path,
-      '--inventory',
-    ]);
-    expect(secondInv.exitCode, 0, reason: secondInv.stderr.toString());
-    final hashAfterL10n =
-        (jsonDecode(cacheFile.readAsStringSync())['files']['lib/uses_l10n.dart']
-            as Map<String, dynamic>)['hash'];
-    expect(hashAfterL10n, isNot(hashBeforeL10n));
+      'lib/uses_l10n.dart',
+      preParsedUnits: {
+        l10nPath: parseString(content: File(l10nPath).readAsStringSync()).unit,
+      },
+    );
+    expect(afterL10n, isNot(beforeL10n));
+
+    // Name-form `part of owner;` includes owner.dart in its closure digest.
+    final ownerPath = '${root.path}/lib/owner.dart';
+    final beforeOwner = closureDigestFor(
+      root.path,
+      'lib/part_file.dart',
+      preParsedUnits: {
+        ownerPath: parseString(content: File(ownerPath).readAsStringSync()).unit,
+      },
+    );
+    write('lib/owner.dart', "library owner;\npart 'part_file.dart';\nconst a = 2;\n");
+    final afterOwner = closureDigestFor(
+      root.path,
+      'lib/part_file.dart',
+      preParsedUnits: {
+        ownerPath: parseString(content: File(ownerPath).readAsStringSync()).unit,
+      },
+    );
+    expect(afterOwner, isNot(beforeOwner));
   });
 
-  test('cache invalidates on lint script or allowlist changes', () async {
-    final root = Directory.systemTemp.createTempSync('platform-ui-cache-b-');
+  test('cache skips failing CLI runs and files with resolution errors', () async {
+    final root = Directory.systemTemp.createTempSync('platform-ui-cache-');
     addTearDown(() => root.deleteSync(recursive: true));
     void write(String path, String source) {
       File('${root.path}/$path')
@@ -298,60 +309,21 @@ void main() {
     final cacheFile = File(
       '${root.path}/.dart_tool/platform_ui_lint_cache.json',
     );
-    final lintCopy = File('${root.path}/tool/platform_ui_lint.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(
-        File('tool/platform_ui_lint.dart').readAsStringSync(),
-      );
-    final firstRun = await Process.run('dart', [
-      '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-      lintCopy.path,
-      '--root',
-      root.path,
-      '--inventory',
-    ]);
-    expect(firstRun.exitCode, 0, reason: firstRun.stderr.toString());
-    expect(jsonDecode(firstRun.stdout as String), {
-      'lib/a.dart|symbol|ElevatedButton': 1,
-    });
+    final failing = await runLint(['--root', root.path, '--cache']);
+    expect(failing.exitCode, 1);
+    expect(cacheFile.existsSync(), isFalse);
 
-    final hashBeforeAllowlistChange =
-        (jsonDecode(cacheFile.readAsStringSync())['files']['lib/a.dart']
-            as Map<String, dynamic>)['hash'];
     write(
-      'tool/platform_ui_allowlist.yaml',
-      'version: 1\n# changed\nexceptions: []\n',
+      'lib/broken.dart',
+      "import 'package:missing_pkg/missing.dart';\nfinal x = MissingButton();\n",
     );
-    final afterAllowlist = await Process.run('dart', [
-      '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-      lintCopy.path,
-      '--root',
-      root.path,
-      '--inventory',
-    ]);
-    expect(afterAllowlist.exitCode, 0, reason: afterAllowlist.stderr.toString());
-    final hashAfterAllowlistChange =
-        (jsonDecode(cacheFile.readAsStringSync())['files']['lib/a.dart']
-            as Map<String, dynamic>)['hash'];
-    expect(hashAfterAllowlistChange, isNot(hashBeforeAllowlistChange));
-
-    lintCopy.writeAsStringSync(
-      lintCopy.readAsStringSync().replaceFirst(
-        'record(name);',
-        "record('CHANGED_\$name');",
-      ),
-    );
-    final modifiedRun = await Process.run('dart', [
-      '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-      lintCopy.path,
-      '--root',
-      root.path,
-      '--inventory',
-    ]);
-    expect(modifiedRun.exitCode, 0, reason: modifiedRun.stderr.toString());
-    expect(jsonDecode(modifiedRun.stdout as String), {
-      'lib/a.dart|symbol|CHANGED_ElevatedButton': 1,
-    });
+    final inv = await runLint(['--root', root.path, '--inventory', '--cache']);
+    expect(inv.exitCode, 0, reason: inv.stderr.toString());
+    final cachedFiles =
+        jsonDecode(cacheFile.readAsStringSync())['files']
+            as Map<String, dynamic>;
+    expect(cachedFiles.containsKey('lib/a.dart'), isTrue);
+    expect(cachedFiles.containsKey('lib/broken.dart'), isFalse);
   });
 
   test(
@@ -411,8 +383,7 @@ exceptions:
 ''');
       }
 
-      Future<ProcessResult> lint(String base) => Process.run('dart', [
-        File('tool/platform_ui_lint.dart').absolute.path,
+      Future<ProcessResult> lint(String base) => runLint([
         '--root',
         root.path,
         '--base-ref',
