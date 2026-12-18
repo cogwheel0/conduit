@@ -85,4 +85,19 @@ final class ThreadTrailTests: XCTestCase {
     XCTAssertTrue(trail.backShows(on: "chat-sub-2"))
     XCTAssertEqual(trail.back()?.from, "chat-sub-1")
   }
+
+  func testThreadTappedTwiceBeforeItsChatOpensKeepsTheWayToTheRoot() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    // Thread to the next sub-agent's chat, tapped twice before it opens.
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.shows("chat-sub-2")
+    XCTAssertEqual(trail.back()?.from, "chat-sub-1")
+    trail.shows("chat-sub-1")
+    XCTAssertEqual(trail.back()?.from, "chat-lead", "the way to the root, kept")
+    trail.shows("chat-lead")
+    XCTAssertNil(trail.back())
+  }
 }
