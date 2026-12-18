@@ -17,13 +17,15 @@ RpcError _wire(TailscaleRouteRefused refusal) => RpcError(
   retryable: true,
 );
 
-/// The codes a service gives a request that never reached its server, which
-/// a refusal also is.
+/// The codes a service gives a failure it does not tell apart: a request
+/// that never reached its server, or anything it did not expect (most
+/// services answer that `net.serverError`). A refusal is told as either.
 const Set<String> _unreachedCodes = {
   ConduitErrorCodes.connectionFailed,
   ConduitErrorCodes.offline,
   ConduitErrorCodes.internal,
   ConduitErrorCodes.signInFailed,
+  ConduitErrorCodes.serverError,
 };
 
 /// Runs one RPC's [handler] so a request it made that was refused because

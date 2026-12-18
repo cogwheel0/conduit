@@ -91,7 +91,7 @@ void main() {
         );
   });
 
-  group('a call whose service told a refusal as a lost connection', () {
+  group('a call whose service told a refusal as its own failure', () {
     final router = TailscaleRouter()
       ..updateState(
         config: const TailscaleConfig(enabled: true),
@@ -101,7 +101,7 @@ void main() {
       );
     final server = Uri.parse('https://ai.internal.lan/api/models');
 
-    Future<void> lostConnection({required bool refused}) =>
+    Future<void> failing(String code, {required bool refused}) =>
         withTailscaleRefusals(() async {
           if (refused) {
             try {
@@ -113,26 +113,34 @@ void main() {
               // The service's own mapping, below, is all the call says.
             }
           }
-          throw const RpcError(code: ConduitErrorCodes.connectionFailed);
+          throw RpcError(code: code);
         });
 
-    test('fails as the refusal it met', () async {
-      await check(lostConnection(refused: true)).throws<RpcError>(
-        (it) => it
-          ..has(
-            (it) => it.code,
-            'code',
-          ).equals(ConduitErrorCodes.tailscaleNotConnected)
-          ..has((it) => it.args, 'args').deepEquals({'reason': 'needsLogin'}),
-      );
-    });
+    // A lost connection, as a sign-in tells it; a server error, as a send
+    // tells anything it did not expect.
+    for (final code in [
+      ConduitErrorCodes.connectionFailed,
+      ConduitErrorCodes.serverError,
+    ]) {
+      test('fails as the refusal it met, not as $code', () async {
+        await check(failing(code, refused: true)).throws<RpcError>(
+          (it) => it
+            ..has(
+              (it) => it.code,
+              'code',
+            ).equals(ConduitErrorCodes.tailscaleNotConnected)
+            ..has((it) => it.args, 'args').deepEquals({'reason': 'needsLogin'}),
+        );
+      });
+    }
 
     test('keeps its own code when nothing was refused', () async {
-      await check(lostConnection(refused: false)).throws<RpcError>(
-        (it) => it
-            .has((it) => it.code, 'code')
-            .equals(ConduitErrorCodes.connectionFailed),
-      );
+      await check(failing(ConduitErrorCodes.connectionFailed, refused: false))
+          .throws<RpcError>(
+            (it) => it
+                .has((it) => it.code, 'code')
+                .equals(ConduitErrorCodes.connectionFailed),
+          );
     });
   });
 }
