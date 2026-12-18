@@ -1,14 +1,27 @@
-/// A send refused while inbuilt Tailscale was not ready waits in the outbox
-/// (#1860); the node becoming ready pulls, and sends what the refusal held.
+/// A send refused while inbuilt Tailscale was not ready, or while the saved
+/// servers were unread, waits in the outbox (#1860); the refusal lifting
+/// pulls, and sends what it held.
 library;
+
+import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReadyProvider;
+    show tailscaleReadyProvider, tailscaleRouterProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show serverConfigsProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
@@ -55,6 +68,59 @@ void main() {
       check(sync.calls).length.equals(2);
     });
   });
+
+  test('the saved servers read after a request was refused for want of '
+      'them pulls and sends what the refusal held, once', () {
+    fakeAsync((async) {
+      final sync = _RecordingSync();
+      final saved = Completer<List<ServerConfig>>();
+      final router = TailscaleRouter();
+      final container = ProviderContainer(
+        overrides: [
+          appLifecycleProvider.overrideWithValue(FakeAppLifecycle()),
+          isAuthenticatedProvider2.overrideWithValue(false),
+          isOnlineProvider.overrideWithValue(true),
+          appDatabaseProvider.overrideWithValue(null),
+          syncApiClientProvider.overrideWithValue(null),
+          libreChatSyncEngineProvider.overrideWithValue(null),
+          primarySyncProvider.overrideWithValue(sync),
+          tailscaleReadyProvider.overrideWithValue(false),
+          tailscaleRouterProvider.overrideWithValue(router),
+          serverConfigsProvider.overrideWith((ref) => saved.future),
+          libreChatRegistryProvider.overrideWith(_Registry.new),
+          directConnectionProfilesProvider.overrideWith(_Profiles.new),
+          hermesConnectionsProvider.overrideWithValue(const []),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Held as the hosts hold them.
+      container.listen(syncTriggersProvider, (_, _) {});
+      container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+      async.elapse(Duration.zero);
+
+      check(router.decide(Uri.parse('https://ai.internal.lan/api/chats')))
+          .isA<TailscaleRefusedRoute>();
+      saved.complete(const []);
+      async.elapse(Duration.zero);
+      check(sync.calls)
+          .deepEquals(['pull:tailscale-ready', 'drain-after-tailscale']);
+
+      container.invalidate(serverConfigsProvider);
+      async.elapse(Duration.zero);
+      check(sync.calls).length.equals(2);
+    });
+  });
+}
+
+final class _Registry extends LibreChatRegistryController {
+  @override
+  Future<LibreChatRegistry> build() async =>
+      const LibreChatRegistry(accounts: <LibreChatAccount>[]);
+}
+
+final class _Profiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => const [];
 }
 
 final class _RecordingSync implements PrimarySync {

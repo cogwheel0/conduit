@@ -7,7 +7,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReadyProvider;
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -95,10 +95,10 @@ class SyncTriggers extends _$SyncTriggers {
       }
     });
 
-    // Inbuilt Tailscale ready: what was refused while it was not is sent, as
-    // when the connection comes back (#1860).
-    ref.listen(tailscaleReadyProvider, (previous, next) {
-      if (previous == false && next) {
+    // A Tailscale refusal lifting (the node ready, or the saved servers read):
+    // what it held is sent, as when the connection comes back (#1860).
+    ref.listen(tailscaleReleasesProvider, (previous, next) {
+      if (previous != null && next > previous) {
         _request('tailscale-ready');
         _runEngineOperation(
           'drain-after-tailscale',

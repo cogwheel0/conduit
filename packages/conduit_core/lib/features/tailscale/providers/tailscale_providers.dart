@@ -19,9 +19,8 @@ final tailscaleRouterProvider = Provider<TailscaleRouter>(
   (ref) => TailscaleRouter.instance,
 );
 
-/// Whether inbuilt Tailscale is on and its node's proxy is ready. A request
-/// refused while it was not ([TailscaleRouteRefused]) is sent again when
-/// this turns true: what waits on a server coming back listens to it too.
+/// Whether inbuilt Tailscale is on and its node's proxy is ready; its
+/// turning true is one of the [tailscaleReleasesProvider] moments.
 final tailscaleReadyProvider = Provider<bool>(
   (ref) => ref.watch(
     tailscaleControllerProvider.select(
@@ -29,6 +28,33 @@ final tailscaleReadyProvider = Provider<bool>(
     ),
   ),
 );
+
+/// Counts the moments a request refused before may go again: inbuilt
+/// Tailscale becoming ready, and the saved servers being read after a
+/// request was refused for want of them (#1860). What waits on a server
+/// coming back listens for it to go up: it probes again, sends what the
+/// outbox held for it and pulls.
+final tailscaleReleasesProvider = NotifierProvider<TailscaleReleases, int>(
+  TailscaleReleases.new,
+);
+
+class TailscaleReleases extends Notifier<int> {
+  @override
+  int build() {
+    ref.listen<bool>(tailscaleReadyProvider, (previous, next) {
+      if (previous == false && next) state++;
+    });
+    final router = ref.watch(tailscaleRouterProvider);
+    var seen = router.serversReadReleases;
+    final changes = router.changes.listen((_) {
+      if (router.serversReadReleases == seen) return;
+      seen = router.serversReadReleases;
+      state++;
+    });
+    ref.onDispose(changes.cancel);
+    return 0;
+  }
+}
 
 /// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
 /// always live in [TailscaleStorage] (platform secure storage).

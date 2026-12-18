@@ -10,7 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReadyProvider;
+    show tailscaleReleasesProvider;
 import 'package:conduit_core/models/server_config.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -70,7 +70,7 @@ class ConnectivityService {
   StreamSubscription<Uri>? _transportFailureSubscription;
   StreamSubscription<Uri>? _successfulTrafficSubscription;
   ProviderSubscription<AsyncValue<bool>>? _workWaitingSubscription;
-  ProviderSubscription<bool>? _tailscaleReadySubscription;
+  ProviderSubscription<int>? _tailscaleReadySubscription;
   Timer? _pollTimer;
   DateTime? _pollDeadline;
   bool _pollForcesProbe = false;
@@ -165,14 +165,17 @@ class ConnectivityService {
       fireImmediately: true,
     );
 
-    // A check refused while inbuilt Tailscale was not ready left the server
-    // counted as out of reach (#1860): its coming back, which drains the
-    // outbox and reconnects the socket, is checked for as the node is ready.
-    _tailscaleReadySubscription = _ref.listen<bool>(tailscaleReadyProvider, (
+    // A check refused while inbuilt Tailscale was not ready, or the saved
+    // servers unread, left the server counted as out of reach (#1860): its
+    // coming back, which drains the outbox and reconnects the socket, is
+    // checked for as the refusal lifts.
+    _tailscaleReadySubscription = _ref.listen<int>(tailscaleReleasesProvider, (
       previous,
-      ready,
+      next,
     ) {
-      if (previous == false && ready) unawaited(_checkAfterActive());
+      if (previous != null && next > previous) {
+        unawaited(_checkAfterActive());
+      }
     });
   }
 

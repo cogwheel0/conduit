@@ -59,18 +59,16 @@ final tailscaleServerOverridesSyncProvider =
         }
       }
 
-      // A request that names no routing of its own waits while a list is
-      // still being read (#1860). One that failed to read counts as read:
-      // its servers' own clients still name their routing, and nothing else
-      // would ever let the wait end. One that never finishes leaves such a
-      // request to wait out its ten seconds and follow what is known.
+      // A request that names no routing of its own is refused, after its
+      // wait, while a list is unread: still loading, or failed (#1860). Any
+      // of them may hold a server set to Always.
       router.setServerOverrides(
         entries,
         complete: [
           openWebUiSaved,
           libreChatSaved,
           directSaved,
-        ].every((saved) => saved.hasValue || saved.hasError),
+        ].every((saved) => saved.hasValue),
       );
       return entries;
     });
