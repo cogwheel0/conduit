@@ -224,6 +224,8 @@ void main() {
     'removed',
     'unauthorized',
     'missing',
+    // Refused once its tab answers 404: the listing is not read again.
+    'refused',
   ]) {
     test('a tab closed during attachment handles $outcome', () async {
       var lists = 0;
@@ -255,6 +257,22 @@ void main() {
           request.response.statusCode = outcome == 'unauthorized' ? 401 : 404;
         }
       };
+      if (outcome == 'refused') {
+        var asked = 0;
+        await expectLater(
+          service.open(
+            ComputerSurface.browser,
+            proceed: () {
+              if (++asked == 2) throw StateError('gone');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(asked, 2);
+        expect(lists, 1);
+        expect(requests, hasLength(2));
+        return;
+      }
       if (outcome == 'empty') {
         expect(await service.open(ComputerSurface.browser), isNull);
       } else if (outcome == 'replacement') {
@@ -310,85 +328,273 @@ void main() {
     },
   );
 
-  test('new browser belongs to current chat and closes a tab Chrome cannot run', () async {
-    // No Chrome at all, then an activation that still answers a proxy.
-    for (final activated in [null, '"chrome_available":true,"mode":"proxy"']) {
-      requests.clear();
-      respond = (request) async {
-        request.response.write(switch (request.method) {
-          'PATCH' => '{"id":"new-tab","token":"scoped-capability",$activated}',
-          'DELETE' => '{}',
-          _ =>
-            '{"id":"new-tab","token":"scoped-capability","chrome_available":${activated != null}}',
-        });
-      };
-      await expectLater(
-        service.createBrowserTab(),
-        throwsA(isA<ComputerBrowserUnavailable>()),
-      );
-      expect(requests.first.scope, 'chat-fixture');
-      expect(
-        requests.map((request) => request.method),
-        activated == null ? ['POST', 'DELETE'] : ['POST', 'PATCH', 'DELETE'],
-      );
-    }
-  });
+  test(
+    'new browser belongs to current chat and closes a tab Chrome cannot '
+    'run, or one whose answer it cannot read, keeping the open\'s error',
+    () async {
+      const tab = '"id":"new-tab","token":"scoped-capability"';
+      for (final (post, patch, cleanUp, error, methods) in [
+        // No Chrome at all, then an activation that still answers a proxy.
+        (
+          '{$tab,"chrome_available":false}',
+          '',
+          true,
+          isA<ComputerBrowserUnavailable>(),
+          ['POST', 'DELETE'],
+        ),
+        (
+          '{$tab,"chrome_available":true}',
+          '{$tab,"chrome_available":true,"mode":"proxy"}',
+          true,
+          isA<ComputerBrowserUnavailable>(),
+          ['POST', 'PATCH', 'DELETE'],
+        ),
+        // Made, with an answer that is not a session: closed by its id.
+        ('{"id":"new-tab"}', '', true, isFormatException, ['POST', 'DELETE']),
+        // A cleanup check that throws: not closed, and the open's own error.
+        (
+          '{$tab,"chrome_available":false}',
+          '',
+          null,
+          isA<ComputerBrowserUnavailable>(),
+          ['POST'],
+        ),
+      ]) {
+        requests.clear();
+        respond = (request) async {
+          request.response.write(switch (request.method) {
+            'PATCH' => patch,
+            'DELETE' => '{}',
+            _ => post,
+          });
+        };
+        await expectLater(
+          service.createBrowserTab(
+            mayCleanUp: () => cleanUp ?? (throw StateError('cleanup')),
+          ),
+          throwsA(error),
+          reason: post,
+        );
+        expect(requests.first.scope, 'chat-fixture');
+        expect(
+          requests.map((request) => request.method),
+          methods,
+          reason: post,
+        );
+        if (methods.last == 'DELETE') {
+          expect(requests.last.path, '/nested/browser/sessions/new-tab');
+        }
+      }
+    },
+  );
 
   test('a port watches the tab made for it while it is still there, else '
-      'makes one there, without listing tabs', () async {
+      'makes one there, without listing tabs; refused before a later '
+      'request, it stops, and closes what it made only while it may still '
+      'clean up', () async {
     // Open Terminal 0.19 has no tab listing; a tab is asked for by its id.
-    for (final (known, url, status, mode, methods) in [
-      ('t3', 'http://localhost:5173/docs', 200, 'chrome', ['GET', 'PATCH']),
+    const here = 'http://localhost:5173/';
+    const refused = 'refused', refused404 = 'refused like a 404';
+    const refusedLater = 'refused at the second check';
+    for (final (known, url, gone, mode, stop, cleanUp, methods) in [
+      ('t3', '${here}docs', null, 'chrome', null, true, ['GET', 'PATCH']),
       // Gone elsewhere, or only mentioning the port: a new tab.
       (
         't3',
-        'https://evil.example/http://localhost:5173/',
-        200,
+        'https://evil.example/$here',
+        null,
         'chrome',
+        null,
+        true,
         ['GET', 'POST', 'PATCH'],
       ),
       (
         't3',
         'http://localhost:51730/',
-        200,
+        null,
         'chrome',
+        null,
+        true,
         ['GET', 'POST', 'PATCH'],
       ),
-      ('t3', '', 404, 'chrome', ['GET', 'POST', 'PATCH']),
-      (null, '', 200, 'chrome', ['POST', 'PATCH']),
+      ('t3', '', 'lookup', 'chrome', null, true, ['GET', 'POST', 'PATCH']),
+      // Closed between its lookup and its activation: a new tab.
+      (
+        't3',
+        here,
+        'activation',
+        'chrome',
+        null,
+        true,
+        ['GET', 'PATCH', 'POST', 'PATCH'],
+      ),
+      (null, '', null, 'chrome', null, true, ['POST', 'PATCH']),
       // Its activation still answers a proxy: unavailable, and kept, since
       // the tab may be in use.
-      ('t3', 'http://localhost:5173/', 200, 'proxy', ['GET', 'PATCH']),
+      ('t3', here, null, 'proxy', null, true, ['GET', 'PATCH']),
+      // An activation that answers for another tab: refused. A tab made is
+      // closed by the id its making answered; a tab found again is kept.
+      (null, '', null, 'other', null, true, ['POST', 'PATCH', 'DELETE']),
+      ('t3', here, null, 'other', null, true, ['GET', 'PATCH']),
+      // A lookup that answers for another tab: nothing is activated.
+      ('t3', here, null, 'misread', null, true, ['GET']),
+      // Refused after the lookup: the tab found is not activated, and none
+      // is made in place of one gone.
+      ('t3', here, null, 'chrome', refused, true, ['GET']),
+      ('t3', '', 'lookup', 'chrome', refused, true, ['GET']),
+      // Refused once the tab found is gone at its activation: none made.
+      (
+        't3',
+        here,
+        'activation',
+        'chrome',
+        refusedLater,
+        true,
+        ['GET', 'PATCH'],
+      ),
+      // A refusal shaped like the machine's 404 is still the caller's.
+      ('t3', here, null, 'chrome', refused404, true, ['GET']),
+      // A tab made: closed again, unless cleanup may not reach the machine
+      // (another account is in use, say) or cannot say.
+      (null, '', null, 'chrome', refused, true, ['POST', 'DELETE']),
+      (null, '', null, 'chrome', refused, false, ['POST']),
+      (null, '', null, 'chrome', refused, null, ['POST']),
     ]) {
       requests.clear();
       respond = (request) async {
-        final known = request.method == 'GET';
-        if (known && status != 200) {
-          request.response.statusCode = status;
+        final id = request.method == 'POST'
+            ? 'new-tab'
+            : request.uri.pathSegments.last;
+        if (id == 't3' &&
+            ((gone == 'lookup' && request.method == 'GET') ||
+                (gone == 'activation' && request.method == 'PATCH'))) {
+          request.response.statusCode = 404;
           return;
         }
-        final made = request.method == 'POST';
+        final activation = request.method == 'PATCH';
+        final misread =
+            (activation && mode == 'other') ||
+            (request.method == 'GET' && mode == 'misread');
         request.response.write(
-          '{"id":"${made ? 'new-tab' : 't3'}","url":"$url",'
-          '"token":"synthetic-ticket","chrome_available":true,'
-          '"mode":"${request.method == 'PATCH' ? mode : 'chrome'}"}',
+          '{"id":"${misread ? 'other-tab' : id}",'
+          '"url":"$url","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"${activation && mode == 'proxy' ? 'proxy' : 'chrome'}"}',
         );
       };
-      final opening = service.openBrowserAt(5173, known: known);
-      if (mode == 'proxy') {
-        await expectLater(opening, throwsA(isA<ComputerBrowserUnavailable>()));
-        expect(requests.map((request) => request.method), methods);
+      final reason = '$known $url $gone $mode $stop $cleanUp';
+      // The 404-shaped refusal comes once: read as the machine's answer, the
+      // open would go on to make a tab.
+      var asked = 0;
+      final missing = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 404),
+      );
+      final opening = service.openBrowserAt(
+        5173,
+        known: known,
+        proceed: () {
+          asked++;
+          if (stop == refused || (stop == refusedLater && asked == 2)) {
+            throw StateError(refused);
+          }
+          if (stop == refused404 && asked == 1) throw missing;
+        },
+        mayCleanUp: () => cleanUp ?? (throw StateError('cleanup')),
+      );
+      if (stop != null || mode != 'chrome') {
+        await expectLater(
+          opening,
+          throwsA(switch ((stop, mode)) {
+            (refused404, _) => same(missing),
+            (null, 'proxy') => isA<ComputerBrowserUnavailable>(),
+            (null, _) => isFormatException,
+            _ => isA<StateError>().having((e) => e.message, 'message', refused),
+          }),
+          reason: reason,
+        );
+        expect(
+          requests.map((request) => request.method),
+          methods,
+          reason: reason,
+        );
+        final deletes = requests.where((r) => r.method == 'DELETE');
+        if (deletes.isNotEmpty) {
+          expect(deletes.single.path, '/nested/browser/sessions/new-tab');
+        }
         continue;
       }
-      final connection = await opening;
-      expect(requests.map((request) => request.method), methods, reason: url);
+      final opened = await opening;
+      expect(
+        requests.map((request) => request.method),
+        methods,
+        reason: reason,
+      );
       final post = requests.where((request) => request.method == 'POST');
-      if (post.isEmpty) {
-        expect(connection.browserSession!.id, 't3');
-      } else {
-        expect(post.single.data, {'url': 'http://localhost:5173/'});
-      }
+      expect(opened.made, post.isNotEmpty, reason: reason);
+      expect(
+        opened.connection.browserSession!.id,
+        post.isEmpty ? 't3' : 'new-tab',
+        reason: reason,
+      );
+      if (post.isNotEmpty) expect(post.single.data, {'url': here});
     }
+  });
+
+  test('every browser operation that asks the machine more than once asks '
+      'before each later request whether it may go on, and closes what it '
+      'made only while it may still clean up', () async {
+    Future<Object?> watch(void Function() proceed, bool Function() _) =>
+        service.open(ComputerSurface.browser, proceed: proceed);
+    Future<Object?> select(void Function() proceed, bool Function() _) =>
+        service.selectBrowserTab('t3', proceed: proceed);
+    Future<Object?> create(void Function() p, bool Function() c) =>
+        service.createBrowserTab(proceed: p, mayCleanUp: c);
+    // A port's open (openBrowserAt) has its rows in the port table.
+    for (final (name, _Operation operation, mayCleanUp, methods) in [
+      // The current tab is not read once it may not go on.
+      ('watch', watch, true, ['GET']),
+      // Nor activated (Retry and Reconnect name it).
+      ('select', select, true, ['GET']),
+      // A tab made: closed again, unless cleanup may not reach the machine
+      // (another account is in use, say).
+      ('create', create, true, ['POST', 'DELETE']),
+      ('create', create, false, ['POST']),
+    ]) {
+      requests.clear();
+      respond = (request) async => request.response.write(
+        '{"current_session_id":"t3","id":"t3","url":"http://localhost:5173/",'
+        '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
+      );
+      await expectLater(
+        operation(() => throw StateError('gone'), () => mayCleanUp),
+        throwsStateError,
+        reason: name,
+      );
+      expect(
+        requests.map((request) => request.method),
+        methods,
+        reason: '$name, clean up $mayCleanUp',
+      );
+    }
+  });
+
+  test('a read that answers for another tab than the one asked for is '
+      'refused, and nothing more is sent', () async {
+    respond = (request) async => request.response.write(
+      '{"current_session_id":"t3","id":"other-tab","url":"",'
+      '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
+    );
+    await expectLater(
+      service.open(ComputerSurface.browser),
+      throwsFormatException,
+    );
+    expect(requests.map((r) => '${r.method} ${r.path}'), [
+      'GET /nested/browser/tabs',
+      'GET /nested/browser/sessions/t3',
+    ]);
+    requests.clear();
+    await expectLater(service.selectBrowserTab('t3'), throwsFormatException);
+    expect(requests.map((r) => r.method), ['GET']);
   });
 
   test('a port outside 1-65535 asks nothing of the terminal', () async {
@@ -447,37 +653,35 @@ void main() {
     },
   );
 
-  test(
-    'failed new-tab startup removes only the newly created session',
-    () async {
-      respond = (request) async {
-        if (request.method == 'PATCH') {
-          request.response.statusCode = 409;
-          request.response.write('{}');
-        } else {
-          request.response.write(
-            '{"id":"new-tab","token":"synthetic-capability","chrome_available":true}',
-          );
-        }
-      };
-      await expectLater(
-        service.createBrowserTab(),
-        throwsA(isA<DioException>()),
-      );
-      expect(requests.map((request) => request.method), [
-        'POST',
-        'PATCH',
-        'DELETE',
-      ]);
-      expect(requests.last.path, '/nested/browser/sessions/new-tab');
-      requests.clear();
-      await expectLater(
-        service.selectBrowserTab('existing'),
-        throwsA(isA<DioException>()),
-      );
-      expect(requests.map((request) => request.method), ['GET', 'PATCH']);
-    },
-  );
+  test('failed new-tab startup removes only the newly created session', () async {
+    respond = (request) async {
+      if (request.method == 'PATCH') {
+        request.response.statusCode = 409;
+        request.response.write('{}');
+      } else {
+        // A tab read answers for itself; one made is `new-tab`.
+        final id = request.method == 'GET'
+            ? request.uri.pathSegments.last
+            : 'new-tab';
+        request.response.write(
+          '{"id":"$id","token":"synthetic-capability","chrome_available":true}',
+        );
+      }
+    };
+    await expectLater(service.createBrowserTab(), throwsA(isA<DioException>()));
+    expect(requests.map((request) => request.method), [
+      'POST',
+      'PATCH',
+      'DELETE',
+    ]);
+    expect(requests.last.path, '/nested/browser/sessions/new-tab');
+    requests.clear();
+    await expectLater(
+      service.selectBrowserTab('existing'),
+      throwsA(isA<DioException>()),
+    );
+    expect(requests.map((request) => request.method), ['GET', 'PATCH']);
+  });
 
   test(
     'shortcuts target the displayed tab and validate before sending',
@@ -544,3 +748,8 @@ void main() {
     );
   });
 }
+
+typedef _Operation = Future<Object?> Function(
+  void Function() proceed,
+  bool Function() cleanUp,
+);
