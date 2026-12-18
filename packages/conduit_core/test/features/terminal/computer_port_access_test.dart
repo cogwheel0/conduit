@@ -1,0 +1,181 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/features/terminal/models/computer_models.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/services/computer_port_access.dart';
+import 'package:conduit_core/features/terminal/services/computer_service.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:test/test.dart';
+
+/// A terminal's ports in the Computer viewer, against a direct terminal on
+/// loopback whose browser makes tabs `tab-1`, `tab-2`, … at the port asked
+/// for. Every name is invented.
+void main() {
+  late HttpServer http;
+  late ComputerService service;
+  late List<(String, String)> requests;
+  late List<String> made;
+  late List<String> closed;
+  var setting = true;
+
+  setUp(() async {
+    requests = [];
+    made = [];
+    closed = [];
+    setting = true;
+    http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final url = 'http://127.0.0.1:${http.port}';
+    final api = ApiService(
+      serverConfig: ServerConfig(id: 'fixture', name: 'Fixture', url: url),
+      authToken: 'synthetic-webui-token',
+      workerManager: WorkerManager(),
+    );
+    service = ComputerService(
+      TerminalService(api),
+      TerminalServerInfo(
+        kind: TerminalServerKind.direct,
+        selectionId: 'fixture',
+        baseUrl: Uri.parse(url),
+        apiKey: 'synthetic-terminal-key',
+      ),
+      'sidebar-terminal',
+    );
+    http.listen((request) async {
+      await utf8.decoder.bind(request).join();
+      final path = request.uri.path;
+      requests.add((request.method, path));
+      final id = path.split('/').last;
+      final String body;
+      if (request.method == 'POST') {
+        made.add('tab-${made.length + 1}');
+        body = _tab(made.last);
+      } else if (made.contains(id) && !closed.contains(id)) {
+        if (request.method == 'DELETE') closed.add(id);
+        body = _tab(id);
+      } else {
+        request.response.statusCode = HttpStatus.notFound;
+        body = '{}';
+      }
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(body);
+      await request.response.close();
+    });
+  });
+  tearDown(() => http.close(force: true));
+
+  ComputerPortAccess access() => ComputerPortAccess(settingOn: () => setting);
+  Future<ComputerPortOpen> open(ComputerPortAccess ports) => ports.open(
+    service,
+    terminal: 'pane-1',
+    port: 5173,
+    proceed: () {},
+    mayCleanUp: () => true,
+  );
+
+  test('a second open of a port waits until the first is committed, then '
+      'watches its tab', () async {
+    final ports = access();
+    final first = await open(ports);
+    expect(first.made, 'tab-1');
+    final asked = requests.length;
+    final second = open(ports);
+    await pumpEventQueue();
+    expect(requests.length, asked, reason: 'the second went on early');
+    first.commit();
+    final watched = await second;
+    expect(watched.connection.browserSession!.id, 'tab-1');
+    expect(watched.made, isNull);
+    expect(made, ['tab-1']);
+  });
+
+  test("an abandoned open closes the tab it made, which no other open is "
+      'offered', () async {
+    final ports = access();
+    final first = await open(ports);
+    final second = open(ports);
+    await first.abandon(mayCleanUp: () => true);
+    expect(closed, ['tab-1']);
+    final other = await second;
+    expect(other.connection.browserSession!.id, 'tab-2');
+    other.commit();
+    expect(ports.isPortTab('pane-1', 'tab-2'), isTrue);
+    expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
+  });
+
+  test('a tab found again is never closed when its open is abandoned, nor '
+      'one made when cleanup may not reach the machine', () async {
+    final ports = access();
+    (await open(ports)).commit();
+    final again = await open(ports);
+    expect(again.made, isNull);
+    await again.abandon(mayCleanUp: () => true);
+    expect(closed, isEmpty);
+    expect(ports.isPortTab('pane-1', 'tab-1'), isTrue);
+
+    ports.clear();
+    final unreachable = await open(ports);
+    await unreachable.abandon(mayCleanUp: () => false);
+    expect(closed, isEmpty);
+  });
+
+  test(
+    "an open whose turn comes once it is no longer wanted asks nothing",
+    () async {
+      final ports = access();
+      final first = await open(ports);
+      final second = ports.open(
+        service,
+        terminal: 'pane-1',
+        port: 5173,
+        proceed: () => throw StateError('gone'),
+        mayCleanUp: () => true,
+      );
+      final asked = requests.length;
+      first.commit();
+      await expectLater(second, throwsStateError);
+      expect(requests.length, asked);
+      // Its turn is over: the next open goes ahead.
+      final next = await open(ports);
+      expect(next.connection.browserSession!.id, 'tab-1');
+    },
+  );
+
+  test(
+    "with the Computer setting off a terminal shows its ports' tabs only",
+    () async {
+      final ports = access();
+      (await open(ports)).commit();
+      const desktop = ComputerSurface.desktop,
+          browser = ComputerSurface.browser;
+      for (final on in [true, false]) {
+        setting = on;
+        expect(ports.allowsSurface(desktop, newTab: false), on);
+        expect(ports.allowsSurface(browser, newTab: true), on);
+        expect(ports.allowsSurface(browser, newTab: false), isTrue);
+        expect(ports.allowsListing, on);
+        expect(ports.allowsClose('pane-1', 'tab-1'), isTrue);
+        expect(ports.allowsClose('pane-1', 'tab-elsewhere'), on);
+        expect(ports.showsTab('pane-1', 'tab-elsewhere'), on);
+        expect(ports.offersDesktop(true), on);
+      }
+      expect(ports.needsSetting('pane-1', browser, 'tab-1'), isFalse);
+      expect(ports.needsSetting('pane-1', browser, 'tab-elsewhere'), isTrue);
+      expect(ports.needsSetting('pane-1', desktop, null), isTrue);
+      expect(ports.needsSetting('pane-2', browser, 'tab-1'), isTrue);
+      ports.forget('pane-1', 'tab-1');
+      expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
+    },
+  );
+}
+
+String _tab(String id) => jsonEncode({
+  'id': id,
+  'url': 'http://localhost:5173/',
+  'token': 'synthetic-ticket',
+  'chrome_available': true,
+  'mode': 'chrome',
+});

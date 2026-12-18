@@ -391,6 +391,38 @@ void main() {
     }
   });
 
+  test("a port's open asks before each later request whether it may go on, "
+      'and closes what it made only while it may still clean up', () async {
+    for (final (known, mayCleanUp, methods) in [
+      // The tab found again: nothing activated once it may not go on.
+      ('t3', true, ['GET']),
+      // A tab made: closed again, unless cleanup may not reach the machine
+      // (another account is in use, say).
+      (null, true, ['POST', 'DELETE']),
+      (null, false, ['POST']),
+    ]) {
+      requests.clear();
+      respond = (request) async => request.response.write(
+        '{"id":"t3","url":"http://localhost:5173/","token":"synthetic-ticket",'
+        '"chrome_available":true,"mode":"chrome"}',
+      );
+      await expectLater(
+        service.openBrowserAt(
+          5173,
+          known: known,
+          proceed: () => throw StateError('gone'),
+          mayCleanUp: () => mayCleanUp,
+        ),
+        throwsStateError,
+      );
+      expect(
+        requests.map((request) => request.method),
+        methods,
+        reason: '$known, clean up $mayCleanUp',
+      );
+    }
+  });
+
   test('a port outside 1-65535 asks nothing of the terminal', () async {
     for (final port in [0, -1, 65536]) {
       await expectLater(service.openBrowserAt(port), throwsArgumentError);

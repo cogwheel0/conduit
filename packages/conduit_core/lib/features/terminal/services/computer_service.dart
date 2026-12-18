@@ -135,18 +135,29 @@ class ComputerService {
 
   /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
   /// up if activation fails.
-  Future<ComputerConnection> createBrowserTab({String url = ''}) async {
+  ///
+  /// [proceed] is asked before each request after the first, and throws
+  /// once the work is no longer wanted; the tab made is then closed while
+  /// [mayCleanUp] allows (both default to yes).
+  Future<ComputerConnection> createBrowserTab({
+    String url = '',
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
     final session = ComputerBrowserSession.fromJson(
       await _json('browser/sessions', method: 'POST', data: {'url': url}),
     );
     try {
+      proceed?.call();
       return await _activated(session);
     } catch (_) {
       // Failed Chrome startup must not consume the server's tab limit.
-      try {
-        await closeBrowserTab(session.id);
-      } catch (_) {
-        /* Keep the original error. */
+      if (mayCleanUp?.call() ?? true) {
+        try {
+          await closeBrowserTab(session.id);
+        } catch (_) {
+          /* Keep the original error. */
+        }
       }
       rethrow;
     }
@@ -165,7 +176,15 @@ class ComputerService {
   /// makes one. Tabs are not listed: Open Terminal 0.19 has no listing, and
   /// every version answers for a tab by its id. Throws [ArgumentError] for a
   /// port outside 1-65535.
-  Future<ComputerConnection> openBrowserAt(int port, {String? known}) async {
+  ///
+  /// [proceed] and [mayCleanUp] are [createBrowserTab]'s: asked before each
+  /// request after the first, and before closing a tab this made.
+  Future<ComputerConnection> openBrowserAt(
+    int port, {
+    String? known,
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
     if (known != null && known.isNotEmpty) {
@@ -173,13 +192,19 @@ class ComputerService {
         final session = ComputerBrowserSession.fromJson(
           await _json('browser/sessions/${Uri.encodeComponent(known)}'),
         );
+        proceed?.call();
         if (_atAddress(session.url, address)) return await _activated(session);
       } on DioException catch (error) {
         // Closed since: make a new one.
         if (error.response?.statusCode != 404) rethrow;
+        proceed?.call();
       }
     }
-    return createBrowserTab(url: address.toString());
+    return createBrowserTab(
+      url: address.toString(),
+      proceed: proceed,
+      mayCleanUp: mayCleanUp,
+    );
   }
 
   /// Whether [url] is on [address]'s port of the machine itself, whatever

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -282,14 +283,16 @@ void main() {
       (
         'account',
         ConduitErrorCodes.sessionExpired,
-        // The first's activation; nothing more goes to the last account.
-        ['browser/sessions/tab-new'],
+        // The first's new tab is not activated once another account is in
+        // use, nor closed: nothing more goes to the last account.
+        <String>[],
       ),
       (
         'pane',
         ConduitErrorCodes.notFound,
-        // The first's activation, then its new tab closed again.
-        ['browser/sessions/tab-new', 'browser/sessions/tab-new'],
+        // The first's new tab is not activated once its pane has gone, and
+        // is closed again.
+        ['browser/sessions/tab-new'],
       ),
     ]) {
       await start(version: '0.14.2');
@@ -467,6 +470,33 @@ void main() {
     check((await computer.status('', terminalHandle: handle)).desktop).isTrue();
   });
 
+  test('a port named by a chat rather than a terminal handle is refused, '
+      'and the machine is asked nothing', () async {
+    await start(version: '0.14.2', computerOn: true);
+    // The chat's terminal is the machine: without the refusal, its port
+    // would open outside any handle's grant.
+    final chosen = ProviderContainer(
+      parent: container,
+      overrides: [selectedTerminalIdProvider.overrideWith(_Bench.new)],
+    );
+    addTearDown(chosen.dispose);
+    final byChat = ComputerRpcService(chosen, terminals: terminals);
+    addTearDown(byChat.dispose);
+    await check(
+      byChat.open(
+        const ComputerOpen(
+          chatId: 'chat-harbour',
+          surface: ComputerSurfaceKind.browser,
+          port: 5173,
+        ),
+      ),
+    ).throws<RpcError>(
+      (e) =>
+          e.has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams),
+    );
+    check(server.browserRequests).isEmpty();
+  });
+
   test('a port open that names no valid port or terminal asks nothing of '
       'the machine', () async {
     await start(version: '0.14.2');
@@ -517,6 +547,11 @@ void main() {
     );
     check(server.browserRequests).isEmpty();
   });
+}
+
+final class _Bench extends SelectedTerminalId {
+  @override
+  String? build() => 'bench';
 }
 
 const _same = 'same';
