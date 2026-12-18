@@ -19,6 +19,9 @@ public struct ThreadTrail: Equatable, Sendable {
   }
 
   private var steps: [Step] = []
+  /// A Thread whose chat has not shown yet: it joins the trail once it does,
+  /// so a slow or failed open leaves Back as it was.
+  private var pending: Step?
   /// Back was pressed on the last step: it stays until the chat it goes to
   /// shows, so a cancelled or failed open keeps its Back.
   private var returning = false
@@ -28,13 +31,24 @@ public struct ThreadTrail: Equatable, Sendable {
   /// Thread opened `chat` from the chat `from`, whose list had `topRow` at
   /// its top.
   public mutating func opened(_ chat: String, from: String, topRow: String?, open: Set<String> = []) {
-    if steps.last?.to != from { steps = [] }
-    steps.append(Step(from: from, to: chat, topRow: topRow, open: open))
-    returning = false
+    pending = Step(from: from, to: chat, topRow: topRow, open: open)
   }
 
   /// The page shows `chatId` now.
   public mutating func shows(_ chatId: String?) {
+    if let step = pending {
+      switch chatId {
+      case step.to:
+        if steps.last?.to != step.from { steps = [] }
+        steps.append(step)
+        pending = nil
+        returning = false
+        return
+      // Still on its way: the trail as it was meanwhile.
+      case step.from: break
+      default: pending = nil
+      }
+    }
     guard let last = steps.last else { return }
     switch chatId {
     // Still on the opened chat: Back not pressed, or its open did not go.

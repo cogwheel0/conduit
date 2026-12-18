@@ -64,4 +64,25 @@ final class ThreadTrailTests: XCTestCase {
     trail.shows("chat-sub-1")
     XCTAssertEqual(trail.back()?.open, ["s1/p0"], "the report Thread was tapped in, still open")
   }
+
+  func testANestedThreadOnItsWayLeavesBackAsItWas() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    // Thread inside the sub-agent's chat, its chat slow or failing to open.
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.shows("chat-sub-1")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-1"), "Back still there while it opens")
+    XCTAssertEqual(trail.back()?.from, "chat-lead", "Back still goes to the root")
+  }
+
+  func testANestedThreadCountsOnceItsChatShows() {
+    var trail = ThreadTrail()
+    trail.opened("chat-sub-1", from: "chat-lead", topRow: "s1")
+    trail.shows("chat-sub-1")
+    trail.opened("chat-sub-2", from: "chat-sub-1", topRow: "r1")
+    trail.shows("chat-sub-2")
+    XCTAssertTrue(trail.backShows(on: "chat-sub-2"))
+    XCTAssertEqual(trail.back()?.from, "chat-sub-1")
+  }
 }
