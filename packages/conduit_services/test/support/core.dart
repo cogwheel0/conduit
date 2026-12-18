@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
@@ -14,7 +15,8 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+    show ApplyInterceptor, DatabaseConnection, QueryExecutor, QueryInterceptor;
+import 'package:drift/isolate.dart' show DatabaseOpener, DriftIsolate;
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -74,6 +76,9 @@ Future<CoreRuntime> startTestCore(
     return box;
   }
 
+  final opened = databases == null
+      ? _TestDatabases(Directory('${dataDir.path}/db'), interceptDatabase)
+      : null;
   try {
     return await CoreRuntime.start(
       host: CoreHostBindings(
@@ -84,9 +89,7 @@ Future<CoreRuntime> startTestCore(
           attachmentQueue: await open(HiveBoxNames.attachmentQueue),
           metadata: await open(HiveBoxNames.metadata),
         ),
-        databaseOpener:
-            databases ??
-            _TestDatabases(Directory('${dataDir.path}/db'), interceptDatabase),
+        databaseOpener: databases ?? opened!,
         worker: const DaemonWorkerPort(),
         connectivity: connectivity,
         reportNetwork: connectivity.report,
@@ -95,7 +98,12 @@ Future<CoreRuntime> startTestCore(
             outboxDrainGateProvider.overrideWithValue(outboxDrainGate),
           ...overrides,
         ],
-        close: close,
+        // The runtime has closed its databases by now: their files are
+        // left as they stay once each one's isolate has ended.
+        close: () async {
+          await opened?.closed();
+          await close();
+        },
         flushScheduler: flushScheduler,
         postFrameScheduler: postFrameScheduler,
         lifecycle: lifecycle,
@@ -156,18 +164,32 @@ final class TestPaths implements PathsPort {
   Future<Directory> staging() async => _dir('staging');
 }
 
-/// Each account's database in a file of its own, as on the desktop.
+/// Each account's database in a file of its own, as on the desktop, on an
+/// isolate of its own as `NativeDatabase.createInBackground` puts it.
+///
+/// Drift's close returns before that isolate has closed the file: a
+/// transaction still open then (a migration as the database first opens) is
+/// rolled back and its journal deleted afterwards. [closed] completes once
+/// every isolate has ended, so nothing changes the files after it.
 final class _TestDatabases implements DatabaseOpenerPort {
   _TestDatabases(this._directory, this._intercept);
 
   final Directory _directory;
   final QueryInterceptor? Function(String fileName)? _intercept;
+  final List<Future<void>> _ended = <Future<void>>[];
 
   @override
   QueryExecutor open(String serverId) {
     _directory.createSync(recursive: true);
-    final database = NativeDatabase.createInBackground(
-      File('${_directory.path}/$serverId.sqlite'),
+    final path = '${_directory.path}/$serverId.sqlite';
+    final database = DatabaseConnection.delayed(
+      Future.sync(() async {
+        final isolate = await DriftIsolate.spawn(
+          _nativeDatabaseAt(path),
+          isolateSpawn: _spawn,
+        );
+        return isolate.connect(singleClientMode: true);
+      }),
     );
     final interceptor = _intercept?.call(serverId);
     return interceptor == null
@@ -175,10 +197,23 @@ final class _TestDatabases implements DatabaseOpenerPort {
         : database.interceptWith(interceptor);
   }
 
+  Future<Isolate> _spawn<T>(void Function(T) entry, T message) {
+    final ended = ReceivePort();
+    _ended.add(ended.first);
+    return Isolate.spawn(entry, message, onExit: ended.sendPort);
+  }
+
+  Future<void> closed() => Future.wait(_ended);
+
   @override
   Future<Directory> databaseDirectory() async =>
       _directory..createSync(recursive: true);
 }
+
+/// Opens the database at [path] on the isolate it is sent to: a top-level
+/// function, so the closure carries nothing but the path.
+DatabaseOpener _nativeDatabaseAt(String path) =>
+    () => DatabaseConnection(NativeDatabase(File(path)));
 
 /// A data layout that exists nowhere, for a session that never reaches it.
 const DaemonPaths testDaemonPaths = DaemonPaths(
