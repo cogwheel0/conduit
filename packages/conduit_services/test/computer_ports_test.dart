@@ -28,6 +28,14 @@ void main() {
   late TerminalsService terminals;
   late ComputerRpcService computer;
   late Object account;
+  late bool setting;
+
+  /// Turns the Computer setting (Settings › Chats) on or off.
+  void turn(bool on) {
+    setting = on;
+    container.invalidate(computerEnabledProvider);
+    container.read(computerEnabledProvider);
+  }
 
   /// [cached]: the version the app's saved config answers before the
   /// server is read again; [_same] for [version], [_none] for nothing saved.
@@ -35,7 +43,9 @@ void main() {
     String? version,
     String? cached = _same,
     bool browser = true,
+    bool computerOn = false,
   }) async {
+    setting = computerOn;
     server = await _Server.start(browser: browser);
     addTearDown(server.close);
     final api = ApiService(
@@ -53,8 +63,8 @@ void main() {
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
-        // Off: it governs a chat's Computer, not a terminal's ports.
-        computerEnabledProvider.overrideWithValue(false),
+        // Off unless asked: a pane's port opens with it off too.
+        computerEnabledProvider.overrideWith((ref) => setting),
         activeServerProvider.overrideWith(
           (ref) async =>
               ServerConfig(id: 'home', name: 'Home', url: server.url),
@@ -148,10 +158,6 @@ void main() {
     check(again.tabId).equals('tab-new');
     check(server.created).length.equals(1);
 
-    // Open Terminal 0.19 lists no tabs; the call still goes to the handle's
-    // machine.
-    await check(computer.tabs('', terminalHandle: handle)).throws<RpcError>();
-    check(server.browserRequests).contains('browser/tabs');
     await computer.closeTab(
       ComputerTabRef(terminalHandle: handle, tabId: 'tab-new'),
     );
@@ -216,7 +222,39 @@ void main() {
         (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
       );
       // The tab it made has no view: it is closed again.
-      check(server.closed).deepEquals(['tab-new']);
+      check(server.closed).length.equals(1);
+
+      // So is a tab New Tab made for a pane that went meanwhile.
+      turn(true);
+      Future<ComputerView> newTab(String pane) => computer.open(
+        ComputerOpen(
+          terminalHandle: pane,
+          surface: ComputerSurfaceKind.browser,
+          newTab: true,
+        ),
+      );
+      final gone = await attach();
+      final making = server.holdCreate();
+      final made = newTab(gone);
+      await server.createAsked.future;
+      await terminals.detach(gone);
+      making.complete();
+      await check(made).throws<RpcError>();
+      check(server.closed).length.equals(2);
+
+      // Its account changed as well before the open finished: nothing goes
+      // to the last account's machine, the cleanup included.
+      final switched = await attach();
+      final held = server.holdCreate();
+      final lost = newTab(switched);
+      await server.createAsked.future;
+      await terminals.detach(switched);
+      account = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      container.read(openWebUiAuthSessionEpochProvider);
+      held.complete();
+      await check(lost).throws<RpcError>();
+      check(server.closed).length.equals(2);
     },
   );
 
@@ -293,7 +331,7 @@ void main() {
   test(
     "a pane's tab the machine no longer has opens an empty browser",
     () async {
-      await start(version: '0.14.2');
+      await start(version: '0.14.2', computerOn: true);
       final handle = await attach();
       final made = await computer.open(
         ComputerOpen(
@@ -316,6 +354,118 @@ void main() {
       check(again.state).equals(ComputerViewState.empty);
     },
   );
+
+  test("with the Computer setting off a pane's window shows its port's tab "
+      'only, and the machine is asked nothing more', () async {
+    await start(version: '0.14.2');
+    final handle = await attach();
+    const browser = ComputerSurfaceKind.browser;
+    final port = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(port.state).equals(ComputerViewState.live);
+    final status = await computer.status('', terminalHandle: handle);
+    check(status.enabled).isFalse();
+    check(status.desktop).isFalse();
+    check(status.browser).isTrue();
+    // The port's own tab opens again by name (Reconnect).
+    final again = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, tabId: 'tab-new'),
+    );
+    check(again.state).equals(ComputerViewState.live);
+
+    final asked = server.browserRequests.length;
+    Future<void> refused(Future<Object?> call) => check(call).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    await refused(
+      computer.open(
+        ComputerOpen(
+          terminalHandle: handle,
+          surface: ComputerSurfaceKind.desktop,
+        ),
+      ),
+    );
+    await refused(
+      computer.open(
+        ComputerOpen(terminalHandle: handle, surface: browser, newTab: true),
+      ),
+    );
+    await refused(computer.tabs('', terminalHandle: handle));
+    await refused(
+      computer.closeTab(
+        ComputerTabRef(terminalHandle: handle, tabId: 'tab-elsewhere'),
+      ),
+    );
+    // A tab that is not a port's, named again, shows nothing.
+    final other = await computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: browser,
+        tabId: 'tab-elsewhere',
+      ),
+    );
+    check(other.state).equals(ComputerViewState.empty);
+    check(server.browserRequests.skip(asked)).isEmpty();
+
+    // Its own tab it may close.
+    await computer.closeTab(
+      ComputerTabRef(terminalHandle: handle, tabId: 'tab-new'),
+    );
+    check(server.closed).deepEquals(['tab-new']);
+  });
+
+  test("with the setting on a pane's window has the desktop, New Tab and the "
+      'tab list; turning it off ends all but its ports\' tabs', () async {
+    await start(version: '0.14.2', computerOn: true);
+    final handle = await attach();
+    const browser = ComputerSurfaceKind.browser;
+    final status = await computer.status('', terminalHandle: handle);
+    check(status.enabled).isTrue();
+    check(status.desktop).isTrue();
+    final desktop = await computer.open(
+      ComputerOpen(
+        terminalHandle: handle,
+        surface: ComputerSurfaceKind.desktop,
+      ),
+    );
+    final made = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, newTab: true),
+    );
+    final port = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    for (final view in [desktop, made, port]) {
+      check(view.state).equals(ComputerViewState.live);
+    }
+    // The listing is asked of the machine (Open Terminal 0.19 has none).
+    await check(computer.tabs('', terminalHandle: handle)).throws<RpcError>();
+    check(server.browserRequests).contains('browser/tabs');
+
+    Future<bool> reachable(ComputerView view) async {
+      try {
+        final socket = await WebSocket.connect(
+          view.streamUrl!,
+          headers: <String, String>{'origin': 'http://127.0.0.1'},
+        );
+        await socket.close();
+        return true;
+      } on Object {
+        return false;
+      }
+    }
+
+    turn(false);
+    await pumpEventQueue();
+    check(await reachable(desktop)).isFalse();
+    check(await reachable(made)).isFalse();
+    check(await reachable(port)).isTrue();
+    check((await computer.status('', terminalHandle: handle)).desktop)
+        .isFalse();
+
+    turn(true);
+    check((await computer.status('', terminalHandle: handle)).desktop).isTrue();
+  });
 
   test('a port open that names no valid port or terminal asks nothing of '
       'the machine', () async {
@@ -432,6 +582,18 @@ final class _Server {
 
   Future<void> close() => _http.close(force: true);
 
+  /// The tab a `browser/sessions/{id}` path names, while it is open.
+  String? _live(String path) {
+    const prefix = 'browser/sessions/';
+    if (!path.startsWith(prefix)) return null;
+    final id = path.substring(prefix.length);
+    final made = [
+      for (var i = 1; i <= created.length; i++)
+        i == 1 ? 'tab-new' : 'tab-new-$i',
+    ];
+    return made.contains(id) && !closed.contains(id) ? id : null;
+  }
+
   Map<String, dynamic> _tab(String id) => <String, dynamic>{
     'id': id,
     'token': 'view-ticket',
@@ -454,20 +616,26 @@ final class _Server {
       }
       body = switch ((request.method, rest)) {
         ('GET', 'api/config') => <String, dynamic>{
-          'features': <String, dynamic>{'terminal': true, 'browser': browser},
+          'features': <String, dynamic>{
+            'terminal': true,
+            'browser': browser,
+            'desktop': true,
+          },
         },
         ('GET', 'files/cwd') => <String, dynamic>{'cwd': '/home/bench'},
+        ('GET', 'desktop') => <String, dynamic>{'transport': 'frames'},
         ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
+          final id = created.length == 1
+              ? 'tab-new'
+              : 'tab-new-${created.length}';
           if (!createAsked.isCompleted) createAsked.complete();
           await _createHold?.future;
-          return <String, dynamic>{..._tab('tab-new'), 'mode': 'proxy'};
+          return <String, dynamic>{..._tab(id), 'mode': 'proxy'};
         }(),
-        ('GET' || 'PATCH', 'browser/sessions/tab-new')
-            when !closed.contains('tab-new') =>
-          _tab('tab-new'),
-        ('DELETE', 'browser/sessions/tab-new') => () {
-          closed.add('tab-new');
+        ('GET' || 'PATCH', final at) when _live(at) != null => _tab(_live(at)!),
+        ('DELETE', final at) when _live(at) != null => () {
+          closed.add(_live(at)!);
           return <String, dynamic>{};
         }(),
         _ => null,

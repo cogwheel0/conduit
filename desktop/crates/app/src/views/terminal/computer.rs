@@ -38,117 +38,15 @@ use gpui_kit::{
     Global, Role, SharedString, Subscription, Task, Window, WindowBounds, div, px, size,
 };
 use gpui_webview::WebView;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::computer_target::{BrowserMemory, ComputerTarget};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 
-/// Mobile's viewer script, bundled.
-const VIEWER_JS: &str = include_str!("../../../../../../assets/computer/viewer.js");
-
-/// Where the page claims to come from: mobile's origin, which the core's
-/// relay checks on every socket.
-pub const ORIGIN: &str = "http://127.0.0.1";
-
-/// The page around the viewer, as mobile builds it; the viewer reports to
-/// the window through wry's IPC where mobile's goes through its WebView
-/// plugin.
-pub fn document() -> String {
-    format!(
-        r#"<!doctype html><html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src ws://127.0.0.1:* data:; base-uri 'none'; form-action 'none'">
-<style>
-html,body{{margin:0;width:100%;height:100%;background:transparent;overflow:auto;overscroll-behavior:none;-webkit-user-select:none;user-select:none}}
-#surface{{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:auto}}
-#surface.zoomed{{align-items:flex-start;justify-content:flex-start}}
-#frame{{display:block;max-width:100%;max-height:100%;object-fit:contain;flex-shrink:0}}
-#frame.zoomed{{max-width:none;max-height:none;width:200%;align-self:flex-start}}
-</style></head><body><div id="surface"><canvas id="frame" width="1" height="1"></canvas></div>
-<script>
-window.flutter_inappwebview = {{ callHandler: (name, message) => {{ if (name === "computer") window.ipc.postMessage(JSON.stringify(message)); }} }};
-(async () => {{{}}})();</script></body></html>"#,
-        VIEWER_JS.replace("</script", "<\\/script")
-    )
-}
-
-/// What a viewer message says.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ViewerNote {
-    /// connecting, live, reconnecting, unavailable, watching.
-    Status(String),
-    State {
-        title: String,
-        url: String,
-        back: bool,
-        forward: bool,
-    },
-    Audio {
-        available: Option<bool>,
-        enabled: bool,
-        failed: bool,
-    },
-    /// The trackpad's drag (mobile only): not a change of connection.
-    Pointer,
-}
-
-/// Reads a message the viewer posted.
-pub fn viewer_note(message: &str) -> Option<ViewerNote> {
-    let value: Value = serde_json::from_str(message).ok()?;
-    let status = value.get("status")?.as_str()?;
-    let text = |k: &str| {
-        value
-            .get(k)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
-    };
-    let flag = |k: &str| value.get(k).and_then(Value::as_bool) == Some(true);
-    Some(match status {
-        "state" => ViewerNote::State {
-            title: text("title"),
-            url: text("url"),
-            back: flag("canGoBack"),
-            forward: flag("canGoForward"),
-        },
-        "audio" => ViewerNote::Audio {
-            available: value.get("available").and_then(Value::as_bool),
-            enabled: flag("enabled"),
-            failed: flag("failed"),
-        },
-        "pointer" => ViewerNote::Pointer,
-        other => ViewerNote::Status(other.to_string()),
-    })
-}
-
-/// What the address field must be set to so it shows `url`, the page's
-/// address now, given `shown`, what the field holds: nothing while it is
-/// being edited (`editing`), or while it already shows `url`. An edit left
-/// without navigating is put back.
-fn address_sync<'a>(shown: &str, url: &'a str, editing: bool) -> Option<&'a str> {
-    (!editing && shown != url).then_some(url)
-}
-
-/// What typed text in the address field opens: mobile's rule, a bare host
-/// (or host and port) is an https address.
-pub fn address_url(typed: &str) -> String {
-    let address = typed.trim();
-    let lower = address.to_ascii_lowercase();
-    let has_scheme = address.split_once("://").is_some_and(|(s, _)| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-    }) || ["about:", "data:", "blob:", "view-source:", "mailto:"]
-        .iter()
-        .any(|p| lower.starts_with(p));
-    if has_scheme {
-        address.to_string()
-    } else {
-        format!("https://{address}")
-    }
-}
+use super::computer_page::address_sync;
+pub use super::computer_page::{ORIGIN, ViewerNote, address_url, document, viewer_note};
 
 /// A More menu command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +127,9 @@ pub struct ComputerWindow {
     /// What the browser opens again: a pane's port, then the tab shown.
     browser: BrowserMemory,
     status: ComputerStatus,
+    /// The Computer setting as last seen: a pane's window asks the daemon
+    /// again what it may show when it changes.
+    computer_setting: bool,
     surface: ComputerSurfaceKind,
     view: Option<ComputerView>,
     phase: Phase,
@@ -547,10 +448,16 @@ impl ComputerWindow {
             this.update(cx, |w, cx| match result {
                 Ok(status) => {
                     // The port's browser stays offered: it is what is shown.
-                    w.status = ComputerStatus {
+                    let now = ComputerStatus {
                         browser: true,
                         ..status
                     };
+                    let reopen = w.target.reopen_after(&w.status, &now);
+                    w.status = now;
+                    if reopen {
+                        w.surface = ComputerSurfaceKind::Browser;
+                        w.open_surface(None, false, cx);
+                    }
                     cx.notify();
                 }
                 Err(e) => log::warn!("computer.status: {e}"),
@@ -568,6 +475,9 @@ impl ComputerWindow {
     }
 
     fn load_tabs(&mut self, cx: &mut Context<Self>) {
+        if !self.target.lists_tabs() {
+            return;
+        }
         let call = self
             .rpc(cx)
             .call::<methods::ComputerTabs>(&self.target.scope());
@@ -770,7 +680,8 @@ impl ComputerWindow {
         let l = cx.l10n().clone();
         let shown = self.view.as_ref().and_then(|v| v.tab_id.clone());
         let mut menu = NativeMenu::new();
-        if self.tabs.is_empty() {
+        let lists = self.target.lists_tabs();
+        if lists && self.tabs.is_empty() {
             menu = menu.menu_with_disabled(
                 l.computer_no_tabs(),
                 true,
@@ -801,10 +712,12 @@ impl ComputerWindow {
                 Box::new(ComputerTabsMenu::Close(id)),
             );
         }
-        menu = menu.separator().menu(
-            l.computer_refresh_tabs(),
-            Box::new(ComputerTabsMenu::Refresh),
-        );
+        if lists {
+            menu = menu.separator().menu(
+                l.computer_refresh_tabs(),
+                Box::new(ComputerTabsMenu::Refresh),
+            );
+        }
         menu.show(position, window, cx);
     }
 
@@ -986,18 +899,20 @@ impl Render for ComputerWindow {
                         .disabled(!live)
                         .on_click(click(|w, _, cx| w.browser_command("reload", cx))),
                 )
-                .child(
-                    IconButton::new("computer-tabs", IconName::Layers, l.computer_tabs())
-                        .size(28., 15.)
-                        .on_click({
-                            let this = this.clone();
-                            Rc::new(move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
-                                let position = e.position();
-                                this.update(cx, |w, cx| w.tabs_menu(position, window, cx))
-                                    .ok();
-                            })
-                        }),
-                );
+                .when(!self.target.port_only(&self.status), |bar| {
+                    bar.child(
+                        IconButton::new("computer-tabs", IconName::Layers, l.computer_tabs())
+                            .size(28., 15.)
+                            .on_click({
+                                let this = this.clone();
+                                Rc::new(move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                    let position = e.position();
+                                    this.update(cx, |w, cx| w.tabs_menu(position, window, cx))
+                                        .ok();
+                                })
+                            }),
+                    )
+                });
         }
         trailing = trailing.child(
             IconButton::new("computer-more", IconName::Ellipsis, l.more())
@@ -1074,12 +989,13 @@ impl Render for ComputerWindow {
                 Button::new("computer-retry", l.retry())
                     .on_click(click(|w, _, cx| w.open_surface(None, false, cx)))
             });
-            let new_tab = matches!(self.phase, Phase::Empty).then(|| {
-                Button::new("computer-new-tab", l.computer_new_tab())
-                    .primary()
-                    .disabled(!self.controlling)
-                    .on_click(click(|w, _, cx| w.open_surface(None, true, cx)))
-            });
+            let new_tab = (self.phase == Phase::Empty && !self.target.port_only(&self.status))
+                .then(|| {
+                    Button::new("computer-new-tab", l.computer_new_tab())
+                        .primary()
+                        .disabled(!self.controlling)
+                        .on_click(click(|w, _, cx| w.open_surface(None, true, cx)))
+                });
             div()
                 .absolute()
                 .inset_0()
@@ -1257,6 +1173,15 @@ fn open_target(
                 });
             }
             let subscriptions = vec![
+                cx.observe(&stores.app_settings, |w: &mut ComputerWindow, s, cx| {
+                    let on = s.read(cx).settings().computer_enabled;
+                    if on != w.computer_setting {
+                        w.computer_setting = on;
+                        if matches!(w.target, ComputerTarget::Terminal(_)) {
+                            w.load_status(cx);
+                        }
+                    }
+                }),
                 cx.subscribe(
                     &stores.connection,
                     |w: &mut ComputerWindow, _, e: &ConnectionEvent, cx| {
@@ -1291,6 +1216,7 @@ fn open_target(
                 stores: stores.clone(),
                 target: target.clone(),
                 browser: BrowserMemory::for_port(port),
+                computer_setting: stores.app_settings.read(cx).settings().computer_enabled,
                 status,
                 surface: preferred,
                 view: None,
@@ -1394,85 +1320,5 @@ mod tests {
             Phase::Inactive
         );
         assert_eq!(view_phase(ComputerViewState::Empty, false), Phase::Empty);
-    }
-
-    /// The address field shows where the page is now, and leaves what is
-    /// being typed into it alone.
-    #[test]
-    fn the_address_field_follows_the_page_unless_being_edited() {
-        assert_eq!(
-            address_sync("", "https://docs.example.com/", false),
-            Some("https://docs.example.com/")
-        );
-        assert_eq!(
-            address_sync("https://a.example.com/", "https://b.example.com/", false),
-            Some("https://b.example.com/")
-        );
-        assert_eq!(
-            address_sync("https://a.example.com/", "https://b.example.com/", true),
-            None,
-            "typing in the field was overwritten"
-        );
-        assert_eq!(
-            address_sync("https://a.example.com/", "https://a.example.com/", false),
-            None
-        );
-        // Typed, then left without going there: the page's address comes back.
-        assert_eq!(
-            address_sync("https://half-typ", "https://a.example.com/", false),
-            Some("https://a.example.com/")
-        );
-    }
-
-    #[test]
-    fn the_page_wraps_mobiles_viewer_and_reports_through_ipc() {
-        let page = document();
-        assert!(page.contains("connect-src ws://127.0.0.1:*"));
-        assert!(page.contains("window.ipc.postMessage"));
-        assert!(page.contains("window.computer="), "the viewer script is in");
-        assert!(!page[page.find("<script>").unwrap()..].contains("</script>\n<"));
-    }
-
-    #[test]
-    fn viewer_messages_read_as_mobile_reads_them() {
-        assert_eq!(
-            viewer_note(r#"{"status":"live"}"#),
-            Some(ViewerNote::Status("live".into()))
-        );
-        assert_eq!(
-            viewer_note(
-                r#"{"status":"state","title":"Docs","url":"https://example.com/","canGoBack":true}"#
-            ),
-            Some(ViewerNote::State {
-                title: "Docs".into(),
-                url: "https://example.com/".into(),
-                back: true,
-                forward: false,
-            })
-        );
-        assert_eq!(
-            viewer_note(r#"{"status":"audio","available":true,"enabled":false}"#),
-            Some(ViewerNote::Audio {
-                available: Some(true),
-                enabled: false,
-                failed: false,
-            })
-        );
-        assert_eq!(
-            viewer_note(r#"{"status":"pointer","dragging":true}"#),
-            Some(ViewerNote::Pointer)
-        );
-        assert_eq!(viewer_note("nonsense"), None);
-    }
-
-    #[test]
-    fn typed_addresses_become_https_as_in_a_browser() {
-        assert_eq!(address_url("example.com"), "https://example.com");
-        assert_eq!(address_url(" localhost:3000 "), "https://localhost:3000");
-        assert_eq!(
-            address_url("http://localhost:3000/x"),
-            "http://localhost:3000/x"
-        );
-        assert_eq!(address_url("about:blank"), "about:blank");
     }
 }

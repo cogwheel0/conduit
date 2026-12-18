@@ -9,10 +9,12 @@
 //! * [`preview`]: a listening port's page in a window.
 //! * [`chat`]: the terminal inside a chat (a shown file, Computer, the
 //!   composer's Terminal section); [`computer`]: the Computer viewer, of a
-//!   chat's terminal or a pane's ([`computer_target`]).
+//!   chat's terminal or a pane's ([`computer_target`]), and the page it
+//!   runs in ([`computer_page`]).
 
 pub mod chat;
 pub mod computer;
+pub mod computer_page;
 pub mod computer_target;
 pub mod console;
 pub mod emulator;

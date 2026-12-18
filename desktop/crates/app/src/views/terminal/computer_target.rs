@@ -3,7 +3,9 @@
 //! machine's own browser where the server has no port proxy (Open WebUI
 //! 0.14.2 and later).
 
-use conduit_protocol::{ComputerOpen, ComputerScope, ComputerSurfaceKind, ComputerTabRef};
+use conduit_protocol::{
+    ComputerOpen, ComputerScope, ComputerStatus, ComputerSurfaceKind, ComputerTabRef,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComputerTarget {
@@ -32,6 +34,30 @@ impl ComputerTarget {
             Self::Chat(_) => None,
             Self::Terminal(handle) => Some(handle.clone()),
         }
+    }
+
+    /// Whether the window shows only its port's tab: a pane's window while
+    /// the daemon says the Computer setting is off (the maintainer's rule).
+    /// It then has no Tabs menu and no New Tab; the daemon leaves the
+    /// desktop out of its status.
+    pub fn port_only(&self, status: &ComputerStatus) -> bool {
+        matches!(self, Self::Terminal(_)) && !status.enabled
+    }
+
+    /// Whether the window asks for the browser's tab list: a chat's only. A
+    /// pane's window names the tabs it shows, and its Tabs menu offers New
+    /// Tab and Close Tab, which need no listing (Open Terminal 0.19 has
+    /// none; #1867).
+    pub fn lists_tabs(&self) -> bool {
+        matches!(self, Self::Chat(_))
+    }
+
+    /// Whether to open the browser again when the terminal's status is read
+    /// anew: a pane's window whose setting was turned off. The daemon has
+    /// ended its views of more than its ports' tabs (the desktop, a new
+    /// tab), and offers no desktop now.
+    pub fn reopen_after(&self, was: &ComputerStatus, now: &ComputerStatus) -> bool {
+        matches!(self, Self::Terminal(_)) && was.enabled && !now.enabled
     }
 
     /// `computer.status` and `computer.tabs`.
@@ -188,6 +214,32 @@ mod tests {
         assert_eq!(pane.open(Desktop, None, false, &shown).tab_id, None);
         let chat = ComputerTarget::Chat("chat-1".into());
         assert_eq!(chat.open(Browser, None, false, &shown).tab_id, None);
+    }
+
+    fn status(enabled: bool) -> ComputerStatus {
+        ComputerStatus {
+            enabled,
+            desktop: enabled,
+            browser: true,
+        }
+    }
+
+    /// With the setting off a pane's window shows its port's tab only, and
+    /// turning it off opens its browser again; a chat's window is not ruled
+    /// by this. Neither asks for a tab list but a chat's.
+    #[test]
+    fn a_panes_window_follows_the_computer_setting() {
+        let pane = ComputerTarget::Terminal("h1".into());
+        let chat = ComputerTarget::Chat("chat-1".into());
+        assert!(pane.port_only(&status(false)));
+        assert!(!pane.port_only(&status(true)));
+        assert!(!chat.port_only(&status(false)));
+        assert!(pane.reopen_after(&status(true), &status(false)));
+        assert!(!pane.reopen_after(&status(false), &status(true)));
+        assert!(!pane.reopen_after(&status(false), &status(false)));
+        assert!(!chat.reopen_after(&status(true), &status(false)));
+        assert!(chat.lists_tabs());
+        assert!(!pane.lists_tabs());
     }
 
     /// Only a chat's own response drives its screen: a pane's has none, even
