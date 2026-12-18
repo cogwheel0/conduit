@@ -795,6 +795,10 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         LibreChatSignInIssue.ssoUnfinished => l10n.libreChatSsoUnfinished,
         LibreChatSignInIssue.expired => l10n.twoStepExpired,
         LibreChatSignInIssue.failed => l10n.errorMessage,
+        LibreChatSignInIssue.tailscaleAlwaysNotConnected =>
+          l10n.tailscaleAlwaysNotConnected,
+        LibreChatSignInIssue.tailscaleAlwaysNotInBuild =>
+          l10n.tailscaleAlwaysNotInBuild,
         LibreChatSignInIssue.rejected =>
           _controller.serverMessage ?? l10n.errorMessage,
       };

@@ -27,6 +27,8 @@ void main() {
         openWebUiFallbackName: '',
         connecting: '',
         reachFailed: '',
+        tailscaleAlwaysNotConnected: '',
+        tailscaleAlwaysNotInBuild: '',
         saveConflict: '',
         saveFailed: '',
         unavailable: '',
@@ -69,6 +71,8 @@ void main() {
           connected: '',
           saved: '',
           unreachable: '',
+          tailscaleAlwaysNotConnected: '',
+          tailscaleAlwaysNotInBuild: '',
           persistenceFailed: '',
           activationFailed: '',
         );

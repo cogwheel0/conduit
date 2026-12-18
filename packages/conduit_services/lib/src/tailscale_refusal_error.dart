@@ -33,6 +33,13 @@ String failureCodeOf(Object? error, {required String other}) {
   return error is RpcError ? error.code : other;
 }
 
+/// [failureCodeOf]'s arguments: a refusal's, as its wire error carries them,
+/// so a value can say so for a server set to Always; none otherwise.
+Map<String, String> failureArgsOf(Object? error) {
+  final refusal = tailscaleRefusalIn(error) ?? witnessedRefusal();
+  return refusal == null ? const <String, String>{} : _wire(refusal).args;
+}
+
 /// The codes a service gives a failure it does not tell apart: a request
 /// that never reached its server, or anything it did not expect (most
 /// services answer that `net.serverError`). A refusal is told as either.

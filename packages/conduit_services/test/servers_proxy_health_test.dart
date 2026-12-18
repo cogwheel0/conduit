@@ -88,8 +88,16 @@ void main() {
     );
     await api.asked.future;
     api.health.complete(HealthCheckResult.unreachable);
-    check((await status).errorCode)
-        .equals(ConduitErrorCodes.tailscaleNotConnected);
+    check(await status)
+      ..has(
+        (it) => it.errorCode,
+        'errorCode',
+      ).equals(ConduitErrorCodes.tailscaleNotConnected)
+      // So the window says why for a server set to Always.
+      ..has(
+        (it) => it.errorArgs,
+        'errorArgs',
+      ).deepEquals({'reason': 'needsLogin', 'routing': 'always'});
   });
 }
 

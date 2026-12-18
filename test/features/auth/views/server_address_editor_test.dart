@@ -10,6 +10,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -207,6 +208,60 @@ void main() {
       ServerTailscaleRouting.always,
     );
     // Left before the providers go: the page ends the addition as it goes.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('Connect for a server set to Always, while Tailscale is not '
+      'connected, sends nothing and says why', (tester) async {
+    final previousOverrides = HttpOverrides.current;
+    final dials = _Dials();
+    HttpOverrides.global = dials;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    // The built-in switch off.
+    TailscaleRouter.instance.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    addTearDown(TailscaleRouter.instance.reset);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ServerConnectionPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Advanced Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Always'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Always'));
+    await tester.pumpAndSettle();
+    final address = find.descendant(
+      of: find.byKey(const ValueKey<String>('server-url-field')),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(address);
+    await tester.enterText(address, 'http://ai.internal.lan');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    final refused = find.text(
+      "This server is set to always use Tailscale, and Tailscale isn't "
+      'connected.',
+    );
+    for (var i = 0; i < 100 && refused.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    check(dials.dialed).isEmpty();
+    expect(refused, findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
@@ -579,3 +634,16 @@ final class _TailscaleInBuild implements TailscaleRuntimePort {
 }
 
 class _RealHttpOverrides extends HttpOverrides {}
+
+/// Every client's connections, noted and never made.
+final class _Dials extends HttpOverrides {
+  final List<String> dialed = [];
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (uri, proxyHost, proxyPort) {
+          dialed.add(uri.host);
+          return Future.error(const SocketException('test stops here'));
+        };
+}

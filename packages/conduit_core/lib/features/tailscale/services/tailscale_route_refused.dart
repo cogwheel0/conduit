@@ -116,3 +116,49 @@ TailscaleRouteRefused? tailscaleRefusalIn(Object? error) {
   }
   return null;
 }
+
+/// The refusal [error] carries when it is final and its server is set to
+/// Always use Tailscale: what a check says instead of "couldn't connect".
+/// Null for anything else, a tailnet address set to Automatic included.
+TailscaleRouteRefused? alwaysRefusalIn(Object? error) =>
+    switch (tailscaleRefusalIn(error)) {
+      final refusal? when refusal.always && !refusal.pending => refusal,
+      _ => null,
+    };
+
+/// [notConnected], or [notInBuild] for a build without the Tailscale
+/// library, when [error] carries a final refusal of a server set to Always:
+/// how a check picks its words. Null for anything else.
+T? whenAlwaysRefused<T>(
+  Object? error, {
+  required T notConnected,
+  required T notInBuild,
+}) => switch (alwaysRefusalIn(error)?.reason) {
+  null => null,
+  TailscaleRefusalReason.notInBuild => notInBuild,
+  _ => notConnected,
+};
+
+/// Runs [check], which tells its own failures in its answer (reachable or
+/// not), so that a final refusal of a server set to Always met by its last
+/// request fails it with that refusal instead, for whoever runs it to say
+/// why. An outer witness hears of it as of any refusal.
+Future<T> refusingAlways<T>(Future<T> Function() check) async {
+  final witness = TailscaleRefusalWitness();
+  TailscaleRouteRefused? always() => switch (witness.refusal) {
+    final refusal? when refusal.always => witnessed(refusal),
+    _ => null,
+  };
+  final T answer;
+  try {
+    answer = await runZoned(
+      check,
+      zoneValues: {tailscaleRefusalWitnessKey: witness},
+    );
+  } catch (_) {
+    if (always() case final refusal?) throw refusal;
+    rethrow;
+  }
+  if (always() case final refusal?) throw refusal;
+  return answer;
+}

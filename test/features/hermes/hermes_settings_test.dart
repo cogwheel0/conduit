@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _messages = HermesConnectionMessages(
@@ -14,6 +16,8 @@ const _messages = HermesConnectionMessages(
   connected: 'Connected',
   saved: 'Saved',
   unreachable: 'Could not connect',
+  tailscaleAlwaysNotConnected: 'Tailscale is not connected',
+  tailscaleAlwaysNotInBuild: 'Tailscale is not in this build',
   persistenceFailed: 'Could not save',
   activationFailed: 'Could not activate',
 );
@@ -247,6 +251,82 @@ void main() {
     check(result.error).isA<StateError>();
     check(gateway.calls).deepEquals(['probe', 'persist', 'activate']);
     check(controller.attempt.message).equals('Could not activate');
+  });
+
+  group('a server set to Always, while Tailscale is not connected', () {
+    const always = TailscaleRouteRefused(
+      TailscaleRefusalReason.off,
+      always: true,
+    );
+    final probes = <String, Future<bool> Function(HermesConfig)>{
+      // The API server's client lets the refusal through.
+      'thrown': (_) async => throw DioException(
+        requestOptions: RequestOptions(path: '/v1/capabilities'),
+        error: always,
+      ),
+      // The gateway's health check swallows it after the router noted it.
+      'swallowed': (_) async {
+        try {
+          throw witnessed(always);
+        } on TailscaleRouteRefused {
+          return false;
+        }
+      },
+    };
+    for (final MapEntry(key: how, value: probe) in probes.entries) {
+      test('Test connection says why, $how', () async {
+        final controller = _configuredController(
+          _FakeHermesConnectionGateway(onProbe: probe),
+        );
+        addTearDown(controller.dispose);
+
+        check(
+          await controller.testConnection(
+            saved: const HermesConfig(),
+            messages: _messages,
+          ),
+        ).isFalse();
+        check(controller.attempt.message).equals('Tailscale is not connected');
+      });
+
+      test('finishing onboarding says why, $how', () async {
+        final gateway = _FakeHermesConnectionGateway(onProbe: probe);
+        final controller = _configuredController(gateway);
+        addTearDown(controller.dispose);
+
+        final result = await controller.finishOnboarding(
+          saved: const HermesConfig(),
+          messages: _messages,
+        );
+
+        check(result.outcome).equals(HermesConnectionOutcome.unreachable);
+        check(gateway.calls).deepEquals(['probe']);
+        check(controller.attempt.message).equals('Tailscale is not connected');
+      });
+    }
+
+    test('a tailnet address set to Automatic keeps the usual words', () async {
+      final controller = _configuredController(
+        _FakeHermesConnectionGateway(
+          onProbe: (_) async {
+            try {
+              throw witnessed(
+                const TailscaleRouteRefused(TailscaleRefusalReason.off),
+              );
+            } on TailscaleRouteRefused {
+              return false;
+            }
+          },
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.testConnection(
+        saved: const HermesConfig(),
+        messages: _messages,
+      );
+      check(controller.attempt.message).equals('Could not connect');
+    });
   });
 
   test(

@@ -479,8 +479,16 @@ final class AuthService {
     }
     return RpcError(
       code: _signInFailureCode(failure),
-      args: switch (failure) {
-        // Told as the refusal itself is (#1860): its server is set to Always.
+      args:
+          _alwaysRefusalArgs(failure) ??
+          <String, String>{'reason': failure.name},
+    );
+  }
+
+  /// A sign-in refused for a server set to Always, told as the refusal
+  /// itself is (`tailscaleRefusalRpcError`); null for any other failure.
+  static Map<String, String>? _alwaysRefusalArgs(SignInFailure failure) =>
+      switch (failure) {
         SignInFailure.tailscaleAlwaysNotConnected => const <String, String>{
           'routing': 'always',
         },
@@ -488,10 +496,8 @@ final class AuthService {
           'routing': 'always',
           'reason': 'notInBuild',
         },
-        _ => <String, String>{'reason': failure.name},
-      },
-    );
-  }
+        _ => null,
+      };
 
   static String _signInFailureCode(SignInFailure failure) => switch (failure) {
     SignInFailure.browserSignInSessionExpired =>
@@ -877,6 +883,13 @@ final class AuthService {
       hasToken: state.hasValidToken,
       user: state.user == null ? null : _mapUser(state.user!),
       errorCode: _errorCodeFor(state),
+      errorArgs:
+          switch (state) {
+            AuthState(status: AuthStatus.error, :final error?) =>
+              _alwaysRefusalArgs(classifySignInFailure(error)),
+            _ => null,
+          } ??
+          const <String, String>{},
       isReviewerMode: _container.read(reviewerModeProvider),
       twoStep: signedIn
           ? null

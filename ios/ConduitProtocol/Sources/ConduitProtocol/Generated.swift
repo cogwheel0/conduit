@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-b2856f7faae3"
+public let protocolVersion = "wire-999de1348a7f"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -38037,6 +38037,10 @@ public struct ServerStatus: Codable, Equatable, Sendable {
   public var maxSupportedVersion: String
   /// Set when [reachability] is not `reachable`; localized in the UI.
   public var errorCode: String?
+  /// [errorCode]'s arguments, as an `RpcError` carries them: for
+  /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
+  /// always` when the server is set to Always use Tailscale.
+  public var errorArgs: [String: String]
 
   public init(
     activeServerId: String? = nil,
@@ -38045,7 +38049,8 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     version: String? = nil,
     isVersionSupported: Bool = true,
     maxSupportedVersion: String,
-    errorCode: String? = nil
+    errorCode: String? = nil,
+    errorArgs: [String: String] = [:]
   ) {
     self.activeServerId = activeServerId
     self.capabilities = capabilities
@@ -38054,6 +38059,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.isVersionSupported = isVersionSupported
     self.maxSupportedVersion = maxSupportedVersion
     self.errorCode = errorCode
+    self.errorArgs = errorArgs
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -38064,6 +38070,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     case isVersionSupported
     case maxSupportedVersion
     case errorCode
+    case errorArgs
   }
 
   public init(from decoder: Decoder) throws {
@@ -38075,6 +38082,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.isVersionSupported = try container.decodeIfPresent(Bool.self, forKey: .isVersionSupported) ?? true
     self.maxSupportedVersion = try container.decode(String.self, forKey: .maxSupportedVersion)
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
+    self.errorArgs = try container.decodeIfPresent([String: String].self, forKey: .errorArgs) ?? [:]
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -38086,6 +38094,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     try container.encode(self.isVersionSupported, forKey: .isVersionSupported)
     try container.encode(self.maxSupportedVersion, forKey: .maxSupportedVersion)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
+    try container.encode(self.errorArgs, forKey: .errorArgs)
   }
 }
 
@@ -38117,6 +38126,12 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   case mutualTlsRefused
   case mutualTlsConnectionClosed
   case unreachable
+  /// Not tried: the server is set to Always use Tailscale, and Tailscale
+  /// isn't connected.
+  case tailscaleAlwaysNotConnected
+  /// Not tried: the server is set to Always use Tailscale, which this build
+  /// lacks.
+  case tailscaleAlwaysNotInBuild
   case notOpenWebUi
   case serverUnavailable
   case serverError
@@ -38156,6 +38171,8 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "mutualTlsRefused": self = .mutualTlsRefused
     case "mutualTlsConnectionClosed": self = .mutualTlsConnectionClosed
     case "unreachable": self = .unreachable
+    case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
+    case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
     case "serverError": self = .serverError
@@ -38194,6 +38211,8 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .mutualTlsRefused: return "mutualTlsRefused"
     case .mutualTlsConnectionClosed: return "mutualTlsConnectionClosed"
     case .unreachable: return "unreachable"
+    case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
+    case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
     case .serverError: return "serverError"

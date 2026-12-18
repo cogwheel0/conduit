@@ -3,6 +3,8 @@
 /// outbox holds it without counting a try and the screen can say why.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/error/api_error_handler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -78,4 +80,91 @@ void main() {
       }
     });
   }
+
+  group('a check that words its own failures', () {
+    const always = TailscaleRouteRefused(
+      TailscaleRefusalReason.off,
+      always: true,
+    );
+
+    test('fails with the refusal its last request met, for a server set to '
+        'Always, and tells the call it runs in', () async {
+      final outer = TailscaleRefusalWitness();
+      Object? thrown;
+      await runZoned(() async {
+        try {
+          await refusingAlways(() async {
+            try {
+              throw witnessed(always);
+            } on TailscaleRouteRefused {
+              return 'unreachable';
+            }
+          });
+        } catch (error) {
+          thrown = error;
+        }
+      }, zoneValues: {tailscaleRefusalWitnessKey: outer});
+      check(thrown).isA<TailscaleRouteRefused>().equals(always);
+      check(outer.refusal).equals(always);
+    });
+
+    test('fails with it when the check throws something else', () async {
+      await check(
+        refusingAlways<String>(() async {
+          witnessed(always);
+          throw StateError('the probe gave up');
+        }),
+      ).throws<TailscaleRouteRefused>();
+    });
+
+    test('keeps its own answer otherwise', () async {
+      for (final (name, check_) in <(String, void Function())>[
+        (
+          'a tailnet address set to Automatic',
+          () => witnessed(
+            const TailscaleRouteRefused(TailscaleRefusalReason.off),
+          ),
+        ),
+        (
+          'a refusal that may still go through',
+          () => witnessed(
+            const TailscaleRouteRefused(
+              TailscaleRefusalReason.starting,
+              pending: true,
+              always: true,
+            ),
+          ),
+        ),
+        (
+          'a request let through after the refusal',
+          () {
+            witnessed(always);
+            witnessedThrough();
+          },
+        ),
+      ]) {
+        check(
+          because: name,
+          await refusingAlways(() async {
+            check_();
+            return 'unreachable';
+          }),
+        ).equals('unreachable');
+      }
+    });
+
+    test('finds a final refusal for a server set to Always only', () {
+      check(alwaysRefusalIn(refused(always))).equals(always);
+      for (final refusal in const [
+        TailscaleRouteRefused(TailscaleRefusalReason.off),
+        TailscaleRouteRefused(
+          TailscaleRefusalReason.starting,
+          pending: true,
+          always: true,
+        ),
+      ]) {
+        check(alwaysRefusalIn(refused(refusal))).isNull();
+      }
+    });
+  });
 }
