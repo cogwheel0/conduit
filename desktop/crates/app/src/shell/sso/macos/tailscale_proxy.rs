@@ -136,12 +136,7 @@ pub fn follow(
                             true
                         }
                     };
-                    // A web view that has loaded nothing has no URL: wry
-                    // unwraps it, so it is read only once a page has loaded.
-                    let at_start = !before.loaded
-                        || webview.raw().url().is_ok_and(|url| {
-                            url.is_empty() || url == "about:blank" || url == target
-                        });
+                    let at_start = before.at_start(|| current_url(webview.raw()), &target);
                     let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
                     if reloaded {
                         let _ = webview.raw().load_url(&target);
@@ -170,12 +165,26 @@ pub fn open_first_page(
         return super::Shown::opened(None, true, target);
     };
     let attached = apply(webview, rule);
-    if attached {
-        let _ = webview.load_url(target);
-    } else {
+    if !attached {
         log::error!("sso: the Tailscale rule could not be attached");
     }
-    super::Shown::opened(Some(rule.clone()), attached, target)
+    let shown = super::Shown::opened(Some(rule.clone()), attached, target);
+    if shown.loaded {
+        let _ = webview.load_url(target);
+    }
+    shown
+}
+
+/// The web view's URL, or none while it has none: before a navigation
+/// commits, or after a first one failed. `wry`'s own `url()` unwraps that
+/// (`url_from_webview` in `lb-wry` 0.53.3, `src/wkwebview/mod.rs`), which
+/// would panic; this reads WebKit's optional `URL` as it is.
+fn current_url(webview: &wry::WebView) -> Option<String> {
+    let wk = webview.webview();
+    let url: Option<Retained<objc2_foundation::NSURL>> = unsafe { msg_send![&*wk, URL] };
+    let text: Option<Retained<objc2_foundation::NSString>> =
+        unsafe { msg_send![&*url?, absoluteString] };
+    text.map(|text| text.to_string())
 }
 
 /// Takes every proxy off `webview`'s data store: it goes as the

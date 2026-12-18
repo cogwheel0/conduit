@@ -6,8 +6,8 @@ use conduit_protocol::TailscaleWebViewProxyDto;
 /// What a sign-in window's web view has: the rule attached to it (none:
 /// the system routes it), whether its first page is kept from it (by a
 /// rule that refuses it, or by one that could not be attached), and
-/// whether it has loaded a page at all: until it has, it has no URL to
-/// read.
+/// whether a page was loaded at all. A window that loaded none is at its
+/// start without asking the web view, and its first page is pending.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Shown {
     pub rule: Option<TailscaleWebViewProxyDto>,
@@ -17,9 +17,11 @@ pub(super) struct Shown {
 
 impl Shown {
     /// A window opening `target` with `rule`, `attached` to its web view or
-    /// not. One with no rule loads its page directly; one with a rule loads
-    /// it under it, kept off only when the rule refuses that page; one
-    /// whose rule could not be attached has no rule and loads nothing.
+    /// not. One with no rule loads its page directly, and one with a rule
+    /// under it ([`Self::loaded`] says whether to). A rule that refuses the
+    /// page keeps it off and nothing is loaded: the navigation would only
+    /// fail. One whose rule could not be attached has no rule and loads
+    /// nothing.
     pub fn opened(rule: Option<TailscaleWebViewProxyDto>, attached: bool, target: &str) -> Self {
         if !attached {
             return Self {
@@ -32,8 +34,18 @@ impl Shown {
         Self {
             rule,
             kept_off,
-            loaded: true,
+            loaded: !kept_off,
         }
+    }
+
+    /// Whether the window is still at its first page, `target`. One that
+    /// loaded nothing is, without `read`ing its URL; one that did reads it,
+    /// and no URL (a first navigation that failed) means it is too.
+    pub fn at_start(&self, read: impl FnOnce() -> Option<String>, target: &str) -> bool {
+        if !self.loaded {
+            return true;
+        }
+        read().is_none_or(|url| url.is_empty() || url == "about:blank" || url == target)
     }
 
     /// Whether `next`, a rule just fetched, is to be attached: it differs
@@ -114,21 +126,34 @@ fn loads_first_page_again(
 /// domain names its host and the hosts under it (a leading `.` only those
 /// under it), and an excluded domain is left out.
 fn covers(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
-    let Some(host) = url::Url::parse(target)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-    else {
+    let Some(host) = host_key(target) else {
         // A page with no host to tell: kept off, as before.
         return true;
     };
     let names = |domain: &String| {
-        let domain = domain.trim().to_ascii_lowercase();
+        let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
         match domain.strip_prefix('.') {
             Some(parent) => host.ends_with(&domain) || host == parent,
             None => host == domain || host.ends_with(&format!(".{domain}")),
         }
     };
     rule.match_domains.iter().any(names) && !rule.excluded_domains.iter().any(names)
+}
+
+/// `target`'s host as the daemon names hosts in a rule (`tailscaleHostKey`
+/// in the core): no brackets or trailing dot, lowercase, an international
+/// name as its A-label (the `url` crate's), IPv6 compressed (RFC 5952, as
+/// `Ipv6Addr` writes it), and an IPv4-mapped address as its IPv4 address.
+fn host_key(target: &str) -> Option<String> {
+    let url = url::Url::parse(target).ok()?;
+    Some(match url.host()? {
+        url::Host::Domain(name) => name.trim_end_matches('.').to_ascii_lowercase(),
+        url::Host::Ipv4(address) => address.to_string(),
+        url::Host::Ipv6(address) => match address.to_ipv4_mapped() {
+            Some(mapped) => mapped.to_string(),
+            None => address.to_string(),
+        },
+    })
 }
 
 #[cfg(test)]
@@ -274,5 +299,63 @@ mod tests {
         // One that covers the page keeps it off.
         let covering = Shown::opened(Some(proxy(1, "")), true, T);
         assert!(covering.kept_off);
+    }
+
+    /// A refusing rule is attached and the first page is not loaded under
+    /// it: nothing has loaded, so whether the window is at its start needs
+    /// no URL read (the reader here would panic). Once a working proxy is
+    /// attached, the first page loads.
+    #[test]
+    fn a_refused_first_page_loads_once_a_working_proxy_is_attached_without_reading_a_url() {
+        let refusing = proxy(1, "");
+        let working = proxy(54321, "u");
+        let shown = Shown::opened(Some(refusing.clone()), true, T);
+        assert!(shown.kept_off && !shown.loaded);
+        let no_read = || -> Option<String> { panic!("no URL is read before a page loads") };
+        assert!(shown.at_start(no_read, T));
+        assert!(shown.takes(Some(&working)));
+        assert!(shown.loads_again(Some(&working), shown.at_start(no_read, T), T));
+        let after = shown.after(Some(working.clone()), true, true, T);
+        assert!(after.loaded && !after.kept_off);
+    }
+
+    /// A page whose first navigation failed for any other reason (the
+    /// server down, say) has no URL: the window is at its start.
+    #[test]
+    fn a_failed_first_navigation_is_at_its_start() {
+        let shown = Shown::opened(None, true, T);
+        assert!(shown.loaded);
+        assert!(shown.at_start(|| None, T));
+        assert!(shown.at_start(|| Some(T.into()), T));
+        assert!(!shown.at_start(|| Some("https://id.example.com/login".into()), T));
+    }
+
+    /// The host a sign-in page is compared by is the daemon's key
+    /// (`tailscaleHostKey` in the core): these rows mirror its table, so a
+    /// rule naming the key covers the page however its address is written.
+    #[test]
+    fn a_page_is_compared_by_the_daemons_host_key() {
+        for (target, key) in [
+            ("http://[fd7a:115c:a1e0:0:0:0:0:20]/", "fd7a:115c:a1e0::20"),
+            ("http://[FD7A:115C:A1E0::20]/", "fd7a:115c:a1e0::20"),
+            (
+                "http://[2001:0db8:0000:0000:0001:0000:0000:0001]/",
+                "2001:db8::1:0:0:1",
+            ),
+            ("http://[2001:db8:0:1:1:1:1:1]/", "2001:db8:0:1:1:1:1:1"),
+            ("http://[0:0:0:0:0:0:0:1]/", "::1"),
+            ("http://[::ffff:100.64.1.5]/", "100.64.1.5"),
+            ("http://[::FFFF:6440:105]/", "100.64.1.5"),
+            ("http://100.64.1.5/", "100.64.1.5"),
+            ("https://AI.Internal.LAN./", "ai.internal.lan"),
+            ("https://b\u{fc}cher.example/", "xn--bcher-kva.example"),
+            ("https://m\u{fc}nchen.de/", "xn--mnchen-3ya.de"),
+            ("https://xn--bcher-kva.example/", "xn--bcher-kva.example"),
+        ] {
+            assert_eq!(host_key(target).as_deref(), Some(key), "{target}");
+            let mut rule = proxy(1, "");
+            rule.match_domains = vec![key.into()];
+            assert!(covers(&rule, target), "{target}");
+        }
     }
 }
