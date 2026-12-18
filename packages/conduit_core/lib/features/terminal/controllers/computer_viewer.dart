@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../models/computer_models.dart';
+import '../services/computer_port_access.dart';
 import '../services/computer_service.dart';
 
 enum ComputerTabAction { select, create, close, control }
@@ -7,10 +10,46 @@ typedef ComputerTabChoice = ({ComputerTabAction action, String? id});
 
 enum ComputerResume { hidden, discover, watch, refresh }
 
+/// A terminal's listening port, shown in a Computer page of its own: the
+/// tab of the machine's browser at it, found again or made
+/// ([ComputerPortAccess.open]). Its page lists no tabs (Open Terminal 0.19
+/// has no listing), and nothing is asked of the machine for it once [live]
+/// says the page no longer shows what the port was listed for.
+final class ComputerViewerPort {
+  const ComputerViewerPort({
+    required this.access,
+    required this.terminal,
+    required this.number,
+    required this.live,
+    required this.sameAccount,
+  });
+
+  final ComputerPortAccess access;
+
+  /// The terminal, as [access] names it.
+  final String terminal;
+
+  final int number;
+
+  /// Whether the page still belongs to what the port was listed for: the
+  /// account, the terminal selected, and its scope.
+  final bool Function() live;
+
+  /// Whether a tab an open made may still be closed: the same account.
+  final bool Function() sameAccount;
+}
+
 /// A waiting browser can discover tabs while the agent works. Changing the
 /// active tab, including activating a proxy, requires an idle chat.
+///
+/// With a [port], the viewer shows that port's tab: it never lists tabs or
+/// refreshes a waiting browser, renews its tab by id, and follows the
+/// Computer setting's rule for a terminal's ports
+/// ([ComputerPortAccess.allowsSurface]).
 final class ComputerViewer {
-  ComputerViewer(this.selected);
+  ComputerViewer(this.selected, {this.port});
+
+  final ComputerViewerPort? port;
 
   static const heartbeat = Duration(seconds: 45);
   static const waitingRefresh = Duration(seconds: 3);
@@ -36,7 +75,25 @@ final class ComputerViewer {
       connection != null &&
       !connection!.requiresBrowserActivation;
   bool get shouldKeepAlive => active && canAttach;
+
+  /// A port's tab is renewed by its id, which needs no listing.
+  bool get renewsById => port != null;
+
+  /// A port's page shows more than its port's tab (the desktop, another
+  /// tab, or no tab), which needs the Computer setting: with the setting
+  /// off it goes back to the port's tab.
+  bool get needsSetting {
+    final port = this.port;
+    return port != null &&
+        port.access.needsSetting(
+          port.terminal,
+          selected,
+          connection?.browserSession?.id,
+        );
+  }
+
   bool get canRefresh =>
+      port == null &&
       visible &&
       waiting &&
       !tabsOpen &&
@@ -104,7 +161,10 @@ final class ComputerViewer {
     _refreshing = true;
     final ticket = generation;
     try {
-      final result = await service.open(ComputerSurface.browser);
+      final result = await service.open(
+        ComputerSurface.browser,
+        proceed: _proceed(ticket),
+      );
       if (!current(ticket) || tabsOpen || !waiting) return false;
       _attach(result);
       return true;
@@ -141,11 +201,27 @@ final class ComputerViewer {
     status = 'connecting';
     connection = null;
     controlling = stopping = false;
+    final port = this.port;
+    final proceed = _proceed(ticket);
     try {
+      if (port != null && change == null) {
+        if (selected == ComputerSurface.browser) {
+          return await _openPort(service, port, ticket);
+        }
+        if (!port.access.allowsSurface(selected, newTab: false)) {
+          throw StateError('Computer is off: a port shows its tab only');
+        }
+      }
       final result = switch (change?.action) {
-        null => await service.open(selected),
-        ComputerTabAction.select => await service.selectBrowserTab(change!.id!),
-        ComputerTabAction.create => await service.createBrowserTab(),
+        null => await service.open(selected, proceed: proceed),
+        ComputerTabAction.select when port != null => throw StateError(
+          "A port's page lists no tabs",
+        ),
+        ComputerTabAction.select => await service.selectBrowserTab(
+          change!.id!,
+          proceed: proceed,
+        ),
+        ComputerTabAction.create => await _createTab(service, proceed),
         ComputerTabAction.close => await _closeTab(
           service,
           change!.id!,
@@ -173,17 +249,78 @@ final class ComputerViewer {
     return true;
   }
 
+  /// The port's tab, committed as the port's once this view still wants
+  /// it; a tab made for a view that has moved on is closed again while the
+  /// account is the same.
+  Future<bool> _openPort(
+    ComputerService service,
+    ComputerViewerPort port,
+    int ticket,
+  ) async {
+    final opened = await port.access.open(
+      service,
+      terminal: port.terminal,
+      port: port.number,
+      proceed: _proceed(ticket),
+      mayCleanUp: port.sameAccount,
+    );
+    if (!current(ticket)) {
+      unawaited(opened.abandon(mayCleanUp: port.sameAccount));
+      return false;
+    }
+    opened.commit();
+    _attach(opened.connection);
+    return true;
+  }
+
+  Future<ComputerConnection> _createTab(
+    ComputerService service,
+    void Function() proceed,
+  ) {
+    final port = this.port;
+    if (port != null &&
+        !port.access.allowsSurface(ComputerSurface.browser, newTab: true)) {
+      throw StateError('Computer is off: a port shows its tab only');
+    }
+    // A tab made for a view that has moved on is closed again, but never
+    // once its account, or for a chat its scope, is gone.
+    return service.createBrowserTab(
+      proceed: proceed,
+      mayCleanUp: port?.sameAccount ?? () => scopeValid,
+    );
+  }
+
   Future<ComputerConnection?> _closeTab(
     ComputerService service,
     String id,
     int ticket,
   ) async {
+    final port = this.port;
+    if (port != null) {
+      if (!port.access.allowsClose(port.terminal, id)) {
+        throw StateError('Computer is off: a port closes its tab only');
+      }
+      // Its browser is empty then: a port's page lists no other tab.
+      final closed = port.access.closing(service, id);
+      await service.closeBrowserTab(id);
+      closed();
+      return null;
+    }
     await service.closeBrowserTab(id);
     if (!current(ticket)) return null;
     final tab = preferredBrowserTab(await service.browserTabs());
     if (tab == null || !current(ticket)) return null;
-    return service.selectBrowserTab(tab.id);
+    return service.selectBrowserTab(tab.id, proceed: _proceed(ticket));
   }
+
+  /// Nothing more goes to the machine for an open this viewer has moved on
+  /// from (a newer open, the app in the background, its scope or its port's
+  /// terminal gone).
+  void Function() _proceed(int ticket) => () {
+    if (!current(ticket) || !(port?.live() ?? true)) {
+      throw StateError('Computer view moved on');
+    }
+  };
 
   void streamStatus(String value) {
     status = value;

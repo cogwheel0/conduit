@@ -5,9 +5,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
 
 import '../models/computer_models.dart';
 import '../models/terminal_models.dart';
+import '../services/computer_port_access.dart';
 import '../services/computer_service.dart';
 import 'terminal_providers.dart';
 
@@ -73,3 +76,31 @@ final computerAvailableProvider = Provider<bool>((ref) {
       !capabilities.hasError &&
       capabilities.value?.available == true;
 });
+
+/// The account's terminal ports in the Computer page: each port's tab, one
+/// open of a port at a time, and the Computer setting's rule for them. A new
+/// one for each account session, so nothing of the last account's is
+/// watched again.
+final computerPortAccessProvider = Provider<ComputerPortAccess>((ref) {
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  // Read through a listener, not `ref` in the callback: an open of the last
+  // account can still ask after this one is replaced.
+  var settingOn = false;
+  ref.listen<bool>(
+    computerEnabledProvider,
+    (_, next) => settingOn = next,
+    fireImmediately: true,
+  );
+  return ComputerPortAccess(settingOn: () => settingOn);
+});
+
+/// What a port's Computer page belongs to: the account session, the
+/// terminal selected, and its scope. When it changes, the page's port is no
+/// longer one the Terminal tab lists, and the page ends.
+final computerPortTargetProvider = Provider<Object>(
+  (ref) => (
+    ref.watch(openWebUiAuthSessionEpochProvider),
+    ref.watch(selectedTerminalIdProvider),
+    ref.watch(terminalSessionScopeIdProvider),
+  ),
+);

@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/services/computer_port_access.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -16,6 +18,9 @@ class _Browser extends Fake implements ComputerService {
   String? selected;
   List<ComputerBrowserTab> tabs = [];
   Completer<void>? closing;
+
+  /// Holds a selection's read of its tab.
+  Completer<void>? reading;
 
   @override
   Future<ComputerConnection?> open(
@@ -34,6 +39,8 @@ class _Browser extends Fake implements ComputerService {
     String id, {
     void Function()? proceed,
   }) async {
+    await reading?.future;
+    proceed?.call();
     selected = id;
     return _session(id, 'chrome');
   }
@@ -46,6 +53,92 @@ class _Browser extends Fake implements ComputerService {
       token: 'synthetic',
       chromeAvailable: true,
       mode: mode,
+    ),
+  );
+}
+
+/// A machine whose browser makes `tab-1`, `tab-2`, … for the port asked
+/// for, and says what it was asked.
+class _Ports extends Fake implements ComputerService {
+  final asked = <String>[];
+  final _open = <String>{};
+  var _made = 0;
+
+  /// Holds the making of a tab.
+  Completer<void>? making;
+
+  @override
+  final server = TerminalServerInfo(
+    kind: TerminalServerKind.direct,
+    selectionId: 'bench',
+    baseUrl: Uri.parse('http://bench.example.invalid'),
+  );
+
+  @override
+  String get scope => 'sidebar-terminal';
+
+  @override
+  String get chatId => '';
+
+  @override
+  Future<ComputerPortTab> openBrowserAt(
+    int port, {
+    String? known,
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
+    asked.add('open $port known $known');
+    if (known != null && _open.contains(known)) {
+      proceed?.call();
+      return (connection: _tab(known), made: false);
+    }
+    final id = 'tab-${++_made}';
+    _open.add(id);
+    proceed?.call();
+    // Made and activated; its answer still on its way.
+    await making?.future;
+    return (connection: _tab(id), made: true);
+  }
+
+  @override
+  Future<void> closeBrowserTab(String id) async {
+    asked.add('close $id');
+    _open.remove(id);
+  }
+
+  @override
+  Future<List<ComputerBrowserTab>> browserTabs() async {
+    asked.add('list');
+    return const [];
+  }
+
+  @override
+  Future<ComputerConnection?> open(
+    ComputerSurface surface, {
+    void Function()? proceed,
+  }) async {
+    asked.add('open ${surface.name}');
+    return null;
+  }
+
+  @override
+  Future<ComputerConnection> createBrowserTab({
+    String url = '',
+    void Function()? proceed,
+    bool Function()? mayCleanUp,
+  }) async {
+    asked.add('new tab');
+    return _tab('tab-${++_made}');
+  }
+
+  ComputerConnection _tab(String id) => ComputerConnection(
+    surface: ComputerSurface.browser,
+    streamUri: Uri.parse('ws://viewer.example.invalid/stream'),
+    browserSession: ComputerBrowserSession(
+      id: id,
+      token: 'synthetic',
+      chromeAvailable: true,
+      mode: 'chrome',
     ),
   );
 }
@@ -136,7 +229,19 @@ void main() {
     },
   );
 
-  test('an agent taking over during close prevents a late selection', () async {
+  test('an agent taking over during a selection or a close prevents a late '
+      'activation', () async {
+    final picking = _Browser('chrome')..reading = Completer<void>();
+    final picker = ComputerViewer(ComputerSurface.browser);
+    final pick = picker.open(
+      picking,
+      change: (action: ComputerTabAction.select, id: 'chosen'),
+    );
+    expect(picker.agentStarted(), isTrue);
+    picking.reading!.complete();
+    expect(await pick, isFalse);
+    expect(picking.selected, isNull);
+
     final service = _Browser('chrome')
       ..closing = Completer<void>()
       ..tabs = [const ComputerBrowserTab(id: 'remaining')];
@@ -152,6 +257,94 @@ void main() {
     expect(service.selected, isNull);
     expect(viewer.connection?.browserSession?.id, 'current');
   });
+
+  test(
+    "a port's page opens its port's tab and never lists tabs, follows "
+    "the Computer setting's rule, and sends nothing once it moved on",
+    () async {
+      var setting = true;
+      var live = true;
+      final machine = _Ports();
+      final access = ComputerPortAccess(settingOn: () => setting);
+      ComputerViewer page() => ComputerViewer(
+        ComputerSurface.browser,
+        port: ComputerViewerPort(
+          access: access,
+          terminal: 'bench',
+          number: 5173,
+          live: () => live,
+          sameAccount: () => true,
+        ),
+      );
+
+      final first = page();
+      expect(await first.open(machine), isTrue);
+      expect(first.connection?.browserSession?.id, 'tab-1');
+      expect(machine.asked, ['open 5173 known null']);
+      expect(first.canRefresh, isFalse);
+      expect(first.renewsById, isTrue);
+      expect(access.isPortTab('bench', 'tab-1'), isTrue);
+      // Again: the port's tab.
+      await page().open(machine);
+      expect(machine.asked.last, 'open 5173 known tab-1');
+
+      // A page closed while its open was under way: the tab made goes.
+      access.forget(machine, 'tab-1');
+      machine.making = Completer<void>();
+      final closed = page();
+      final opening = closed.open(machine);
+      await pumpEventQueue();
+      expect(machine.asked.last, 'open 5173 known null');
+      closed.invalidate();
+      machine.making!.complete();
+      expect(await opening, isFalse);
+      await pumpEventQueue();
+      expect(machine.asked.last, 'close tab-2');
+      machine.making = null;
+
+      // Setting off: its tab only, never the desktop, a new tab or a list.
+      setting = false;
+      final port = page();
+      await port.open(machine);
+      final shown = port.connection!.browserSession!.id;
+      machine.asked.clear();
+      port.controlling = true;
+      await port.open(
+        machine,
+        change: (action: ComputerTabAction.create, id: null),
+      );
+      expect(port.status, 'unavailable');
+      port.selected = ComputerSurface.desktop;
+      await port.open(machine);
+      expect(port.status, 'unavailable');
+      port.selected = ComputerSurface.browser;
+      await port.open(
+        machine,
+        change: (action: ComputerTabAction.select, id: shown),
+      );
+      expect(port.status, 'unavailable');
+      expect(machine.asked, isEmpty);
+      // Its own tab it may close: an empty browser, which needs the setting.
+      await port.open(machine);
+      machine.asked.clear();
+      await port.open(
+        machine,
+        change: (
+          action: ComputerTabAction.close,
+          id: port.connection!.browserSession!.id,
+        ),
+      );
+      expect(machine.asked, ['close $shown']);
+      expect(port.status, 'empty');
+      expect(port.needsSetting, isTrue);
+
+      // Its terminal deselected: nothing is asked.
+      live = false;
+      machine.asked.clear();
+      await page().open(machine);
+      expect(machine.asked, isEmpty);
+    },
+  );
 
   test('hold, deduplicate and restore viewport with desktop minimums', () {
     ComputerViewport? sent;
