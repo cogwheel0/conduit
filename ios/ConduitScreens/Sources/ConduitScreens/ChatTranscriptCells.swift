@@ -171,30 +171,9 @@
         box.show(title: nil, text: words.body(block), copy: context.strings.copy)
         install(box)
       case .thread(let chat):
-        let button = view("thread", UIButton.init)
-        // A link to another chat: the tint, and an arrow up and out after
-        // the word, as the Mac's Open in Conduit has; a full-height target.
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = context.strings.thread
-        configuration.image = UIImage(systemName: "arrow.up.right")
-        configuration.imagePlacement = .trailing
-        configuration.imagePadding = 3
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-          textStyle: .footnote, scale: .small)
-        configuration.baseForegroundColor = .tintColor
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 12)
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-          var attributes = attributes
-          attributes.font = UIFont.preferredFont(forTextStyle: .footnote)
-          return attributes
-        }
-        button.configuration = configuration
-        button.accessibilityLabel = context.strings.thread
-        button.contentHorizontalAlignment = .leading
-        button.addAction(
-          UIAction(identifier: UIAction.Identifier("thread")) { _ in actions.openThread(chat) },
-          for: .primaryActionTriggered)
-        install(button)
+        let line = view("thread", ThreadLine.init)
+        line.show(context.strings.thread) { actions.openThread(chat) }
+        install(line)
       case .aside(let aside):
         let line = view("aside", AsideLine.init)
         line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
@@ -717,15 +696,18 @@
   /// tap opens it in place. At the largest text sizes it wraps rather than
   /// cut its words short.
   private final class DisclosureLine: TapRow {
+    /// The line's type and ink, which Thread's line reads too.
+    static let textStyle: UIFont.TextStyle = .subheadline
+    static let ink: UIColor = .secondaryLabel
     private let symbol = UIImageView()
-    private let text = PageItemCell.label(.subheadline, .secondaryLabel)
+    private let text = PageItemCell.label(DisclosureLine.textStyle, DisclosureLine.ink)
     private let chevron = UIImageView()
 
     override init(frame: CGRect) {
       super.init(frame: frame)
       for view in [symbol, chevron] {
         view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
-        view.tintColor = .secondaryLabel
+        view.tintColor = DisclosureLine.ink
         view.setContentHuggingPriority(.required, for: .horizontal)
       }
       text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -772,9 +754,9 @@
     ) {
       self.tap = tap
       symbol.image = UIImage(systemName: name)
-      symbol.tintColor = failed ? .systemRed : .secondaryLabel
+      symbol.tintColor = failed ? .systemRed : DisclosureLine.ink
       text.text = title
-      text.textColor = failed ? .systemRed : .secondaryLabel
+      text.textColor = failed ? .systemRed : DisclosureLine.ink
       wrapForTextSize()
       chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
       chevron.isHidden = !opens
@@ -786,6 +768,43 @@
       } else {
         accessibilityValue = nil
       }
+    }
+  }
+
+  /// An opened sub-agent report's Thread: its word and an arrow up and out,
+  /// drawn as the reasoning line above it is (its type, ink and pressed
+  /// look), on a full-height target.
+  private final class ThreadLine: TapRow {
+    private let text = PageItemCell.label(DisclosureLine.textStyle, DisclosureLine.ink)
+    private let arrow = UIImageView(image: UIImage(systemName: "arrow.up.right"))
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      arrow.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: DisclosureLine.textStyle)
+      arrow.tintColor = DisclosureLine.ink
+      let stack = UIStackView(arrangedSubviews: [text, arrow])
+      stack.axis = .horizontal
+      stack.spacing = 4
+      stack.alignment = .center
+      stack.isUserInteractionEnabled = false
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(stack)
+      NSLayoutConstraint.activate([
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
+        stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+        stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+      ])
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+    }
+
+    func show(_ word: String, tap: @escaping () -> Void) {
+      self.tap = tap
+      text.text = word
+      accessibilityLabel = word
     }
   }
 

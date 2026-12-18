@@ -182,8 +182,9 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
   }
 }
 
-/// A text link under an opened row, in the link colour with an arrow up and
-/// out (it opens another chat), reached from a keyboard too.
+/// A line under an opened row, drawn as the row's own title is (its type and
+/// ink, for the word and the arrow up and out alike: it opens another chat),
+/// reached from a keyboard too.
 class _Link extends StatelessWidget {
   const _Link({required this.label, required this.onTap});
 
@@ -191,53 +192,51 @@ class _Link extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    excludeSemantics: true,
-    child: FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            onTap();
-            return null;
-          },
-        ),
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: TouchTarget.minimum,
-            minWidth: TouchTarget.minimum,
+  Widget build(BuildContext context) {
+    final style = AssistantDetailHeader.titleStyle(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap();
+              return null;
+            },
           ),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: AppTypography.bodySmallStyle.copyWith(
-                    color: context.conduitTheme.variant.primary,
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: TouchTarget.minimum,
+              minWidth: TouchTarget.minimum,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: style),
+                  const SizedBox(width: Spacing.xs),
+                  Icon(
+                    UiUtils.openChatIcon,
+                    size: style.fontSize,
+                    color: style.color,
                   ),
-                ),
-                const SizedBox(width: Spacing.xs),
-                Icon(
-                  UiUtils.openChatIcon,
-                  size: IconSize.xs,
-                  color: context.conduitTheme.variant.primary,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A command's output, as the program printed it, in a fixed width: as tall

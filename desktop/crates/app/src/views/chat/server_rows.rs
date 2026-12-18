@@ -387,12 +387,21 @@ pub fn draw(
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .text_size(px(m.caption))
-                    .text_color(r.link)
+                    // As the reasoning line reads: its size and tone, for
+                    // the word and the arrow alike, and no hover of its own.
+                    .text_size(px(super::blocks::DISCLOSURE_TEXT))
+                    .text_color(r.text_subtle)
                     .cursor_pointer()
                     .child(label)
                     // It opens another chat, as Quick Ask's Open in Conduit.
-                    .child(icon(IconName::ArrowUpRight, 10., r.link).flex_none())
+                    .child(
+                        icon(
+                            IconName::ArrowUpRight,
+                            super::blocks::DISCLOSURE_TEXT,
+                            r.text_subtle,
+                        )
+                        .flex_none(),
+                    )
                     .on_click(move |_, window, cx| open_chat(chat.clone(), window, cx))
                     .keyboard_control(Ring::Outset(3.), window, cx),
             );
