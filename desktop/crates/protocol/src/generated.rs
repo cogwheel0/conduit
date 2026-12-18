@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-b2856f7faae3";
+pub const PROTOCOL_VERSION: &str = "wire-999de1348a7f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -15831,6 +15831,11 @@ pub struct ServerStatus {
     /// Set when `reachability` is not `reachable`; localized in the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// `errorCode`'s arguments, as an `RpcError` carries them: for
+    /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
+    /// always` when the server is set to Always use Tailscale.
+    #[serde(default)]
+    pub error_args: BTreeMap<String, String>,
 }
 
 fn default_server_status_reachability() -> ServerReachability {
@@ -15892,6 +15897,14 @@ pub enum ServerAddressProblemCode {
     MutualTlsConnectionClosed,
     #[serde(rename = "unreachable")]
     Unreachable,
+    /// Not tried: the server is set to Always use Tailscale, and Tailscale
+    /// isn't connected.
+    #[serde(rename = "tailscaleAlwaysNotConnected")]
+    TailscaleAlwaysNotConnected,
+    /// Not tried: the server is set to Always use Tailscale, which this build
+    /// lacks.
+    #[serde(rename = "tailscaleAlwaysNotInBuild")]
+    TailscaleAlwaysNotInBuild,
     #[serde(rename = "notOpenWebUi")]
     NotOpenWebUi,
     #[serde(rename = "serverUnavailable")]

@@ -383,6 +383,8 @@ const _messages = DirectEditorMessages(
   openWebUiFallbackName: 'Open WebUI connection',
   connecting: 'Connecting',
   reachFailed: 'Connection failed',
+  tailscaleAlwaysNotConnected: 'Tailscale is not connected',
+  tailscaleAlwaysNotInBuild: 'Tailscale is not in this build',
   saveConflict: 'Save conflict',
   saveFailed: 'Save failed',
   unavailable: 'Unavailable',

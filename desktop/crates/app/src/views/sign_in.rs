@@ -289,7 +289,10 @@ impl SignInView {
                         String::new()
                     }
                 });
-                self.error = Some(words::sign_in_error(&code, &l10n));
+                self.error = Some(
+                    words::tailscale_always_coded(Some(&code), &snapshot.error_args, &l10n)
+                        .unwrap_or_else(|| words::sign_in_error(&code, &l10n)),
+                );
                 self.stores
                     .session
                     .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
@@ -760,5 +763,43 @@ mod scope_tests {
             stores.session.read_with(vcx, |s, _| s.auth.is_none()),
             "A's answer was adopted for B"
         );
+    }
+
+    /// A sign-in refused because its server is set to Always use Tailscale
+    /// says which refusal, from the snapshot's arguments: a build without
+    /// the Tailscale library says so, not "isn't connected".
+    #[gpui_kit::test]
+    fn a_refused_sign_in_says_why_from_its_arguments(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AuthLoginWithPassword>(
+            serde_json::from_value::<AuthSnapshot>(serde_json::json!({
+                "phase": "error", "isAuthenticated": false, "isLoading": false,
+                "errorCode": "net.tailscaleNotConnected",
+                "errorArgs": {"routing": "always", "reason": "notInBuild"},
+            }))
+            .unwrap(),
+        );
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, false)]), cx)
+        });
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(stores, window, cx));
+        view.update_in(vcx, |v, window, cx| {
+            v.email
+                .update(cx, |i, cx| i.set_value("avery@example.org", window, cx));
+            v.password
+                .update(cx, |i, cx| i.set_value("synthetic-secret", window, cx));
+            v.submit(window, cx);
+        });
+        vcx.run_until_parked();
+        let words = vcx.update(|_, cx| cx.l10n().tailscale_always_not_in_build());
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error.as_deref(), Some(words.as_str()))
+        });
     }
 }

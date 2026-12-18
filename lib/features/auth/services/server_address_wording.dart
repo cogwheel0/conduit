@@ -41,6 +41,10 @@ String serverAddressProblemText(
   ServerAddressProblem.mutualTlsConnectionClosed =>
     l10n.mutualTlsConnectionClosed,
   ServerAddressProblem.unreachable => l10n.couldNotConnectGeneric,
+  ServerAddressProblem.tailscaleAlwaysNotConnected =>
+    l10n.tailscaleAlwaysNotConnected,
+  ServerAddressProblem.tailscaleAlwaysNotInBuild =>
+    l10n.tailscaleAlwaysNotInBuild,
   ServerAddressProblem.notOpenWebUi => l10n.serverNotOpenWebUI,
   ServerAddressProblem.serverUnavailable => l10n.serverErrorUnavailable,
   ServerAddressProblem.serverError => l10n.serverErrorGeneric,

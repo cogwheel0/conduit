@@ -14,7 +14,10 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show tailscaleAlwaysRefusalMessage;
+    show
+        isTailscaleNotConnectedError,
+        isTailscaleNotInBuildError,
+        tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 
@@ -4852,6 +4855,17 @@ class AuthStateManager extends _$AuthStateManager {
         _current.status != AuthStatus.error ||
         _current.token != token) {
       return;
+    }
+    // Refused for a server set to Always: the issue stays, and says why.
+    if (tailscaleAlwaysRefusalMessage(error) case final refused?) {
+      _update((current) => current.copyWith(error: refused));
+      return;
+    }
+    // Anything else answered this Retry: a refusal an earlier one stored no
+    // longer says why the issue stays. Only that error is cleared.
+    if (isTailscaleNotConnectedError(_current.error) ||
+        isTailscaleNotInBuildError(_current.error)) {
+      _update((current) => current.copyWith(clearError: true));
     }
     final proxyPage =
         error is DioException &&

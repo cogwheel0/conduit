@@ -10,11 +10,14 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 typedef _Case = Map<String, dynamic>;
 
 void main() {
+  group('a probe refused for a server set to Always', _refusedProbes);
   final cases = jsonDecode(
     File('test/fixtures/connection_workflows.json').readAsStringSync(),
   ) as _Case;
@@ -27,6 +30,8 @@ void main() {
         openWebUiFallbackName: '',
         connecting: '',
         reachFailed: '',
+        tailscaleAlwaysNotConnected: '',
+        tailscaleAlwaysNotInBuild: '',
         saveConflict: '',
         saveFailed: '',
         unavailable: '',
@@ -69,6 +74,8 @@ void main() {
           connected: '',
           saved: '',
           unreachable: '',
+          tailscaleAlwaysNotConnected: '',
+          tailscaleAlwaysNotInBuild: '',
           persistenceFailed: '',
           activationFailed: '',
         );
@@ -91,6 +98,122 @@ void main() {
         expect(editor.operation.isBusy, isFalse);
       },
     );
+  }
+}
+
+/// A probe refused for a server set to Always says why, whether the
+/// probe throws the refusal or swallows it after the router noted it.
+void _refusedProbes() {
+  const always = TailscaleRouteRefused(
+    TailscaleRefusalReason.off,
+    always: true,
+  );
+  const automatic = TailscaleRouteRefused(TailscaleRefusalReason.off);
+  Future<T> swallowed<T>(TailscaleRouteRefused refusal, T answer) async {
+    try {
+      throw witnessed(refusal);
+    } on TailscaleRouteRefused {
+      return answer;
+    }
+  }
+
+  const hermes = HermesConnectionMessages(
+    connecting: '',
+    connected: '',
+    saved: '',
+    unreachable: 'unreachable',
+    tailscaleAlwaysNotConnected: 'not connected',
+    tailscaleAlwaysNotInBuild: 'not in build',
+    persistenceFailed: '',
+    activationFailed: '',
+  );
+  final hermesProbes = <String, (Future<bool> Function(), String)>{
+    // The API server's client lets the refusal through.
+    'thrown': (
+      () async => throw DioException(
+        requestOptions: RequestOptions(path: '/v1/capabilities'),
+        error: always,
+      ),
+      'not connected',
+    ),
+    // The gateway's health check swallows it.
+    'swallowed': (() => swallowed(always, false), 'not connected'),
+    'a tailnet address set to Automatic': (
+      () => swallowed(automatic, false),
+      'unreachable',
+    ),
+  };
+  for (final MapEntry(key: how, value: (probe, words))
+      in hermesProbes.entries) {
+    test('Hermes Test connection, $how', () async {
+      final host = _HermesHost(const {})..onProbe = probe;
+      final editor = host.editor = _Hermes(host);
+      addTearDown(editor.close);
+      await editor.testConnection(
+        saved: const HermesConfig(),
+        messages: hermes,
+      );
+      expect(editor.attempt.message, words);
+    });
+
+    test('Hermes onboarding, $how', () async {
+      final host = _HermesHost(const {})..onProbe = probe;
+      final editor = host.editor = _Hermes(host);
+      addTearDown(editor.close);
+      final result = await editor.finishOnboarding(
+        saved: const HermesConfig(),
+        messages: hermes,
+      );
+      expect(result.outcome, HermesConnectionOutcome.unreachable);
+      expect(host.events, ['probe']);
+      expect(editor.attempt.message, words);
+    });
+  }
+
+  final direct = DirectEditorMessages(
+    openWebUiFallbackName: '',
+    connecting: '',
+    reachFailed: 'reach failed',
+    tailscaleAlwaysNotConnected: 'not connected',
+    tailscaleAlwaysNotInBuild: 'not in build',
+    saveConflict: '',
+    saveFailed: '',
+    unavailable: '',
+    probeMessage: (probe) => probe.reachable ? 'connected' : 'unreachable',
+  );
+  final directProbes =
+      <String, (Future<DirectConnectionProbe> Function(), String)>{
+        'thrown, not connected': (() async => throw always, 'not connected'),
+        'thrown, not in this build': (
+          () async => throw const TailscaleRouteRefused(
+            TailscaleRefusalReason.notInBuild,
+            always: true,
+          ),
+          'not in build',
+        ),
+        // The adapter's catch turns it into its answer.
+        'swallowed': (
+          () =>
+              swallowed(always, const DirectConnectionProbe(reachable: false)),
+          'not connected',
+        ),
+        'another failure': (
+          () async => throw StateError('the probe gave up'),
+          'reach failed',
+        ),
+      };
+  for (final MapEntry(key: how, value: (probe, words))
+      in directProbes.entries) {
+    test('Direct Test, $how', () async {
+      final host = _DirectHost(const {})..onProbe = probe;
+      final editor = _Direct(host);
+      addTearDown(editor.close);
+      await editor.testConnection(
+        messages: direct,
+        confirmCredentialTransfer: (_) async => true,
+      );
+      expect(editor.state.attempt.message, words);
+    });
   }
 }
 
@@ -194,8 +317,12 @@ class _DirectHost
           ),
     errors: const DirectDraftErrors(),
   );
+
+  /// Answers the probe instead of [row], when set.
+  Future<DirectConnectionProbe> Function()? onProbe;
   @override
   Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async {
+    if (onProbe case final answer?) return answer();
     probed = profile;
     events.add('probe');
     current = row['probe'] != 'ownerChanged';
@@ -250,9 +377,13 @@ class _HermesHost implements HermesConnectionGateway {
   final _Case row;
   final events = <String>[];
   late final _Hermes editor;
+
+  /// Answers the probe instead of [row], when set.
+  Future<bool> Function()? onProbe;
   @override
   Future<bool> probe(HermesConfig draft) async {
     events.add('probe');
+    if (onProbe case final answer?) return answer();
     if (row['probe'] == 'cancel') editor.cancelPendingOnboarding();
     return row['probe'] != 'unreachable';
   }

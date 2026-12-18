@@ -14,6 +14,7 @@ import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -52,6 +53,18 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     final connectivity = ref.watch(connectivityStatusProvider);
     final activeServerAsync = ref.watch(activeServerProvider);
     final activeServer = activeServerAsync.asData?.value;
+    // A session kept for a server set to Always, refused while Tailscale
+    // isn't connected: say so rather than "couldn't connect".
+    final refused = switch (ref.watch(authStateManagerProvider).asData?.value) {
+      AuthState(:final error?) => switch (classifySignInFailure(error)) {
+        SignInFailure.tailscaleAlwaysNotConnected =>
+          l10n.tailscaleAlwaysNotConnected,
+        SignInFailure.tailscaleAlwaysNotInBuild =>
+          l10n.tailscaleAlwaysNotInBuild,
+        _ => null,
+      },
+      _ => null,
+    };
 
     return UtilityPageScaffold.auth(
       title: l10n.connectionIssueTitle,
@@ -70,7 +83,9 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
             state: _isRetrying
                 ? ConnectionAttemptState.connecting(l10n.connecting)
                 : ConnectionAttemptState.failed(
-                    _statusMessage ?? _statusLabel(connectivity, l10n),
+                    _statusMessage ??
+                        refused ??
+                        _statusLabel(connectivity, l10n),
                   ),
           ),
           if (activeServer != null) ...[

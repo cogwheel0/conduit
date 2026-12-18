@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -59,4 +60,39 @@ void main() {
 
     check(process.current.error).equals(kTailscaleNotConnectedMessage);
   });
+
+  test('Retry on a kept session\'s connection issue', () async {
+    await device.twoAccounts(a: token);
+    final process = await device.start();
+    process.auth.onAuthIssue();
+    device.server.userFailure = refused;
+
+    await process.auth.retryConnectionIssue();
+
+    check(process.current)
+      ..has((it) => it.status, 'status').equals(AuthStatus.error)
+      ..has((it) => it.token, 'token').equals(token)
+      ..has((it) => it.error, 'error').equals(kTailscaleNotConnectedMessage);
+  });
+
+  test(
+    'a later Retry that fails another way no longer says Tailscale',
+    () async {
+      await device.twoAccounts(a: token);
+      final process = await device.start();
+      process.auth.onAuthIssue();
+      device.server.userFailure = refused;
+      await process.auth.retryConnectionIssue();
+      check(process.current.error).equals(kTailscaleNotConnectedMessage);
+
+      // Tailscale connected meanwhile; the server now fails otherwise.
+      device.server.userFailure = StateError('the server failed');
+      await process.auth.retryConnectionIssue();
+
+      check(process.current)
+        ..has((it) => it.status, 'status').equals(AuthStatus.error)
+        ..has((it) => it.token, 'token').equals(token)
+        ..has((it) => it.error, 'error').isNull();
+    },
+  );
 }

@@ -41,5 +41,6 @@
   "reachability": "reachable",
   "version": "0.99.0",
   "isVersionSupported": false,
-  "maxSupportedVersion": "0.11.3"
+  "maxSupportedVersion": "0.11.3",
+  "errorArgs": {}
 }
