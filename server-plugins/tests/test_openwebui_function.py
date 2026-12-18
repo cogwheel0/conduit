@@ -91,6 +91,9 @@ class World:
         self.valves = {}
         self.encrypted = set()
         self.names = {}
+        self.archived = set()
+        # Called after each read of users, as an account archived meanwhile.
+        self.after_user_read = None
         self.channels = {}
         self.members = {}
         self.messages = {}
@@ -203,6 +206,17 @@ def _install(monkeypatch, world, real_aiohttp=False):
             return copy.deepcopy(self.data)
 
     class Users:
+        async def get_user_by_id(self, id, db=None):
+            check("get_user")
+            user = SimpleNamespace(
+                id=id,
+                name=world.names.get(id, id),
+                archived_at=1767225600 if id in world.archived else None,
+            )
+            if world.after_user_read:
+                world.after_user_read()
+            return user
+
         async def get_users_by_user_ids(self, user_ids, db=None):
             check("get_users")
             users = []
@@ -211,7 +225,16 @@ def _install(monkeypatch, world, real_aiohttp=False):
                 if uid in world.encrypted and stored is not None:
                     stored = "enc:" + json.dumps(stored)
                 settings = Settings({"ui": {}, "functions": {"valves": {FID: stored}}}) if stored else None
-                users.append(SimpleNamespace(id=uid, name=world.names.get(uid, uid), settings=settings))
+                users.append(
+                    SimpleNamespace(
+                        id=uid,
+                        name=world.names.get(uid, uid),
+                        settings=settings,
+                        archived_at=1767225600 if uid in world.archived else None,
+                    )
+                )
+            if world.after_user_read:
+                world.after_user_read()
             return users
 
     class Channels:
@@ -435,7 +458,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.5.0"
+    assert manifest["version"] == "1.5.1"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -680,6 +703,49 @@ def test_a_calendar_alert_reaches_its_owners_devices_that_list_calendar(world, f
         assert "Q3" not in json.dumps(payload) and "Room" not in json.dumps(payload)
 
 
+def test_an_archived_account_gets_no_reply_task_or_calendar_push(world, fn):
+    # Open WebUI 0.14.1 archives an account without ending a reply it was
+    # running; its subscriptions stay stored.
+    phone = Device()
+    automation_world(world, phone, events=("reply", "cron", "calendar"))
+    world.archived.add("u1")
+    dispatch(fn, **finished(req=request("Conduit/2.4.1 (iOS)")))
+    dispatch(fn, **ran())
+    dispatch(fn, **alerted())
+    assert world.posts == []
+
+    world.archived.discard("u1")
+    dispatch(fn, **alerted())
+    assert len(world.posts) == 1
+
+
+def test_an_account_archived_while_its_push_waits_to_send_gets_none(world, fn):
+    # Sends wait their turn (16 at a time, each up to timeout_s), so the
+    # account is read again when its first send gets one.
+    phone = Device()
+    automation_world(world, phone, events=("reply",))
+    world.after_user_read = lambda: world.archived.add("u1")
+    dispatch(fn, **finished(req=request("Conduit/2.4.1 (iOS)")))
+    assert world.posts == []
+    assert world.writes == []
+
+    # In a channel: one archived after the bulk read is left out; another
+    # still gets it.
+    world.archived.clear()
+    devices = channel_world(world)
+    world.after_user_read = lambda: world.archived.add("c")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+
+    # An account that cannot be read again gets nothing.
+    world.posts.clear()
+    world.archived.clear()
+    world.after_user_read = None
+    world.fail.add("get_user")
+    dispatch(fn, **posted(world))
+    assert world.posts == []
+
+
 def test_a_calendar_alert_needs_its_event_start_and_owner(world, fn):
     phone = Device()
     phone.entry["events"] = ["calendar"]
@@ -727,6 +793,15 @@ def test_group_channel_message_reaches_other_members(world, fn):
     assert payload["a"] == "Alice"
     assert payload["b"] == "Hi @Bob, see this"
     assert payload["g"] == "channel:ch1"
+
+
+def test_an_archived_member_hears_of_nothing(world, fn):
+    # Open WebUI 0.14.1 keeps an archived account's memberships and stored
+    # valves; it cannot sign in, so its devices hear of nothing.
+    devices = channel_world(world, members=("a", "b", "c", "d"))
+    world.archived.add("b")
+    dispatch(fn, **posted(world))
+    assert sorted(post.url for post in world.posts) == sorted([devices["c"].endpoint, devices["d"].endpoint])
 
 
 def test_muted_members_hear_of_messages_that_mention_them(world, fn):
@@ -906,6 +981,17 @@ def test_channel_reads_encrypted_valves_and_survives_a_failed_batch_read(world, 
     world.fail.add("get_users")
     dispatch(fn, **posted(world))
     assert sorted(post.url for post in world.posts) == sorted([devices["b"].endpoint, devices["c"].endpoint])
+
+    # The one-by-one read keeps an archived account out too, and an account
+    # it cannot read is left out rather than notified.
+    world.posts.clear()
+    world.archived.add("c")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+    world.posts.clear()
+    world.fail.add("get_user")
+    dispatch(fn, **posted(world))
+    assert world.posts == []
 
 
 MEGABYTE = 1_000_000
@@ -1395,6 +1481,23 @@ def test_test_push_is_sent_once_per_nonce(world, fn, plugin):
     world.subscribe("u1", phone, status=world.status("u1"))
     dispatch(fn, **valves_updated())
     assert len(world.posts) == 2
+
+
+def test_a_test_push_held_back_by_an_unread_account_is_tried_again(world, fn):
+    # The account is read again as the test leaves; a failed read sends and
+    # records nothing, and the same nonce goes out on the next save.
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    world.fail.add("get_user")
+    dispatch(fn, **valves_updated())
+    assert world.posts == [] and world.writes == []
+
+    world.fail.discard("get_user")
+    dispatch(fn, **valves_updated())
+    (post,) = world.posts
+    assert phone.open(post)["n"] == "nonce-0001"
+    assert world.status("u1")[phone.sid]["nonce"] == "nonce-0001"
 
 
 def test_test_push_ignores_events_and_origin(world, fn):

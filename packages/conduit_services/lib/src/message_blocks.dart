@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
@@ -6,7 +7,15 @@ import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     as core_rows
-    show ServerWrittenKind, ServerWrittenRow, SubAgentOutcome;
+    show
+        ServerWrittenKind,
+        ServerWrittenRow,
+        SubAgentOutcome,
+        serverWrittenChatsOf,
+        serverWrittenKindOf,
+        serverWrittenKindOfMessage,
+        serverWrittenProcessesOf,
+        serverWrittenRowsOf;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -578,23 +587,66 @@ List<ServerWrittenRowDto> serverRowDtos(
 ) => <ServerWrittenRowDto>[
   for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
     ServerWrittenRowDto(
-      kind: switch (row.kind) {
-        core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
-        core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
-        core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
-        core_rows.ServerWrittenKind.process => ServerWrittenKind.process,
-      },
+      kind: serverWrittenKindDto(row.kind),
       outcome: switch (row.outcome) {
         null => null,
         core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
         core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
         core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
+        core_rows.SubAgentOutcome.lost => SubAgentOutcome.lost,
       },
       title: row.title,
       duration: row.duration,
       body: row.body,
+      exitCode: row.exitCode,
+      chatId: row.chatId,
     ),
 ];
+
+/// What a stored message's `meta` says Open WebUI's server wrote: its kind
+/// and rows; no kind and no rows for any other message.
+({ServerWrittenKind? kind, List<ServerWrittenRowDto> rows}) storedServerWritten(
+  String role,
+  String content,
+  String payload,
+) {
+  const none = (kind: null, rows: <ServerWrittenRowDto>[]);
+  // Most rows have no `meta`; skip decoding those.
+  if (role != 'user' || !payload.contains('"internal"')) return none;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(payload);
+  } on FormatException {
+    return none;
+  }
+  final meta = decoded is Map ? decoded['meta'] : null;
+  final kind = core_rows.serverWrittenKindOf(role, meta);
+  if (kind == null) return none;
+  final rows = core_rows.serverWrittenRowsOf(
+    kind,
+    content,
+    chats: core_rows.serverWrittenChatsOf(role, meta) ?? const {},
+    processes: core_rows.serverWrittenProcessesOf(role, meta) ?? const [],
+  );
+  return (kind: serverWrittenKindDto(kind), rows: serverRowDtos(rows));
+}
+
+/// The kind of [message] when Open WebUI's server wrote it, rows or none,
+/// as the wire carries it.
+ServerWrittenKind? serverWrittenDto(core.ChatMessage message) =>
+    switch (core_rows.serverWrittenKindOfMessage(message)) {
+      final kind? => serverWrittenKindDto(kind),
+      null => null,
+    };
+
+/// The core's [core_rows.ServerWrittenKind], as the wire carries it.
+ServerWrittenKind serverWrittenKindDto(core_rows.ServerWrittenKind kind) =>
+    switch (kind) {
+      core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
+      core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
+      core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+      core_rows.ServerWrittenKind.process => ServerWrittenKind.process,
+    };
 
 /// The core's embeds, as the wire carries them.
 List<EmbedDto> embedDtos(List<AssistantEmbed> embeds) => <EmbedDto>[

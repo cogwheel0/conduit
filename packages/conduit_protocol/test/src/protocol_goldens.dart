@@ -7696,16 +7696,44 @@ const Map<String, String> protocolGoldens = <String, String>{
       "outcome": "finished",
       "title": "Count markers",
       "duration": "12.3s",
-      "body": "There are 12 markers."
+      "body": "There are 12 markers.",
+      "chatId": "chat-deleg_ab12cd34"
     },
     {
       "kind": "timer",
       "title": "",
       "duration": "",
       "body": "Check the tide gauge."
+    },
+    {
+      "kind": "process",
+      "outcome": "failed",
+      "title": "make test",
+      "duration": "",
+      "body": "1 test failed.",
+      "exitCode": 2
+    },
+    {
+      "kind": "process",
+      "outcome": "lost",
+      "title": "tail -f build.log",
+      "duration": "",
+      "body": ""
     }
   ],
+  "serverWritten": "subagent",
   "hidden": false
+}''',
+
+  'chatTreeNodeServerWritten': r'''
+{
+  "id": "msg-s1",
+  "parentId": "msg-2",
+  "role": "user",
+  "preview": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "serverRows": [],
+  "serverWritten": "subagent"
 }''',
 
   'serverWrittenRowDto': r'''

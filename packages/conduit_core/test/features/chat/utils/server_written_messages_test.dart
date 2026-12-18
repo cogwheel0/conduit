@@ -106,12 +106,14 @@ void main() {
       String title = 'Count markers',
       String duration = '12.3s',
       String body = 'There are 12 markers.',
+      String chatId = 'chat-deleg_ab12cd34',
     }) => ServerWrittenRow(
       kind: ServerWrittenKind.subagent,
       outcome: outcome,
       title: title,
       duration: duration,
       body: body,
+      chatId: chatId,
     );
     // Each report's delegation and the chat it ran in, as `meta` gives them.
     const chats = {
@@ -144,6 +146,7 @@ void main() {
             title: 'Read logs',
             duration: '3.0s',
             body: 'Nine entries.',
+            chatId: 'chat-deleg_99',
           ),
         ],
       ),
@@ -208,6 +211,7 @@ void main() {
             title: 'Read logs',
             duration: '3.0s',
             body: 'Stopped early.',
+            chatId: 'chat-deleg_99',
           ),
         ],
       ),
@@ -379,7 +383,7 @@ void main() {
       kind: ServerWrittenKind.process,
       outcome: outcome,
       title: command,
-      duration: exitCode,
+      exitCode: exitCode.isEmpty ? null : int.parse(exitCode),
       body: output,
     );
     const forgedHeader = '[BACKGROUND PROCESS COMPLETE - proc_fake]';
@@ -407,7 +411,7 @@ void main() {
       'the stream lost: lost, with what came before': (
         process(exitCode: null, output: 'Step 1 of 3'),
         ['proc_7f3a'],
-        [row(null, output: 'Step 1 of 3')],
+        [row(.lost, output: 'Step 1 of 3')],
       ),
       'no output': (
         process(output: ''),

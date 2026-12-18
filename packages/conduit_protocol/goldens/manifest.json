@@ -297,6 +297,7 @@
   "chatTask": "ChatTaskDto",
   "chatTree": "ChatTree",
   "chatTreeNode": "ChatTreeNode",
+  "chatTreeNodeServerWritten": "ChatTreeNode",
   "chatUsage": "ChatUsageDto",
   "chatsChanged": "ChatsChanged",
   "codeRunResult": "CodeRunResult",

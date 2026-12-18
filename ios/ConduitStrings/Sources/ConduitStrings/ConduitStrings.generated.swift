@@ -596,6 +596,7 @@ extension ConduitStrings {
         "commandFailed": .text("Příkaz selhal"),
         "commandLost": .text("Spojení s příkazem ztraceno"),
         "commandNoOutput": .text("Žádný výstup"),
+        "thread": .text("Vlákno"),
       ])
     case "de":
       return (.oneOther, [
@@ -1182,6 +1183,7 @@ extension ConduitStrings {
         "commandFailed": .text("Befehl fehlgeschlagen"),
         "commandLost": .text("Verbindung zum Befehl verloren"),
         "commandNoOutput": .text("Keine Ausgabe"),
+        "thread": .text("Thread"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1768,6 +1770,7 @@ extension ConduitStrings {
         "commandFailed": .text("Comando con error"),
         "commandLost": .text("Comando perdido"),
         "commandNoOutput": .text("Sin salida"),
+        "thread": .text("Hilo"),
       ])
     case "fr":
       return (.french, [
@@ -2354,6 +2357,7 @@ extension ConduitStrings {
         "commandFailed": .text("Échec de la commande"),
         "commandLost": .text("Commande perdue"),
         "commandNoOutput": .text("Aucune sortie"),
+        "thread": .text("Fil"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2940,6 +2944,7 @@ extension ConduitStrings {
         "commandFailed": .text("Comando non riuscito"),
         "commandLost": .text("Comando perso"),
         "commandNoOutput": .text("Nessun output"),
+        "thread": .text("Thread"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3526,6 +3531,7 @@ extension ConduitStrings {
         "commandFailed": .text("コマンド失敗"),
         "commandLost": .text("コマンドとの接続切れ"),
         "commandNoOutput": .text("出力なし"),
+        "thread": .text("スレッド"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4112,6 +4118,7 @@ extension ConduitStrings {
         "commandFailed": .text("명령 실패"),
         "commandLost": .text("명령 연결 끊김"),
         "commandNoOutput": .text("출력 없음"),
+        "thread": .text("스레드"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4698,6 +4705,7 @@ extension ConduitStrings {
         "commandFailed": .text("Opdracht mislukt"),
         "commandLost": .text("Opdracht kwijt"),
         "commandNoOutput": .text("Geen uitvoer"),
+        "thread": .text("Thread"),
       ])
     case "pl":
       return (.polish, [
@@ -5284,6 +5292,7 @@ extension ConduitStrings {
         "commandFailed": .text("Polecenie zakończyło się błędem"),
         "commandLost": .text("Utracono połączenie z poleceniem"),
         "commandNoOutput": .text("Brak wyjścia"),
+        "thread": .text("Wątek"),
       ])
     case "ru":
       return (.russian, [
@@ -5870,6 +5879,7 @@ extension ConduitStrings {
         "commandFailed": .text("Сбой команды"),
         "commandLost": .text("Связь с командой потеряна"),
         "commandNoOutput": .text("Нет вывода"),
+        "thread": .text("Ветка"),
       ])
     case "sk":
       return (.czech, [
@@ -6456,6 +6466,7 @@ extension ConduitStrings {
         "commandFailed": .text("Príkaz zlyhal"),
         "commandLost": .text("Spojenie s príkazom stratené"),
         "commandNoOutput": .text("Žiadny výstup"),
+        "thread": .text("Vlákno"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7042,6 +7053,7 @@ extension ConduitStrings {
         "commandFailed": .text("命令失败"),
         "commandLost": .text("命令连接已断开"),
         "commandNoOutput": .text("无输出"),
+        "thread": .text("话题串"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7628,6 +7640,7 @@ extension ConduitStrings {
         "commandFailed": .text("指令失敗"),
         "commandLost": .text("指令連線已中斷"),
         "commandNoOutput": .text("無輸出"),
+        "thread": .text("討論串"),
       ])
     default:
       return (.oneOther, [
@@ -8214,6 +8227,7 @@ extension ConduitStrings {
         "commandFailed": .text("Command failed"),
         "commandLost": .text("Command lost"),
         "commandNoOutput": .text("No output"),
+        "thread": .text("Thread"),
       ])
     }
   }
@@ -8747,6 +8761,7 @@ extension ConduitStrings {
     ("commandFailed", \.commandFailed),
     ("commandLost", \.commandLost),
     ("commandNoOutput", \.commandNoOutput),
+    ("thread", \.thread),
   ]
 
   /// Archived
@@ -11775,4 +11790,9 @@ extension ConduitStrings {
   ///
   /// Shown under an opened command line in a chat when the command printed nothing (Open WebUI).
   public var commandNoOutput: String { self.table.text("commandNoOutput") }
+
+  /// Thread
+  ///
+  /// Title and context action for a message thread.
+  public var thread: String { self.table.text("thread") }
 }

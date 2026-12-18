@@ -444,6 +444,16 @@ pub struct RowItem {
     pub group_hovered: bool,
     /// An answer of the turn still being answered: no row until it ends.
     pub turn_running: bool,
+    /// A message Open WebUI's server wrote, rows or none: never the
+    /// person's, and it offers no action.
+    pub server_written: bool,
+}
+
+impl RowItem {
+    /// Whether the server wrote what this row draws in place of a bubble.
+    pub fn server_wrote(&self) -> bool {
+        self.server_written || !self.server_rows.is_empty()
+    }
 }
 
 /// A rating's save on its way ([`ChatStore::rating_save`]): done once the
@@ -2693,6 +2703,8 @@ impl ChatStore {
         item.group = self.answer_group(row);
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
+        item.server_written = item.role == Role::User
+            && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
     }
 
@@ -2856,6 +2868,7 @@ impl ChatStore {
                     group: AnswerGroup::Alone,
                     group_hovered: false,
                     turn_running: false,
+                    server_written: false,
                 })
             }
             Row::Pending => {
@@ -4655,6 +4668,7 @@ mod tests {
             held: false,
             server_rows: vec![],
             answer_parts: None,
+            server_written: None,
             hidden: false,
         }
     }
@@ -4766,6 +4780,8 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are 12 markers.".into(),
+            exit_code: None,
+            chat_id: None,
         }];
         let report = ChatMessageDto {
             parent_id: Some("a1".into()),

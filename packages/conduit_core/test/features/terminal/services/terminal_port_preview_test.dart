@@ -191,7 +191,11 @@ void main() {
   });
 
   test('the preview starts at the port and names it briefly', () {
-    final preview = TerminalPortPreview(port: 5173, terminalBaseUri: owui);
+    final preview = TerminalPortPreview(
+      port: 5173,
+      terminalBaseUri: owui,
+      routes: const {},
+    );
 
     check(preview.startUri).equals(Uri.parse('http://localhost:5173/'));
     check(

@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/server_written_rows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -62,15 +64,23 @@ void main() {
   });
 
   testWidgets('a sub-agent\'s report is a quiet line, collapsed until '
-      'tapped, then its result, whose links open', (tester) async {
+      'tapped, then its result, whose links open, and its Thread', (
+    tester,
+  ) async {
+    // Disposed in the test itself: the end-of-test check for a live handle
+    // runs before tear-downs.
+    final semantics = tester.ensureSemantics();
     final opened = <String>[];
+    final threads = <String>[];
     await _pump(
       tester,
       ServerWrittenRows(
         rows: serverWrittenRows(_user(_report, serverWritten: 'subagent'))!,
         onLinkTap: (url, _) => opened.add(url),
+        onOpenChat: (row) => threads.add(row.chatId!),
       ),
     );
+    check(find.text('Thread').evaluate()).isEmpty();
     check(
       find.textContaining('Sub-agent finished · Tide pool facts').evaluate(),
     ).isNotEmpty();
@@ -84,6 +94,34 @@ void main() {
 
     await tester.tapOnText(find.textRange.ofSubstring('Download report'));
     check(opened).deepEquals(['https://example.test/tide-report']);
+
+    // The sub-agent's own chat, as the web's "Open thread", by pointer and
+    // by a screen reader's own tap.
+    await tester.tap(find.text('Thread'));
+    final node = tester.getSemantics(find.bySemanticsLabel('Thread'));
+    check(node.getSemanticsData().hasAction(SemanticsAction.tap)).isTrue();
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    check(threads).deepEquals(['chat-sub-1', 'chat-sub-1']);
+    semantics.dispose();
+  });
+
+  testWidgets('a report with no result still opens, to its Thread', (
+    tester,
+  ) async {
+    final threads = <String>[];
+    final empty = _report.substring(0, _report.indexOf('--- RESULT ---') + 15);
+    await _pump(
+      tester,
+      ServerWrittenRows(
+        rows: serverWrittenRows(_user(empty, serverWritten: 'subagent'))!,
+        onOpenChat: (row) => threads.add(row.chatId!),
+      ),
+    );
+    await tester.tap(find.textContaining('Sub-agent finished'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thread'));
+    check(threads).deepEquals(['chat-sub-1']);
   });
 
   testWidgets('a report opens from the keyboard', (tester) async {
@@ -108,11 +146,12 @@ void main() {
             kind: ServerWrittenKind.process,
             outcome: SubAgentOutcome.failed,
             title: 'cd survey\nmake report',
-            duration: '2',
             body: '**not bold** [not a link](https://example.test/x)',
+            exitCode: 2,
           ),
           ServerWrittenRow(
             kind: ServerWrittenKind.process,
+            outcome: SubAgentOutcome.lost,
             title: 'tail -f log',
           ),
         ],
@@ -137,9 +176,7 @@ void main() {
   // A long output scrolls in a box of its own, so the answer below stays in
   // reach; a short one is as tall as it is.
   testWidgets('a command\'s opened output: a long one is a box of the same '
-      'height however long; a short one fits', (
-    tester,
-  ) async {
+      'height however long; a short one fits', (tester) async {
     Future<double> opened(String output) async {
       await _pump(
         tester,
@@ -160,9 +197,9 @@ void main() {
       return tester.getSize(find.byType(ServerWrittenRows)).height;
     }
 
-    String rows(int count) => [
-      for (var i = 0; i < count; i++) 'row ${'$i'.padLeft(5, '0')}',
-    ].join('\n');
+    String rows(int count) =>
+        [for (var i = 0; i < count; i++) 'row ${'$i'.padLeft(5, '0')}']
+            .join('\n');
 
     final long = await opened(rows(3000));
     final longer = await opened(rows(6000));

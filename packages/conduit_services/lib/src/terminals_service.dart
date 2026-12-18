@@ -663,7 +663,14 @@ final class TerminalsService {
       token: _token(h.server),
       key: _newKey(),
       cookies: service.proxyCookiesForServer(h.server),
-      headers: service.computerProxyHeadersForServer(h.server),
+      // Every page, script and socket of the preview names the instance, as
+      // the terminal's other calls do: a machine made per model or per chat
+      // answers 409 without it.
+      headers: {
+        ...service.computerProxyHeadersForServer(h.server),
+        if (h.server.isSystem)
+          ...service.machineContextHeaders(h.server, sessionScopeId: h.scopeId),
+      },
       client: h.server.isSystem
           ? ServerTlsHttpClientFactory.createHttpClient(
               service.api.serverConfig,

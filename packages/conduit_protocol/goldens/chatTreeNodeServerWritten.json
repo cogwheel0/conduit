@@ -1,0 +1,9 @@
+{
+  "id": "msg-s1",
+  "parentId": "msg-2",
+  "role": "user",
+  "preview": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "serverRows": [],
+  "serverWritten": "subagent"
+}

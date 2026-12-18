@@ -15,6 +15,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
 
+import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
@@ -779,15 +780,17 @@ class PullSync {
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
       if (resp == null) return null;
-      if (storeIf != null && !storeIf(resp)) {
+      if ((storeIf != null && !storeIf(resp)) || isUnlistedChatResponse(resp)) {
         final fetchedGeneration = _generationsAtFetch[resp];
-        if (fetchedGeneration != null &&
-            fetchedGeneration != _locks.generation) {
-          return null;
-        }
+        bool outdated() =>
+            fetchedGeneration != null && fetchedGeneration != _locks.generation;
+        if (outdated()) return null;
         final parseOffload = _parseOffload;
-        if (parseOffload != null) return parseOffload(resp);
-        return parseFullConversationModel(resp);
+        final parsed = parseOffload != null
+            ? await parseOffload(resp)
+            : parseFullConversationModel(resp);
+        // Parsed off the lock: an account-wide change may have ended since.
+        return outdated() ? null : parsed;
       }
       final id = resp['id'] is String ? resp['id'] as String : chatId;
       final ({bool readAgain, Conversation? conversation}) pulled;

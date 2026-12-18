@@ -69,6 +69,72 @@ void main() {
       },
     );
 
+    // Open WebUI 0.14.1 removed `/folders/shared` and lists the folders
+    // shared with the account among its own, each with `owner_name` (on a
+    // folder shared with or by the account) and `write_access`.
+    test('a list with write access marks the folders of others shared, with '
+        'their access, and asks no shared route', () async {
+      final adapter = _RouteAdapter({
+        '/api/v1/folders/': (
+          200,
+          [
+            {..._owned('a'), 'user_id': 'me', 'write_access': true},
+            // Shared by this account: still its own.
+            {
+              ..._owned('s'),
+              'user_id': 'me',
+              'owner_name': 'Ada',
+              'write_access': true,
+            },
+            {
+              ..._owned('b'),
+              'user_id': 'other-user',
+              'owner_name': 'Alex',
+              'write_access': false,
+            },
+            {
+              ..._owned('c'),
+              'user_id': 'other-user',
+              'owner_name': 'Alex',
+              'write_access': true,
+            },
+          ],
+        ),
+        '/api/v1/auths/': (200, _me),
+      });
+      final client = _buildClient(adapter);
+
+      final (folders, enabled) = await client.getFoldersRaw();
+
+      check(enabled).isTrue();
+      check(folders.map((f) => f['id'])).deepEquals(['a', 's', 'b', 'c']);
+      check(folders[0]).not((it) => it.containsKey('shared'));
+      check(folders[1]).not((it) => it.containsKey('shared'));
+      check(folders[2]['shared']).equals(true);
+      check(folders[2]['owner_name']).equals('Alex');
+      check(folders[2]['permission']).equals('read');
+      check(folders[3]['shared']).equals(true);
+      check(folders[3]['permission']).equals('write');
+      check(adapter.paths).not((it) => it.contains('/api/v1/folders/shared'));
+    });
+
+    test('a list with write access whose account cannot be read throws (no '
+        'partial replace)', () async {
+      final client = _buildClient(
+        _RouteAdapter({
+          '/api/v1/folders/': (
+            200,
+            [
+              {..._owned('b'), 'user_id': 'other-user', 'write_access': false},
+            ],
+          ),
+          '/api/v1/auths/': (500, {'detail': 'boom'}),
+        }),
+      );
+
+      await check(client.getFoldersRaw()).throws<Object>();
+    });
+
     test('feature disabled (403 on owned) short-circuits', () async {
       final adapter = _RouteAdapter({
         '/api/v1/folders/': (403, {'detail': 'disabled'}),
@@ -84,6 +150,13 @@ void main() {
     });
   });
 }
+
+const _me = <String, dynamic>{
+  'id': 'me',
+  'email': 'ada@example.com',
+  'name': 'Ada',
+  'role': 'user',
+};
 
 Map<String, dynamic> _owned(String id) => {
   'id': id,

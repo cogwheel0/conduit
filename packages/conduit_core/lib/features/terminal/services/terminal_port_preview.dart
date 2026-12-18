@@ -4,8 +4,9 @@ import 'package:meta/meta.dart';
 ///
 /// Its pages load from a link that carries the session's [token], without
 /// any credential of the user's: Open WebUI 0.13 swaps the terminal's token
-/// for a signed ticket it checks itself, and the terminal serves each page
-/// sandboxed, so the page cannot reach the account that opened it.
+/// for a signed ticket it checks itself. It passes the terminal's response
+/// headers through as they are, so whether a page also runs sandboxed, at
+/// an origin of its own, is up to the terminal.
 @immutable
 final class TerminalBrowserSession {
   const TerminalBrowserSession({
@@ -26,23 +27,87 @@ final class TerminalBrowserSession {
   final String mode;
 }
 
+/// How a phone's preview may show a terminal's pages.
+enum TerminalPreviewRoute {
+  /// A signed browser session (Open WebUI 0.13.0 until 0.14.1, or the
+  /// terminal itself): a ticket for that session only, in the address.
+  session,
+
+  /// The port proxy, with the terminal's credential added to the loads the
+  /// app makes.
+  proxy,
+}
+
+/// The routes a phone's preview may take to [server]'s ports, first choice
+/// and fallback alike; none means the ports are listed but not opened.
+///
+/// | Terminal                                  | iOS  | Android |
+/// |-------------------------------------------|------|---------|
+/// | Open WebUI machine, 0.14.1 and later      | -    | -       |
+/// | Open WebUI 0.13.0-0.14.0, browser session | S, P | S       |
+/// | Open WebUI 0.13.0-0.14.0, no browser      | P    | -       |
+/// | Open WebUI before 0.13.0, or unknown      | P    | -       |
+/// | Direct terminal on another host           | S, P | S, P    |
+/// | Direct terminal on an Open WebUI host     | S, P | -       |
+///
+/// S: a session, P: the port proxy, -: listed only.
+/// (A direct terminal's session needs [browserFeature] too.) Through the
+/// proxy an Open WebUI machine's page runs top-level, with its scripts on,
+/// at the server's own address. Android's web view shares one cookie and
+/// storage jar with single sign-on, whose `token` cookie (not HttpOnly) and
+/// `localStorage.token` that page could read or use; a direct terminal on
+/// the same host name as an Open WebUI server gets that cookie too, as
+/// cookies are kept per host and not per port. So on Android the proxy is
+/// never a route there, not even when a session fails to open. A session's
+/// pages carry only a signed ticket for that session (see
+/// [TerminalBrowserSession] on sandboxing). iOS gives each preview a store
+/// of its own, so nothing of the account's is in it, and a sign-in proxy's
+/// cookies are seeded there only for a session. From 0.14.1 the server has no
+/// sessions, and a sign-in proxy's cookies would reach a proxied page only
+/// where it could read them, so neither phone opens those. The Mac shows
+/// every port from its own address with the credentials added outside the
+/// page, and is not ruled here.
+Set<TerminalPreviewRoute> terminalPreviewRoutes({
+  required bool isDirect,
+  required bool sharesAppStore,
+  required bool onOpenWebUiHost,
+  required bool liveFeatures,
+  required bool browserFrames,
+  required bool browserFeature,
+}) {
+  const session = TerminalPreviewRoute.session;
+  const proxy = TerminalPreviewRoute.proxy;
+  if (isDirect) {
+    if (sharesAppStore && onOpenWebUiHost) return const {};
+    return {if (browserFeature) session, proxy};
+  }
+  if (liveFeatures && !browserFrames) return const {};
+  return {
+    if (browserFrames && browserFeature) session,
+    if (!sharesAppStore) proxy,
+  };
+}
+
 /// Everything the app needs to show a terminal port in its own web view.
 ///
 /// The page prefers a [TerminalBrowserSession] from [openSession] and closes
 /// it with [closeSession] when it goes away. Without one, or when the
 /// terminal cannot open one, it falls back to the port proxy, sending
 /// [bearerToken] only with the page loads it makes itself, to the terminal
-/// that the app already sends it to.
+/// that the app already sends it to. Each is offered only where [routes]
+/// allows it ([terminalPreviewRoutes]).
 @immutable
 final class TerminalPortPreview {
   const TerminalPortPreview({
     required this.port,
     required this.terminalBaseUri,
+    required this.routes,
     this.bearerToken,
-    this.openSession,
-    this.closeSession,
+    Future<TerminalBrowserSession> Function()? openSession,
+    Future<void> Function(TerminalBrowserSession session)? closeSession,
     this.proxyCookies = const {},
-  });
+  }) : _openSession = openSession,
+       _closeSession = closeSession;
 
   final int port;
 
@@ -50,12 +115,24 @@ final class TerminalPortPreview {
   /// the direct connection's URL.
   final Uri terminalBaseUri;
 
+  /// The routes this preview may take.
+  final Set<TerminalPreviewRoute> routes;
+
   /// What the port proxy needs: Open WebUI's token for its own terminals,
   /// a direct terminal's key, or null for a direct one without a key.
   final String? bearerToken;
 
-  final Future<TerminalBrowserSession> Function()? openSession;
-  final Future<void> Function(TerminalBrowserSession session)? closeSession;
+  final Future<TerminalBrowserSession> Function()? _openSession;
+
+  /// Opens a browser session, where [routes] allows one.
+  Future<TerminalBrowserSession> Function()? get openSession =>
+      routes.contains(TerminalPreviewRoute.session) ? _openSession : null;
+
+  final Future<void> Function(TerminalBrowserSession session)? _closeSession;
+
+  /// Closes a session [openSession] opened.
+  Future<void> Function(TerminalBrowserSession session)? get closeSession =>
+      routes.contains(TerminalPreviewRoute.session) ? _closeSession : null;
 
   /// The cookies of a sign-in proxy in front of Open WebUI, by name, which
   /// its own terminals' pages need to get through it; empty otherwise. A web
@@ -65,10 +142,14 @@ final class TerminalPortPreview {
   /// The page the preview starts on.
   Uri get startUri => Uri.parse('http://localhost:$port/');
 
-  TerminalPreviewNavigator proxyNavigator() => TerminalPreviewNavigator.proxy(
-    terminalBaseUri: terminalBaseUri,
-    bearerToken: bearerToken,
-  );
+  /// The port proxy, or null where [routes] does not allow it.
+  TerminalPreviewNavigator? proxyNavigator() =>
+      routes.contains(TerminalPreviewRoute.proxy)
+      ? TerminalPreviewNavigator.proxy(
+          terminalBaseUri: terminalBaseUri,
+          bearerToken: bearerToken,
+        )
+      : null;
 
   TerminalPreviewNavigator sessionNavigator(TerminalBrowserSession session) =>
       TerminalPreviewNavigator.session(

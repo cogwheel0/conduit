@@ -14,6 +14,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
     show kTetherRelayErrorKey, tetherRelayFailureFromJson;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -27,23 +28,14 @@ import 'semantic_message_builder.dart';
 import 'structured_output.dart';
 import 'structured_output_renderer.dart';
 
+part 'conversation_chat_fields.dart';
+
 /// Utilities for converting OpenWebUI conversation payloads into JSON maps
 /// that match the app's `Conversation` / `ChatMessage` schemas. All helpers
 /// here are isolate-safe (they only work with primitive JSON types) so they
 /// can be executed inside a background worker.
 
 const _uuid = Uuid();
-
-/// The chat's own `chat.params`. Only a nested `chat` object carries it; list
-/// summaries without one read as no overrides.
-Map<String, dynamic> _chatParams(Object? chatObject) =>
-    openWebUiChatParamsFrom(chatObject is Map ? chatObject['params'] : null);
-
-/// The chat's checklist: `todos` from Open WebUI 0.14.0, `tasks` before.
-List<dynamic>? _chatChecklist(Map<String, dynamic> chatData) {
-  final list = chatData['todos'] ?? chatData['tasks'];
-  return list is List ? list : null;
-}
 
 Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
@@ -238,6 +230,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,
+      ..._unlistedChatMetadata(chatData),
     },
     'pinned': pinned,
     'archived': archived,
@@ -714,24 +707,6 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   }
 
   return metadata.isEmpty ? null : metadata;
-}
-
-/// A chat's tag ids, wherever this payload keeps them.
-///
-/// Open WebUI's authoritative copy is `meta.tags` on the chat row; a
-/// top-level `tags` (older payloads, the list envelope) and the blob's own
-/// `tags` are fallbacks, in that order.
-List<String> _chatTags(Map<String, dynamic> chatData) {
-  final meta = _coerceJsonMap(chatData['meta']);
-  for (final candidate in <Object?>[
-    meta['tags'],
-    chatData['tags'],
-    _coerceJsonMap(chatData['chat'])['tags'],
-  ]) {
-    final tags = _coerceStringList(candidate);
-    if (tags.isNotEmpty) return tags;
-  }
-  return const <String>[];
 }
 
 int? _extractModelIdx(

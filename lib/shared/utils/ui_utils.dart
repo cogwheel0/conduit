@@ -94,6 +94,12 @@ class UiUtils {
   static IconData get copyIcon =>
       platformIcon(ios: CupertinoIcons.square_on_square, android: Icons.copy);
 
+  /// Opens another chat (a report's Thread): an arrow up and out.
+  static IconData get openChatIcon => platformIcon(
+    ios: CupertinoIcons.arrow_up_right,
+    android: Icons.north_east,
+  );
+
   static IconData get pinIcon =>
       platformIcon(ios: CupertinoIcons.pin_fill, android: Icons.push_pin);
 

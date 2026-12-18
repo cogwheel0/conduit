@@ -221,12 +221,16 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
 
 final RegExp _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
 
+const _uploadedTypes = {'file', 'image'};
+
 /// The uploaded-file ids an edited [message] re-sends with its new text.
 ///
-/// Prefers `attachmentIds`; otherwise reads the `files` array, skipping note
-/// attachments (a note id is not a file id) and Hermes local descriptors
-/// (historical references, not uploads), and taking a file's id from its
-/// `id` or its `/api/v1/files/{id}` URL.
+/// Prefers `attachmentIds`; otherwise reads the `files` array for uploaded
+/// files and images only, taking a file's id from its `id` or its
+/// `/api/v1/files/{id}` URL. Any other entry Open WebUI writes (a note, a
+/// chat, a canvas, a folder, pasted text, a machine's file) has an id that
+/// is no file's, and a Hermes local descriptor is a historical reference,
+/// not an upload.
 List<String>? editedMessageAttachmentIds(ChatMessage message) {
   final attachmentIds = message.attachmentIds;
   if (attachmentIds != null && attachmentIds.isNotEmpty) {
@@ -249,7 +253,7 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
   }
 
   for (final file in files) {
-    if (file['type'] == 'note') continue;
+    if (!_uploadedTypes.contains(file['type'])) continue;
     if (file['source'] == 'hermes_local') continue;
     final explicitId = file['id']?.toString();
     if (explicitId != null && explicitId.trim().isNotEmpty) {

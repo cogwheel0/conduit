@@ -18,9 +18,14 @@ void main() {
   TerminalPortPreview preview({
     Future<TerminalBrowserSession> Function()? openSession,
     Map<String, String> proxyCookies = const {},
+    Set<TerminalPreviewRoute> routes = const {
+      TerminalPreviewRoute.session,
+      TerminalPreviewRoute.proxy,
+    },
   }) => TerminalPortPreview(
     port: 5173,
     terminalBaseUri: base,
+    routes: routes,
     bearerToken: 'jwt',
     openSession: openSession,
     closeSession: (session) async => closed.add(session),
@@ -70,6 +75,30 @@ void main() {
     controller.dispose();
     await pumpEventQueue();
     check(closed).isEmpty();
+  });
+
+  test('a session that fails to open ends there where the proxy is not a '
+      'route (Android)', () async {
+    final controller = TerminalPortPreviewController(
+      preview(
+        openSession: () async => throw Exception('no more browser tabs'),
+        routes: const {TerminalPreviewRoute.session},
+      ),
+    );
+    var notified = 0;
+    controller.addListener(() => notified++);
+
+    await controller.start();
+
+    check(controller.navigator).isNull();
+    check(controller.unavailable).isTrue();
+    check(controller.initialRequest).isNull();
+    check(notified).equals(1);
+    // Nothing the page starts can load either.
+    check(
+      controller.decide(Uri.parse('$proxy/5173/')),
+    ).isA<TerminalPreviewBlock>();
+    controller.dispose();
   });
 
   test('a terminal without sessions goes straight to the proxy', () async {
@@ -126,6 +155,7 @@ void main() {
       TerminalPortPreview(
         port: 5173,
         terminalBaseUri: base,
+        routes: TerminalPreviewRoute.values.toSet(),
         openSession: () async => session,
         closeSession: (_) async => throw Exception('gone'),
       ),
