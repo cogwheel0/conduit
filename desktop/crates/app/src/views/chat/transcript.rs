@@ -2888,6 +2888,11 @@ mod tests {
         ] {
             assert_eq!(cx.debug_bounds(selector).is_some(), drawn, "{selector}");
         }
+        // Tab lands on it as on any row: it has the row's focus scope.
+        let scoped = transcript.read_with(cx, |t, cx| {
+            t.rows.get("x1").and_then(|r| r.row_focus(cx)).is_some()
+        });
+        assert!(scoped, "x1's row focus scope");
 
         let edited =
             cx.update(|window, cx| transcript.update(cx, |t, cx| t.edit_last_message(window, cx)));

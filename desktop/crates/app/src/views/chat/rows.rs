@@ -3149,7 +3149,13 @@ impl Render for UserRow {
         // One the server wrote that no row reads: its words, plain and quiet,
         // with no actions; never the person's.
         if item.server_written {
-            return super::server_rows::plain(&key, &self.item_text(), &self.find, cx);
+            // Its own focus scope, as every row has, for Tab to land on.
+            let row_focus = self
+                .row_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            return super::server_rows::plain(&key, &self.item_text(), &self.find, cx)
+                .track_focus(&row_focus);
         }
         let interface = self.flags.interface.clone();
         let you = your_name(&interface, &l10n, cx);
