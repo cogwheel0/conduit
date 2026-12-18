@@ -64,7 +64,7 @@ void main() {
       check(ios.matches('.github/actions/sqlite3-library/action.yml'))
           .isFalse();
       check(ios.matches('android/app/build.gradle.kts')).isFalse();
-      // What ios/Podfile builds in and pubspec.yaml bundles.
+      // What the Runner scheme builds in and pubspec.yaml bundles.
       check(ios.matches('native/tailscale/bridge.go')).isTrue();
       check(ios.matches('native/tailscale/build.sh')).isTrue();
       check(ios.matches('THIRD_PARTY_NOTICES.md')).isTrue();
@@ -222,13 +222,100 @@ void main() {
       check(lines).contains('  ${rebuildCommands['ios-sim']}');
       check(lines.join('\n')).not((it) => it.contains('build.sh'));
 
-      // The Go library is rebuilt by its own script, not by the app's build.
+      // The app's build rebuilds the Go library (its scheme's pre-action).
       final go = staleness(
         'ios-sim',
         const Receipt('ios-sim', '0123456789abcdef', 'h', files),
         {...files, 'native/tailscale/bridge.go': '1'},
       );
-      check(go.join('\n')).contains('native/tailscale/build.sh ios');
+      check(go).contains('  native/tailscale/bridge.go (added)');
+      check(go.join('\n')).not((it) => it.contains('build.sh'));
+    });
+  });
+
+  group('staleTailscaleLibrary', () {
+    late Directory root;
+    late Directory library;
+    late File source;
+    late File settings;
+    late File app;
+
+    const linked =
+        'CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -lconduit_tailscale\n';
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('evidence_tailscale');
+      source = File('${root.path}/native/tailscale/bridge.go')
+        ..createSync(recursive: true);
+      library = Directory(
+        '${root.path}/ios/Frameworks/ConduitTailscale.xcframework',
+      )..createSync(recursive: true);
+      settings = File('${root.path}/ios/Frameworks/ConduitTailscale.xcconfig')
+        ..writeAsStringSync(linked);
+      app = File(
+        '${root.path}/build/ios/iphonesimulator/Runner.app/Runner.debug.dylib',
+      )..createSync(recursive: true);
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    /// Dates [file] [offset] from the library's last build.
+    void aged(File file, Duration offset) =>
+        file.setLastModifiedSync(library.statSync().modified.add(offset));
+
+    test('names a linked library older than a Go source', () {
+      aged(source, const Duration(hours: 1));
+      aged(app, const Duration(hours: 2));
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('native/tailscale/bridge.go');
+    });
+
+    test('is null for a library newer than its sources, in a later app', () {
+      aged(source, const Duration(hours: -1));
+      aged(app, const Duration(hours: 1));
+      check(staleTailscaleLibrary(root.path)).isNull();
+    });
+
+    test('is null when the build links no library', () {
+      aged(source, const Duration(hours: 1));
+      settings.writeAsStringSync('// skipped\n');
+      check(staleTailscaleLibrary(root.path)).isNull();
+      settings.deleteSync();
+      check(staleTailscaleLibrary(root.path)).isNull();
+    });
+
+    test('holds a linked library whose app it cannot find, as one Xcode.app '
+        'built outside build/ios', () {
+      aged(source, const Duration(hours: -1));
+      app.deleteSync();
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('flutter run');
+    });
+
+    test('holds a build that linked an old library, after the library alone '
+        'is rebuilt', () {
+      // Built without Go: the app links the library older than its sources,
+      // and the build's settings say so.
+      aged(source, const Duration(hours: 1));
+      aged(app, const Duration(hours: 2));
+      settings.writeAsStringSync('CONDUIT_TAILSCALE_STALE = YES\n$linked');
+      check(staleTailscaleLibrary(root.path)).isNotNull();
+
+      // native/tailscale/build.sh ios by hand: the library is now newer than
+      // its sources and than the app, which was not built again.
+      aged(source, const Duration(hours: -2));
+      aged(app, const Duration(hours: -1));
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('older than its sources');
+
+      // Even without the build's mark, an app older than its library is not
+      // the library's build.
+      settings.writeAsStringSync(linked);
+      check(staleTailscaleLibrary(root.path))
+          .isNotNull()
+          .contains('built before');
     });
   });
 

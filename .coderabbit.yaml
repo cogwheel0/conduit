@@ -24,7 +24,6 @@ reviews:
     # The protocol's Swift types, written by its generate_swift tool.
     - "!ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift"
     - "!**/pubspec.lock"
-    - "!**/Podfile.lock"
     - "!**/Cargo.lock"
   path_instructions:
     - path: "**/*_test.dart"
