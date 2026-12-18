@@ -9,6 +9,7 @@ final Map<String, Object> messageFixtures = <String, Object>{
     content: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
     timestampMs: 1758412800000,
     parentId: 'msg-a1',
+    serverWritten: ServerWrittenKind.subagent,
     serverRows: <ServerWrittenRowDto>[
       ServerWrittenRowDto(
         kind: ServerWrittenKind.subagent,
@@ -16,12 +17,34 @@ final Map<String, Object> messageFixtures = <String, Object>{
         title: 'Count markers',
         duration: '12.3s',
         body: 'There are 12 markers.',
+        chatId: 'chat-deleg_ab12cd34',
       ),
       ServerWrittenRowDto(
         kind: ServerWrittenKind.timer,
         body: 'Check the tide gauge.',
       ),
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.process,
+        outcome: SubAgentOutcome.failed,
+        title: 'make test',
+        exitCode: 2,
+        body: '1 test failed.',
+      ),
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.process,
+        outcome: SubAgentOutcome.lost,
+        title: 'tail -f build.log',
+      ),
     ],
+  ),
+  // One the server wrote that no row reads: the mark alone says so.
+  'chatTreeNodeServerWritten': const ChatTreeNode(
+    id: 'msg-s1',
+    parentId: 'msg-2',
+    role: 'user',
+    preview: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
+    timestampMs: 1758412800000,
+    serverWritten: ServerWrittenKind.subagent,
   ),
   'serverWrittenRowDto': const ServerWrittenRowDto(
     kind: ServerWrittenKind.message,

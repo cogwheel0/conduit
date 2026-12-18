@@ -23,6 +23,14 @@ class AssistantDetailHeader extends StatefulWidget {
   final bool useInlineChevron;
   final bool isExpanded;
 
+  /// The title's style and ink, which the quiet lines drawn under these
+  /// rows read too, so they stay in step with it.
+  static TextStyle titleStyle(BuildContext context) {
+    final color = context.conduitTheme.textPrimary.withValues(alpha: 0.6);
+    return Theme.of(context).textTheme.bodyLarge?.copyWith(color: color) ??
+        AppTypography.chatMessageStyle.copyWith(color: color);
+  }
+
   @override
   State<AssistantDetailHeader> createState() => _AssistantDetailHeaderState();
 }
@@ -86,7 +94,7 @@ class _AssistantDetailHeaderState extends State<AssistantDetailHeader>
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final textTheme = Theme.of(context).textTheme;
+    final titleStyle = AssistantDetailHeader.titleStyle(context);
     final header = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -96,13 +104,7 @@ class _AssistantDetailHeaderState extends State<AssistantDetailHeader>
             widget.title,
             overflow: widget.allowWrap ? null : TextOverflow.ellipsis,
             maxLines: widget.allowWrap ? null : 1,
-            style:
-                textTheme.bodyLarge?.copyWith(
-                  color: theme.textPrimary.withValues(alpha: 0.6),
-                ) ??
-                AppTypography.chatMessageStyle.copyWith(
-                  color: theme.textPrimary.withValues(alpha: 0.6),
-                ),
+            style: titleStyle,
           ),
         ),
         if (widget.showChevron) ...[
@@ -118,7 +120,7 @@ class _AssistantDetailHeaderState extends State<AssistantDetailHeader>
                   ? Icons.expand_more_rounded
                   : Icons.chevron_right_rounded,
               size: 16,
-              color: theme.textPrimary.withValues(alpha: 0.6),
+              color: titleStyle.color,
             ),
           ),
         ],

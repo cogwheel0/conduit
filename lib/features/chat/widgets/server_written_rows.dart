@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:flutter/services.dart' show SystemMouseCursors;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
+import 'unlisted_chat_navigation.dart';
 
 /// What the transcript draws for [message] in place of the user's bubble
 /// when Open WebUI's server wrote it (a sub-agent's report, a timer that
@@ -22,18 +26,28 @@ Widget? serverWrittenRowsFor(ChatMessage message) {
 
 /// A message Open WebUI's server wrote, as its web client draws it: a quiet
 /// line for each report, timer, message or command, collapsed, that opens to
-/// what it holds. It offers no action.
-class ServerWrittenRows extends StatelessWidget {
-  const ServerWrittenRows({super.key, required this.rows, this.onLinkTap});
+/// what it holds. It offers no action; an opened report links to the
+/// sub-agent's own chat (Thread), as the web's Open thread does.
+class ServerWrittenRows extends ConsumerWidget {
+  const ServerWrittenRows({
+    super.key,
+    required this.rows,
+    this.onLinkTap,
+    this.onOpenChat,
+  });
 
   final List<ServerWrittenRow> rows;
+
+  /// Opens a report's sub-agent chat ([ServerWrittenRow.chatId]); by
+  /// default on the chat page, read-only ([openSubAgentChat]).
+  final void Function(ServerWrittenRow row)? onOpenChat;
 
   /// Opens a link in an opened row; by default as a reply's links open
   /// ([launchExternalLink]: allowlisted schemes only).
   final void Function(String url, String title)? onLinkTap;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -44,6 +58,9 @@ class ServerWrittenRows extends StatelessWidget {
           onLinkTap:
               onLinkTap ??
               (url, _) => launchExternalLink(url, scope: 'chat/server-written'),
+          onOpenChat:
+              onOpenChat ??
+              (row) => unawaited(openSubAgentChat(context, ref, row)),
         ),
     ],
   );
@@ -54,10 +71,12 @@ class _ServerWrittenRow extends StatefulWidget {
     super.key,
     required this.row,
     required this.onLinkTap,
+    required this.onOpenChat,
   });
 
   final ServerWrittenRow row;
   final void Function(String url, String title) onLinkTap;
+  final void Function(ServerWrittenRow row) onOpenChat;
 
   @override
   State<_ServerWrittenRow> createState() => _ServerWrittenRowState();
@@ -86,11 +105,11 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
       ServerWrittenKind.process => [
         switch (row.outcome) {
           SubAgentOutcome.finished => l10n.commandFinished,
-          null => l10n.commandLost,
+          SubAgentOutcome.lost => l10n.commandLost,
           _ => l10n.commandFailed,
         },
         oneLine(row.title),
-        if (row.duration.isNotEmpty) row.duration,
+        ?row.exitCode?.toString(),
       ].join(' · '),
     };
   }
@@ -99,7 +118,9 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final command = row.kind == ServerWrittenKind.process;
-    final opens = command || row.body.trim().isNotEmpty;
+    final hasBody = command || row.body.trim().isNotEmpty;
+    // A report that names its chat opens to its Thread, with no result too.
+    final opens = hasBody || row.chatId != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.xs),
       child: Column(
@@ -134,7 +155,7 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
               ),
             ),
           ),
-          if (_open)
+          if (_open && hasBody)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.xs),
               child: switch (row.kind) {
@@ -150,7 +171,71 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
                 ),
               },
             ),
+          if (_open && row.chatId != null)
+            _Link(
+              label: AppLocalizations.of(context)!.thread,
+              onTap: () => widget.onOpenChat(row),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+/// A line under an opened row, drawn as the row's own title is (its type and
+/// ink, for the word and the arrow up and out alike: it opens another chat),
+/// reached from a keyboard too.
+class _Link extends StatelessWidget {
+  const _Link({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AssistantDetailHeader.titleStyle(context);
+    return Semantics(
+      button: true,
+      label: label,
+      // The glyph is left unread, so the node carries the tap itself.
+      excludeSemantics: true,
+      onTap: onTap,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: TouchTarget.minimum,
+              minWidth: TouchTarget.minimum,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: style),
+                  const SizedBox(width: Spacing.xs),
+                  Icon(
+                    UiUtils.openChatIcon,
+                    size: style.fontSize,
+                    color: style.color,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

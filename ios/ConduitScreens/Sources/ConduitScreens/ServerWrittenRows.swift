@@ -5,8 +5,9 @@ import ConduitStrings
 /// a timer that fired, a message another chat sent, a command's result), as
 /// its web client draws it: a quiet disclosure for each row, collapsed, that opens to what it
 /// holds, never the user's bubble. Each rides as a `details` block whose
-/// `type` names its kind and outcome, `name` its title and `summary` its
-/// duration; `TranscriptWords.title` words its line.
+/// `type` names its kind and outcome, `name` its title, `summary` its
+/// duration or a failed command's exit code, and `id` a report's own chat;
+/// `TranscriptWords.title` words its line.
 enum ServerWrittenRows {
   static let typePrefix = "conduit-server-row:"
 
@@ -16,9 +17,18 @@ enum ServerWrittenRows {
     return message.serverRows.map { row in
       .block(
         MessageBlockDto(
-          kind: .details, summary: row.duration, done: true, body: row.body, name: row.title,
-          type: typePrefix + row.kind.rawValue + ":" + (row.outcome?.rawValue ?? "")))
+          kind: .details, summary: row.exitCode.map(String.init) ?? row.duration, done: true, body: row.body,
+          id: row.chatId, name: row.title, type: typePrefix + row.kind.rawValue + ":" + (row.outcome?.rawValue ?? "")))
     }
+  }
+
+  /// The sub-agent chat an opened report's Thread opens; nil for any other
+  /// block.
+  static func threadChat(_ block: MessageBlockDto) -> String? {
+    guard block.type?.hasPrefix(typePrefix + "subagent:") == true, let chat = block.id, !chat.isEmpty else {
+      return nil
+    }
+    return chat
   }
 
   /// Whether `block` is a timer's row: its body is the prompt as written,
@@ -71,7 +81,7 @@ enum ServerWrittenRows {
       let how =
         switch tag.dropFirst().first {
         case "finished": strings.commandFinished
-        case "": strings.commandLost
+        case "lost": strings.commandLost
         default: strings.commandFailed
         }
       let command = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")

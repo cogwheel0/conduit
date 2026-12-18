@@ -130,6 +130,7 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
@@ -149,7 +150,7 @@ import '../services/file_attachment_service.dart';
 
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
-    show resolveHandedBackChat;
+    show resolveNativeHandedChat;
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
 
@@ -5096,7 +5097,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: Text(
-              AppLocalizations.of(context)!.readOnlySharedChat,
+              readOnlyChatNotice(
+                AppLocalizations.of(context)!,
+                ref.read(activeConversationProvider),
+              ),
               style: AppTypography.bodySmallStyle.copyWith(
                 color: theme.textSecondary,
               ),
@@ -5184,8 +5188,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           canNavigateBack: () => Navigator.of(context).canPop(),
           navigateBack: () => Navigator.of(context).pop(),
           openChatList: () =>
-              ref.read(chatBackOpensListProvider) &&
-              openChatListForBack(context),
+              returnFromUnlistedChat(context, ref) ||
+              (ref.read(chatBackOpensListProvider) &&
+                  openChatListForBack(context)),
           confirmExit: () => confirmAppExit(context),
           isMounted: () => context.mounted,
           isAndroid: chatBackIsAndroid,
@@ -5446,7 +5451,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) unawaited(openComputerWorkspace(context, ref));
         },
         resolveChat: (chatId) =>
-            mounted ? resolveHandedBackChat(ref, chatId) : null,
+            mounted ? resolveNativeHandedChat(ref, chatId) : null,
         openChat: (chat) async {
           if (mounted) await openSidebarConversation(context, ref, chat);
         },
@@ -5820,7 +5825,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final appBar = buildConduitCenteredAdaptiveAppBar(
       context: context,
       tintColor: tintColor,
-      leading: sidebarInRail ? const SizedBox.shrink() : sidebarButton,
+      leading:
+          unlistedChatBackButton(context, ref, iconColor: tintColor) ??
+          (sidebarInRail ? const SizedBox.shrink() : sidebarButton),
       title: title,
       actions: inRail ? const [] : actionWidgets,
       cupertinoTrailing: inRail ? null : cupertinoTrailing,

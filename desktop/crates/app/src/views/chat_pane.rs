@@ -153,6 +153,9 @@ pub struct ChatPane {
     hermes_continuing: bool,
     /// Clone Chat on a shared chat is on its way: one copy per press.
     cloning_shared: bool,
+    /// The chat a report's Thread opened last: read-only as a sub-agent's,
+    /// not as a chat shared with the user.
+    thread_chat: Option<String>,
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
     handoff: Option<Handoff>,
@@ -690,6 +693,7 @@ impl ChatPane {
             account,
             hermes_continuing: false,
             cloning_shared: false,
+            thread_chat: None,
             handoff: None,
             handoff_ask: None,
             handoff_settled: Default::default(),
@@ -993,6 +997,15 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// A sub-agent report's Thread: its own chat opens here, read-only, as
+    /// one from the sidebar; Back (⌘[) returns to this one.
+    pub fn open_thread(&mut self, chat_id: String, cx: &mut Context<Self>) {
+        self.thread_chat = Some(chat_id.clone());
+        self.stores
+            .navigation
+            .update(cx, |n, cx| n.open(chat_id, cx));
     }
 
     /// Branch in New Chat made `chat_id`: it opens, and says so.
@@ -5115,10 +5128,17 @@ impl Render for ChatPane {
                             {
                                 self.shared_link_notice(shared, &t, cx)
                             } else if place == ComposerPlace::ReadOnlyNotice {
+                                let thread = self.chat.as_ref().is_some_and(|c| {
+                                    self.thread_chat.as_deref() == Some(c.store.read(cx).chat_id())
+                                });
                                 conduit_components::views::composer::composer_notice(
                                     "read-only-notice",
                                     IconName::Lock,
-                                    l10n.read_only_shared_chat(),
+                                    if thread {
+                                        l10n.read_only()
+                                    } else {
+                                        l10n.read_only_shared_chat()
+                                    },
                                     None,
                                     &t,
                                 )

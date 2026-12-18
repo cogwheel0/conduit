@@ -521,9 +521,7 @@ impl Transcript {
         let Some(ix) = store.rows().iter().rposition(|row| {
             store.item(*row).is_some_and(|item| {
                 // Not a message the server wrote: it is not the user's.
-                item.role == crate::stores::chat::Role::User
-                    && item.stored
-                    && item.server_rows.is_empty()
+                item.role == crate::stores::chat::Role::User && item.stored && !item.server_wrote()
             })
         }) else {
             return false;
@@ -2242,39 +2240,14 @@ mod tests {
     use crate::views::chat::rows::{self, RowSink};
 
     const VIEWPORT: f32 = 400.;
+    /// A message with only what these tests set: every other field as the
+    /// wire leaves it out.
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
-        ChatMessageDto {
-            context_summary: None,
-            artifacts: vec![],
-            sibling_ids: vec![],
-            parent_id: None,
-            slot: None,
-            merged: None,
-            answer: None,
-            question_actions: None,
-            retry_without_effort: false,
-            comparison: vec![],
-            mergeable_ids: vec![],
-            id: id.into(),
-            role: role.into(),
-            content: content.into(),
-            timestamp_ms: 1,
-            model: (role == "assistant").then(|| "m".into()),
-            model_name: None,
-            streaming: false,
-            error_code: None,
-            versions: vec![],
-            sources: vec![],
-            usage: None,
-            rating: None,
-            files: vec![],
-            blocks: vec![],
-            queued: None,
-            held: false,
-            server_rows: vec![],
-            answer_parts: None,
-            hidden: false,
-        }
+        let model = (role == "assistant").then_some("m");
+        serde_json::from_value(serde_json::json!({
+            "id": id, "role": role, "content": content, "timestampMs": 1, "model": model,
+        }))
+        .expect("a message")
     }
 
     /// A question and its empty answer, open in a transcript.
@@ -2878,6 +2851,8 @@ mod tests {
                 title: "Count markers".into(),
                 duration: "12.3s".into(),
                 body: "There are 12 markers.".into(),
+                exit_code: None,
+                chat_id: None,
             }],
             ..message(id, "user", "[ASYNC SUBAGENT COMPLETE - deleg_1]")
         };
@@ -2892,6 +2867,12 @@ mod tests {
                 report("s1", "a1"),
                 reply("a2", "s1"),
                 report("s2", "a2"),
+                // The server's, though no row reads it: still not the user's.
+                ChatMessageDto {
+                    parent_id: Some("s2".into()),
+                    server_written: Some(conduit_protocol::ServerWrittenKind::Subagent),
+                    ..message("x1", "user", "[ASYNC SUBAGENT COMPLETE - deleg_9]")
+                },
             ],
             cx,
         );
@@ -2903,9 +2884,15 @@ mod tests {
             ("question-actions-u1", true),
             ("question-actions-s1", false),
             ("question-actions-s2", false),
+            ("question-actions-x1", false),
         ] {
             assert_eq!(cx.debug_bounds(selector).is_some(), drawn, "{selector}");
         }
+        // Tab lands on it as on any row: it has the row's focus scope.
+        let scoped = transcript.read_with(cx, |t, cx| {
+            t.rows.get("x1").and_then(|r| r.row_focus(cx)).is_some()
+        });
+        assert!(scoped, "x1's row focus scope");
 
         let edited =
             cx.update(|window, cx| transcript.update(cx, |t, cx| t.edit_last_message(window, cx)));
@@ -2918,6 +2905,7 @@ mod tests {
         };
         assert!(editing("u1", cx), "↑ opened the user's last message");
         assert!(!editing("s2", cx));
+        assert!(!editing("x1", cx));
     }
 
     #[gpui_kit::test]

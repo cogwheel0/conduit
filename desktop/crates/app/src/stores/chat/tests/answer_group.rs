@@ -89,6 +89,21 @@ fn while_the_turn_runs_its_answers_have_no_row(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_message_the_server_wrote_does_not_end_the_running_turn(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    // Between two parts, one the server wrote that no row reads.
+    let mut written = message("x1", "user", "[ASYNC SUBAGENT COMPLETE - deleg_9]");
+    written.server_written = Some(conduit_protocol::ServerWrittenKind::Subagent);
+    messages.insert(4, written);
+    messages.last_mut().unwrap().streaming = true;
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    let (store, _) = open(&daemon, "c1", cx);
+
+    assert!(item(&store, 3, cx).turn_running, "the part above it");
+}
+
+#[gpui_kit::test]
 fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));

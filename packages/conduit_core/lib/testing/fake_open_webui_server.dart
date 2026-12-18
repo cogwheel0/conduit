@@ -70,6 +70,7 @@ class _ChatRecord {
     this.archived = false,
     this.lastReadAt,
     this.ownerId,
+    this.meta = const <String, dynamic>{},
   });
 
   final String id;
@@ -85,6 +86,10 @@ class _ChatRecord {
   /// Another user's id for a chat they shared with this account through a
   /// folder; null for the account's own. Only its own reach its lists.
   final String? ownerId;
+
+  /// The chat row's own `meta`, as `insert_new_chat`'s `internal_meta` sets
+  /// it for a chat the server keeps for itself (a sub-agent's).
+  final Map<String, dynamic> meta;
 }
 
 /// Internal mutable note row, shaped like the vendored `Note` table
@@ -1256,6 +1261,7 @@ class FakeOpenWebUiServer {
     bool archived = false,
     int? lastReadAt,
     String? ownerId,
+    Map<String, dynamic> meta = const <String, dynamic>{},
   }) {
     if (folderId != null) {
       seedFolder(folderId);
@@ -1272,6 +1278,7 @@ class FakeOpenWebUiServer {
       archived: archived,
       lastReadAt: lastReadAt,
       ownerId: ownerId,
+      meta: _deepCopy(meta),
     );
   }
 
@@ -1419,7 +1426,7 @@ class FakeOpenWebUiServer {
     'share_id': null,
     'archived': record.archived,
     'pinned': record.pinned,
-    'meta': <String, dynamic>{},
+    'meta': _deepCopy(record.meta),
     'folder_id': record.folderId,
     'tasks': null,
     'summary': null,

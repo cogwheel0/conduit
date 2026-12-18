@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
@@ -51,12 +50,7 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
-    show
-        serverWrittenChatsOf,
-        serverWrittenKindOf,
-        serverWrittenProcessesOf,
-        serverWrittenRows,
-        serverWrittenRowsOf;
+    show serverWrittenRows;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
@@ -1605,49 +1599,23 @@ final class ChatsService {
       currentId: chat?.currentMessageId,
       nodes: <ChatTreeNode>[
         for (final row in rows)
-          ChatTreeNode(
-            id: row.id,
-            parentId: row.parentId,
-            role: row.role,
-            preview: _preview(row.content),
-            // Stored as Open WebUI sends it, in seconds.
-            timestampMs: row.createdAt * 1000,
-            model: row.model,
-            serverRows: _storedServerRows(row.role, row.content, row.payload),
-          ),
+          if (storedServerWritten(row.role, row.content, row.payload) case (
+            :final kind,
+            rows: final serverRows,
+          ))
+            ChatTreeNode(
+              id: row.id,
+              parentId: row.parentId,
+              role: row.role,
+              preview: _preview(row.content),
+              // Stored as Open WebUI sends it, in seconds.
+              timestampMs: row.createdAt * 1000,
+              model: row.model,
+              serverRows: serverRows,
+              serverWritten: kind,
+            ),
       ],
     );
-  }
-
-  /// The rows of a stored message Open WebUI's server wrote, from its
-  /// stored `meta`; empty for any other message.
-  static List<ServerWrittenRowDto> _storedServerRows(
-    String role,
-    String content,
-    String payload,
-  ) {
-    // Most rows have no `meta`; skip decoding those.
-    if (role != 'user' || !payload.contains('"internal"')) {
-      return const <ServerWrittenRowDto>[];
-    }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(payload);
-    } on FormatException {
-      return const <ServerWrittenRowDto>[];
-    }
-    final meta = decoded is Map ? decoded['meta'] : null;
-    final kind = serverWrittenKindOf(role, meta);
-    return kind == null
-        ? const <ServerWrittenRowDto>[]
-        : serverRowDtos(
-            serverWrittenRowsOf(
-              kind,
-              content,
-              chats: serverWrittenChatsOf(role, meta) ?? const {},
-              processes: serverWrittenProcessesOf(role, meta) ?? const [],
-            ),
-          );
   }
 
   /// Shows the branch through [ChatCurrent.messageId].
@@ -3469,6 +3437,7 @@ final class ChatsService {
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       serverRows: serverRowDtos(serverWrittenRows(message)),
+      serverWritten: serverWrittenDto(message),
       hidden: transcriptRowIsSkipped(message),
       versions: <ChatMessageVersionDto>[
         for (final (index, version) in message.versions.indexed)

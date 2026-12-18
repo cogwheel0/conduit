@@ -23,6 +23,9 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     /// An open block's body that is not markdown (tool calls, code runs,
     /// the status timeline), in one item.
     case blockBody(MessageBlockDto)
+    /// Under an opened sub-agent report: Thread, which opens the sub-agent's
+    /// own chat, by its id.
+    case thread(String)
     case aside(TranscriptRow.Aside)
     /// A Compare Models answer's columns, or a running answer's own Stop.
     case columns(TranscriptColumns)
@@ -72,12 +75,15 @@ public enum TranscriptItems {
         add(piece, .block(block, open: isOpen))
         guard isOpen else { return }
         if let body = Self.markdownBody(block) {
-          for (k, chunk) in chunker(body).enumerated() {
+          // A report with no result text opens to its Thread alone.
+          let chunks = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : chunker(body)
+          for (k, chunk) in chunks.enumerated() {
             add("\(piece)/b\(k)", .chunk(chunk, settled: true))
           }
         } else {
           add("\(piece)/x", .blockBody(block))
         }
+        if let chat = ServerWrittenRows.threadChat(block) { add("\(piece)/thread", .thread(chat)) }
       }
       func add(embeds: [EmbedDto], tool: Bool, _ piece: String) {
         for (k, embed) in embeds.enumerated() {
@@ -158,6 +164,8 @@ public enum TranscriptItems {
     switch block.kind {
     // A command opens to its output, or to "No output".
     case .details where ServerWrittenRows.isCommand(block): true
+    // A report that names its chat opens to its Thread, with no result too.
+    case .details where ServerWrittenRows.threadChat(block) != nil: true
     case .reasoning, .details: !(block.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case .toolCalls: !(block.calls ?? []).isEmpty
     case .status: (block.statuses?.count ?? 0) > 1

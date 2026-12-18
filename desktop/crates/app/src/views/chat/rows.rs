@@ -860,24 +860,16 @@ impl AssistantRow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if item.server_rows.is_empty() {
-            return None;
-        }
-        let this = cx.entity().downgrade();
-        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
-            let _ = this.update(cx, |row, cx| {
-                row.server.toggle(index);
-                cx.notify();
-            });
-        });
-        Some(super::server_rows::draw(
+        let state = &mut self.server;
+        super::server_rows::draw_in(
             key,
             &item.server_rows,
-            &mut self.server,
-            on_toggle,
+            state,
+            |r: &mut Self| &mut r.server,
+            &self.host.pane,
             window,
             cx,
-        ))
+        )
     }
 
     /// The field Edit opens, made the first time the row draws it editing
@@ -2937,24 +2929,16 @@ impl UserRow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if item.server_rows.is_empty() {
-            return None;
-        }
-        let this = cx.entity().downgrade();
-        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
-            let _ = this.update(cx, |row, cx| {
-                row.server.toggle(index);
-                cx.notify();
-            });
-        });
-        Some(super::server_rows::draw(
+        let state = &mut self.server;
+        super::server_rows::draw_in(
             key,
             &item.server_rows,
-            &mut self.server,
-            on_toggle,
+            state,
+            |r: &mut Self| &mut r.server,
+            &self.host.pane,
             window,
             cx,
-        ))
+        )
     }
 
     /// The text's Markdown view, made again when the text changed.
@@ -3016,7 +3000,7 @@ impl UserRow {
     /// Edit in place: the bubble becomes a field with Cancel and Send. A
     /// field already open keeps its words, and the cursor goes back to it.
     pub fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.flags.can_edit() || !self.item.stored || !self.item.server_rows.is_empty() {
+        if !self.flags.can_edit() || !self.item.stored || self.item.server_wrote() {
             return;
         }
         if let Some(editor) = &self.editor {
@@ -3161,6 +3145,17 @@ impl Render for UserRow {
                 .flex_col()
                 .items_start()
                 .child(rows);
+        }
+        // One the server wrote that no row reads: its words, plain and quiet,
+        // with no actions; never the person's.
+        if item.server_written {
+            // Its own focus scope, as every row has, for Tab to land on.
+            let row_focus = self
+                .row_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            return super::server_rows::plain(&key, &self.item_text(), &self.find, cx)
+                .track_focus(&row_focus);
         }
         let interface = self.flags.interface.clone();
         let you = your_name(&interface, &l10n, cx);
@@ -3964,6 +3959,7 @@ mod activity_tests {
             group: AnswerGroup::Alone,
             group_hovered: false,
             turn_running: false,
+            server_written: false,
             context_summary: None,
             usage: None,
             merged: None,

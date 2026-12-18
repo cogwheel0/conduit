@@ -15,12 +15,19 @@ use conduit_components::views::focus::{ControlExt as _, Ring};
 use conduit_protocol::{ServerWrittenKind, ServerWrittenRowDto, SubAgentOutcome};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, ElementId, Entity, Role, SharedString, Window, div, px, relative};
+use gpui_kit::{
+    AnyElement, App, Context, Div, ElementId, Entity, Role, SharedString, Stateful, Window, div,
+    px, relative,
+};
 
+use super::rows::RowSink;
 use crate::l10n::{ActiveL10n as _, L10n};
 
 /// Opens or closes row `index`.
 pub type OnToggle = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// Opens a chat by its id: an opened sub-agent report's Thread.
+pub type OnOpenChat = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Which rows are open, and their bodies' Markdown, for one transcript row.
 #[derive(Default)]
@@ -63,11 +70,11 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
             format!("{how} · {}", row.title)
         }
         ServerWrittenKind::Timer => format!("{} · {}", l10n.chat_timer(), one_line(&row.body)),
-        // A failed command's exit code is its `duration`, drawn after it.
+        // A failed command's exit code is drawn after it ([`trailing`]).
         ServerWrittenKind::Process => {
             let how = match row.outcome {
                 Some(SubAgentOutcome::Finished) => l10n.command_finished(),
-                None => l10n.command_lost(),
+                Some(SubAgentOutcome::Lost) | None => l10n.command_lost(),
                 _ => l10n.command_failed(),
             };
             format!("{how} · {}", one_line(&row.title))
@@ -76,6 +83,23 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
         ServerWrittenKind::Message | ServerWrittenKind::Unknown => {
             format!("{} · {}", row.title, one_line(&row.body))
         }
+    }
+}
+
+/// What row `row`'s line ends with, in smaller type: a sub-agent's duration,
+/// a failed command's exit code.
+pub fn trailing(row: &ServerWrittenRowDto) -> String {
+    match row.exit_code {
+        Some(code) => code.to_string(),
+        None => row.duration.clone(),
+    }
+}
+
+/// The chat an opened sub-agent report's Thread opens: its own.
+pub fn thread_chat(row: &ServerWrittenRowDto) -> Option<&str> {
+    match row.kind {
+        ServerWrittenKind::Subagent => row.chat_id.as_deref().filter(|id| !id.is_empty()),
+        _ => None,
     }
 }
 
@@ -177,11 +201,77 @@ fn one_line(text: &str) -> String {
 
 /// The rows of transcript row `key`, each open while `state` has it open.
 /// `on_toggle` opens or closes one.
+/// [`draw`] for a transcript row view `T` that keeps the rows' state in
+/// `state` (`state_of` reaches it again for a toggle): nothing when there
+/// are no rows. Thread opens through `sink`, where a chat opens.
+pub fn draw_in<T: 'static>(
+    key: &str,
+    rows: &[ServerWrittenRowDto],
+    state: &mut ServerRowsState,
+    state_of: fn(&mut T) -> &mut ServerRowsState,
+    sink: &RowSink,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> Option<AnyElement> {
+    if rows.is_empty() {
+        return None;
+    }
+    let this = cx.entity().downgrade();
+    let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
+        let _ = this.update(cx, |row, cx| {
+            state_of(row).toggle(index);
+            cx.notify();
+        });
+    });
+    let on_open_chat = match sink {
+        RowSink::Pane(pane) => {
+            let pane = pane.clone();
+            Some(
+                Rc::new(move |chat_id: String, _: &mut Window, cx: &mut App| {
+                    let _ = pane.update(cx, |p, cx| p.open_thread(chat_id, cx));
+                }) as OnOpenChat,
+            )
+        }
+        _ => None,
+    };
+    Some(draw(key, rows, state, on_toggle, on_open_chat, window, cx))
+}
+
+/// A message the server wrote that no row reads: its words, plain and
+/// quiet, with no actions, and Find's matches painted on them.
+pub fn plain(
+    key: &str,
+    text: &str,
+    find: &[(std::ops::Range<usize>, gpui_kit::Hsla)],
+    cx: &App,
+) -> Stateful<Div> {
+    let t = cx.conduit();
+    let highlights = find.iter().map(|(range, fill)| {
+        let style = gpui_kit::HighlightStyle {
+            background_color: Some(*fill),
+            ..Default::default()
+        };
+        (range.clone(), style)
+    });
+    div()
+        .id(ElementId::Name(format!("message-{key}").into()))
+        .role(Role::Article)
+        .aria_label(SharedString::from(text.to_string()))
+        .w_full()
+        .text_size(px(t.metrics.small))
+        .text_color(t.roles.text_subtle)
+        .child(
+            gpui_kit::StyledText::new(SharedString::from(text.to_string()))
+                .with_highlights(highlights),
+        )
+}
+
 pub fn draw(
     key: &str,
     rows: &[ServerWrittenRowDto],
     state: &mut ServerRowsState,
     on_toggle: OnToggle,
+    on_open_chat: Option<OnOpenChat>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -212,12 +302,12 @@ pub fn draw(
             .cursor_pointer()
             .hover(|s| s.text_color(r.text))
             .child(div().min_w_0().truncate().child(words))
-            .when(!row.duration.is_empty(), |d| {
+            .when(!trailing(row).is_empty(), |d| {
                 d.child(
                     div()
                         .flex_none()
                         .text_size(px(m.caption))
-                        .child(SharedString::from(row.duration.clone())),
+                        .child(SharedString::from(trailing(row))),
                 )
             })
             .child(
@@ -278,6 +368,44 @@ pub fn draw(
                 .text_color(r.text_subtle)
                 .child(body),
         );
+        // The sub-agent's own chat, as the web's "Open thread": in the main
+        // window only, where a chat opens.
+        if let (Some(chat), Some(open_chat)) = (thread_chat(row), &on_open_chat) {
+            let chat = chat.to_string();
+            let open_chat = open_chat.clone();
+            let label: SharedString = l10n.thread().into();
+            let selector = format!("server-row-thread-{key}-{index}");
+            column = column.child(
+                div()
+                    .id(ElementId::Name(selector.clone().into()))
+                    .debug_selector(move || selector)
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .ml(px(10.))
+                    .mb(px(2.))
+                    .py(px(2.))
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    // As the reasoning line reads: its size and tone, for
+                    // the word and the arrow alike, and no hover of its own.
+                    .text_size(px(super::blocks::DISCLOSURE_TEXT))
+                    .text_color(r.text_subtle)
+                    .cursor_pointer()
+                    .child(label)
+                    // It opens another chat, as Quick Ask's Open in Conduit.
+                    .child(
+                        icon(
+                            IconName::ArrowUpRight,
+                            super::blocks::DISCLOSURE_TEXT,
+                            r.text_subtle,
+                        )
+                        .flex_none(),
+                    )
+                    .on_click(move |_, window, cx| open_chat(chat.clone(), window, cx))
+                    .keyboard_control(Ring::Outset(3.), window, cx),
+            );
+        }
     }
     column.into_any_element()
 }
@@ -293,6 +421,8 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are\n12 markers.".into(),
+            exit_code: None,
+            chat_id: None,
         }
     }
 
@@ -400,33 +530,53 @@ mod tests {
             kind: ServerWrittenKind::Process,
             outcome,
             title: "cd survey\nmake report".into(),
-            duration: if outcome == Some(SubAgentOutcome::Failed) {
-                "2".into()
-            } else {
-                String::new()
-            },
+            duration: String::new(),
             body: body.into(),
+            exit_code: (outcome == Some(SubAgentOutcome::Failed)).then_some(2),
+            chat_id: None,
         };
-        for (outcome, says) in [
+        for (outcome, says, after) in [
             (
                 Some(SubAgentOutcome::Finished),
                 "Command finished · cd survey make report",
+                "",
             ),
             (
                 Some(SubAgentOutcome::Failed),
                 "Command failed · cd survey make report",
+                "2",
             ),
-            (None, "Command lost · cd survey make report"),
+            (
+                Some(SubAgentOutcome::Lost),
+                "Command lost · cd survey make report",
+                "",
+            ),
         ] {
             assert_eq!(line_text(&command(outcome, ""), &l10n), says);
+            assert_eq!(trailing(&command(outcome, "")), after, "{says}");
         }
         assert_eq!(
-            command_output(&command(None, "**not bold** <b>x</b>"), &l10n),
+            command_output(
+                &command(Some(SubAgentOutcome::Lost), "**not bold** <b>x</b>"),
+                &l10n
+            ),
             "**not bold** <b>x</b>"
         );
         assert_eq!(
             command_output(&command(Some(SubAgentOutcome::Finished), ""), &l10n),
             "No output"
         );
+    }
+
+    #[test]
+    fn only_a_report_that_names_its_chat_offers_thread() {
+        let mut report = row(ServerWrittenKind::Subagent, Some(SubAgentOutcome::Finished));
+        assert_eq!(thread_chat(&report), None);
+        report.chat_id = Some("chat-sub-1".into());
+        assert_eq!(thread_chat(&report), Some("chat-sub-1"));
+        assert_eq!(trailing(&report), "12.3s");
+        let mut timer = row(ServerWrittenKind::Timer, None);
+        timer.chat_id = Some("chat-sub-1".into());
+        assert_eq!(thread_chat(&timer), None);
     }
 }

@@ -157,7 +157,8 @@ impl ChatStore {
         self.is_streaming()
             && !self.messages()[i + 1..]
                 .iter()
-                .any(|m| m.role == "user" && m.server_rows.is_empty())
+                // The person's: not one the server wrote, rows or none.
+                .any(|m| m.role == "user" && m.server_written.is_none() && m.server_rows.is_empty())
     }
 
     /// The newest answer's place: the group of the chat's last answer.
