@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_browser_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_context_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
+import 'package:conduit_core/features/terminal/controllers/terminal_port_preview_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_session_controller.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
@@ -807,7 +808,8 @@ void main() {
       final gateway = _FakeTerminalGateway(service: service)
         ..selectedTerminalId = target.selectionId
         ..selectedServer = target
-        ..systemTerminalLiveFeatures = relayed;
+        ..systemTerminalLiveFeatures = relayed
+        ..systemTerminalBrowserFrames = relayed;
       when(
         () => service.authTokenForServer(target),
       ).thenReturn(target.isSystem ? 'jwt' : target.apiKey);
@@ -897,7 +899,7 @@ void main() {
       // the app makes, as Open WebUI's token does for its own terminals.
       check(preview.bearerToken).equals('key');
       check(
-        preview.proxyNavigator().headers,
+        preview.proxyNavigator()!.headers,
       ).deepEquals({'Authorization': 'Bearer key'});
     });
 
@@ -929,7 +931,8 @@ void main() {
       final gateway = _FakeTerminalGateway(service: opener)
         ..selectedTerminalId = server.selectionId
         ..selectedServer = server
-        ..systemTerminalLiveFeatures = true;
+        ..systemTerminalLiveFeatures = true
+        ..systemTerminalBrowserFrames = true;
       final harness = _TerminalControllerHarness(gateway);
       addTearDown(harness.dispose);
       harness.browser.setFeatures(
@@ -991,6 +994,110 @@ void main() {
       );
       check(current.openSession).isNotNull();
       check(current.bearerToken).equals('jwt');
+    });
+
+    // Who opens a port in the app's own web view, by platform, server and
+    // terminal (TerminalBrowserController.canOpenPorts has the reasons).
+    test('ports open in the app only where the page is kept from the '
+        'account', () async {
+      final sameHost = TerminalServerInfo(
+        kind: TerminalServerKind.direct,
+        selectionId: 'https://example.test:8000',
+        baseUrl: Uri.parse('https://example.test:8000'),
+      );
+      const browser = TerminalServerFeatures(browser: true);
+      const noBrowser = TerminalServerFeatures(events: true);
+      // (name, terminal, live features, browser frames, its features, then
+      // on iOS and on Android: listed, or what shows the page once a browser
+      // session cannot be opened, the port proxy or nothing)
+      final cells = [
+        ('Open WebUI 0.14.1', server, true, false, browser, 'listed', 'listed'),
+        (
+          '0.13 to 0.14.0, sessions',
+          server,
+          true,
+          true,
+          browser,
+          'proxy',
+          'none',
+        ),
+        (
+          '0.13 to 0.14.0, no browser',
+          server,
+          true,
+          true,
+          noBrowser,
+          'proxy',
+          'listed',
+        ),
+        ('older or unknown', server, false, false, browser, 'proxy', 'listed'),
+        ('direct elsewhere', direct, true, false, browser, 'proxy', 'proxy'),
+        (
+          'direct on its host',
+          sameHost,
+          true,
+          false,
+          browser,
+          'proxy',
+          'listed',
+        ),
+      ];
+      for (final (name, terminal, live, frames, features, ios, android)
+          in cells) {
+        for (final (platform, sharesStore, outcome) in [
+          ('iOS', false, ios),
+          ('Android', true, android),
+        ]) {
+          final because = '$name on $platform';
+          final service = _MockTerminalService();
+          when(() => service.authTokenForServer(terminal)).thenReturn('jwt');
+          when(() => service.proxyCookiesForServer(terminal)).thenReturn({});
+          // Every session fails to open: at the terminal's tab limit, say.
+          when(
+            () => service.createBrowserSession(
+              terminal,
+              url: any(named: 'url'),
+              sessionScopeId: any(named: 'sessionScopeId'),
+            ),
+          ).thenThrow(StateError('no more browser tabs'));
+          final gateway = _FakeTerminalGateway(service: service)
+            ..selectedTerminalId = terminal.selectionId
+            ..selectedServer = terminal
+            ..systemTerminalLiveFeatures = live
+            ..systemTerminalBrowserFrames = frames
+            ..openWebUiHosts = {'example.test'};
+          final harness = _TerminalControllerHarness(gateway);
+          harness.platform.previewSharesAppStore = sharesStore;
+          harness.browser.setFeatures(terminal, 'scope', features);
+
+          check(
+            because: because,
+            harness.browser.canOpenPorts,
+          ).equals(outcome != 'listed');
+          await harness.browser.openPort(
+            const TerminalListeningPort(port: 5173),
+          );
+          if (outcome == 'listed') {
+            check(because: because, harness.platform.previews).isEmpty();
+          } else {
+            final page = TerminalPortPreviewController(
+              harness.platform.previews.single,
+            );
+            await page.start();
+            if (outcome == 'proxy') {
+              check(
+                because: because,
+                page.navigator?.usesSession,
+              ).equals(false);
+            } else {
+              check(because: because, page.navigator).isNull();
+              check(because: because, page.unavailable).isTrue();
+            }
+            page.dispose();
+          }
+          harness.dispose();
+        }
+      }
     });
   });
 }
@@ -1067,6 +1174,10 @@ final class _FakeTerminalGateway
   @override
   bool systemTerminalLiveFeatures = false;
   @override
+  bool systemTerminalBrowserFrames = false;
+  @override
+  Set<String> openWebUiHosts = const {};
+  @override
   TerminalConnectionState connectionState =
       const TerminalConnectionState.disconnected();
 
@@ -1118,6 +1229,9 @@ final class _FakeTerminalGateway
 final class _FakeTerminalPlatformGateway
     implements TerminalBrowserPlatformGateway {
   final List<TerminalPortPreview> previews = [];
+
+  @override
+  bool previewSharesAppStore = false;
 
   @override
   Future<TerminalUploadFile?> pickUploadFile() async => null;

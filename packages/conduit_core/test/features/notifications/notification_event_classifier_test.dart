@@ -81,6 +81,23 @@ void main() {
       check(result).isNull();
     });
 
+    test('a completion with another reply to follow is ignored', () {
+      // Open WebUI sends it while a sub-agent or a background command the
+      // chat started is still running.
+      final result = classifier.classifyChatEvent(
+        chatEvent(
+          inner: const {
+            'done': true,
+            'content': 'Started the build.',
+            'has_upcoming_reply': true,
+          },
+        ),
+        currentUserId: currentUserId,
+        scope: scope,
+      );
+      check(result).isNull();
+    });
+
     test('empty title is preserved for the surface layer to fall back', () {
       final result = classifier.classifyChatEvent(
         chatEvent(inner: const {'done': true, 'content': 'hi', 'title': ''}),

@@ -515,12 +515,31 @@ class TerminalBrowserController with TerminalChangeNotifier {
     );
   }
 
-  /// Shows [port] in the app's preview. A terminal that opens browser
-  /// sessions shows it through one, for Open WebUI's own terminals only on
-  /// a server that relays them (0.13); any other shows it through the port
-  /// proxy, as before. The proxy needs the terminal's credential, Open
-  /// WebUI's token or a direct terminal's key, which goes only with the
-  /// page loads the app makes.
+  /// Whether the app shows the selected terminal's ports in its own web
+  /// view; otherwise they are listed only ([terminalPreviewRoutes]).
+  bool get canOpenPorts {
+    final server = _selectedServer;
+    return server != null && _routes(server).isNotEmpty;
+  }
+
+  Set<TerminalPreviewRoute> _routes(TerminalServerInfo server) =>
+      terminalPreviewRoutes(
+        isDirect: server.isDirect,
+        sharesAppStore: _platformGateway.previewSharesAppStore,
+        onOpenWebUiHost: _gateway.openWebUiHosts.contains(
+          server.baseUrl.host.toLowerCase(),
+        ),
+        liveFeatures: _gateway.systemTerminalLiveFeatures,
+        browserFrames: _gateway.systemTerminalBrowserFrames,
+        browserFeature:
+            _featuresFor(server, _gateway.sessionScopeId)?.browser == true,
+      );
+
+  /// Shows [port] in the app's preview, by the routes the terminal allows
+  /// ([terminalPreviewRoutes]): a browser session first where it may open
+  /// one, and the port proxy where that is allowed too. The proxy needs the
+  /// terminal's credential, Open WebUI's token or a direct terminal's key,
+  /// which goes only with the page loads the app makes.
   Future<void> openPort(TerminalListeningPort port) async {
     if (_disposed) {
       return;
@@ -530,30 +549,27 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (service == null || server == null) {
       return;
     }
+    final routes = _routes(server);
+    if (routes.isEmpty) {
+      return;
+    }
 
     final sessionScopeId = _gateway.sessionScopeId;
-    final sessions =
-        _featuresFor(server, sessionScopeId)?.browser == true &&
-        (server.isDirect || _gateway.systemTerminalLiveFeatures);
     final preview = TerminalPortPreview(
       port: port.port,
       terminalBaseUri: server.baseUrl,
+      routes: routes,
       bearerToken: service.authTokenForServer(server),
       proxyCookies: service.proxyCookiesForServer(server),
-      openSession: sessions
-          ? () => service.createBrowserSession(
-              server,
-              url: 'http://localhost:${port.port}/',
-              sessionScopeId: sessionScopeId,
-            )
-          : null,
-      closeSession: sessions
-          ? (session) => _sessionCloser(service, server).closeBrowserSession(
-              server,
-              session.id,
-              sessionScopeId: sessionScopeId,
-            )
-          : null,
+      openSession: () => service.createBrowserSession(
+        server,
+        url: 'http://localhost:${port.port}/',
+        sessionScopeId: sessionScopeId,
+      ),
+      closeSession: (session) => _sessionCloser(
+        service,
+        server,
+      ).closeBrowserSession(server, session.id, sessionScopeId: sessionScopeId),
     );
     final launched = await _platformGateway.openPort(preview);
     if (!launched) {

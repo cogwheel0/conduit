@@ -20,9 +20,15 @@ final class TerminalPortPreviewController with TerminalChangeNotifier {
   Uri? _reissued;
   bool _started = false;
   bool _disposed = false;
+  bool _unavailable = false;
 
-  /// How pages load: null while the session is being opened.
+  /// How pages load: null while the session is being opened, and for good
+  /// once the preview is [unavailable].
   TerminalPreviewNavigator? get navigator => _navigator;
+
+  /// Whether the preview has no way to show the port: its session could not
+  /// be opened, and the port proxy is not one of its routes.
+  bool get unavailable => _unavailable;
 
   /// The address on the terminal's machine the page shows.
   Uri get address => _address ?? preview.startUri;
@@ -40,9 +46,10 @@ final class TerminalPortPreviewController with TerminalChangeNotifier {
 
   /// The cookies a web view with a private store is given before the first
   /// page loads: the sign-in proxy's in front of Open WebUI, through a
-  /// browser session only. Its pages are sandboxed, so their scripts cannot
-  /// read them; a page through the port proxy runs on Open WebUI's own
-  /// address and could.
+  /// browser session only. A page through the port proxy runs on Open
+  /// WebUI's own address and could read them; a session's pages are
+  /// served under a ticket for that session alone
+  /// ([TerminalBrowserSession]).
   Map<String, String> get proxyCookies =>
       _navigator?.usesSession == true ? preview.proxyCookies : const {};
 
@@ -54,7 +61,8 @@ final class TerminalPortPreviewController with TerminalChangeNotifier {
     return navigator.pageUri(address);
   }
 
-  /// Opens the browser session, or settles on the port proxy.
+  /// Opens the browser session, or settles on the port proxy where the
+  /// preview allows it ([TerminalPortPreview.routes]); otherwise on nothing.
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
@@ -70,12 +78,16 @@ final class TerminalPortPreviewController with TerminalChangeNotifier {
         _navigator = preview.sessionNavigator(session);
       } catch (_) {
         // An older terminal, one without browser support, or a refusal:
-        // the proxy still shows the port.
+        // the proxy still shows the port, where it may.
         if (_disposed) return;
       }
     }
-    _navigator ??= preview.proxyNavigator();
-    _expectLoad(_navigator!.pageUri(preview.startUri));
+    final navigator = _navigator ??= preview.proxyNavigator();
+    if (navigator == null) {
+      _unavailable = true;
+    } else {
+      _expectLoad(navigator.pageUri(preview.startUri));
+    }
     notifyListeners();
   }
 

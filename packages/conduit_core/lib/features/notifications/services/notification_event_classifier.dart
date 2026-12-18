@@ -42,8 +42,9 @@ class NotificationEventClassifier {
 
   /// Classifies an event from the personal `events` socket stream.
   ///
-  /// Notifiable: `chat:completion` with `done == true`. Mirrors upstream
-  /// `+layout.svelte`, which alerts only on the terminal completion frame.
+  /// Notifiable: `chat:completion` with `done == true` and no reply to
+  /// follow. Mirrors upstream `+layout.svelte`, which alerts only on the
+  /// terminal completion frame.
   AppNotification? classifyChatEvent(
     Map<String, dynamic> event, {
     required String currentUserId,
@@ -61,6 +62,9 @@ class NotificationEventClassifier {
     // Only the terminal frame is user-facing; the middleware emits many
     // intermediate frames for the same response.
     if (data['done'] != true) return null;
+    // Another reply follows once a sub-agent or a background command the
+    // chat started is done.
+    if (data['has_upcoming_reply'] == true) return null;
 
     final chatId = _asNonEmptyString(event['chat_id']);
     if (chatId == null) return null;

@@ -4,7 +4,12 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show systemTerminalLiveFeaturesProvider;
+    show
+        activeServerProvider,
+        serverConfigsProvider,
+        systemTerminalBrowserFramesProvider,
+        systemTerminalLiveFeaturesProvider;
+import 'package:conduit_core/models/server_config.dart';
 
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
@@ -32,6 +37,13 @@ abstract interface class TerminalBrowserGateway {
   /// browser sessions (0.13 and later). Direct terminals do not go through
   /// it.
   bool get systemTerminalLiveFeatures;
+
+  /// Whether the Open WebUI server shows its terminals' ports through
+  /// browser sessions (0.13.0 until 0.14.1).
+  bool get systemTerminalBrowserFrames;
+
+  /// The host names of the app's Open WebUI servers, lower case.
+  Set<String> get openWebUiHosts;
 
   void setCurrentPath(String path);
   void setEntries(List<TerminalFileEntry> entries);
@@ -112,6 +124,23 @@ final class RiverpodTerminalControllerGateway
       _read(systemTerminalLiveFeaturesProvider);
 
   @override
+  bool get systemTerminalBrowserFrames =>
+      _read(systemTerminalBrowserFramesProvider);
+
+  @override
+  Set<String> get openWebUiHosts => {
+    for (final config
+        in _read(serverConfigsProvider).asData?.value ?? const <ServerConfig>[])
+      ?_host(config.url),
+    ?_host(_read(activeServerProvider).asData?.value?.url),
+  };
+
+  static String? _host(String? url) {
+    final host = Uri.tryParse(url ?? '')?.host.toLowerCase() ?? '';
+    return host.isEmpty ? null : host;
+  }
+
+  @override
   TerminalConnectionState get connectionState =>
       _read(terminalConnectionStateProvider);
 
@@ -162,6 +191,11 @@ abstract interface class TerminalBrowserPlatformGateway {
 
   /// Shows [preview]; false when it could not be shown.
   Future<bool> openPort(TerminalPortPreview preview);
+
+  /// Whether the preview's web view shares the app's cookies and web
+  /// storage, single sign-on's included (Android), rather than keeping a
+  /// store of its own (iOS).
+  bool get previewSharesAppStore;
 }
 
 /// A file name from the server's `Content-Disposition` header, made safe to
