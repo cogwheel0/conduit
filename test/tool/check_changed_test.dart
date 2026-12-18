@@ -58,11 +58,18 @@ void main() {
     check(_names(plan)).deepEquals([
       'File length',
       'Package boundaries',
-      'Analyze daemon',
-      'Analyze conduit_core',
-      'Analyze conduit_markdown',
+      'Analyze packages (daemon, conduit_core, conduit_markdown)',
       'Analyze app',
       'Test conduit_markdown (1 file)',
+    ]);
+    check(plan.steps[2].directory).equals('.');
+    check(plan.steps[2].command).deepEquals([
+      'dart',
+      'analyze',
+      '--fatal-infos',
+      'apps/daemon',
+      'packages/conduit_core',
+      'packages/conduit_markdown',
     ]);
     final test = plan.steps.last;
     check(test.directory).equals('packages/conduit_markdown');
@@ -90,11 +97,7 @@ void main() {
     // One lockfile resolves the whole workspace.
     final lock = _plan(['pubspec.lock']);
     check(_names(lock)).deepEquals([
-      'Analyze daemon',
-      'Analyze conduit_core',
-      'Analyze conduit_markdown',
-      'Analyze conduit_protocol',
-      'Analyze conduit_theme',
+      'Analyze packages (daemon, conduit_core, conduit_markdown, conduit_protocol, conduit_theme)',
       'Analyze app',
     ]);
     // It can also change the Android plugin set.
@@ -110,20 +113,19 @@ void main() {
     check(_names(plan)).deepEquals([
       'File length',
       'Package boundaries',
-      'Analyze daemon',
-      'Analyze conduit_protocol',
+      'Analyze packages (daemon, conduit_protocol)',
       'Test conduit_protocol (whole suite)',
       'Protocol Rust types',
       'Protocol Swift types',
     ]);
-    check(plan.steps[4].command).deepEquals(['dart', 'test']);
+    check(plan.steps[3].command).deepEquals(['dart', 'test']);
     // The generator formats with rustfmt: a checkout without Rust skips it.
-    check(plan.steps[5].optional).isTrue();
-    check(plan.steps[5].needs).equals('rustfmt');
+    check(plan.steps[4].optional).isTrue();
+    check(plan.steps[4].needs).equals('rustfmt');
     // Probed where the generator runs it, under the pinned toolchain.
-    check(plan.steps[5].needsIn).equals('desktop');
+    check(plan.steps[4].needsIn).equals('desktop');
     // The Swift generator needs Dart alone.
-    check(plan.steps[6].optional).isFalse();
+    check(plan.steps[5].optional).isFalse();
     check(
       plan.leftToCi,
     ).contains('Desktop workflow (cargo tests, builds and the generated code)');
@@ -267,5 +269,89 @@ void main() {
   test('host-agnostic Swift is checked against the package boundaries', () {
     check(_names(_plan(['ios/Runner/Bridges/VoiceBridge.swift'])))
         .deepEquals(['File length', 'Package boundaries']);
+  });
+
+  test('Desktop build scopes cargo check to changed crates and their dependents', () {
+    final desktop = DesktopWorkspace.fromTomls(
+      '''
+[workspace]
+members = ["crates/components", "crates/gallery", "crates/protocol", "crates/daemon", "crates/app"]
+''',
+      {
+        'crates/components': 'name = "conduit-components"\n',
+        'crates/gallery':
+            'name = "conduit-gallery"\nconduit-components.workspace = true\n',
+        'crates/protocol': 'name = "conduit-protocol"\n',
+        'crates/daemon':
+            'name = "conduit-daemon"\nconduit-protocol = { path = "../protocol" }\n',
+        'crates/app':
+            'name = "conduit-desktop"\nconduit-daemon = { path = "../daemon" }\nconduit-protocol = { path = "../protocol" }\nconduit-components.workspace = true\n',
+      },
+    );
+
+    final gallery = planChecks(
+      ['desktop/crates/gallery/src/main.rs'],
+      workspace: _workspace,
+      desktopWorkspace: desktop,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(gallery.steps.last.command).deepEquals([
+      'cargo',
+      'check',
+      '-p',
+      'conduit-gallery',
+      '--all-targets',
+      '--locked',
+    ]);
+
+    final components = planChecks(
+      ['desktop/crates/components/src/lib.rs'],
+      workspace: _workspace,
+      desktopWorkspace: desktop,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(components.steps.last.command).deepEquals([
+      'cargo',
+      'check',
+      '-p',
+      'conduit-components',
+      '-p',
+      'conduit-desktop',
+      '-p',
+      'conduit-gallery',
+      '--all-targets',
+      '--locked',
+    ]);
+
+    // A workspace-level file or vendored crate falls back to --workspace.
+    final lock = planChecks(
+      ['desktop/Cargo.lock'],
+      workspace: _workspace,
+      desktopWorkspace: desktop,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(lock.steps.last.command).deepEquals([
+      'cargo',
+      'check',
+      '--workspace',
+      '--all-targets',
+      '--locked',
+    ]);
+
+    // A change outside desktop/ (e.g. ARBs read by crates/app/build.rs) must
+    // fall back to --workspace rather than scoping only to the touched crate.
+    final crossRoot = planChecks(
+      ['desktop/crates/gallery/src/main.rs', 'lib/l10n/app_en.arb'],
+      workspace: _workspace,
+      desktopWorkspace: desktop,
+      exists: (_) => true,
+      base: 'abc123',
+    );
+    check(
+      crossRoot.steps.where((s) => s.name == 'Desktop build').single.command,
+    ).deepEquals(['cargo', 'check', '--workspace', '--all-targets', '--locked']);
   });
 }
