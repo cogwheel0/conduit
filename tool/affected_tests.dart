@@ -128,12 +128,13 @@ class ImportGraph {
   /// Reads all Dart files across the workspace (and local path packages under
   /// [root], such as `third_party/`) using `.dart_tool/package_config.json`.
   factory ImportGraph.read(String root, {Workspace? workspace}) {
-    final ws = workspace ?? Workspace.read(root);
+    final absRoot = p.normalize(p.absolute(root));
+    final ws = workspace ?? Workspace.read(absRoot);
     final packageNames = <String, String>{};
     for (final member in ws.dependencies.keys) {
       final pubspecPath = member == appMember
-          ? '$root/pubspec.yaml'
-          : '$root/$member/pubspec.yaml';
+          ? '$absRoot/pubspec.yaml'
+          : '$absRoot/$member/pubspec.yaml';
       final content = File(pubspecPath).readAsStringSync();
       final match = RegExp(
         r'^name:\s*(\S+)',
@@ -143,12 +144,14 @@ class ImportGraph {
     }
 
     final extraPackageDirs = <String>[];
-    final configFile = File(p.join(root, '.dart_tool', 'package_config.json'));
+    final configFile = File(
+      p.join(absRoot, '.dart_tool', 'package_config.json'),
+    );
     if (configFile.existsSync()) {
       try {
         final decoded = jsonDecode(configFile.readAsStringSync());
         if (decoded is Map<String, dynamic> && decoded['packages'] is List) {
-          final configDir = configFile.parent.uri;
+          final configDir = configFile.absolute.parent.uri;
           for (final entry in decoded['packages'] as List) {
             if (entry is! Map<String, dynamic>) continue;
             final name = entry['name'];
@@ -157,9 +160,9 @@ class ImportGraph {
             final resolved = configDir.resolve(rootUri);
             if (resolved.scheme != 'file') continue;
             final absDir = p.normalize(resolved.toFilePath());
-            if (!p.isWithin(root, absDir)) continue;
+            if (!p.isWithin(absRoot, absDir)) continue;
             final relDir =
-                p.relative(absDir, from: root).split(p.separator).join('/');
+                p.relative(absDir, from: absRoot).split(p.separator).join('/');
             if (packageNames.containsKey(relDir)) continue;
             packageNames[relDir] = name;
             extraPackageDirs.add(relDir);
@@ -172,11 +175,14 @@ class ImportGraph {
 
     final sources = <String, String>{};
     void scanDir(String relativeDir) {
-      final dir = Directory(p.join(root, relativeDir));
+      final dir = Directory(p.join(absRoot, relativeDir));
       if (!dir.existsSync()) return;
       for (final entity in dir.listSync(recursive: true, followLinks: false)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final rel = p.relative(entity.path, from: root).split(p.separator).join('/');
+        final rel = p
+            .relative(entity.path, from: absRoot)
+            .split(p.separator)
+            .join('/');
         // Skip temporary shard directories and isolated tool sub-packages.
         if (rel.contains('/.shards_') ||
             rel.startsWith('tool/pigeon_codegen/')) {
@@ -270,14 +276,24 @@ class ImportGraph {
           }
           continue;
         }
-      } else if (!path.endsWith('.dart')) {
-        // A pubspec edit in a vendored path package (e.g. third_party/vad/)
-        // affects every importer of its lib/ files.
-        if (baseName == 'pubspec.yaml') {
+      } else {
+        // Any non-member path not provably mapped in the import graph (such as
+        // push/test-vectors/, assets/model_logos/, or desktop palettes) falls
+        // back to all suites so opt-in selection never silently drops a reader.
+        if (path.endsWith('.dart') && allFiles.contains(path)) {
+          addSeedWithGeneratedSiblings(path);
+        } else if (baseName == 'pubspec.yaml') {
           final libPrefix = '${p.posix.dirname(path)}/lib/';
-          for (final file in allFiles) {
-            if (file.startsWith(libPrefix)) addSeedWithGeneratedSiblings(file);
+          final mapped = allFiles.where((f) => f.startsWith(libPrefix)).toList();
+          if (mapped.isNotEmpty) {
+            for (final file in mapped) {
+              addSeedWithGeneratedSiblings(file);
+            }
+          } else {
+            fullSuiteMembers.addAll(workspace.dependencies.keys);
           }
+        } else {
+          fullSuiteMembers.addAll(workspace.dependencies.keys);
         }
         continue;
       }

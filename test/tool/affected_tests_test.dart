@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import '../../tool/affected_tests.dart';
 import '../../tool/check_changed.dart';
@@ -179,6 +183,54 @@ import 'package:conduit/chat_page.dart';
       graph.affectedTests(['packages/conduit_core/dart_test.yaml'])[
           'packages/conduit_core'],
     ).isNotNull().deepEquals(['test/chat_test.dart', 'test/unrelated_test.dart']);
+
+    // Unmapped non-member paths (e.g. push/test-vectors/ or assets/) fall back
+    // to all workspace suites so external fixture readers are never skipped.
+    final externalFixture = graph.affectedTests([
+      'push/test-vectors/preview_cases.json',
+    ]);
+    check(externalFixture['packages/conduit_core']).isNotNull().deepEquals([
+      'test/chat_test.dart',
+      'test/unrelated_test.dart',
+    ]);
+    check(externalFixture[appMember]).isNotNull().deepEquals([
+      'test/chat_page_test.dart',
+      'test/other_page_test.dart',
+    ]);
+  });
+
+  test('ImportGraph.read resolves third_party path packages from a relative root', () {
+    final temp = Directory.systemTemp.createTempSync('affected-tests-rel-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    void write(String rel, String content) {
+      File(p.join(temp.path, rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(content);
+    }
+
+    write('pubspec.yaml', 'name: conduit\nworkspace: []\n');
+    write(
+      '.dart_tool/package_config.json',
+      jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          {'name': 'conduit', 'rootUri': '../', 'packageUri': 'lib/'},
+          {
+            'name': 'vad',
+            'rootUri': '../third_party/vad',
+            'packageUri': 'lib/',
+          },
+        ],
+      }),
+    );
+    write('third_party/vad/lib/vad.dart', 'class Vad {}\n');
+    write('test/vad_test.dart', "import 'package:vad/vad.dart';\n");
+
+    final relRoot = p.relative(temp.path, from: Directory.current.path);
+    final graph = ImportGraph.read(relRoot);
+    check(
+      graph.affectedTests(['third_party/vad/lib/vad.dart'])[appMember],
+    ).isNotNull().deepEquals(['test/vad_test.dart']);
   });
 
   test('ignores directive-like text inside comments and handles conditional and same-line imports', () {

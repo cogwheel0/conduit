@@ -100,16 +100,30 @@ Future<void> main(List<String> args) async {
   var root = Directory.current.path;
   var allowlist = 'tool/platform_ui_allowlist.yaml';
   var inventory = false;
-  var useCache = true;
+  var useCache = false;
   String? baseRef;
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
+      case '--help' || '-h':
+        stdout.writeln(
+          'Usage: dart tool/platform_ui_lint.dart [--root <dir>] '
+          '[--allowlist <path>] [--base-ref <ref>] [--inventory] [--cache]\n'
+          '\n'
+          'Runs full live analyzer resolution by default (used by CI and\n'
+          'tool/check_changed.dart). Pass --cache for local iteration on a\n'
+          'quiet checkout; --cache reuses per-file symbol counts under\n'
+          '.dart_tool/platform_ui_lint_cache.json and assumes no concurrent\n'
+          'edits occur while the analyzer reads files.',
+        );
+        return;
       case '--root':
         root = args[++i];
       case '--allowlist':
         allowlist = args[++i];
       case '--inventory':
         inventory = true;
+      case '--cache':
+        useCache = true;
       case '--no-cache':
         useCache = false;
       case '--base-ref':
@@ -184,7 +198,7 @@ Future<void> main(List<String> args) async {
 
 Future<Map<String, int>> inventoryViolations(
   String root, {
-  bool useCache = true,
+  bool useCache = false,
   String allowlistPath = 'tool/platform_ui_allowlist.yaml',
 }) async {
   void Function()? commitCache;
@@ -313,7 +327,7 @@ Future<Map<String, int>> _inventoryViolations(
         }
       }
     }
-    final envDigest = _environmentDigest(root, allowlistPath: allowlistPath);
+    final envDigest = environmentDigest(root, allowlistPath: allowlistPath);
     final uncached = <(File, String, String, Set<String>)>[];
     final nextCache = <String, _CachedSymbols>{};
 
@@ -379,7 +393,7 @@ Future<Map<String, int>> _inventoryViolations(
       // hashing and analyzer completion before publishing cached symbols.
       if (cacheEnabled &&
           newlyResolved.isNotEmpty &&
-          _environmentDigest(root, allowlistPath: allowlistPath) == envDigest) {
+          environmentDigest(root, allowlistPath: allowlistPath) == envDigest) {
         final verifiedPaths = <String, bool>{};
         bool unchangedOnDisk(String absPath) => verifiedPaths.putIfAbsent(
           absPath,
@@ -474,23 +488,35 @@ void _writeSymbolCache(File file, Map<String, _CachedSymbols> entries) {
   }
 }
 
-String _environmentDigest(String root, {required String allowlistPath}) {
+/// Computes the environment portion of the symbol-cache digest for [root],
+/// hashing the Dart SDK version, lint script, allow-list, control list, and
+/// package configuration files.
+String environmentDigest(
+  String root, {
+  String allowlistPath = 'tool/platform_ui_allowlist.yaml',
+}) {
   final buffer = StringBuffer()
     ..writeln('v$_cacheVersion')
     ..writeln(Platform.version)
     ..writeln((_controls.toList()..sort()).join(','));
-  // Prefer the repository copy over Platform.script (which under `dart run`
-  // can point at a snapshot), falling back to Platform.script for synthetic
-  // test roots outside the repository.
+  // Hash both the target repository script (when present) and the executing
+  // script/snapshot so running script A against checkout B never reuses B's
+  // cached symbols under A's different implementation.
   final repoScript = File(p.join(root, 'tool', 'platform_ui_lint.dart'));
+  String? repoScriptPath;
   if (repoScript.existsSync()) {
+    repoScriptPath = p.normalize(repoScript.absolute.path);
     buffer.writeln('script:${sha256.convert(repoScript.readAsBytesSync())}');
-  } else if (Platform.script.scheme == 'file') {
+  }
+  if (Platform.script.scheme == 'file') {
     final runningScript = File.fromUri(Platform.script);
     if (runningScript.existsSync()) {
-      buffer.writeln(
-        'script:${sha256.convert(runningScript.readAsBytesSync())}',
-      );
+      final runningPath = p.normalize(runningScript.absolute.path);
+      if (runningPath != repoScriptPath) {
+        buffer.writeln(
+          'exec:${sha256.convert(runningScript.readAsBytesSync())}',
+        );
+      }
     }
   }
   for (final relative in [
@@ -566,6 +592,49 @@ String? _resolveInWorkspace(
   if (parsed.hasScheme) return null;
   final target = p.normalize(Uri.file(source).resolveUri(parsed).toFilePath());
   return p.isWithin(root, target) ? target : null;
+}
+
+/// Computes the transitive closure digest for [entryRelativePath] under
+/// [root], reusing [preParsedUnits] if supplied (without requiring their
+/// content digests to have been pre-populated).
+String closureDigestFor(
+  String root,
+  String entryRelativePath, {
+  String allowlistPath = 'tool/platform_ui_allowlist.yaml',
+  Map<String, CompilationUnit>? preParsedUnits,
+}) {
+  final normalizedRoot = p.normalize(p.absolute(root));
+  final entry = p.normalize(p.join(normalizedRoot, entryRelativePath));
+  final units = <String, CompilationUnit>{
+    if (preParsedUnits != null)
+      for (final e in preParsedUnits.entries) p.normalize(e.key): e.value,
+  };
+  final packageRoots = _workspacePackageRoots(normalizedRoot);
+  final partOwners = <String, Set<String>>{};
+  for (final e in units.entries) {
+    for (final directive in e.value.directives.whereType<PartDirective>()) {
+      final uri = directive.uri.stringValue;
+      if (uri == null) continue;
+      final target = _resolveInWorkspace(
+        uri,
+        e.key,
+        normalizedRoot,
+        packageRoots,
+      );
+      if (target != null) {
+        (partOwners[target] ??= <String>{}).add(e.key);
+      }
+    }
+  }
+  return _closureDigest(
+    entry,
+    root: normalizedRoot,
+    envDigest: environmentDigest(normalizedRoot, allowlistPath: allowlistPath),
+    units: units,
+    fileDigests: <String, String>{},
+    packageRoots: packageRoots,
+    partOwners: partOwners,
+  ).digest;
 }
 
 /// Content hash of [entryFile] and every file under [root] reachable through
