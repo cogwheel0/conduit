@@ -186,6 +186,94 @@ void main() {
       check(bench.builds).deepEquals({_server: 1, _other: 1});
     });
 
+    test('when a saved server whose client named Always is set to '
+        'Automatic', () async {
+      // A saved server's client names its own routing, as the app's do.
+      ServerTailscaleRouting saved = ServerTailscaleRouting.always;
+      router.setServerOverrides([(url: _server, routing: saved)]);
+      var builds = 0;
+      final provider = FutureProvider<String>((ref) async {
+        builds++;
+        router.findProxyForUri(
+          Uri.parse('$_server/api/models'),
+          explicitOverride: saved,
+        );
+        return _server;
+      });
+      bench.container.listen(provider, (_, _) {});
+      await pumpEventQueue();
+      check(bench.container.read(provider).hasError).isTrue();
+
+      saved = ServerTailscaleRouting.auto;
+      router.setServerOverrides([(url: _server, routing: saved)]);
+      await pumpEventQueue();
+
+      check(builds).equals(2);
+      check(bench.container.read(provider).value).equals(_server);
+    });
+
+    test(
+      'once per change, when its client still names the old Always',
+      () async {
+        router.setServerOverrides([
+          (url: _server, routing: ServerTailscaleRouting.always),
+        ]);
+        var builds = 0;
+        final provider = FutureProvider<String>((ref) async {
+          builds++;
+          // A client made before the edit, kept by whatever holds it.
+          router.findProxyForUri(
+            Uri.parse('$_server/api/models'),
+            explicitOverride: ServerTailscaleRouting.always,
+          );
+          return _server;
+        });
+        bench.container.listen(provider, (_, _) {});
+        await pumpEventQueue();
+
+        router.setServerOverrides([
+          (url: _server, routing: ServerTailscaleRouting.auto),
+        ]);
+        await pumpEventQueue(times: 100);
+
+        check(builds).equals(2);
+        check(bench.container.read(provider).hasError).isTrue();
+      },
+    );
+
+    test(
+      'not when a dependency already moved it on to another server',
+      () async {
+        saved(_server, ServerTailscaleRouting.always);
+        final gate = Completer<void>();
+        final provider = FutureProvider<String>((ref) async {
+          final url = ref.watch(bench.address);
+          bench.builds[url] = (bench.builds[url] ?? 0) + 1;
+          // The other server's answer is held; this one's request is refused.
+          if (url == _other) {
+            await gate.future;
+            return url;
+          }
+          router.findProxyForUri(Uri.parse('$url/api/models'));
+          return url;
+        });
+        bench.container.listen(provider, (_, _) {});
+        await pumpEventQueue();
+        check(bench.container.read(provider).hasError).isTrue();
+
+        bench.container.read(bench.address.notifier).go(_other);
+        await pumpEventQueue();
+        // What would have let the first request go comes meanwhile.
+        router.setServerOverrides([]);
+        await pumpEventQueue();
+        gate.complete();
+        await pumpEventQueue();
+
+        check(bench.builds).deepEquals({_server: 1, _other: 1});
+        check(bench.container.read(provider).value).equals(_other);
+      },
+    );
+
     test('in the child container that owns it', () async {
       saved(_server, ServerTailscaleRouting.always);
       var builds = 0;

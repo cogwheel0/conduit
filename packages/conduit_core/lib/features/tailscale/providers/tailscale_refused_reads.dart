@@ -45,9 +45,9 @@ final class TailscaleRefusedReads extends ProviderObserver {
     Object? previousValue,
     Object? newValue,
   ) {
-    // An error is told to providerDidFail next; anything else is a read
-    // that went, or one under way.
-    if (newValue is AsyncError || newValue is AsyncLoading) return;
+    // An error is told to providerDidFail next. A read that went, or a new
+    // one under way (a dependency moved it on, say), is not the refused one.
+    if (newValue is AsyncError) return;
     _refused.remove(_read(context));
   }
 
@@ -64,7 +64,9 @@ final class TailscaleRefusedReads extends ProviderObserver {
     }
     _refused[_read(context)] = refusal;
     // What lets it go may have come while the refused read was on its way.
-    if (refusal.uri != null && _goes(refusal)) scheduleMicrotask(_readAgain);
+    if (refusal.uri != null && _goes(refusal, asMade: true)) {
+      scheduleMicrotask(_readAgain);
+    }
   }
 
   @override
@@ -82,14 +84,22 @@ final class TailscaleRefusedReads extends ProviderObserver {
   static _Read _read(ProviderObserverContext context) =>
       (container: context.container, provider: context.provider);
 
-  /// Whether the router would now let [refusal]'s request go, decided as
-  /// that request was: a pending refusal had not waited for the node.
-  bool _goes(TailscaleRouteRefused refusal) {
+  /// Whether the router would now let [refusal]'s request go; a pending
+  /// refusal is decided as not having waited for the node, as it hadn't.
+  ///
+  /// A saved server's request is decided by its saved routing as it is now,
+  /// not by the routing its client named when it was made: an edit to the
+  /// server reaches a read through its next client. Only [asMade], for a
+  /// refusal that may have crossed a change on its way, is the routing the
+  /// request named kept, so a read whose client still names the old one is
+  /// not read again at once, over and over.
+  bool _goes(TailscaleRouteRefused refusal, {bool asMade = false}) {
     final uri = refusal.uri;
     if (uri == null) return true;
+    final saved = !asMade && _router.isSavedServer(uri);
     return _router.decide(
       uri,
-      explicitOverride: refusal.routing,
+      explicitOverride: saved ? null : refusal.routing,
       waited: !refusal.pending,
     ) is! TailscaleRefusedRoute;
   }

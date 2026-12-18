@@ -495,6 +495,10 @@ final class TailscaleRouter {
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
   /// is Always too.
+  /// Whether [uri]'s origin is a saved server's: its saved routing, not one
+  /// a client named when it was made, is what holds for it now.
+  bool isSavedServer(Uri uri) => _savedOrigins.contains(_originKey(uri));
+
   ServerTailscaleRouting _lookupServerOverride(Uri uri) {
     final origin = _originKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;
