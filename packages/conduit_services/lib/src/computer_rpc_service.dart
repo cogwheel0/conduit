@@ -132,6 +132,11 @@ final class ComputerRpcService {
     debugMessage: "Computer is off: a pane shows its ports' tabs only",
   );
 
+  static const RpcError _noChat = RpcError(
+    code: ConduitErrorCodes.unsupported,
+    debugMessage: 'no Computer for this chat',
+  );
+
   /// The chat's Computer service: the setting on, a saved chat, and a
   /// terminal selected that the chat can use. Null otherwise.
   Future<ComputerService?> _service(String chatId) async {
@@ -186,12 +191,7 @@ final class ComputerRpcService {
       return _handleService(handle);
     }
     final service = await _guard<ComputerService?>(() => _service(chatId));
-    if (service == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
-        debugMessage: 'no Computer for this chat',
-      );
-    }
+    if (service == null) throw _noChat;
     return service;
   }
 
@@ -319,7 +319,11 @@ final class ComputerRpcService {
         }
         if (surface == ComputerSurface.browser && request.newTab) {
           final connection = await service.createBrowserTab(
-            proceed: proceed,
+            // A new tab is the setting's: not activated once it is off.
+            proceed: () {
+              proceed();
+              if (!_enabled) throw terminal.isNotEmpty ? _portOnly : _noChat;
+            },
             mayCleanUp: mayCleanUp,
           );
           made = connection.browserSession?.id;
@@ -327,9 +331,9 @@ final class ComputerRpcService {
         }
         final tab = request.tabId?.trim() ?? '';
         if (surface == ComputerSurface.browser && tab.isNotEmpty) {
-          return service.selectBrowserTab(tab);
+          return service.selectBrowserTab(tab, proceed: proceed);
         }
-        return service.open(surface);
+        return service.open(surface, proceed: proceed);
       });
     } on ComputerBrowserUnavailable {
       _requireSession(account);
@@ -361,7 +365,18 @@ final class ComputerRpcService {
         terminal,
         connection,
       );
-      portOpen?.commit();
+      final opened = portOpen;
+      if (opened != null && opened.closed) {
+        // Its tab was closed through the pane while the view started.
+        await opened.abandon(mayCleanUp: () => false);
+        final handle = view.handle;
+        if (handle != null) await close(handle);
+        return ComputerView(
+          surface: request.surface,
+          state: ComputerViewState.empty,
+        );
+      }
+      opened?.commit();
       return view;
     } catch (_) {
       // No view owns what this open made: it goes too.

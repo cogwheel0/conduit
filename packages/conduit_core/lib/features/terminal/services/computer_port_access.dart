@@ -17,13 +17,19 @@ final class ComputerPortAccess {
   final bool Function() _settingOn;
 
   /// The tab committed for each terminal's port.
-  final Map<String, String> _tabs = <String, String>{};
+  final Map<_Port, String> _tabs = <_Port, String>{};
 
   /// The open of each terminal's port under way, which the next one waits
   /// for until it is committed or abandoned.
-  final Map<String, Future<void>> _queue = <String, Future<void>>{};
+  final Map<_Port, Future<void>> _queue = <_Port, Future<void>>{};
 
-  static String _key(String terminal, int port) => '$terminal|$port';
+  /// How many opens of each terminal's ports are under way, and the tabs
+  /// closed through it meanwhile, which none of them commits.
+  final Map<String, int> _opening = <String, int>{};
+  final Map<String, Set<String>> _closedWhileOpening = <String, Set<String>>{};
+
+  /// Counts [clear]s: an open from before the last one commits nothing.
+  int _account = 0;
 
   /// Opens [port]'s tab on [terminal]'s machine
   /// ([ComputerService.openBrowserAt]): the tab committed for it before,
@@ -46,28 +52,32 @@ final class ComputerPortAccess {
     required void Function() proceed,
     required bool Function() mayCleanUp,
   }) async {
-    final key = _key(terminal, port);
+    final key = (terminal: terminal, port: port);
     final before = _queue[key];
     final turn = Completer<void>();
     _queue[key] = turn.future;
+    _opening.update(terminal, (count) => count + 1, ifAbsent: () => 1);
+    final account = _account;
     try {
       await before;
       proceed();
       final known = _tabs[key];
-      final connection = await service.openBrowserAt(
+      final opened = await service.openBrowserAt(
         port,
         known: known,
         proceed: proceed,
         mayCleanUp: mayCleanUp,
       );
-      final tab = connection.browserSession?.id;
+      final tab = opened.connection.browserSession?.id;
       return ComputerPortOpen._(
         this,
         service,
         key,
         turn,
-        connection,
-        made: tab != null && tab != known ? tab : null,
+        account,
+        opened.connection,
+        made: opened.made ? tab : null,
+        replaced: opened.made ? known : null,
       );
     } catch (_) {
       _release(key, turn);
@@ -75,23 +85,38 @@ final class ComputerPortAccess {
     }
   }
 
-  void _release(String key, Completer<void> turn) {
-    if (!turn.isCompleted) turn.complete();
+  void _release(_Port key, Completer<void> turn) {
+    if (turn.isCompleted) return;
+    turn.complete();
     if (identical(_queue[key], turn.future)) _queue.remove(key);
+    final left = (_opening[key.terminal] ?? 1) - 1;
+    if (left > 0) {
+      _opening[key.terminal] = left;
+    } else {
+      _opening.remove(key.terminal);
+      _closedWhileOpening.remove(key.terminal);
+    }
   }
 
   /// Whether [tab] was committed for a port of [terminal].
-  bool isPortTab(String terminal, String tab) => _tabs.entries.any(
-    (e) => e.key.startsWith('$terminal|') && e.value == tab,
-  );
+  bool isPortTab(String terminal, String tab) =>
+      _tabs.entries.any((e) => e.key.terminal == terminal && e.value == tab);
 
-  /// [tab] was closed: no port of [terminal] watches it again.
-  void forget(String terminal, String tab) => _tabs.removeWhere(
-    (key, value) => key.startsWith('$terminal|') && value == tab,
-  );
+  /// [tab] was closed: no port of [terminal] watches it again, nor does an
+  /// open of one under way commit it.
+  void forget(String terminal, String tab) {
+    _tabs.removeWhere((key, value) => key.terminal == terminal && value == tab);
+    if (_opening.containsKey(terminal)) {
+      (_closedWhileOpening[terminal] ??= <String>{}).add(tab);
+    }
+  }
 
-  /// The account changed: no tab of the last one is watched again.
-  void clear() => _tabs.clear();
+  /// The account changed: no tab of the last one is watched again, nor
+  /// committed by an open of it still under way.
+  void clear() {
+    _tabs.clear();
+    _account++;
+  }
 
   // The Computer setting's rule for a terminal's ports (the maintainer's,
   // 2026-12-18): with it off, a terminal shows its ports' tabs only.
@@ -133,11 +158,12 @@ final class ComputerPortAccess {
     String? made, {
     required bool Function() mayCleanUp,
   }) async {
-    if (made == null || !mayCleanUp()) return;
+    if (made == null) return;
     try {
-      await service.closeBrowserTab(made);
+      if (mayCleanUp()) await service.closeBrowserTab(made);
     } on Object {
-      // The machine keeps it until it closes idle tabs.
+      // The machine keeps it until it closes idle tabs; the error that
+      // ended the open is the one reported.
     }
   }
 }
@@ -150,34 +176,61 @@ final class ComputerPortOpen {
     this._service,
     this._key,
     this._turn,
+    this._account,
     this.connection, {
     this.made,
-  });
+    String? replaced,
+  }) : _replaced = replaced;
 
   final ComputerPortAccess _access;
   final ComputerService _service;
-  final String _key;
+  final _Port _key;
   final Completer<void> _turn;
+  final int _account;
   final ComputerConnection connection;
 
   /// The tab this open made; null when it found its tab again.
   final String? made;
 
-  bool get settled => _turn.isCompleted;
+  /// The port's tab before, which this open found gone or off the port.
+  final String? _replaced;
 
-  /// Its view is shown: the port's tab is this one from now on.
-  void commit() {
-    if (settled) return;
+  bool _settling = false;
+
+  /// [commit] or [abandon] was called; only the first counts.
+  bool get settled => _settling;
+
+  /// Its tab was closed through its terminal ([ComputerPortAccess.forget])
+  /// while it was under way: its view has nothing to show.
+  bool get closed {
     final tab = connection.browserSession?.id;
-    if (tab != null) _access._tabs[_key] = tab;
+    return tab != null &&
+        (_access._closedWhileOpening[_key.terminal]?.contains(tab) ?? false);
+  }
+
+  bool get _sameAccount => _account == _access._account;
+
+  /// Its view is shown: the port's tab is this one from now on, unless it
+  /// was [closed] or the account has changed since it started.
+  void commit() {
+    if (_settling) return;
+    _settling = true;
+    final tab = connection.browserSession?.id;
+    if (tab != null && _sameAccount && !closed) _access._tabs[_key] = tab;
     _access._release(_key, _turn);
   }
 
   /// Its view is not shown: a tab it made is closed while [mayCleanUp]
   /// allows, and is never offered to another open; one it found again
-  /// stays, as it may be in use.
+  /// stays, as it may be in use. A tab it found no longer the port's is
+  /// not the port's from now on either. The next open of the port waits
+  /// until the close is done.
   Future<void> abandon({required bool Function() mayCleanUp}) async {
-    if (settled) return;
+    if (_settling) return;
+    _settling = true;
+    if (_replaced != null && _sameAccount && _access._tabs[_key] == _replaced) {
+      _access._tabs.remove(_key);
+    }
     try {
       await ComputerPortAccess.undo(_service, made, mayCleanUp: mayCleanUp);
     } finally {
@@ -185,3 +238,6 @@ final class ComputerPortOpen {
     }
   }
 }
+
+/// A terminal's port, as the host names the terminal.
+typedef _Port = ({String terminal, int port});

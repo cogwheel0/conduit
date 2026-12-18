@@ -122,6 +122,49 @@ void main() {
     expect(closed, isEmpty);
   });
 
+  test('an abandoned open that found the last tab gone leaves it no longer '
+      "the port's", () async {
+    final ports = access();
+    (await open(ports)).commit();
+    closed.add('tab-1');
+    final replacing = await open(ports);
+    expect(replacing.made, 'tab-2');
+    await replacing.abandon(mayCleanUp: () => true);
+    expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
+    expect(ports.isPortTab('pane-1', 'tab-2'), isFalse);
+    // Nothing is asked of the gone tab again.
+    requests.clear();
+    await open(ports);
+    expect(requests.map((request) => request.$1), ['POST', 'PATCH']);
+  });
+
+  test('an open settles once, and commits nothing from before the account '
+      'changed or once its tab was closed meanwhile', () async {
+    final ports = access();
+    // Abandoned twice at once: its tab is closed once.
+    final twice = await open(ports);
+    await Future.wait([
+      twice.abandon(mayCleanUp: () => true),
+      twice.abandon(mayCleanUp: () => true),
+    ]);
+    twice.commit();
+    expect(requests.where((r) => r.$1 == 'DELETE'), hasLength(1));
+    expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
+
+    final stale = await open(ports);
+    ports.clear();
+    stale.commit();
+    expect(ports.isPortTab('pane-1', 'tab-2'), isFalse);
+
+    final shut = await open(ports);
+    ports.forget('pane-1', 'tab-3');
+    expect(shut.closed, isTrue);
+    shut.commit();
+    expect(ports.isPortTab('pane-1', 'tab-3'), isFalse);
+    final next = await open(ports);
+    expect(next.closed, isFalse);
+  });
+
   test(
     "an open whose turn comes once it is no longer wanted asks nothing",
     () async {
@@ -166,6 +209,20 @@ void main() {
       expect(ports.needsSetting('pane-1', browser, 'tab-elsewhere'), isTrue);
       expect(ports.needsSetting('pane-1', desktop, null), isTrue);
       expect(ports.needsSetting('pane-2', browser, 'tab-1'), isTrue);
+      // A terminal named like another with more after it is another.
+      final nested = await ports.open(
+        service,
+        terminal: 'pane-1|nested',
+        port: 5173,
+        proceed: () {},
+        mayCleanUp: () => true,
+      );
+      nested.commit();
+      expect(ports.isPortTab('pane-1', 'tab-2'), isFalse);
+      setting = false;
+      expect(ports.showsTab('pane-1', 'tab-2'), isFalse);
+      ports.forget('pane-1', 'tab-2');
+      expect(ports.isPortTab('pane-1|nested', 'tab-2'), isTrue);
       ports.forget('pane-1', 'tab-1');
       expect(ports.isPortTab('pane-1', 'tab-1'), isFalse);
     },

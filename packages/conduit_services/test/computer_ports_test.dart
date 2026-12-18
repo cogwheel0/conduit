@@ -214,9 +214,9 @@ void main() {
 
       // Detached while its tab is being made: nothing is published.
       final late = await attach();
-      final hold = server.holdCreate();
+      final hold = server.hold('POST');
       final open = computer.open(port(late));
-      await server.createAsked.future;
+      await server.asked('POST');
       await terminals.detach(late);
       hold.complete();
       await check(open).throws<RpcError>(
@@ -235,9 +235,9 @@ void main() {
         ),
       );
       final gone = await attach();
-      final making = server.holdCreate();
+      final making = server.hold('POST');
       final made = newTab(gone);
-      await server.createAsked.future;
+      await server.asked('POST');
       await terminals.detach(gone);
       making.complete();
       await check(made).throws<RpcError>();
@@ -246,9 +246,9 @@ void main() {
       // Its account changed as well before the open finished: nothing goes
       // to the last account's machine, the cleanup included.
       final switched = await attach();
-      final held = server.holdCreate();
+      final held = server.hold('POST');
       final lost = newTab(switched);
-      await server.createAsked.future;
+      await server.asked('POST');
       await terminals.detach(switched);
       account = Object();
       container.invalidate(openWebUiAuthSessionEpochProvider);
@@ -267,10 +267,10 @@ void main() {
       surface: ComputerSurfaceKind.browser,
       port: 5173,
     );
-    final hold = server.holdCreate();
+    final hold = server.hold('POST');
     final first = computer.open(request);
     final second = computer.open(request);
-    await server.createAsked.future;
+    await server.asked('POST');
     hold.complete();
     final views = await Future.wait([first, second]);
     check(server.created).length.equals(1);
@@ -302,10 +302,10 @@ void main() {
         surface: ComputerSurfaceKind.browser,
         port: 5173,
       );
-      final hold = server.holdCreate();
+      final hold = server.hold('POST');
       final first = computer.open(request);
       final second = computer.open(request);
-      await server.createAsked.future;
+      await server.asked('POST');
       if (lost == 'account') {
         account = Object();
         container.invalidate(openWebUiAuthSessionEpochProvider);
@@ -328,6 +328,51 @@ void main() {
         because: lost,
         server.closed,
       ).deepEquals(lost == 'pane' ? ['tab-new'] : <String>[]);
+    }
+  });
+
+  test('Retry of a named tab does not activate it once its account or pane '
+      'has gone', () async {
+    for (final lost in ['account', 'pane']) {
+      await start(version: '0.14.2', computerOn: true);
+      final handle = await attach();
+      final made = await computer.open(
+        ComputerOpen(
+          terminalHandle: handle,
+          surface: ComputerSurfaceKind.browser,
+          newTab: true,
+        ),
+      );
+      final hold = server.hold('GET');
+      // Retry or Reconnect names the tab it showed last.
+      final retry = computer.open(
+        ComputerOpen(
+          terminalHandle: handle,
+          surface: ComputerSurfaceKind.browser,
+          tabId: made.tabId,
+        ),
+      );
+      await server.asked('GET');
+      if (lost == 'account') {
+        account = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        container.read(openWebUiAuthSessionEpochProvider);
+      } else {
+        await terminals.detach(handle);
+      }
+      final activated = server.activated.length;
+      hold.complete();
+      if (lost == 'account') {
+        await check(retry).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        );
+      } else {
+        // A gone pane's window shows nothing either way.
+        await retry.then<void>((_) {}, onError: (Object _) {});
+      }
+      check(because: lost, server.activated.skip(activated)).isEmpty();
     }
   });
 
@@ -411,11 +456,25 @@ void main() {
     check(other.state).equals(ComputerViewState.empty);
     check(server.browserRequests.skip(asked)).isEmpty();
 
-    // Its own tab it may close.
+    // Its own tab it may close, even while the port opens it again: that
+    // open then shows nothing, and the port's next open makes a new tab.
+    final activating = server.hold('PATCH');
+    final reopen = computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    await server.asked('PATCH');
     await computer.closeTab(
       ComputerTabRef(terminalHandle: handle, tabId: 'tab-new'),
     );
     check(server.closed).deepEquals(['tab-new']);
+    activating.complete();
+    check((await reopen).state).equals(ComputerViewState.empty);
+    final before = server.browserRequests.length;
+    final next = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    check(server.browserRequests.skip(before).first).equals('browser/sessions');
+    check(next.tabId).equals('tab-new-2');
   });
 
   test("with the setting on a pane's window has the desktop, New Tab and the "
@@ -458,7 +517,22 @@ void main() {
       }
     }
 
+    // A new tab being made as the setting goes off is not activated, and
+    // is closed again.
+    final making = server.hold('POST');
+    final pending = computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, newTab: true),
+    );
+    await server.asked('POST');
     turn(false);
+    final activations = server.activated.length;
+    making.complete();
+    await check(pending).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    check(server.activated.skip(activations)).isEmpty();
+    check(server.closed).deepEquals(['tab-new-3']);
+
     await pumpEventQueue();
     check(await reachable(desktop)).isFalse();
     check(await reachable(made)).isFalse();
@@ -470,36 +544,12 @@ void main() {
     check((await computer.status('', terminalHandle: handle)).desktop).isTrue();
   });
 
-  test('a port named by a chat rather than a terminal handle is refused, '
-      'and the machine is asked nothing', () async {
-    await start(version: '0.14.2', computerOn: true);
-    // The chat's terminal is the machine: without the refusal, its port
-    // would open outside any handle's grant.
-    final chosen = ProviderContainer(
-      parent: container,
-      overrides: [selectedTerminalIdProvider.overrideWith(_Bench.new)],
-    );
-    addTearDown(chosen.dispose);
-    final byChat = ComputerRpcService(chosen, terminals: terminals);
-    addTearDown(byChat.dispose);
-    await check(
-      byChat.open(
-        const ComputerOpen(
-          chatId: 'chat-harbour',
-          surface: ComputerSurfaceKind.browser,
-          port: 5173,
-        ),
-      ),
-    ).throws<RpcError>(
-      (e) =>
-          e.has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams),
-    );
-    check(server.browserRequests).isEmpty();
-  });
-
   test('a port open that names no valid port or terminal asks nothing of '
       'the machine', () async {
-    await start(version: '0.14.2');
+    // The chat's Computer is on, and its terminal is the machine: a port
+    // named by the chat would otherwise open outside any handle's grant.
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
     final handle = await attach();
     final detached = await attach();
     await terminals.detach(detached);
@@ -542,16 +592,15 @@ void main() {
       invalid,
     );
     await refused(
+      const ComputerOpen(chatId: 'chat-harbour', surface: browser, port: 5173),
+      invalid,
+    );
+    await refused(
       ComputerOpen(terminalHandle: detached, surface: browser, port: 5173),
       ConduitErrorCodes.notFound,
     );
     check(server.browserRequests).isEmpty();
   });
-}
-
-final class _Bench extends SelectedTerminalId {
-  @override
-  String? build() => 'bench';
 }
 
 const _same = 'same';
@@ -596,14 +645,27 @@ final class _Server {
   /// The paths of the requests to the machine's browser.
   final List<String> browserRequests = <String>[];
 
-  /// Asked once a tab is being made, since the last [holdCreate].
-  Completer<void> createAsked = Completer<void>();
-  Completer<void>? _createHold;
+  /// The tabs activated, in order.
+  final List<String> activated = <String>[];
 
-  /// Holds the making of tabs until the returned completer completes.
-  Completer<void> holdCreate() {
-    createAsked = Completer<void>();
-    return _createHold = Completer<void>();
+  final Map<String, Completer<void>> _asked = <String, Completer<void>>{};
+  final Map<String, Completer<void>> _holds = <String, Completer<void>>{};
+
+  /// Holds the machine's browser's requests of [method] for a tab (a GET
+  /// or PATCH of one, a POST making one) until the returned completer
+  /// completes.
+  Completer<void> hold(String method) {
+    _asked[method] = Completer<void>();
+    return _holds[method] = Completer<void>();
+  }
+
+  /// Completes once a request [hold] holds has come.
+  Future<void> asked(String method) => _asked[method]!.future;
+
+  Future<void> _held(String method) async {
+    final asked = _asked[method];
+    if (asked != null && !asked.isCompleted) asked.complete();
+    await _holds[method]?.future;
   }
 
   String get url => 'http://127.0.0.1:${_http.port}';
@@ -664,11 +726,21 @@ final class _Server {
           final id = created.length == 1
               ? 'tab-new'
               : 'tab-new-${created.length}';
-          if (!createAsked.isCompleted) createAsked.complete();
-          await _createHold?.future;
+          await _held('POST');
           return <String, dynamic>{..._tab(id), 'mode': 'proxy'};
         }(),
-        ('GET' || 'PATCH', final at) when _live(at) != null => _tab(_live(at)!),
+        // A held answer is the one the machine gave when asked.
+        ('GET', final at) when _live(at) != null => await () async {
+          final tab = _tab(_live(at)!);
+          await _held('GET');
+          return tab;
+        }(),
+        ('PATCH', final at) when _live(at) != null => await () async {
+          final id = _live(at)!;
+          activated.add(id);
+          await _held('PATCH');
+          return _tab(id);
+        }(),
         ('DELETE', final at) when _live(at) != null => () {
           closed.add(_live(at)!);
           return <String, dynamic>{};

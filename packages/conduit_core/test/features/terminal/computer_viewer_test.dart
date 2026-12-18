@@ -18,8 +18,10 @@ class _Browser extends Fake implements ComputerService {
   Completer<void>? closing;
 
   @override
-  Future<ComputerConnection?> open(ComputerSurface surface) async =>
-      mode == null ? null : _session('current', mode!);
+  Future<ComputerConnection?> open(
+    ComputerSurface surface, {
+    void Function()? proceed,
+  }) async => mode == null ? null : _session('current', mode!);
 
   @override
   Future<void> closeBrowserTab(String id) async => closing?.future;
@@ -28,7 +30,10 @@ class _Browser extends Fake implements ComputerService {
   Future<List<ComputerBrowserTab>> browserTabs() async => tabs;
 
   @override
-  Future<ComputerConnection> selectBrowserTab(String id) async {
+  Future<ComputerConnection> selectBrowserTab(
+    String id, {
+    void Function()? proceed,
+  }) async {
     selected = id;
     return _session(id, 'chrome');
   }
