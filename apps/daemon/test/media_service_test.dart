@@ -828,10 +828,15 @@ void main() {
       tailscale.setServerOverrides([
         (url: 'http://notes.internal.lan', routing: ServerTailscaleRouting.always),
       ]);
+      // An address a direct fetch would take: only the route refuses it.
+      final looked = <String>[];
       final media = MediaService(
         tailscale: tailscale,
         ownServer: () async => Uri.parse('http://ai.internal.lan/'),
-        lookup: (host) async => [InternetAddress.loopbackIPv4],
+        lookup: (host) async {
+          looked.add(host);
+          return [InternetAddress('192.168.40.2')];
+        },
       );
       addTearDown(media.close);
       for (final url in [
@@ -844,6 +849,7 @@ void main() {
           reason: url,
         );
       }
+      expect(looked, isEmpty);
       expect(seen, isEmpty);
     });
 

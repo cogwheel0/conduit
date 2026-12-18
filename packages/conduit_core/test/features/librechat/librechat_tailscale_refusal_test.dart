@@ -44,7 +44,14 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  late bool warnedBefore;
+  setUpAll(() {
+    warnedBefore = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warnedBefore,
+  );
 
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   late FakeLibreChatServer fake;
@@ -119,11 +126,11 @@ void main() {
     check(fake.conversations['c1']!['title']).equals('Old');
   }
 
-  Future<void> settle() async {
-    for (var i = 0; i < 20; i++) {
-      await pumpEventQueue();
-    }
-  }
+  /// Completes once chat c1's change has left the outbox: sent, and done.
+  Future<void> sent() => db
+      .select(db.outboxOps)
+      .watch()
+      .firstWhere((rows) => rows.every((row) => row.chatId != 'c1'));
 
   test('a rename refused until the node connects counts no try, and goes '
       'the moment it is ready', () async {
@@ -151,7 +158,7 @@ void main() {
       status: _connected,
     );
     container.read(ready.notifier).value = true;
-    await settle();
+    await sent();
 
     check(fake.conversations['c1']!['title']).equals('Tide tables');
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();
@@ -168,11 +175,12 @@ void main() {
       hermesConnectionsProvider.overrideWithValue(const []),
     ]);
     container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
-    await settle();
+    await container.read(libreChatRegistryProvider.future);
+    await container.read(directConnectionProfilesProvider.future);
     await renameRefused();
 
     saved.complete(const []);
-    await settle();
+    await sent();
 
     check(fake.conversations['c1']!['title']).equals('Tide tables');
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();

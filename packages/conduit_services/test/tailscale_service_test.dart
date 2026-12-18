@@ -1,9 +1,17 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show serverConfigsProvider;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -13,6 +21,7 @@ import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/tailscale_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -74,6 +83,11 @@ void main() {
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
+        // The saved servers, read as a host reads them.
+        serverConfigsProvider.overrideWith((ref) async => const []),
+        libreChatRegistryProvider.overrideWith(_Registry.new),
+        directConnectionProfilesProvider.overrideWith(_Profiles.new),
+        hermesConnectionsProvider.overrideWithValue(const []),
       ],
     );
     final bus = EventBus();
@@ -178,4 +192,114 @@ void main() {
     );
     check(nothingRefused.enabled).isFalse();
   });
+
+  // CodeRabbit on #1862: a sign-in window's rule, asked for while a saved
+  // list that may hold an Always server is unread, would name none of its
+  // servers: the daemon waits for the list, as a request does, then says no.
+  group('a web view rule asked for while the saved servers are unread', () {
+    late Completer<List<ServerConfig>> saved;
+    late TailscaleService service;
+    late EventBus bus;
+
+    void start(FakeAsync time) {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      saved = Completer<List<ServerConfig>>();
+      final runtime = _TestTailscaleRuntime();
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore(),
+          ),
+          tailscaleRuntimePortProvider.overrideWithValue(runtime),
+          tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
+          serverConfigsProvider.overrideWith((ref) => saved.future),
+          libreChatRegistryProvider.overrideWith(_Registry.new),
+          directConnectionProfilesProvider.overrideWith(_Profiles.new),
+          hermesConnectionsProvider.overrideWithValue(const []),
+        ],
+      );
+      bus = EventBus();
+      service = TailscaleService(container, events: bus);
+      addTearDown(() {
+        service.close();
+        container.dispose();
+        runtime.dispose();
+        PreferencesStore.debugReset();
+      });
+      time.elapse(Duration.zero);
+    }
+
+    const request = TailscaleWebViewProxyRequest(
+      targetUrl: 'https://ai.internal.lan/',
+    );
+
+    test('waits for them, then answers with their rule', () {
+      fakeAsync((time) {
+        start(time);
+        TailscaleWebViewProxyDto? rule;
+        service.webviewProxy(request).then((it) => rule = it);
+        time.elapse(const Duration(seconds: 2));
+        check(rule).isNull();
+
+        saved.complete(const [
+          ServerConfig(
+            id: 'lab',
+            name: 'Lab',
+            url: 'https://ai.internal.lan',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+        ]);
+        time.elapse(Duration.zero);
+        check(rule).isNotNull()
+          ..has((it) => it.enabled, 'enabled').isTrue()
+          ..has(
+            (it) => it.matchDomains,
+            'matchDomains',
+          ).contains('ai.internal.lan');
+      });
+    });
+
+    // CodeRabbit on #1862: an open sign-in window follows tailscale.changed;
+    // a saved server's routing changing must reach it too.
+    test('the saved servers changing is told as a Tailscale change', () {
+      fakeAsync((time) {
+        start(time);
+        final told = <String>[];
+        bus.attach('window', (event) => told.add(event.event));
+        saved.complete(const [
+          ServerConfig(
+            id: 'lab',
+            name: 'Lab',
+            url: 'https://ai.internal.lan',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+        ]);
+        time.elapse(Duration.zero);
+        check(told).contains(ConduitEvents.tailscaleChanged);
+      });
+    });
+
+    test('is refused when they are still unread at the end of the wait', () {
+      fakeAsync((time) {
+        start(time);
+        Object? failure;
+        service
+            .webviewProxy(request)
+            .then<void>((_) {}, onError: (Object error) => failure = error);
+        time.elapse(const Duration(seconds: 11));
+        check(failure).isA<TailscaleRouteRefused>();
+      });
+    });
+  });
+}
+
+final class _Registry extends LibreChatRegistryController {
+  @override
+  Future<LibreChatRegistry> build() async =>
+      const LibreChatRegistry(accounts: <LibreChatAccount>[]);
+}
+
+final class _Profiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => const [];
 }

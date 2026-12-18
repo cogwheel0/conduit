@@ -743,6 +743,39 @@ void main() {
       check(router.webViewExcludedDomains()).contains('box.tail1234.ts.net');
     });
 
+    // CodeRabbit on #1862: a server set to Always has its host refused on
+    // every port; a Direct only server on that host keeps its own origin.
+    test('another port on a host saved as Always is Always too', () {
+      router
+        ..setServerOverrides([
+          (
+            url: 'http://notes.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+          (
+            url: 'http://notes.internal.lan:8080',
+            routing: ServerTailscaleRouting.never,
+          ),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.needsLogin,
+          ),
+        );
+      for (final url in [
+        'http://notes.internal.lan:22/',
+        'https://notes.internal.lan/',
+      ]) {
+        check(
+          router.decide(Uri.parse(url)),
+          because: url,
+        ).isA<TailscaleRefusedRoute>();
+      }
+      check(router.decide(Uri.parse('http://notes.internal.lan:8080/')))
+          .isA<TailscaleDirectRoute>();
+    });
+
     test('returns direct when disabled, and refuses a tailnet address while '
         'the node needs a login', () {
       router.updateState(

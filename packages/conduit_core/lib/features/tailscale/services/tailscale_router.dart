@@ -70,6 +70,10 @@ final class TailscaleRouter {
   /// Whether a request was refused because the saved servers were unread.
   bool _refusedUnread = false;
 
+  /// Whether every saved-server list that may hold a server set to Always
+  /// has been read: until then a request that names no routing is held.
+  bool get serversRead => _overridesLoaded;
+
   /// How many times the saved servers were read after a request was refused
   /// for want of them: each lets what was refused go again.
   int get serversReadReleases => _serversReadReleases;
@@ -84,6 +88,10 @@ final class TailscaleRouter {
   /// Normalized origin (`scheme://host:port` or `host`) -> per-server override.
   final Map<String, ServerTailscaleRouting> _originOverrides = {};
   final Map<String, ServerTailscaleRouting> _hostOverrides = {};
+
+  /// Hosts with a server saved as Always on any port: a request to another
+  /// port there needs the node too.
+  final Set<String> _hostsWithAlways = {};
 
   /// Lowercase peer hostnames, FQDNs, and Tailscale IPs for O(1) lookup.
   Set<String> _peerHosts = const <String>{};
@@ -144,6 +152,7 @@ final class TailscaleRouter {
     _overridesLoaded = complete;
     _originOverrides.clear();
     _hostOverrides.clear();
+    _hostsWithAlways.clear();
     for (final entry in entries) {
       if (entry.routing == ServerTailscaleRouting.auto) continue;
       final uri = _parseServerUri(entry.url);
@@ -159,6 +168,9 @@ final class TailscaleRouter {
       if (_hostOverrides[host] != ServerTailscaleRouting.never) {
         _hostOverrides[host] = entry.routing;
       }
+      if (entry.routing == ServerTailscaleRouting.always) {
+        _hostsWithAlways.add(host);
+      }
     }
     _changes.add(null);
   }
@@ -172,6 +184,7 @@ final class TailscaleRouter {
     _refusedUnread = false;
     _originOverrides.clear();
     _hostOverrides.clear();
+    _hostsWithAlways.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }
@@ -451,8 +464,13 @@ final class TailscaleRouter {
     password: _status.proxyPassword!,
   );
 
+  /// A saved server's own origin keeps its own routing; another port on a
+  /// host with a server saved as Always is Always too.
   ServerTailscaleRouting _lookupServerOverride(Uri uri) =>
-      _originOverrides[_originKey(uri)] ?? ServerTailscaleRouting.auto;
+      _originOverrides[_originKey(uri)] ??
+      (_hostsWithAlways.contains(_normalizeHost(uri.host))
+          ? ServerTailscaleRouting.always
+          : ServerTailscaleRouting.auto);
 
   bool _isControlPlaneHost(String host) {
     final customControl = _parseServerUri(_config.controlUrl);

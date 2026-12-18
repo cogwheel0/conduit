@@ -61,10 +61,15 @@ pub fn follow(
         return;
     };
     let applied = std::rc::Rc::new(std::cell::RefCell::new(applied));
+    // Lookups answered out of order: only the newest one's answer counts.
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
     cx.observe(&store, move |_, _, cx| {
         let Some(fetching) = fetch(target_url.clone(), cx) else {
             return;
         };
+        let ticket = asked.get() + 1;
+        asked.set(ticket);
+        let asked = asked.clone();
         let applied = applied.clone();
         let target = target_url.clone();
         cx.spawn(
@@ -76,7 +81,7 @@ pub fn follow(
                 let Ok(next) = fetching.await else {
                     return;
                 };
-                if *applied.borrow() == next {
+                if asked.get() != ticket || *applied.borrow() == next {
                     return;
                 }
                 let before = applied.borrow().clone();
@@ -89,7 +94,12 @@ pub fn follow(
                         .raw()
                         .url()
                         .is_ok_and(|url| url.is_empty() || url == "about:blank" || url == target);
-                    if super::loads_first_page_again(before.as_ref(), next.as_ref(), at_start) {
+                    if super::loads_first_page_again(
+                        before.as_ref(),
+                        next.as_ref(),
+                        at_start,
+                        &target,
+                    ) {
                         let _ = webview.raw().load_url(&target);
                     }
                 });

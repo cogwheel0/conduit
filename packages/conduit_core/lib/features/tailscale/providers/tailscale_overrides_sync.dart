@@ -99,9 +99,11 @@ final class _SavedListRetries {
   static const Duration _longest = Duration(minutes: 5);
 
   /// Whether [saved], [list]'s read, lets requests that name no routing go:
-  /// it is read, or has never held a server set to Always.
+  /// it is read and settled, or has never held a server set to Always. A
+  /// list being read again, or whose new read failed, keeps its last value,
+  /// which may lack a server set to Always just saved.
   bool settled(SavedServerList list, AsyncValue<Object?> saved) {
-    if (saved.hasValue) {
+    if (saved.hasValue && !saved.isLoading && !saved.hasError) {
       _failures.remove(list);
       _timers.remove(list)?.cancel();
       return true;

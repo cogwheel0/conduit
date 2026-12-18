@@ -178,6 +178,41 @@ void main() {
     });
   });
 
+  // CodeRabbit on #1862: with the built-in switch turned off, a tailnet
+  // address set to Automatic is the system Tailscale app's to carry.
+  test('turning the built-in switch off lets what it held go', () {
+    fakeAsync((time) {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.needsLogin,
+          ),
+          configLoaded: true,
+        );
+      final container = ProviderContainer(
+        overrides: [
+          tailscaleRouterProvider.overrideWithValue(router),
+          tailscaleReadyProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      final releases = <int>[];
+      container.listen(tailscaleReleasesProvider, (_, next) {
+        releases.add(next);
+      });
+      time.elapse(Duration.zero);
+
+      router.updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+        configLoaded: true,
+      );
+      time.elapse(Duration.zero);
+      check(releases).length.equals(1);
+    });
+  });
+
   // Capy on #1862, and the maintainer's call: a list that fails to read
   // holds back only while it may hold a server set to Always.
   group('a saved-server list that fails to read', () {
@@ -318,6 +353,67 @@ void main() {
         });
       });
     }
+
+    // CodeRabbit on #1862: a list being read again (after a save, say)
+    // keeps its last value; only a settled read says what it holds now.
+    test('a list read again, or whose new read failed, holds back while it '
+        'may hold an Always server, and not otherwise', () {
+      fakeAsync((time) {
+        for (final holdsAlways in [true, false]) {
+          flag(SavedServerList.openWebUi, holdsAlways: holdsAlways);
+          time.flushMicrotasks();
+          var reads = 0;
+          Completer<List<ServerConfig>>? pending;
+          final router = TailscaleRouter()
+            ..updateState(
+              config: const TailscaleConfig(),
+              status: const TailscaleStatus(),
+              configLoaded: true,
+            );
+          final container = ProviderContainer(
+            overrides: [
+              tailscaleRouterProvider.overrideWithValue(router),
+              serverConfigsProvider.overrideWith((ref) {
+                reads++;
+                return reads == 1
+                    ? Future.value(const <ServerConfig>[])
+                    : (pending = Completer<List<ServerConfig>>()).future;
+              }),
+              libreChatRegistryProvider.overrideWith(_Registry.new),
+              directConnectionProfilesProvider.overrideWith(_Profiles.new),
+              hermesConnectionsProvider.overrideWithValue(const []),
+            ],
+          );
+          container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+          time.elapse(Duration.zero);
+          check(
+            router.decide(own, explicitOverride: ServerTailscaleRouting.auto),
+          ).isA<TailscaleDirectRoute>();
+
+          container.invalidate(serverConfigsProvider);
+          time.elapse(Duration.zero);
+          final whileReading = router.decide(
+            own,
+            explicitOverride: ServerTailscaleRouting.auto,
+          );
+          pending!.completeError(StateError('the store is unreadable'));
+          time.elapse(Duration.zero);
+          final afterFailing = router.decide(
+            own,
+            explicitOverride: ServerTailscaleRouting.auto,
+            waited: true,
+          );
+          if (holdsAlways) {
+            check(whileReading).isA<TailscaleRefusedRoute>();
+            check(afterFailing).isA<TailscaleRefusedRoute>();
+          } else {
+            check(whileReading).isA<TailscaleDirectRoute>();
+            check(afterFailing).isA<TailscaleDirectRoute>();
+          }
+          container.dispose();
+        }
+      });
+    });
 
     test('a list that keeps failing is read again on a lengthening '
         'schedule', () {
