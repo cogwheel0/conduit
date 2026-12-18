@@ -220,31 +220,41 @@ DatabaseOpener _nativeDatabaseAt(String path) =>
 
 /// Holds [owui]'s reads of the model list and empties [runtime]'s cached
 /// list, so the next read of the list asks the server and waits there: the
-/// returned hold lets it go, and [FakeOwuiAuthServer.modelsAsked] says a
-/// read got there.
+/// returned hold lets it go, and [FakeOwuiAuthServer.modelsAsked] says that
+/// read got there. No other read is out when this returns, so the next one
+/// is the caller's.
 ///
 /// A cache write still queued from an earlier load would fill the cache
 /// again after it is emptied, unless a newer load has started: a write
 /// lands only while its load is the newest. So one starts first, held with
-/// the rest.
+/// the rest. Everything else that reads the list is settled before the
+/// hold (mounting the list builds it; a build that finds a cached list may
+/// refresh it), and the build that load's refresh of Direct's models asks
+/// for runs while the cache still answers it.
 Future<Completer<void>> holdModelListAtServer(
   CoreRuntime runtime,
   FakeOwuiAuthServer owui,
 ) async {
+  final container = runtime.container;
+  final models = container.read(modelsProvider.notifier);
+  await readSettled(container, modelsProvider.future);
+  await models.refresh();
+  await readSettled(container, modelsProvider.future);
   final hold = owui.holdModels = Completer<void>();
   owui.modelsAsked = Completer<void>();
-  final superseding = runtime.container.read(modelsProvider.notifier).refresh();
+  final superseding = models.refresh();
   // Last out: the load ends once the hold below is let go.
   addTearDown(() => superseding);
   addTearDown(() {
     if (!hold.isCompleted) hold.complete();
   });
   await owui.modelsAsked.future;
+  await readSettled(container, modelsProvider.future);
   owui.modelsAsked = Completer<void>();
-  await runtime.container
+  await container
       .read(optimizedStorageServiceProvider)
       .saveLocalModels(const []);
-  runtime.container.invalidate(modelsProvider);
+  container.invalidate(modelsProvider);
   return hold;
 }
 
