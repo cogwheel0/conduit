@@ -688,6 +688,9 @@ final class _Gateway implements HttpClientAdapter {
   /// When set, `subscribe` answers only once it completes.
   Future<void>? subscribeHeld;
 
+  /// When set, a `test` op's push reaches the device only once it completes.
+  Future<void>? testDeliveryHeld;
+
   /// The error the plugin answers an `unwatch` with, once [unwatchHeld]
   /// completes.
   String? unwatchError;
@@ -752,7 +755,11 @@ final class _Gateway implements HttpClientAdapter {
     if (body['op'] == 'test') {
       final sid = body['sid'] as String;
       final nonce = body['nonce'] as String;
-      Timer.run(() => platform?.emit(PushTestReceivedEvent(sid, nonce)));
+      void deliver() => platform?.emit(PushTestReceivedEvent(sid, nonce));
+      final held = testDeliveryHeld;
+      held == null
+          ? Timer.run(deliver)
+          : unawaited(held.then((_) => deliver()));
     }
     return ResponseBody.fromString(
       jsonEncode(result),

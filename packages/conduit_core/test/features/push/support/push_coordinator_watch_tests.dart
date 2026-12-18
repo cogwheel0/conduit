@@ -151,6 +151,218 @@ void _hermesWatchClientTests() {
       );
     });
 
+    // Every setup that takes a connection that was on out of on and back
+    // keeps its turns' watches going (the plugin holds them per session); a
+    // first setup, and one that ended failed, send none.
+    test('a connection that was on keeps sending watches through each '
+        're-setup; a first or failed one sends none', () async {
+      const long = PushTimings(
+        testTimeout: Duration(hours: 1),
+        testPollInterval: Duration(milliseconds: 10),
+        releaseWait: Duration(milliseconds: 50),
+      );
+      // A setup started and held in [window]; `test` holds the test push's
+      // delivery (verifying), `subscribe` the subscription (setting up).
+      final cases =
+          <
+            String,
+            (
+              String,
+              PushStatus,
+              Future<void> Function(_Harness, void Function(DateTime)),
+            )
+          >{
+            'a plugin upgrade a turn reads': (
+              'subscribe',
+              PushStatus.settingUp,
+              (h, _) async {
+                h.gateway.pluginVersion = '1.1.1';
+                await h.coordinator.watchHermesSession('conn-1', 'opener');
+              },
+            ),
+            'a renewal on resume': (
+              'subscribe',
+              PushStatus.settingUp,
+              (h, advance) async {
+                advance(DateTime(2026, 12, 20));
+                h.lifecycle.resume();
+              },
+            ),
+            'a forced test': (
+              'test',
+              PushStatus.verifying,
+              (h, _) async {
+                unawaited(h.coordinator.sendTest(_hermes.scope));
+              },
+            ),
+            'a retry': (
+              'test',
+              PushStatus.verifying,
+              (h, _) async {
+                unawaited(h.coordinator.retry(_hermes.scope));
+              },
+            ),
+            'a new token': (
+              'test',
+              PushStatus.verifying,
+              (h, _) async {
+                h.platform.token = 'bb' * 32;
+                h.platform.emit(
+                  PushTokenEvent(
+                    PushDeviceToken(
+                      transport: PushTransport.apns,
+                      token: 'bb' * 32,
+                      app: 'app.test',
+                      env: 'dev',
+                    ),
+                  ),
+                );
+              },
+            ),
+            'its endpoint gone': (
+              'test',
+              PushStatus.verifying,
+              (h, _) async {
+                h.platform.emit(
+                  PushUnregisteredEvent(h.record(_hermes.scope).sid!),
+                );
+              },
+            ),
+          };
+      final sent = <String, bool>{};
+      for (final MapEntry(key: name, value: (hold, window, start))
+          in cases.entries) {
+        var now = DateTime(2026, 12, 17, 9);
+        final h = await _Harness.start(
+          targets: [_hermes],
+          realHermes: true,
+          timings: long,
+          clock: () => now,
+        );
+        // After every row: a pass still sweeping must not meet a disposed one.
+        addTearDown(h.dispose);
+        await h.coordinator.setEnabled(true);
+        final held = Completer<void>();
+        if (hold == 'subscribe') h.gateway.subscribeHeld = held.future;
+        if (hold == 'test') h.gateway.testDeliveryHeld = held.future;
+        // Verifying waits for the test push once the test was sent, its
+        // record no longer verified.
+        final tested = h.gateway.next('test');
+        await start(h, (to) => now = to);
+        await _stateWhere(h, (s) => s.targets[_hermes.scope]!.status == window);
+        if (hold == 'test') {
+          await tested;
+          await pumpEventQueue();
+          check(h.record(_hermes.scope).verifiedAt).isNull();
+        }
+        final watch = h.coordinator.watchHermesSession('conn-1', 'turn');
+        await watch;
+        sent[name] =
+            watch != null &&
+            h.container
+                .read(hermesPushWatchesProvider)
+                .isWatched('conn-1', 'turn');
+        held.complete();
+        await _stateWhere(
+          h,
+          (s) => s.targets[_hermes.scope]!.status == PushStatus.on,
+        );
+      }
+      // A first setup, and one that ended failed.
+      final first = await _Harness.start(targets: [_hermes], realHermes: true);
+      addTearDown(first.dispose);
+      final heldFirst = Completer<void>();
+      first.gateway.subscribeHeld = heldFirst.future;
+      final enabling = first.coordinator.setEnabled(true);
+      await _stateWhere(
+        first,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.settingUp,
+      );
+      sent['a first setup'] =
+          first.coordinator.watchHermesSession('conn-1', 'turn') != null;
+      heldFirst.complete();
+      await enabling;
+      final failed = await _Harness.start(targets: [_hermes], realHermes: true);
+      await failed.coordinator.setEnabled(true);
+      failed.gateway.helloFails = true;
+      await failed.coordinator.sendTest(_hermes.scope);
+      sent['a re-setup that failed'] =
+          failed.coordinator.watchHermesSession('conn-1', 'turn') != null;
+      check(sent).deepEquals({
+        for (final name in cases.keys) name: true,
+        'a first setup': false,
+        'a re-setup that failed': false,
+      });
+    });
+
+    // An accepted watch can always be ended: a call's unwatch goes whatever
+    // setup the connection is in.
+    test("a call's unwatch ends a watch taken while a test push is "
+        'awaited', () async {
+      final h = await _Harness.start(
+        targets: [_hermes],
+        realHermes: true,
+        timings: const PushTimings(
+          testTimeout: Duration(hours: 1),
+          testPollInterval: Duration(milliseconds: 10),
+        ),
+      );
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      final subscribing = Completer<void>();
+      final delivering = Completer<void>();
+      h.gateway
+        ..subscribeHeld = subscribing.future
+        ..testDeliveryHeld = delivering.future;
+      final testing = h.coordinator.sendTest(_hermes.scope);
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.settingUp,
+      );
+      await h.coordinator.watchHermesSession('conn-1', 'typed');
+      check(watches.isWatched('conn-1', 'typed')).isTrue();
+      final tested = h.gateway.next('test');
+      subscribing.complete();
+      await tested;
+      await pumpEventQueue();
+      check(h.status(_hermes.scope)).equals(PushStatus.verifying);
+      check(h.record(_hermes.scope).verifiedAt).isNull();
+      final unwatch = h.coordinator.unwatchHermesSession('conn-1', 'typed');
+      check(unwatch).isNotNull();
+      await unwatch;
+      check(watches.isWatched('conn-1', 'typed')).isFalse();
+      delivering.complete();
+      check(await testing).isTrue();
+    });
+
+    // The plugin may push a reply before a subscription set up again is
+    // live: a turn started meanwhile keeps the app's own alert.
+    test('a turn started while the subscription is set up again does not '
+        'count as watched', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      final held = Completer<void>();
+      h.gateway.subscribeHeld = held.future;
+      final testing = h.coordinator.sendTest(_hermes.scope);
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.settingUp,
+      );
+      await h.coordinator.watchHermesSession('conn-1', 'during');
+      watches.startTurn('conn-1', 'during');
+      held.complete();
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.status == PushStatus.on,
+      );
+      await h.coordinator.watchHermesSession('conn-1', 'after');
+      watches.startTurn('conn-1', 'after');
+      check(watches.watchedForTurn('conn-1', 'during')).isFalse();
+      check(watches.watchedForTurn('conn-1', 'after')).isTrue();
+      check(await testing).isTrue();
+    });
+
     // Waited for only when the plugin will act on it and none is held yet.
     test('a first watch is worth waiting for; a held one is not', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);

@@ -1062,6 +1062,7 @@ class PushCoordinator extends _$PushCoordinator {
       await _saveRecord(scope, record);
     }
 
+    _setUpBegins(scope, subscribed: record.sid != null);
     _setTarget(
       scope,
       (t) => t.copyWith(
@@ -1772,6 +1773,7 @@ class PushCoordinator extends _$PushCoordinator {
     required bool waitForSetup,
   }) async {
     runner.generation++;
+    _setUpEnded(scope);
     _releases++;
     // Until startup's recovery has run, the recorded subscription may be the
     // device's a backup came from, which only that device removes.
@@ -2303,6 +2305,7 @@ class PushCoordinator extends _$PushCoordinator {
     PushServerDiagnostics? diagnostics,
   }) {
     final scope = target.scope;
+    _setUpEnded(scope);
     // About a server an edit has since moved the connection away from.
     if (_target(scope)?.serverIdentity != target.serverIdentity) return;
     final record = _record(scope);

@@ -9,19 +9,51 @@ part of 'push_coordinator.dart';
 /// [HermesWatchClients.versionReadInterval], so an upgraded (or rolled back)
 /// plugin counts from the next turn after Hermes restarts. A read that fails
 /// keeps the version known.
+/// Each coordinator's scopes whose running setup began while push was on for
+/// them, with their Hermes connection ([_setUpBegins]).
+final _setUpsFromOn = Expando<Map<String, String?>>('push setups begun on');
+
 extension on PushCoordinator {
-  /// Whether [scope]'s turns send their watches and unwatches: while push is
-  /// on for it, and while a subscription that was on is set up again (a
-  /// plugin upgrade's new kinds, a renewal). The plugin holds a watch per
-  /// session, not per subscription, so the set-up subscription pushes it.
+  Map<String, String?> get _setUpFromOn => _setUpsFromOn[this] ??= {};
+
+  /// Whether [scope]'s turns send their watches: while push is on for it,
+  /// and through a setup that began while it was on ([_setUpBegins]). The
+  /// plugin holds a watch per session, not per subscription, so the
+  /// subscription set up again pushes it.
   bool _hermesWatchesGo(String scope) {
-    final record = _record(scope);
-    if (record.optedOut) return false;
+    if (_record(scope).optedOut) return false;
     if (_isOn(scope)) return true;
     final status = _status(scope);
     return (status == PushStatus.settingUp || status == PushStatus.verifying) &&
-        record.sid != null &&
-        record.verifiedAt != null;
+        _setUpFromOn.containsKey(scope);
+  }
+
+  /// A setup of [scope] begins. Over the subscription it has ([subscribed]),
+  /// one that begins while push is on keeps its turns' watches going until
+  /// it ends; one that makes a new subscription (the first, or on another
+  /// server) sends none. A setup queued behind one that stopped keeps what
+  /// that one began with. Meanwhile a turn's reply doesn't count as pushed:
+  /// the subscription may not be live as the plugin sends it.
+  void _setUpBegins(String scope, {required bool subscribed}) {
+    if (!subscribed) return _setUpEnded(scope);
+    if (!_isOn(scope)) return;
+    final target = _target(scope);
+    final connectionId = target is HermesPushTarget
+        ? target.connectionId
+        : null;
+    _setUpFromOn[scope] = connectionId;
+    if (connectionId != null) {
+      _hermesWatches.resubscribing(connectionId, on: true);
+    }
+  }
+
+  /// [scope]'s setup ended, or the target was removed or moved.
+  void _setUpEnded(String scope) {
+    if (!_setUpFromOn.containsKey(scope)) return;
+    final connectionId = _setUpFromOn.remove(scope);
+    if (connectionId != null) {
+      _hermesWatches.resubscribing(connectionId, on: false);
+    }
   }
 
   bool _hermesWatchWorthWaiting(
@@ -47,6 +79,7 @@ extension on PushCoordinator {
       current,
       _hermesWatches,
     )) {
+      _setUpEnded(before.scope);
       _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
     }
   }
@@ -157,14 +190,18 @@ String? _version(PushProbe? probe, String? read, String? stored) =>
 
 /// A voice call's turn in a watched session: its reply is heard in the call.
 extension PushCoordinatorHermesUnwatch on PushCoordinator {
-  /// Asks [connectionId]'s Hermes plugin to end [sessionId]'s watch, while
-  /// push is on for the connection (the caller checks it is on at all).
-  /// Answers the request when one was sent ([HermesWatchClients.sendUnwatch]),
-  /// else null. It never throws.
+  /// Asks [connectionId]'s Hermes plugin to end [sessionId]'s watch: one
+  /// this app holds, whatever setup the connection is in, or any while its
+  /// turns send watches. Answers the request when one was sent
+  /// ([HermesWatchClients.sendUnwatch]), else null. It never throws.
   Future<void>? unwatchHermesSession(String connectionId, String sessionId) {
     final scope = PushTarget.hermesScope(connectionId);
     final target = _target(scope);
-    if (target is! HermesPushTarget || !_hermesWatchesGo(scope)) return null;
+    if (target is! HermesPushTarget ||
+        (!_hermesWatches.isWatched(connectionId, sessionId) &&
+            !_hermesWatchesGo(scope))) {
+      return null;
+    }
     return _watchClients
         .sendUnwatch(target, sessionId, _hermesWatches)
         ?.then<void>(
