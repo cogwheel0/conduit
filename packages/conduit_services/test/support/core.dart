@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
@@ -7,6 +8,9 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettingsHostDefaults;
 import 'package:conduit_core/sync/outbox_drainer.dart'
@@ -14,7 +18,8 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+    show ApplyInterceptor, DatabaseConnection, QueryExecutor, QueryInterceptor;
+import 'package:drift/isolate.dart' show DatabaseOpener, DriftIsolate;
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -74,6 +79,9 @@ Future<CoreRuntime> startTestCore(
     return box;
   }
 
+  final opened = databases == null
+      ? _TestDatabases(Directory('${dataDir.path}/db'), interceptDatabase)
+      : null;
   try {
     return await CoreRuntime.start(
       host: CoreHostBindings(
@@ -84,9 +92,7 @@ Future<CoreRuntime> startTestCore(
           attachmentQueue: await open(HiveBoxNames.attachmentQueue),
           metadata: await open(HiveBoxNames.metadata),
         ),
-        databaseOpener:
-            databases ??
-            _TestDatabases(Directory('${dataDir.path}/db'), interceptDatabase),
+        databaseOpener: databases ?? opened!,
         worker: const DaemonWorkerPort(),
         connectivity: connectivity,
         reportNetwork: connectivity.report,
@@ -95,7 +101,12 @@ Future<CoreRuntime> startTestCore(
             outboxDrainGateProvider.overrideWithValue(outboxDrainGate),
           ...overrides,
         ],
-        close: close,
+        // The runtime has closed its databases by now: their files are
+        // left as they stay once each one's isolate has ended.
+        close: () async {
+          await opened?.closed();
+          await close();
+        },
         flushScheduler: flushScheduler,
         postFrameScheduler: postFrameScheduler,
         lifecycle: lifecycle,
@@ -156,18 +167,32 @@ final class TestPaths implements PathsPort {
   Future<Directory> staging() async => _dir('staging');
 }
 
-/// Each account's database in a file of its own, as on the desktop.
+/// Each account's database in a file of its own, as on the desktop, on an
+/// isolate of its own as `NativeDatabase.createInBackground` puts it.
+///
+/// Drift's close returns before that isolate has closed the file: a
+/// transaction still open then (a migration as the database first opens) is
+/// rolled back and its journal deleted afterwards. [closed] completes once
+/// every isolate has ended, so nothing changes the files after it.
 final class _TestDatabases implements DatabaseOpenerPort {
   _TestDatabases(this._directory, this._intercept);
 
   final Directory _directory;
   final QueryInterceptor? Function(String fileName)? _intercept;
+  final List<Future<void>> _ended = <Future<void>>[];
 
   @override
   QueryExecutor open(String serverId) {
     _directory.createSync(recursive: true);
-    final database = NativeDatabase.createInBackground(
-      File('${_directory.path}/$serverId.sqlite'),
+    final path = '${_directory.path}/$serverId.sqlite';
+    final database = DatabaseConnection.delayed(
+      Future.sync(() async {
+        final isolate = await DriftIsolate.spawn(
+          _nativeDatabaseAt(path),
+          isolateSpawn: _spawn,
+        );
+        return isolate.connect(singleClientMode: true);
+      }),
     );
     final interceptor = _intercept?.call(serverId);
     return interceptor == null
@@ -175,9 +200,71 @@ final class _TestDatabases implements DatabaseOpenerPort {
         : database.interceptWith(interceptor);
   }
 
+  /// Registered before the spawn settles, so [closed] waits for an isolate
+  /// still starting. One that fails to start sends no exit message: its
+  /// wait ends at once, and its error reaches drift.
+  Future<Isolate> _spawn<T>(void Function(T) entry, T message) {
+    final ended = ReceivePort();
+    final spawning = Isolate.spawn(entry, message, onExit: ended.sendPort);
+    _ended.add(
+      spawning.then<void>(
+        (_) => ended.first,
+        onError: (Object _) => ended.close(),
+      ),
+    );
+    return spawning;
+  }
+
+  Future<void> closed() => Future.wait(_ended);
+
   @override
   Future<Directory> databaseDirectory() async =>
       _directory..createSync(recursive: true);
+}
+
+/// Opens the database at [path] on the isolate it is sent to: a top-level
+/// function, so the closure carries nothing but the path.
+DatabaseOpener _nativeDatabaseAt(String path) =>
+    () => DatabaseConnection(NativeDatabase(File(path)));
+
+/// Holds [owui]'s reads of the model list and empties [runtime]'s cached
+/// list, so the next read of the list asks the server and waits there: the
+/// returned hold lets it go, and [FakeOwuiAuthServer.modelsAsked] says that
+/// read got there. No other read is out when this returns, so the next one
+/// is the caller's.
+///
+/// A cache write still queued from an earlier load would fill the cache
+/// again after it is emptied, unless a newer load has started: a write
+/// lands only while its load is the newest. So one starts first, held with
+/// the rest. Everything else that reads the list is settled before the
+/// hold (mounting the list builds it; a build that finds a cached list may
+/// refresh it), and the build that load's refresh of Direct's models asks
+/// for runs while the cache still answers it.
+Future<Completer<void>> holdModelListAtServer(
+  CoreRuntime runtime,
+  FakeOwuiAuthServer owui,
+) async {
+  final container = runtime.container;
+  final models = container.read(modelsProvider.notifier);
+  await readSettled(container, modelsProvider.future);
+  await models.refresh();
+  await readSettled(container, modelsProvider.future);
+  final hold = owui.holdModels = Completer<void>();
+  owui.modelsAsked = Completer<void>();
+  final superseding = models.refresh();
+  // Last out: the load ends once the hold below is let go.
+  addTearDown(() => superseding);
+  addTearDown(() {
+    if (!hold.isCompleted) hold.complete();
+  });
+  await owui.modelsAsked.future;
+  await readSettled(container, modelsProvider.future);
+  owui.modelsAsked = Completer<void>();
+  await container
+      .read(optimizedStorageServiceProvider)
+      .saveLocalModels(const []);
+  container.invalidate(modelsProvider);
+  return hold;
 }
 
 /// A data layout that exists nowhere, for a session that never reaches it.
