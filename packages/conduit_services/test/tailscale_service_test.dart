@@ -310,6 +310,41 @@ void main() {
       });
     });
 
+    // CodeRabbit on #1862: the rule after the wait names what goes through
+    // the node then, a tailnet address the node doesn't list included.
+    test('names a tailnet address through a connected node when a list is '
+        'still loading at the end of the wait', () {
+      fakeAsync((time) {
+        start(time);
+        service.configure(const TailscaleConfigPatchDto(enabled: true));
+        time.elapse(Duration.zero);
+        runtime.emitStatus(
+          const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            backendState: 'Running',
+            proxyPort: 50000,
+            proxyUsername: 'u',
+            proxyPassword: 'p',
+          ),
+        );
+        time.elapse(Duration.zero);
+
+        TailscaleWebViewProxyDto? rule;
+        service
+            .webviewProxy(
+              const TailscaleWebViewProxyRequest(
+                targetUrl: 'http://100.64.1.20/',
+              ),
+            )
+            .then((it) => rule = it);
+        time.elapse(const Duration(seconds: 11));
+        check(rule)
+            .isNotNull()
+            .has((it) => it.matchDomains, 'matchDomains')
+            .contains('100.64.1.20');
+      });
+    });
+
     // The maintainer's call on #1862: a list that never loads holds
     // nothing back (#1864).
     test('answers from what it knows when they are still loading at the '

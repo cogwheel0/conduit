@@ -779,6 +779,59 @@ void main() {
           .not((it) => it.contains('100.64.1.5'));
     });
 
+    // CodeRabbit on #1862: one host written two ways is one host, for a
+    // server set to Always on every port and for one saved beside it.
+    final spellings = <String, (String saved, String asked)>{
+      'IPv6, compressed then expanded': (
+        'http://[fd7a:115c:a1e0::20]:8080',
+        'http://[fd7a:115c:a1e0:0:0:0:0:20]:8443/',
+      ),
+      'IPv6, expanded then compressed': (
+        'http://[FD7A:115C:A1E0:0:0:0:0:20]:8080',
+        'http://[fd7a:115c:a1e0::20]:8443/',
+      ),
+      'IPv4, then IPv4-mapped IPv6': (
+        'http://100.64.1.5:8080',
+        'http://[::ffff:100.64.1.5]:8443/',
+      ),
+      'IPv6 with a zone': (
+        'http://[fe80::1]:8080',
+        'http://[fe80::1%25en0]:8443/',
+      ),
+      'a name in capitals with a trailing dot': (
+        'https://AI.Internal.LAN:8080',
+        'https://ai.internal.lan.:8443/',
+      ),
+      'an international name, then its A-label': (
+        'https://bücher.example:8080',
+        'https://xn--bcher-kva.example:8443/',
+      ),
+    };
+    for (final MapEntry(key: kind, value: (saved, asked))
+        in spellings.entries) {
+      test('$kind: another port is Always, a saved one keeps its own, and '
+          'web views name the host once', () {
+        final savedUri = Uri.parse(saved);
+        final directOnly = savedUri.replace(port: 9000).toString();
+        router
+          ..setServerOverrides([
+            (url: saved, routing: ServerTailscaleRouting.always),
+            (url: directOnly, routing: ServerTailscaleRouting.never),
+          ])
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          );
+        final askedUri = Uri.parse(asked);
+
+        check(router.decide(askedUri, waited: true))
+            .isA<TailscaleRefusedRoute>();
+        check(router.decide(askedUri.replace(port: 9000), waited: true))
+            .isA<TailscaleDirectRoute>();
+        check(router.webViewRefusedDomains()).length.equals(1);
+      });
+    }
+
     test('returns direct when disabled, and refuses a tailnet address while '
         'the node needs a login', () {
       router.updateState(

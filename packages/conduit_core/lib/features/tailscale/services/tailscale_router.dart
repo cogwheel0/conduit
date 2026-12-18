@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 export 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -109,18 +110,18 @@ final class TailscaleRouter {
     final hosts = <String>{};
     final addresses = <String>{};
     for (final peer in status.peers) {
-      final host = _normalizeHost(peer.hostName);
+      final host = tailscaleHostKey(peer.hostName);
       if (host.isNotEmpty) hosts.add(host);
-      final dns = _normalizeHost(peer.dnsName);
+      final dns = tailscaleHostKey(peer.dnsName);
       if (dns.isNotEmpty) {
         hosts.add(dns);
         addresses.add(dns);
       }
       for (final ip in peer.tailscaleIps) {
-        final cleanIp = _normalizeHost(ip);
+        final cleanIp = tailscaleHostKey(ip);
         if (cleanIp.isNotEmpty) {
           hosts.add(cleanIp);
-          addresses.add(_canonicalHost(cleanIp));
+          addresses.add(cleanIp);
         }
       }
     }
@@ -156,7 +157,7 @@ final class TailscaleRouter {
       // Web view rules name hosts, not ports: on a host shared by an
       // Always server and a Direct only one, Always wins (#1860), so a web
       // view refuses both their pages while the node is not ready.
-      final host = _normalizeHost(uri.host);
+      final host = tailscaleHostKey(uri.host);
       if (_hostOverrides[host] != ServerTailscaleRouting.always) {
         _hostOverrides[host] = entry.routing;
       }
@@ -201,11 +202,17 @@ final class TailscaleRouter {
   /// overrides known so far: a list that never loads, or failed, holds
   /// nothing back, so a server set to Always in it is not known here
   /// (#1864).
+  ///
+  /// [waited] defaults to whether the request is opening after its wait
+  /// (the waiting client opens it so), so every rule it is asked through,
+  /// a caller's own included, decides it as waited for. A caller that ran
+  /// its own wait says so.
   TailscaleRouteDecision decide(
     Uri uri, {
     ServerTailscaleRouting? explicitOverride,
-    bool waited = false,
+    bool? waited,
   }) {
+    final hasWaited = waited ?? Zone.current[_waitedZoneKey] == true;
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'http' &&
         scheme != 'https' &&
@@ -214,7 +221,7 @@ final class TailscaleRouter {
       return const TailscaleDirectRoute();
     }
 
-    final host = _normalizeHost(uri.host);
+    final host = tailscaleHostKey(uri.host);
     if (host.isEmpty || isLoopbackHost(host)) {
       return const TailscaleDirectRoute();
     }
@@ -229,7 +236,7 @@ final class TailscaleRouter {
             explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
         : null;
-    if (explicit == null && !_overridesLoaded && !waited) {
+    if (explicit == null && !_overridesLoaded && !hasWaited) {
       return const TailscaleRefusedRoute(
         TailscaleRefusalReason.starting,
         pending: true,
@@ -250,7 +257,7 @@ final class TailscaleRouter {
     )) {
       needsNode = false;
     } else if (!_switchKnown) {
-      if (!waited) {
+      if (!hasWaited) {
         return const TailscaleRefusedRoute(
           TailscaleRefusalReason.starting,
           pending: true,
@@ -271,7 +278,7 @@ final class TailscaleRouter {
     final reason = _notReadyReason();
     return TailscaleRefusedRoute(
       reason,
-      pending: !waited && reason == TailscaleRefusalReason.starting,
+      pending: !hasWaited && reason == TailscaleRefusalReason.starting,
     );
   }
 
@@ -297,7 +304,7 @@ final class TailscaleRouter {
   TailscaleRouteDecision peerDecision(Uri uri) {
     final decision = decide(uri);
     if (decision is! TailscaleProxyRoute) return decision;
-    if (_peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host))) ||
+    if (_peerAddresses.contains(tailscaleHostKey(uri.host)) ||
         _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
       return decision;
     }
@@ -307,7 +314,7 @@ final class TailscaleRouter {
   /// Whether [uri] names a device the node lists, by MagicDNS name or
   /// Tailscale address: one the node resolves itself.
   bool isTailnetPeer(Uri uri) =>
-      _peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)));
+      _peerAddresses.contains(tailscaleHostKey(uri.host));
 
   /// The proxy route [peerDecision] gives [uri], or null.
   TailscaleProxyRoute? peerRoute(Uri uri) {
@@ -322,11 +329,7 @@ final class TailscaleRouter {
     ServerTailscaleRouting? explicitOverride,
     Map<String, String>? environment,
   }) {
-    final decision = decide(
-      uri,
-      explicitOverride: explicitOverride,
-      waited: Zone.current[_waitedZoneKey] == true,
-    );
+    final decision = decide(uri, explicitOverride: explicitOverride);
     switch (decision) {
       case TailscaleProxyRoute():
         witnessedThrough();
@@ -353,7 +356,7 @@ final class TailscaleRouter {
   ) {
     if (!_status.hasProxyReady) return null;
     if (port != null && port != _status.proxyPort) return null;
-    final cleanHost = _normalizeHost(host);
+    final cleanHost = tailscaleHostKey(host);
     if (cleanHost != '127.0.0.1' && cleanHost != 'localhost') return null;
     return (username: _status.proxyUsername!, password: _status.proxyPassword!);
   }
@@ -361,18 +364,18 @@ final class TailscaleRouter {
   /// Domains that WebViews should match for Tailscale proxying in smart mode.
   List<String> webViewMatchDomains() {
     final domains = <String>{'*.ts.net'};
-    final suffix = _normalizeHost(_status.magicDnsSuffix ?? '');
+    final suffix = tailscaleHostKey(_status.magicDnsSuffix ?? '');
     if (suffix.isNotEmpty) {
       domains.add(suffix);
       domains.add('*.$suffix');
     }
     for (final peer in _status.peers) {
-      final dns = _normalizeHost(peer.dnsName);
+      final dns = tailscaleHostKey(peer.dnsName);
       if (dns.isNotEmpty) domains.add(dns);
-      final host = _normalizeHost(peer.hostName);
+      final host = tailscaleHostKey(peer.hostName);
       if (host.isNotEmpty) domains.add(host);
       for (final ip in peer.tailscaleIps) {
-        final clean = _normalizeHost(ip);
+        final clean = tailscaleHostKey(ip);
         if (clean.isNotEmpty) domains.add(clean);
       }
     }
@@ -444,7 +447,7 @@ final class TailscaleRouter {
     final excluded = <String>{'localhost', '127.0.0.1', '::1'};
     final controlUri = _parseServerUri(_config.controlUrl);
     if (controlUri != null && controlUri.host.isNotEmpty) {
-      excluded.add(_normalizeHost(controlUri.host));
+      excluded.add(tailscaleHostKey(controlUri.host));
     } else {
       excluded.add('*.tailscale.com');
       excluded.add('*.tailscale.io');
@@ -467,7 +470,7 @@ final class TailscaleRouter {
     final origin = _originKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;
     if (_savedOrigins.contains(origin)) return ServerTailscaleRouting.auto;
-    return _hostsWithAlways.contains(_normalizeHost(uri.host))
+    return _hostsWithAlways.contains(tailscaleHostKey(uri.host))
         ? ServerTailscaleRouting.always
         : ServerTailscaleRouting.auto;
   }
@@ -475,7 +478,7 @@ final class TailscaleRouter {
   bool _isControlPlaneHost(String host) {
     final customControl = _parseServerUri(_config.controlUrl);
     if (customControl != null && customControl.host.isNotEmpty) {
-      return host == _normalizeHost(customControl.host);
+      return host == tailscaleHostKey(customControl.host);
     }
     return host == 'controlplane.tailscale.com' ||
         host.endsWith('.tailscale.com') ||
@@ -491,11 +494,11 @@ final class TailscaleRouter {
     String? magicDnsSuffix,
     Set<String> knownPeerHosts = const <String>{},
   }) {
-    final host = _normalizeHost(rawHost);
+    final host = tailscaleHostKey(rawHost);
     if (host.isEmpty) return false;
     if (host == 'ts.net' || host.endsWith('.ts.net')) return true;
 
-    final suffix = _normalizeHost(magicDnsSuffix ?? '');
+    final suffix = tailscaleHostKey(magicDnsSuffix ?? '');
     if (suffix.isNotEmpty && (host == suffix || host.endsWith('.$suffix'))) {
       return true;
     }
@@ -507,7 +510,7 @@ final class TailscaleRouter {
 
   /// RFC 6598 CGNAT range (`100.64.0.0/10`) used by Tailscale IPv4 addresses.
   static bool isTailscaleIpv4(String rawHost) {
-    final addr = InternetAddress.tryParse(_stripBrackets(rawHost));
+    final addr = InternetAddress.tryParse(tailscaleHostKey(rawHost));
     if (addr == null || addr.type != InternetAddressType.IPv4) return false;
     final bytes = addr.rawAddress;
     if (bytes.length != 4) return false;
@@ -516,7 +519,7 @@ final class TailscaleRouter {
 
   /// Tailscale IPv6 ULA range (`fd7a:115c:a1e0::/48`).
   static bool isTailscaleIpv6(String rawHost) {
-    final addr = InternetAddress.tryParse(_stripBrackets(rawHost));
+    final addr = InternetAddress.tryParse(tailscaleHostKey(rawHost));
     if (addr == null || addr.type != InternetAddressType.IPv6) return false;
     final bytes = addr.rawAddress;
     if (bytes.length != 16) return false;
@@ -529,7 +532,7 @@ final class TailscaleRouter {
   }
 
   static bool isLoopbackHost(String rawHost) {
-    final host = _normalizeHost(rawHost);
+    final host = tailscaleHostKey(rawHost);
     if (host == 'localhost' ||
         host.endsWith('.localhost') ||
         host == '127.0.0.1' ||
@@ -809,28 +812,6 @@ final class _NodeWaitingHttpClient implements HttpClient {
   }
 }
 
-String _normalizeHost(String raw) {
-  var value = _stripBrackets(raw.trim().toLowerCase());
-  while (value.endsWith('.')) {
-    value = value.substring(0, value.length - 1);
-  }
-  return value;
-}
-
-/// [host] with an IP address in its canonical text form.
-String _canonicalHost(String host) {
-  final address = InternetAddress.tryParse(host);
-  if (address == null) return host;
-  return InternetAddress.fromRawAddress(address.rawAddress).address;
-}
-
-String _stripBrackets(String value) {
-  if (value.startsWith('[') && value.endsWith(']')) {
-    return value.substring(1, value.length - 1);
-  }
-  return value;
-}
-
 Uri? _parseServerUri(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return null;
@@ -849,7 +830,7 @@ String _originKey(Uri uri) {
     'wss' => 'https',
     _ => scheme,
   };
-  final host = _canonicalHost(_normalizeHost(uri.host));
+  final host = tailscaleHostKey(uri.host);
   final port = uri.hasPort
       ? uri.port
       : (normalizedScheme == 'https' ? 443 : 80);

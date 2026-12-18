@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'support/null_sink.dart';
@@ -868,6 +869,38 @@ void main() {
         MediaKind.image,
       );
       expect(got.bytes, _png);
+    });
+
+    // CodeRabbit on #1862: once a request has waited for saved-server lists
+    // still loading, it goes on the routes known then; a picture too.
+    test('a picture asked for while a saved-server list loads goes once the '
+        'wait is over', () {
+      fakeAsync((time) {
+        tailscale.setServerOverrides(const [], complete: false);
+        final looked = <String>[];
+        final media = MediaService(
+          tailscale: tailscale,
+          lookup: (host) async {
+            looked.add(host);
+            throw const SocketException('test stops here');
+          },
+        );
+        Object? failure;
+        HttpOverrides.runZoned(
+          () => media
+              .fetch('http://pictures.example.org/tide.png', MediaKind.image)
+              .then<void>((_) {}, onError: (Object e) => failure = e),
+          createHttpClient: TailscaleHttpOverrides(router: tailscale)
+              .createHttpClient,
+        );
+        time.elapse(const Duration(seconds: 9));
+        expect(looked, isEmpty);
+        time.elapse(const Duration(seconds: 2));
+        expect(looked, ['pictures.example.org']);
+        expect(failure, isNot(isA<TailscaleRouteRefused>()));
+        media.close();
+        time.flushMicrotasks();
+      });
     });
 
     // #1860: never the ordinary network instead.

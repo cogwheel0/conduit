@@ -148,7 +148,7 @@ final class TailscaleService {
     final targetProxied =
         targetUri != null &&
         targetUri.host.isNotEmpty &&
-        router.decide(targetUri) is TailscaleProxyRoute;
+        router.decide(targetUri, waited: true) is TailscaleProxyRoute;
 
     final excluded = <String>{
       'localhost',
