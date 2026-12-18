@@ -465,7 +465,18 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
       body: Column(
         children: [
           Expanded(
-            child: !ready
+            child: preview.unavailable
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Spacing.lg),
+                      child: Text(
+                        l10n.terminalPortPreviewLoadFailed,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: theme.textSecondary),
+                      ),
+                    ),
+                  )
+                : !ready
                 ? const Center(child: AdaptiveProgressIndicator())
                 : Stack(
                     children: [

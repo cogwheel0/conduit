@@ -52,6 +52,7 @@ void main() {
   }) => TerminalPortPreview(
     port: 5173,
     terminalBaseUri: base,
+    routes: TerminalPreviewRoute.values.toSet(),
     bearerToken: 'jwt',
     openSession: openSession,
     closeSession: (session) async => closed.add(session),
@@ -479,6 +480,7 @@ void main() {
         TerminalPortPreview(
           port: 5173,
           terminalBaseUri: Uri.parse('https://owui.test/api/v1/terminals/t1'),
+          routes: TerminalPreviewRoute.values.toSet(),
           openSession: () async =>
               const TerminalBrowserSession(id: 'sid', token: 'tok'),
           proxyCookies: const {'CF_Authorization': 'cf'},

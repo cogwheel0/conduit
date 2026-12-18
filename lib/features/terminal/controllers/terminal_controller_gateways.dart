@@ -70,7 +70,11 @@ final class DefaultTerminalBrowserPlatformGateway
   Future<bool> openPort(TerminalPortPreview preview) {
     final show = showPreview;
     if (show != null && isWebViewSupported) return show(preview);
-    final uri = preview.proxyNavigator().pageUri(preview.startUri);
+    // Without the app's own preview only the port proxy can show it, and
+    // only where the preview allows it.
+    final navigator = preview.proxyNavigator();
+    if (navigator == null) return Future.value(false);
+    final uri = navigator.pageUri(preview.startUri);
     final token = preview.bearerToken?.trim();
     return launchUrl(
       uri,

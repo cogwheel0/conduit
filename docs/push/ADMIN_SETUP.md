@@ -26,8 +26,9 @@ It sends a notification when:
 | A scheduled task fails | The same people, under the same switch. The notification names the task and says it failed; the error stays on the server. Version 1.4.0 or newer of the function. |
 | A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. Version 1.5.0 or newer of the function. |
 
-An account archived on Open WebUI 0.14.1 gets none of them: version 1.5.1 or
-newer of the function.
+An account archived on Open WebUI 0.14.1 gets none of them from then on, read
+again as each notification leaves (one already sent is not recalled): version
+1.5.1 or newer of the function.
 
 The server always sends. The device decides whether to show a notification: it
 stays quiet while Conduit is open on that chat, and it never shows the same

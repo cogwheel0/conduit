@@ -516,57 +516,32 @@ class TerminalBrowserController with TerminalChangeNotifier {
   }
 
   /// Whether the app shows the selected terminal's ports in its own web
-  /// view; otherwise they are listed only.
-  ///
-  /// | Terminal                                  | iOS    | Android |
-  /// |-------------------------------------------|--------|---------|
-  /// | Open WebUI machine, 0.14.1 and later      | listed | listed  |
-  /// | Open WebUI 0.13.0-0.14.0, browser session | opens  | opens   |
-  /// | Open WebUI 0.13.0-0.14.0, no browser      | opens  | listed  |
-  /// | Open WebUI before 0.13.0, or unknown      | opens  | listed  |
-  /// | Direct terminal on another host           | opens  | opens   |
-  /// | Direct terminal on an Open WebUI host     | opens  | listed  |
-  ///
-  /// Every row but the session one shows the page through a port proxy,
-  /// top-level and with its scripts on. For Open WebUI's own machines that
-  /// page runs at the server's own address. Android's web view shares one
-  /// cookie and storage jar with single sign-on, whose `token` cookie (not
-  /// HttpOnly) and `localStorage.token` the page could then read or use; a
-  /// direct terminal on the same host name as an Open WebUI server gets
-  /// that cookie too, as cookies are kept per host and not per port.
-  /// iOS gives each preview a store of its own, so nothing of the
-  /// account's is there, and a sign-in proxy's cookies are only seeded
-  /// into a session's sandboxed pages, which cannot read them. A browser
-  /// session's pages carry only a signed ticket for that session. From
-  /// 0.14.1 the server has no sessions, and a sign-in proxy's cookies
-  /// would reach a proxied page only where it could read them, so neither
-  /// phone opens those. The Mac shows every port from its own address with
-  /// the credentials added outside the page, and is not ruled here.
+  /// view; otherwise they are listed only ([terminalPreviewRoutes]).
   bool get canOpenPorts {
     final server = _selectedServer;
-    if (server == null) return false;
-    final shared = _platformGateway.previewSharesAppStore;
-    if (server.isDirect) {
-      return !shared ||
-          !_gateway.openWebUiHosts.contains(server.baseUrl.host.toLowerCase());
-    }
-    if (_gateway.systemTerminalLiveFeatures &&
-        !_gateway.systemTerminalBrowserFrames) {
-      return false;
-    }
-    if (!shared) return true;
-    return _gateway.systemTerminalBrowserFrames &&
-        _featuresFor(server, _gateway.sessionScopeId)?.browser == true;
+    return server != null && _routes(server).isNotEmpty;
   }
 
-  /// Shows [port] in the app's preview. A terminal that opens browser
-  /// sessions shows it through one, for Open WebUI's own terminals only on
-  /// a server that relays them (0.13.0 until 0.14.1); any other shows it
-  /// through the port proxy, as before. The proxy needs the terminal's
-  /// credential, Open WebUI's token or a direct terminal's key, which goes
-  /// only with the page loads the app makes.
+  Set<TerminalPreviewRoute> _routes(TerminalServerInfo server) =>
+      terminalPreviewRoutes(
+        isDirect: server.isDirect,
+        sharesAppStore: _platformGateway.previewSharesAppStore,
+        onOpenWebUiHost: _gateway.openWebUiHosts.contains(
+          server.baseUrl.host.toLowerCase(),
+        ),
+        liveFeatures: _gateway.systemTerminalLiveFeatures,
+        browserFrames: _gateway.systemTerminalBrowserFrames,
+        browserFeature:
+            _featuresFor(server, _gateway.sessionScopeId)?.browser == true,
+      );
+
+  /// Shows [port] in the app's preview, by the routes the terminal allows
+  /// ([terminalPreviewRoutes]): a browser session first where it may open
+  /// one, and the port proxy where that is allowed too. The proxy needs the
+  /// terminal's credential, Open WebUI's token or a direct terminal's key,
+  /// which goes only with the page loads the app makes.
   Future<void> openPort(TerminalListeningPort port) async {
-    if (_disposed || !canOpenPorts) {
+    if (_disposed) {
       return;
     }
     final service = _gateway.service;
@@ -574,30 +549,27 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (service == null || server == null) {
       return;
     }
+    final routes = _routes(server);
+    if (routes.isEmpty) {
+      return;
+    }
 
     final sessionScopeId = _gateway.sessionScopeId;
-    final sessions =
-        _featuresFor(server, sessionScopeId)?.browser == true &&
-        (server.isDirect || _gateway.systemTerminalBrowserFrames);
     final preview = TerminalPortPreview(
       port: port.port,
       terminalBaseUri: server.baseUrl,
+      routes: routes,
       bearerToken: service.authTokenForServer(server),
       proxyCookies: service.proxyCookiesForServer(server),
-      openSession: sessions
-          ? () => service.createBrowserSession(
-              server,
-              url: 'http://localhost:${port.port}/',
-              sessionScopeId: sessionScopeId,
-            )
-          : null,
-      closeSession: sessions
-          ? (session) => _sessionCloser(service, server).closeBrowserSession(
-              server,
-              session.id,
-              sessionScopeId: sessionScopeId,
-            )
-          : null,
+      openSession: () => service.createBrowserSession(
+        server,
+        url: 'http://localhost:${port.port}/',
+        sessionScopeId: sessionScopeId,
+      ),
+      closeSession: (session) => _sessionCloser(
+        service,
+        server,
+      ).closeBrowserSession(server, session.id, sessionScopeId: sessionScopeId),
     );
     final launched = await _platformGateway.openPort(preview);
     if (!launched) {

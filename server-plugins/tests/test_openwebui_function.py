@@ -92,6 +92,8 @@ class World:
         self.encrypted = set()
         self.names = {}
         self.archived = set()
+        # Called after each read of users, as an account archived meanwhile.
+        self.after_user_read = None
         self.channels = {}
         self.members = {}
         self.messages = {}
@@ -206,11 +208,14 @@ def _install(monkeypatch, world, real_aiohttp=False):
     class Users:
         async def get_user_by_id(self, id, db=None):
             check("get_user")
-            return SimpleNamespace(
+            user = SimpleNamespace(
                 id=id,
                 name=world.names.get(id, id),
                 archived_at=1767225600 if id in world.archived else None,
             )
+            if world.after_user_read:
+                world.after_user_read()
+            return user
 
         async def get_users_by_user_ids(self, user_ids, db=None):
             check("get_users")
@@ -228,6 +233,8 @@ def _install(monkeypatch, world, real_aiohttp=False):
                         archived_at=1767225600 if uid in world.archived else None,
                     )
                 )
+            if world.after_user_read:
+                world.after_user_read()
             return users
 
     class Channels:
@@ -710,6 +717,33 @@ def test_an_archived_account_gets_no_reply_task_or_calendar_push(world, fn):
     world.archived.discard("u1")
     dispatch(fn, **alerted())
     assert len(world.posts) == 1
+
+
+def test_an_account_archived_while_its_push_waits_to_send_gets_none(world, fn):
+    # Sends wait their turn (16 at a time, each up to timeout_s), so the
+    # account is read again when its first send gets one.
+    phone = Device()
+    automation_world(world, phone, events=("reply",))
+    world.after_user_read = lambda: world.archived.add("u1")
+    dispatch(fn, **finished(req=request("Conduit/2.4.1 (iOS)")))
+    assert world.posts == []
+    assert world.writes == []
+
+    # In a channel: one archived after the bulk read is left out; another
+    # still gets it.
+    world.archived.clear()
+    devices = channel_world(world)
+    world.after_user_read = lambda: world.archived.add("c")
+    dispatch(fn, **posted(world))
+    assert [post.url for post in world.posts] == [devices["b"].endpoint]
+
+    # An account that cannot be read again gets nothing.
+    world.posts.clear()
+    world.archived.clear()
+    world.after_user_read = None
+    world.fail.add("get_user")
+    dispatch(fn, **posted(world))
+    assert world.posts == []
 
 
 def test_a_calendar_alert_needs_its_event_start_and_owner(world, fn):

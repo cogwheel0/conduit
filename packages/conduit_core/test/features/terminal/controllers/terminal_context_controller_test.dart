@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_browser_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_context_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
+import 'package:conduit_core/features/terminal/controllers/terminal_port_preview_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_session_controller.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
@@ -898,7 +899,7 @@ void main() {
       // the app makes, as Open WebUI's token does for its own terminals.
       check(preview.bearerToken).equals('key');
       check(
-        preview.proxyNavigator().headers,
+        preview.proxyNavigator()!.headers,
       ).deepEquals({'Authorization': 'Bearer key'});
     });
 
@@ -1006,31 +1007,60 @@ void main() {
       );
       const browser = TerminalServerFeatures(browser: true);
       const noBrowser = TerminalServerFeatures(events: true);
-      // (name, terminal, live features, browser frames, its features, iOS,
-      // Android)
+      // (name, terminal, live features, browser frames, its features, then
+      // on iOS and on Android: listed, or what shows the page once a browser
+      // session cannot be opened, the port proxy or nothing)
       final cells = [
-        ('Open WebUI 0.14.1', server, true, false, browser, false, false),
-        ('0.13 to 0.14.0, sessions', server, true, true, browser, true, true),
+        ('Open WebUI 0.14.1', server, true, false, browser, 'listed', 'listed'),
+        (
+          '0.13 to 0.14.0, sessions',
+          server,
+          true,
+          true,
+          browser,
+          'proxy',
+          'none',
+        ),
         (
           '0.13 to 0.14.0, no browser',
           server,
           true,
           true,
           noBrowser,
+          'proxy',
+          'listed',
+        ),
+        ('older or unknown', server, false, false, browser, 'proxy', 'listed'),
+        ('direct elsewhere', direct, true, false, browser, 'proxy', 'proxy'),
+        (
+          'direct on its host',
+          sameHost,
           true,
           false,
+          browser,
+          'proxy',
+          'listed',
         ),
-        ('older or unknown', server, false, false, browser, true, false),
-        ('direct elsewhere', direct, true, false, browser, true, true),
-        ('direct on its host', sameHost, true, false, browser, true, false),
       ];
       for (final (name, terminal, live, frames, features, ios, android)
           in cells) {
-        for (final (platform, sharesStore, opens) in [
+        for (final (platform, sharesStore, outcome) in [
           ('iOS', false, ios),
           ('Android', true, android),
         ]) {
-          final gateway = _FakeTerminalGateway(service: _MockTerminalService())
+          final because = '$name on $platform';
+          final service = _MockTerminalService();
+          when(() => service.authTokenForServer(terminal)).thenReturn('jwt');
+          when(() => service.proxyCookiesForServer(terminal)).thenReturn({});
+          // Every session fails to open: at the terminal's tab limit, say.
+          when(
+            () => service.createBrowserSession(
+              terminal,
+              url: any(named: 'url'),
+              sessionScopeId: any(named: 'sessionScopeId'),
+            ),
+          ).thenThrow(StateError('no more browser tabs'));
+          final gateway = _FakeTerminalGateway(service: service)
             ..selectedTerminalId = terminal.selectionId
             ..selectedServer = terminal
             ..systemTerminalLiveFeatures = live
@@ -1041,14 +1071,29 @@ void main() {
           harness.browser.setFeatures(terminal, 'scope', features);
 
           check(
-            because: '$name on $platform',
+            because: because,
             harness.browser.canOpenPorts,
-          ).equals(opens);
-          if (!opens) {
-            await harness.browser.openPort(
-              const TerminalListeningPort(port: 5173),
+          ).equals(outcome != 'listed');
+          await harness.browser.openPort(
+            const TerminalListeningPort(port: 5173),
+          );
+          if (outcome == 'listed') {
+            check(because: because, harness.platform.previews).isEmpty();
+          } else {
+            final page = TerminalPortPreviewController(
+              harness.platform.previews.single,
             );
-            check(because: name, harness.platform.previews).isEmpty();
+            await page.start();
+            if (outcome == 'proxy') {
+              check(
+                because: because,
+                page.navigator?.usesSession,
+              ).equals(false);
+            } else {
+              check(because: because, page.navigator).isNull();
+              check(because: because, page.unavailable).isTrue();
+            }
+            page.dispose();
           }
           harness.dispose();
         }

@@ -1501,7 +1501,21 @@ class Event:
         sessions: _Sessions,
         notes: Optional[Dict[str, Dict[str, Any]]],
     ) -> None:
-        results = await asyncio.gather(*(self._send(sessions, sub, note, valves) for sub, note in jobs))
+        # A send can wait its turn for a while (SEND_CONCURRENCY at a time, each
+        # up to timeout_s), so the account is read again when its first send
+        # gets one, and its other devices go by the same answer.
+        checked: List[Any] = []
+
+        async def still_eligible() -> bool:
+            if not checked:
+                checked.append(asyncio.ensure_future(_eligible(user_id)))
+            return await checked[0]
+
+        results = await asyncio.gather(
+            *(self._send(sessions, sub, note, valves, still_eligible) for sub, note in jobs)
+        )
+        if any(err == "archived" for _, err in results):
+            return
         now = int(time.time())
         statuses = dict(notes or {})
         dead: Set[Tuple[str, str]] = set()
@@ -1518,10 +1532,12 @@ class Event:
         await self._commit(function_id, user_id, valves, statuses, dead)
 
     async def _send(
-        self, sessions: _Sessions, sub: _Subscription, note: Dict[str, Any], valves: Any
+        self, sessions: _Sessions, sub: _Subscription, note: Dict[str, Any], valves: Any, eligible: Any
     ) -> Tuple[Optional[int], Optional[str]]:
         """Encrypts and posts one notification. Returns (HTTP status, error category)."""
         async with self._semaphore:
+            if not await eligible():
+                return None, "archived"
             try:
                 trusted = self._trusted(sub, valves)
                 if not trusted and not await self._endpoint_is_public(sub.endpoint):
