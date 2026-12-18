@@ -821,6 +821,32 @@ void main() {
       expect(seen, isEmpty);
     });
 
+    // CodeRabbit on #1862: the node reaches what it is asked, unvetted; a
+    // link names any port on another account's server.
+    test('another account\'s server saved as Always is not fetched through '
+        'the node, nor direct', () async {
+      tailscale.setServerOverrides([
+        (url: 'http://notes.internal.lan', routing: ServerTailscaleRouting.always),
+      ]);
+      final media = MediaService(
+        tailscale: tailscale,
+        ownServer: () async => Uri.parse('http://ai.internal.lan/'),
+        lookup: (host) async => [InternetAddress.loopbackIPv4],
+      );
+      addTearDown(media.close);
+      for (final url in [
+        'http://notes.internal.lan/tide.png',
+        'http://notes.internal.lan:22/tide.png',
+      ]) {
+        await expectLater(
+          media.fetch(url, MediaKind.image),
+          throwsA(_failure(MediaFailure.refused)),
+          reason: url,
+        );
+      }
+      expect(seen, isEmpty);
+    });
+
     test('the account\'s own server takes the route the app reaches it by',
         () async {
       tailscale.setServerOverrides([

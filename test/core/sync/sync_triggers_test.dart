@@ -111,10 +111,6 @@ final class _RecordingPrimarySync implements PrimarySync {
   Future<void> drainOutbox() async => drains.add('primary:outbox');
 
   @override
-  Future<void> drainAfterTailscaleReady() async =>
-      drains.add('primary:tailscale');
-
-  @override
   Future<void> reconcileNow() async {}
 
   @override

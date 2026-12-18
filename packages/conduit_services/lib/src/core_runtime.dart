@@ -49,6 +49,7 @@ import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show readAloudLiveDeviceSpeechProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/sync/tailscale_release_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show syncApiClientProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -584,12 +585,8 @@ void holdCoreSession(ProviderContainer container) {
 }
 
 Future<void> _afterTailscaleReady(ProviderContainer container) async {
-  final sync = container.read(syncEngineProvider.notifier);
   try {
-    await Future.wait([
-      sync.requestPull(reason: 'tailscale-ready'),
-      sync.drainAfterTailscaleReady(),
-    ]);
+    await syncAfterTailscaleRelease(container.read);
   } on Object catch (error) {
     DebugLogger.error(
       'tailscale-ready-sync-failed',

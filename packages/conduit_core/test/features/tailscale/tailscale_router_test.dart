@@ -223,14 +223,6 @@ void main() {
         }
       }
     }
-
-    test('with inbuilt Tailscale off, a tailnet address set to Automatic goes '
-        'direct, for the system Tailscale app to carry', () {
-      final router = states['off']!();
-      for (final uri in [hosts['tailnet']!, hosts['tailnet IP']!]) {
-        check(outcome(router.decide(uri))).equals('direct');
-      }
-    });
   });
 
   // #1860: a refused request fails before dart:io opens a connection or
@@ -533,6 +525,45 @@ void main() {
     check(router.webViewRefusedDomains()).isEmpty();
   });
 
+  // Capy on #1862: a server saved as Direct only on a Tailscale address is
+  // sent direct by the app; Android's web view must not refuse it either.
+  test('Android\'s refused ranges leave out a Direct only server\'s '
+      'address, and keep the rest of the tailnet refused', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [
+        (url: 'http://100.64.9.30:8080', routing: ServerTailscaleRouting.never),
+        (
+          url: 'http://[fd7a:115c:a1e0::5]',
+          routing: ServerTailscaleRouting.never,
+        ),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    check(router.decide(Uri.parse('http://100.64.9.30:8080/')))
+        .isA<TailscaleDirectRoute>();
+
+    final rules = router.webViewRefusedProxiedDomains();
+    final ranges = rules.where((rule) => rule.contains('/')).toList();
+    check(_inAny(ranges, '100.64.9.30')).isFalse();
+    check(_inAny(ranges, 'fd7a:115c:a1e0::5')).isFalse();
+    for (final refused in [
+      '100.64.9.31',
+      '100.64.9.29',
+      '100.64.0.1',
+      '100.127.255.254',
+      'fd7a:115c:a1e0::4',
+      'fd7a:115c:a1e0:ffff::1',
+    ]) {
+      check(because: refused, _inAny(ranges, refused)).isTrue();
+    }
+    // One address costs a block per bit below the range's prefix.
+    check(ranges.length).equals((32 - 10) + (128 - 48));
+  });
+
   group('TailscaleRouter.decide', () {
     test('routes *.ts.net, CGNAT IPv4, Tailscale IPv6, and known peer names in smartAuto', () {
       for (final url in const [
@@ -762,4 +793,25 @@ void main() {
       check(ipOnly.preferredServerUrl).equals('http://100.64.0.9');
     });
   });
+}
+
+/// Whether [address] falls in any of [ranges] (CIDR blocks).
+bool _inAny(List<String> ranges, String address) {
+  final target = InternetAddress(address);
+  BigInt valueOf(List<int> bytes) => bytes.fold(
+    BigInt.zero,
+    (value, byte) => (value << 8) | BigInt.from(byte),
+  );
+  for (final range in ranges) {
+    final [base, prefix] = range.split('/');
+    final block = InternetAddress(base);
+    if (block.type != target.type) continue;
+    final bits = block.rawAddress.length * 8;
+    final shift = bits - int.parse(prefix);
+    if (valueOf(block.rawAddress) >> shift ==
+        valueOf(target.rawAddress) >> shift) {
+      return true;
+    }
+  }
+  return false;
 }

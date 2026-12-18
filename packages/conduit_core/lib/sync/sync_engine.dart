@@ -511,7 +511,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
   /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
   /// nothing else's delay is cut short.
-  @override
   Future<void> drainAfterTailscaleReady() => _whileOpen(() async {
     if (!_refreshBoundDependencies()) return;
     if (_inert) return;

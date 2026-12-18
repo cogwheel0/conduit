@@ -134,6 +134,31 @@ void main() {
       });
     }
 
+    // CodeRabbit on #1862: a refused read the service shrugged off, then a
+    // save that reached the server and failed there.
+    test('keeps its own code when a later request went out', () async {
+      final call = withTailscaleRefusals(() async {
+        try {
+          router.findProxyForUri(
+            server,
+            explicitOverride: ServerTailscaleRouting.always,
+          );
+        } on TailscaleRouteRefused {
+          // Swallowed: the call carries on without it.
+        }
+        router.findProxyForUri(
+          server,
+          explicitOverride: ServerTailscaleRouting.never,
+        );
+        throw const RpcError(code: ConduitErrorCodes.serverError);
+      });
+      await check(call).throws<RpcError>(
+        (it) => it
+            .has((it) => it.code, 'code')
+            .equals(ConduitErrorCodes.serverError),
+      );
+    });
+
     test('keeps its own code when nothing was refused', () async {
       await check(failing(ConduitErrorCodes.connectionFailed, refused: false))
           .throws<RpcError>(

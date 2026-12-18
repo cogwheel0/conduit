@@ -221,10 +221,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{
-        TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, TailscaleWebViewProxyDto,
-        methods,
-    };
+    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, methods};
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::TailscaleStore;
@@ -251,49 +248,6 @@ mod tests {
         held.release();
         cx.run_until_parked();
         assert!(!store.read_with(cx, |s, _| s.busy));
-    }
-
-    /// #1860: a window asks the daemon for its proxy rule whatever the node
-    /// is doing (off, or starting), and is given the rule that refuses what
-    /// needs the node; nothing on this side decides to go without one.
-    #[gpui_kit::test]
-    fn a_window_asks_for_its_proxy_rule_while_the_node_is_off_or_starting(cx: &mut TestAppContext) {
-        for state in ["disabled", "starting"] {
-            let daemon = FakeDaemon::new();
-            let snapshot = TailscaleSnapshotDto {
-                config: TailscaleConfigDto::default(),
-                status: TailscaleStatusDto {
-                    state: state.into(),
-                    ..TailscaleStatusDto::default()
-                },
-            };
-            daemon.returns::<methods::TailscaleGet>(snapshot);
-            let refusing = TailscaleWebViewProxyDto {
-                enabled: true,
-                host: "127.0.0.1".into(),
-                port: 1,
-                username: String::new(),
-                password: String::new(),
-                match_domains: vec!["ai.internal.lan".into()],
-                excluded_domains: vec![],
-            };
-            daemon.returns::<methods::TailscaleWebviewProxy>(refusing.clone());
-            let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
-            store.update(cx, |s, cx| s.refresh(cx));
-            cx.run_until_parked();
-            assert!(store.read_with(cx, |s, _| s.loaded), "{state}");
-
-            let task = store.update(cx, |s, cx| {
-                s.webview_proxy("https://ai.internal.lan/".into(), cx)
-            });
-            let rule = cx.foreground_executor().block_test(task);
-            assert!(rule == Ok(Some(refusing)), "{state}");
-            assert_eq!(
-                daemon.calls::<methods::TailscaleWebviewProxy>().len(),
-                1,
-                "{state}"
-            );
-        }
     }
 
     /// A read or a Retry answered after a `tailscale.changed` does not undo

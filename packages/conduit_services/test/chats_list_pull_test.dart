@@ -143,9 +143,6 @@ final class _Sync implements PrimarySync {
   Future<void> drainOutbox() async {}
 
   @override
-  Future<void> drainAfterTailscaleReady() async {}
-
-  @override
   Future<Conversation?> pullChatNow(String chatId) async => null;
 }
 

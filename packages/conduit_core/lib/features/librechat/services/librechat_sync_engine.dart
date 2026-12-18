@@ -6,7 +6,6 @@ import 'package:drift/drift.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
-import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -428,9 +427,7 @@ final class LibreChatSyncEngine {
       final earlier = _drain == null ? _drainsByDatabase[db] : _drainBefore;
       if (earlier != null) await earlier;
       if (_closed) return;
-      await db.outboxDao.releaseTailscaleRefused(
-        nowEpochSeconds: _clock.nowEpochSeconds(),
-      );
+      await _drainer.releaseTailscaleHeld();
       await drain();
     });
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 export 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -294,6 +295,11 @@ final class TailscaleRouter {
     return const TailscaleDirectRoute();
   }
 
+  /// Whether [uri] names a device the node lists, by MagicDNS name or
+  /// Tailscale address: one the node resolves itself.
+  bool isTailnetPeer(Uri uri) =>
+      _peerAddresses.contains(_canonicalHost(_normalizeHost(uri.host)));
+
   /// The proxy route [peerDecision] gives [uri], or null.
   TailscaleProxyRoute? peerRoute(Uri uri) {
     final route = peerDecision(uri);
@@ -314,12 +320,14 @@ final class TailscaleRouter {
     );
     switch (decision) {
       case TailscaleProxyRoute():
+        witnessedThrough();
         return decision.findProxyDirective;
       case TailscaleRefusedRoute(:final reason, :final pending):
         // dart:io fails the request with this before it opens a connection
         // or looks up the host.
         throw witnessed(TailscaleRouteRefused(reason, pending: pending));
       case TailscaleDirectRoute():
+        witnessedThrough();
         return HttpClient.findProxyFromEnvironment(
           uri,
           environment: environment,
@@ -408,14 +416,16 @@ final class TailscaleRouter {
   /// (Android's reverse bypass), as [webViewProxiedDomains] is. While inbuilt
   /// Tailscale is on, it also names the Tailscale address ranges: a device
   /// not yet known by name is reached by address, which no host list names,
-  /// and Android's bypass rules (Chromium's) take address ranges.
+  /// and Android's bypass rules (Chromium's) take address ranges. A Direct
+  /// only server's address is cut out of them, as its name is left out.
   List<String> webViewRefusedProxiedDomains() {
     final switchOn =
         _config.enabled &&
         _status.state != TailscaleConnectionState.unavailable;
     return [
       ..._withoutDirectOnly(webViewRefusedDomains()),
-      if (switchOn) ...kTailscaleAddressRanges,
+      if (switchOn)
+        ...addressRangesWithout(kTailscaleAddressRanges, directOnlyHosts),
     ];
   }
 

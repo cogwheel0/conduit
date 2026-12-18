@@ -24,10 +24,6 @@ abstract interface class PrimarySync {
   /// Drains the outbox without resetting backoff.
   Future<void> drainOutbox();
 
-  /// Drains the outbox once inbuilt Tailscale is ready, making due only the
-  /// ops its refusal put off.
-  Future<void> drainAfterTailscaleReady();
-
   /// Removes local chats deleted on the server, skipping any throttle.
   Future<void> reconcileNow();
 

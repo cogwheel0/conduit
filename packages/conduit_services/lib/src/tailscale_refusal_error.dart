@@ -17,6 +17,16 @@ RpcError _wire(TailscaleRouteRefused refusal) => RpcError(
   retryable: true,
 );
 
+/// The code a value reports for a request that failed with [error] (null
+/// when it failed without one): `net.tailscaleNotConnected` when this call's
+/// request was refused for Tailscale, else [error]'s own code, else [other].
+String failureCodeOf(Object? error, {required String other}) {
+  if (tailscaleRefusalIn(error) != null || witnessedRefusal() != null) {
+    return ConduitErrorCodes.tailscaleNotConnected;
+  }
+  return error is RpcError ? error.code : other;
+}
+
 /// The codes a service gives a failure it does not tell apart: a request
 /// that never reached its server, or anything it did not expect (most
 /// services answer that `net.serverError`). A refusal is told as either.

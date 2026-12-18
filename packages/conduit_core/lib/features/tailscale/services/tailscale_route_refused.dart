@@ -50,7 +50,8 @@ final class TailscaleRefusalWitness {
 final Object tailscaleRefusalWitnessKey = Object();
 
 /// [refusal], noted for the zone's witness when it is final: a pending one
-/// may still go through once the node is ready.
+/// may still go through once the node is ready. A request let through
+/// after it ([witnessedThrough]) takes the note back.
 TailscaleRouteRefused witnessed(TailscaleRouteRefused refusal) {
   final witness = Zone.current[tailscaleRefusalWitnessKey];
   if (!refusal.pending && witness is TailscaleRefusalWitness) {
@@ -59,8 +60,29 @@ TailscaleRouteRefused witnessed(TailscaleRouteRefused refusal) {
   return refusal;
 }
 
+/// The final refusal the zone's witness holds: the last request this call
+/// made was refused. Null outside a witnessed call.
+TailscaleRouteRefused? witnessedRefusal() {
+  final witness = Zone.current[tailscaleRefusalWitnessKey];
+  return witness is TailscaleRefusalWitness ? witness.refusal : null;
+}
+
+/// Notes for the zone's witness that a request went out: a failure after it
+/// is that request's, not an earlier refusal's.
+void witnessedThrough() {
+  final witness = Zone.current[tailscaleRefusalWitnessKey];
+  if (witness is TailscaleRefusalWitness) witness.refusal = null;
+}
+
+/// An error that keeps the one it was made from, so what looks for a
+/// refusal ([tailscaleRefusalIn]) can find it through a backend's own error.
+abstract interface class KeepsCause {
+  Object? get cause;
+}
+
 /// The refusal [error] carries, as the clients that see one wrap it: a
-/// `DioException` around it, or around the `ApiError` made from that.
+/// `DioException` around it, the `ApiError` made from that, or a backend's
+/// own error that [KeepsCause].
 TailscaleRouteRefused? tailscaleRefusalIn(Object? error) {
   Object? current = error;
   for (var depth = 0; depth < 6 && current != null; depth++) {
@@ -71,6 +93,8 @@ TailscaleRouteRefused? tailscaleRefusalIn(Object? error) {
         current = error;
       case ApiError(:final originalError):
         current = originalError;
+      case KeepsCause(:final cause):
+        current = cause;
       default:
         return null;
     }

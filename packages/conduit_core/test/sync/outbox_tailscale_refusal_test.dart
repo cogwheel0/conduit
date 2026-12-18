@@ -3,6 +3,7 @@
 /// it, without counting a failed try, until Tailscale connects.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -138,6 +139,78 @@ void main() {
     check(await db.outboxDao.pendingForChat('held')).isEmpty();
     check(await db.outboxDao.pendingForChat('failed')).length.equals(1);
   });
+
+  // CodeRabbit on #1862: a send under way as Tailscale becomes ready, whose
+  // refusal is recorded after the release passed it by.
+  test('a send refused while Tailscale became ready goes at once', () async {
+    await db.chatsDao.upsertServerChat(
+      rows: ChatBlobMapper.blobToRows(
+        chatId: 'c1',
+        title: 'Moon phases',
+        createdAt: 1,
+        updatedAt: 1,
+        blob: const <String, dynamic>{
+          'title': 'Moon phases',
+          'history': <String, dynamic>{
+            'currentId': null,
+            'messages': <String, dynamic>{},
+          },
+        },
+      ),
+    );
+    await db.transaction(
+      () => db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'c1',
+        payload: const {
+          'assistantMessageId': 'a1',
+          'model': 'm',
+          'toolIds': <String>[],
+        },
+      ),
+    );
+    final completion = _HeldCompletion();
+    final drainer = OutboxDrainer(
+      db: db,
+      clock: clock,
+      backoff: Backoff(jitter: () => 0.0),
+      isOnline: () => true,
+      completion: completion,
+      adapters: const [],
+    );
+
+    final draining = drainer.drain();
+    await completion.started.future;
+    final ready = drainer.onTailscaleReady();
+    completion.gate.complete();
+    await Future.wait([draining, ready]);
+
+    check(completion.runs).equals(2);
+    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+  });
+}
+
+/// Holds its first run until [gate], then refuses it as Tailscale would;
+/// the next run goes through.
+final class _HeldCompletion implements RequestCompletionRunner {
+  final started = Completer<void>();
+  final gate = Completer<void>();
+  int runs = 0;
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    runs++;
+    if (runs > 1) return;
+    started.complete();
+    await gate.future;
+    throw DioException(
+      requestOptions: RequestOptions(path: '/api/chat/completions'),
+      error: const TailscaleRouteRefused(TailscaleRefusalReason.needsLogin),
+    );
+  }
 }
 
 /// Refuses the first run for chat `held` as Tailscale would, and fails the

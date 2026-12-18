@@ -131,18 +131,29 @@ final class MediaService {
 
   /// The node's proxy for [uri], or null to go direct. Throws
   /// [TailscaleRouteRefused] for a request that must go through a node that
-  /// is not ready, which dart:io then fails before it connects.
+  /// is not ready, which dart:io then fails before it connects. The node
+  /// reaches what it is asked without the checks a direct fetch has, so
+  /// another host goes through it only as a device it lists: another
+  /// account's server saved as Always is refused, never fetched direct.
   TailscaleProxyRoute? _nodeRouteFor(Uri uri, Uri? own) {
-    final decision = own != null && sameOrigin(uri, own)
+    final ownServer = own != null && sameOrigin(uri, own);
+    final decision = ownServer
         ? _tailscale.decide(uri)
         : _tailscale.peerDecision(uri);
-    return switch (decision) {
-      TailscaleProxyRoute() => decision,
+    final route = switch (decision) {
+      TailscaleProxyRoute() when ownServer || _tailscale.isTailnetPeer(uri) =>
+        decision,
+      TailscaleProxyRoute() => throw const MediaFetchException(
+        MediaFailure.refused,
+      ),
       TailscaleRefusedRoute(:final reason, :final pending) => throw witnessed(
         TailscaleRouteRefused(reason, pending: pending),
       ),
       TailscaleDirectRoute() => null,
     };
+    // Through the node or direct: this request goes out.
+    witnessedThrough();
+    return route;
   }
 
   /// The node's loopback proxy, as [_nodeRouteFor] named it; the node

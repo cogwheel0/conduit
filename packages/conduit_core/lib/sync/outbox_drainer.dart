@@ -131,6 +131,12 @@ class OutboxDrainer {
   final Set<int> _underWay = <int>{};
   final Set<int> _dueOnFailure = <int>{};
 
+  /// The ops under way as inbuilt Tailscale became ready
+  /// ([releaseTailscaleHeld]): the release passed them by, so one refused
+  /// all the same (it was asked before) goes again at once. Another failure
+  /// keeps its delay.
+  final Set<int> _dueOnRefusal = <int>{};
+
   /// Completed by a drain asked for while one waits on a re-arm.
   Completer<void>? _rerunAsked;
 
@@ -250,10 +256,17 @@ class OutboxDrainer {
   /// Inbuilt Tailscale is ready: the ops its refusal put off are due now,
   /// then the outbox runs. Others keep their delays.
   Future<void> onTailscaleReady() async {
-    await _db.outboxDao.releaseTailscaleRefused(
+    await releaseTailscaleHeld();
+    await drain();
+  }
+
+  /// Makes due what Tailscale's refusal held, and what is under way now if
+  /// it turns out refused too; no drain of its own.
+  Future<void> releaseTailscaleHeld() {
+    _dueOnRefusal.addAll(_underWay);
+    return _db.outboxDao.releaseTailscaleRefused(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
-    await drain();
   }
 
   /// Connectivity regained: reset backoff on every pending op (next attempt =
@@ -382,6 +395,7 @@ class OutboxDrainer {
       } finally {
         _underWay.remove(op.seq);
         _dueOnFailure.remove(op.seq);
+        _dueOnRefusal.remove(op.seq);
         _busy.remove(busyKey);
       }
     }
@@ -549,11 +563,10 @@ class OutboxDrainer {
       );
       await _db.outboxDao.markDeferred(
         op.seq,
-        error: refusal.toString(),
-        nextAttemptAt: _retryAt(
-          op,
-          _clock.nowEpochSeconds() + _offlineRetrySeconds,
-        ),
+        error: tailscaleHeldError(refusal),
+        nextAttemptAt: _dueOnRefusal.remove(op.seq)
+            ? _clock.nowEpochSeconds()
+            : _retryAt(op, _clock.nowEpochSeconds() + _offlineRetrySeconds),
       );
       return;
     }

@@ -1,14 +1,20 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 
 /// A LibreChat request the server refused or could not serve.
-class LibreChatApiException implements Exception {
+class LibreChatApiException implements Exception, KeepsCause {
   const LibreChatApiException({
     required this.message,
     this.statusCode,
     this.code,
+    this.cause,
   });
+
+  /// What failed before the server answered (a Tailscale refusal, say).
+  @override
+  final Object? cause;
 
   /// What the server said, else a short description of what failed.
   final String message;
