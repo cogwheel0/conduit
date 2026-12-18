@@ -20,6 +20,7 @@ void main() {
   late Directory tempDir;
   late WorkerManager workerManager;
   late OptimizedStorageService storage;
+  late _Keychain keychain;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('session-sign-out-test');
@@ -36,7 +37,7 @@ void main() {
     await PreferencesStore.ensureInitialized();
     workerManager = WorkerManager(maxConcurrentTasks: 1);
     storage = OptimizedStorageService(
-      secureStorage: InMemorySecureKeyValueStore(),
+      secureStorage: keychain = _Keychain(),
       boxes: boxes,
       workerManager: workerManager,
     );
@@ -80,6 +81,35 @@ void main() {
     }
   });
 
+  test('a sign-out that cannot read whose the saved sessions are still '
+      'reports the newest token of the session it deletes', () async {
+    final began = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-a', session: 'session-a', exp: 2);
+    // Renewed in the live slot (the account in use) or in its vault (after
+    // a switch away from it).
+    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
+      ]);
+      await storage.setActiveServerId('a');
+      await keychain.write(key: key, value: renewed);
+      keychain.unreadable = 'openwebui_registry_v1';
+
+      final result = await storage.signOutSession(
+        accountId: 'a',
+        token: began,
+        newerSessionCommitted: () => false,
+        markIncomplete: () async => true,
+        retireMarker: () async => true,
+      );
+
+      keychain.unreadable = null;
+      check(result.error).isNotNull();
+      check(await keychain.read(key: key)).isNull();
+      check(result.token).equals(renewed);
+    }
+  });
+
   test('a duplicate account merges when its token was renewed since the '
       'merge was decided; another session there declines it', () async {
     final decided = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
@@ -106,4 +136,15 @@ void main() {
       );
     }
   });
+}
+
+/// The keychain, with one key read as failing while [unreadable] names it.
+final class _Keychain extends InMemorySecureKeyValueStore {
+  String? unreadable;
+
+  @override
+  Future<String?> read({required String key}) {
+    if (key == unreadable) throw StateError('keychain locked');
+    return super.read(key: key);
+  }
 }

@@ -41,69 +41,50 @@ void main() {
 
   tearDown(PreferencesStore.debugReset);
 
-  test(
-    'persists feature flags with a token fallback before user restore',
-    () async {
-      await putActiveServer('server-1');
-
-      final currentUser = NotifierProvider<_UserNotifier, User?>(
-        () => _UserNotifier(null),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          authTokenProvider3.overrideWithValue('startup-token'),
-          currentUserProvider2.overrideWith((ref) => ref.watch(currentUser)),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      expect(container.read(notesFeatureEnabledProvider), isTrue);
-
-      container.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
-      await Future<void>.delayed(Duration.zero);
-
-      container.read(currentUser.notifier).set(testUser);
-
-      expect(container.read(notesFeatureEnabledProvider), isFalse);
-      await Future<void>.delayed(Duration.zero);
-
-      final cachedAfterUserRestore = readFlags();
-      expect(cachedAfterUserRestore, contains('server-1::user-1'));
-      expect(cachedAfterUserRestore!['server-1::user-1'], {'notes': false});
-
-      container.read(notesFeatureEnabledProvider.notifier).setEnabled(true);
-      await Future<void>.delayed(Duration.zero);
-
-      final startupContainer = ProviderContainer(
-        overrides: [
-          authTokenProvider3.overrideWithValue('startup-token'),
-          currentUserProvider2.overrideWithValue(null),
-        ],
-      );
-      addTearDown(startupContainer.dispose);
-
-      expect(startupContainer.read(notesFeatureEnabledProvider), isTrue);
-    },
-  );
-
-  test('a token renewed before the user is restored keeps the token '
-      'fallback scope and its flags', () async {
+  test('persists feature flags with a token fallback before user restore, '
+      'through a renewal of the token', () async {
     await putActiveServer('server-1');
+
+    final currentUser = NotifierProvider<_UserNotifier, User?>(
+      () => _UserNotifier(null),
+    );
     final token = NotifierProvider<_TokenNotifier, String>(
       () => _TokenNotifier(_session(1)),
     );
     final container = ProviderContainer(
       overrides: [
         authTokenProvider3.overrideWith((ref) => ref.watch(token)),
-        currentUserProvider2.overrideWithValue(null),
+        currentUserProvider2.overrideWith((ref) => ref.watch(currentUser)),
       ],
     );
     addTearDown(container.dispose);
-    container.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
 
+    expect(container.read(notesFeatureEnabledProvider), isTrue);
+
+    container.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
+    // A renewal keeps the token fallback scope, and its flags.
     container.read(token.notifier).set(_session(2));
+    expect(container.read(notesFeatureEnabledProvider), isFalse);
+
+    container.read(currentUser.notifier).set(testUser);
 
     expect(container.read(notesFeatureEnabledProvider), isFalse);
+
+    final cachedAfterUserRestore = readFlags();
+    expect(cachedAfterUserRestore, contains('server-1::user-1'));
+    expect(cachedAfterUserRestore!['server-1::user-1'], {'notes': false});
+
+    container.read(notesFeatureEnabledProvider.notifier).setEnabled(true);
+
+    final startupContainer = ProviderContainer(
+      overrides: [
+        authTokenProvider3.overrideWithValue(_session(2)),
+        currentUserProvider2.overrideWithValue(null),
+      ],
+    );
+    addTearDown(startupContainer.dispose);
+
+    expect(startupContainer.read(notesFeatureEnabledProvider), isTrue);
   });
 }
 

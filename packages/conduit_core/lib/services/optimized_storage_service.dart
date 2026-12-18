@@ -5541,7 +5541,8 @@ class OptimizedStorageService {
           // the account in use deletes them. The account's own vault is its
           // by its id, with nothing to attribute: it goes too (empty while
           // the account is in use; its session after a switch or a park).
-          final ended = await heldById();
+          // What ends it at the server is the newest token of it deleted.
+          var ended = latestOfSession(await heldById(), liveToken);
           try {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
@@ -5556,6 +5557,7 @@ class OptimizedStorageService {
               if (!hasToken ||
                   held == null ||
                   sameOpenWebUiSession(held, token)) {
+                ended = latestOfSession(ended, held);
                 await _clearVaultedAccountUnlocked(accountId, dropped);
               }
             } catch (_) {}
