@@ -74,32 +74,57 @@ final class ComputerSocketRelay {
     HttpClient? client;
     StreamSubscription<dynamic>? viewer;
     try {
-      local = await WebSocketTransformer.upgrade(request);
-      _sockets.add(local);
+      final fromViewer = local = await WebSocketTransformer.upgrade(request);
+      _sockets.add(fromViewer);
+      final upstreamClient = client =
+          (_connection.createHttpClient?.call() ?? HttpClient())
+            ..connectionTimeout = const Duration(seconds: 15);
+      _clients.add(upstreamClient);
       // Listened to from the start, so a viewer gone before the upstream
-      // opens is seen before the relay signs in for it. Its messages wait
-      // until then; its own auth never goes on (Open WebUI would hand a
+      // opens is seen before the relay signs in for it, and the upstream is
+      // given up at once. Its messages wait until then, within
+      // [_heldLimit]; its own auth never goes on (Open WebUI would hand a
       // later one to the machine).
       final held = <Object?>[];
+      var heldBytes = 0;
       final viewerGone = Completer<void>();
+      WebSocket? upstream;
       void gone() {
-        if (!viewerGone.isCompleted) viewerGone.complete();
+        if (viewerGone.isCompleted) return;
+        viewerGone.complete();
+        if (upstream == null) {
+          held.clear();
+          upstreamClient.close(force: true);
+        }
       }
 
-      WebSocket? upstream;
-      viewer = local.listen(
+      viewer = fromViewer.listen(
         (message) {
-          if (_isAuth(message)) return;
+          if (_closed || viewerGone.isCompleted || _isAuth(message)) return;
           final to = upstream;
-          to == null ? held.add(message) : to.add(message);
+          if (to != null) {
+            try {
+              to.add(message);
+            } on Object {
+              // The upstream closed under it: this viewer is done.
+              gone();
+            }
+            return;
+          }
+          held.add(message);
+          heldBytes += message is String
+              ? message.length
+              : (message as List<int>).length;
+          if (held.length > _heldLimit.messages ||
+              heldBytes > _heldLimit.bytes) {
+            unawaited(fromViewer.close(1008));
+            gone();
+          }
         },
         onDone: gone,
         onError: (Object _) => gone(),
         cancelOnError: true,
       );
-      client = (_connection.createHttpClient?.call() ?? HttpClient())
-        ..connectionTimeout = const Duration(seconds: 15);
-      _clients.add(client);
       final uri = _connection.streamUri.replace(
         path: _connection.streamUri.path.replaceFirst(
           RegExp(r'/stream$'),
@@ -129,7 +154,6 @@ final class ComputerSocketRelay {
       held.clear();
       upstream = remote;
       final toServer = remote;
-      final fromViewer = local;
       await Future.wait([
         viewerGone.future.then(
           (_) => toServer.close(_closeCode(fromViewer.closeCode)),
@@ -166,6 +190,11 @@ final class ComputerSocketRelay {
       await target.close(_closeCode(source.closeCode));
     }
   }
+
+  /// What a viewer may send before its upstream opens. The bundled viewer
+  /// sends a few small control messages then (its input waits for the
+  /// stream); far more ends the viewer, never a stream cut short.
+  static const _heldLimit = (messages: 256, bytes: 64 * 1024);
 
   static int _closeCode(int? code) =>
       code == 1008 || (code != null && code >= 4000) ? code! : 1000;

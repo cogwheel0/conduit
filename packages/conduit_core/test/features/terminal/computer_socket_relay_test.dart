@@ -14,7 +14,8 @@ void main() {
   final peers = <WebSocket>[];
   final requests = <({String path, String? cookie, String? proxy})>[];
   final received = <Object?>[];
-  Completer<void>? upgradeGate;
+  var holdUpgrade = false;
+  Completer<void>? upgradeHeld;
   Completer<void>? peerGone;
   var reject = false;
 
@@ -50,7 +51,8 @@ void main() {
     peers.clear();
     requests.clear();
     received.clear();
-    upgradeGate = null;
+    holdUpgrade = false;
+    upgradeHeld = null;
     peerGone = null;
     reject = false;
     backend = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -65,7 +67,21 @@ void main() {
         await request.response.close();
         return;
       }
-      await upgradeGate?.future;
+      if (holdUpgrade) {
+        // Never answered: its connection closing is the relay giving up.
+        final held = await request.response.detachSocket(writeHeaders: false);
+        upgradeHeld?.complete();
+        held.listen(
+          (_) {},
+          onError: (_) {},
+          onDone: () {
+            if (peerGone case final gone? when !gone.isCompleted) {
+              gone.complete();
+            }
+          },
+        );
+        return;
+      }
       final socket = await WebSocketTransformer.upgrade(request);
       peers.add(socket);
       socket.listen(
@@ -349,27 +365,69 @@ void main() {
     }
   });
 
-  // The relay signs in only for a viewer still there as the upstream opens.
-  test('a viewer gone before the upstream opens gets nothing sent for it, '
-      'its auth included', () async {
+  ComputerConnection signingIn() => ComputerConnection(
+    surface: ComputerSurface.desktop,
+    streamUri: Uri.parse(
+      'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
+    ),
+    token: 'synthetic-account-token',
+  );
+
+  // The relay signs in only for a viewer still there as the upstream opens:
+  // one that goes meanwhile, or a relay closed meanwhile, gives the
+  // upstream up at once, so nothing can be sent for it.
+  test('a viewer gone, or a relay closed, before the upstream opens gives '
+      'the upstream up', () async {
+    for (final relayCloses in [false, true]) {
+      await relay.close();
+      relay = await ComputerSocketRelay.start(signingIn());
+      holdUpgrade = true;
+      final opening = upgradeHeld = Completer<void>();
+      final gone = peerGone = Completer<void>();
+      final socket = await connect(relay.streamUri);
+      socket.add('a frame before it goes');
+      await opening.future;
+      if (relayCloses) {
+        await relay.close();
+      } else {
+        await socket.close();
+      }
+      await gone.future;
+      expect(received, isEmpty);
+    }
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
+  // The bundled viewer sends a few small control messages before its stream
+  // opens (its input waits for the stream): far more ends the viewer.
+  test('a viewer that sends too much before the upstream opens is closed, '
+      'and the upstream given up', () async {
     await relay.close();
-    relay = await ComputerSocketRelay.start(
-      ComputerConnection(
-        surface: ComputerSurface.desktop,
-        streamUri: Uri.parse(
-          'ws://127.0.0.1:${backend.port}/nested/desktop/stream',
-        ),
-        token: 'synthetic-account-token',
-      ),
-    );
-    final opening = upgradeGate = Completer<void>();
+    relay = await ComputerSocketRelay.start(signingIn());
+    holdUpgrade = true;
+    final opening = upgradeHeld = Completer<void>();
     final gone = peerGone = Completer<void>();
     final socket = await connect(relay.streamUri);
-    socket.add('a frame before it goes');
-    await socket.close();
-    await pumpEventQueue();
-    opening.complete();
+    await opening.future;
+    final chunk = 'x' * 1024;
+    for (var i = 0; i < 80; i++) {
+      socket.add(chunk);
+    }
+    await socket.drain<void>();
+    expect(socket.closeCode, 1008);
     await gone.future;
     expect(received, isEmpty);
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
+  // A viewer's input that arrives as the relay closes goes nowhere, quietly.
+  test("viewer input arriving as the relay closes raises nothing", () async {
+    final socket = await connect(relay.streamUri);
+    final frames = StreamIterator(socket);
+    socket.add('ready');
+    expect(await frames.moveNext(), isTrue);
+    for (var i = 0; i < 500; i++) {
+      socket.add('input $i');
+    }
+    await relay.close();
+    while (await frames.moveNext().catchError((_) => false)) {}
   });
 }
