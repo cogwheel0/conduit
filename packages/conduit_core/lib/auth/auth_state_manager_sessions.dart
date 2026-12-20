@@ -74,6 +74,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         accountId: accountId,
         api: api,
         session: session,
+        stillOwned: () async => _canCommitAuth(canCommit),
       );
     } on DioException catch (error) {
       // The refresh answered by a sign-in proxy's page: as below. Shown only

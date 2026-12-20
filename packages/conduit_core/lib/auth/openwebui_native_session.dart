@@ -151,6 +151,12 @@ OpenWebUiSessionEnded? openWebUiSessionEndedBy(Object error) {
   };
 }
 
+/// A renewal that sent nothing: the session it was for stopped being its
+/// asker's while it waited out a hold ([OpenWebUiSessionRenewer.renew]).
+final class OpenWebUiRenewalWithdrawn implements Exception {
+  const OpenWebUiRenewalWithdrawn();
+}
+
 /// A session's access token, and the session to renew it with next.
 typedef OpenWebUiRenewal = ({String token, OpenWebUiNativeSession session});
 
@@ -299,10 +305,15 @@ class OpenWebUiSessionRenewer {
   /// Holds taken ([holdRenewalsOf]), by account.
   final Map<String, Future<void>> _holds = {};
 
+  /// [stillOwned] is asked once a hold this renewal waited out has gone:
+  /// what the hold was for (a sign-out, a removal, a switch) may have taken
+  /// the session from whoever asked. Not theirs any more, nothing is sent
+  /// and the renewal ends with [OpenWebUiRenewalWithdrawn].
   Future<OpenWebUiRenewal> renew({
     required String accountId,
     required ApiService api,
     required OpenWebUiNativeSession session,
+    Future<bool> Function()? stillOwned,
   }) {
     final spent = session.refreshToken;
     final ended = _ended[spent];
@@ -315,7 +326,10 @@ class OpenWebUiSessionRenewer {
     // Running, for a hold to wait for, only once past any hold: one waiting
     // for a hold is not what a later hold waits for (each would wait on the
     // other).
-    final renewal = _afterHold(accountId).then((_) {
+    final renewal = _afterHold(accountId).then((waited) async {
+      if (waited && stillOwned != null && !await stillOwned()) {
+        throw const OpenWebUiRenewalWithdrawn();
+      }
       final work = _renew(accountId, api, session);
       final settled = work.then<void>(
         (_) {},
@@ -357,10 +371,14 @@ class OpenWebUiSessionRenewer {
     _running.remove(spent);
   }
 
-  Future<void> _afterHold(String accountId) async {
+  /// Waits out every hold of [accountId]; whether there was one.
+  Future<bool> _afterHold(String accountId) async {
+    var waited = false;
     for (var held = _holds[accountId]; held != null; held = _holds[accountId]) {
+      waited = true;
       await held;
     }
+    return waited;
   }
 
   /// Holds the renewals of [accountIds] while a sign-out, a removal or a

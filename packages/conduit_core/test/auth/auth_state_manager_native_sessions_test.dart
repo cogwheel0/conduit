@@ -462,6 +462,46 @@ void main() {
       check(server.refreshes).length.equals(3);
     });
 
+    test('removing an account not in use withdraws a renewal of its session '
+        'queued behind the removal: its refresh token is never sent', () async {
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      final process = await signedIn();
+      check(await process.auth.selectUnauthenticatedServerConfig(other)).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final ref = process.container.read(Provider<Ref>((ref) => ref));
+      final vaulted = (await stored())['auth_token_server_v1:${account.id}']!;
+      final renewer = process.container.read(openWebUiSessionRenewerProvider);
+
+      // A renewal of A's vaulted session asked for while a hold is taken,
+      final release = await renewer.holdRenewalsOf([account.id]);
+      final renewing = renewVaultedOpenWebUiSession(
+        ref,
+        account.id,
+        config: account,
+        staleToken: vaulted,
+      ).catchError((Object _) => null);
+      await pumpEventQueue();
+      // and A's removal, which holds renewals in turn once that one goes.
+      final removalHold = device.holdNextRenewalHold();
+      final removing = process.auth.signOutAccount(account.id);
+      await removalHold.reached.future;
+      removalHold.release.complete();
+      await pumpEventQueue();
+      release();
+
+      check(await removing).isTrue();
+      check(await renewing).isNull();
+      check(server.refreshes).isEmpty();
+    });
+
     test('a request refused while its token is renewed ahead of time waits '
         'for that renewal and is answered with its token; one refresh',
         () async {

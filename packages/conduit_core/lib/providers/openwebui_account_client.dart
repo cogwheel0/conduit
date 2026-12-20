@@ -154,11 +154,26 @@ Future<String?> renewVaultedOpenWebUiSession(
   );
   var renewing = false;
   try {
-    final renewal = await renewer.renew(
-      accountId: accountId,
-      api: api,
-      session: session,
-    );
+    final OpenWebUiRenewal renewal;
+    try {
+      renewal = await renewer.renew(
+        accountId: accountId,
+        api: api,
+        session: session,
+        // Still in this account's vault once a removal, a sign-out or a
+        // switch it waited for has gone.
+        stillOwned: () async {
+          final now = await storage.vaultedSignInFor(accountId);
+          return now != null &&
+              OpenWebUiNativeSession.tryDecode(
+                    now.savedSignIn['password'],
+                  )?.refreshToken ==
+                  session.refreshToken;
+        },
+      );
+    } on OpenWebUiRenewalWithdrawn {
+      return null;
+    }
     renewing = true;
     final saved = await storage.replaceVaultedSessionIfCurrent(
       accountId,
