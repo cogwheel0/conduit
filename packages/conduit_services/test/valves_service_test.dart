@@ -213,6 +213,117 @@ void main() {
     expect(failed.phase, ValvesPhase.loadFailed);
   });
 
+  test('reads of one form that overlap, and a save whose form is read '
+      'again, each say a refusal for a server set to Always', () async {
+    const server = ServerConfig(
+      id: 'test',
+      name: 'Test',
+      url: 'https://valves.internal.lan',
+    );
+    final router = TailscaleRouter.instance
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    addTearDown(router.reset);
+    var always = false;
+    final api = ApiService(
+      serverConfig: server,
+      workerManager: WorkerManager(),
+      authToken: null,
+    );
+    api.dio.interceptors.clear();
+    // Each request asks the router for its route, as dart:io does.
+    api.dio.httpClientAdapter = _Server((request) {
+      router.setServerOverrides([
+        (
+          url: server.url,
+          routing: always
+              ? ServerTailscaleRouting.always
+              : ServerTailscaleRouting.auto,
+        ),
+      ]);
+      router.findProxyForUri(request.uri);
+      if (request.path.endsWith('/spec')) {
+        return const {
+          'properties': {
+            'greeting': {'type': 'string'},
+          },
+        };
+      }
+      return const {'greeting': 'hello'};
+    });
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) => server),
+        authTokenProvider3.overrideWith((ref) => 'token'),
+        currentUserProvider2.overrideWith(
+          (ref) => const User(
+            id: 'user-a',
+            username: 'user-a',
+            email: 'user-a@example.com',
+            role: 'user',
+          ),
+        ),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
+        userPermissionsProvider.overrideWith(
+          (ref) => const <String, dynamic>{},
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
+    final service = ValvesService(container);
+    const form = ValvesRef(kind: ValveTargetKind.tool, id: 'shared_tool');
+    final refused = throwsA(
+      isA<RpcError>()
+          .having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.tailscaleNotConnected,
+          )
+          .having((e) => e.args['routing'], 'routing', 'always'),
+    );
+
+    expect((await service.get(form)).phase, ValvesPhase.ready);
+    // The form shown is let go; Save reads it again, refused.
+    await pumpEventQueue();
+    always = true;
+    await expectLater(
+      withTailscaleRefusals(
+        () => service.save(
+          const ValvesSave(
+            kind: ValveTargetKind.tool,
+            id: 'shared_tool',
+            values: [
+              ValveEdit(key: 'greeting', isDefault: false, text: 'ahoy'),
+            ],
+          ),
+        ),
+      ),
+      refused,
+      reason: 'save',
+    );
+
+    await pumpEventQueue();
+    await Future.wait([
+      expectLater(
+        withTailscaleRefusals(() => service.get(form)),
+        refused,
+        reason: 'first',
+      ),
+      expectLater(
+        withTailscaleRefusals(() => service.get(form)),
+        refused,
+        reason: 'joined',
+      ),
+    ]);
+  });
+
   test('a switch reads true and false, in any case and spacing', () {
     expect(ValvesService.typed(toggle, ' TRUE ', false), isTrue);
     expect(ValvesService.typed(toggle, 'false', true), isFalse);

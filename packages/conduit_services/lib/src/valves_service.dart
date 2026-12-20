@@ -5,8 +5,6 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/personal_valves.dart';
 import 'package:conduit_core/features/chat/providers/personal_valves_providers.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show refusingAlways;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/features/workspace/models/workspace_valve_values.dart';
@@ -111,13 +109,9 @@ final class ValvesService {
       label: ref.label,
     );
     final session = _container.read(openWebUiAuthSessionEpochProvider);
-    // The editor tells a failed read in its state, so the read fails here
-    // when it was refused for a server set to Always, for the sheet to say.
-    final document = await refusingAlways(
-      () => _withEditor(
-        target,
-        (editor, state, current) async => _document(target, state),
-      ),
+    final document = await _withEditor(
+      target,
+      (editor, state, current) async => _document(target, state),
     );
     if (document.phase == ValvesPhase.ready) {
       _readFor[(ref.kind, ref.id)] = session;
@@ -221,6 +215,9 @@ final class ValvesService {
     );
     try {
       await loaded.future.timeout(_loadWait);
+      // A read refused for a server set to Always fails here, for the sheet
+      // to say why, whichever call's read it was.
+      if (subscription.read().refusal case final refusal?) throw refusal;
       return await body(
         _container.read(provider.notifier),
         subscription.read(),

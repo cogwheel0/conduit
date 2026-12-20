@@ -12,6 +12,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
     show kConduitPushFunctionId;
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRouteRefused, alwaysRefusalIn;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_valve_values.dart';
 import 'package:conduit_core/models/model.dart';
@@ -130,6 +132,7 @@ class PersonalValvesEditorState {
     this.document,
     this.draft = const {},
     this.saving = false,
+    this.refusal,
   });
 
   final PersonalValvesPhase phase;
@@ -139,6 +142,11 @@ class PersonalValvesEditorState {
   /// error never costs the user their input.
   final Map<String, dynamic> draft;
   final bool saving;
+
+  /// With [PersonalValvesPhase.loadFailed]: the read was refused because its
+  /// server is set to Always use Tailscale, which isn't on. Kept in the
+  /// state, so every reader of a shared load can say why.
+  final TailscaleRouteRefused? refusal;
 
   PersonalValvesEditorState copyWith({
     PersonalValvesPhase? phase,
@@ -258,6 +266,7 @@ class PersonalValvesEditor extends Notifier<PersonalValvesEditorState> {
         phase: _isUnavailable(error)
             ? PersonalValvesPhase.unavailable
             : PersonalValvesPhase.loadFailed,
+        refusal: alwaysRefusalIn(error),
       );
     }
   }
