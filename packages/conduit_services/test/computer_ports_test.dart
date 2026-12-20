@@ -501,6 +501,60 @@ void main() {
     check(server.browserRequests.skip(asked)).isEmpty();
   });
 
+  test("a chat's Computer status, or a tab's close, whose setting goes off "
+      'while its terminal is found asks the machine nothing', () async {
+    for (final call in ['status', 'close']) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final made = await computer.open(
+        const ComputerOpen(
+          chatId: 'saved-chat',
+          surface: ComputerSurfaceKind.browser,
+          newTab: true,
+        ),
+      );
+      final before = began.length;
+      final finding = server.hold('MACHINES');
+      final asking = call == 'status'
+          ? computer.status('saved-chat')
+          : computer.closeTab(
+              ComputerTabRef(chatId: 'saved-chat', tabId: made.tabId!),
+            );
+      await server.asked('MACHINES');
+      turn(false);
+      finding.complete();
+      if (call == 'status') {
+        check((await asking as ComputerStatus).enabled).isFalse();
+      } else {
+        await check(asking).throws<RpcError>();
+      }
+      check(
+        because: call,
+        began.skip(before).where((path) => path.contains('/machines/bench/')),
+      ).isEmpty();
+    }
+  });
+
+  test("a key sent to an open chat view once Computer is off reaches no "
+      'machine', () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final view = await computer.open(
+      const ComputerOpen(
+        chatId: 'saved-chat',
+        surface: ComputerSurfaceKind.browser,
+        newTab: true,
+      ),
+    );
+    turn(false);
+    final before = began.length;
+    await check(
+      computer.shortcut(ComputerShortcut(handle: view.handle!, key: 'Escape')),
+    ).throws<RpcError>();
+    check(began.skip(before).where((path) => path.contains('/machines/bench/')))
+        .isEmpty();
+  });
+
   test("an open chat Browser view's heartbeat renews nothing once Computer is "
       "off; a pane's port view's goes on", () async {
     for (final pane in [false, true]) {
