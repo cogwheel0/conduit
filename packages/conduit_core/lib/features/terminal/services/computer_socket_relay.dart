@@ -21,7 +21,21 @@ final class ComputerSocketRelay {
   final ComputerConnection _connection;
   final String _secret;
   final _sockets = <WebSocket>{};
+
+  /// The viewer's side of [_sockets].
+  final _viewers = <WebSocket>{};
   final _clients = <HttpClient>{};
+
+  /// How [close] ends a viewer's socket: its view has ended, and 4000 and
+  /// above tell the viewer page to say so rather than reconnect
+  /// (`lostDelayMs` in `tool/computer_viewer/protocol.js`).
+  static const endedCloseCode = 4000;
+
+  /// How long a relay closed with `answerLate` still answers its viewer, to
+  /// tell one that comes only now (a page still loading when its view
+  /// ended) that the view has ended. The viewer page retries after 1, 2, 4
+  /// and 8 seconds.
+  static const endedGrace = Duration(seconds: 30);
   bool _closed = false;
   int _active = 0;
 
@@ -59,9 +73,7 @@ final class ComputerSocketRelay {
         (endpoint == 'audio' &&
             _connection.surface == ComputerSurface.desktop &&
             _connection.audioAvailable);
-    final refused = _closed
-        ? 'closed'
-        : _active >= 3
+    final refused = !_closed && _active >= 3
         ? 'limit'
         : !allowed
         ? 'endpoint'
@@ -83,6 +95,12 @@ final class ComputerSocketRelay {
       await request.response.close();
       return;
     }
+    if (_closed) {
+      // Its view has ended: told so, and nothing is asked upstream.
+      final ended = await WebSocketTransformer.upgrade(request);
+      await ended.close(endedCloseCode);
+      return;
+    }
     _active++;
     WebSocket? local;
     WebSocket? remote;
@@ -91,6 +109,13 @@ final class ComputerSocketRelay {
     try {
       final fromViewer = local = await WebSocketTransformer.upgrade(request);
       _sockets.add(fromViewer);
+      _viewers.add(fromViewer);
+      // Closed while it was upgraded, after [close] went through the
+      // viewers: its view has ended too.
+      if (_closed) {
+        await fromViewer.close(endedCloseCode);
+        return;
+      }
       final upstreamClient = client =
           (_connection.createHttpClient?.call() ?? HttpClient())
             ..connectionTimeout = const Duration(seconds: 15);
@@ -208,6 +233,7 @@ final class ComputerSocketRelay {
       unawaited(local?.close());
       unawaited(remote?.close());
       _sockets.remove(local);
+      _viewers.remove(local);
       _sockets.remove(remote);
       client?.close(force: true);
       _clients.remove(client);
@@ -277,15 +303,27 @@ final class ComputerSocketRelay {
   }
 
   /// Releases this viewer’s listener, sockets and pending native connections.
-  Future<void> close() async {
+  ///
+  /// With [answerLate], for a view ended while its viewer may not have come
+  /// yet (conduitd's, which a window loads after it is published), the
+  /// listener goes only after [endedGrace].
+  Future<void> close({bool answerLate = false}) async {
     if (_closed) return;
     _closed = true;
     for (final socket in _sockets.toList()) {
-      unawaited(socket.close());
+      unawaited(
+        socket.close(_viewers.contains(socket) ? endedCloseCode : null),
+      );
     }
     for (final client in _clients.toList()) {
       client.close(force: true);
     }
-    await _server.close(force: true);
+    if (!answerLate) {
+      await _server.close(force: true);
+      return;
+    }
+    // Still answers, for [endedGrace], a viewer that comes only now; never
+    // with anything of the machine's.
+    Timer(endedGrace, () => unawaited(_server.close(force: true)));
   }
 }

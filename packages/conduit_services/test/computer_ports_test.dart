@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -16,9 +17,12 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide addTearDown, test;
+
+import 'support/computer_graces.dart';
 
 /// A terminal's listening ports on the Mac: a preview where the server has
 /// its port proxy, else (Open WebUI 0.14.2) the machine's own browser in the
@@ -30,6 +34,9 @@ void main() {
   late ComputerRpcService computer;
   late Object account;
   late bool setting;
+
+  /// What the account's client began to ask, in order, as it began.
+  late List<String> began;
 
   /// Turns the Computer setting (Settings › Chats) on or off.
   void turn(bool on) {
@@ -55,6 +62,15 @@ void main() {
       authToken: 'token-a',
     );
     addTearDown(api.dispose);
+    began = <String>[];
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          began.add(options.path);
+          handler.next(options);
+        },
+      ),
+    );
     account = Object();
     container = ProviderContainer(
       overrides: [
@@ -188,12 +204,8 @@ void main() {
         surface: ComputerSurfaceKind.browser,
         port: 5173,
       );
-      Future<void> ended(ComputerView view) => check(
-        WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        ),
-      ).throws<Object>();
+      Future<void> ended(ComputerView view) async =>
+          check(await _serves(view)).isFalse();
 
       // The window closes it.
       final handle = await attach();
@@ -449,23 +461,179 @@ void main() {
       }
       final view = await retry;
       check(view.state).equals(ComputerViewState.live);
-      Future<bool> reachable() async {
-        try {
-          final socket = await WebSocket.connect(
-            view.streamUrl!,
-            headers: <String, String>{'origin': 'http://127.0.0.1'},
-          );
-          await socket.close();
-          return true;
-        } on Object {
-          return false;
-        }
-      }
+      Future<bool> reachable() => _serves(view);
 
       check(await reachable()).isTrue();
       turn(false);
       await pumpEventQueue();
       check(await reachable()).isFalse();
+    }
+  });
+
+  test("a chat's Browser open whose Computer setting goes off while its "
+      "terminal is found asks the machine nothing", () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final asked = server.browserRequests.length;
+    final finding = server.hold('MACHINES');
+    final opening = computer.open(
+      const ComputerOpen(
+        chatId: 'saved-chat',
+        surface: ComputerSurfaceKind.browser,
+      ),
+    );
+    await server.asked('MACHINES');
+    turn(false);
+    finding.complete();
+    await check(opening).throws<RpcError>();
+    check(server.browserRequests.skip(asked)).isEmpty();
+  });
+
+  test("a chat's Computer status, or a tab's close, whose setting goes off "
+      'while its terminal is found asks the machine nothing', () async {
+    for (final call in ['status', 'close']) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final made = await computer.open(
+        const ComputerOpen(
+          chatId: 'saved-chat',
+          surface: ComputerSurfaceKind.browser,
+          newTab: true,
+        ),
+      );
+      final before = began.length;
+      final finding = server.hold('MACHINES');
+      final asking = call == 'status'
+          ? computer.status('saved-chat')
+          : computer.closeTab(
+              ComputerTabRef(chatId: 'saved-chat', tabId: made.tabId!),
+            );
+      await server.asked('MACHINES');
+      turn(false);
+      finding.complete();
+      if (call == 'status') {
+        check((await asking as ComputerStatus).enabled).isFalse();
+      } else {
+        await check(asking).throws<RpcError>();
+      }
+      check(
+        because: call,
+        began.skip(before).where((path) => path.contains('/machines/bench/')),
+      ).isEmpty();
+    }
+  });
+
+  test("turning Computer off ends an open chat view, for good; a pane's port "
+      'view goes on', () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final handle = await attach();
+    const browser = ComputerSurfaceKind.browser;
+    final chat = await computer.open(
+      const ComputerOpen(chatId: 'saved-chat', surface: browser, newTab: true),
+    );
+    final port = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    // Whether a viewer can still reach the view's relay.
+    Future<bool> reachable(ComputerView view) => _serves(view);
+
+    check(await reachable(chat)).isTrue();
+    turn(false);
+    await pumpEventQueue();
+    check(
+      because: "a chat's view needs Computer",
+      await reachable(chat),
+    ).isFalse();
+    // Told so, not refused: a Mac window still loading shows it ended.
+    check(await _told(chat)).isTrue();
+    check(because: "a port's view does not", await reachable(port)).isTrue();
+  });
+
+  test("a chat's Computer status with no terminal found, whose setting went "
+      'off meanwhile, answers off', () async {
+    await start(version: '0.14.2', computerOn: true);
+    // A selection the machine list does not have.
+    container.read(selectedTerminalIdProvider.notifier).set('gone-machine');
+    final finding = server.hold('MACHINES');
+    final asking = computer.status('saved-chat');
+    await server.asked('MACHINES');
+    turn(false);
+    finding.complete();
+    check((await asking).enabled).isFalse();
+  });
+
+  test("a key sent to an open chat view once Computer is off reaches no "
+      'machine', () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final view = await computer.open(
+      const ComputerOpen(
+        chatId: 'saved-chat',
+        surface: ComputerSurfaceKind.browser,
+        newTab: true,
+      ),
+    );
+    turn(false);
+    final before = began.length;
+    await check(
+      computer.shortcut(ComputerShortcut(handle: view.handle!, key: 'Escape')),
+    ).throws<RpcError>();
+    check(began.skip(before).where((path) => path.contains('/machines/bench/')))
+        .isEmpty();
+  });
+
+  test("an open chat Browser view's heartbeat renews nothing once Computer is "
+      "off; a pane's port view's goes on", () async {
+    for (final pane in [false, true]) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final handle = await attach();
+      const browser = ComputerSurfaceKind.browser;
+      // The view's heartbeat, fired by hand rather than after 45 seconds.
+      void Function()? beat;
+      final view = await runZoned(
+        () => computer.open(
+          pane
+              ? ComputerOpen(
+                  terminalHandle: handle,
+                  surface: browser,
+                  port: 5173,
+                )
+              : const ComputerOpen(
+                  chatId: 'saved-chat',
+                  surface: browser,
+                  newTab: true,
+                ),
+        ),
+        // Held rather than started: the heartbeat runs only when fired.
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (self, parent, zone, period, tick) {
+            if (period != ComputerRpcService.heartbeat) {
+              return parent.createPeriodicTimer(zone, period, tick);
+            }
+            final held = _HeldTimer();
+            beat = () => tick(held);
+            return held;
+          },
+        ),
+      );
+      check(because: 'pane $pane', view.state).equals(ComputerViewState.live);
+      turn(false);
+      final before = began.length;
+      beat!();
+      // What the tick started runs on until it would wait on the machine: a
+      // request it began has passed the client's interceptor by then, as the
+      // pane's renewal shows.
+      await pumpEventQueue();
+      final renewal = began
+          .skip(before)
+          .where((path) => path.contains('/browser/'));
+      if (pane) {
+        check(because: 'a port view needs no setting', renewal).isNotEmpty();
+      } else {
+        check(because: 'a chat view needs the setting', renewal).isEmpty();
+      }
     }
   });
 
@@ -730,18 +898,7 @@ void main() {
     check(server.browserRequests).contains('browser/tabs');
     check(server.browserRequests).contains('browser/manage');
 
-    Future<bool> reachable(ComputerView view) async {
-      try {
-        final socket = await WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        );
-        await socket.close();
-        return true;
-      } on Object {
-        return false;
-      }
-    }
+    Future<bool> reachable(ComputerView view) => _serves(view);
 
     // A new tab being made as the setting goes off is not activated, and
     // is closed again.
@@ -941,6 +1098,13 @@ final class _Server {
     Object? body;
     if (path.startsWith(machine)) {
       final rest = path.substring(machine.length);
+      // A view's stream: echoed, so a viewer the relay serves gets frames.
+      if ((rest.startsWith('browser/view/') || rest == 'desktop/stream') &&
+          WebSocketTransformer.isUpgradeRequest(request)) {
+        final stream = await WebSocketTransformer.upgrade(request);
+        stream.listen(stream.add, onError: (Object _) {});
+        return;
+      }
       if (rest.startsWith('browser/')) {
         browserRequests.add(rest);
         sessionIds.add(request.headers.value('x-session-id'));
@@ -1015,9 +1179,12 @@ final class _Server {
             ],
           },
         },
-        ('GET', '/api/v1/machines/') => [
-          <String, dynamic>{'id': 'bench', 'name': 'Bench'},
-        ],
+        ('GET', '/api/v1/machines/') => await () async {
+          await _held('MACHINES');
+          return [
+            <String, dynamic>{'id': 'bench', 'name': 'Bench'},
+          ];
+        }(),
         ('GET', '/direct/api/config') => <String, dynamic>{
           'features': <String, dynamic>{'terminal': true},
         },
@@ -1061,4 +1228,54 @@ final class _HeldBind extends IOOverrides {
       shared: shared,
     );
   }
+}
+
+/// Whether [view]'s relay still serves it: a frame a viewer sends comes back
+/// from the machine (the fake machine echoes a view's stream). A viewer
+/// refused, told its view ended, or closed for any other reason is not
+/// served.
+Future<bool> _serves(ComputerView view) async {
+  final WebSocket socket;
+  try {
+    socket = await WebSocket.connect(
+      view.streamUrl!,
+      headers: <String, String>{'origin': 'http://127.0.0.1'},
+    );
+  } on Object {
+    return false;
+  }
+  final frames = StreamIterator<dynamic>(socket);
+  socket.add('a frame for the machine');
+  final served = await frames.moveNext().catchError((Object _) => false);
+  await socket.close();
+  return served;
+}
+
+/// Whether a viewer that comes to [view]'s address is told the view has
+/// ended ([ComputerSocketRelay.endedCloseCode]); refused is not told.
+Future<bool> _told(ComputerView view) async {
+  try {
+    final socket = await WebSocket.connect(
+      view.streamUrl!,
+      headers: <String, String>{'origin': 'http://127.0.0.1'},
+    );
+    await socket.drain<void>().catchError((Object _) {});
+    return socket.closeCode == ComputerSocketRelay.endedCloseCode;
+  } on Object {
+    return false;
+  }
+}
+
+/// A timer that never fires on its own: the test runs its callback by hand.
+final class _HeldTimer implements Timer {
+  var _active = true;
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
 }

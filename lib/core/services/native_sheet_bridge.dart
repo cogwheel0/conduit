@@ -189,16 +189,15 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     _lastTheme = null;
   }
 
-  /// Whether the Settings sheet is up, so a question from one of its pages
-  /// is asked over it.
-  bool get settingsSheetOpen => _settingsSheetOpen;
-  bool _settingsSheetOpen = false;
+  /// Whether Settings is up, to ask its questions over ([_settings]).
+  bool get settingsSheetOpen => _settings != null;
+  Object? _settings;
 
   Future<bool> presentProfileMenu(NativeProfileSheetConfig config) async {
     if (!_isIOS) return false;
     try {
       final presented = await _api.presentProfileMenu(config.toPlatform());
-      if (presented) _settingsSheetOpen = true;
+      if (presented) _settings = Object();
       return presented;
     } on PlatformException catch (error, stackTrace) {
       _logNativeSheetBridgeError('presentProfileMenu', error, stackTrace);
@@ -229,7 +228,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   Future<bool> dismissSettings({
     Duration patience = const Duration(seconds: 2),
   }) async {
-    if (!_isIOS || !_settingsSheetOpen) return true;
+    if (!_isIOS || !settingsSheetOpen) return true;
     var waitedOut = false;
     final gone = _events.stream
         .firstWhere((event) => event is NativeSheetDismissed)
@@ -253,15 +252,15 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   /// Whether Settings was asked to close, agreed, and has not gone yet:
   /// [dismissSettings] stopped waiting for a sheet still leaving.
-  bool get settingsLeaving => _settingsLeaving && _settingsSheetOpen;
+  bool get settingsLeaving => _settingsLeaving && settingsSheetOpen;
 
   /// Completes once Settings has closed, at once when it is not open.
-  Future<void> untilSettingsClosed() => _settingsSheetOpen
+  Future<void> untilSettingsClosed() => settingsSheetOpen
       ? _events.stream.firstWhere((event) => event is NativeSheetDismissed)
       : Future<void>.value();
 
   @visibleForTesting
-  set debugSettingsSheetOpen(bool open) => _settingsSheetOpen = open;
+  set debugSettingsSheetOpen(bool open) => _settings = open ? Object() : null;
 
   Future<bool> requestAppStoreReview() async {
     if (!_isIOS) return false;
@@ -310,9 +309,8 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     if (!_isIOS || models.isEmpty || normalizedPresentationId.isEmpty) {
       return null;
     }
-    // One selector is up at a time: its control picks go to its handler
-    // until it closes. A second one the platform refuses leaves the open
-    // one's handler in place.
+    // One selector at a time: its picks go to its handler until it closes;
+    // one the platform refuses leaves the open one's handler in place.
     final previousControlHandler = _modelControlChangedHandler;
     final previousControlHandlerOwner = _modelControlChangedHandlerOwner;
     final controlHandlerOwner = Object();
@@ -815,12 +813,11 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   _webSignIns = {};
   int _webSignInCount = 0;
 
-  /// Opens [url] in a web view over Settings for the user to sign in.
-  /// [allowsNavigation] decides each page its main frame may load; on a page
-  /// [checksPage] names, the web view runs [checkScript] (with [checkUrl] as
-  /// its `url`). Answers true once that says the user is signed in, false
-  /// when the web view is closed first, or cannot open.
+  /// Opens [url] over the Settings it began over, once [mayLoad] (a gate's
+  /// `ready`) allows: [allowsNavigation] judges each main-frame page; on one
+  /// [checksPage] names, [checkScript] runs with [checkUrl]. True: signed in.
   Future<bool> presentWebSignIn({
+    required Future<bool> Function() mayLoad,
     required String title,
     required String url,
     required String checkScript,
@@ -831,7 +828,10 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     String cancelLabel = 'Cancel',
     String reloadLabel = 'Reload',
   }) async {
-    if (!_isIOS) return false;
+    final shown = _isIOS ? _settings : null;
+    final closed = untilSettingsClosed().then((_) => false);
+    if (shown == null || !await Future.any([mayLoad(), closed])) return false;
+    if (shown != _settings) return false;
     final sessionId = 'web-sign-in-${++_webSignInCount}';
     _webSignIns[sessionId] = (
       allowsNavigation: allowsNavigation,
@@ -905,7 +905,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   @override
   void onDismissed() {
-    _settingsSheetOpen = false;
+    _settings = null;
     _settingsLeaving = false;
     _events.add(const NativeSheetDismissed());
   }

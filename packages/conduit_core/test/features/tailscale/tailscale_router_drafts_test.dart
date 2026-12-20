@@ -1,0 +1,140 @@
+/// A sign-in page for a server not saved yet follows the routing chosen for
+/// it, and a sign-in page waits for the saved servers before it loads
+/// (#1864): what the web view rule is made from must hold both.
+library;
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:test/test.dart';
+
+void main() {
+  TailscaleRouter notReady() => TailscaleRouter()
+    ..updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(state: TailscaleConnectionState.needsLogin),
+    )
+    ..setServerOverrides(const []);
+
+  test('a draft held set to Always is refused by the web view rule until it '
+      'is let go, whatever the saved servers do meanwhile', () {
+    final router = notReady();
+
+    final letGo = router.holdDraft(
+      'https://draft.internal.lan',
+      ServerTailscaleRouting.always,
+    );
+    check(router.webViewRefusedDomains()).contains('draft.internal.lan');
+
+    // The saved servers change while the page is open: the draft stays,
+    // and Always wins over a host saved as Direct only.
+    router.setServerOverrides([
+      (
+        url: 'https://draft.internal.lan:8443',
+        routing: ServerTailscaleRouting.never,
+      ),
+    ]);
+    check(router.webViewRefusedDomains()).contains('draft.internal.lan');
+    check(router.webViewExcludedDomains())
+        .not((it) => it.contains('draft.internal.lan'));
+
+    letGo();
+    check(router.webViewRefusedDomains())
+        .not((it) => it.contains('draft.internal.lan'));
+    check(router.webViewExcludedDomains()).contains('draft.internal.lan');
+    // Letting go twice changes nothing.
+    letGo();
+  });
+
+  // A web view rule covers every web view, and a request is routed for
+  // everything that makes one: a page's draft only adds to what the web
+  // views refuse or send through the node.
+  test('no draft changes how a request is routed, and only Always changes '
+      'the web view rule', () async {
+    final router = notReady()
+      ..setServerOverrides([
+        (url: 'http://ai.internal.lan', routing: ServerTailscaleRouting.always),
+      ]);
+    final refused = router.webViewRefusedDomains();
+    final excluded = router.webViewExcludedDomains();
+    var changes = 0;
+    final listening = router.changes.listen((_) => changes++);
+    addTearDown(listening.cancel);
+
+    final holds = [
+      router.holdDraft(
+        'http://ai.internal.lan:8080',
+        ServerTailscaleRouting.auto,
+      ),
+      router.holdDraft(
+        'https://nas.tail1234.ts.net',
+        ServerTailscaleRouting.never,
+      ),
+      router.holdDraft(
+        'https://draft.internal.lan',
+        ServerTailscaleRouting.always,
+      ),
+    ];
+    // Another port on a host saved as Always is still Always.
+    check(router.decide(Uri.parse('http://ai.internal.lan:8080/api')))
+        .isA<TailscaleRefusedRoute>()
+        .has((it) => it.always, 'always')
+        .isTrue();
+    // The tailnet still needs the node.
+    check(router.decide(Uri.parse('https://nas.tail1234.ts.net/')))
+        .isA<TailscaleRefusedRoute>();
+    // A request to the draft's own address follows what is saved.
+    check(router.decide(Uri.parse('https://draft.internal.lan/')))
+        .isA<TailscaleDirectRoute>();
+    check(router.webViewExcludedDomains()).deepEquals(excluded);
+    check(router.webViewRefusedDomains())
+        .deepEquals([...refused, 'draft.internal.lan']);
+
+    for (final letGo in holds) {
+      letGo();
+    }
+    await pumpEventQueue();
+    check(changes).equals(0);
+  });
+
+  group('waiting for the saved servers', () {
+    test('ends at once when they are read', () {
+      fakeAsync((time) {
+        final router = notReady();
+        var done = false;
+        router.waitForServers().then((_) => done = true);
+        time.flushMicrotasks();
+        check(done).isTrue();
+      });
+    });
+
+    test('ends when they are read', () {
+      fakeAsync((time) {
+        final router = notReady()
+          ..setServerOverrides(const [], complete: false);
+        var done = false;
+        router.waitForServers().then((_) => done = true);
+        time.elapse(const Duration(seconds: 1));
+        check(done).isFalse();
+
+        router.setServerOverrides(const []);
+        time.flushMicrotasks();
+        check(done).isTrue();
+      });
+    });
+
+    test('ends after the node wait when they are never read', () {
+      fakeAsync((time) {
+        final router = notReady()
+          ..setServerOverrides(const [], complete: false);
+        var done = false;
+        router.waitForServers().then((_) => done = true);
+        time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
+        check(done).isFalse();
+        time.elapse(const Duration(milliseconds: 1));
+        check(done).isTrue();
+      });
+    });
+  });
+}

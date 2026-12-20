@@ -2326,10 +2326,16 @@ class HermesSettingsPages extends SettingsPageModule {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
     final config = _ref.read(hermesConfigProvider);
-    final signedIn = await _ref
+    final outcome = await _ref
         .read(hermesDashboardSignInProvider)
         .signIn(config.copyWith(enabled: true));
-    if (!signedIn || !identical(_editors[key], editor)) {
+    // Not opened, as the web view rule it needs is not in force: said, so
+    // the tap does not seem to do nothing.
+    if (outcome == HermesDashboardSignInOutcome.notCovered) {
+      editor.controller?.reportFailure(l10n.hermesDashboardSignInLoadFailed);
+    }
+    if (outcome != HermesDashboardSignInOutcome.signedIn ||
+        !identical(_editors[key], editor)) {
       return _applyEditor(l10n, key, editor, withPages: false);
     }
     _ref.invalidate(hermesDesktopModelsProvider);
