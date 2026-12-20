@@ -252,9 +252,13 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 },
               );
             },
-            onLoadStop: (web, _) async {
+            // The view is the one [onWebViewCreated] gave: on iOS each
+            // callback is handed its own wrapper of it, so the one given
+            // here never matches the controller's by identity.
+            onLoadStop: (_, _) async {
               _log('viewer-loaded', {'started': _started, 'mounted': mounted});
-              if (_started || !mounted) return;
+              final web = _web;
+              if (_started || !mounted || web == null) return;
               _started = true;
               try {
                 final relay = await ComputerSocketRelay.start(
