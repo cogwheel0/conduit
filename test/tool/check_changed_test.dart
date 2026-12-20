@@ -216,6 +216,12 @@ void main() {
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
 
+    // The viewer's tests read the surface's injected scripts from its
+    // source, so the job runs for it too.
+    check(
+      _plan(['lib/features/terminal/widgets/computer_surface.dart']).leftToCi,
+    ).contains('Computer viewer (npm test, build and the shipped bundle)');
+
     final palette = _plan(['packages/conduit_theme/lib/src/registry.dart']);
     check(_names(palette)).contains('Theme Swift tokens');
     check(palette.leftToCi).contains('Theme Swift (swift test)');
