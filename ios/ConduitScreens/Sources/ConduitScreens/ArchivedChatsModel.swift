@@ -48,6 +48,8 @@ public final class ArchivedChatsModel: ObservableObject {
   @Published public private(set) var loadingMore = false
   @Published public private(set) var connection: HostConnectionState
   @Published public private(set) var loadError: ErrorCode?
+  /// Set with `loadError` when the list was refused by Always.
+  @Published public private(set) var loadRefusal: AlwaysRefusal?
   /// Hermes is the only backend: the app shows no chat list, so a listed
   /// chat has nowhere to open (the core's `handedBackChat`).
   @Published public private(set) var hermesOnly = false
@@ -183,9 +185,11 @@ public final class ArchivedChatsModel: ObservableObject {
       guard list == lists else { return }
       show(answer)
       if loadError != nil { loadError = nil }
+      if loadRefusal != nil { loadRefusal = nil }
     } catch {
       guard list == lists else { return }
       loadError = Self.code(of: error)
+      loadRefusal = AlwaysRefusal(error)
     }
   }
 
@@ -228,11 +232,13 @@ public final class ArchivedChatsModel: ObservableObject {
         await loadList()
       }
       if loadError != nil { loadError = nil }
+      if loadRefusal != nil { loadRefusal = nil }
     } catch {
       guard list == lists else { return }
       loadError = Self.code(of: error)
+      loadRefusal = AlwaysRefusal(error)
       // The rows stay, and hide the list's own error: say it over them.
-      if chats != nil { failure = .refresh }
+      if chats != nil { failure = .failed(.refresh, error) }
     }
   }
 
@@ -314,7 +320,7 @@ public final class ArchivedChatsModel: ObservableObject {
     do {
       created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
     } catch {
-      failure = .createFolder
+      failure = .failed(.createFolder, error)
       return
     }
     // Another account by now: its chats are not this one's to move.
@@ -340,7 +346,7 @@ public final class ArchivedChatsModel: ObservableObject {
       let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
       if case .none = generated.outcome { failure = .generateTitleNone }
     } catch {
-      failure = .generateTitle
+      failure = .failed(.generateTitle, error)
     }
   }
 
@@ -357,7 +363,7 @@ public final class ArchivedChatsModel: ObservableObject {
       accept(answer)
       if leaves { chats?.removeAll { $0.id == id } }
     } catch {
-      failure = failing
+      failure = .failed(failing, error)
     }
   }
 

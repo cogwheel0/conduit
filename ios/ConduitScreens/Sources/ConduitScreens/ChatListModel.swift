@@ -179,10 +179,16 @@ public final class ChatListModel: ObservableObject {
   @Published public private(set) var loaded = false
   @Published public private(set) var connection: HostConnectionState
   @Published public private(set) var loadError: ErrorCode?
+  /// Set with `loadError` when the list was refused by Always.
+  @Published public private(set) var loadRefusal: AlwaysRefusal?
   /// The sync engine as the host last reported it.
   @Published public private(set) var sync: SyncState?
   /// While it is not idle, the rows are the search's.
-  @Published public private(set) var searchState = SearchState.idle
+  @Published public private(set) var searchState = SearchState.idle {
+    didSet { if searchState != .failed { searchRefusal = nil } }
+  }
+  /// Why a `.failed` search failed, when Always refused it.
+  @Published public private(set) var searchRefusal: AlwaysRefusal?
   /// The last action that did not happen; the screen clears it once said.
   @Published public var failure: ChatActionFailure?
   @Published public private(set) var appearance = ScreenAppearance()
@@ -334,6 +340,15 @@ public final class ChatListModel: ObservableObject {
     return .loading
   }
 
+  /// What a list that did not load says: the Always words when it refused.
+  public var loadFailedWords: String {
+    if case .failed = content, let loadRefusal { return loadRefusal.words(strings) }
+    return strings.failedToLoadChats
+  }
+
+  /// What a `.failed` search says.
+  public var searchFailedWords: String { searchRefusal?.words(strings) ?? strings.errorMessage }
+
   /// A row by its id, as last published.
   public func row(_ id: String) -> ChatListRow? { rowsByID[id] }
 
@@ -447,10 +462,14 @@ public final class ChatListModel: ObservableObject {
     do {
       let answer = try await client.call(Methods.ChatsList.self)
       show(answer, answering: request)
-      if request >= shownAnswer, loadError != nil { loadError = nil }
+      if request >= shownAnswer, loadError != nil {
+        loadError = nil
+        loadRefusal = nil
+      }
     } catch {
       guard request > shownAnswer else { return }
       loadError = (error as? RpcError)?.code ?? .internal
+      loadRefusal = AlwaysRefusal(error)
     }
   }
 
@@ -722,6 +741,7 @@ public final class ChatListModel: ObservableObject {
       guard asked == searches else { return }
       hits = []
       next = .failed
+      searchRefusal = AlwaysRefusal(error)
     }
     if searchState != next { searchState = next }
     republish()
@@ -794,7 +814,7 @@ public final class ChatListModel: ObservableObject {
       show(created.list, answering: request)
       await move(id, to: created.folder.id)
     } catch {
-      fail(.createFolder, since: gone)
+      fail(.failed(.createFolder, error), since: gone)
     }
   }
 
@@ -813,7 +833,7 @@ public final class ChatListModel: ObservableObject {
         Methods.FoldersCreate.self, CreateFolder(name: trimmed, parentId: parentId))
       show(created.list, answering: request)
     } catch {
-      fail(.createFolder, since: gone)
+      fail(.failed(.createFolder, error), since: gone)
       return
     }
     if let parentId, gone == chatsGone { expandFolder(parentId, of: folders) }
@@ -889,7 +909,7 @@ public final class ChatListModel: ObservableObject {
       show(try await call(client), answering: request)
       return true
     } catch {
-      fail(failing, since: gone)
+      fail(.failed(failing, error), since: gone)
       return false
     }
   }
@@ -915,7 +935,7 @@ public final class ChatListModel: ObservableObject {
       let generated = try await client.call(Methods.ChatsGenerateTitle.self, ChatRef(id: id))
       if case .none = generated.outcome { fail(.generateTitleNone, since: gone) }
     } catch {
-      fail(.generateTitle, since: gone)
+      fail(.failed(.generateTitle, error), since: gone)
       return
     }
     guard gone == chatsGone else { return }
@@ -967,7 +987,7 @@ public final class ChatListModel: ObservableObject {
         departing.remove(id)
         republish()
       }
-      failure = failing
+      failure = .failed(failing, error)
       return
     }
     // The chats went meanwhile: nothing of this action is theirs any more,
@@ -1024,6 +1044,7 @@ public final class ChatListModel: ObservableObject {
     hasMore = false
     if searchState != .idle { searchState = .idle }
     if loadError != nil { loadError = nil }
+    if loadRefusal != nil { loadRefusal = nil }
     if sync != nil { sync = nil }
     if !sections.isEmpty {
       changedRows = []

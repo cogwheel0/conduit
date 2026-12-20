@@ -291,6 +291,12 @@ final class HermesSessionsModelTests: XCTestCase {
     host.fail(Methods.HermesJobs.self, .daemonUnavailable)
     model = await opened(HermesSessions())
     XCTAssertEqual(summary(model)?.kind, .unavailable)
+    XCTAssertNil(summary(model)?.refusal)
+
+    host.refuse(Methods.HermesJobs.self)
+    model = await opened(HermesSessions())
+    XCTAssertEqual(summary(model)?.kind, .unavailable)
+    XCTAssertEqual(summary(model)?.refusal, .notConnected)
 
     // A read that fails after one that worked keeps what it said.
     host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a")]))
@@ -1051,6 +1057,17 @@ final class HermesSessionsModelTests: XCTestCase {
     clock.advance()
     await settle()
     XCTAssertEqual(model.row("search:status"), .searchStatus(.failed))
+    XCTAssertNil(model.searchRefusal)
+
+    host.refuse(Methods.HermesSessionsSearch.self)
+    model.search("kited")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(model.row("search:status"), .searchStatus(.failed))
+    XCTAssertEqual(model.searchRefusal, .notConnected)
+    model.search("")
+    XCTAssertNil(model.searchRefusal)
   }
 
   // MARK: Actions
@@ -1206,11 +1223,38 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(ids(model), ["header:conversations", "session:a"])
     XCTAssertEqual(model.failure, .refresh)
 
+    // Refused by Always, it says so instead.
+    host.refuse(Methods.HermesSessions.self, reason: "notInBuild")
+    await model.refresh()
+    XCTAssertEqual(model.failure, .refused(.notInBuild))
+
     // One that works says nothing.
     model.failure = nil
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
     await model.refresh()
     XCTAssertNil(model.failure)
+  }
+
+  func testAnAlwaysRefusalIsSaidForTheListAndForAnAction() async {
+    host.refuse(Methods.HermesSessions.self)
+    let model = made()
+    model.activate()
+    await settle()
+    XCTAssertEqual(model.content, .failed(.tailscaleNotConnected))
+    XCTAssertEqual(model.loadRefusal, .notConnected)
+
+    host.refuse(Methods.HermesForkSession.self)
+    await model.fork("a")
+    XCTAssertEqual(model.failure, .refused(.notConnected))
+    host.refuse(Methods.HermesRenameSession.self, reason: "notInBuild")
+    await model.rename("a", to: "Harbour")
+    XCTAssertEqual(model.failure, .refused(.notInBuild))
+
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    model.retry()
+    await settle()
+    XCTAssertEqual(model.content, .rows)
+    XCTAssertNil(model.loadRefusal)
   }
 }
 

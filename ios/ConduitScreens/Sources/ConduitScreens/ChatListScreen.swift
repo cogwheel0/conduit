@@ -558,7 +558,7 @@
       let said: String? =
         switch state {
         case .empty: strings.noResults
-        case .failed: strings.errorMessage
+        case .failed: model.searchFailedWords
         default: nil
         }
       if let said { UIAccessibility.post(notification: .announcement, argument: said) }
@@ -768,7 +768,6 @@
       searchField.textColor = colors.foreground
       restyleSearch()
       showProfile(model.profileImage)
-      failedLabel.text = strings.failedToLoadChats
       failedLabel.textColor = colors.secondary
       retry.setTitle(strings.retry, for: .normal)
       syncBar.progressTintColor = colors.primary
@@ -805,6 +804,7 @@
       let content = hermesShowing ? .rows : model.content
       collectionView.isHidden = content != .rows || hermesShowing
       if content == .loading { status.startAnimating() } else { status.stopAnimating() }
+      failedLabel.text = model.loadFailedWords
       switch content {
       case .failed, .unreachable(canRetry: true):
         failed.isHidden = false
@@ -1448,7 +1448,7 @@
           spinner.startAnimating()
           isAccessibilityElement = false
         } else {
-          title.text = state == .failed ? strings.errorMessage : strings.noResults
+          title.text = state == .failed ? model?.searchFailedWords ?? strings.errorMessage : strings.noResults
           title.textColor = colors.secondary
           title.textAlignment = .center
           title.numberOfLines = 0

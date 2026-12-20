@@ -217,7 +217,6 @@
       menus.strings = strings
       menus.colors = colors
       view.tintColor = colors.primary
-      failedLabel.text = strings.hermesConversationsLoadError
       failedLabel.textColor = colors.secondary
       retry.setTitle(strings.retry, for: .normal)
       var snapshot = dataSource.snapshot()
@@ -230,6 +229,8 @@
       let content = model.content
       collectionView.isHidden = content != .rows
       if content == .loading { status.startAnimating() } else { status.stopAnimating() }
+      let refusal = if case .failed = content { model.loadRefusal } else { AlwaysRefusal?.none }
+      failedLabel.text = refusal?.words(strings) ?? strings.hermesConversationsLoadError
       switch content {
       case .failed, .unreachable(canRetry: true):
         failed.isHidden = false
@@ -260,7 +261,7 @@
       let said: String? =
         switch state {
         case .empty: strings.noResults
-        case .failed: strings.hermesConversationsLoadError
+        case .failed: model.searchRefusal?.words(strings) ?? strings.hermesConversationsLoadError
         default: nil
         }
       if let said { UIAccessibility.post(notification: .announcement, argument: said) }
@@ -726,7 +727,9 @@
         withButton(strings.hermesShowScheduledRunsAction)
 
       case .sessionsFailed:
-        note(strings.hermesConversationsLoadError, color: colors.secondary)
+        note(
+          model?.loadRefusal?.words(strings) ?? strings.hermesConversationsLoadError,
+          color: colors.secondary)
         padding = 12
         least = 0
         leading = SidebarMetrics.headerInset
@@ -772,7 +775,9 @@
           isAccessibilityElement = false
         } else {
           note(
-            state == .failed ? strings.hermesConversationsLoadError : strings.noResults,
+            state == .failed
+              ? model?.searchRefusal?.words(strings) ?? strings.hermesConversationsLoadError
+              : strings.noResults,
             color: colors.secondary)
           title.textAlignment = .center
         }
@@ -1089,7 +1094,7 @@
     static func words(_ summary: HermesSchedulesSummary, strings: ConduitStrings) -> String {
       switch summary.kind {
       case .loading: strings.hermesSchedulesLoading
-      case .unavailable: strings.hermesSchedulesUnavailable
+      case .unavailable: summary.refusal?.words(strings) ?? strings.hermesSchedulesUnavailable
       case .none: strings.hermesNoSchedulesYet
       case .active: strings.hermesSchedulesSummary(active: summary.active, total: summary.total)
       }
@@ -1247,6 +1252,7 @@
       case .rename: strings.hermesSessionRenameFailed
       case .delete: strings.hermesSessionDeleteFailed
       case .refresh: strings.hermesConversationsLoadError
+      case .refused(let refusal): refusal.words(strings)
       }
     }
 
