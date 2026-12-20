@@ -86,6 +86,23 @@ void main() {
         .equals(SignInFailure.openWebUiSessionEnded);
   });
 
+  // Open WebUI refuses to open a session for a request it takes for a
+  // browser's (a proxy adding Origin, Referer or Sec-Fetch headers, or its
+  // own cookie): the password was right, and trying it again changes nothing.
+  test('a session request taken for a browser\'s is no wrong password', () {
+    final refused = DioException(
+      requestOptions: RequestOptions(path: '/api/v1/auths/sessions'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/api/v1/auths/sessions'),
+        statusCode: 403,
+        data: {'detail': 'Use the browser session endpoints.'},
+      ),
+    );
+    final words = safeLoginFailureMessage(refused, credentialRequest: true);
+    check(classifySignInFailure('Exception: $words'))
+        .equals(SignInFailure.failed);
+  });
+
   group('jwtSignInTokenProblem', () {
     test('asks for a token when none was given', () {
       check(jwtSignInTokenProblem(null)).equals(JwtTokenProblem.missing);
