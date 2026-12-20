@@ -144,7 +144,7 @@ pub fn follow(
                     (attached, reloaded)
                 });
                 if let Ok((attached, reloaded)) = done {
-                    *shown.borrow_mut() = before.after(next, attached, reloaded, &target);
+                    *shown.borrow_mut() = before.after(next, attached, reloaded);
                 }
             },
         )

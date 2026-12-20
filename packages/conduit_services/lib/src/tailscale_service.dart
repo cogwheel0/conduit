@@ -123,26 +123,41 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
+    final targetUri = request.targetUrl != null
+        ? Uri.tryParse(request.targetUrl!.trim())
+        : null;
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary
       // network (#1860).
       final refused = router.webViewRefusedDomains();
       if (refused.isEmpty) return const TailscaleWebViewProxyDto();
+      final matched = [
+        for (final domain in refused)
+          domain.startsWith('*.') ? domain.substring(1) : domain,
+      ];
+      // A match domain names the hosts under it too: the window's own page
+      // is left out when it goes direct, as one on a host beneath a server
+      // set to Always does. An excluded domain does too, so not when
+      // something refused is beneath the page's host.
+      final page = targetUri == null || targetUri.host.isEmpty
+          ? null
+          : tailscaleHostKey(targetUri.host);
+      final leftOut =
+          page != null &&
+          router.decide(targetUri!, waited: true) is TailscaleDirectRoute &&
+          !matched.any((domain) => domain == page || domain.endsWith('.$page'));
       return TailscaleWebViewProxyDto(
         enabled: true,
         port: kRefusingLoopbackPort,
-        matchDomains: [
-          for (final domain in refused)
-            domain.startsWith('*.') ? domain.substring(1) : domain,
+        matchDomains: matched,
+        excludedDomains: [
+          ...router.webViewExcludedDomains(),
+          if (leftOut) page,
         ],
-        excludedDomains: router.webViewExcludedDomains(),
       );
     }
 
-    final targetUri = request.targetUrl != null
-        ? Uri.tryParse(request.targetUrl!.trim())
-        : null;
     // A sign-in can be sent on from where it starts to a tailnet host, so the
     // window always gets the node's rules; the target only adds itself when
     // it goes through the node.
