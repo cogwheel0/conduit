@@ -595,6 +595,8 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   String? _error;
   bool _isOnTargetServer = false;
   bool _shouldRenderWebView = false;
+  TailscaleWebViewGate? _gate;
+  bool _sessionCleared = false;
 
   @override
   void initState() {
@@ -609,6 +611,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     _documentFence.invalidate();
     _captureQueue.reset();
     _historyUpdateQueue.reset();
+    _gate?.dispose();
     _controller = null;
     super.dispose();
   }
@@ -636,8 +639,13 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       });
       return;
     }
+    if (_error != null) setState(() => _error = null);
 
     final serverUrl = widget.config.serverConfig.url;
+    final gate = _gate ??= TailscaleWebViewGate(
+      serverUrl,
+      widget.config.serverConfig.tailscaleRouting,
+    );
     DebugLogger.auth(
       'Initializing Proxy Auth WebView for ${webViewOriginForLog(serverUrl)}',
       scope: 'auth/proxy',
@@ -648,12 +656,15 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     // already requested before this flow so that purge cannot erase
     // cookies/storage after the new WebView starts loading.
     var webViewDataReady =
+        _sessionCleared ||
         await WebViewCookieHelper.ensurePendingLogoutDataCleared();
-    if (webViewDataReady && widget.config.freshSession) {
+    if (webViewDataReady && !_sessionCleared && widget.config.freshSession) {
       webViewDataReady =
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
+    _sessionCleared = webViewDataReady;
+    webViewDataReady = webViewDataReady && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
       setState(() {
@@ -909,7 +920,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return;
     }
 
-    // Check for error parameter
     final error = uri.queryParameters['error'];
     if (error != null && error.isNotEmpty) {
       DebugLogger.auth(
@@ -922,7 +932,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return;
     }
 
-    // Check if we're on our target server
     final serverUrl = widget.config.serverConfig.url;
     final isOnTargetServer = isTrustedProxyCredentialCaptureUrl(
       pageUrl: url,
@@ -930,7 +939,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     );
     _isOnTargetServer = isOnTargetServer;
     if (isOnTargetServer) {
-      // We've reached our server - proxy auth must be complete
       _isOnTargetServer = true;
       await _checkIfOpenWebUI(document);
     }
@@ -956,8 +964,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     final path = Uri.parse(url).path;
 
     try {
-      // Check if this is an OpenWebUI page by looking for specific elements
-      // or the /api/config endpoint being accessible
       final result = await controller.evaluateJavascript(
         source: '''
         (function() {
@@ -971,7 +977,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           var hasUiMarkers =
             document.querySelector('div[class*="chat"]') !== null ||
             document.querySelector('[data-testid]') !== null;
-          // Check for OpenWebUI specific elements or title
           var isOpenWebUI =
             hasKnownIds ||
             hasBrandMarkers ||
@@ -1102,7 +1107,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         scope: 'auth/proxy',
       );
 
-      // Get cookies from native cookie store
       final cookies = await NativeCookieManager.getCookiesForUrl(
         proxyCookieLookupUrl(serverUrl),
       );
@@ -1154,10 +1158,8 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           _cookiesCaptured = true;
           didComplete = true;
 
-          // Notify callback if provided.
           widget.config.onAuthComplete?.call();
 
-          // Pop with success result, cookies, and possibly JWT token.
           context.pop(
             ProxyAuthResult.success(cookies: cookies, jwtToken: jwtToken),
           );
@@ -1333,7 +1335,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return null;
     }
 
-    // Strategy 1: Check token cookie
     try {
       final cookieResult = await controller.evaluateJavascript(
         source: '''
@@ -1375,7 +1376,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return null;
     }
 
-    // Strategy 2: Check localStorage
     try {
       final result = await controller.evaluateJavascript(
         source: 'localStorage.getItem("token")',

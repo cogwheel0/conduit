@@ -160,12 +160,64 @@ final class TailscaleRouter {
     bool complete = true,
   }) {
     _overridesLoaded = complete;
+    _saved = List.unmodifiable(entries);
+    _rebuild();
+  }
+
+  /// The saved servers' entries, as [setServerOverrides] last gave them.
+  List<({String url, ServerTailscaleRouting routing})> _saved = const [];
+
+  /// The hosts of servers set to Always that are being signed in to before
+  /// they are saved, by the hold that keeps each ([holdDraft]).
+  final Map<Object, String> _drafts = {};
+
+  /// Counts [url], a server not saved yet, as saved with [routing] in the
+  /// web view rule until the returned function lets it go: a sign-in page
+  /// for it set to Always is refused, or goes through the node. Only Always
+  /// counts: the rule covers every web view, so a page's draft may add to
+  /// what it refuses or sends through the node, never take a host off it.
+  /// Requests are routed by what is saved, never by a draft. Holding tells
+  /// no change: what applies the rule asks for it again.
+  void Function() holdDraft(String url, ServerTailscaleRouting routing) {
+    final uri = _parseServerUri(url);
+    if (routing != ServerTailscaleRouting.always ||
+        uri == null ||
+        uri.host.isEmpty) {
+      return () {};
+    }
+    final hold = Object();
+    _drafts[hold] = tailscaleHostKey(uri.host);
+    return () => _drafts.remove(hold);
+  }
+
+  /// Completes once no saved-server list is loading ([serversRead]), or
+  /// after [kTailscaleNodeWait]: then what is known is all there is.
+  Future<void> waitForServers() async {
+    if (_overridesLoaded) return;
+    final read = Completer<void>();
+    void check() {
+      if (_overridesLoaded && !read.isCompleted) read.complete();
+    }
+
+    final changes = _changes.stream.listen((_) => check());
+    final timer = Timer(kTailscaleNodeWait, () {
+      if (!read.isCompleted) read.complete();
+    });
+    try {
+      await read.future;
+    } finally {
+      timer.cancel();
+      unawaited(changes.cancel());
+    }
+  }
+
+  void _rebuild() {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
     _addressHosts.clear();
     _savedOrigins.clear();
-    for (final entry in entries) {
+    for (final entry in _saved) {
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
       final originKey = _originKey(uri);
@@ -203,6 +255,8 @@ final class TailscaleRouter {
     _hostsWithAlways.clear();
     _addressHosts.clear();
     _savedOrigins.clear();
+    _saved = const [];
+    _drafts.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }
@@ -432,15 +486,20 @@ final class TailscaleRouter {
 
   /// Hosts of servers saved as [ServerTailscaleRouting.never]. A web view's
   /// proxy rules work by host, so every port on such a host stays direct.
+  /// A draft held as Always on the host wins, as a saved one does.
   Set<String> get directOnlyHosts => {
     for (final entry in _hostOverrides.entries)
-      if (entry.value == ServerTailscaleRouting.never) entry.key,
+      if (entry.value == ServerTailscaleRouting.never &&
+          !_drafts.containsValue(entry.key))
+        entry.key,
   };
 
-  /// Hosts of servers saved as [ServerTailscaleRouting.always].
+  /// Hosts of servers saved as [ServerTailscaleRouting.always], and of
+  /// drafts held as Always ([holdDraft]).
   Set<String> get alwaysHosts => {
     for (final entry in _hostOverrides.entries)
       if (entry.value == ServerTailscaleRouting.always) entry.key,
+    ..._drafts.values,
   };
 
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
