@@ -626,6 +626,27 @@ void main() {
     ).isA<TailscaleRouteRefused>().has((it) => it.always, 'always').isFalse();
   });
 
+  // #1864: a name's key can read like an address (`100.64.0.1..` keys as
+  // `100.64.0.1`); whether a host is an address is read from the host.
+  test('a name ending in an address is no address', () {
+    check(TailscaleRouter.isLoopbackHost('127.0.0.1..')).isFalse();
+    check(TailscaleRouter.isLoopbackHost('127.1')).isTrue();
+    check(TailscaleRouter.isTailscaleIpv4('100.64.0.1..')).isFalse();
+    check(TailscaleRouter.isTailscaleIpv4('100.64.1')).isTrue();
+
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      )
+      ..setServerOverrides([
+        (url: 'http://100.64.0.1..', routing: ServerTailscaleRouting.never),
+      ]);
+    check(router.webViewRefusedProxiedDomains()).contains('100.64.0.0/10');
+  });
+
   group('TailscaleRouter.decide', () {
     test('routes *.ts.net, CGNAT IPv4, Tailscale IPv6, and known peer names in smartAuto', () {
       for (final url in const [
@@ -658,6 +679,8 @@ void main() {
         // address if read again.
         'http://1681916161../',
         'http://100.64.1../',
+        // A name ending in a whole address, with two trailing dots.
+        'http://100.64.0.1../',
       ]) {
         check(
           because: url,

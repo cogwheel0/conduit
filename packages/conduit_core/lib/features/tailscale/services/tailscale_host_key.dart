@@ -18,6 +18,21 @@ import 'dart:math' as math;
 ///   A-label (`bücher` → `xn--bcher-kva`, RFC 3492). Nothing else of IDNA
 ///   is applied: no Unicode normalisation, no width or `ß` folding.
 String tailscaleHostKey(String raw) {
+  final host = _normalized(raw);
+  final bytes = _addressOf(host);
+  if (bytes != null) return tailscaleAddressText(bytes);
+  return _withoutTrailingDots(host).split('.').map(_asciiLabel).join('.');
+}
+
+/// The address bytes (4 or 16) of the address [raw] names, read as
+/// [tailscaleHostKey] reads it; null for a name. Decide whether a host is
+/// an address with this, from the host: a name's key can read as one
+/// (`100.64.0.1..` keys as `100.64.0.1`).
+List<int>? tailscaleHostAddressBytes(String raw) =>
+    _addressOf(_normalized(raw));
+
+/// [raw] decoded, unbracketed, without an IPv6 zone, and lowercased.
+String _normalized(String raw) {
   var host = raw.trim();
   if (host.contains('%')) {
     try {
@@ -33,16 +48,21 @@ String tailscaleHostKey(String raw) {
   }
   final zone = host.indexOf('%');
   if (zone >= 0 && host.contains(':')) host = host.substring(0, zone);
-  host = host.toLowerCase();
+  return host.toLowerCase();
+}
+
+// IPv4 is read with its own trailing dot, as the URL Standard reads it:
+// `1.2.3.` is an address, `1.2.3..` a name.
+List<int>? _addressOf(String host) => tailscaleAddressBytes(
+  host.contains(':') ? _withoutTrailingDots(host) : host,
+);
+
+String _withoutTrailingDots(String host) {
   var name = host;
   while (name.endsWith('.')) {
     name = name.substring(0, name.length - 1);
   }
-  // IPv4 is read with its own trailing dot, as the URL Standard reads it:
-  // `1.2.3.` is an address, `1.2.3..` a name.
-  final bytes = tailscaleAddressBytes(host.contains(':') ? name : host);
-  if (bytes != null) return tailscaleAddressText(bytes);
-  return name.split('.').map(_asciiLabel).join('.');
+  return name;
 }
 
 /// [key]'s address bytes (4 or 16) when it is the key of an address, which
