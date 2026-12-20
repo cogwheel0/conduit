@@ -196,18 +196,8 @@ final class HermesMixedSessionBindingTrustStore {
     if (storageAccountIdentity.startsWith('r1:')) {
       return;
     }
-    // The chat's proofs kept under another key of its owner (a token's, by a
-    // build before Open WebUI 0.14.2's renewed sessions) go too: a deleted
-    // chat keeps no proof that any build could still read.
-    final conversation = _digest(conversationId);
     await _serializeDurableMutation(
-      () => _removeDurableRecords((record) {
-        if (record.startsWith(prefix)) return true;
-        final parts = record.split(':');
-        return parts.length > 2 &&
-            parts.first == 'd1' &&
-            parts[2] == conversation;
-      }),
+      () => _removeDurableRecords((record) => record.startsWith(prefix)),
     );
   }
 

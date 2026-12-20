@@ -434,9 +434,12 @@ HermesRunKey hermesRunKeyForConversation(
   );
 }
 
+/// [ownerIdentities] is every identity its owner's proofs may be kept
+/// under: its token's too, as builds before 0.14.2's sessions kept them.
 typedef _HermesMixedSessionProvenance = ({
   String storageAccountIdentity,
   String conversationId,
+  Set<String> ownerIdentities,
 });
 
 _HermesMixedSessionProvenance? _captureHermesMixedSessionProvenance(
@@ -456,13 +459,15 @@ _HermesMixedSessionProvenance? _captureHermesMixedSessionProvenance(
 
   final serverId = databaseManager.serverIdForDatabase(database);
   if (serverId == null) {
+    final identity =
+        HermesMixedSessionBindingTrustStore.runtimeStorageAccountIdentity(
+          database: database,
+          authSessionEpoch: authSessionEpoch,
+        );
     return (
-      storageAccountIdentity:
-          HermesMixedSessionBindingTrustStore.runtimeStorageAccountIdentity(
-            database: database,
-            authSessionEpoch: authSessionEpoch,
-          ),
+      storageAccountIdentity: identity,
       conversationId: conversationId,
+      ownerIdentities: {identity},
     );
   }
   if (serverId.isEmpty) return null;
@@ -483,14 +488,18 @@ _HermesMixedSessionProvenance? _captureHermesMixedSessionProvenance(
         )) {
       return null;
     }
+    String identity(String key) =>
+        HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+          serverId: serverId,
+          userId: marker.userId,
+          tokenFingerprint: key,
+        );
     return (
-      storageAccountIdentity:
-          HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-            serverId: serverId,
-            userId: marker.userId,
-            tokenFingerprint: openWebUiAccountOwnerProofKey(marker),
-          ),
+      storageAccountIdentity: identity(openWebUiAccountOwnerProofKey(marker)),
       conversationId: conversationId,
+      ownerIdentities: openWebUiAccountOwnerProofKeys(
+        marker,
+      ).map(identity).toSet(),
     );
   } catch (_) {
     return null;
@@ -577,27 +586,6 @@ Future<void> rememberMixedHermesMessageProvenanceForTest(
     throw StateError('The OpenWebUI storage/account owner is unavailable.');
   }
   await _rememberMixedHermesMessageProvenance(assistantMessage, provenance);
-}
-
-Future<void> forgetMixedHermesConversationProvenance(
-  dynamic ref, {
-  required Conversation conversation,
-}) async {
-  final owner = _HermesConversationOwner.capture(ref, conversation);
-  if (!owner.usesOpenWebUiBackend) return;
-  final manager = ref.read(databaseManagerProvider) as DatabaseManager;
-  final provenance = _captureHermesMixedSessionProvenance(
-    ref,
-    owner: owner,
-    databaseManager: manager,
-  );
-  if (provenance == null) {
-    throw StateError('The OpenWebUI storage/account owner is unavailable.');
-  }
-  await HermesMixedSessionBindingTrustStore.forgetConversation(
-    storageAccountIdentity: provenance.storageAccountIdentity,
-    conversationId: provenance.conversationId,
-  );
 }
 
 /// The Hermes session the open OpenWebUI chat's latest reply ran in, when
@@ -2977,6 +2965,7 @@ Future<bool> _persistCompletedHermesProjection(
         await _rememberMixedHermesMessageProvenance(messageSnapshot, (
           storageAccountIdentity: capturedProvenance.storageAccountIdentity,
           conversationId: resolvedChatId,
+          ownerIdentities: capturedProvenance.ownerIdentities,
         ));
       } catch (_) {
         // The assistant row is durable, but without the separate local proof

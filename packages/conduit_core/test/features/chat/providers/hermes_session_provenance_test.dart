@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -30,9 +34,12 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
+
+import '../../../support/openwebui_session_tokens.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -160,6 +167,12 @@ final class _ChainingHermesApi extends HermesApiService {
   }
 }
 
+/// Opens every database as server A's.
+final class _ServerADatabases extends DatabaseManager {
+  @override
+  String? serverIdForDatabase(AppDatabase database) => 'server-a';
+}
+
 /// Hands each chat deleted on the server to [onDelete].
 final class _DeletingApi extends ApiService {
   _DeletingApi(this.onDelete)
@@ -211,8 +224,10 @@ Conversation _openWebUiConversation(
 ProviderContainer _container(
   _RecordingHermesApi service, {
   ApiService? api,
+  List<Override> overrides = const [],
 }) => ProviderContainer(
   overrides: [
+    ...overrides,
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
       final database = AppDatabase(NativeDatabase.memory());
@@ -665,17 +680,26 @@ void main() {
   });
 
   test('deleting a mixed chat revokes its proofs under every key its owner '
-      'kept them, a token\'s from before renewed sessions included', () async {
-    HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
-    addTearDown(HermesMixedSessionBindingTrustStore.debugResetRuntimeState);
-    String owner(String key) =>
+      'kept them, and no other server\'s', () async {
+    final token = sessionToken(user: 'user-a', session: 'session-a');
+    final marker = openWebUiAccountOwnerMarker(
+      token: token,
+      userId: 'user-a',
+    )!;
+    await const PreferencesOpenWebUiAccountOwnerMarkerStore().write(
+      'server-a',
+      marker,
+    );
+    String owner(String server, String user, String key) =>
         HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-          serverId: 'server-a',
-          userId: 'user-a',
+          serverId: server,
+          userId: user,
           tokenFingerprint: key,
         );
-    final bySession = owner('session-digest');
-    final byToken = owner('token-digest');
+    final bySession = owner('server-a', 'user-a', marker.sessionFingerprint!);
+    // A build before Open WebUI 0.14.2's renewed sessions kept it here.
+    final byToken = owner('server-a', 'user-a', marker.tokenFingerprint);
+    final otherServer = owner('server-b', 'user-b', 'server-b-digest');
     Future<void> remember(String identity, String chat) =>
         HermesMixedSessionBindingTrustStore.remember(
           storageAccountIdentity: identity,
@@ -692,20 +716,36 @@ void main() {
           sessionId: 'hermes-session-1',
           connectionIdentity: 'connection-1',
         );
-    await remember(byToken, 'chat-1');
-    await remember(bySession, 'chat-1');
-    await remember(byToken, 'chat-2');
-
-    await HermesMixedSessionBindingTrustStore.forgetConversation(
-      storageAccountIdentity: bySession,
-      conversationId: 'chat-1',
+    await remember(byToken, 'shared-chat');
+    await remember(bySession, 'shared-chat');
+    await remember(otherServer, 'shared-chat');
+    await remember(bySession, 'kept-chat');
+    final container = _container(
+      _RecordingHermesApi(),
+      api: _DeletingApi((_) {}),
+      overrides: [
+        databaseManagerProvider.overrideWithValue(_ServerADatabases()),
+        authTokenProvider3.overrideWithValue(token),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'user-a',
+            username: 'user-a',
+            email: 'user-a@example.test',
+            role: 'user',
+          ),
+        ),
+      ],
     );
+    addTearDown(container.dispose);
+
+    await deleteConversation(container, 'shared-chat');
     // What is kept on the device, as a build before reads it.
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
 
-    check(trusted(byToken, 'chat-1')).isFalse();
-    check(trusted(bySession, 'chat-1')).isFalse();
-    check(trusted(byToken, 'chat-2')).isTrue();
+    check(trusted(bySession, 'shared-chat')).isFalse();
+    check(trusted(byToken, 'shared-chat')).isFalse();
+    check(trusted(otherServer, 'shared-chat')).isTrue();
+    check(trusted(bySession, 'kept-chat')).isTrue();
   });
 
   test('copied proven metadata is not reusable in another OWUI chat', () async {
