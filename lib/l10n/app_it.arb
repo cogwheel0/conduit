@@ -2196,6 +2196,7 @@
   "terminalCopied": "Copiato negli appunti",
   "terminalPasteWhileDisconnected": "Connettiti per incollare",
   "terminalPortsToggle": "Porte in ascolto",
+  "terminalPortsNoBrowser": "Questo computer non ha un browser, quindi le sue porte non si possono aprire qui.",
   "releaseNotesManualSubtitle": "Changelog incluso per {currentVersion}",
   "settingsCategoryApp": "App",
   "settingsCategoryAi": "IA",

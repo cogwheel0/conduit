@@ -28,15 +28,27 @@ typedef TerminalPortPreviewPresenter = Future<bool> Function(
   TerminalPortPreview preview,
 );
 
+/// Shows a port in the Computer page; false when it could not.
+typedef TerminalComputerPortPresenter = Future<bool> Function(
+  TerminalComputerPort port,
+);
+
 /// Platform plugin adapter for file picking, saving, and port previews.
 final class DefaultTerminalBrowserPlatformGateway
     implements TerminalBrowserPlatformGateway {
-  const DefaultTerminalBrowserPlatformGateway({this.showPreview});
+  const DefaultTerminalBrowserPlatformGateway({
+    this.showPreview,
+    this.showComputerPort,
+  });
 
   /// Opens the app's preview page. Without it, or where the app has no web
   /// view, a port opens through the proxy in the platform browser as it
   /// always did.
   final TerminalPortPreviewPresenter? showPreview;
+
+  /// Opens the Computer page at a port. Without it, or where the app has no
+  /// web view to show the page in, the port does not open.
+  final TerminalComputerPortPresenter? showComputerPort;
 
   @override
   Future<TerminalUploadFile?> pickUploadFile() async {
@@ -65,6 +77,13 @@ final class DefaultTerminalBrowserPlatformGateway
 
   @override
   bool get previewSharesAppStore => !terminalPreviewKeepsOwnStore();
+
+  @override
+  Future<bool> openComputerPort(TerminalComputerPort port) {
+    final show = showComputerPort;
+    if (show == null || !isWebViewSupported) return Future.value(false);
+    return show(port);
+  }
 
   @override
   Future<bool> openPort(TerminalPortPreview preview) {

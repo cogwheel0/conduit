@@ -430,13 +430,13 @@ final class ComputerRpcService {
     final session = connection.browserSession;
     // A port's own view never needs the setting. Its tab is committed only
     // once the view is published, so the request says it is a port's.
-    final needsSetting =
+    bool needsSetting() =>
         terminal.isNotEmpty &&
         _ports.needsSetting(terminal, surface, session?.id) &&
         !(request.port != null && session != null);
     if (connection.requiresBrowserActivation) {
       // Nothing of a tab the pane may no longer show.
-      if (needsSetting && !_enabled) {
+      if (needsSetting() && !_enabled) {
         return ComputerView(
           surface: request.surface,
           state: ComputerViewState.empty,
@@ -452,10 +452,13 @@ final class ComputerRpcService {
     }
     final live = connection;
     final relay = await ComputerSocketRelay.start(live);
+    // Worked out again once the relay is up: the setting may have been
+    // turned off, or a port's tab closed (and so no longer the pane's),
+    // while it started.
+    final needsSettingNow = needsSetting();
     try {
       _requireSession(account);
-      // Decided when published too: the setting may have been turned off.
-      if (needsSetting && !_enabled) throw _portOnly;
+      if (needsSettingNow && !_enabled) throw _portOnly;
     } on RpcError {
       await relay.close();
       rethrow;
@@ -466,7 +469,7 @@ final class ComputerRpcService {
       service,
       live,
       relay,
-      needsSetting: needsSetting,
+      needsSetting: needsSettingNow,
     );
     // A view opened through a terminal handle belongs to it: it ends when the
     // handle goes, and is not published once the handle has gone.
