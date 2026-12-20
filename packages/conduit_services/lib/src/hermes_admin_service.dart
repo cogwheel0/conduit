@@ -1102,21 +1102,21 @@ final class HermesAdminService {
   Future<HermesJobs> jobs() => _bound(null, (scope) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const HermesJobs();
-    // A failed read is asked again, once, so a refusal is this call's to say.
+    // A failed read is asked again once; a quiet one refused for Always throws.
     final read = _container.read(hermesJobsProvider);
     if (read.hasError && !read.hasValue && !read.isLoading) {
       _container.invalidate(hermesJobsProvider);
     }
-    final current = _container.read(hermesJobsProvider).value;
-    final quiet = current == null ? null : await _jobs.refreshQuietly();
+    final quiet = _container.read(hermesJobsProvider).value == null
+        ? null
+        : await refusingAlways(_jobs.refreshQuietly);
     final List<HermesJob> list =
         quiet ??
         await readSettled<List<HermesJob>>(
           _container,
           hermesJobsProvider.future,
         );
-    // What the list settles (Stops) and says once (notices) is this
-    // connection's.
+    // Stops settled and notices said are this connection's.
     _check(scope);
     _settleStops(list);
     final capabilities = await readSettled(

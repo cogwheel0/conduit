@@ -483,6 +483,83 @@ void main() {
     },
   );
 
+  test('a quiet jobs read refused for a connection set to Always says so, '
+      'while one that fails otherwise keeps the list', () async {
+    // The node's proxy, forwarding plain HTTP as a proxy is asked for it.
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final upstream = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..autoUncompress = false;
+    addTearDown(() async {
+      upstream.close(force: true);
+      await proxy.close(force: true);
+    });
+    proxy.listen((request) async {
+      final out = await upstream.openUrl(request.method, request.uri);
+      request.headers.forEach((name, values) {
+        if (name == 'host' || name.startsWith('proxy-')) return;
+        for (final value in values) {
+          out.headers.add(name, value);
+        }
+      });
+      await out.addStream(request);
+      final answer = await out.close();
+      request.response.statusCode = answer.statusCode;
+      answer.headers.forEach((name, values) {
+        if (name == 'transfer-encoding') return;
+        for (final value in values) {
+          request.response.headers.add(name, value);
+        }
+      });
+      await request.response.addStream(answer);
+      await request.response.close();
+    });
+    final router = TailscaleRouter.instance;
+    addTearDown(router.reset);
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: proxy.port,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+      ),
+    );
+    await admin.saveConnection(
+      apiServer(first).copyWith(name: 'Home', tailscaleRouting: 'always'),
+    );
+    first.jobs['j-home'] = <String, dynamic>{
+      'id': 'j-home',
+      'name': 'Morning watering',
+      'prompt': 'Water the seedlings',
+      'schedule': '0 7 * * *',
+      'enabled': true,
+    };
+    expect((await admin.jobs()).jobs, hasLength(1));
+
+    first.refuseJobList = true;
+    expect((await admin.jobs()).jobs, hasLength(1));
+    first.refuseJobList = false;
+
+    // The node goes: the next quiet read is refused, the list still held.
+    router.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    await expectLater(
+      withTailscaleRefusals(admin.jobs),
+      throwsA(
+        isA<RpcError>()
+            .having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.tailscaleNotConnected,
+            )
+            .having((e) => e.args['routing'], 'routing', 'always'),
+      ),
+    );
+  });
+
   test('a Hermes settings change that names no connection is refused, and '
       'nothing of it reaches the server', () async {
     await saveHome();

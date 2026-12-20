@@ -203,11 +203,11 @@
           self?.menus.say(notice) { self?.model.notice = nil }
         }
         .store(in: &watching)
-      model.$searchState
-        .removeDuplicates()
+      model.$searchState.combineLatest(model.$searchRefusal)
+        .removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
-        .sink { [weak self] state in self?.announce(state) }
+        .sink { [weak self] state, _ in self?.announce(state) }
         .store(in: &watching)
       restyle()
     }
