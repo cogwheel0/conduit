@@ -17,6 +17,7 @@
 // Other tests must set up the preferences and statics they rely on.
 //
 // Run a single file with plain `flutter test <file>` or `dart test <file>`.
+import 'dart:async';
 import 'dart:io';
 
 final RegExp _customTestBinding = RegExp(
@@ -98,12 +99,58 @@ Future<void> main(List<String> args) async {
   );
 
   // Under test/ so flutter_test_config.dart applies; per run so concurrent
-  // runs in one checkout keep their own.
+  // runs in one checkout keep their own. A dedicated temp directory isolates
+  // `dart_test.kernel.*` build artifacts so a failed or interrupted run never
+  // leaves multi-GB kernel folders behind in the shared system TMPDIR.
   final shardDirectory = testRoot.createTempSync('.shards_');
+  final tempDirectory = Directory.systemTemp.createTempSync('conduit_test_tmp_');
   final shardDirName = shardDirectory.uri.pathSegments.lastWhere(
     (segment) => segment.isNotEmpty,
   );
   final entrypoints = <String>[];
+  Process? child;
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
+
+  void cleanup() {
+    for (final dir in [shardDirectory, tempDirectory]) {
+      if (dir.existsSync()) {
+        try {
+          dir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Best-effort cleanup; a racing file handle may still be closing.
+        }
+      }
+    }
+  }
+
+  for (final signal in [
+    ProcessSignal.sigint,
+    if (!Platform.isWindows) ...[ProcessSignal.sighup, ProcessSignal.sigterm],
+  ]) {
+    subscriptions.add(
+      signal.watch().listen((received) async {
+        final running = child;
+        if (running != null) {
+          running.kill(received);
+          await running.exitCode.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              running.kill(ProcessSignal.sigkill);
+              return running.exitCode;
+            },
+          );
+        }
+        cleanup();
+        final status = received == ProcessSignal.sigterm
+            ? 143
+            : received == ProcessSignal.sighup
+            ? 129
+            : 130;
+        exit(status);
+      }),
+    );
+  }
+
   try {
     for (var index = 0; index < plan.shards.length; index++) {
       final relativeEntrypoint = 'test/$shardDirName/shard_$index.dart';
@@ -123,12 +170,33 @@ Future<void> main(List<String> args) async {
       executable,
       ['test', ...entrypoints, ...plan.standalone, ...runnerArgs],
       workingDirectory: packageDir,
+      environment: isolatedTempEnvironment(tempDirectory.path),
       mode: ProcessStartMode.inheritStdio,
     );
+    child = process;
     exitCode = await process.exitCode;
   } finally {
-    if (shardDirectory.existsSync()) shardDirectory.deleteSync(recursive: true);
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
+    cleanup();
   }
+}
+
+/// Environment map that redirects temp directories to [tempPath] so test
+/// kernel caches live under a per-run folder deleted on exit or signal.
+Map<String, String> isolatedTempEnvironment(
+  String tempPath, {
+  Map<String, String>? base,
+  bool? isWindows,
+}) {
+  final env = Map<String, String>.from(base ?? Platform.environment);
+  env['TMPDIR'] = tempPath;
+  if (isWindows ?? Platform.isWindows) {
+    env['TEMP'] = tempPath;
+    env['TMP'] = tempPath;
+  }
+  return env;
 }
 
 /// Test files grouped into combined entrypoints, plus the files that must
