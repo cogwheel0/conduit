@@ -355,6 +355,11 @@ class AuthStateManager extends _$AuthStateManager {
   /// [retryBrowserExchange]).
   int _browserSignInsUnderWay = 0;
 
+  /// The attempt of a sign-in under way, which keeps the token it replaces
+  /// while it runs: begun last, and neither settled nor aborted since.
+  /// Browser sign-ins are counted by [_browserSignInsUnderWay] instead.
+  int? _signInAttempt;
+
   /// Grants nothing keeps, revoked once no browser sign-in is under way
   /// ([_revokeAbandonedBrowserGrants]).
   final List<BrowserSignInGrant> _abandonedBrowserGrants = [];
@@ -418,12 +423,13 @@ class AuthStateManager extends _$AuthStateManager {
       state.asData?.value ?? const AuthState(status: AuthStatus.initial);
 
   /// [keepTwoStep] keeps the pending second step, for the attempt that
-  /// finishes it.
-  int _beginAuthAttempt({bool keepTwoStep = false}) {
+  /// finishes it. [signIn] marks a sign-in ([_signInAttempt]).
+  int _beginAuthAttempt({bool keepTwoStep = false, bool signIn = false}) {
     // Any newer attempt, a sign-out included, ends a pending second step.
     if (!keepTwoStep) _dropPendingTwoStep();
     _authAttemptSafetyEpoch = _sessionSafetyEpoch;
     final revision = ++_authAttemptRevision;
+    _signInAttempt = signIn ? revision : null;
     _signalAuthChange();
     return revision;
   }
@@ -610,6 +616,7 @@ class AuthStateManager extends _$AuthStateManager {
       _restoreApiServiceTokenToCurrent();
       return;
     }
+    _signInAttempt = null;
 
     final current = _current;
     if (!current.isLoading && current.status != AuthStatus.loading) {
@@ -799,6 +806,7 @@ class AuthStateManager extends _$AuthStateManager {
     final userCacheSafetyEpoch = _sessionSafetyEpoch;
     if (!next.isLoading && next.status != AuthStatus.loading) {
       _lastSettledState = next;
+      _signInAttempt = null;
     }
     if (next.status != AuthStatus.error) _connectionIssueRechecked = false;
     // Riverpod listeners run synchronously during this assignment. Any cache
@@ -2952,7 +2960,7 @@ class AuthStateManager extends _$AuthStateManager {
         ? _lastSettledState
         : currentState;
     final capturedSessionSafetyEpoch = _sessionSafetyEpoch;
-    final attemptRevision = _beginAuthAttempt();
+    final attemptRevision = _beginAuthAttempt(signIn: true);
     bool superseded() =>
         _authAttemptSuperseded(attemptRevision) || !_canCommitAuth(canCommit);
     _update(
@@ -3168,7 +3176,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool showLoading = true,
     bool publishErrors = true,
   }) async {
-    _beginAuthAttempt();
+    _beginAuthAttempt(signIn: true);
 
     if (showLoading) {
       _update(
@@ -3324,7 +3332,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool showLoading = true,
     bool publishErrors = true,
   }) async {
-    _beginAuthAttempt();
+    _beginAuthAttempt(signIn: true);
 
     if (showLoading) {
       _update(
@@ -3472,7 +3480,7 @@ class AuthStateManager extends _$AuthStateManager {
     String password, {
     bool rememberCredentials = false,
   }) async {
-    _beginAuthAttempt();
+    _beginAuthAttempt(signIn: true);
     _update(
       (current) => current.copyWith(
         status: AuthStatus.loading,
@@ -4251,7 +4259,7 @@ class AuthStateManager extends _$AuthStateManager {
   Future<bool> finishTwoStepSignIn(OpenWebUiTwoStepSession session) async {
     final pending = _pendingTwoStep;
     // Kept until the session is signed in to, so a failed attempt can retry.
-    _beginAuthAttempt(keepTwoStep: true);
+    _beginAuthAttempt(keepTwoStep: true, signIn: true);
     _update(
       (current) => current.copyWith(
         status: AuthStatus.loading,
@@ -4720,41 +4728,6 @@ class AuthStateManager extends _$AuthStateManager {
         clearError: false,
       ),
     );
-  }
-
-  /// Whether the active account's saved sign-in is a browser sign-in with a
-  /// session to renew it with, or an Open WebUI session this app renews.
-  /// False when either cannot be read.
-  Future<bool> _canRenewBrowserSignIn() async {
-    final storage = ref.read(optimizedStorageServiceProvider);
-    final saved = await _savedBrowserSignIn(storage);
-    final accountId = saved?['serverId'];
-    if (accountId == null || accountId.isEmpty) return false;
-    if (saved?['authType'] == AuthTypes.openWebUiSession) return true;
-    try {
-      return await storage.browserSignInSessionFor(accountId) != null;
-    } catch (error) {
-      _logAuthenticationFailure('browser-session-read-failed', error);
-      return false;
-    }
-  }
-
-  /// The active account's saved sign-in when it renews a session without
-  /// the user (a browser sign-in, or an Open WebUI session this app keeps),
-  /// or null, also when it cannot be read.
-  Future<Map<String, String>?> _savedBrowserSignIn(
-    OptimizedStorageService storage,
-  ) async {
-    try {
-      final saved = await storage.getSavedCredentialsStrict();
-      return switch (saved?['authType']) {
-        AuthTypes.ssoBrowser || AuthTypes.openWebUiSession => saved,
-        _ => null,
-      };
-    } catch (error) {
-      _logAuthenticationFailure('saved-sign-in-read-failed', error);
-      return null;
-    }
   }
 
   /// Deletes, and revokes, browser sign-in sessions an operation interrupted

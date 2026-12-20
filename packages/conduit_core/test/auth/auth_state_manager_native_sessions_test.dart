@@ -668,6 +668,59 @@ void main() {
       check(server.refreshes).isEmpty();
     });
 
+    test('coming back to the app with the token run out by the device\'s '
+        'clock, while the saved sign-in cannot be read a second time, '
+        'changes nothing and shows nothing', () async {
+      final process = await signedIn();
+      final token = process.current.token!;
+      final saved = await savedSignIn();
+      final first = device.secure.gate('user_credentials_v2');
+      final renewing = withClock(
+        Clock.fixed(clock.now().add(const Duration(minutes: 16))),
+        process.auth.renewBrowserSessionIfExpiring,
+      );
+      await first.reached.future;
+      device.secure.unreadableKey = 'user_credentials_v2';
+      first.release.complete();
+      await renewing;
+      device.secure.unreadableKey = null;
+
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).equals(token);
+      check(await savedSignIn()).deepEquals(saved);
+      check(server.refreshes).isEmpty();
+    });
+
+    test('a refusal while the saved sign-in cannot be read shows nothing and '
+        'keeps everything, and the next one, once it can, renews', () async {
+      final process = await signedIn();
+      final token = process.current.token!;
+      final saved = await savedSignIn();
+      final seen = <AuthStatus>[];
+      final watching = process.container.listen<AsyncValue<AuthState>>(
+        authStateManagerProvider,
+        (_, next) {
+          if (next.value case final state?) seen.add(state.status);
+        },
+      );
+      addTearDown(watching.close);
+      final api = process.container.read(apiServiceProvider)!;
+      server.expireAccessTokens();
+      device.secure.unreadableKey = 'user_credentials_v2';
+
+      await check(api.getCurrentUser()).throws<Object>();
+      await pumpEventQueue();
+      device.secure.unreadableKey = null;
+      check(seen).not((it) => it.contains(AuthStatus.error));
+      check(process.current.token).equals(token);
+      check(await savedSignIn()).deepEquals(saved);
+      check(server.refreshes).isEmpty();
+
+      check((await api.getCurrentUser()).id).equals('user-a');
+      check(process.current.token).not((it) => it.equals(token));
+      check(sameOpenWebUiSession(process.current.token!, token)).isTrue();
+    });
+
     test('a renewal that meets a sign-in proxy\'s page while the user signs '
         'out never shows the proxy\'s need over the sign-out', () async {
       final process = await signedIn();

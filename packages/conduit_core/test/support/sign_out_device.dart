@@ -208,13 +208,15 @@ final class SignOutDevice {
     await _signIn(serverANew, tokenNew);
   }
 
-  /// A process: a fresh container over this device's storage.
+  /// A process: a fresh container over this device's storage, returned once
+  /// its auth settles unless [settle] is false.
   ///
   /// With [openWebUi], every Open WebUI client is the production one, live
   /// client included, with only its transport answered by [openWebUi].
   Future<SignOutProcess> start({
     TailscaleRuntimePort? tailscale,
     HttpClientAdapter? openWebUi,
+    bool settle = true,
   }) async {
     HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
@@ -261,7 +263,7 @@ final class SignOutDevice {
     }
     container.read(openWebUiAccountStorageIsolationProvider);
     final process = SignOutProcess(container);
-    await process.settled();
+    if (settle) await process.settled();
     return process;
   }
 

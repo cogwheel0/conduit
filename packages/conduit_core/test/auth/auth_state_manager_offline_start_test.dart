@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
@@ -7,10 +9,11 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
+import '../support/on_fake_time.dart';
+import '../support/openwebui_session_tokens.dart';
 import '../support/sign_out_device.dart';
 
 /// An Open WebUI 0.14.2 session this app renews, started again after its
@@ -36,35 +39,12 @@ void main() {
     PreferencesStore.debugReset();
   });
 
-  /// Runs [body] on fake time, an hour of it at most, and fails unless it
-  /// finished.
-  void onFakeTime(Future<void> Function() body) {
-    var done = false;
-    Object? error;
-    StackTrace? stackTrace;
-    fakeAsync((async) {
-      body().then(
-        (_) => done = true,
-        onError: (Object e, StackTrace s) {
-          error = e;
-          stackTrace = s;
-          done = true;
-        },
-      );
-      async
-        ..elapse(const Duration(hours: 1))
-        ..flushMicrotasks();
-    });
-    if (error != null) Error.throwWithStackTrace(error!, stackTrace!);
-    check(because: 'still running after an hour', done).isTrue();
-  }
-
   /// Signed in, then the app closed for [closedFor] with the server out of
   /// reach (so nothing renewed it), then started again.
   Future<({SignOutProcess process, String began})> startedAfter(
     Duration closedFor, {
     required bool online,
-    void Function()? beforeStart,
+    FutureOr<void> Function()? beforeStart,
   }) async {
     await device.storage.saveServerConfigs([account]);
     await device.storage.setActiveServerId(account.id);
@@ -76,7 +56,7 @@ void main() {
     await device.restart();
     await Future<void>.delayed(closedFor);
     server.offline = !online;
-    beforeStart?.call();
+    await beforeStart?.call();
     final process = await device.start(openWebUi: server);
     // Past the start's own check of the token, retries included.
     await Future<void>.delayed(const Duration(seconds: 30));
@@ -131,21 +111,27 @@ void main() {
     });
   });
 
-  test('started online after its token ran out, the session is renewed '
-      'without a sign-in', () {
-    onFakeTime(() async {
-      final (:process, :began) = await startedAfter(
-        const Duration(minutes: 20),
-        online: true,
-      );
+  for (final cached in [true, false]) {
+    test('started online after its token ran out, '
+        '${cached ? 'its user cached' : 'with no cached user'}, the session '
+        'is renewed without a sign-in', () {
+      onFakeTime(() async {
+        final (:process, :began) = await startedAfter(
+          const Duration(minutes: 20),
+          online: true,
+          // Start-up then holds loading while it checks the token.
+          beforeStart: cached ? null : () => device.storage.saveLocalUser(null),
+        );
 
-      final token = process.current.token!;
-      check(token).not((it) => it.equals(began));
-      check(sameOpenWebUiSession(token, began)).isTrue();
-      check(process.current.status).equals(AuthStatus.authenticated);
-      check(server.refreshes).length.equals(1);
+        final token = process.current.token!;
+        check(token).not((it) => it.equals(began));
+        check(sameOpenWebUiSession(token, began)).isTrue();
+        check(process.current.status).equals(AuthStatus.authenticated);
+        check(process.current.user?.id).equals('user-a');
+        check(server.refreshes).length.equals(1);
+      });
     });
-  });
+  }
 
   test('started while the server refuses the token and its refresh cannot '
       'get through: the account stays open with what it holds, and renews '
@@ -223,6 +209,29 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 30));
       check(process.current.status).equals(AuthStatus.authenticated);
       check(process.current.token).equals(began);
+    });
+  });
+
+  test('started with a token from before sessions that ran out, while its '
+      'saved sign-in cannot be read: the token is kept, and nothing decided',
+      () {
+    onFakeTime(() async {
+      final expired = legacyToken(user: 'user-a', exp: 1);
+      await device.storage.saveServerConfigs([account]);
+      await device.storage.setActiveServerId(account.id);
+      await device.storage.saveAuthToken(expired);
+      await device.storage.saveCredentials(
+        serverId: account.id,
+        username: email,
+        password: password,
+      );
+      device.secure.unreadableKey = 'user_credentials_v2';
+
+      final process = await device.start(openWebUi: server);
+
+      check(process.current.status)
+          .not((it) => it.equals(AuthStatus.unauthenticated));
+      check((await device.secure.readAll())['auth_token_v2']).equals(expired);
     });
   });
 

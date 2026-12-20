@@ -69,6 +69,16 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   Completer<void>? holdRefresh;
   final refreshAsked = Completer<void>();
 
+  /// While set, a check of a token waits for it; [userCheckAsked]
+  /// completes when one does (replace it to wait for the next).
+  Completer<void>? holdUserChecks;
+  var userCheckAsked = Completer<void>();
+
+  /// While set, a password or LDAP sign-in waits for it; [signInAsked]
+  /// completes when one does (replace it to wait for the next).
+  Completer<void>? holdSignIns;
+  var signInAsked = Completer<void>();
+
   /// Every token is refused while set, as a server that ended them all.
   var refuseTokens = false;
 
@@ -110,6 +120,14 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
       );
     }
     final body = await _body(requestStream);
+    if (options.method == 'GET' && path == '/api/v1/auths/') {
+      if (!userCheckAsked.isCompleted) userCheckAsked.complete();
+      await holdUserChecks?.future;
+    }
+    if (path == '/api/v1/auths/signin' || path == '/api/v1/auths/ldap') {
+      if (!signInAsked.isCompleted) signInAsked.complete();
+      await holdSignIns?.future;
+    }
     final bearer = (options.headers['Authorization'] as String?)
         ?.replaceFirst('Bearer ', '');
     final native = version != '0.14.1';

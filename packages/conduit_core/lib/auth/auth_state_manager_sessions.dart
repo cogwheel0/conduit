@@ -154,9 +154,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
     // An Open WebUI session this app keeps is renewed ahead of time only:
     // the server alone says its token was refused.
-    final saved = await _savedBrowserSignIn(
-      _ref.read(optimizedStorageServiceProvider),
-    );
+    final Map<String, String>? saved;
+    try {
+      saved = await _savedBrowserSignIn(
+        _ref.read(optimizedStorageServiceProvider),
+      );
+    } catch (error) {
+      _logAuthenticationFailure('saved-sign-in-read-failed', error);
+      return;
+    }
     if (!_ref.mounted ||
         _current.token != token ||
         _authAttemptRevision != revision) {
@@ -252,13 +258,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         : null;
     final already = renewedFrom(_current.token);
     if (already != null) return already;
-    // A sign-in under way keeps the old token while it shows loading, and
-    // owns what comes next.
-    if (_current.token != staleToken ||
-        _current.isLoading ||
-        _current.status == AuthStatus.loading) {
-      return null;
-    }
+    if (_current.token != staleToken) return null;
     await _renewBrowserSessionInBackground(staleToken, rejected: true);
     return _ref.mounted ? renewedFrom(_current.token) : null;
   }
@@ -273,8 +273,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     String token,
   ) async {
     if (openWebUiSessionKey(token) != token) return null;
+    // Unreadable is not "nothing saved": it throws, and nothing changes.
+    final saved = await storage.getSavedCredentialsStrict();
     try {
-      final saved = await storage.getSavedCredentialsStrict();
       final username = saved?['username'];
       final api = _ref.read(apiServiceProvider);
       if (saved == null ||
@@ -348,6 +349,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     String token, {
     required bool rejected,
   }) async {
+    // A sign-in under way keeps the token it replaces until it ends, and
+    // owns what comes next: no trigger renews that token meanwhile.
+    if (_signInAttempt == _authAttemptRevision || _browserSignInsUnderWay > 0) {
+      return false;
+    }
     if (_renewingRejectedToken == token) {
       // Already being renewed. A refusal meanwhile is answered once that
       // renewal ends, unless it replaced the token: it waits for that.
@@ -367,9 +373,17 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     int? claimRevision;
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
-      final saved =
-          await _savedBrowserSignIn(storage) ??
-          (rejected ? await _savedPasswordForUpgrade(storage, token) : null);
+      final Map<String, String>? saved;
+      try {
+        saved =
+            await _savedBrowserSignIn(storage) ??
+            (rejected ? await _savedPasswordForUpgrade(storage, token) : null);
+      } catch (error) {
+        // Not "nothing saved": everything stays, and the next timer, resume
+        // or refusal tries again.
+        _logAuthenticationFailure('saved-sign-in-read-failed', error);
+        return false;
+      }
       if (!_ref.mounted ||
           _current.token != token ||
           _authAttemptRevision != startRevision) {
@@ -479,5 +493,41 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         done.complete();
       }
     }
+  }
+
+  /// Whether the active account's saved sign-in is a browser sign-in with a
+  /// session to renew it with, or an Open WebUI session this app renews.
+  /// False when either cannot be read.
+  Future<bool> _canRenewBrowserSignIn() async {
+    final storage = _ref.read(optimizedStorageServiceProvider);
+    final Map<String, String>? saved;
+    try {
+      saved = await _savedBrowserSignIn(storage);
+    } catch (error) {
+      _logAuthenticationFailure('saved-sign-in-read-failed', error);
+      return false;
+    }
+    final accountId = saved?['serverId'];
+    if (accountId == null || accountId.isEmpty) return false;
+    if (saved?['authType'] == AuthTypes.openWebUiSession) return true;
+    try {
+      return await storage.browserSignInSessionFor(accountId) != null;
+    } catch (error) {
+      _logAuthenticationFailure('browser-session-read-failed', error);
+      return false;
+    }
+  }
+
+  /// The active account's saved sign-in when it renews a session without
+  /// the user (a browser sign-in, or an Open WebUI session this app keeps),
+  /// or null. Throws when it cannot be read: that is not "nothing saved".
+  Future<Map<String, String>?> _savedBrowserSignIn(
+    OptimizedStorageService storage,
+  ) async {
+    final saved = await storage.getSavedCredentialsStrict();
+    return switch (saved?['authType']) {
+      AuthTypes.ssoBrowser || AuthTypes.openWebUiSession => saved,
+      _ => null,
+    };
   }
 }
