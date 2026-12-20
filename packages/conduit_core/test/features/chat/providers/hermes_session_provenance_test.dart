@@ -664,6 +664,50 @@ void main() {
     check(deletes).deepEquals(<String>['bound-chat, trusted null']);
   });
 
+  test('deleting a mixed chat revokes its proofs under every key its owner '
+      'kept them, a token\'s from before renewed sessions included', () async {
+    HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+    addTearDown(HermesMixedSessionBindingTrustStore.debugResetRuntimeState);
+    String owner(String key) =>
+        HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+          serverId: 'server-a',
+          userId: 'user-a',
+          tokenFingerprint: key,
+        );
+    final bySession = owner('session-digest');
+    final byToken = owner('token-digest');
+    Future<void> remember(String identity, String chat) =>
+        HermesMixedSessionBindingTrustStore.remember(
+          storageAccountIdentity: identity,
+          conversationId: chat,
+          assistantMessageId: 'reply-1',
+          sessionId: 'hermes-session-1',
+          connectionIdentity: 'connection-1',
+        );
+    bool trusted(String identity, String chat) =>
+        HermesMixedSessionBindingTrustStore.trusts(
+          storageAccountIdentity: identity,
+          conversationId: chat,
+          assistantMessageId: 'reply-1',
+          sessionId: 'hermes-session-1',
+          connectionIdentity: 'connection-1',
+        );
+    await remember(byToken, 'chat-1');
+    await remember(bySession, 'chat-1');
+    await remember(byToken, 'chat-2');
+
+    await HermesMixedSessionBindingTrustStore.forgetConversation(
+      storageAccountIdentity: bySession,
+      conversationId: 'chat-1',
+    );
+    // What is kept on the device, as a build before reads it.
+    HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+
+    check(trusted(byToken, 'chat-1')).isFalse();
+    check(trusted(bySession, 'chat-1')).isFalse();
+    check(trusted(byToken, 'chat-2')).isTrue();
+  });
+
   test('copied proven metadata is not reusable in another OWUI chat', () async {
     final service = _RecordingHermesApi();
     final container = _container(service);
