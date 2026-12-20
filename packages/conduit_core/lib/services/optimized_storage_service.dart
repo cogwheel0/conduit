@@ -3620,26 +3620,9 @@ class OptimizedStorageService {
     Set<String>? accountIds,
   }) {
     return _authStateLock.synchronized(
-      () => _serverConfigsLock.synchronized(() async {
-        final registry = await _retrySecureStorageRead(
-          _getRegistryStrictUnlocked,
-          scope: 'storage/optimized/registry',
-        );
-        final sessions = <({ServerConfig config, String token})>[];
-        for (final account in registry.accounts) {
-          if (accountIds != null && !accountIds.contains(account.id)) continue;
-          final config = registry.project(account.id);
-          if (config == null) continue;
-          final token = await _retrySecureStorageRead(
-            () => _secureCredentialStorage.getServerToken(account.id),
-            scope: 'storage/optimized/token-vault-read',
-          );
-          if (token != null && token.isNotEmpty) {
-            sessions.add((config: config, token: token));
-          }
-        }
-        return sessions;
-      }),
+      () => _serverConfigsLock.synchronized(
+        () => _vaultedSessionsUnlocked(accountIds: accountIds),
+      ),
     );
   }
 

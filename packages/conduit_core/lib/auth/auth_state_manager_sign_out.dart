@@ -96,15 +96,14 @@ extension _SignOut on AuthStateManager {
     // Awaited in the hold, unless the sign-out yields first: its failure is
     // then the newer sign-in's to meet, never unhandled.
     webViewDataClear.ignore();
-    // Renewals of the account wait until it is cleared: a renewal running
-    // has rotated its refresh token, and the clear must take the rotated one
-    // for it to be revoked.
-    final renewalsHeld = accountId == null
-        ? null
-        : _holdBrowserRenewals([accountId]);
+    // Renewals wait until the clear is done: a renewal running has rotated
+    // its refresh token, and the clear must take the rotated one for it to
+    // be revoked. Every account's, as signing out of all accounts holds
+    // them: a sign-out that cannot finish clears every saved sign-in.
+    final renewalsHeld = _holdRenewalsForSignOut(storage, accountId);
     // Waited on below, after other waits: a hold that fails meanwhile is
     // handled there, not reported as unhandled.
-    renewalsHeld?.ignore();
+    renewalsHeld.ignore();
     // The session's server, read before anything else is awaited: a merge
     // meanwhile can remove the account, not where its session is held.
     String? serverId;
@@ -193,15 +192,17 @@ extension _SignOut on AuthStateManager {
         _logAuthenticationFailure('logout-fence-persist-failed', persistError);
       }
     } finally {
-      if (renewalsHeld != null) {
-        unawaited(
-          renewalsHeld.then(
-            (release) => release(),
-            onError: (Object _, StackTrace _) {},
-          ),
-        );
-      }
+      unawaited(
+        renewalsHeld.then(
+          (release) => release(),
+          onError: (Object _, StackTrace _) {},
+        ),
+      );
     }
+
+    // The other accounts' sessions a clear of every saved sign-in took,
+    // this one's and any repeat's below.
+    final othersWiped = [...cleared.othersWiped];
 
     // Only now is the server asked to end the session: once, never again.
     // The live client makes the call while it still holds the session it
@@ -277,6 +278,7 @@ extension _SignOut on AuthStateManager {
           markerFound: AuthStateManager._incompleteSignOutMarkerStored,
         );
         ending.observe(again.token);
+        othersWiped.addAll(again.othersWiped);
         revokedCopyError = again.error ?? revokedCopyError;
       } catch (error) {
         revokedCopyError = error;
@@ -294,9 +296,7 @@ extension _SignOut on AuthStateManager {
 
     // Deleted with every saved sign-in, the other accounts' sessions are
     // ended as signing out of all accounts ends them. Best effort.
-    if (cleared.othersWiped.isNotEmpty) {
-      unawaited(revokeSessions(cleared.othersWiped));
-    }
+    if (othersWiped.isNotEmpty) unawaited(revokeSessions(othersWiped));
 
     final complete = cleared.error == null && revokedCopyError == null;
     if (cleared.error case final error?) {
@@ -384,6 +384,24 @@ extension _SignOut on AuthStateManager {
         ) &&
         PreferencesStore.getString(PreferenceKeys.activeServerId) == accountId;
     return !yielded && !signedInAgain;
+  }
+
+  /// Holds the renewals of every saved account, [accountId] included.
+  Future<void Function()> _holdRenewalsForSignOut(
+    OptimizedStorageService storage,
+    String? accountId,
+  ) async {
+    final ids = <String>{?accountId};
+    try {
+      ids.addAll([
+        for (final account in (await storage.getOpenWebUiRegistryStrict())
+            .accounts)
+          account.id,
+      ]);
+    } catch (error) {
+      _logAuthenticationFailure('sign-out-accounts-read-failed', error);
+    }
+    return _holdBrowserRenewals(ids);
   }
 
   /// The saved servers, for telling which server the account in use is on;

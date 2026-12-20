@@ -1343,6 +1343,9 @@ void main() {
         savedCredentialAuthApiFactoryProvider.overrideWithValue(
           ({required serverConfig, required workerManager}) => api,
         ),
+        signOutRequestApiFactoryProvider.overrideWithValue(
+          ({required serverConfig, required workerManager}) => api,
+        ),
       ],
     );
     addTearDown(container.dispose);

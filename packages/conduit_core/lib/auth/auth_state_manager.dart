@@ -2665,7 +2665,7 @@ class AuthStateManager extends _$AuthStateManager {
   }) async {
     _rememberRemotelyRevokedToken(token);
     try {
-      final api = ref.read(savedCredentialAuthApiFactoryProvider)(
+      final api = ref.read(signOutRequestApiFactoryProvider)(
         serverConfig: config,
         workerManager: ref.read(workerManagerProvider),
       );

@@ -303,8 +303,12 @@ class OpenWebUiSessionRenewer {
   /// before it: never forever, whatever the network does.
   static const holdWaitLimit = Duration(seconds: 10);
 
-  /// Renewals in flight, by account, for a hold to wait for.
+  /// Renewals in flight, by account, for a hold to wait for: each until its
+  /// rotation is saved (every caller has [release]d it) or it failed.
   final Map<String, Future<void>> _runningFor = {};
+
+  /// Completed as the renewal of a refresh token is released or fails.
+  final Map<String, Completer<void>> _settles = {};
 
   /// Holds taken ([holdRenewalsOf]) and not yet let go, by account: each
   /// one counts, however they overlap.
@@ -363,6 +367,12 @@ class OpenWebUiSessionRenewer {
     }
     _holders.remove(spent);
     _running.remove(spent);
+    _settle(spent);
+  }
+
+  void _settle(String spent) {
+    final settles = _settles.remove(spent);
+    if (settles != null && !settles.isCompleted) settles.complete();
   }
 
   /// Waits out every hold of [accountId], then renews. The last look for a
@@ -386,11 +396,18 @@ class OpenWebUiSessionRenewer {
       // Asking waited: a hold taken meanwhile is waited out, and asked after.
       if (_heldBy(accountId) == null) break;
     }
+    final spent = session.refreshToken;
+    final settles = _settles[spent] = Completer<void>();
     final work = _renew(accountId, api, session, stillOwned);
-    final settled = work.then<void>(
+    work.then<void>(
       (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+      onError: (Object _, StackTrace _) {
+        if (identical(_settles[spent], settles)) _settle(spent);
+      },
+    ).ignore();
+    // Until its rotation is saved: a hold that reads the session after it
+    // reads the rotated one.
+    final settled = settles.future;
     _runningFor[accountId] = settled;
     settled.whenComplete(() {
       if (identical(_runningFor[accountId], settled)) {

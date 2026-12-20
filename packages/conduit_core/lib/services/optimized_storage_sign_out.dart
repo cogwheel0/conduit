@@ -31,10 +31,13 @@ extension _SignOutSession on OptimizedStorageService {
     var othersWiped = const <({ServerConfig config, String token})>[];
     final hasToken = token != null && token.isNotEmpty;
     // Every saved sign-in cleared, the app sessions of other accounts read
-    // first: the device keeps no way to end them after this.
-    Future<void> wipe({required String? ending}) async {
+    // first: the device keeps no way to end them after this. This sign-out's
+    // own account is the one in use when none is named.
+    Future<void> wipe() async {
       if (othersWiped.isEmpty) {
-        othersWiped = await _appSessionsBesidesUnlocked(ending);
+        othersWiped = await _appSessionsBesidesUnlocked(
+          accountId ?? _rawStoredActiveServerId(bypassReadSuppression: true),
+        );
       }
       await _clearAuthDataUnlocked(dropped);
     }
@@ -59,7 +62,7 @@ extension _SignOutSession on OptimizedStorageService {
         }) async {
           final bearer = ended ?? token;
           try {
-            await wipe(ending: bearer);
+            await wipe();
           } catch (_) {
             // The marker leaves it to the crash recovery.
           }
@@ -162,7 +165,7 @@ extension _SignOutSession on OptimizedStorageService {
         if (unfinishedBefore) {
           final ended = await newestHeld();
           try {
-            await wipe(ending: ended);
+            await wipe();
           } catch (error) {
             return (
               inUse: true,
@@ -363,43 +366,81 @@ extension _SignOutSession on OptimizedStorageService {
     return result;
   }
 
-  /// The app sessions (Open WebUI 0.14.2) held for accounts, live or
-  /// vaulted, besides [ending]'s, each with the config of the server it was
-  /// kept for; none when they cannot be read.
+  /// [vaultedSessions]' read, under both locks: each account's vaulted
+  /// token with its own account's config, on the route its server is
+  /// reached through now.
+  Future<List<({ServerConfig config, String token})>> _vaultedSessionsUnlocked({
+    Set<String>? accountIds,
+    bool bypassReadSuppression = false,
+  }) async {
+    final registry = await _retrySecureStorageRead(
+      () => _getRegistryStrictUnlocked(
+        bypassReadSuppression: bypassReadSuppression,
+      ),
+      scope: 'storage/optimized/registry',
+    );
+    final selection = _endpointSelection();
+    final sessions = <({ServerConfig config, String token})>[];
+    for (final account in registry.accounts) {
+      if (accountIds != null && !accountIds.contains(account.id)) continue;
+      final config = registry.project(
+        account.id,
+        selectedEndpoints: selection,
+      );
+      if (config == null) continue;
+      final token = await _retrySecureStorageRead(
+        () => _secureCredentialStorage.getServerToken(account.id),
+        scope: 'storage/optimized/token-vault-read',
+      );
+      if (token != null && token.isNotEmpty) {
+        sessions.add((config: config, token: token));
+      }
+    }
+    return sessions;
+  }
+
+  /// The app sessions (Open WebUI 0.14.2) of every account but [signedOut],
+  /// read as signing out of all accounts reads them ([vaultedSessions]),
+  /// with the account in use's live token where it is that session's
+  /// newer one. Each token is its own account's, with that account's
+  /// config: one account's token is never paired with another's server.
+  /// None when they cannot be read.
   Future<List<({ServerConfig config, String token})>>
-  _appSessionsBesidesUnlocked(String? ending) async {
+  _appSessionsBesidesUnlocked(String? signedOut) async {
     try {
       return await _serverConfigsLock.synchronized(() async {
-        final registry = await _getRegistryStrictUnlocked(
-          bypassReadSuppression: true,
-        );
         final activeId = _rawStoredActiveServerId(bypassReadSuppression: true);
-        final sessions = <String, ({ServerConfig config, String token})>{};
-        void add(String id, String? held) {
-          final config = registry.project(id);
-          final session = openWebUiSessionKey(held);
-          if (config == null || held == null || session == held) return;
-          if (sameOpenWebUiSession(held, ending)) return;
-          final kept = sessions[session!]?.token;
-          sessions[session] = (
-            config: config,
-            token: kept == null ? held : latestOfSession(kept, held)!,
-          );
+        final live = activeId == null
+            ? null
+            : await _getAuthTokenStrictUnlocked(bypassReadSuppression: true);
+        final byAccount = {
+          for (final session in await _vaultedSessionsUnlocked(
+            bypassReadSuppression: true,
+          ))
+            session.config.id: session,
+        };
+        if (activeId != null && live != null && live.isNotEmpty) {
+          final vaulted = byAccount[activeId];
+          final config =
+              vaulted?.config ??
+              (await _getRegistryStrictUnlocked(
+                bypassReadSuppression: true,
+              )).project(activeId, selectedEndpoints: _endpointSelection());
+          if (config != null) {
+            byAccount[activeId] = (
+              config: config,
+              token: vaulted == null
+                  ? live
+                  : latestOfSession(vaulted.token, live) ?? vaulted.token,
+            );
+          }
         }
-
-        for (final account in registry.accounts) {
-          add(
-            account.id,
-            await _secureCredentialStorage.getServerToken(account.id),
-          );
-        }
-        if (activeId != null) {
-          add(
-            activeId,
-            await _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
-          );
-        }
-        return sessions.values.toList();
+        return [
+          for (final MapEntry(key: id, value: session) in byAccount.entries)
+            if (id != signedOut &&
+                openWebUiSessionKey(session.token) != session.token)
+              session,
+        ];
       });
     } catch (_) {
       return const [];

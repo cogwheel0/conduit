@@ -2340,6 +2340,19 @@ void main() {
       });
     });
 
+    test('a kept session is read with the route its server is reached '
+        'through now, not its first', () async {
+      await storage.saveServerConfigs([account('a'), account('b')]);
+      await signIn('b');
+      await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+      final server = await addRoute('lan', 'http://10.0.0.2:3000');
+      check(await storage.selectEndpoint(server.id, 'lan')).isTrue();
+
+      final sessions = await storage.vaultedSessions(accountIds: {'b'});
+      check(sessions.map((session) => (session.config.url, session.token)))
+          .deepEquals([('http://10.0.0.2:3000', 'token-b')]);
+    });
+
     test('a sign-in validated on one route cannot commit on another', () async {
       await storage.saveServerConfigs([account('a')]);
       await storage.setActiveServerId('a');

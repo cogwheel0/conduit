@@ -451,8 +451,14 @@ void main() {
     });
 
     test('a sign-out that cannot finish clears every saved sign-in, and asks '
-        'each other account\'s server to end the session it deleted', () async {
-      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+        'each other account\'s server to end the session it deleted, with '
+        'what that account\'s requests carry', () async {
+      const other = ServerConfig(
+        id: 'b',
+        name: 'B',
+        url: 'https://b.example',
+        customHeaders: {'Cookie': 'proxy=b-own'},
+      );
       server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
       final process = await signedIn();
       final sessionA = sessionOf(await tokenEverywhere(process))!;
@@ -479,6 +485,90 @@ void main() {
       check(kept['auth_token_server_v1:b']).isNull();
       check(kept['user_credentials_server_v1:b']).isNull();
       check(server.sessionLive(sessionA)).isFalse();
+      check(server.sessionLive(sessionB)).isFalse();
+      check(
+        server.signOuts
+            .where((it) => it.session == sessionB)
+            .map((it) => (it.host, it.cookie)),
+      ).deepEquals([('b.example', 'proxy=b-own')]);
+    });
+
+    test('a sign-out that cannot finish sends each other account\'s token '
+        'only to that account\'s own server, two servers naming the same '
+        'user and session included', () async {
+      const b = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      const c = ServerConfig(id: 'c', name: 'C', url: 'https://c.example');
+      await device.storage.saveServerConfigs([account, b, c]);
+      await device.storage.setActiveServerId(account.id);
+      final process = await device.start(openWebUi: server);
+      check(
+        await process.auth.login(email, password, rememberCredentials: true),
+      ).isTrue();
+      final tokenB = sessionToken(user: 'user-x', session: 'shared');
+      final tokenC = sessionToken(
+        user: 'user-x',
+        session: 'shared',
+        exp: 4102444801,
+      );
+      await device.secure.write(key: 'auth_token_server_v1:b', value: tokenB);
+      await device.secure.write(key: 'auth_token_server_v1:c', value: tokenC);
+
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      await pumpEventQueue();
+
+      check(
+        server.signOuts
+            .where((it) => it.host != 'a.example')
+            .map((it) => (it.host, it.bearer))
+            .toSet(),
+      ).deepEquals({('b.example', tokenB), ('c.example', tokenC)});
+    });
+
+    test('a sign-out that cannot finish while another account\'s renewal '
+        'is under way ends that account\'s session as renewed', () async {
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      final process = await signedIn();
+      check(await process.auth.selectUnauthenticatedServerConfig(other)).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final sessionB = sessionOf(process.current.token)!;
+      check(await process.auth.switchToAccount(account.id)).isTrue();
+      await process.settled();
+      final ref = process.container.read(Provider<Ref>((ref) => ref));
+      server.expireAccessTokens();
+      final vaulted = (await stored())['auth_token_server_v1:b']!;
+
+      // B's renewal: its rotation held at the server.
+      server.holdRefresh = Completer<void>();
+      final renewing = renewVaultedOpenWebUiSession(
+        ref,
+        'b',
+        config: other,
+        staleToken: vaulted,
+      );
+      await server.refreshAsked.future;
+
+      // A's sign-out cannot finish. Where it reads B's token, the read
+      // waits until B's rotation has been answered.
+      final reading = device.secure.gate('auth_token_server_v1:b');
+      device.webView.purgeSucceeds = false;
+      final signingOut = process.auth.logout();
+      await Future.any([reading.reached.future, pumpEventQueue(times: 100)]);
+      server.holdRefresh!.complete();
+      await pumpEventQueue(times: 100);
+      unawaited(reading.reached.future.then((_) => reading.release.complete()));
+      await signingOut;
+      await renewing;
+      await pumpEventQueue();
+
       check(server.sessionLive(sessionB)).isFalse();
     });
 
