@@ -233,17 +233,20 @@ public struct TranscriptWords {
   }
 
   /// A queued answer's title and line, in Flutter's banner's words: never
-  /// the request's own error text. No line once the message it follows is
-  /// gone, as the line names Retry.
+  /// the request's own error text. A waiting one whose server is set to
+  /// Always says why it waits. No line once the message it follows is gone,
+  /// as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
     let failed = queued.failed || queued.parentGone
     let title =
       failed
       ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
+    let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
       failed
       ? strings.chatQueuedFailedMessage
-      : queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage
+      : refused?.words(strings)
+        ?? (queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage)
     return (title, queued.parentGone ? nil : line)
   }
 

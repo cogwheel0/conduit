@@ -2360,8 +2360,8 @@ impl AssistantRow {
         let glyph = match state {
             crate::stores::chat::QueuedState::Failed
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
-            crate::stores::chat::QueuedState::Offline => IconName::CloudOff,
-            crate::stores::chat::QueuedState::Pending => IconName::Clock,
+            _ if queued.offline => IconName::CloudOff,
+            _ => IconName::Clock,
         };
         let accent = if queued.failed { r.danger } else { r.text };
         let busy = self
@@ -3714,6 +3714,7 @@ pub fn queued_words(
     l10n: &crate::l10n::L10n,
 ) -> (String, String) {
     use crate::stores::chat::QueuedState as Q;
+    use crate::views::words::queued_always as always_words;
     match state {
         Q::Failed => (
             l10n.chat_queued_failed_title(),
@@ -3729,6 +3730,10 @@ pub fn queued_words(
             l10n.chat_queued_pending_title(),
             l10n.chat_queued_pending_message(),
         ),
+        Q::Always {
+            offline,
+            not_in_build,
+        } => always_words(offline, not_in_build, l10n),
     }
 }
 
