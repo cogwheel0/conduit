@@ -103,21 +103,45 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// app was closed and names the session the saved sign-in keeps. That one
   /// is kept rather than deleted: the account opens with what it holds,
   /// offline included, and the server's refusal of it renews the session.
+  /// A saved sign-in that cannot be read throws: the start fails as any
+  /// failed read of it does, the token kept.
   Future<bool> _storedTokenStartsSignedIn(
     OptimizedStorageService storage,
     String token,
   ) async {
     if (_isValidTokenFormat(token)) return true;
-    if (!TokenValidator.validateTokenFormat(token).isExpired) return false;
-    try {
-      final saved = await storage.getSavedCredentialsStrict();
-      if (saved?['authType'] != AuthTypes.openWebUiSession) return false;
-      final session = OpenWebUiNativeSession.tryDecode(saved?['password']);
-      return session != null && jwtClaims(token)?['sid'] == session.sessionId;
-    } catch (error) {
-      _logAuthenticationFailure('saved-session-read-failed', error);
+    if (!TokenValidator.validateTokenFormat(token).isExpired ||
+        openWebUiSessionKey(token) == token) {
       return false;
     }
+    return _namesSavedAppSession(storage, token);
+  }
+
+  /// Whether a refusal of [token] is answered by renewing its session, never
+  /// taken as the session's end: a token of the Open WebUI session the saved
+  /// sign-in keeps. That renewal signs out when the server ended the session,
+  /// and leaves it as it was when the network kept it from finishing.
+  Future<bool> _answersItsOwnRefusals(String token) async {
+    try {
+      return await _namesSavedAppSession(
+        _ref.read(optimizedStorageServiceProvider),
+        token,
+      );
+    } catch (error) {
+      // Nothing known: not taken as the session's end either.
+      _logAuthenticationFailure('saved-session-read-failed', error);
+      return true;
+    }
+  }
+
+  Future<bool> _namesSavedAppSession(
+    OptimizedStorageService storage,
+    String token,
+  ) async {
+    final saved = await storage.getSavedCredentialsStrict();
+    if (saved?['authType'] != AuthTypes.openWebUiSession) return false;
+    final session = OpenWebUiNativeSession.tryDecode(saved?['password']);
+    return session != null && jwtClaims(token)?['sid'] == session.sessionId;
   }
 
   /// Renews the session [staleToken] belongs to, which the server just
@@ -313,7 +337,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
       final committed = await _performSilentLoginInternal(
         showLoading: false,
-        publishNetworkErrors: true,
+        // An Open WebUI session this app keeps ends only when its server
+        // says so: a renewal the network kept from finishing leaves it as it
+        // was, and the timer and the next resume try again.
+        publishNetworkErrors: saved['authType'] != AuthTypes.openWebUiSession,
         canCommit: canCommit,
         claimCommit: claimCommit,
         savedCredentialsSnapshot: saved,

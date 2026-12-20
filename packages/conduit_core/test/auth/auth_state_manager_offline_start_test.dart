@@ -64,6 +64,7 @@ void main() {
   Future<({SignOutProcess process, String began})> startedAfter(
     Duration closedFor, {
     required bool online,
+    void Function()? beforeStart,
   }) async {
     await device.storage.saveServerConfigs([account]);
     await device.storage.setActiveServerId(account.id);
@@ -75,6 +76,7 @@ void main() {
     await device.restart();
     await Future<void>.delayed(closedFor);
     server.offline = !online;
+    beforeStart?.call();
     final process = await device.start(openWebUi: server);
     // Past the start's own check of the token, retries included.
     await Future<void>.delayed(const Duration(seconds: 30));
@@ -142,6 +144,85 @@ void main() {
       check(sameOpenWebUiSession(token, began)).isTrue();
       check(process.current.status).equals(AuthStatus.authenticated);
       check(server.refreshes).length.equals(1);
+    });
+  });
+
+  test('started while the server refuses the token and its refresh cannot '
+      'get through: the account stays open with what it holds, and renews '
+      'by itself once the network lets it, with no sign-in', () {
+    onFakeTime(() async {
+      final (:process, :began) = await startedAfter(
+        const Duration(minutes: 20),
+        online: true,
+        beforeStart: () => server.refreshOffline = true,
+      );
+
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).equals(began);
+      check(process.current.user?.id).equals('user-a');
+      check((await device.secure.readAll())['auth_token_v2']).equals(began);
+      check(server.refreshes).isEmpty();
+
+      server.refreshOffline = false;
+      await Future<void>.delayed(const Duration(minutes: 13));
+
+      final renewed = process.current.token!;
+      check(renewed).not((it) => it.equals(began));
+      check(sameOpenWebUiSession(renewed, began)).isTrue();
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.user?.id).equals('user-a');
+    });
+  });
+
+  test('refused while open and its refresh cannot get through: the account '
+      'stays open, and renews by itself once the network lets it', () {
+    onFakeTime(() async {
+      await device.storage.saveServerConfigs([account]);
+      await device.storage.setActiveServerId(account.id);
+      final process = await device.start(openWebUi: server);
+      check(
+        await process.auth.login(email, password, rememberCredentials: true),
+      ).isTrue();
+      final began = process.current.token!;
+      server
+        ..expireAccessTokens()
+        ..refreshOffline = true;
+
+      await check(
+        process.container.read(apiServiceProvider)!.getCurrentUser(),
+      ).throws<Object>();
+      await Future<void>.delayed(const Duration(seconds: 30));
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).equals(began);
+
+      server.refreshOffline = false;
+      await Future<void>.delayed(const Duration(minutes: 13));
+
+      final renewed = process.current.token!;
+      check(renewed).not((it) => it.equals(began));
+      check(sameOpenWebUiSession(renewed, began)).isTrue();
+      check(process.current.status).equals(AuthStatus.authenticated);
+    });
+  });
+
+  test('started after its token ran out while its saved sign-in cannot be '
+      'read: the token is kept, and the next start opens the account', () {
+    onFakeTime(() async {
+      final (:process, :began) = await startedAfter(
+        const Duration(minutes: 20),
+        online: false,
+        beforeStart: () => device.secure.unreadableKey = 'user_credentials_v2',
+      );
+
+      check(process.current.status)
+          .not((it) => it.equals(AuthStatus.unauthenticated));
+      check((await device.secure.readAll())['auth_token_v2']).equals(began);
+
+      device.secure.unreadableKey = null;
+      await process.auth.refresh();
+      await Future<void>.delayed(const Duration(seconds: 30));
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).equals(began);
     });
   });
 

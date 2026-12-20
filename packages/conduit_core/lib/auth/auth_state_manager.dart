@@ -1446,13 +1446,13 @@ class AuthStateManager extends _$AuthStateManager {
             return;
           } catch (error) {
             if (!stillOwnsValidation()) return;
-            if (isConfirmedAuthFailure(error)) {
+            if (isConfirmedAuthFailure(error) &&
+                !await _answersItsOwnRefusals(token)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
               await onTokenInvalidated();
               return;
             }
-
             lastTransientError = error;
           }
         }
