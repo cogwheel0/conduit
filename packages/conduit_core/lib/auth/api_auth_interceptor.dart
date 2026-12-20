@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -398,14 +399,25 @@ class ApiAuthInterceptor extends Interceptor {
   }
 
   /// The `detail` of [response]'s refusal. A streamed body is read whole, a
-  /// short error body, and put back as it came.
+  /// short error body, and put back as it came; one whose read fails is put
+  /// back as what was read, then that failure.
   static Future<Object?> _detailOfRefusal(Response<dynamic> response) async {
     final body = response.data;
     if (body is! ResponseBody) return _detailOf(body);
-    final bytes = await body.stream.fold<List<int>>(
-      <int>[],
-      (read, chunk) => read..addAll(chunk),
-    );
+    final bytes = <int>[];
+    try {
+      await for (final chunk in body.stream) {
+        bytes.addAll(chunk);
+      }
+    } catch (error, stackTrace) {
+      response.data = ResponseBody(
+        _readThenFailed(bytes, error, stackTrace),
+        body.statusCode,
+        headers: body.headers,
+        statusMessage: body.statusMessage,
+      );
+      rethrow;
+    }
     response.data = ResponseBody.fromBytes(
       bytes,
       body.statusCode,
@@ -591,6 +603,15 @@ class ApiAuthInterceptor extends Interceptor {
     'Invalid token',
     'Your session has expired or the token is invalid. Please sign in again.',
   };
+
+  static Stream<Uint8List> _readThenFailed(
+    List<int> read,
+    Object error,
+    StackTrace stackTrace,
+  ) async* {
+    if (read.isNotEmpty) yield Uint8List.fromList(read);
+    Error.throwWithStackTrace(error, stackTrace);
+  }
 
   /// The `detail` of an Open WebUI error body, decoded or not.
   static Object? _detailOf(Object? data) {

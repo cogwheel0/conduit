@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -524,6 +525,77 @@ void main() {
     );
     check((jsonDecode(read) as Map)['detail']).equals(adapter.refusal);
   });
+
+  test('a streamed refusal whose body fails part-way is handed back as '
+      'what was read, then that failure', () async {
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+    );
+    api.setAuthCallbacks(renewSession: (stale) async => null);
+    api.dio.httpClientAdapter = _BrokenRefusalAdapter();
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    final DioException failure;
+    try {
+      await api.dio.get<ResponseBody>(
+        '/api/v1/files/file-1/content',
+        options: Options(responseType: ResponseType.stream),
+      );
+      fail('a 401 was answered');
+    } on DioException catch (e) {
+      failure = e;
+    }
+    final read = <int>[];
+    Object? broke;
+    try {
+      await for (final chunk in (failure.response!.data as ResponseBody)
+          .stream) {
+        read.addAll(chunk);
+      }
+    } catch (e) {
+      broke = e;
+    }
+    check(utf8.decode(read)).equals('{"detail":');
+    check(broke).isA<StateError>()
+        .has((e) => e.message, 'message')
+        .equals('connection reset');
+  });
+}
+
+/// A 401 whose body breaks off after its first bytes.
+final class _BrokenRefusalAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Stream<Uint8List> body() async* {
+      yield Uint8List.fromList(utf8.encode('{"detail":'));
+      throw StateError('connection reset');
+    }
+
+    return ResponseBody(
+      body(),
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _RecordingAdapter implements HttpClientAdapter {
