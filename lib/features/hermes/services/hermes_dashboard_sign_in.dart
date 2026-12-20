@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
+import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../views/hermes_dashboard_auth_page.dart';
 import 'hermes_dashboard_cookie_store.dart';
@@ -39,7 +40,23 @@ class HermesDashboardSignIn {
     return HermesDashboardAuthPage.open(context, config);
   }
 
+  /// The sheet's web view takes the app's web view rule
+  /// ([TailscaleWebViewGate]): it opens only once the rule covers this
+  /// server, and not at all when a rule it needs is not in force.
   Future<bool> _signInOverSheet(
+    NativeSheetBridge bridge,
+    HermesConfig config,
+  ) async {
+    final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
+    try {
+      if (!await gate.ready()) return false;
+      return await _presentOverSheet(bridge, config);
+    } finally {
+      gate.dispose();
+    }
+  }
+
+  Future<bool> _presentOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {

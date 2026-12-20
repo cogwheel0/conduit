@@ -193,7 +193,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     }
 
     final server = _ssoServerConfig!;
-    final gate = _gate = TailscaleWebViewGate(
+    final gate = _gate ??= TailscaleWebViewGate(
       server.url,
       server.tailscaleRouting,
     );
@@ -219,9 +219,11 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // platform failure blocks this WebView; an already-empty store verifies as
     // success in WebViewCookieHelper.
     final cookiesCleared = await prepareFreshSsoWebViewSession();
+    // A page the Tailscale rule must cover never loads without it.
+    final ready = cookiesCleared && await gate.ready();
 
     if (!mounted) return;
-    if (!cookiesCleared) {
+    if (!ready) {
       setState(() {
         _error = AppLocalizations.of(context)!.ssoAuthFailed;
         _isLoading = false;
@@ -230,8 +232,6 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return;
     }
 
-    await gate.ready;
-    if (!mounted) return;
     setState(() {
       _controller = null;
       _shouldRenderWebView = true;

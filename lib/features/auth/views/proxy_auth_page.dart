@@ -640,7 +640,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     }
 
     final serverUrl = widget.config.serverConfig.url;
-    final gate = _gate = TailscaleWebViewGate(
+    final gate = _gate ??= TailscaleWebViewGate(
       serverUrl,
       widget.config.serverConfig.tailscaleRouting,
     );
@@ -660,7 +660,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
-    await gate.ready;
+    webViewDataReady = webViewDataReady && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
       setState(() {

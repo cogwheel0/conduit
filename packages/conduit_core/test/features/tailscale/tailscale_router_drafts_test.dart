@@ -17,49 +17,85 @@ void main() {
     )
     ..setServerOverrides(const []);
 
-  test('a draft held counts as saved until it is let go, whatever the saved '
-      'servers do meanwhile', () {
+  test('a draft held set to Always is refused by the web view rule until it '
+      'is let go, whatever the saved servers do meanwhile', () {
     final router = notReady();
-    final draft = Uri.parse('https://draft.internal.lan/auth');
 
     final letGo = router.holdDraft(
       'https://draft.internal.lan',
       ServerTailscaleRouting.always,
     );
     check(router.webViewRefusedDomains()).contains('draft.internal.lan');
-    check(router.decide(draft))
-        .isA<TailscaleRefusedRoute>()
-        .has((it) => it.always, 'always')
-        .isTrue();
 
-    // The saved servers change while the page is open: the draft stays.
+    // The saved servers change while the page is open: the draft stays,
+    // and Always wins over a host saved as Direct only.
     router.setServerOverrides([
-      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
+      (
+        url: 'https://draft.internal.lan:8443',
+        routing: ServerTailscaleRouting.never,
+      ),
     ]);
     check(router.webViewRefusedDomains()).contains('draft.internal.lan');
+    check(router.webViewExcludedDomains())
+        .not((it) => it.contains('draft.internal.lan'));
 
     letGo();
     check(router.webViewRefusedDomains())
         .not((it) => it.contains('draft.internal.lan'));
-    check(router.decide(draft)).isA<TailscaleDirectRoute>();
+    check(router.webViewExcludedDomains()).contains('draft.internal.lan');
     // Letting go twice changes nothing.
     letGo();
   });
 
-  test('holding and letting go of a draft is told as a change', () async {
-    final router = notReady();
+  // A web view rule covers every web view, and a request is routed for
+  // everything that makes one: a page's draft only adds to what the web
+  // views refuse or send through the node.
+  test('no draft changes how a request is routed, and only Always changes '
+      'the web view rule', () async {
+    final router = notReady()
+      ..setServerOverrides([
+        (url: 'http://ai.internal.lan', routing: ServerTailscaleRouting.always),
+      ]);
+    final refused = router.webViewRefusedDomains();
+    final excluded = router.webViewExcludedDomains();
     var changes = 0;
     final listening = router.changes.listen((_) => changes++);
     addTearDown(listening.cancel);
 
-    final letGo = router.holdDraft(
-      'https://draft.internal.lan',
-      ServerTailscaleRouting.always,
-    );
-    letGo();
-    await pumpEventQueue();
+    final holds = [
+      router.holdDraft(
+        'http://ai.internal.lan:8080',
+        ServerTailscaleRouting.auto,
+      ),
+      router.holdDraft(
+        'https://nas.tail1234.ts.net',
+        ServerTailscaleRouting.never,
+      ),
+      router.holdDraft(
+        'https://draft.internal.lan',
+        ServerTailscaleRouting.always,
+      ),
+    ];
+    // Another port on a host saved as Always is still Always.
+    check(router.decide(Uri.parse('http://ai.internal.lan:8080/api')))
+        .isA<TailscaleRefusedRoute>()
+        .has((it) => it.always, 'always')
+        .isTrue();
+    // The tailnet still needs the node.
+    check(router.decide(Uri.parse('https://nas.tail1234.ts.net/')))
+        .isA<TailscaleRefusedRoute>();
+    // A request to the draft's own address follows what is saved.
+    check(router.decide(Uri.parse('https://draft.internal.lan/')))
+        .isA<TailscaleDirectRoute>();
+    check(router.webViewExcludedDomains()).deepEquals(excluded);
+    check(router.webViewRefusedDomains())
+        .deepEquals([...refused, 'draft.internal.lan']);
 
-    check(changes).equals(2);
+    for (final letGo in holds) {
+      letGo();
+    }
+    await pumpEventQueue();
+    check(changes).equals(0);
   });
 
   group('waiting for the saved servers', () {

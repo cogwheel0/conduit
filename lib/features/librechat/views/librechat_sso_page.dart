@@ -64,7 +64,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   bool _finishing = false;
   bool _loading = true;
 
-  /// The web view's earlier session could not be cleared; nothing loads.
+  /// The web view's earlier session could not be cleared, or the Tailscale
+  /// rule the page needs is not in force; nothing loads.
   bool _cleanupFailed = false;
 
   /// LibreChat's OAuth callback has loaded: the next page of LibreChat's is
@@ -104,7 +105,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   Future<void> _prepare() async {
     if (_cleanupFailed) setState(() => _cleanupFailed = false);
     final cleared = await (widget.prepareSession ?? _clearWebSession)();
-    await _gate.ready;
+    // A page the Tailscale rule must cover never loads without it.
+    final ready = cleared && await _gate.ready();
     if (!mounted) return;
     if (!cleared) {
       DebugLogger.warning(
@@ -113,8 +115,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
       );
     }
     setState(() {
-      _ready = cleared;
-      _cleanupFailed = !cleared;
+      _ready = ready;
+      _cleanupFailed = !ready;
     });
   }
 

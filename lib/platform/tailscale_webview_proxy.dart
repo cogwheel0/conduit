@@ -19,14 +19,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final tailscaleWebViewProxyProvider = Provider<void>((ref) {
   ref.watch(tailscaleControllerProvider);
   final router = ref.watch(tailscaleRouterProvider);
+  // The router holds the saved servers' overrides; a change to them changes
+  // the rules without a new snapshot. A sign-in page's server not saved yet
+  // asks for the rule itself ([TailscaleWebViewGate]).
   ref.watch(tailscaleServerOverridesSyncProvider);
-  // The router holds the saved servers and the sign-in pages' servers
-  // ([TailscaleWebViewGate]); a change to them changes the rules without a
-  // new snapshot.
-  final changes = router.changes.listen(
-    (_) => _webViewProxySync.request(router),
-  );
-  ref.onDispose(changes.cancel);
   _webViewProxySync.request(router);
 });
 
@@ -39,11 +35,13 @@ final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 final class WebViewProxySync<T> {
   WebViewProxySync(this._apply);
 
-  final Future<void> Function(T state) _apply;
+  /// Applies a state; answers whether its rule is in force.
+  final Future<bool> Function(T state) _apply;
   T? _next;
   bool _hasNext = false;
   bool _running = false;
-  Completer<void>? _idle;
+  bool _installed = false;
+  Completer<bool>? _idle;
 
   void request(T state) {
     _next = state;
@@ -53,9 +51,11 @@ final class WebViewProxySync<T> {
     unawaited(_drain());
   }
 
-  /// Completes once the newest state requested so far has been applied.
-  Future<void> get applied =>
-      _running ? (_idle ??= Completer<void>()).future : Future.value();
+  /// Completes once the newest state requested so far has been applied,
+  /// with whether its rule is in force.
+  Future<bool> get applied => _running
+      ? (_idle ??= Completer<bool>()).future
+      : Future.value(_installed);
 
   Future<void> _drain() async {
     try {
@@ -63,21 +63,25 @@ final class WebViewProxySync<T> {
         final state = _next as T;
         _hasNext = false;
         _next = null;
-        await _apply(state);
+        _installed = await _apply(state);
       }
     } finally {
       _running = false;
       final idle = _idle;
       _idle = null;
-      idle?.complete();
+      idle?.complete(_installed);
     }
   }
 }
 
 /// Holds a sign-in page's first load until the web views' rule counts its
 /// server, saved or not yet: the server is held as saved with [routing]
-/// until [dispose], the saved servers are read (or the node wait passes, and
-/// what is known is all there is), and that rule is applied.
+/// until [dispose] ([TailscaleRouter.holdDraft]), the saved servers are read
+/// (or the node wait passes, and what is known is all there is), and that
+/// rule is applied. [ready] is false when the page needs the rule (its
+/// server goes through the node, or is refused) and it is not in force: the
+/// page then shows its failure, not the server, and may ask again. One gate
+/// serves a page for as long as it is open.
 final class TailscaleWebViewGate {
   TailscaleWebViewGate(
     String url,
@@ -87,16 +91,25 @@ final class TailscaleWebViewGate {
   }) {
     final proxy = sync ?? _platformSync;
     if (proxy == null) {
-      ready = Future.value();
+      _ready = () async => true;
       return;
     }
     final active = router ?? TailscaleRouter.instance;
-    _release = active.holdDraft(url, routing);
-    ready = () async {
+    final letGo = active.holdDraft(url, routing);
+    _release = () {
+      letGo();
+      proxy.request(active);
+    };
+    _ready = () async {
       await active.waitForServers();
       proxy.request(active);
-      await proxy.applied;
-    }();
+      if (await proxy.applied) return true;
+      final page = Uri.tryParse(url);
+      return page == null ||
+          page.host.isEmpty ||
+          active.decide(page, explicitOverride: routing, waited: true)
+              is TailscaleDirectRoute;
+    };
   }
 
   /// Web views take a rule only on iOS and Android.
@@ -105,8 +118,12 @@ final class TailscaleWebViewGate {
       ? null
       : _webViewProxySync;
 
-  late final Future<void> ready;
+  late final Future<bool> Function() _ready;
   void Function()? _release;
+
+  /// Whether the page may load: once the saved servers are read and the
+  /// rule is applied, true unless the page needs a rule not in force.
+  Future<bool> ready() => _ready();
 
   void dispose() {
     final release = _release;
@@ -115,8 +132,9 @@ final class TailscaleWebViewGate {
   }
 }
 
-Future<void> _syncWebViewProxy(TailscaleRouter router) async {
-  if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+/// Applies the rule for [router]; answers whether it is in force.
+Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
+  if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return false;
   try {
     final controller = ProxyController.instance();
     final status = router.status;
@@ -128,9 +146,9 @@ Future<void> _syncWebViewProxy(TailscaleRouter router) async {
       final refused = router.webViewRefusedDomains();
       if (refused.isEmpty) {
         await controller.clearProxyOverride();
-        return;
+        return true;
       }
-      await _setProxy(
+      return await _setProxy(
         controller,
         proxyUrl:
             'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
@@ -140,10 +158,9 @@ Future<void> _syncWebViewProxy(TailscaleRouter router) async {
         excludedDomains: router.webViewExcludedDomains(),
         refusing: true,
       );
-      return;
     }
 
-    await _setProxy(
+    return await _setProxy(
       controller,
       proxyUrl:
           'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
@@ -160,6 +177,7 @@ Future<void> _syncWebViewProxy(TailscaleRouter router) async {
       scope: 'tailscale/webview',
       data: {'error': error.toString()},
     );
+    return false;
   }
 }
 
@@ -173,8 +191,9 @@ Future<void> _syncWebViewProxy(TailscaleRouter router) async {
 /// domain matched must go through the node, so none falls back to the
 /// ordinary network when the proxy cannot be reached. An Android web view
 /// without reverse bypass cannot proxy only some domains: while [refusing],
-/// it is left without a proxy rather than refuse every site.
-Future<void> _setProxy(
+/// it is left without a proxy rather than refuse every site. Answers whether
+/// the rule is in force: false when the web view cannot take it.
+Future<bool> _setProxy(
   ProxyController controller, {
   required String proxyUrl,
   bool refusing = false,
@@ -199,19 +218,19 @@ Future<void> _setProxy(
         ],
       ),
     );
-    return;
+    return true;
   }
-  if (!Platform.isAndroid) return;
+  if (!Platform.isAndroid) return false;
   final supportsOverride = await WebViewFeature.isFeatureSupported(
     WebViewFeature.PROXY_OVERRIDE,
   );
-  if (!supportsOverride) return;
+  if (!supportsOverride) return false;
   final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
     WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
   );
   if (!supportsReverseBypass && refusing) {
     await controller.clearProxyOverride();
-    return;
+    return false;
   }
   await controller.setProxyOverride(
     settings: ProxySettings(
@@ -222,6 +241,7 @@ Future<void> _setProxy(
       reverseBypassEnabled: supportsReverseBypass,
     ),
   );
+  return true;
 }
 
 @visibleForTesting

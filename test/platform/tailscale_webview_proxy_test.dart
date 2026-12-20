@@ -51,53 +51,39 @@ void main() {
     }
   });
 
-  test('a sync still running is followed only by the newest request', () async {
-    final applied = <String>[];
-    final gates = <String, Completer<void>>{};
-    final sync = WebViewProxySync<String>((state) {
-      applied.add(state);
-      return (gates[state] = Completer<void>()).future;
-    });
+  test(
+    'a sync still running is followed only by the newest request, and '
+    'applied answers once that one is, with whether its rule is in force',
+    () async {
+      final applied = <String>[];
+      final gates = <String, Completer<bool>>{};
+      final sync = WebViewProxySync<String>((state) {
+        applied.add(state);
+        return (gates[state] = Completer<bool>()).future;
+      });
 
-    sync.request('enabled');
-    sync.request('stale');
-    sync.request('disabled');
-    expect(applied, ['enabled']);
+      sync.request('enabled');
+      sync.request('stale');
+      sync.request('disabled');
+      expect(applied, ['enabled']);
+      bool? inForce;
+      unawaited(sync.applied.then((it) => inForce = it));
 
-    gates['enabled']!.complete();
-    await pumpEventQueue();
-    expect(applied, ['enabled', 'disabled']);
+      gates['enabled']!.complete(true);
+      await pumpEventQueue();
+      expect(applied, ['enabled', 'disabled']);
+      expect(inForce, isNull);
 
-    gates['disabled']!.complete();
-    await pumpEventQueue();
-    sync.request('again');
-    expect(applied, ['enabled', 'disabled', 'again']);
-    gates['again']!.complete();
-  });
-
-  test('applied waits until the newest request has been applied', () async {
-    final gates = <String, Completer<void>>{};
-    final sync = WebViewProxySync<String>(
-      (state) => (gates[state] = Completer<void>()).future,
-    );
-    var applied = false;
-
-    sync.request('first');
-    sync.request('newest');
-    unawaited(sync.applied.then((_) => applied = true));
-    gates['first']!.complete();
-    await pumpEventQueue();
-    expect(applied, isFalse);
-
-    gates['newest']!.complete();
-    await pumpEventQueue();
-    expect(applied, isTrue);
-
-    var idle = false;
-    unawaited(sync.applied.then((_) => idle = true));
-    await pumpEventQueue();
-    expect(idle, isTrue);
-  });
+      gates['disabled']!.complete(false);
+      await pumpEventQueue();
+      expect(inForce, isFalse);
+      sync.request('again');
+      expect(applied, ['enabled', 'disabled', 'again']);
+      gates['again']!.complete(true);
+      await pumpEventQueue();
+      expect(await sync.applied, isTrue);
+    },
+  );
 
   group('a sign-in page gate', () {
     const draft = 'https://draft.internal.lan';
@@ -115,10 +101,10 @@ void main() {
       fakeAsync((time) {
         final router = loading();
         final rules = <List<String>>[];
-        final applying = <Completer<void>>[];
+        final applying = <Completer<bool>>[];
         final sync = WebViewProxySync<TailscaleRouter>((router) {
           rules.add(router.webViewRefusedDomains());
-          return (applying..add(Completer<void>())).last.future;
+          return (applying..add(Completer<bool>())).last.future;
         });
         final gate = TailscaleWebViewGate(
           draft,
@@ -126,13 +112,13 @@ void main() {
           router: router,
           sync: sync,
         );
-        var ready = false;
-        unawaited(gate.ready.then((_) => ready = true));
+        bool? ready;
+        unawaited(gate.ready().then((it) => ready = it));
 
         expect(router.webViewRefusedDomains(), contains('draft.internal.lan'));
         time.elapse(const Duration(seconds: 1));
         expect(rules, isEmpty);
-        expect(ready, isFalse);
+        expect(ready, isNull);
 
         router.setServerOverrides([
           (
@@ -146,17 +132,18 @@ void main() {
           rules.single,
           containsAll(['draft.internal.lan', 'ai.internal.lan']),
         );
-        expect(ready, isFalse);
+        expect(ready, isNull);
 
-        applying.single.complete();
+        applying.single.complete(true);
         time.flushMicrotasks();
         expect(ready, isTrue);
 
+        // Closed: the server is let go, and the rule is made again without
+        // it.
         gate.dispose();
-        expect(
-          router.webViewRefusedDomains(),
-          isNot(contains('draft.internal.lan')),
-        );
+        expect(rules, hasLength(2));
+        expect(rules.last, isNot(contains('draft.internal.lan')));
+        applying.last.complete(true);
       });
     });
 
@@ -164,22 +151,77 @@ void main() {
       fakeAsync((time) {
         final router = loading();
         var applied = 0;
-        final sync = WebViewProxySync<TailscaleRouter>((_) async => applied++);
+        final sync = WebViewProxySync<TailscaleRouter>((_) async {
+          applied++;
+          return true;
+        });
         final gate = TailscaleWebViewGate(
           draft,
           ServerTailscaleRouting.always,
           router: router,
           sync: sync,
         );
-        var ready = false;
-        unawaited(gate.ready.then((_) => ready = true));
+        bool? ready;
+        unawaited(gate.ready().then((it) => ready = it));
 
         time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
-        expect(ready, isFalse);
+        expect(ready, isNull);
         time.elapse(const Duration(milliseconds: 1));
         expect(applied, 1);
         expect(ready, isTrue);
         gate.dispose();
+      });
+    });
+
+    test('stays shut when the rule its page needs is not in force; a page '
+        'that needs no rule opens anyway', () {
+      fakeAsync((time) {
+        final router = loading()..setServerOverrides(const []);
+        final sync = WebViewProxySync<TailscaleRouter>((_) async => false);
+        final answers = <String, bool>{};
+        for (final (url, routing) in [
+          (draft, ServerTailscaleRouting.always),
+          ('https://nas.tail1234.ts.net', ServerTailscaleRouting.auto),
+          ('https://chat.example.com', ServerTailscaleRouting.auto),
+        ]) {
+          final gate = TailscaleWebViewGate(
+            url,
+            routing,
+            router: router,
+            sync: sync,
+          );
+          gate.ready().then((it) => answers[url] = it);
+          time.flushMicrotasks();
+          gate.dispose();
+          time.flushMicrotasks();
+        }
+        expect(answers, {
+          draft: false,
+          'https://nas.tail1234.ts.net': false,
+          'https://chat.example.com': true,
+        });
+
+        // Asked again, as a page's Retry does, once the rule takes: the
+        // same gate opens, holding its server once.
+        var inForce = false;
+        final retrying = TailscaleWebViewGate(
+          draft,
+          ServerTailscaleRouting.always,
+          router: router,
+          sync: WebViewProxySync<TailscaleRouter>((_) async => inForce),
+        );
+        final tries = <bool>[];
+        retrying.ready().then(tries.add);
+        time.flushMicrotasks();
+        inForce = true;
+        retrying.ready().then(tries.add);
+        time.flushMicrotasks();
+        expect(tries, [false, true]);
+        retrying.dispose();
+        expect(
+          router.webViewRefusedDomains(),
+          isNot(contains('draft.internal.lan')),
+        );
       });
     });
 
@@ -191,8 +233,8 @@ void main() {
           ServerTailscaleRouting.always,
           router: router,
         );
-        var ready = false;
-        unawaited(gate.ready.then((_) => ready = true));
+        bool? ready;
+        unawaited(gate.ready().then((it) => ready = it));
         time.flushMicrotasks();
 
         expect(ready, isTrue);
