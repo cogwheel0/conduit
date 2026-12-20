@@ -20,7 +20,9 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide addTearDown, test;
+
+import 'support/computer_graces.dart';
 
 /// A terminal's listening ports on the Mac: a preview where the server has
 /// its port proxy, else (Open WebUI 0.14.2) the machine's own browser in the
@@ -35,9 +37,6 @@ void main() {
 
   /// What the account's client began to ask, in order, as it began.
   late List<String> began;
-
-  /// Told of each request the account's client begins.
-  void Function(String path)? onBegan;
 
   /// Turns the Computer setting (Settings › Chats) on or off.
   void turn(bool on) {
@@ -68,7 +67,6 @@ void main() {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           began.add(options.path);
-          onBegan?.call(options.path);
           handler.next(options);
         },
       ),
@@ -623,26 +621,18 @@ void main() {
       check(because: 'pane $pane', view.state).equals(ComputerViewState.live);
       turn(false);
       final before = began.length;
-      final renewal = Completer<String>();
-      onBegan = (path) {
-        if (path.contains('/browser/') && !renewal.isCompleted) {
-          renewal.complete(path);
-        }
-      };
-      addTearDown(() => onBegan = null);
       beat!();
+      // What the tick started runs on until it would wait on the machine: a
+      // request it began has passed the client's interceptor by then, as the
+      // pane's renewal shows.
+      await pumpEventQueue();
+      final renewal = began
+          .skip(before)
+          .where((path) => path.contains('/browser/'));
       if (pane) {
-        // Its renewal begins.
-        check(
-          because: 'a port view needs no setting',
-          await renewal.future,
-        ).contains('/browser/');
+        check(because: 'a port view needs no setting', renewal).isNotEmpty();
       } else {
-        // A refused tick does nothing more: it asks nothing, now or later.
-        check(
-          because: 'a chat view needs the setting',
-          began.skip(before),
-        ).isEmpty();
+        check(because: 'a chat view needs the setting', renewal).isEmpty();
       }
     }
   });

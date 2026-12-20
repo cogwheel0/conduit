@@ -18,9 +18,11 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide addTearDown, test;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'support/computer_graces.dart';
 
 /// The server's own terminal ("box") behind a sign-in proxy, and the
 /// Computer view of a chat's terminal, across an account change. The server
