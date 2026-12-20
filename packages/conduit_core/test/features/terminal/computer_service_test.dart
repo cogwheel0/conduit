@@ -297,10 +297,166 @@ void main() {
         );
       }
       expect(lists, outcome == 'unauthorized' ? 1 : 2);
-      expect(requests.every((request) => request.method == 'GET'), isTrue);
+      // Reads only: a listing gone is asked of `browser/manage`'s view, which
+      // changes nothing.
+      expect(
+        requests.every(
+          (request) =>
+              request.method == 'GET' ||
+              (request.path.endsWith('/browser/manage') &&
+                  (request.data as Map)['method'] == 'view'),
+        ),
+        isTrue,
+      );
       expect(requests.length, lessThanOrEqualTo(4));
     });
   }
+
+  test('on Open Terminal 0.19.3 and later, which has no `browser/tabs`, the '
+      "tabs and the current one come from `browser/manage`'s view, asked "
+      'first from then on', () async {
+    var listing = true;
+    var empty = false;
+    respond = (request) async {
+      final path = request.uri.path;
+      if (path.endsWith('/browser/tabs')) {
+        if (listing) {
+          request.response.write(
+            '{"current_session_id":"tab-b","tabs":[{"session_id":"tab-b",'
+            '"url":"http://localhost:5173/","title":"Bench","selected":true}]}',
+          );
+        } else {
+          request.response.statusCode = 404;
+        }
+      } else if (path.endsWith('/browser/manage')) {
+        if (listing) {
+          request.response.statusCode = 404;
+        } else {
+          request.response.write(
+            empty
+                ? '{"tabs":[]}'
+                : '{"tabs":[{"session_id":"tab-a","url":"http://localhost:3000/",'
+                      '"title":"Notes","active":false},{"session_id":"tab-b",'
+                      '"url":"http://localhost:5173/","title":"Bench",'
+                      '"active":true}],"session_id":"tab-b","url":'
+                      '"http://localhost:5173/","title":"Bench","snapshot":"- main"}',
+          );
+        }
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    String asked(int from) => [
+      for (final request in requests.skip(from))
+        '${request.method} ${request.path.replaceFirst('/nested/', '')}',
+    ].join(', ');
+
+    // An older machine: `browser/tabs`, as before.
+    var tabs = await service.browserTabs();
+    expect(tabs.single.id, 'tab-b');
+    expect(asked(0), 'GET browser/tabs');
+
+    // Upgraded: the view, then only the view.
+    listing = false;
+    var from = requests.length;
+    tabs = await service.browserTabs();
+    expect(
+      [for (final tab in tabs) (tab.id, tab.title, tab.url, tab.selected)],
+      [
+        ('tab-a', 'Notes', 'http://localhost:3000/', false),
+        ('tab-b', 'Bench', 'http://localhost:5173/', true),
+      ],
+    );
+    expect(asked(from), 'GET browser/tabs, POST browser/manage');
+    expect(requests.last.data, {'method': 'view'});
+    expect(requests.last.scope, 'chat-fixture');
+    from = requests.length;
+    final connection = await service.open(ComputerSurface.browser);
+    expect(connection?.browserSession?.id, 'tab-b');
+    expect(asked(from), 'POST browser/manage, GET browser/sessions/tab-b');
+    // Its heartbeat renews the watched tab by its id, never by the view,
+    // which reads the whole page.
+    from = requests.length;
+    await service.keepAlive(connection!);
+    expect(asked(from), 'GET browser/sessions/tab-b');
+    empty = true;
+    expect(await service.open(ComputerSurface.browser), isNull);
+    expect(await service.browserTabs(), isEmpty);
+
+    // Downgraded again: `browser/tabs` once the view is gone.
+    listing = true;
+    from = requests.length;
+    expect((await service.browserTabs()).single.id, 'tab-b');
+    expect(asked(from), 'POST browser/manage, GET browser/tabs');
+  });
+
+  test('a heartbeat that finds no `browser/tabs` renews the watched tab by '
+      'its id, then and from then on', () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    requests.clear();
+    await service.keepAlive(connection);
+    await service.keepAlive(connection);
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      [
+        'GET /nested/browser/tabs',
+        'GET /nested/browser/sessions/tab-b',
+        'GET /nested/browser/sessions/tab-b',
+      ],
+    );
+  });
+
+  test('a listing that fails for another reason than a missing route is not '
+      'asked of the other route', () async {
+    for (final (tabsStatus, manageStatus, expected, asked) in [
+      (500, 200, 500, ['GET browser/tabs']),
+      (401, 200, 401, ['GET browser/tabs']),
+      // The current tab's Chrome is gone (Open Terminal 0.19.4's view).
+      (404, 409, 409, ['GET browser/tabs', 'POST browser/manage']),
+      // Neither route: the machine's own answer for the first.
+      (404, 404, 404, ['GET browser/tabs', 'POST browser/manage']),
+    ]) {
+      requests.clear();
+      respond = (request) async {
+        request.response.statusCode = request.uri.path.endsWith('/tabs')
+            ? tabsStatus
+            : manageStatus;
+        request.response.write('{"tabs":[]}');
+      };
+      await expectLater(
+        service.browserTabs(),
+        throwsA(
+          isA<DioException>().having(
+            (error) => error.response?.statusCode,
+            'status',
+            expected,
+          ),
+        ),
+        reason: '$tabsStatus then $manageStatus',
+      );
+      expect(
+        [
+          for (final request in requests)
+            '${request.method} ${request.path.replaceFirst('/nested/', '')}',
+        ],
+        asked,
+        reason: '$tabsStatus then $manageStatus',
+      );
+    }
+  });
 
   test(
     'reattaches the selected browser without spawning or closing a tab',

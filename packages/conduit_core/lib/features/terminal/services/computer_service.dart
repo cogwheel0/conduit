@@ -100,11 +100,11 @@ class ComputerService {
     }
 
     // Viewing or refreshing an empty browser must never create a tab.
-    var tabs = await _json('browser/tabs');
+    var tabs = await _listing(proceed);
     var rechecked = false;
     while (true) {
-      final current = tabs['current_session_id'];
-      if (current is! String || current.isEmpty) return null;
+      final current = tabs.current;
+      if (current == null) return null;
       proceed?.call();
       try {
         return _browserConnection(await _tab(current));
@@ -114,23 +114,84 @@ class ComputerService {
         proceed?.call();
         // The agent may have closed this tab. A removed server still fails
         // the fresh listing; do not misrepresent it as an empty browser.
-        tabs = await _json('browser/tabs');
+        tabs = await _listing(proceed);
       }
     }
   }
 
-  Future<List<ComputerBrowserTab>> browserTabs() async {
-    final response = await _json('browser/tabs');
-    final tabs = response['tabs'];
-    if (tabs is! List) throw const FormatException('Invalid browser tabs');
-    return tabs
-        .map(
-          (tab) => ComputerBrowserTab.fromJson(
-            Map<String, dynamic>.from(tab as Map),
-          ),
-        )
-        .toList(growable: false);
+  /// Which listing each machine answered last, for this process: Open
+  /// Terminal 0.19.3 removed `browser/tabs`, and the view of
+  /// `browser/manage` is the only listing it has.
+  static final Map<String, _Listing> _listings = <String, _Listing>{};
+
+  /// The browser's tabs and its current one (the active tab, else the one
+  /// used last): from the listing the machine answered last, else the
+  /// other one when that route is missing (404 or 405), so a machine
+  /// upgraded or downgraded is followed. Any other failure is the
+  /// machine's answer. [proceed] is asked before the second route.
+  Future<({String? current, List<ComputerBrowserTab>? tabs})> _listing([
+    void Function()? proceed,
+  ]) async {
+    final machine = server.baseUrl.toString();
+    final first = _listings[machine] ?? _Listing.tabs;
+    try {
+      return await _listed(first);
+    } on DioException catch (error, stack) {
+      if (!_routeMissing(error)) rethrow;
+      proceed?.call();
+      final other = first == _Listing.tabs ? _Listing.view : _Listing.tabs;
+      try {
+        final listed = await _listed(other);
+        _listings[machine] = other;
+        return listed;
+      } on DioException catch (second) {
+        if (_routeMissing(second)) Error.throwWithStackTrace(error, stack);
+        rethrow;
+      }
+    }
   }
+
+  static bool _routeMissing(DioException error) =>
+      const {404, 405}.contains(error.response?.statusCode);
+
+  Future<({String? current, List<ComputerBrowserTab>? tabs})> _listed(
+    _Listing listing,
+  ) async {
+    final response = switch (listing) {
+      _Listing.tabs => await _json('browser/tabs'),
+      // The current tab is the one its page is read from (`session_id`).
+      _Listing.view => await _json(
+        'browser/manage',
+        method: 'POST',
+        data: {'method': 'view'},
+      ),
+    };
+    final tabs = response['tabs'];
+    final named = switch (listing) {
+      _Listing.tabs => response['current_session_id'],
+      _Listing.view => response['session_id'],
+    };
+    final current = named is String && named.isNotEmpty ? named : null;
+    return (
+      current: current,
+      // Watching needs only the current tab; the Tabs menu needs the list.
+      tabs: tabs is! List
+          ? null
+          : [
+              for (final tab in tabs)
+                ComputerBrowserTab.fromJson({
+                  ...Map<String, dynamic>.from(tab as Map),
+                  if (listing == _Listing.view)
+                    'selected': tab['session_id'] == current,
+                }),
+            ],
+    );
+  }
+
+  Future<List<ComputerBrowserTab>> browserTabs() async => List.unmodifiable(
+    (await _listing()).tabs ??
+        (throw const FormatException('Invalid browser tabs')),
+  );
 
   /// Selects the tab and activates Chrome mode, changing server state.
   /// Throws [ComputerBrowserUnavailable] if the session cannot use Chrome.
@@ -317,19 +378,30 @@ class ComputerService {
   /// Renews the server's current tab without changing selection. Touching a
   /// previously watched session can otherwise win an inactive-tab selection
   /// tie. With [byId], for a window that watches only tabs it named, renews
-  /// the watched tab itself, which needs no listing (Open Terminal 0.19 has
-  /// none).
+  /// the watched tab itself, which needs no listing.
+  ///
+  /// A machine with no `browser/tabs` (Open Terminal 0.19.3 and later)
+  /// renews the watched tab by its id too: its only listing, the view of
+  /// `browser/manage`, reads the whole page each time.
   Future<void> keepAlive(
     ComputerConnection connection, {
     bool byId = false,
   }) async {
     final session = connection.browserSession;
     if (session == null) return;
-    await _json(
-      byId
-          ? 'browser/sessions/${Uri.encodeComponent(session.id)}'
-          : 'browser/tabs',
-    );
+    final watched = 'browser/sessions/${Uri.encodeComponent(session.id)}';
+    final machine = server.baseUrl.toString();
+    if (byId || _listings[machine] == _Listing.view) {
+      await _json(watched);
+      return;
+    }
+    try {
+      await _json('browser/tabs');
+    } on DioException catch (error) {
+      if (!_routeMissing(error)) rethrow;
+      _listings[machine] = _Listing.view;
+      await _json(watched);
+    }
   }
 
   /// Sends a named key combination to the displayed surface and chat scope.
@@ -371,3 +443,7 @@ class ComputerBrowserUnavailable implements Exception {
 /// A port's tab, watched by [ComputerService.openBrowserAt]: [made] when
 /// that made it, rather than finding the port's tab again.
 typedef ComputerPortTab = ({ComputerConnection connection, bool made});
+
+/// Where a machine lists its browser's tabs: `browser/tabs` before Open
+/// Terminal 0.19.3, the view of `browser/manage` from it.
+enum _Listing { tabs, view }
