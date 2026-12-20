@@ -20,11 +20,15 @@ pub(super) enum Page {
 }
 
 /// What a sign-in window's web view has: the rule attached to it (none:
-/// the system routes it) and where its first page is.
+/// the system routes it), where its first page is, and whether a rule that
+/// covers the page has been attached since the page was asked for, the one
+/// it was asked under included. That holds until the page is asked for
+/// again: a rule for other hosts after it does not take it back.
 #[derive(Clone, PartialEq)]
 pub(super) struct Shown {
     pub rule: Option<TailscaleWebViewProxyDto>,
     pub page: Page,
+    pub covered: bool,
 }
 
 impl Shown {
@@ -37,6 +41,7 @@ impl Shown {
             return Self {
                 rule: None,
                 page: Page::KeptOff,
+                covered: false,
             };
         }
         let page = if rule.as_ref().is_some_and(|rule| refuses(rule, target)) {
@@ -44,7 +49,12 @@ impl Shown {
         } else {
             Page::Pending
         };
-        Self { rule, page }
+        let covered = rule.as_ref().is_some_and(|rule| covers(rule, target));
+        Self {
+            rule,
+            page,
+            covered,
+        }
     }
 
     /// The window once a navigation `committed` (or not) since its page was
@@ -52,8 +62,8 @@ impl Shown {
     pub fn seen(&self, committed: bool) -> Self {
         let page = if committed { Page::Shown } else { self.page };
         Self {
-            rule: self.rule.clone(),
             page,
+            ..self.clone()
         }
     }
 
@@ -77,9 +87,10 @@ impl Shown {
     /// once `next` is attached. One that shows none loads it once nothing
     /// refuses it: no rule, a working proxy, or a rule for other hosts
     /// only. One that shows a page loads it again only to send it through a
-    /// working proxy that covers it, when the rule it went under did not:
-    /// a rule after the page applies to the next navigation. A window that
-    /// went on (to a sign-in provider, say) keeps its page.
+    /// working proxy that covers it, while no rule has covered it yet: once
+    /// one has, the page's navigations go under such rules, and what was
+    /// typed in it stays. A window that went on (to a sign-in provider,
+    /// say) keeps its page.
     pub fn loads_again(
         &self,
         next: Option<&TailscaleWebViewProxyDto>,
@@ -90,27 +101,37 @@ impl Shown {
             && match self.page {
                 Page::KeptOff | Page::Pending => next.is_none_or(|next| !refuses(next, target)),
                 Page::Shown => {
-                    next.is_some_and(|next| carries(next) && covers(next, target))
-                        && self.rule.as_ref().is_none_or(|rule| !covers(rule, target))
+                    !self.covered && next.is_some_and(|next| carries(next) && covers(next, target))
                 }
             }
     }
 
     /// What the window has once `next` was `attached`, or not, and its
-    /// first page loaded again or not: a rule that could not be attached
-    /// leaves the window as it was, and a page loaded again is pending.
+    /// first page, `target`, loaded again or not. A rule that could not be
+    /// attached leaves the window as it was. A first page that shows none
+    /// loaded again is pending. One that shows a page still shows it until
+    /// the new one commits, and keeps it if that fails.
     pub fn after(
         &self,
         next: Option<TailscaleWebViewProxyDto>,
         attached: bool,
         reloaded: bool,
+        target: &str,
     ) -> Self {
         if !attached {
             return self.clone();
         }
+        let page = match self.page {
+            Page::Shown => Page::Shown,
+            _ if reloaded => Page::Pending,
+            page => page,
+        };
+        let covers_now = next.as_ref().is_some_and(|next| covers(next, target));
+        let covered = covers_now || (!reloaded && self.covered);
         Self {
             rule: next,
-            page: if reloaded { Page::Pending } else { self.page },
+            page,
+            covered,
         }
     }
 }
@@ -232,7 +253,7 @@ mod tests {
         let refused =
             Shown::opened(None, true, T)
                 .seen(true)
-                .after(Some(refusing.clone()), true, false);
+                .after(Some(refusing.clone()), true, false, T);
         assert_eq!(refused.page, Page::Shown);
         assert!(!refused.takes(Some(&refusing)));
         assert!(refused.takes(Some(&working)));
@@ -246,7 +267,7 @@ mod tests {
     fn a_page_that_commits_after_a_refusing_rule_is_not_loaded_again() {
         let refusing = proxy(1, "");
         let working = proxy(54321, "u");
-        let refused = Shown::opened(None, true, T).after(Some(refusing), true, false);
+        let refused = Shown::opened(None, true, T).after(Some(refusing), true, false, T);
         assert_eq!(refused.page, Page::Pending);
         let typed = refused.seen(true);
         assert!(typed.takes(Some(&working)));
@@ -262,7 +283,7 @@ mod tests {
         let refusing = proxy(1, "");
         let working = proxy(54321, "u");
         let refused = Shown::opened(None, true, T)
-            .after(Some(refusing.clone()), true, false)
+            .after(Some(refusing.clone()), true, false, T)
             .seen(false);
         assert_eq!(refused.page, Page::Pending);
         let no_read = || -> Option<String> { panic!("no URL is read before a page commits") };
@@ -382,12 +403,12 @@ mod tests {
         assert!(!failed.loads_again(Some(&refusing), true, T));
 
         // Not attached again: still kept off.
-        assert!(failed.after(Some(working.clone()), false, false) == failed);
+        assert!(failed.after(Some(working.clone()), false, false, T) == failed);
         // A refusing rule attached: nothing loads, the page stays kept off.
-        let refused = failed.after(Some(refusing.clone()), true, false);
+        let refused = failed.after(Some(refusing.clone()), true, false, T);
         assert_eq!(refused.page, Page::KeptOff);
         // A working proxy attached and the page asked for: taken no more.
-        let loading = failed.after(Some(working.clone()), true, true);
+        let loading = failed.after(Some(working.clone()), true, true, T);
         assert_eq!(loading.page, Page::Pending);
         assert!(!loading.takes(Some(&working)));
     }
@@ -421,7 +442,7 @@ mod tests {
         assert!(shown.at_start(no_read, T));
         assert!(shown.takes(Some(&working)));
         assert!(shown.loads_again(Some(&working), shown.at_start(no_read, T), T));
-        let after = shown.after(Some(working.clone()), true, true);
+        let after = shown.after(Some(working.clone()), true, true, T);
         assert_eq!(after.page, Page::Pending);
     }
 
@@ -433,6 +454,38 @@ mod tests {
         let shown = Shown::opened(None, true, T).seen(true);
         assert!(shown.at_start(|| Some(T.into()), T));
         assert!(!shown.at_start(|| Some("https://id.example.com/login".into()), T));
+    }
+
+    /// How the page went is the page's own: one shown through a working
+    /// proxy that covers it keeps that, though a rule for other hosts was
+    /// attached after it (its server set from Always to Automatic, say).
+    /// The covering proxy again (Always again) loads nothing over what was
+    /// typed.
+    #[test]
+    fn a_page_shown_through_a_proxy_is_not_loaded_again_when_the_proxy_comes_back() {
+        let working = proxy(54321, "u");
+        let mut elsewhere = proxy(54321, "u");
+        elsewhere.match_domains = vec!["notes.internal.lan".into()];
+        let shown = Shown::opened(Some(working.clone()), true, T).seen(true);
+        let moved = shown.after(Some(elsewhere), true, false, T);
+        assert!(moved.covered);
+        assert!(moved.takes(Some(&working)));
+        assert!(!moved.loads_again(Some(&working), true, T));
+    }
+
+    /// A page that shows is loaded again through a covering proxy, and
+    /// still shows until the new one commits: if that load fails, the page
+    /// kept is not loaded again over what was typed for a later rule.
+    #[test]
+    fn a_page_loaded_again_through_a_proxy_still_shows_until_the_new_one_commits() {
+        let working = proxy(54321, "u");
+        let shown = Shown::opened(None, true, T).seen(true);
+        assert!(shown.loads_again(Some(&working), true, T));
+        let reloading = shown.after(Some(working), true, true, T);
+        assert_eq!(reloading.page, Page::Shown);
+        let failed = reloading.seen(false);
+        assert!(!failed.loads_again(Some(&proxy(54322, "u2")), true, T));
+        assert!(!failed.loads_again(None, true, T));
     }
 
     /// The host a sign-in page is compared by is the daemon's key
