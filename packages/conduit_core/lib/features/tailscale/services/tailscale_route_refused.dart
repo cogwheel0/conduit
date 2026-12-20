@@ -58,6 +58,12 @@ final class TailscaleRouteRefused implements IOException {
 /// one, keyed [tailscaleRefusalWitnessKey], so a failure a service made of a
 /// refusal (a lost connection, say) is still told as one.
 final class TailscaleRefusalWitness {
+  TailscaleRefusalWitness({this.outer});
+
+  /// The witness of the call this one runs in, if any: a request let
+  /// through here was let through there too.
+  final TailscaleRefusalWitness? outer;
+
   TailscaleRouteRefused? refusal;
 }
 
@@ -82,11 +88,15 @@ TailscaleRouteRefused? witnessedRefusal() {
   return witness is TailscaleRefusalWitness ? witness.refusal : null;
 }
 
-/// Notes for the zone's witness that a request went out: a failure after it
-/// is that request's, not an earlier refusal's.
+/// Notes for the zone's witness, and those of the calls it runs in, that a
+/// request went out: a failure after it is that request's, not an earlier
+/// refusal's.
 void witnessedThrough() {
-  final witness = Zone.current[tailscaleRefusalWitnessKey];
-  if (witness is TailscaleRefusalWitness) witness.refusal = null;
+  var witness = Zone.current[tailscaleRefusalWitnessKey];
+  while (witness is TailscaleRefusalWitness) {
+    witness.refusal = null;
+    witness = witness.outer;
+  }
 }
 
 /// An error that keeps the one it was made from, so what looks for a
@@ -144,7 +154,10 @@ T? whenAlwaysRefused<T>(
 /// request fails it with that refusal instead, for whoever runs it to say
 /// why. An outer witness hears of it as of any refusal.
 Future<T> refusingAlways<T>(Future<T> Function() check) async {
-  final witness = TailscaleRefusalWitness();
+  final outer = Zone.current[tailscaleRefusalWitnessKey];
+  final witness = TailscaleRefusalWitness(
+    outer: outer is TailscaleRefusalWitness ? outer : null,
+  );
   TailscaleRouteRefused? always() => switch (witness.refusal) {
     final refusal? when refusal.always => witnessed(refusal),
     _ => null,

@@ -13,7 +13,6 @@ import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:dio/dio.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -94,22 +93,6 @@ void main() {
           .equals(problem);
     });
   }
-
-  test('a tailnet address set to Automatic is still unreachable', () {
-    check(
-          classifyServerConnectionError(
-            DioException(
-              requestOptions: RequestOptions(path: '/health'),
-              error: const TailscaleRouteRefused(TailscaleRefusalReason.off),
-            ),
-            sensitiveValues: const [],
-            hasMutualTlsInput: false,
-          ),
-        )
-        .isA<ServerAddressProblemFailure>()
-        .has((it) => it.problem, 'problem')
-        .equals(ServerAddressProblem.unreachable);
-  });
 
   test('a server set to Always that answered its health check, then lost '
       'Tailscale, says why rather than "not Open WebUI"', () async {

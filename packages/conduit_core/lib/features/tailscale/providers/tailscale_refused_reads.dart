@@ -46,8 +46,9 @@ final class TailscaleRefusedReads extends ProviderObserver {
     Object? newValue,
   ) {
     // An error is told to providerDidFail next. A read that went, or a new
-    // one under way (a dependency moved it on, say), is not the refused one.
-    if (newValue is AsyncError) return;
+    // one under way (a dependency moved it on, or a Retry, which keeps the
+    // error while it loads), is not the refused one.
+    if (newValue is AsyncError && !newValue.isLoading) return;
     _refused.remove(_read(context));
   }
 

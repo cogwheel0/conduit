@@ -71,6 +71,12 @@ void main() {
       for (final refusal in const [
         TailscaleRouteRefused(TailscaleRefusalReason.needsLogin),
         TailscaleRouteRefused(TailscaleRefusalReason.starting),
+        // One that may still go through once the node is ready.
+        TailscaleRouteRefused(
+          TailscaleRefusalReason.starting,
+          pending: true,
+          always: true,
+        ),
       ]) {
         final error = wrap(refused(refusal));
         check(tailscaleAlwaysRefusalMessage(error)).isNull();
@@ -106,6 +112,19 @@ void main() {
       }, zoneValues: {tailscaleRefusalWitnessKey: outer});
       check(thrown).isA<TailscaleRouteRefused>().equals(always);
       check(outer.refusal).equals(always);
+    });
+
+    test('takes back a refusal the call met before it, when a request it '
+        'makes is let through', () async {
+      final outer = TailscaleRefusalWitness();
+      await runZoned(() async {
+        witnessed(always);
+        await refusingAlways(() async {
+          witnessedThrough();
+          return 'unreachable';
+        });
+      }, zoneValues: {tailscaleRefusalWitnessKey: outer});
+      check(outer.refusal).isNull();
     });
 
     test('fails with it when the check throws something else', () async {
