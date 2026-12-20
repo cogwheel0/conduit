@@ -160,16 +160,18 @@ final class HermesAdminService {
   }
 
   /// The jobs read again after a change that was made: a read that fails
-  /// says so (`listFailed`, with [saved] still naming what the change
-  /// wrote) rather than turning the change into an error. Another
-  /// connection in use meanwhile is still refused.
+  /// says so (`listFailed`, with [saved] and the notices the change queued)
+  /// rather than turning the change into an error. Another connection in
+  /// use meanwhile is still refused.
   Future<HermesJobs> _jobsAfter({String? saved}) async {
     try {
       return (await jobs()).copyWith(savedId: saved);
     } on Object catch (error) {
       if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
       if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
-      return HermesJobs(savedId: saved, listFailed: true);
+      final notices = List<HermesJobNotice>.of(_notices);
+      _notices.clear();
+      return HermesJobs(savedId: saved, listFailed: true, notices: notices);
     }
   }
 
@@ -638,8 +640,7 @@ final class HermesAdminService {
   // ---------------------------------------------------------------------------
 
   /// Turns toolset [toggle] on or off for new sessions, as the phone's
-  /// switch does, on the connection it names; answers the catalog read
-  /// again.
+  /// switch does, on the connection it names; answers the catalog read again.
   Future<HermesCatalog> setToolset(HermesToolsetToggle toggle) =>
       _change(toggle.connection, (scope) async {
         final service = _gatewayService();
@@ -1252,8 +1253,7 @@ final class HermesAdminService {
     final prompt = edit.prompt.trim();
     final schedule = edit.schedule.trim();
     final typed = edit.name?.trim() ?? '';
-    // An unnamed job is named after its prompt, as before names were
-    // asked for.
+    // An unnamed job is named after its prompt, as before names were asked for.
     final name = typed.isNotEmpty
         ? typed
         : HermesJob(id: '-', prompt: prompt, schedule: '').displayName;

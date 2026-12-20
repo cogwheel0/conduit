@@ -427,7 +427,7 @@
         .map { ($0, $0 == .failed ? $1 : nil) }.removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
-        .sink { [weak self] state, _ in self?.announce(state) }
+        .sink { [weak self] state, refusal in self?.announce(state, refusal) }
         .store(in: &watching)
       connections.objectWillChange
         .receive(on: RunLoop.main)
@@ -553,12 +553,12 @@
     }
 
     /// Says what a search found when nothing on screen moves VoiceOver to it.
-    private func announce(_ state: ChatListModel.SearchState) {
-      let strings = model.strings
+    private func announce(_ state: ChatListModel.SearchState, _ refusal: AlwaysRefusal?) {
+      guard state == model.searchState else { return }
       let said: String? =
         switch state {
-        case .empty: strings.noResults
-        case .failed: model.searchFailedWords
+        case .empty: model.strings.noResults
+        case .failed: refusal?.words(model.strings) ?? model.strings.errorMessage
         default: nil
         }
       if let said { UIAccessibility.post(notification: .announcement, argument: said) }

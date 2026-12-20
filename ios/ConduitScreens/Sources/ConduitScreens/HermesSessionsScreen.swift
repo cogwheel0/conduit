@@ -207,7 +207,7 @@
         .map { ($0, $0 == .failed ? $1 : nil) }.removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
-        .sink { [weak self] state, _ in self?.announce(state) }
+        .sink { [weak self] state, refusal in self?.announce(state, refusal) }
         .store(in: &watching)
       restyle()
     }
@@ -257,11 +257,12 @@
     }
 
     /// Says what a search found when nothing on screen moves VoiceOver to it.
-    private func announce(_ state: HermesSessionsModel.SearchState) {
+    private func announce(_ state: HermesSessionsModel.SearchState, _ refusal: AlwaysRefusal?) {
+      guard state == model.searchState else { return }
       let said: String? =
         switch state {
         case .empty: strings.noResults
-        case .failed: model.searchRefusal?.words(strings) ?? strings.hermesConversationsLoadError
+        case .failed: refusal?.words(strings) ?? strings.hermesConversationsLoadError
         default: nil
         }
       if let said { UIAccessibility.post(notification: .announcement, argument: said) }

@@ -592,6 +592,15 @@ void main() {
     goesAfterRun = false;
     expect(first.jobs['j-home']!['last_status'], 'ok', reason: 'it ran');
     expect(ran.listFailed, isTrue);
+
+    // What a Stop found needs no list: it is said though the list is not.
+    final stopped = await withTailscaleRefusals(
+      () => admin.stopJob('j-home', connection: on),
+    );
+    expect(stopped.listFailed, isTrue);
+    expect(stopped.notices.map((n) => (n.jobId, n.kind)), [
+      ('j-home', 'stopUnsupported'),
+    ]);
   });
 
   test('a Hermes settings change that names no connection is refused, and '
