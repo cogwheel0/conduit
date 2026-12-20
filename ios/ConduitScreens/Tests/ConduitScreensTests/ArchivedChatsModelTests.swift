@@ -167,6 +167,28 @@ final class ArchivedChatsModelTests: XCTestCase {
     await model.refresh()
     XCTAssertEqual(model.chats?.map(\.id), ["a"])
     XCTAssertEqual(model.failure, .refresh)
+
+    // Refused by Always, it says so instead.
+    host.refuse(Methods.ChatsRefresh.self, reason: "notInBuild")
+    await model.refresh()
+    XCTAssertEqual(model.failure, .refused(.notInBuild))
+  }
+
+  func testARefusedRefreshSaysSoThoughTheDeviceCopyIsListedMeanwhile() async {
+    let model = await opened(list([chat("a"), chat("b")]))
+    host.refuse(Methods.ChatsRefresh.self, reason: "notInBuild")
+    host.hold(Methods.ChatsRefresh.self)
+    let refreshing = Task { await model.refresh() }
+    _ = await host.untilHeld(Methods.ChatsRefresh.self)
+    // The device copy changes and is listed while the server refuses.
+    host.answer(Methods.ChatsSetArchivedVisible.self, list([chat("a")]))
+    host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+    await settle()
+    host.release(Methods.ChatsRefresh.self)
+    await refreshing.value
+
+    XCTAssertEqual(model.chats?.map(\.id), ["a"])
+    XCTAssertEqual(model.failure, .refused(.notInBuild))
   }
 
   func testEachRowActionSendsItsCallAndTheRowsItTakesOffLeaveAtOnce() async {
@@ -299,6 +321,14 @@ final class ArchivedChatsModelTests: XCTestCase {
     await model.duplicate("a")
     XCTAssertEqual(model.failure, .duplicate)
     XCTAssertEqual(model.chats?.map(\.id), ["a"])
+
+    host.refuse(Methods.ChatsSetArchived.self)
+    host.refuse(Methods.ChatsClone.self)
+    await model.unarchive("a")
+    XCTAssertEqual(model.failure, .refused(.notConnected))
+    model.failure = nil
+    await model.duplicate("a")
+    XCTAssertEqual(model.failure, .refused(.notConnected))
   }
 
   func testAListThatFailsCanBeTriedAgain() async {
@@ -306,10 +336,17 @@ final class ArchivedChatsModelTests: XCTestCase {
     let model = ArchivedChatsModel(client: host)
     await settle()
     XCTAssertEqual(model.content, .failed(.serverError))
+    XCTAssertNil(model.loadRefusal)
+
+    host.refuse(Methods.ChatsSetArchivedVisible.self)
+    await model.retry()
+    XCTAssertEqual(model.content, .failed(.tailscaleNotConnected))
+    XCTAssertEqual(model.loadRefusal, .notConnected)
 
     host.answer(Methods.ChatsSetArchivedVisible.self, list([chat("a")]))
     await model.retry()
     XCTAssertEqual(model.content, .rows)
+    XCTAssertNil(model.loadRefusal)
   }
 
   func testARefusedConnectionIsRetriedByReconnecting() async {

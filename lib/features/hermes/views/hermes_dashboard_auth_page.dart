@@ -51,6 +51,8 @@ final class _HermesDashboardAuthPageState
   Set<String>? _cookieBaseline;
   late final int _cookieGeneration;
   late final HermesDashboardWebViewPolicy _policy;
+  late final TailscaleWebViewGate _gate;
+  bool _gateOpen = false;
 
   Uri get _root => hermesDashboardRoot(widget.config.baseUrl);
 
@@ -59,6 +61,11 @@ final class _HermesDashboardAuthPageState
   @override
   void initState() {
     super.initState();
+    _gate = TailscaleWebViewGate(
+      widget.config.baseUrl,
+      widget.config.tailscaleRouting,
+    );
+    _openGate();
     _policy = HermesDashboardWebViewPolicy(
       root: _root,
       accessHeaders: widget.config.accessHeaders,
@@ -85,8 +92,23 @@ final class _HermesDashboardAuthPageState
     );
   }
 
+  /// A page the Tailscale rule must cover never loads without it: the
+  /// failure shows instead, and Refresh asks again.
+  void _openGate() {
+    _gate.ready().then((ready) {
+      if (!mounted) return;
+      setState(() {
+        _gateOpen = ready;
+        _error = ready
+            ? null
+            : AppLocalizations.of(context)!.hermesDashboardSignInLoadFailed;
+      });
+    });
+  }
+
   @override
   void dispose() {
+    _gate.dispose();
     _policy.close();
     super.dispose();
   }
@@ -106,7 +128,14 @@ final class _HermesDashboardAuthPageState
     title: AppLocalizations.of(context)!.hermesDashboardSignInTitle,
     backLabel: AppLocalizations.of(context)!.back,
     onBack: () => Navigator.of(context).pop(false),
-    onRefresh: _controller == null || !_policy.supported
+    onRefresh: !_policy.supported
+        ? null
+        : !_gateOpen && _error != null
+        ? () {
+            setState(() => _error = null);
+            _openGate();
+          }
+        : _controller == null
         ? null
         : () => _controller!.loadUrl(
             urlRequest: URLRequest(
@@ -126,7 +155,9 @@ final class _HermesDashboardAuthPageState
               ),
             ),
           )
-        : _cookieBaseline == null || !_documentStartChecked
+        : !_gateOpen && _error != null
+        ? Center(child: Text(_error!))
+        : _cookieBaseline == null || !_documentStartChecked || !_gateOpen
         ? const Center(child: CircularProgressIndicator.adaptive())
         : Stack(
             children: [
