@@ -100,6 +100,10 @@ final class TailscaleRouter {
   /// port there needs the node too.
   final Set<String> _hostsWithAlways = {};
 
+  /// Saved hosts that are addresses, not names: a name's key can read as
+  /// an address (`100.64.0.1..` keys as `100.64.0.1`).
+  final Set<String> _addressHosts = {};
+
   /// Every saved server's origin, Automatic ones included, with the
   /// routings saved there: each keeps its own setting beside a server set to
   /// Always on its host.
@@ -159,6 +163,7 @@ final class TailscaleRouter {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
+    _addressHosts.clear();
     _savedOrigins.clear();
     for (final entry in entries) {
       final uri = _parseServerUri(entry.url);
@@ -176,6 +181,7 @@ final class TailscaleRouter {
       // Always server and a Direct only one, Always wins (#1860), so a web
       // view refuses both their pages while the node is not ready.
       final host = tailscaleHostKey(uri.host);
+      if (tailscaleHostAddressBytes(uri.host) != null) _addressHosts.add(host);
       if (_hostOverrides[host] != ServerTailscaleRouting.always) {
         _hostOverrides[host] = entry.routing;
       }
@@ -195,6 +201,7 @@ final class TailscaleRouter {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
+    _addressHosts.clear();
     _savedOrigins.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
@@ -259,7 +266,7 @@ final class TailscaleRouter {
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
     // control traffic never comes through here; the Go library makes it.
-    if ((isLoopbackHost(host) || _isControlPlaneHost(host)) &&
+    if ((isLoopbackHost(uri.host) || _isControlPlaneHost(host)) &&
         (explicit ?? _lookupServerOverride(uri)) !=
             ServerTailscaleRouting.always) {
       return const TailscaleDirectRoute();
@@ -273,7 +280,7 @@ final class TailscaleRouter {
     if (routing == ServerTailscaleRouting.always) {
       needsNode = true;
     } else if (!isTailscaleTargetHost(
-      host,
+      uri.host,
       magicDnsSuffix: _status.magicDnsSuffix,
       knownPeerHosts: _peerHosts,
     )) {
@@ -327,7 +334,7 @@ final class TailscaleRouter {
   TailscaleRouteDecision peerDecision(Uri uri) {
     final decision = decide(uri);
     if (decision is! TailscaleProxyRoute) return decision;
-    if (_peerAddresses.contains(tailscaleHostKey(uri.host)) ||
+    if (_isPeerAddress(uri.host) ||
         _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
       return decision;
     }
@@ -336,8 +343,17 @@ final class TailscaleRouter {
 
   /// Whether [uri] names a device the node lists, by MagicDNS name or
   /// Tailscale address: one the node resolves itself.
-  bool isTailnetPeer(Uri uri) =>
-      _peerAddresses.contains(tailscaleHostKey(uri.host));
+  bool isTailnetPeer(Uri uri) => _isPeerAddress(uri.host);
+
+  /// Whether [rawHost] is a listed device's MagicDNS name or address. A
+  /// device's address is matched only by an address, never by a name whose
+  /// key reads like one (`100.64.1.20..`), which the node would look up.
+  bool _isPeerAddress(String rawHost) {
+    final key = tailscaleHostKey(rawHost);
+    if (!_peerAddresses.contains(key)) return false;
+    return tailscaleKeyAddressBytes(key) == null ||
+        tailscaleHostAddressBytes(rawHost) != null;
+  }
 
   /// The proxy route [peerDecision] gives [uri], or null.
   TailscaleProxyRoute? peerRoute(Uri uri) {
@@ -468,7 +484,10 @@ final class TailscaleRouter {
     return [
       ..._withoutDirectOnly(webViewRefusedDomains()),
       if (switchOn)
-        ...addressRangesWithout(kTailscaleAddressRanges, directOnlyHosts),
+        ...addressRangesWithout(
+          kTailscaleAddressRanges,
+          directOnlyHosts.where(_addressHosts.contains),
+        ),
     ];
   }
 
@@ -553,20 +572,20 @@ final class TailscaleRouter {
     }
 
     if (knownPeerHosts.contains(host)) return true;
-    if (isTailscaleIpv4(host) || isTailscaleIpv6(host)) return true;
+    if (isTailscaleIpv4(rawHost) || isTailscaleIpv6(rawHost)) return true;
     return false;
   }
 
   /// RFC 6598 CGNAT range (`100.64.0.0/10`) used by Tailscale IPv4 addresses.
   static bool isTailscaleIpv4(String rawHost) {
-    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    final bytes = tailscaleHostAddressBytes(rawHost);
     if (bytes == null || bytes.length != 4) return false;
     return bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
   }
 
   /// Tailscale IPv6 ULA range (`fd7a:115c:a1e0::/48`).
   static bool isTailscaleIpv6(String rawHost) {
-    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    final bytes = tailscaleHostAddressBytes(rawHost);
     if (bytes == null || bytes.length != 16) return false;
     return bytes[0] == 0xfd &&
         bytes[1] == 0x7a &&
@@ -578,17 +597,11 @@ final class TailscaleRouter {
 
   static bool isLoopbackHost(String rawHost) {
     final host = tailscaleHostKey(rawHost);
-    if (host == 'localhost' ||
-        host.endsWith('.localhost') ||
-        host == '127.0.0.1' ||
-        host == '::1' ||
-        host == '0.0.0.0') {
-      return true;
-    }
-    final bytes = tailscaleAddressBytes(host);
+    if (host == 'localhost' || host.endsWith('.localhost')) return true;
+    final bytes = tailscaleHostAddressBytes(rawHost);
     if (bytes == null) return false;
     return bytes.length == 4
-        ? bytes[0] == 127
+        ? bytes[0] == 127 || bytes.every((byte) => byte == 0)
         : bytes.take(15).every((byte) => byte == 0) && bytes[15] == 1;
   }
 }
