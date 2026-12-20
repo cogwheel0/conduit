@@ -319,6 +319,7 @@ extension ComposerRules {
             // The files changed under the press: they are to be looked at
             // before the words go again.
             if case .trayChanged = reason { notice = self?.strings.nativeChatPageTrayChanged }
+            if case .always(let refusal) = reason { notice = (self?.strings).map(refusal.words) }
           case .ignored: break
           }
         case .steer(let words), .sendNext(let words), .redirect(let words):
@@ -332,6 +333,9 @@ extension ComposerRules {
           case .refused:
             back = typed
             notice = self?.strings.errorMessage
+          case .always(let refusal):
+            back = typed
+            notice = (self?.strings).map(refusal.words)
           }
         default:
           return

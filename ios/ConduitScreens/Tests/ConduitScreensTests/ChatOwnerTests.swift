@@ -269,6 +269,59 @@ final class ChatOwnerTests: XCTestCase {
     ChatPageHermesActions(client: host, page: ChatPageActions(client: host, current: shown))
   }
 
+  // MARK: Refused for Always
+
+  /// Each family of the page's More menu, refused because the chat's server
+  /// is set to Always while Tailscale isn't connected, says so, as the
+  /// lists' menus do.
+  func testARefusedPageActionSaysWhyInEachFamily() async {
+    let cases: [(String, (ChatPageActions) async -> Void)] = [
+      ("pin", { await $0.setPinned("c1", true) }),
+      ("archive", { await $0.setArchived("c1", true) }),
+      ("delete", { await $0.delete("c1") }),
+      ("rename", { await $0.rename("c1", to: "Box kites") }),
+      ("generate title", { await $0.generateTitle("c1") }),
+      ("move", { await $0.move("c1", to: "f1") }),
+      ("new folder", { await $0.moveToNewFolder("c1", named: "Logbook") }),
+      ("duplicate", { await $0.duplicate("c1") }),
+    ]
+    host.refuse(Methods.ChatsSetPinned.self)
+    host.refuse(Methods.ChatsSetArchived.self)
+    host.refuse(Methods.ChatsDelete.self)
+    host.refuse(Methods.ChatsRename.self)
+    host.refuse(Methods.ChatsGenerateTitle.self)
+    host.refuse(Methods.ChatsMove.self)
+    host.refuse(Methods.FoldersCreate.self)
+    host.refuse(Methods.ChatsClone.self)
+    for (name, act) in cases {
+      let actions = ChatPageActions(client: host) { ("c1", 1) }
+      var said: [ChatActionFailure] = []
+      actions.onFailure = { said.append($0) }
+      actions.bind("c1")
+      await act(actions)
+      XCTAssertEqual(said, [.refused(.notConnected)], name)
+    }
+  }
+
+  func testARefusedHermesPageActionSaysWhyInEachFamily() async {
+    let cases: [(String, (ChatPageHermesActions) async -> Void)] = [
+      ("pin, archive or unread", { await $0.setPinned("s1", true) }),
+      ("rename", { await $0.rename("s1", to: "Kelp beds") }),
+      ("delete", { await $0.delete("s1") }),
+    ]
+    host.refuse(Methods.HermesSessionsUpdate.self, reason: "notInBuild")
+    host.refuse(Methods.HermesRenameSession.self, reason: "notInBuild")
+    host.refuse(Methods.HermesDeleteSession.self, reason: "notInBuild")
+    for (name, act) in cases {
+      let actions = hermesActions { (self.hermesChat, 1) }
+      var said: [HermesActionFailure] = []
+      actions.onFailure = { said.append($0) }
+      actions.bind(hermesChat, session: "s1")
+      await act(actions)
+      XCTAssertEqual(said, [.refused(.notInBuild)], name)
+    }
+  }
+
   func testTheOpenSessionIsReadFromEitherList() async {
     let actions = hermesActions { (self.hermesChat, 1) }
     host.answer(Methods.HermesSessions.self, sessions(pinned: true, unread: true))

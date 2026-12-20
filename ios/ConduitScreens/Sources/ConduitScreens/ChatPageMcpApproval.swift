@@ -33,7 +33,11 @@
     private var windowAtLeast: NSLayoutConstraint!
     /// The buttons scroll in the window, after the arguments.
     private var buttonsInWindow = false
-    private var shown: (mcp: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, strings: ConduitStrings)?
+    private var shown:
+      (
+        mcp: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
+        strings: ConduitStrings
+      )?
     /// The choice pressed for the request shown, whose button shows it
     /// working while the answer is out.
     private var pressed: (requestId: String, choice: String)?
@@ -95,9 +99,12 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ mcp: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+    func show(
+      _ mcp: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
+      strings: ConduitStrings
+    ) {
       if shown?.mcp.requestId != mcp.requestId { scrollWindow.contentOffset = .zero }
-      shown = (mcp, deciding, failed, strings)
+      shown = (mcp, deciding, failed, refusal, strings)
       title.text = strings.directMcpApprovalTitle
       line.text = "\(mcp.serverName) · \(mcp.toolName)"
       // Text only, as the model wrote it: nothing in it is a link or markup.
@@ -105,7 +112,7 @@
       arguments.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
       arguments.text = mcp.shownArguments
       arguments.isHidden = mcp.arguments.isEmpty
-      problem.text = failed ? strings.errorMessage : strings.directMcpApprovalSaveFailed
+      problem.text = failed ? refusal?.words(strings) ?? strings.errorMessage : strings.directMcpApprovalSaveFailed
       problem.isHidden = !(failed || mcp.saveFailed)
       allowOnce.configuration?.title = strings.directMcpApprovalAllowOnce
       allowSession.configuration?.title = strings.directMcpApprovalAllowSession
@@ -194,7 +201,7 @@
       super.traitCollectionDidChange(previous)
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let shown
       else { return }
-      show(shown.mcp, deciding: shown.deciding, failed: shown.failed, strings: shown.strings)
+      show(shown.mcp, deciding: shown.deciding, failed: shown.failed, refusal: shown.refusal, strings: shown.strings)
     }
   }
 #endif

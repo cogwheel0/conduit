@@ -147,11 +147,18 @@ final class ChatApprovalModelTests: XCTestCase {
     let failed = await model.choose("r-1", "deny")
     XCTAssertFalse(failed)
     XCTAssertTrue(model.failed)
+    XCTAssertNil(model.refusal)
+
+    host.refuse(Methods.UiRespond.self, reason: "notInBuild")
+    _ = await model.choose("r-1", "deny")
+    XCTAssertTrue(model.failed)
+    XCTAssertEqual(model.refusal, .notInBuild, "said in the Always words")
 
     host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
     let again = await model.choose("r-1", "deny")
     XCTAssertTrue(again)
     XCTAssertFalse(model.failed)
+    XCTAssertNil(model.refusal)
   }
 
   func testAnApprovalIsAnnouncedOnceEachTimeItComes() {
@@ -418,7 +425,14 @@ final class ChatApprovalModelTests: XCTestCase {
     let failed = await model.answer("q-1", value: "demo-secret-7f")
     XCTAssertEqual(failed, .failed)
     XCTAssertTrue(model.failed)
+    XCTAssertNil(model.refusal)
     XCTAssertFalse(model.sent)
+
+    host.refuse(Methods.HermesDecisionsAnswer.self)
+    let refused = await model.answer("q-1", value: "demo-secret-7f")
+    XCTAssertEqual(refused, .refused(.notConnected))
+    XCTAssertTrue(model.failed)
+    XCTAssertEqual(model.refusal, .notConnected, "said in the Always words")
 
     host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .answered))
     let took = await model.answer("q-1", value: "demo-secret-7f")

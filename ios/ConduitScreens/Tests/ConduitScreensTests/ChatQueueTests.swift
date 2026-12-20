@@ -140,6 +140,9 @@ final class ChatQueueTests: XCTestCase {
     ]
     let changedTray = await queue.add("Also rivers", tray: [])
     XCTAssertEqual(changedTray, .refused(.trayChanged))
+    host.refuse(Methods.QueueAdd.self)
+    let always = await queue.add("Also rivers", tray: [])
+    XCTAssertEqual(always, .refused(.always(.notConnected)))
     host.hold(Methods.QueueAdd.self)
     let ended = Task { await queue.add("Also rivers", tray: []) }
     await untilHeld(Methods.QueueAdd.self)
@@ -186,6 +189,9 @@ final class ChatQueueTests: XCTestCase {
         SteerTurn(chatId: "c1", text: "Then summarize", steer: false),
         SteerTurn(chatId: "c1", text: "Then summarize", steer: false),
       ])
+    host.refuse(Methods.TurnsSteer.self)
+    let always = await queue.steer("Then summarize", steer: false)
+    XCTAssertEqual(always, .always(.notConnected))
   }
 
   func testASteerAnsweredOnceTheAccountChangedIsIgnored() async {

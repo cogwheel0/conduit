@@ -222,12 +222,18 @@ public enum NotSent: Equatable, Sendable {
   /// it names and a settings conflict's source. Nothing was written: no
   /// row says so, the text goes back, and the page says why.
   case comparison(reason: String, models: [String], source: String?)
+  /// The server is set to Always use Tailscale, which isn't on.
+  case always(AlwaysRefusal)
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
   public init(_ error: Error) {
     if let held = error as? RefusalHeldAside {
       self.init(held.refusal)
+      return
+    }
+    if let refusal = AlwaysRefusal(error) {
+      self = .always(refusal)
       return
     }
     guard let error = error as? RpcError else {

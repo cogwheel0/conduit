@@ -36,7 +36,11 @@
     /// The choice pressed for the request shown, whose button shows it
     /// working while the answer is out.
     private var pressed: (requestId: String, choice: String)?
-    private var shown: (approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, strings: ConduitStrings)?
+    private var shown:
+      (
+        approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
+        strings: ConduitStrings
+      )?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -87,9 +91,12 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+    func show(
+      _ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
+      strings: ConduitStrings
+    ) {
       if shown?.approval.requestId != approval.requestId { scrollWindow.contentOffset = .zero }
-      shown = (approval, deciding, failed, strings)
+      shown = (approval, deciding, failed, refusal, strings)
       title.text = strings.hermesApprovalRequired
       summary.text = approval.summary.isEmpty ? strings.hermesApprovalFallback : approval.summary
       access.text =
@@ -126,7 +133,7 @@
       spend.textColor = cost?.overLimit == true ? .systemOrange : .secondaryLabel
       overLimit.text = strings.hermesApprovalOverLimit
       overLimit.isHidden = cost?.overLimit != true
-      problem.text = strings.errorMessage
+      problem.text = refusal?.words(strings) ?? strings.errorMessage
       problem.isHidden = !failed
       makeButtons(approval.buttons, kind: approval.kind, strings: strings)
       for (choice, button) in choiceButtons {
@@ -193,7 +200,8 @@
       super.traitCollectionDidChange(previous)
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let shown
       else { return }
-      show(shown.approval, deciding: shown.deciding, failed: shown.failed, strings: shown.strings)
+      show(
+        shown.approval, deciding: shown.deciding, failed: shown.failed, refusal: shown.refusal, strings: shown.strings)
     }
   }
 #endif

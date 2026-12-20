@@ -935,6 +935,7 @@
         switch outcome {
         case .effortNotCleared: self.say?(self.strings.reasoningEffortClearIncomplete)
         case .failed: self.say?(self.strings.errorMessage)
+        case .refused(let refusal): self.say?(refusal.words(self.strings))
         case .done, .ignored: break
         }
       }
@@ -999,10 +1000,12 @@
       guard model.conversation == conversation else { return }
       let reason = NotSent(error)
       guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
-      let alert = UIAlertController(
-        title: nil,
-        message: reason == .replyRunning ? strings.chatDataControlsResponseRunning : strings.errorMessage,
-        preferredStyle: .alert)
+      let message =
+        switch reason {
+        case .replyRunning, .always: TranscriptWords(strings).refusal(reason)
+        default: strings.errorMessage
+        }
+      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
       present(alert, animated: true)
     }

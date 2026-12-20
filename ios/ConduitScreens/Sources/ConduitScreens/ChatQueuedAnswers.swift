@@ -30,6 +30,8 @@ public final class QueuedAnswerActions {
     /// send one with later messages.
     case effortNotCleared
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
   }
 
   private let client: ScreenHostClient
@@ -75,7 +77,8 @@ public final class QueuedAnswerActions {
       // Not waiting any more (it went, or was removed elsewhere), or signed
       // out: nothing to say.
       let code = (error as? RpcError)?.code
-      outcome = code == .sessionExpired || code == .notFound ? .ignored : .failed
+      outcome =
+        code == .sessionExpired || code == .notFound ? .ignored : AlwaysRefusal(error).map { .refused($0) } ?? .failed
     }
     let now = current()
     guard now.chatId == chatId, now.conversation == shown.conversation, accounts.count == account else {

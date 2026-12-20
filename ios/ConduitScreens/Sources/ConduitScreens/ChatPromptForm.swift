@@ -134,6 +134,7 @@ enum PromptFormTiers {
     private var deciding = false
     private var reconnecting = false
     private var failed = false
+    private var refusal: AlwaysRefusal?
     private var invalidField: String?
     private var linkFailed = false
     private var opening = false
@@ -203,8 +204,8 @@ enum PromptFormTiers {
     required init?(coder: NSCoder) { nil }
 
     func show(
-      _ prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, invalidField: String?,
-      strings: ConduitStrings
+      _ prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
+      invalidField: String?, strings: ConduitStrings
     ) {
       let fresh = prompt.id != self.prompt?.id || arrival != self.arrival
       self.arrival = arrival
@@ -213,6 +214,7 @@ enum PromptFormTiers {
       self.strings = strings
       self.deciding = deciding
       self.failed = failed
+      self.refusal = refusal
       self.invalidField = invalidField
       reconnecting = prompt.reconnecting
       if fresh {
@@ -442,7 +444,7 @@ enum PromptFormTiers {
         return (strings.openWebUiElicitationInvalidValue(field: title), true)
       }
       if linkFailed { return (strings.openWebUiElicitationOpenLinkFailed, true) }
-      if failed { return (strings.errorMessage, true) }
+      if failed { return (refusal?.words(strings) ?? strings.errorMessage, true) }
       return nil
     }
 

@@ -267,11 +267,18 @@ final class ChatPromptModelTests: XCTestCase {
     let took = await model.decide(approval().id, approved: false)
     XCTAssertFalse(took)
     XCTAssertTrue(model.failed)
+    XCTAssertNil(model.refusal)
+
+    host.refuse(Methods.ChatPromptsDecide.self)
+    _ = await model.decide(approval().id, approved: false)
+    XCTAssertTrue(model.failed)
+    XCTAssertEqual(model.refusal, .notConnected, "said in the Always words")
 
     host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
     let again = await model.decide(approval().id, approved: false)
     XCTAssertTrue(again)
     XCTAssertFalse(model.failed)
+    XCTAssertNil(model.refusal)
   }
 
   func testAReadFromBeforeAChangeIsDropped() async {
