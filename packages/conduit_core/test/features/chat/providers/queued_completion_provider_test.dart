@@ -428,27 +428,6 @@ void main() {
     );
   }
 
-  // Tried, refused because its server must go through Tailscale, and held
-  // until the node connects: it waits as one offline does, with Retry and
-  // Cancel, rather than looking like it still runs.
-  test('a completion Tailscale held surfaces the banner, online too', () async {
-    final seq = await enqueueCompletion('c1', 'a1');
-    await db.outboxDao.markDeferred(
-      seq,
-      error: tailscaleHeldError(
-        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
-      ),
-      nextAttemptAt: 0,
-    );
-
-    final container = makeContainer(online: true, chatId: 'c1');
-    final info = await firstInfo(container, 'a1');
-    check(info)
-        .isNotNull()
-        .has((i) => i.phase, 'phase')
-        .equals(QueuedCompletionPhase.pending);
-  });
-
   test('an offline-deferred completion surfaces the banner', () async {
     const chatId = 'c1';
     const assistantId = 'a1';
@@ -1123,6 +1102,9 @@ void main() {
 
   group('queuedCompletionDisplaysOf', () {
     var seq = 0;
+    final held = tailscaleHeldError(
+      const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+    );
     OutboxOp op(
       OutboxKind kind, {
       String chatId = 'c1',
@@ -1167,13 +1149,25 @@ void main() {
         ),
         op(OutboxKind.requestCompletion, chatId: 'c2', answer: 'a3'),
         op(OutboxKind.requestCompletion, chatId: 'c3', answer: 'a4'),
+        // Held until Tailscale connects: waiting, online too, as an offline
+        // one does, and holding up the answers after it.
+        op(
+          OutboxKind.requestCompletion,
+          chatId: 'c4',
+          answer: 'a5',
+          lastError: held,
+        ),
+        op(OutboxKind.updateChat, chatId: 'c5', lastError: held),
+        op(OutboxKind.requestCompletion, chatId: 'c5', answer: 'a6'),
       ], isOnline: true);
 
-      check(shown.keys.toSet()).deepEquals({'a2', 'a3'});
+      check(shown.keys.toSet()).deepEquals({'a2', 'a3', 'a5', 'a6'});
       check(shown['a2']!.isFailed).isTrue();
       check(shown['a3']!)
         ..has((d) => d.isFailed, 'isFailed').isFalse()
         ..has((d) => d.lastError, 'lastError').equals('nope');
+      check(shown['a5']!.isFailed).isFalse();
+      check(shown['a6']!.isFailed).isFalse();
     });
 
     test('a stuck note or folder op sharing a chat\'s id, or a parked message '

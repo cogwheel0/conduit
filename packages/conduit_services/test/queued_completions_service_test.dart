@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -63,6 +64,7 @@ void main() {
   late ProviderContainer container;
   late EventBus events;
   late List<EventEnvelope> seen;
+  late StreamController<EventEnvelope> arrived;
   late QueuedCompletionsService queued;
   late TailscaleRouter router;
 
@@ -96,12 +98,17 @@ void main() {
     );
     events = EventBus();
     seen = <EventEnvelope>[];
-    events.attach('w1', seen.add);
+    arrived = StreamController<EventEnvelope>.broadcast();
+    events.attach('w1', (event) {
+      seen.add(event);
+      arrived.add(event);
+    });
     events.subscribe('w1', const EventSubscription());
     queued = QueuedCompletionsService(container, events);
   });
 
   tearDown(() async {
+    await arrived.close();
     queued.dispose();
     container.dispose();
     await db.close();
@@ -118,6 +125,18 @@ void main() {
       );
 
   Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+  /// Runs [change], then waits until the chats are said to have changed for
+  /// chat `c1`.
+  Future<void> namedAfter(FutureOr<void> Function() change) async {
+    final named = arrived.stream.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.chatsChanged &&
+          ChatsChanged.fromJson(e.payload).chatId == 'c1',
+    );
+    await change();
+    await named;
+  }
 
   List<String?> changedChats() => <String?>[
     for (final e in seen)
@@ -179,42 +198,42 @@ void main() {
         model: 'gpt',
       ).toJson(),
     );
-    await db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0);
-    await settle();
+    await namedAfter(
+      () => db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0),
+    );
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
     });
 
     // Tailscale connects: no reason, said again.
-    seen.clear();
-    router.updateState(
-      config: const TailscaleConfig(enabled: true),
-      status: const TailscaleStatus(
-        state: TailscaleConnectionState.connected,
-        proxyPort: 4180,
-        proxyUsername: 'u',
-        proxyPassword: 'p',
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.connected,
+          proxyPort: 4180,
+          proxyUsername: 'u',
+          proxyPassword: 'p',
+        ),
       ),
     );
-    await settle();
-    expect(changedChats(), contains('c1'));
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
 
     // Off again, then the Always connection is set back to Automatic.
-    router.updateState(
-      config: const TailscaleConfig(),
-      status: const TailscaleStatus(),
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      ),
     );
-    await settle();
     expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'off');
-    seen.clear();
-    router.setServerOverrides([
-      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
-    ]);
-    await settle();
-    expect(changedChats(), contains('c1'));
+    await namedAfter(
+      () => router.setServerOverrides([
+        (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
+      ]),
+    );
     expect((await queued.forChat('c1'))['a1']?.alwaysRefused, isNull);
   });
 

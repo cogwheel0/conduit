@@ -215,7 +215,7 @@ final class TailscaleRouter {
   TailscaleRefusalReason? alwaysRefusalFor(
     Uri uri, {
     ServerTailscaleRouting? routing,
-  }) => switch (decide(uri, explicitOverride: routing, waited: true)) {
+  }) => switch (decide(uri, explicitOverride: routing, waited: false)) {
     TailscaleRefusedRoute(:final reason, always: true, pending: false) =>
       reason,
     _ => null,

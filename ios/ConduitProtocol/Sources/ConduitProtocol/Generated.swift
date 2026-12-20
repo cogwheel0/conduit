@@ -14578,8 +14578,8 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// Tailscale while Tailscale is not connected: the refusal's `reason`
   /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
-  /// of waiting for the server to be reachable. Null otherwise; an older
-  /// daemon never sends it, and an older app ignores it.
+  /// of waiting for the server to be reachable. Null otherwise, and while
+  /// the refusal is still pending (the node starting).
   public var alwaysRefused: String?
 
   public init(
