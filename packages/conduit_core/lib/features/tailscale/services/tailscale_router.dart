@@ -635,6 +635,11 @@ final class TailscaleHttpOverrides extends HttpOverrides {
     );
   }
 
+  /// These overrides for [router]: what they wrap is kept, so a client made
+  /// through the result still goes through whatever was installed before.
+  TailscaleHttpOverrides forRouter(TailscaleRouter router) =>
+      TailscaleHttpOverrides(router: router, previous: _previous);
+
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     final client = _NodeWaitingHttpClient(

@@ -1091,21 +1091,26 @@ void main() {
     test('a download arrives in 64 KiB frames, whole', () async {
       await startApp();
       final (_, bytes) = await startHost(media: media);
-      final answer = await bytes.request(
+      // The saved servers are still being read: the picture waits for them,
+      // as every request naming no routing does, rather than fail (#1864).
+      final router = TailscaleRouter.instance;
+      router.setServerOverrides(const [], complete: false);
+      addTearDown(() => router.setServerOverrides(const []));
+      final asked = bytes.request(
         1,
         'GET',
         '/media/image',
         query: pictureQuery(),
       );
+      await pumpEventQueue();
+      router.setServerOverrides(const []);
+      final answer = await asked;
       await answer.done;
       check(answer.status).equals(200);
       check(answer.headers['content-type']).equals('image/png');
       check(answer.chunks.map((c) => c.length))
           .deepEquals(<int>[65536, 65536, 65536, 200 * 1024 - 3 * 65536]);
       check(answer.body).deepEquals(picture);
-      // The picture waited for the saved servers, which this host's core
-      // read: no frames needed (#1864).
-      check(TailscaleRouter.instance.serversRead).isTrue();
     });
 
     test('a download the client abandons sends nothing more', () async {
