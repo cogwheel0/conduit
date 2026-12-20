@@ -243,6 +243,10 @@ Future<OpenWebUiRenewal?> openOpenWebUiNativeSession(
   return opened;
 }
 
+/// The key [refreshToken]'s request record is kept under: its digest.
+String openWebUiSessionRequestKey(String refreshToken) =>
+    sha256.convert(utf8.encode(refreshToken)).toString();
+
 /// The refresh in flight for a refresh token: its request id, kept under a
 /// digest of that token through [SecureCredentialStorage]. Keyed by the
 /// token, not the account: a merge moves the token to another account, and
@@ -253,7 +257,7 @@ final class OpenWebUiSessionRequests {
   final SecureCredentialStorage _storage;
 
   static String _digest(String refreshToken) =>
-      sha256.convert(utf8.encode(refreshToken)).toString();
+      openWebUiSessionRequestKey(refreshToken);
 
   /// The request id a refresh of [refreshToken] went with and never heard
   /// back from, or null.
@@ -432,16 +436,21 @@ class OpenWebUiSessionRenewer {
   ) async {
     final spent = session.refreshToken;
     // Written before anything is sent: a failed write sends nothing.
-    final requestId =
-        await _requests.pendingFor(spent) ?? _newRequestId();
+    final pending = await _requests.pendingFor(spent);
+    final requestId = pending ?? _newRequestId();
     await _requests.save(spent, requestId);
     // Asked once more as it leaves: a hold waits for a running renewal only
     // so long, and the account may be gone by now. Nothing is awaited
     // between this answer and the request.
     if (stillOwned != null && !await stillOwned()) {
-      try {
-        await _requests.clear(spent);
-      } catch (_) {}
+      // An id stored before this attempt is a refresh whose answer was lost:
+      // kept, as the server gives its rotation back only to that id. One
+      // made now went nowhere.
+      if (pending == null) {
+        try {
+          await _requests.clear(spent);
+        } catch (_) {}
+      }
       throw const OpenWebUiRenewalWithdrawn();
     }
     final Map<String, dynamic> answer;

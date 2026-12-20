@@ -246,6 +246,63 @@ void main() {
     });
   });
 
+  test('a retry of a refresh whose answer was lost, withdrawn by a switch, '
+      'keeps its request id: back on the account, the next refresh asks '
+      'with it, gets that rotation back, and the session lives', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      check(
+        await process.auth.selectUnauthenticatedServerConfig(other),
+      ).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      check(await process.auth.switchToAccount(account.id)).isTrue();
+      final kept = process.current.token!;
+      final saved =
+          jsonDecode((await device.secure.readAll())['user_credentials_v2']!)
+              as Map<String, dynamic>;
+      final spent = OpenWebUiNativeSession.tryDecode(
+        saved['password'] as String,
+      )!.refreshToken;
+
+      // The server rotates, but its answer never arrives.
+      server.dropNextRefreshAnswer = true;
+      await process.auth.renewOpenWebUiSession(kept);
+      check(server.refreshes).length.equals(1);
+      final first = server.refreshes.single.requestId;
+
+      // Its retry reads that request id, and the user switches to B meanwhile.
+      final reading = device.secure.gate(
+        'openwebui_session_request_v2:${sha256.convert(utf8.encode(spent))}',
+      );
+      final retry = process.auth.renewOpenWebUiSession(kept);
+      await reading.reached.future;
+      final switching = process.auth.switchToAccount('b');
+      await Future<void>.delayed(const Duration(seconds: 11));
+      reading.release.complete();
+      check(await switching).isTrue();
+      await retry;
+      check(server.refreshes).length.equals(1);
+
+      // Back on A, its next refresh is that retry.
+      check(await process.auth.switchToAccount(account.id)).isTrue();
+      await process.auth.renewOpenWebUiSession(process.current.token!);
+
+      check(server.refreshes).length.equals(2);
+      check(server.refreshes.last.requestId).equals(first);
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(sameOpenWebUiSession(process.current.token!, kept)).isTrue();
+    });
+  });
+
   test('an account not in use removed while a renewal of its session, '
       'admitted before, still waits to send: its refresh token is never '
       'sent', () {
