@@ -91,6 +91,21 @@ void main() {
         );
   });
 
+  test('a refusal that may still go through says nothing of Always', () {
+    check(
+          tailscaleRefusalRpcError(
+            const TailscaleRouteRefused(
+              TailscaleRefusalReason.starting,
+              pending: true,
+              always: true,
+            ),
+          ),
+        )
+        .isNotNull()
+        .has((it) => it.args, 'args')
+        .deepEquals({'reason': 'starting'});
+  });
+
   group('a call whose service told a refusal as its own failure', () {
     final router = TailscaleRouter()
       ..updateState(

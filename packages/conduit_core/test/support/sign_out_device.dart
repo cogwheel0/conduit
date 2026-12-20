@@ -421,6 +421,9 @@ final class SignOutServer {
   /// What asking who a token belongs to fails with, if anything: its
   /// request fails as the client's transport does with it.
   Object? userFailure;
+
+  /// Answers who a token belongs to instead, given who it does, when set.
+  Future<User> Function(User user)? answerUser;
   Completer<Completer<void>>? _next;
 
   /// The answer of the next sign-out call after the first, once asked.
@@ -473,6 +476,7 @@ final class _Api extends ApiService {
     }
     final user = userOf(candidateAuthToken ?? authToken);
     if (user == null) throw StateError('unknown token');
+    if (_server.answerUser case final answer?) return answer(user);
     return user;
   }
 

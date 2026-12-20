@@ -41,5 +41,6 @@
   "reachability": "unreachable",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
-  "errorCode": "net.connectionFailed"
+  "errorCode": "net.connectionFailed",
+  "errorArgs": {}
 }

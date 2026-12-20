@@ -1,0 +1,92 @@
+//! A check that fails because its server is set to Always use Tailscale,
+//! while Tailscale isn't connected, says so in place of "couldn't reach the
+//! server": `hermes.connections.test` and `direct.test` fail with the
+//! refusal (`net.tailscaleNotConnected`, `routing: always`).
+
+use conduit_daemon::RpcError;
+use conduit_protocol::{DirectConnectionSummary, ErrorCode, HermesConnections, methods};
+use gpui_kit::TestAppContext;
+use serde_json::json;
+
+use crate::l10n::ActiveL10n as _;
+use crate::stores::Stores;
+use crate::stores::rpc::fake::FakeDaemon;
+use crate::views::direct::form::DirectView;
+use crate::views::hermes_connection::{self, HermesConnectionSheet};
+use crate::views::sheet;
+
+fn refused() -> RpcError {
+    RpcError {
+        code: ErrorCode::TailscaleNotConnected,
+        args: [("reason", "off"), ("routing", "always")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into(),
+        debug_message: None,
+        retryable: true,
+    }
+}
+
+fn stores(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Stores {
+    let scratch = crate::temp_dir_kept_for_test();
+    cx.update(|cx| {
+        crate::views::test_globals(cx);
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    })
+}
+
+#[gpui_kit::test]
+fn hermes_connections_test_says_why(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+    daemon.once::<methods::HermesConnectionsTest>(Err(refused()));
+    let connections: HermesConnections = serde_json::from_value(json!({
+        "enabled": true, "activeId": "a", "connection": "0a1b2c3d:a",
+        "connections": [{"id": "a", "name": "Lab agent",
+            "baseUrl": "https://agent.internal.lan:8642", "mode": "responses",
+            "tailscaleRouting": "always", "active": true}],
+    }))
+    .unwrap();
+    stores
+        .hermes_admin
+        .update(vcx, |a, cx| a.adopt_connections(connections, cx));
+    let s = stores.clone();
+    vcx.update(|window, cx| hermes_connection::open(&s, Some("a".into()), window, cx));
+    vcx.run_until_parked();
+    let editor = vcx
+        .update(|_, cx| sheet::current::<HermesConnectionSheet>(cx))
+        .expect("the editor opens");
+    vcx.update(|_, cx| {
+        let window = sheet::current_window(cx).expect("the sheet's window");
+        let _ = window.update(cx, |_, window, cx| {
+            editor.update(cx, |s, cx| s.test(window, cx))
+        });
+    });
+    vcx.run_until_parked();
+    let words = vcx.update(|_, cx| cx.l10n().tailscale_always_not_connected());
+    editor.read_with(vcx, |s, _| {
+        assert_eq!(s.error.as_deref(), Some(words.as_str()))
+    });
+}
+
+#[gpui_kit::test]
+fn direct_test_says_why(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.once::<methods::DirectTest>(Err(refused()));
+    let stores = stores(&daemon, cx);
+    let summary: DirectConnectionSummary = serde_json::from_value(json!({
+        "id": "c1", "name": "Lab models", "kind": "openai",
+        "baseUrl": "https://models.internal.lan/v1", "apiMode": "chat",
+        "enabled": true, "hasApiKey": true, "customHeaderNames": [],
+        "manualModelIds": [], "allowSelfSignedCertificates": false,
+        "openRouter": false, "ollamaCloud": false, "openWebUi": false,
+        "compatible": true, "tags": [], "tailscaleRouting": "always",
+    }))
+    .unwrap();
+    let (view, vcx) =
+        cx.add_window_view(move |window, cx| DirectView::editing(stores, summary, window, cx));
+    view.update_in(vcx, |v, window, cx| v.test(window, cx));
+    vcx.run_until_parked();
+    let words = vcx.update(|_, cx| cx.l10n().tailscale_always_not_connected());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.error.as_deref(), Some(words.as_str()))
+    });
+}

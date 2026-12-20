@@ -32,6 +32,8 @@ import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
         LibreChatProbeUnreachable,
         probeLibreChatServer;
 import 'package:conduit_core/features/librechat/services/librechat_sso.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show alwaysRefusalIn;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -160,7 +162,8 @@ final class LibreChatService {
               ? LibreChatProbeOutcome.openWebUi
               : LibreChatProbeOutcome.notLibreChat,
         );
-      case LibreChatProbeUnreachable():
+      case LibreChatProbeUnreachable(:final error):
+        if (alwaysRefusalIn(error) case final refused?) throw refused;
         return const LibreChatProbeResult(
           outcome: LibreChatProbeOutcome.unreachable,
         );
@@ -438,8 +441,11 @@ final class LibreChatService {
   );
 
   /// A step that failed: the server's refusal in its own words, as the
-  /// phone's form shows it, or a plain failure.
+  /// phone's form shows it, or a plain failure. A request refused for a
+  /// server set to Always use Tailscale fails the call instead, so the
+  /// window says why (`net.tailscaleNotConnected`, `routing: always`).
   LibreChatSignInResult _failure(Object error, StackTrace stackTrace) {
+    if (alwaysRefusalIn(error) case final refused?) throw refused;
     if (error is LibreChatApiException) {
       return LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.rejected,

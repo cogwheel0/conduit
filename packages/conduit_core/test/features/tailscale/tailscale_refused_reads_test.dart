@@ -274,6 +274,38 @@ void main() {
       },
     );
 
+    test(
+      'not while a read of its own after the refusal is under way',
+      () async {
+        saved(_server, ServerTailscaleRouting.always);
+        final gate = Completer<void>();
+        var builds = 0;
+        final provider = FutureProvider<String>((ref) async {
+          builds++;
+          if (builds == 1) {
+            router.findProxyForUri(Uri.parse('$_server/api/models'));
+          } else {
+            await gate.future;
+          }
+          return _server;
+        });
+        bench.container.listen(provider, (_, _) {});
+        await pumpEventQueue();
+        check(bench.container.read(provider).hasError).isTrue();
+
+        // A Retry reads it again, and what lets it go comes meanwhile.
+        bench.container.invalidate(provider);
+        await pumpEventQueue();
+        router.setServerOverrides([]);
+        await pumpEventQueue();
+        gate.complete();
+        await pumpEventQueue();
+
+        check(builds).equals(2);
+        check(bench.container.read(provider).value).equals(_server);
+      },
+    );
+
     test('in the child container that owns it', () async {
       saved(_server, ServerTailscaleRouting.always);
       var builds = 0;
