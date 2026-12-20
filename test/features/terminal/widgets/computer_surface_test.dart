@@ -182,8 +182,13 @@ void main() {
       );
       await tester.pump();
     }
+    // What the viewer page runs is exactly the start script, applied to the
+    // configuration (tool/computer_viewer/surface_bridge.test.js runs it).
+    expect(web.scripts.single, startsWith('($computerViewerStartScript)({'));
     expect(web.scripts.single, contains('"visible":false'));
     expect(web.scripts.single, contains('"connectTimeoutMs":20000'));
+    await controller.visibility(true);
+    expect(web.scripts.last, '($computerViewerVisibilityScript)(true)');
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   });
