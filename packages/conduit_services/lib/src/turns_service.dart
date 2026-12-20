@@ -3998,18 +3998,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _PendingTurn pending,
     List<ChatMessage> messages,
   ) {
+    // A held request never starts, though its empty answer may still show
+    // as its send settles: the core takes that answer away after.
+    final answerId = pending.assistantMessageId;
+    if (answerId != null && _requestHeld(answerId)) {
+      _endQueuedBeforeStart(session, pending, answerId);
+      _emitHeld(session, session.chatId, answerId);
+      return;
+    }
     // A send making the app's new chat starts only in the chat it made
     // ([_stillOpen]), never on another chat's answer.
     final answer = session.root && session.requestedChatId == null
         ? null
         : _pendingAnswer(session, pending, messages);
     if (answer == null) {
-      final answerId = pending.assistantMessageId;
-      if (answerId != null && _requestHeld(answerId)) {
-        _endQueuedBeforeStart(session, pending, answerId);
-        _emitHeld(session, session.chatId, answerId);
-        return;
-      }
       if (pending.sendSettled && pending.sendError == null) {
         pending.started.completeError(
           const RpcError(
