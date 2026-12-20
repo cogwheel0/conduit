@@ -21,7 +21,15 @@ final class ComputerSocketRelay {
   final ComputerConnection _connection;
   final String _secret;
   final _sockets = <WebSocket>{};
+
+  /// The viewer's side of [_sockets].
+  final _viewers = <WebSocket>{};
   final _clients = <HttpClient>{};
+
+  /// How [close] ends a viewer's socket: its view has ended, and 4000 and
+  /// above tell the viewer page to say so rather than reconnect
+  /// (`lostDelayMs` in `tool/computer_viewer/protocol.js`).
+  static const endedCloseCode = 4000;
   bool _closed = false;
   int _active = 0;
 
@@ -91,6 +99,7 @@ final class ComputerSocketRelay {
     try {
       final fromViewer = local = await WebSocketTransformer.upgrade(request);
       _sockets.add(fromViewer);
+      _viewers.add(fromViewer);
       final upstreamClient = client =
           (_connection.createHttpClient?.call() ?? HttpClient())
             ..connectionTimeout = const Duration(seconds: 15);
@@ -208,6 +217,7 @@ final class ComputerSocketRelay {
       unawaited(local?.close());
       unawaited(remote?.close());
       _sockets.remove(local);
+      _viewers.remove(local);
       _sockets.remove(remote);
       client?.close(force: true);
       _clients.remove(client);
@@ -281,7 +291,9 @@ final class ComputerSocketRelay {
     if (_closed) return;
     _closed = true;
     for (final socket in _sockets.toList()) {
-      unawaited(socket.close());
+      unawaited(
+        socket.close(_viewers.contains(socket) ? endedCloseCode : null),
+      );
     }
     for (final client in _clients.toList()) {
       client.close(force: true);

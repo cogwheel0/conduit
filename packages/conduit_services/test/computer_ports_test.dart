@@ -535,6 +535,42 @@ void main() {
     }
   });
 
+  test("turning Computer off ends an open chat view, for good; a pane's port "
+      'view goes on', () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final handle = await attach();
+    const browser = ComputerSurfaceKind.browser;
+    final chat = await computer.open(
+      const ComputerOpen(chatId: 'saved-chat', surface: browser, newTab: true),
+    );
+    final port = await computer.open(
+      ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+    );
+    // Whether a viewer can still reach the view's relay.
+    Future<bool> reachable(ComputerView view) async {
+      try {
+        final socket = await WebSocket.connect(
+          view.streamUrl!,
+          headers: <String, String>{'origin': 'http://127.0.0.1'},
+        );
+        await socket.close();
+        return true;
+      } on Object {
+        return false;
+      }
+    }
+
+    check(await reachable(chat)).isTrue();
+    turn(false);
+    await pumpEventQueue();
+    check(
+      because: "a chat's view needs Computer",
+      await reachable(chat),
+    ).isFalse();
+    check(because: "a port's view does not", await reachable(port)).isTrue();
+  });
+
   test("a key sent to an open chat view once Computer is off reaches no "
       'machine', () async {
     await start(version: '0.14.2', computerOn: true);

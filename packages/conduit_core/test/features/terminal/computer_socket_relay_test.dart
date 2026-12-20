@@ -193,6 +193,19 @@ void main() {
     },
   );
 
+  test('a relay closed ends its viewer for good, so it does not reconnect to '
+      'a view that has ended', () async {
+    final socket = await connect(relay.streamUri);
+    final frames = StreamIterator(socket);
+    socket.add('ready');
+    await frames.moveNext();
+    await relay.close();
+    expect(await frames.moveNext(), isFalse);
+    // 4000 and above: the viewer page reports the view unavailable rather
+    // than reconnecting (lostDelayMs in tool/computer_viewer/protocol.js).
+    expect(socket.closeCode, greaterThanOrEqualTo(4000));
+  });
+
   test('proxy denial and backend permanent close reach the viewer', () async {
     reject = true;
     var socket = await connect(relay.streamUri);

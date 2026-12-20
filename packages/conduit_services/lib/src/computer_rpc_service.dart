@@ -45,9 +45,9 @@ final class _View {
   final ComputerConnection connection;
   final ComputerSocketRelay relay;
 
-  /// Opened through a terminal handle for more than a port's own tab (the
-  /// desktop, another tab): it needs the Computer setting, and ends when the
-  /// setting is turned off.
+  /// A chat's view, or one opened through a terminal handle for more than
+  /// a port's own tab (the desktop, another tab): it needs the Computer
+  /// setting, and ends when the setting is turned off.
   final bool needsSetting;
   Timer? heartbeat;
 
@@ -494,7 +494,9 @@ final class ComputerRpcService {
       service,
       live,
       relay,
-      needsSetting: needsSettingNow,
+      // A chat's view is the Computer setting's (the maintainer's,
+      // 2026-12-20): it ends when the setting is turned off, as on phones.
+      needsSetting: terminal.isEmpty || needsSettingNow,
     );
     // A view opened through a terminal handle belongs to it: it ends when the
     // handle goes, and is not published once the handle has gone.
@@ -622,8 +624,8 @@ final class ComputerRpcService {
     await _closeViews();
   }
 
-  /// The setting was turned off: a pane's views of more than its ports'
-  /// tabs end.
+  /// The setting was turned off: chats' views, and a pane's views of more
+  /// than its ports' tabs, end.
   Future<void> _closeNeedingSetting() async {
     final ending = [
       for (final entry in _views.entries)
