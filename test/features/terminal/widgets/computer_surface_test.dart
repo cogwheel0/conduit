@@ -174,15 +174,21 @@ void main() {
         .params;
     final web = ComputerTestWebController();
     params.onWebViewCreated!(web);
-    params.onLoadStop!(web, null);
+    // iOS hands each callback its own wrapper of the same view.
+    params.onLoadStop!(ComputerTestWebController(), null);
     for (var i = 0; i < 50 && web.scripts.isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
+    // What the viewer page runs is exactly the start script, applied to the
+    // configuration (tool/computer_viewer/surface_bridge.test.js runs it).
+    expect(web.scripts.single, startsWith('($computerViewerStartScript)({'));
     expect(web.scripts.single, contains('"visible":false'));
     expect(web.scripts.single, contains('"connectTimeoutMs":20000'));
+    await controller.visibility(true);
+    expect(web.scripts.last, '($computerViewerVisibilityScript)(true)');
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   });
@@ -219,7 +225,8 @@ void main() {
         .params;
     final web = ComputerTestWebController();
     params.onWebViewCreated!(web);
-    params.onLoadStop!(web, null);
+    // iOS hands each callback its own wrapper of the same view.
+    params.onLoadStop!(ComputerTestWebController(), null);
     for (var i = 0; i < 50 && web.scripts.isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
