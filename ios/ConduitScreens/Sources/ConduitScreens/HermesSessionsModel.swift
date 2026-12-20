@@ -135,7 +135,8 @@ public struct HermesSchedulesSummary: Equatable, Sendable {
   public let kind: Kind
   public let active: Int
   public let total: Int
-  /// Why the jobs could not be read, when Always refused them.
+  /// Why the jobs could not be read, or read again over the list shown,
+  /// when Always refused them.
   public var refusal: AlwaysRefusal?
 
   /// For `jobs`, the list last read (nil before one has been), while a read
@@ -1176,7 +1177,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     // Above the sessions, as Flutter's tab has it under Bots and Rooms.
     if jobsOffered {
       var summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
-      if summary.kind == .unavailable { summary.refusal = jobsRefusal }
+      if summary.kind != .loading { summary.refusal = jobsRefusal }
       sections.append(HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)]))
     }
     guard list == nil else { return sections + sessionRows() }

@@ -209,6 +209,10 @@ final class HermesQueueTests: XCTestCase {
     host.fail(Methods.HermesWorkRemoveQueued.self, .timeout)
     let failed = await queue.remove("adm-3")
     XCTAssertEqual(failed, .failed)
+    host.refuse(Methods.HermesWorkRemoveQueued.self)
+    host.refuse(Methods.HermesWorkEditQueued.self, reason: "notInBuild")
+    let refused = [await queue.remove("adm-3"), await queue.edit("adm-2", text: "Evening ferry times")]
+    XCTAssertEqual(refused, [.refused(.notConnected), .refused(.notInBuild)])
   }
 
   /// Another connection: the page is told (its sheet closes), and a reply

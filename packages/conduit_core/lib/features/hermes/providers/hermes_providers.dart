@@ -33,18 +33,17 @@ import 'package:conduit_core/providers/app_providers.dart'
         selectedModelProvider;
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
-
 import 'package:conduit_core/providers/storage_providers.dart';
 
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/settings_service.dart';
-
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -4172,7 +4171,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
 
   /// Reloads the list in place, without a loading state, for watching a run
   /// that is in flight. Overlapping calls for the same connection share one
-  /// request; a failure keeps the current list.
+  /// request, whose refusal each notes; a failure keeps the current list.
   Future<List<HermesJob>?> refreshQuietly() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) return null;
@@ -4197,7 +4196,8 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
       }
       state = AsyncData(jobs);
       return jobs;
-    } catch (_) {
+    } catch (error) {
+      if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
       return null;
     } finally {
       if (identical(_refreshing?.jobs, pending)) _refreshing = null;

@@ -191,6 +191,27 @@ final class ChatPageSheetsTests: XCTestCase {
       model.set("temperature", mode: .custom, text: "0.5")
       XCTAssertNil(model.failure)
     }
+    let model = await settings()
+    model.set("temperature", mode: .custom, text: "0.4")
+    host.refuse(Methods.ChatSettingsSave.self)
+    _ = await model.save()
+    XCTAssertEqual(model.failure, .refused(.notConnected))
+    let strings = ConduitStrings(languageTag: "en")
+    XCTAssertEqual(model.failure?.words(strings), strings.tailscaleAlwaysNotConnected)
+  }
+
+  func testAFormOrAdvancedRefusedByAlwaysSaysSo() async {
+    host.refuse(Methods.ChatSettingsGet.self, reason: "notInBuild")
+    let model = await settings()
+    XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertEqual(model.loadRefusal, .notInBuild)
+
+    host.answer(Methods.ChatSettingsGet.self, form(entry: .applied))
+    await model.load()
+    XCTAssertNil(model.loadRefusal)
+    host.refuse(Methods.SettingsSet.self)
+    await model.turnOnAdvanced()
+    XCTAssertEqual(model.failure, .refused(.notConnected))
   }
 
   func testAnAnswerOnceThePageShowsAnotherChatChangesNothing() async {
@@ -414,6 +435,24 @@ final class ChatPageSheetsTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.HermesContextGet.self), 3)
     XCTAssertFalse(model.pending)
     XCTAssertTrue(model.compactEnabled)
+  }
+
+  func testAReportOrCompactionRefusedByAlwaysSaysSo() async {
+    shown = ("h1", 1)
+    let strings = ConduitStrings(languageTag: "en")
+    host.refuse(Methods.HermesContextGet.self)
+    let model = context()
+    await model.load()
+    XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertEqual(model.loadRefusal, .notConnected)
+
+    host.answer(Methods.HermesContextGet.self, gateway)
+    await model.load()
+    XCTAssertNil(model.loadRefusal)
+    host.refuse(Methods.HermesContextCompact.self, reason: "notInBuild")
+    await model.compact(focus: "")
+    XCTAssertEqual(model.note, .refused(.notInBuild))
+    XCTAssertEqual(ChatContextRows.note(.refused(.notInBuild), strings).lines, [strings.tailscaleAlwaysNotInBuild])
   }
 
   func testACompactionAnsweredForAnotherChatChangesNothing() async {

@@ -29,6 +29,8 @@ public final class HermesQueueModel {
     /// edit id, which the gateway applies once.
     case unknown
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
     /// Not sent, or answered for an owner or a connection no longer shown.
     case ignored
   }
@@ -190,7 +192,7 @@ public final class HermesQueueModel {
     switch outcome.outcome {
     case .unknown:
       if let editId = outcome.editId ?? again { unanswered[turnId] = (text, editId, owner) }
-    case .ignored, .failed:
+    case .ignored, .failed, .refused:
       break
     default:
       unanswered[turnId] = nil
@@ -235,7 +237,7 @@ public final class HermesQueueModel {
       guard still(owner, chatId: work.chatId, connection: connection),
         (error as? RpcError)?.code != .sessionExpired
       else { return (.ignored, nil) }
-      return (.failed, nil)
+      return (AlwaysRefusal(error).map { .refused($0) } ?? .failed, nil)
     }
   }
 

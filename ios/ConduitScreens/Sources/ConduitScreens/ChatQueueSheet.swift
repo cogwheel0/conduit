@@ -470,8 +470,8 @@
     private func run(_ key: String, _ call: @escaping (ChatQueueModel) async -> ChatQueueModel.Outcome) {
       Task { [weak self, queue] in
         let outcome = await call(queue)
-        guard let self, outcome == .failed else { return }
-        self.say(self.strings.errorMessage)
+        guard let self, outcome.isFailure else { return }
+        self.say(outcome.refusal?.words(self.strings) ?? self.strings.errorMessage)
       }
     }
 
@@ -480,8 +480,8 @@
       // still offered it.
       Task { [weak self, queue] in
         let outcome = await queue.restore(draftId)
-        guard let self, outcome == .failed || outcome == .conflict else { return }
-        self.say(self.strings.errorMessage)
+        guard let self, outcome.isFailure || outcome == .conflict else { return }
+        self.say(outcome.refusal?.words(self.strings) ?? self.strings.errorMessage)
       }
     }
 
@@ -495,6 +495,7 @@
         case .stopFailed: self.say(self.strings.queuedDraftStopFailed)
         case .sendFailed: self.say(self.strings.queuedDraftsSendFailed)
         case .failed: self.say(self.strings.errorMessage)
+        case .refused(let refusal): self.say(refusal.words(self.strings))
         case .nothing, .ignored: break
         }
       }
@@ -504,13 +505,14 @@
       let editor = QueueEditController(text: draft.text, strings: strings) { [weak self, queue] text, done in
         Task {
           let outcome = await queue.edit(draft.id, text: text)
-          done(outcome != .failed)
+          done(!outcome.isFailure)
           guard let self else { return }
           switch outcome {
           case .done, .ignored: break
           // It started sending meanwhile: the editor closes, and says why.
           case .conflict: self.say(self.strings.queuedDraftsSending)
           case .failed: self.say(self.strings.errorMessage)
+          case .refused(let refusal): self.say(refusal.words(self.strings))
           }
         }
       }
@@ -714,6 +716,7 @@
           case .gone: strings.hermesQueueRemoveGone
           case .unknown, .unsupported: strings.hermesQueueRemoveUnknown
           case .failed: strings.errorMessage
+          case .refused(let refusal): refusal.words(strings)
           }
         if let notice { say(notice) }
       }
@@ -778,6 +781,9 @@
         case .failed:
           done(false)
           say(strings.errorMessage)
+        case .refused(let refusal):
+          done(false)
+          say(refusal.words(strings))
         case .ignored:
           // Another connection, chat or account: the words go back to an
           // empty box of the chat they came from, or stay here, to copy.

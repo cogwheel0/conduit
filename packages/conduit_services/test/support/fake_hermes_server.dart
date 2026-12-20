@@ -53,6 +53,11 @@ final class FakeHermesServer {
   /// How many times the jobs list was asked for.
   int jobListReads = 0;
 
+  /// While set, the jobs list is answered only once it completes;
+  /// [jobListAsked] completes when such a request has come in.
+  Completer<void>? holdJobList;
+  Completer<void> jobListAsked = Completer<void>();
+
   /// While set, the skills are listed only once it completes;
   /// [skillsAsked] completes when such a request has come in.
   Completer<void>? holdSkills;
@@ -309,6 +314,10 @@ final class FakeHermesServer {
         return _respond(await body(), response);
       case ('GET', '/api/jobs'):
         jobListReads++;
+        if (holdJobList case final hold?) {
+          if (!jobListAsked.isCompleted) jobListAsked.complete();
+          await hold.future;
+        }
         if (refuseJobList) {
           return json(<String, dynamic>{'error': 'busy'}, 409);
         }
