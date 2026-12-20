@@ -23,14 +23,22 @@ mixin _FilesApi on _ApiServiceBase {
     final cancellationLink = _FileContentCancellationLink(cancelToken);
     final requestCancelToken = cancellationLink.requestToken;
     try {
-      final response = await _dio.get<ResponseBody>(
-        '/api/v1/files/$fileId/content',
-        options: _withAuthSnapshot(
-          Options(responseType: ResponseType.stream),
-          authSnapshot,
-        ),
-        cancelToken: requestCancelToken,
-      );
+      final Response<ResponseBody> response;
+      try {
+        response = await _dio.get<ResponseBody>(
+          '/api/v1/files/$fileId/content',
+          options: _withAuthSnapshot(
+            Options(responseType: ResponseType.stream),
+            authSnapshot,
+          ),
+          cancelToken: requestCancelToken,
+        );
+      } on DioException {
+        // A refusal's body may come back unread: nothing here reads it, so
+        // its connection is closed rather than left waiting.
+        requestCancelToken.cancel('File content request failed.');
+        rethrow;
+      }
 
       // Try to determine the mime type from response headers; fallback to text/plain
       final contentType =

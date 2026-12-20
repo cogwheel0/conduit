@@ -21,18 +21,30 @@ mixin _ChatDataControlsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async {
-    final response = await _dio.get<ResponseBody>(
-      '/api/v1/chats/all',
-      options: _withAuthSnapshot(
-        Options(
-          responseType: ResponseType.stream,
-          headers: const <String, dynamic>{'Accept': 'application/x-ndjson'},
-          receiveTimeout: const Duration(minutes: 2),
+    final Response<ResponseBody> response;
+    try {
+      response = await _dio.get<ResponseBody>(
+        '/api/v1/chats/all',
+        options: _withAuthSnapshot(
+          Options(
+            responseType: ResponseType.stream,
+            headers: const <String, dynamic>{'Accept': 'application/x-ndjson'},
+            receiveTimeout: const Duration(minutes: 2),
+          ),
+          authSnapshot,
         ),
-        authSnapshot,
-      ),
-      cancelToken: cancelToken,
-    );
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (error) {
+      // A refusal's body may come back unread, and [cancelToken] may be
+      // shared: read to its end and let go, its connection not left waiting.
+      if (error.response?.data case final ResponseBody body) {
+        unawaited(
+          body.stream.drain<void>().then((_) {}, onError: (Object _) {}),
+        );
+      }
+      rethrow;
+    }
     final body = response.data;
     if (body == null) {
       throw const FormatException('chat export: response without a body');

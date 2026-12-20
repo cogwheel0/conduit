@@ -415,11 +415,16 @@ class ApiAuthInterceptor extends Interceptor {
     );
     try {
       while (await source.moveNext()) {
-        bytes.addAll(source.current);
-        if (bytes.length > _refusalReadLimit) {
-          response.data = putBack(_readThenRest(bytes, source));
+        final chunk = source.current;
+        final room = _refusalReadLimit - bytes.length;
+        if (chunk.length > room) {
+          bytes.addAll(Uint8List.sublistView(chunk, 0, room));
+          response.data = putBack(
+            _readThenRest(bytes, Uint8List.sublistView(chunk, room), source),
+          );
           return null;
         }
+        bytes.addAll(chunk);
       }
     } catch (error, stackTrace) {
       response.data = putBack(_readThenFailed(bytes, error, stackTrace));
@@ -440,10 +445,12 @@ class ApiAuthInterceptor extends Interceptor {
 
   static Stream<Uint8List> _readThenRest(
     List<int> read,
+    Uint8List unread,
     StreamIterator<Uint8List> rest,
   ) async* {
     try {
       yield Uint8List.fromList(read);
+      yield unread;
       while (await rest.moveNext()) {
         yield rest.current;
       }

@@ -609,14 +609,77 @@ void main() {
     }
     check(failure.response?.statusCode).equals(401);
     check(renewals).equals(0);
-    check(adapter.pulled).isLessThan(_LongRefusalAdapter.chunks);
+    check(adapter.pulled).isLessThan(adapter.chunks);
 
     final read = <int>[];
     await for (final chunk in (failure.response!.data as ResponseBody).stream) {
       read.addAll(chunk);
     }
     check(utf8.decode(read)).equals(_LongRefusalAdapter.body);
-    check(adapter.pulled).equals(_LongRefusalAdapter.chunks);
+    check(adapter.pulled).equals(adapter.chunks);
+  });
+
+  group('a streamed refusal longer than a token refusal can be', () {
+    late WorkerManager workerManager;
+    late ApiService api;
+
+    ApiService client(_LongRefusalAdapter adapter) {
+      workerManager = WorkerManager(worker: const InlineWorkerPort());
+      api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://server.example',
+        ),
+        workerManager: workerManager,
+        authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+      )..dio.httpClientAdapter = adapter;
+      addTearDown(() {
+        api.dispose();
+        workerManager.dispose();
+      });
+      return api;
+    }
+
+    test('in one chunk: only its first 4 KiB are read to judge it, and the '
+        'rest of that chunk follows them, in order', () async {
+      final adapter = _LongRefusalAdapter(chunks: 1);
+      final DioException failure;
+      try {
+        await client(adapter).dio.get<ResponseBody>(
+          '/api/v1/files/file-1/content',
+          options: Options(responseType: ResponseType.stream),
+        );
+        fail('a 401 was answered');
+      } on DioException catch (e) {
+        failure = e;
+      }
+      final chunks = await (failure.response!.data as ResponseBody).stream
+          .toList();
+      check(chunks.first.length).equals(4096);
+      check(utf8.decode([for (final chunk in chunks) ...chunk]))
+          .equals(_LongRefusalAdapter.body);
+    });
+
+    test('for a file\'s content: its connection is closed, not left '
+        'waiting for a read', () async {
+      final adapter = _LongRefusalAdapter();
+      await check(client(adapter).getFileContent('file-1'))
+          .throws<DioException>();
+      await pumpEventQueue();
+      check(adapter.closed).isTrue();
+      check(adapter.pulled).isLessThan(adapter.chunks);
+    });
+
+    test('for the chat export: it is read to its end and let go, not left '
+        'waiting for a read', () async {
+      final adapter = _LongRefusalAdapter();
+      await check(client(adapter).openChatLibraryExport())
+          .throws<DioException>();
+      await pumpEventQueue(times: 200);
+      check(adapter.closed).isTrue();
+      check(adapter.pulled).equals(adapter.chunks);
+    });
   });
 }
 
@@ -625,11 +688,16 @@ void main() {
 /// pulled. Dio reads ahead into its own stream until that stream's reader
 /// pauses it.
 final class _LongRefusalAdapter implements HttpClientAdapter {
-  static const chunks = 66;
+  _LongRefusalAdapter({this.chunks = 66});
+
+  final int chunks;
   static final body =
       '{"detail":"Invalid token","pad":"${'x' * 1024 * 64}"}';
 
   var pulled = 0;
+
+  /// The body ended, read to its end or called off.
+  var closed = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -640,12 +708,16 @@ final class _LongRefusalAdapter implements HttpClientAdapter {
     final bytes = utf8.encode(body);
     final size = (bytes.length / chunks).ceil();
     Stream<Uint8List> stream() async* {
-      for (var at = 0; at < bytes.length; at += size) {
-        await Future<void>(() {});
-        pulled++;
-        yield Uint8List.fromList(
-          bytes.sublist(at, (at + size).clamp(0, bytes.length)),
-        );
+      try {
+        for (var at = 0; at < bytes.length; at += size) {
+          await Future<void>(() {});
+          pulled++;
+          yield Uint8List.fromList(
+            bytes.sublist(at, (at + size).clamp(0, bytes.length)),
+          );
+        }
+      } finally {
+        closed = true;
       }
     }
 
