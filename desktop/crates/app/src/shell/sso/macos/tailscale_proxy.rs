@@ -86,6 +86,21 @@ pub fn with_current_rule<T: 'static>(
     })
 }
 
+/// Whether a navigation committed in a window since its first page was
+/// last asked for: wry's `PageLoadEvent::Started` is WebKit's
+/// `didCommitNavigation`, and nothing tells of a navigation that failed.
+#[derive(Clone, Default)]
+pub struct Commits(std::rc::Rc<std::cell::Cell<bool>>);
+
+impl Commits {
+    /// Takes a page-load `event` from the window's web view.
+    pub fn saw(&self, event: &wry::PageLoadEvent) {
+        if matches!(event, wry::PageLoadEvent::Started) {
+            self.0.set(true);
+        }
+    }
+}
+
 /// Keeps an open window's proxy current: a node that restarts
 /// serves its proxy on another port with other credentials, which
 /// the settings applied when the window opened no longer name, and
@@ -93,6 +108,7 @@ pub fn with_current_rule<T: 'static>(
 pub fn follow(
     target_url: String,
     shown: super::Shown,
+    commits: Commits,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
 ) {
     let Some(store) = cx
@@ -113,6 +129,7 @@ pub fn follow(
         let asked = asked.clone();
         let shown = shown.clone();
         let target = target_url.clone();
+        let commits = commits.clone();
         cx.spawn(
             async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
                         cx: &mut gpui_kit::AsyncApp| {
@@ -122,10 +139,10 @@ pub fn follow(
                 let Ok(next) = fetching.await else {
                     return;
                 };
-                if asked.get() != ticket || !shown.borrow().takes(next.as_ref()) {
+                let before = shown.borrow().seen(commits.0.get());
+                if asked.get() != ticket || !before.takes(next.as_ref()) {
                     return;
                 }
-                let before = shown.borrow().clone();
                 let done = webview.update(cx, |webview, _| {
                     // A rule not attached keeps what the window had, and is
                     // asked for again at the next change.
@@ -139,6 +156,7 @@ pub fn follow(
                     let at_start = before.at_start(|| current_url(webview.raw()), &target);
                     let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
                     if reloaded {
+                        commits.0.set(false);
                         let _ = webview.raw().load_url(&target);
                     }
                     (attached, reloaded)
@@ -169,7 +187,7 @@ pub fn open_first_page(
         log::error!("sso: the Tailscale rule could not be attached");
     }
     let shown = super::Shown::opened(Some(rule.clone()), attached, target);
-    if shown.loaded {
+    if shown.page == super::Page::Pending {
         let _ = webview.load_url(target);
     }
     shown

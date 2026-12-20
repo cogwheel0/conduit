@@ -38,6 +38,13 @@ public enum HermesActionFailure: Equatable, Sendable {
   case fork, rename, delete
   /// A pull to refresh failed with the list already shown.
   case refresh
+  /// The server is set to Always use Tailscale, which isn't on.
+  case refused(AlwaysRefusal)
+
+  /// `base`, unless `error` is an Always refusal, which says so instead.
+  public static func failed(_ base: HermesActionFailure, _ error: Error) -> HermesActionFailure {
+    AlwaysRefusal(error).map { .refused($0) } ?? base
+  }
 }
 
 /// What an action that did happen has to say: a hidden session is found in
@@ -128,6 +135,8 @@ public struct HermesSchedulesSummary: Equatable, Sendable {
   public let kind: Kind
   public let active: Int
   public let total: Int
+  /// Why the jobs could not be read, when Always refused them.
+  public var refusal: AlwaysRefusal?
 
   /// For `jobs`, the list last read (nil before one has been), while a read
   /// is `loading` or after one `failed`: a list read always says what it
@@ -168,14 +177,16 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
   /// The archived sessions could not be read, with Retry.
   case archivedFailed
   /// The sessions could not be read, with Retry, where they would be: a
-  /// section above has something to show.
-  case sessionsFailed
+  /// section above has something to show. Its refusal is part of the row,
+  /// so failing again for another reason draws it again.
+  case sessionsFailed(refusal: AlwaysRefusal? = nil)
   /// No session to list.
   case empty
   /// A search matched titles only, and why.
   case titlesOnly(HermesSearchTitlesOnly)
-  /// What a search has to say instead of hits: on its way, none, failed.
-  case searchStatus(HermesSessionsModel.SearchState)
+  /// What a search has to say instead of hits: on its way, none, failed
+  /// (with its refusal, as `sessionsFailed`).
+  case searchStatus(HermesSessionsModel.SearchState, refusal: AlwaysRefusal? = nil)
 
   public var id: String {
     switch self {
@@ -259,7 +270,13 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   @Published public private(set) var loaded = false
   @Published public private(set) var connection: HostConnectionState
   @Published public private(set) var loadError: ErrorCode?
-  @Published public private(set) var searchState = SearchState.idle
+  /// Set with `loadError` when the list was refused by Always.
+  @Published public private(set) var loadRefusal: AlwaysRefusal?
+  @Published public private(set) var searchState = SearchState.idle {
+    didSet { if searchState != .failed { searchRefusal = nil } }
+  }
+  /// Why a `.failed` search failed, when Always refused it.
+  @Published public private(set) var searchRefusal: AlwaysRefusal?
   /// The last action that did not happen; the screen clears it once said.
   @Published public var failure: HermesActionFailure?
   /// What the last action has to say; the screen clears it once said.
@@ -342,6 +359,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private var jobs: [HermesJobDto]?
   private var jobsLoading = false
   private var jobsFailed = false
+  private var jobsRefusal: AlwaysRefusal?
   /// Bumped as another connection comes into use: a schedules, roster or
   /// picture read sent before is the last connection's.
   private var readsOf = 0
@@ -545,6 +563,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
         if read.connection != status?.connection {
           jobs = nil
           jobsFailed = false
+          jobsRefusal = nil
         }
         status = read
       }
@@ -564,9 +583,11 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
         jobs = answer.jobs
         jobsFailed = false
       }
+      jobsRefusal = nil
     } catch {
       guard asked == readsOf else { return }
       jobsFailed = true
+      jobsRefusal = AlwaysRefusal(error)
     }
     jobsLoading = false
     republish()
@@ -832,6 +853,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     list = nil
     loaded = false
     loadError = nil
+    loadRefusal = nil
     results = HermesSessionSearchResults()
     searches += 1
     searching?.cancel()
@@ -841,6 +863,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     jobs = nil
     jobsLoading = false
     jobsFailed = false
+    jobsRefusal = nil
     roster = nil
     rooms = nil
     pictures.removeAll()
@@ -857,10 +880,14 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     do {
       let answer = try await client.call(Methods.HermesSessions.self)
       show(answer, answering: request)
-      if request >= shownAnswer, loadError != nil { loadError = nil }
+      if request >= shownAnswer, loadError != nil {
+        loadError = nil
+        loadRefusal = nil
+      }
     } catch {
       guard request > shownAnswer else { return }
       loadError = (error as? RpcError)?.code ?? .internal
+      loadRefusal = AlwaysRefusal(error)
       // Said in the list when a section above has something to show.
       republish()
     }
@@ -886,7 +913,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     // The rows stay (the list's, or a search's over a list that never
     // loaded), and a failed read does not change them: say it over them,
     // as the Archived panel does.
-    if content == .rows, loadError != nil { failure = .refresh }
+    if content == .rows, loadError != nil { failure = loadRefusal.map { .refused($0) } ?? .refresh }
     if !query.isEmpty { await searchNow() }
   }
 
@@ -995,6 +1022,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       guard asked == searches else { return }
       results = HermesSessionSearchResults()
       next = .failed
+      searchRefusal = AlwaysRefusal(error)
     }
     if searchState != next { searchState = next }
     republish()
@@ -1045,7 +1073,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     do {
       _ = try await client.call(Methods.HermesForkSession.self, HermesRef(id: id))
     } catch {
-      failure = .fork
+      failure = .failed(.fork, error)
       return
     }
     relist()
@@ -1080,7 +1108,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
         departing.remove(id)
         republish()
       }
-      failure = failing
+      failure = .failed(failing, error)
       return false
     }
     if !show(answer, answering: request) { republish() }
@@ -1147,7 +1175,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     var sections = botRows() + roomRows()
     // Above the sessions, as Flutter's tab has it under Bots and Rooms.
     if jobsOffered {
-      let summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
+      var summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
+      if summary.kind == .unavailable { summary.refusal = jobsRefusal }
       sections.append(HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)]))
     }
     guard list == nil else { return sections + sessionRows() }
@@ -1155,7 +1184,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     // above, as Flutter's tab keeps its sections over its error. With
     // nothing above, the history says so on its own (`content`).
     guard !sections.isEmpty else { return [] }
-    return sections + [HermesListSection(kind: .conversations, rows: [.sessionsFailed])]
+    return sections + [HermesListSection(kind: .conversations, rows: [.sessionsFailed(refusal: loadRefusal)])]
   }
 
   /// Rooms, after Bots, while the gateway has some or one can be made, as
@@ -1284,7 +1313,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       }
     }
     if !rows.contains(where: { if case .session = $0 { true } else { false } }) {
-      rows.append(.searchStatus(searchState == .results ? .empty : searchState))
+      rows.append(.searchStatus(searchState == .results ? .empty : searchState, refusal: searchRefusal))
     }
     return [HermesListSection(kind: .search, rows: rows)]
   }

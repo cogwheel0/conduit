@@ -124,18 +124,26 @@ public enum ChatActionFailure: Equatable, Sendable {
   case refresh
   /// The model wrote no title.
   case generateTitleNone
+  /// The server is set to Always use Tailscale, which isn't on.
+  case refused(AlwaysRefusal)
 }
 
 extension ChatActionFailure {
   /// How a Duplicate that did not happen failed: refused while the chat
   /// answers (the core's `responseRunning`), or not made.
   public static func duplicate(_ error: Error) -> ChatActionFailure {
+    if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
     if let refusal = error as? RpcError, refusal.code == .conflict,
       refusal.args["reason"] == "responseRunning"
     {
       return .duplicateWhileAnswering
     }
     return .duplicate
+  }
+
+  /// `base`, unless `error` is an Always refusal, which says so instead.
+  public static func failed(_ base: ChatActionFailure, _ error: Error) -> ChatActionFailure {
+    AlwaysRefusal(error).map { .refused($0) } ?? base
   }
 }
 

@@ -136,6 +136,11 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   String? _expectedReplacementLoadUrl;
   VoidCallback? _releasePendingSessionReset;
   bool _shouldRenderWebView = false;
+  TailscaleWebViewGate? _gate;
+
+  /// The session was cleared for this sign-in: a Retry after only the
+  /// Tailscale rule was not in force asks for that again, clearing nothing.
+  bool _sessionCleared = false;
 
   @override
   void initState() {
@@ -151,6 +156,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // Increment attempt ID to cancel any in-flight token capture operations
     _captureAttemptId++;
     _cancelPendingSessionReset();
+    _gate?.dispose();
     // Clear controller reference (WebViewController doesn't have a dispose method,
     // but setting to null ensures callbacks check mounted state)
     _controller = null;
@@ -168,6 +174,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       });
       return;
     }
+    // Retry: the loading state while the session and the gate are readied.
+    if (_error != null) setState(() => _error = null);
 
     // Get server URL from config or active server
     final config = widget.serverConfig;
@@ -190,12 +198,19 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return;
     }
 
+    final server = _ssoServerConfig!;
+    final gate = _gate ??= TailscaleWebViewGate(
+      server.url,
+      server.tailscaleRouting,
+    );
+
     DebugLogger.auth(
       'Initializing SSO WebView for ${webViewOriginForLog(_serverUrl)}',
       scope: 'auth/sso',
     );
 
     final webViewDataReady =
+        _sessionCleared ||
         await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted) return;
     if (!webViewDataReady) {
@@ -210,10 +225,14 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // Clear cookies before loading to ensure a fresh identity boundary. A real
     // platform failure blocks this WebView; an already-empty store verifies as
     // success in WebViewCookieHelper.
-    final cookiesCleared = await prepareFreshSsoWebViewSession();
+    final cookiesCleared =
+        _sessionCleared || await prepareFreshSsoWebViewSession();
+    _sessionCleared = cookiesCleared;
+    // A page the Tailscale rule must cover never loads without it.
+    final ready = cookiesCleared && await gate.ready();
 
     if (!mounted) return;
-    if (!cookiesCleared) {
+    if (!ready) {
       setState(() {
         _error = AppLocalizations.of(context)!.ssoAuthFailed;
         _isLoading = false;

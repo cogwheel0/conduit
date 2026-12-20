@@ -241,6 +241,7 @@
       case .generateTitle: strings.generateTitleFailed
       case .generateTitleNone: strings.generateTitleNone
       case .refresh: strings.failedToLoadChats
+      case .refused(let refusal): refusal.words(strings)
       }
     }
 
