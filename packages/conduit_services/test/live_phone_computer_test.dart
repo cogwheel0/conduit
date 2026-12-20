@@ -170,11 +170,12 @@ void main() {
         const port = 4175;
         // Answers once the page's socket listens: the server binds, then
         // serves from a process of its own, whose id it leaves for teardown.
+        // Stopped in teardown even when its answer is lost on the way.
+        pages.add(port);
         final started = await request('POST', 'execute', {
           'command': "python3 -c '$_servePage' $port",
         });
         expect(started['exit_code'], 0, reason: '$started');
-        pages.add(port);
         final service = ComputerService(terminal, server, 'sidebar-terminal');
         final viewer = ComputerViewer(
           ComputerSurface.browser,
