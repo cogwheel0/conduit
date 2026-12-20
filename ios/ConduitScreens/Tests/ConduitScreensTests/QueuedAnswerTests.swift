@@ -47,6 +47,16 @@ final class QueuedAnswerTests: XCTestCase {
     let gone = words.queued(QueuedCompletionDto(failed: true, error: raw, parentGone: true))
     XCTAssertEqual(gone.title, "Send Failed")
     XCTAssertNil(gone.line, "the line names Retry, which is not offered")
+    // Waiting on a server set to Always: the line says why; a failed one
+    // keeps its own.
+    let always = words.queued(QueuedCompletionDto(offline: true, alwaysRefused: "off"))
+    XCTAssertEqual(always.title, "Queued Offline")
+    XCTAssertEqual(always.line, "This server is set to always use Tailscale, and Tailscale isn't connected.")
+    let notInBuild = words.queued(QueuedCompletionDto(alwaysRefused: "notInBuild"))
+    XCTAssertEqual(
+      notInBuild.line, "This server is set to always use Tailscale, which isn't included in this build.")
+    let failedAlways = words.queued(QueuedCompletionDto(failed: true, alwaysRefused: "off"))
+    XCTAssertEqual(failedAlways.line, "Retry the queued response or cancel it.")
   }
 
   func testEachButtonSendsItsCall() async {

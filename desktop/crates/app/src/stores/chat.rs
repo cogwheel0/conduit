@@ -665,6 +665,9 @@ pub enum QueuedState {
     Offline,
     /// Its turn behind the replies before it.
     Pending,
+    /// Waiting, offline or not, for its server, set to always use Tailscale
+    /// while Tailscale isn't connected, or isn't in this build.
+    Always { offline: bool, not_in_build: bool },
     /// Sending it failed: Retry or Remove.
     Failed,
     /// Sending it failed because the message it follows is gone from the
@@ -678,6 +681,11 @@ impl QueuedState {
             Self::ParentGone
         } else if queued.failed {
             Self::Failed
+        } else if let Some(reason) = &queued.always_refused {
+            Self::Always {
+                offline: queued.offline,
+                not_in_build: reason == "notInBuild",
+            }
         } else if queued.offline {
             Self::Offline
         } else {

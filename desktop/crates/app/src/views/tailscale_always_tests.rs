@@ -90,3 +90,31 @@ fn direct_test_says_why(cx: &mut TestAppContext) {
         assert_eq!(v.error.as_deref(), Some(words.as_str()))
     });
 }
+
+/// An answer waiting for its server, set to Always while Tailscale isn't
+/// connected, says why in its banner; one that failed keeps its own words.
+#[test]
+fn a_queued_answer_waiting_for_an_always_server_says_why() {
+    use crate::stores::chat::QueuedState as Q;
+    use crate::views::chat::rows::queued_words;
+    let l10n = crate::l10n::L10n::new("en");
+    let waiting = |offline, reason: &str| conduit_protocol::QueuedCompletionDto {
+        offline,
+        always_refused: Some(reason.into()),
+        ..Default::default()
+    };
+    let (title, message) = queued_words(Q::of(&waiting(true, "off")), &l10n);
+    assert_eq!(title, l10n.chat_queued_offline_title());
+    assert_eq!(message, l10n.tailscale_always_not_connected());
+    let (title, message) = queued_words(Q::of(&waiting(false, "notInBuild")), &l10n);
+    assert_eq!(title, l10n.chat_queued_pending_title());
+    assert_eq!(message, l10n.tailscale_always_not_in_build());
+    let failed = conduit_protocol::QueuedCompletionDto {
+        failed: true,
+        ..waiting(false, "off")
+    };
+    assert_eq!(
+        queued_words(Q::of(&failed), &l10n).1,
+        l10n.desktop_queued_failed_message()
+    );
+}

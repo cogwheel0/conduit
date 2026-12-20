@@ -81,11 +81,30 @@ fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Optio
     if arg("routing") != Some("always") {
         return None;
     }
-    Some(if arg("reason") == Some("notInBuild") {
+    Some(tailscale_always_said(
+        arg("reason") == Some("notInBuild"),
+        l10n,
+    ))
+}
+
+/// What an answer waiting for its server, set to Always, says: the waiting
+/// title (`offline` or not), and why ([`tailscale_always_said`]).
+pub fn queued_always(offline: bool, not_in_build: bool, l10n: &L10n) -> (String, String) {
+    let title = if offline {
+        l10n.chat_queued_offline_title()
+    } else {
+        l10n.chat_queued_pending_title()
+    };
+    (title, tailscale_always_said(not_in_build, l10n))
+}
+
+/// The Always sentence: Tailscale isn't connected, or `not_in_build`.
+pub fn tailscale_always_said(not_in_build: bool, l10n: &L10n) -> String {
+    if not_in_build {
         l10n.tailscale_always_not_in_build()
     } else {
         l10n.tailscale_always_not_connected()
-    })
+    }
 }
 
 /// A sign-in call that failed with `error`: as [`sign_in_error`] words its
