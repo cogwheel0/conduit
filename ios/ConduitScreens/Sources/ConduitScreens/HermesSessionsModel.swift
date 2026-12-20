@@ -177,14 +177,16 @@ public enum HermesListRow: Equatable, Identifiable, Sendable {
   /// The archived sessions could not be read, with Retry.
   case archivedFailed
   /// The sessions could not be read, with Retry, where they would be: a
-  /// section above has something to show.
-  case sessionsFailed
+  /// section above has something to show. Its refusal is part of the row,
+  /// so failing again for another reason draws it again.
+  case sessionsFailed(refusal: AlwaysRefusal? = nil)
   /// No session to list.
   case empty
   /// A search matched titles only, and why.
   case titlesOnly(HermesSearchTitlesOnly)
-  /// What a search has to say instead of hits: on its way, none, failed.
-  case searchStatus(HermesSessionsModel.SearchState)
+  /// What a search has to say instead of hits: on its way, none, failed
+  /// (with its refusal, as `sessionsFailed`).
+  case searchStatus(HermesSessionsModel.SearchState, refusal: AlwaysRefusal? = nil)
 
   public var id: String {
     switch self {
@@ -1182,7 +1184,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     // above, as Flutter's tab keeps its sections over its error. With
     // nothing above, the history says so on its own (`content`).
     guard !sections.isEmpty else { return [] }
-    return sections + [HermesListSection(kind: .conversations, rows: [.sessionsFailed])]
+    return sections + [HermesListSection(kind: .conversations, rows: [.sessionsFailed(refusal: loadRefusal)])]
   }
 
   /// Rooms, after Bots, while the gateway has some or one can be made, as
@@ -1311,7 +1313,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       }
     }
     if !rows.contains(where: { if case .session = $0 { true } else { false } }) {
-      rows.append(.searchStatus(searchState == .results ? .empty : searchState))
+      rows.append(.searchStatus(searchState == .results ? .empty : searchState, refusal: searchRefusal))
     }
     return [HermesListSection(kind: .search, rows: rows)]
   }

@@ -1438,7 +1438,7 @@
           pointSize: SidebarMetrics.disclosureSymbol, weight: .semibold)
         accessibilityLabel = "\(strings.archived), \(count.text ?? "")"
 
-      case .searchStatus(let state):
+      case .searchStatus(let state, _):
         highlight.isHidden = true
         padding = 16
         if state == .searching {

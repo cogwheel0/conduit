@@ -763,7 +763,7 @@
         // Drawn by `HermesScheduledAgentsCell`.
         break
 
-      case .searchStatus(let state):
+      case .searchStatus(let state, _):
         padding = 16
         highlight.isHidden = true
         if state == .searching {

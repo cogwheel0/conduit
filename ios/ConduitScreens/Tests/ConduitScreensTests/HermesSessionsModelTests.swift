@@ -1,3 +1,4 @@
+import Combine
 import ConduitProtocol
 import XCTest
 
@@ -967,6 +968,13 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(model.content, .rows)
     XCTAssertEqual(ids(model), ["header:bots", "bot:a", "sessionsFailed"])
 
+    var redrawn: [Set<String>] = []
+    let watching = model.$sections.dropFirst().sink { _ in redrawn.append(model.changedRows) }
+    host.refuse(Methods.HermesSessions.self)
+    model.retry()
+    await model.settled()
+    XCTAssertEqual(redrawn.last, ["sessionsFailed"], "failed again, for another reason, it is drawn again")
+    watching.cancel()
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("s")]))
     model.retry()
     await model.settled()
@@ -1059,13 +1067,16 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(model.row("search:status"), .searchStatus(.failed))
     XCTAssertNil(model.searchRefusal)
 
+    var redrawn: [Set<String>] = []
+    let watching = model.$sections.dropFirst().sink { _ in redrawn.append(model.changedRows) }
     host.refuse(Methods.HermesSessionsSearch.self)
     model.search("kited")
     await settle()
     clock.advance()
     await settle()
-    XCTAssertEqual(model.row("search:status"), .searchStatus(.failed))
     XCTAssertEqual(model.searchRefusal, .notConnected)
+    XCTAssertEqual(redrawn, [["search:status"]], "failed again, for another reason, it is drawn again")
+    watching.cancel()
     model.search("")
     XCTAssertNil(model.searchRefusal)
   }

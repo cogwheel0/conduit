@@ -114,8 +114,9 @@ public enum ChatListRow: Equatable, Identifiable, Sendable {
   case empty
   /// The archived chats, counted, at the end of the list: it opens them.
   case archived(count: Int)
-  /// What a search has to say instead of hits: on its way, none, failed.
-  case searchStatus(ChatListModel.SearchState)
+  /// What a search has to say instead of hits: on its way, none, failed
+  /// (with its refusal, so failing again for another reason draws it again).
+  case searchStatus(ChatListModel.SearchState, refusal: AlwaysRefusal? = nil)
 
   public var id: String {
     switch self {
@@ -1242,7 +1243,7 @@ public final class ChatListModel: ObservableObject {
       }
     }
     if rows.isEmpty {
-      rows = [.searchStatus(searchState == .results ? .empty : searchState)]
+      rows = [.searchStatus(searchState == .results ? .empty : searchState, refusal: searchRefusal)]
     }
     return [ChatListSection(kind: .search, rows: rows)]
   }

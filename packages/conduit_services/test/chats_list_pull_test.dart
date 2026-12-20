@@ -19,6 +19,7 @@ import 'package:conduit_core/database/database_provider.dart'
         directLocalDatabaseProvider;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
     show libreChatAwaitingApprovalProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -133,8 +134,15 @@ final class _Sync implements PrimarySync {
     return result;
   }
 
+  /// A refusal the reconcile meets: as the real one does, it is noted for
+  /// the call and swallowed.
+  TailscaleRouteRefused? refusing;
+
   @override
-  Future<void> reconcileNow() async => reconciles++;
+  Future<void> reconcileNow() async {
+    reconciles++;
+    if (refusing case final refusal?) witnessed(refusal);
+  }
 
   @override
   Future<void> drainNow() async {}
@@ -358,6 +366,21 @@ void main() {
         sync.pulls.where((reason) => reason == 'chats.list'),
         hasLength(1),
       );
+    });
+
+    test('says a refusal of a server set to Always the pull swallowed, for '
+        'the screen to say why over what it shows', () async {
+      final sync = _Sync()
+        ..refusing = const TailscaleRouteRefused(
+          TailscaleRefusalReason.off,
+          always: true,
+        );
+      final service = ChatsService(refreshing(sync), now: () => now);
+
+      await check(service.refresh()).throws<TailscaleRouteRefused>();
+
+      sync.refusing = const TailscaleRouteRefused(TailscaleRefusalReason.off);
+      await service.refresh();
     });
 
     test('with no account to sync, pulls nothing and answers the list as '

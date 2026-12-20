@@ -1,3 +1,4 @@
+import Combine
 import ConduitProtocol
 import ConduitStrings
 import XCTest
@@ -42,5 +43,31 @@ final class AlwaysRefusalTests: XCTestCase {
     host.refuse(Methods.FoldersRename.self)
     await model.renameFolder("k", to: "Knots")
     XCTAssertEqual(model.failure, .refused(.notConnected))
+  }
+
+  func testAChatSearchThatFailsAgainForAnotherReasonIsDrawnAgain() async {
+    let host = FakeHost()
+    let clock = FakeClock()
+    host.answer(
+      Methods.ChatsList.self,
+      ChatList(chats: [], hasMore: false, archivedCount: 0, folders: [], foldersEnabled: false))
+    let model = ChatListModel(client: host, shown: DrawerShown(), wait: clock.wait)
+    func search(_ text: String) async {
+      model.search(text)
+      for _ in 0..<50 { await Task.yield() }
+      clock.advance()
+      for _ in 0..<50 { await Task.yield() }
+    }
+    host.fail(Methods.ChatsSearch.self, .daemonUnavailable)
+    await search("tide")
+    XCTAssertEqual(model.searchState, .failed)
+
+    var redrawn: [Set<String>] = []
+    let watching = model.$sections.dropFirst().sink { _ in redrawn.append(model.changedRows) }
+    host.refuse(Methods.ChatsSearch.self)
+    await search("tides")
+    XCTAssertEqual(model.searchFailedWords, model.strings.tailscaleAlwaysNotConnected)
+    XCTAssertEqual(redrawn, [["search:status"]])
+    watching.cancel()
   }
 }
