@@ -154,6 +154,28 @@ void main() {
     await thenRefreshAndSwitchToB(process);
   });
 
+  test('a sign-out of A holding no token of A\'s, whose marker cannot be '
+      'written, never sends B\'s token anywhere when the user switches to B '
+      'meanwhile', () async {
+    PreferencesStore.debugOverride(_FenceWritesFail());
+    await device.twoAccounts();
+    device.clientless = true;
+    final process = await device.start();
+    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+      await device.secure.delete(key: key);
+    }
+    device.server.answer.complete();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    await process.auth.switchToAccount('b');
+    renewal.release.complete();
+    await signingOut;
+
+    check(device.server.requests.where((r) => r.token == tokenB)).isEmpty();
+  });
+
   test('a switch while a renewal is waited for, then a delete failing: every '
       'account is signed out, the marker kept, and the server still told, '
       'with A\'s proxy cookie', () async {
@@ -891,4 +913,15 @@ void main() {
     check(after.status).not((it) => it.equals(AuthStatus.authenticated));
     await device.checkSignedOut('a', tokenA);
   });
+}
+
+/// Preferences that refuse the incomplete sign-out marker every time.
+final class _FenceWritesFail extends InMemoryKeyValueStore {
+  @override
+  Future<bool> setBool(String key, bool value) {
+    if (key == PreferenceKeys.incompleteLogoutFence) {
+      throw StateError('preferences unavailable');
+    }
+    return super.setBool(key, value);
+  }
 }

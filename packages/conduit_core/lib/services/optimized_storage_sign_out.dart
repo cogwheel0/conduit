@@ -105,8 +105,10 @@ extension _SignOutSession on OptimizedStorageService {
 
         // What a wipe that goes first ends at the server: the newest token
         // of that session, the live slot's when renewed since it was
-        // captured (Open WebUI 0.14.2), or the live slot's when nothing else
-        // is known.
+        // captured (Open WebUI 0.14.2). With none of its own known, the live
+        // slot's only while storage still counts this account as the one in
+        // use: after a switch the live slot is another account's, and its
+        // token must never go to this account's server.
         Future<String?> newestHeld() async {
           final held = await heldById();
           String? live;
@@ -115,7 +117,9 @@ extension _SignOutSession on OptimizedStorageService {
               bypassReadSuppression: true,
             );
           } catch (_) {}
-          return held == null ? live : latestOfSession(held, live);
+          if (held != null) return latestOfSession(held, live);
+          final inUse = _rawStoredActiveServerId(bypassReadSuppression: true);
+          return accountId == null || accountId == inUse ? live : null;
         }
 
         final unfinishedBefore = markerFound?.call() ?? false;
