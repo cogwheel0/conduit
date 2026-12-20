@@ -209,6 +209,58 @@ void main() {
     });
   });
 
+  test('two holds of one account overlapping: the later one let go after '
+      'its wait ran out, a renewal still waits for the earlier one', () {
+    fakeAsync((async) {
+      final server = FakeOpenWebUiSessions();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://a.example',
+        ),
+        workerManager: WorkerManager(),
+      )..dio.httpClientAdapter = server;
+      final renewer = OpenWebUiSessionRenewer(
+        OpenWebUiSessionRequests(
+          SecureCredentialStorage(instance: InMemorySecureKeyValueStore()),
+        ),
+      );
+      void Function()? first;
+      void Function()? second;
+      var renewalSettled = false;
+      renewer.holdRenewalsOf(['a']).then((release) => first = release);
+      async.flushMicrotasks();
+      renewer.holdRenewalsOf(['a']).then((release) => second = release);
+      async.elapse(OpenWebUiSessionRenewer.holdWaitLimit);
+      check(because: 'its wait for the first ran out', second).isNotNull();
+
+      renewer
+          .renew(
+            accountId: 'a',
+            api: api,
+            session: const OpenWebUiNativeSession(
+              refreshToken: 'refresh-a',
+              sessionId: 'session-a',
+              userId: 'user-a',
+            ),
+          )
+          .then((_) {}, onError: (Object _) {})
+          .whenComplete(() => renewalSettled = true);
+      second!();
+      async.elapse(const Duration(seconds: 1));
+      check(server.requests).isEmpty();
+      check(renewalSettled).isFalse();
+
+      first!();
+      async.elapse(const Duration(seconds: 1));
+      check(renewalSettled).isTrue();
+      check(server.requests).deepEquals([
+        'POST /api/v1/auths/sessions/refresh',
+      ]);
+    });
+  });
+
   test(
     'a request record goes once no saved sign-in holds its refresh '
     'token: the live sign-in\'s and an account\'s vaulted one stay',

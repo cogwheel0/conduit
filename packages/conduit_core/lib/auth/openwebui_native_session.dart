@@ -306,8 +306,14 @@ class OpenWebUiSessionRenewer {
   /// Renewals in flight, by account, for a hold to wait for.
   final Map<String, Future<void>> _runningFor = {};
 
-  /// Holds taken ([holdRenewalsOf]), by account.
-  final Map<String, Future<void>> _holds = {};
+  /// Holds taken ([holdRenewalsOf]) and not yet let go, by account: each
+  /// one counts, however they overlap.
+  final Map<String, Set<Future<void>>> _holds = {};
+
+  Future<void>? _heldBy(String accountId) {
+    final held = _holds[accountId];
+    return held == null ? null : Future.wait(held);
+  }
 
   /// [stillOwned] is asked once a hold this renewal waited out has gone:
   /// what the hold was for (a sign-out, a removal, a switch) may have taken
@@ -370,15 +376,15 @@ class OpenWebUiSessionRenewer {
   ) async {
     var waited = false;
     for (;;) {
-      for (var held = _holds[accountId]; held != null;) {
+      for (var held = _heldBy(accountId); held != null;) {
         waited = true;
         await held;
-        held = _holds[accountId];
+        held = _heldBy(accountId);
       }
       if (!waited || stillOwned == null) break;
       if (!await stillOwned()) throw const OpenWebUiRenewalWithdrawn();
       // Asking waited: a hold taken meanwhile is waited out, and asked after.
-      if (_holds[accountId] == null) break;
+      if (_heldBy(accountId) == null) break;
     }
     final work = _renew(accountId, api, session, stillOwned);
     final settled = work.then<void>(
@@ -403,18 +409,21 @@ class OpenWebUiSessionRenewer {
     final ids = accountIds.toSet();
     final released = Completer<void>();
     final before = <Future<void>>[
-      for (final id in ids) ?_holds[id],
+      for (final id in ids) ...?_holds[id],
       for (final id in ids) ?_runningFor[id],
     ];
     for (final id in ids) {
-      _holds[id] = released.future;
+      (_holds[id] ??= {}).add(released.future);
     }
     await Future.wait(before).timeout(holdWaitLimit, onTimeout: () => []);
     return () {
       if (released.isCompleted) return;
       released.complete();
       for (final id in ids) {
-        if (identical(_holds[id], released.future)) _holds.remove(id);
+        final held = _holds[id];
+        if (held != null && held.remove(released.future) && held.isEmpty) {
+          _holds.remove(id);
+        }
       }
     };
   }
