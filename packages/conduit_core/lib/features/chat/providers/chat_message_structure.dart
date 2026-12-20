@@ -181,13 +181,18 @@ class _CitationInputs {
   int get hashCode => messages.length.hashCode;
 }
 
-bool _messagesAreStreaming(List<ChatMessage> messages) {
+bool _messagesAreStreaming(
+  List<ChatMessage> messages, [
+  Set<String> queued = const {},
+]) {
   // The answers of one multi-model turn sit side by side at the end of the
   // list, so the chat is streaming while ANY of them is, not just the last.
+  // One waiting in the queue keeps its placeholder streaming until it is
+  // sent, and nothing answers it meanwhile.
   for (var index = messages.length - 1; index >= 0; index -= 1) {
     final message = messages[index];
     if (message.role != 'assistant') return false;
-    if (message.isStreaming) return true;
+    if (message.isStreaming && !queued.contains(message.id)) return true;
   }
   return false;
 }
@@ -199,7 +204,16 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
 final isChatStreamingProvider = Provider<bool>(_isChatStreaming);
 
 bool _isChatStreaming(Ref ref) {
-  return ref.watch(chatMessagesProvider.select(_messagesAreStreaming));
+  final queued = ref.watch(
+    queuedCompletionInfoByMessageProvider.select(
+      (infos) => infos.value?.keys.toSet() ?? const <String>{},
+    ),
+  );
+  return ref.watch(
+    chatMessagesProvider.select(
+      (messages) => _messagesAreStreaming(messages, queued),
+    ),
+  );
 }
 
 /// Whether the newest reply streaming at the end of [messages], the one Stop
@@ -361,7 +375,11 @@ final shouldProtectLocalStreamingStateProvider = Provider<bool>(
 );
 
 bool _shouldProtectLocalStreamingState(Ref ref) {
-  final isStreaming = ref.watch(isChatStreamingProvider);
+  // An answer waiting in the queue is not streaming, but its placeholder is
+  // still only local: a refresh from the server must not replace it.
+  final isStreaming = ref.watch(
+    chatMessagesProvider.select(_messagesAreStreaming),
+  );
   if (isStreaming) {
     return true;
   }
