@@ -124,8 +124,9 @@ enum TerminalPhonePortOpening {
 /// | Direct terminal on another host           | preview | preview  |
 /// | Direct terminal on an Open WebUI host     | preview | C / -!   |
 ///
-/// C: the Computer page with a browser (listed, for a terminal made per
-/// chat); -!: listed, with the no-browser line; -: listed. The Computer page shows a picture of the page, which
+/// C: the Computer page with a browser; -!: listed, with the no-browser
+/// line; -: listed. A terminal made per chat is listed (-) wherever C or -!
+/// would be. The Computer page shows a picture of the page, which
 /// runs in the machine's own browser and so never in the app's web view.
 TerminalPhonePortOpening terminalPhonePortOpening({
   required bool isDirect,
@@ -146,10 +147,11 @@ TerminalPhonePortOpening terminalPhonePortOpening({
   );
   if (routes.isNotEmpty) return TerminalPhonePortOpening.preview;
   if (!isDirect && !liveFeatures) return TerminalPhonePortOpening.listed;
-  if (!browserFeature) return TerminalPhonePortOpening.noBrowser;
-  return perChat
-      ? TerminalPhonePortOpening.listed
-      : TerminalPhonePortOpening.computer;
+  // Listed, without the line, whatever its browser: that is not why.
+  if (perChat) return TerminalPhonePortOpening.listed;
+  return browserFeature
+      ? TerminalPhonePortOpening.computer
+      : TerminalPhonePortOpening.noBrowser;
 }
 
 /// What a listening port of a terminal opens in on the Mac.
