@@ -9245,6 +9245,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "parentGone": false
 }''',
 
+  'queuedCompletionAlwaysRefused': r'''
+{
+  "failed": false,
+  "offline": true,
+  "reasoningEffortRejected": false,
+  "parentGone": false,
+  "alwaysRefused": "off"
+}''',
+
   'chatTask': r'''
 {
   "id": "3",

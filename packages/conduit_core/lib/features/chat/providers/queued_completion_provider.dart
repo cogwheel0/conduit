@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -446,7 +447,8 @@ _queuedCompletionDisplayEntries(
   }
 }
 
-/// A pending op that genuinely waits: offline-deferred, stalled across
+/// A pending op that genuinely waits: offline-deferred, held until
+/// Tailscale connects ([isTailscaleHeld]), stalled across
 /// [_queuedCompletionStallAttempts] attempts, or tried and failed with the
 /// connection gone since ([queuedCompletionDisplayOf]). One being sent right
 /// now is not waiting, whatever its history: Retry and Cancel only reach a
@@ -454,6 +456,7 @@ _queuedCompletionDisplayEntries(
 bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
     op.status == OutboxStatus.pending &&
     (op.lastError == 'offline' ||
+        isTailscaleHeld(op.lastError) ||
         op.attempts >= _queuedCompletionStallAttempts ||
         (!isOnline && op.attempts > 0));
 

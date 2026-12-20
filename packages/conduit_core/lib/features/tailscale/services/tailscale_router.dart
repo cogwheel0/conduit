@@ -261,6 +261,20 @@ final class TailscaleRouter {
     _peerAddresses = const <String>{};
   }
 
+  /// Why a request to [uri] naming [routing] is refused now, when that is
+  /// its server being set to Always while the node is not ready: what a
+  /// screen says instead of waiting for the server. Null when it is not
+  /// refused, or refused for anything else (a tailnet address set to
+  /// Automatic, a refusal still pending).
+  TailscaleRefusalReason? alwaysRefusalFor(
+    Uri uri, {
+    ServerTailscaleRouting? routing,
+  }) => switch (decide(uri, explicitOverride: routing, waited: false)) {
+    TailscaleRefusedRoute(:final reason, always: true, pending: false) =>
+      reason,
+    _ => null,
+  };
+
   /// Decides whether [uri] goes direct, through the loopback `tsnet` proxy,
   /// or nowhere. An [explicitOverride] of Always or Direct only is the asking
   /// connection's own route. Automatic follows the route saved for the
