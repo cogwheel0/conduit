@@ -8,11 +8,12 @@ import 'dart:math' as math;
 /// * percent-escapes, as `Uri` writes a host's non-ASCII bytes, decoded;
 /// * brackets around an IPv6 literal dropped, and its zone (`%en0`, `%25en0`
 ///   in a URI) dropped: it names a link, not another address;
-/// * lowercased, and trailing dots dropped;
+/// * lowercased, and a name's trailing dots dropped;
 /// * an IP address in its canonical text: IPv6 compressed (RFC 5952), an
 ///   IPv4-mapped IPv6 address (`::ffff:100.64.1.5`) as its IPv4 address, and
 ///   IPv4 read as web views and the system resolver read it (`10.1`,
-///   `0x7f.1` and `010.0.0.1` are `10.0.0.1`, `127.0.0.1` and `8.0.0.1`);
+///   `0x7f.1` and `010.0.0.1` are `10.0.0.1`, `127.0.0.1` and `8.0.0.1`),
+///   with at most one trailing dot (`10.1.` is `10.0.0.1`, `10.1..` a name);
 /// * any other name label by label, a non-ASCII label as its punycode
 ///   A-label (`bücher` → `xn--bcher-kva`, RFC 3492). Nothing else of IDNA
 ///   is applied: no Unicode normalisation, no width or `ß` folding.
@@ -33,12 +34,15 @@ String tailscaleHostKey(String raw) {
   final zone = host.indexOf('%');
   if (zone >= 0 && host.contains(':')) host = host.substring(0, zone);
   host = host.toLowerCase();
-  while (host.endsWith('.')) {
-    host = host.substring(0, host.length - 1);
+  var name = host;
+  while (name.endsWith('.')) {
+    name = name.substring(0, name.length - 1);
   }
-  final bytes = tailscaleAddressBytes(host);
+  // IPv4 is read with its own trailing dot, as the URL Standard reads it:
+  // `1.2.3.` is an address, `1.2.3..` a name.
+  final bytes = tailscaleAddressBytes(host.contains(':') ? name : host);
   if (bytes != null) return tailscaleAddressText(bytes);
-  return host.split('.').map(_asciiLabel).join('.');
+  return name.split('.').map(_asciiLabel).join('.');
 }
 
 /// [host]'s address bytes (4 or 16) when it is an IPv4 or IPv6 address,

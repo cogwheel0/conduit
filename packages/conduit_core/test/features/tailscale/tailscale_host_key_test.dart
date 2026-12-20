@@ -30,6 +30,10 @@ void main() {
     '1.2.3': '1.2.0.3',
     '10.1': '10.0.0.1',
     '10.1.': '10.0.0.1',
+    // Only one trailing dot is dropped before IPv4 is read: with two, it is
+    // a name, whose trailing dots go as any name's do.
+    '10.1..': '10.1',
+    '1.2.3..': '1.2.3',
     '0x7f.1': '127.0.0.1',
     '0X64.0x40.0.1': '100.64.0.1',
     '010.0.0.1': '8.0.0.1',
