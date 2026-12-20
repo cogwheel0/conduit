@@ -136,12 +136,18 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
     data: {'surface': widget.connection.surface.name, ...?data},
   );
 
-  /// What the viewer page reports of its stream; page states (titles and
-  /// addresses), pointer and audio reports are left out.
+  /// What the viewer page reports of its stream, by the statuses it has:
+  /// page states (titles and addresses), pointer and audio reports, and
+  /// anything else the page might send, are left out.
   void _logStatus(Map<String, dynamic> message) {
     final status = message['status'];
-    if (status is! String ||
-        const {'state', 'pointer', 'audio'}.contains(status)) {
+    if (!const {
+      'connecting',
+      'live',
+      'reconnecting',
+      'lost',
+      'unavailable',
+    }.contains(status)) {
       return;
     }
     _log('viewer-$status', {
