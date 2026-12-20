@@ -11,7 +11,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatErrorContentForException;
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
@@ -87,6 +88,69 @@ void main() {
       }
     });
   }
+
+  // #1864: one call's requests can be under way together; a request that
+  // goes out to one address is no answer about another's refusal.
+  test('a refusal stands until a request to its own address goes out', () {
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      )
+      ..setServerOverrides([
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ]);
+    final witness = TailscaleRefusalWitness();
+    runZoned(() {
+      check(
+        () => router.findProxyForUri(Uri.parse('https://ai.internal.lan/api')),
+      ).throws<TailscaleRouteRefused>();
+      router.findProxyForUri(Uri.parse('https://notes.example.com/api'));
+      check(witnessedRefusal()).isNotNull();
+
+      router.findProxyForUri(
+        Uri.parse('https://ai.internal.lan/api/chats'),
+        explicitOverride: ServerTailscaleRouting.never,
+      );
+      check(witnessedRefusal()).isNull();
+    }, zoneValues: {tailscaleRefusalWitnessKey: witness});
+  });
+
+  // A call that met an Automatic refusal, then one of a server set to
+  // Always, says why: the Always one is what it reports.
+  test('a call reports a standing refusal of a server set to Always first, '
+      'even at an address an Automatic request was refused at', () {
+    for (final always in [
+      'https://ai.internal.lan/api',
+      'https://100.64.1.20/chats',
+    ]) {
+      final witness = TailscaleRefusalWitness();
+      runZoned(() {
+        witnessed(
+          TailscaleRouteRefused(
+            TailscaleRefusalReason.needsLogin,
+            uri: Uri.parse('https://100.64.1.20/api'),
+          ),
+        );
+        witnessed(
+          TailscaleRouteRefused(
+            TailscaleRefusalReason.needsLogin,
+            always: true,
+            uri: Uri.parse(always),
+          ),
+        );
+      }, zoneValues: {tailscaleRefusalWitnessKey: witness});
+      check(
+        because: always,
+        witness.refusal,
+      ).isNotNull().has((it) => it.always, 'always').isTrue();
+    }
+  });
 
   group('a check that words its own failures', () {
     const always = TailscaleRouteRefused(
