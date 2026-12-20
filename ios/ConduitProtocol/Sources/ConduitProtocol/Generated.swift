@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-b794f4621558"
+public let protocolVersion = "wire-53d9f00b5ffd"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14574,19 +14574,28 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// the chat (deleted here or elsewhere): sent again it would be refused
   /// again, so only Remove is offered.
   public var parentGone: Bool
+  /// Why it waits, when that is its server being set to always use
+  /// Tailscale while Tailscale is not connected: the refusal's `reason`
+  /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+  /// `net.tailscaleNotConnected` names it. A screen then says that instead
+  /// of waiting for the server to be reachable. Null otherwise, and while
+  /// the refusal is still pending (the node starting).
+  public var alwaysRefused: String?
 
   public init(
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
     reasoningEffortRejected: Bool = false,
-    parentGone: Bool = false
+    parentGone: Bool = false,
+    alwaysRefused: String? = nil
   ) {
     self.failed = failed
     self.offline = offline
     self.error = error
     self.reasoningEffortRejected = reasoningEffortRejected
     self.parentGone = parentGone
+    self.alwaysRefused = alwaysRefused
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14595,6 +14604,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case error
     case reasoningEffortRejected
     case parentGone
+    case alwaysRefused
   }
 
   public init(from decoder: Decoder) throws {
@@ -14604,6 +14614,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
     self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
+    self.alwaysRefused = try container.decodeIfPresent(String.self, forKey: .alwaysRefused)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14613,6 +14624,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
     try container.encode(self.parentGone, forKey: .parentGone)
+    try container.encodeIfPresent(self.alwaysRefused, forKey: .alwaysRefused)
   }
 }
 

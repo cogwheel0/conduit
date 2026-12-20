@@ -41,7 +41,7 @@ import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart'
     show HermesCadenceKind;
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_validation.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show alwaysRefusalIn, refusingAlways;
+    show TailscaleRouteRefused, alwaysRefusalIn, refusingAlways;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -83,8 +83,7 @@ final class HermesAdminService {
     DaemonHermesDashboardCookies? dashboardCookies,
   }) : _events = events,
        _dashboardCookies = dashboardCookies {
-    // A connection switch leaves nothing of the previous one's jobs to
-    // settle.
+    // A connection switch leaves nothing of the previous one's jobs to settle.
     _serviceWatch = _container.listen<HermesBackendService?>(
       hermesApiServiceProvider,
       (previous, next) {
@@ -117,10 +116,9 @@ final class HermesAdminService {
   /// The daemon's name for the connection in use now.
   String? get _connection => hermes?.connection.current;
 
-  /// What a request is made under: the connection's name and the
-  /// configuration in use, read together once, before any wait. A request
-  /// naming another connection (its `connection`; none from an older
-  /// window) is refused.
+  /// What a request is made under: the connection's name and the configuration
+  /// in use, read together once, before any wait. A request naming another
+  /// connection (its `connection`; none from an older window) is refused.
   _Scope _enter([String? asked]) {
     hermes?.connection.require(asked);
     return (
@@ -161,15 +159,20 @@ final class HermesAdminService {
   }
 
   /// The jobs read again after a change that was made: a read that fails
-  /// says so (`listFailed`, with [saved] still naming what the change
-  /// wrote) rather than turning the change into an error. Another
-  /// connection in use meanwhile is still refused.
+  /// says so (`listFailed`, with [saved] and the notices the change queued)
+  /// rather than turning the change into an error. Another connection in
+  /// use meanwhile is still refused.
   Future<HermesJobs> _jobsAfter({String? saved}) async {
+    final scope = _enter();
     try {
       return (await jobs()).copyWith(savedId: saved);
-    } on RpcError catch (error) {
-      if (error.code == ConduitErrorCodes.sessionExpired) rethrow;
-      return HermesJobs(savedId: saved, listFailed: true);
+    } on Object catch (error) {
+      if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
+      if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
+      _check(scope);
+      final notices = List<HermesJobNotice>.of(_notices);
+      _notices.clear();
+      return HermesJobs(savedId: saved, listFailed: true, notices: notices);
     }
   }
 
@@ -638,8 +641,7 @@ final class HermesAdminService {
   // ---------------------------------------------------------------------------
 
   /// Turns toolset [toggle] on or off for new sessions, as the phone's
-  /// switch does, on the connection it names; answers the catalog read
-  /// again.
+  /// switch does, on the connection it names; answers the catalog read again.
   Future<HermesCatalog> setToolset(HermesToolsetToggle toggle) =>
       _change(toggle.connection, (scope) async {
         final service = _gatewayService();
@@ -1102,21 +1104,21 @@ final class HermesAdminService {
   Future<HermesJobs> jobs() => _bound(null, (scope) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const HermesJobs();
-    // A failed read is asked again, once, so a refusal is this call's to say.
+    // A failed read is asked again once; a quiet one refused for Always throws.
     final read = _container.read(hermesJobsProvider);
     if (read.hasError && !read.hasValue && !read.isLoading) {
       _container.invalidate(hermesJobsProvider);
     }
-    final current = _container.read(hermesJobsProvider).value;
-    final quiet = current == null ? null : await _jobs.refreshQuietly();
+    final quiet = _container.read(hermesJobsProvider).value == null
+        ? null
+        : await refusingAlways(_jobs.refreshQuietly);
     final List<HermesJob> list =
         quiet ??
         await readSettled<List<HermesJob>>(
           _container,
           hermesJobsProvider.future,
         );
-    // What the list settles (Stops) and says once (notices) is this
-    // connection's.
+    // Stops settled and notices said are this connection's.
     _check(scope);
     _settleStops(list);
     final capabilities = await readSettled(
@@ -1252,8 +1254,7 @@ final class HermesAdminService {
     final prompt = edit.prompt.trim();
     final schedule = edit.schedule.trim();
     final typed = edit.name?.trim() ?? '';
-    // An unnamed job is named after its prompt, as before names were
-    // asked for.
+    // An unnamed job is named after its prompt, as before names were asked for.
     final name = typed.isNotEmpty
         ? typed
         : HermesJob(id: '-', prompt: prompt, schedule: '').displayName;
@@ -1498,9 +1499,8 @@ final class HermesAdminService {
   // Catalog
   // ---------------------------------------------------------------------------
 
-  /// The agent's skills and toolsets, and the `/` commands a Hermes chat
-  /// offers (the phone's skill prompts: none when the server says it has
-  /// no skills).
+  /// The agent's skills and toolsets, and the `/` commands a Hermes chat offers
+  /// (the phone's skill prompts: none when the server says it has no skills).
   Future<HermesCatalog> catalog() => _bound(null, (scope) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const HermesCatalog();

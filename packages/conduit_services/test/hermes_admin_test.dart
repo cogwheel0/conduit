@@ -483,6 +483,171 @@ void main() {
     },
   );
 
+  test('a quiet jobs read refused for a connection set to Always says so, '
+      'to each read sharing it, while one that fails otherwise keeps the '
+      'list, and a job run before it is still answered', () async {
+    // The node's proxy, forwarding plain HTTP as a proxy is asked for it.
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    // While set, the node goes once a job's run has been answered.
+    var goesAfterRun = false;
+    final upstream = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..autoUncompress = false;
+    addTearDown(() async {
+      upstream.close(force: true);
+      await proxy.close(force: true);
+    });
+    proxy.listen((request) async {
+      final out = await upstream.openUrl(request.method, request.uri);
+      request.headers.forEach((name, values) {
+        if (name == 'host' || name.startsWith('proxy-')) return;
+        for (final value in values) {
+          out.headers.add(name, value);
+        }
+      });
+      await out.addStream(request);
+      final answer = await out.close();
+      if (goesAfterRun && request.uri.path.endsWith('/run')) {
+        TailscaleRouter.instance.updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      }
+      request.response.statusCode = answer.statusCode;
+      answer.headers.forEach((name, values) {
+        if (name == 'transfer-encoding') return;
+        for (final value in values) {
+          request.response.headers.add(name, value);
+        }
+      });
+      await request.response.addStream(answer);
+      await request.response.close();
+    });
+    final router = TailscaleRouter.instance;
+    addTearDown(router.reset);
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: proxy.port,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+      ),
+    );
+    await admin.saveConnection(
+      apiServer(first).copyWith(name: 'Home', tailscaleRouting: 'always'),
+    );
+    first.jobs['j-home'] = <String, dynamic>{
+      'id': 'j-home',
+      'name': 'Morning watering',
+      'prompt': 'Water the seedlings',
+      'schedule': '0 7 * * *',
+      'enabled': true,
+    };
+    expect((await admin.jobs()).jobs, hasLength(1));
+
+    first.refuseJobList = true;
+    expect((await admin.jobs()).jobs, hasLength(1));
+    first.refuseJobList = false;
+
+    final refused = throwsA(
+      isA<RpcError>()
+          .having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.tailscaleNotConnected,
+          )
+          .having((e) => e.args['routing'], 'routing', 'always'),
+    );
+    final connected = TailscaleStatus(
+      state: TailscaleConnectionState.connected,
+      proxyPort: proxy.port,
+      proxyUsername: 'u',
+      proxyPassword: 'p',
+    );
+    final on = (await admin.connections()).connection;
+
+    // The node goes: the next quiet read is refused, the list still held.
+    router.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    await expectLater(withTailscaleRefusals(admin.jobs), refused);
+
+    // Reads that overlap share one request; each says why it failed.
+    await Future.wait([
+      expectLater(withTailscaleRefusals(admin.jobs), refused, reason: 'first'),
+      expectLater(withTailscaleRefusals(admin.jobs), refused, reason: 'joined'),
+    ]);
+
+    // A run that was made is answered as made, its list not read after.
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: connected,
+    );
+    goesAfterRun = true;
+    final ran = await withTailscaleRefusals(
+      () => admin.runJob('j-home', connection: on),
+    );
+    goesAfterRun = false;
+    expect(first.jobs['j-home']!['last_status'], 'ok', reason: 'it ran');
+    expect(ran.listFailed, isTrue);
+
+    // What a Stop found needs no list: it is said though the list is not.
+    final stopped = await withTailscaleRefusals(
+      () => admin.stopJob('j-home', connection: on),
+    );
+    expect(stopped.listFailed, isTrue);
+    expect(stopped.notices.map((n) => (n.jobId, n.kind)), [
+      ('j-home', 'stopUnsupported'),
+    ]);
+  });
+
+  test('a change whose list fails after another connection came into use '
+      'leaves that connection its notices', () async {
+    await saveHome();
+    final home = (await admin.connections()).connection;
+    first.jobs['j-home'] = <String, dynamic>{
+      'id': 'j-home',
+      'name': 'Morning watering',
+      'prompt': 'Water the seedlings',
+      'schedule': '0 7 * * *',
+      'enabled': true,
+    };
+    await admin.jobs();
+    // Home's change is made; the list after it is still out.
+    first.holdJobList = Completer<void>();
+    final toggled = admin.setJobEnabled(
+      HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+    );
+    await first.jobListAsked.future;
+
+    await admin.activate((await saveSecond('Studio')).id);
+    final studio = (await admin.connections()).connection;
+    second.jobs['j-studio'] = <String, dynamic>{
+      'id': 'j-studio',
+      'name': 'Kiln check',
+      'prompt': 'Check the kiln',
+      'schedule': '0 9 * * *',
+      'enabled': true,
+    };
+    // Home's read goes on to Studio's first list, which will fail.
+    second
+      ..holdJobList = Completer<void>()
+      ..refuseJobList = true;
+    first.holdJobList!.complete();
+    await second.jobListAsked.future;
+    // A Stop on Studio queues its notice, and waits on that list too.
+    final stopped = admin.stopJob('j-studio', connection: studio);
+    await pumpEventQueue();
+
+    second.holdJobList!.complete();
+    await expectLater(toggled, throwsA(isA<RpcError>()));
+    expect((await stopped).notices.map((n) => (n.jobId, n.kind)), [
+      ('j-studio', 'stopUnsupported'),
+    ]);
+  });
+
   test('a Hermes settings change that names no connection is refused, and '
       'nothing of it reaches the server', () async {
     await saveHome();

@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
@@ -696,6 +698,25 @@ void main() {
         ),
       ),
       const QueuedCompletionDto(offline: true),
+    );
+    // Held until Tailscale connects: the hold is the outbox's own mark, not
+    // a server's words, and the reason is said instead.
+    expect(
+      queuedCompletionDto(
+        QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.pending,
+          isOffline: false,
+          lastError: tailscaleHeldError(
+            const TailscaleRouteRefused(
+              TailscaleRefusalReason.off,
+              always: true,
+            ),
+          ),
+        ),
+        alwaysRefused: 'off',
+      ),
+      const QueuedCompletionDto(alwaysRefused: 'off'),
     );
   });
 

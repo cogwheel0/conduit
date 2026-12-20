@@ -4279,13 +4279,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final removed = await _actOn(session)
           .read(queuedCompletionActionsProvider)
           .cancel(info);
-      _queuedCompletions?.followed(session.chatId ?? ref.chatId, ref.messageId);
-      // Removed before its hand-off was seen: the send waiting for it ends.
-      final pending = session.pending;
-      if (pending != null &&
-          !pending.started.isCompleted &&
-          pending.assistantMessageId == ref.messageId) {
-        _endQueuedBeforeStart(session, pending, ref.messageId);
+      // Nothing removed: the drain took the answer first, and it goes out as
+      // the queued turn still followed.
+      if (removed > 0) {
+        _queuedCompletions?.followed(
+          session.chatId ?? ref.chatId,
+          ref.messageId,
+        );
+        // Removed before its hand-off was seen: the send waiting for it ends.
+        final pending = session.pending;
+        if (pending != null &&
+            !pending.started.isCompleted &&
+            pending.assistantMessageId == ref.messageId) {
+          _endQueuedBeforeStart(session, pending, ref.messageId);
+        }
       }
       _announce(session.chatId ?? ref.chatId);
       return OkResult(ok: removed > 0);
