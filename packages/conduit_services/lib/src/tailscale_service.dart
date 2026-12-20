@@ -159,7 +159,7 @@ final class TailscaleService {
         ],
         excludedDomains: [
           ...router.webViewExcludedDomains(alsoAlways: always),
-          if (draftDirect) draftHost!,
+          if (draftDirect) draftHost,
         ],
       );
     }
@@ -189,7 +189,7 @@ final class TailscaleService {
     // Always wins over this device, the control server and a Direct only
     // server, as requests do.
     excluded.removeWhere(shields);
-    if (draftDirect) excluded.add(draftHost!);
+    if (draftDirect) excluded.add(draftHost);
 
     final matchDomains = <String>{'.ts.net'};
     final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';
