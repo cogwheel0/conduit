@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/terminal_models.dart';
+import '../services/computer_service.dart';
 import '../services/terminal_port_preview.dart';
 import '../services/terminal_service.dart';
 import 'terminal_change_notifier.dart';
@@ -515,31 +516,65 @@ class TerminalBrowserController with TerminalChangeNotifier {
     );
   }
 
-  /// Whether the app shows the selected terminal's ports in its own web
-  /// view; otherwise they are listed only ([terminalPreviewRoutes]).
-  bool get canOpenPorts {
+  /// Whether the app shows the selected terminal's ports, in its own web
+  /// view or the Computer page; otherwise they are listed only
+  /// ([terminalPhonePortOpening]).
+  bool get canOpenPorts => switch (_opening) {
+    TerminalPhonePortOpening.preview ||
+    TerminalPhonePortOpening.computer => true,
+    _ => false,
+  };
+
+  /// Whether the selected terminal's ports are listed only because its
+  /// machine has no browser, which the list then says.
+  bool get portsNoBrowser => _opening == TerminalPhonePortOpening.noBrowser;
+
+  TerminalPhonePortOpening? get _opening {
     final server = _selectedServer;
-    return server != null && _routes(server).isNotEmpty;
+    if (server == null) return null;
+    final (:isDirect, :onOpenWebUiHost, :browserFeature) = _portFacts(server);
+    return terminalPhonePortOpening(
+      isDirect: isDirect,
+      sharesAppStore: _platformGateway.previewSharesAppStore,
+      onOpenWebUiHost: onOpenWebUiHost,
+      liveFeatures: _gateway.systemTerminalLiveFeatures,
+      browserFrames: _gateway.systemTerminalBrowserFrames,
+      browserFeature: browserFeature,
+      perChat: server.requiresSavedChatContext,
+    );
   }
 
-  Set<TerminalPreviewRoute> _routes(TerminalServerInfo server) =>
-      terminalPreviewRoutes(
-        isDirect: server.isDirect,
-        sharesAppStore: _platformGateway.previewSharesAppStore,
-        onOpenWebUiHost: _gateway.openWebUiHosts.contains(
-          server.baseUrl.host.toLowerCase(),
-        ),
-        liveFeatures: _gateway.systemTerminalLiveFeatures,
-        browserFrames: _gateway.systemTerminalBrowserFrames,
-        browserFeature:
-            _featuresFor(server, _gateway.sessionScopeId)?.browser == true,
-      );
+  ({bool isDirect, bool onOpenWebUiHost, bool browserFeature}) _portFacts(
+    TerminalServerInfo server,
+  ) => (
+    isDirect: server.isDirect,
+    onOpenWebUiHost: _gateway.openWebUiHosts.contains(
+      server.baseUrl.host.toLowerCase(),
+    ),
+    browserFeature:
+        _featuresFor(server, _gateway.sessionScopeId)?.browser == true,
+  );
 
-  /// Shows [port] in the app's preview, by the routes the terminal allows
-  /// ([terminalPreviewRoutes]): a browser session first where it may open
-  /// one, and the port proxy where that is allowed too. The proxy needs the
-  /// terminal's credential, Open WebUI's token or a direct terminal's key,
-  /// which goes only with the page loads the app makes.
+  Set<TerminalPreviewRoute> _routes(TerminalServerInfo server) {
+    final (:isDirect, :onOpenWebUiHost, :browserFeature) = _portFacts(server);
+    return terminalPreviewRoutes(
+      isDirect: isDirect,
+      sharesAppStore: _platformGateway.previewSharesAppStore,
+      onOpenWebUiHost: onOpenWebUiHost,
+      liveFeatures: _gateway.systemTerminalLiveFeatures,
+      browserFrames: _gateway.systemTerminalBrowserFrames,
+      browserFeature: browserFeature,
+    );
+  }
+
+  /// Shows [port] where the terminal allows ([terminalPhonePortOpening]):
+  /// in the Computer page, on a tab of the machine's own browser outside any
+  /// chat (no chat's response is in its way, as on the Mac); or in the app's
+  /// preview, by the routes the terminal allows ([terminalPreviewRoutes]):
+  /// a browser session first where it may open one, and the port proxy
+  /// where that is allowed too. The proxy needs the terminal's credential,
+  /// Open WebUI's token or a direct terminal's key, which goes only with the
+  /// page loads the app makes.
   Future<void> openPort(TerminalListeningPort port) async {
     if (_disposed) {
       return;
@@ -549,12 +584,22 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (service == null || server == null) {
       return;
     }
+    final sessionScopeId = _gateway.sessionScopeId;
+    if (_opening == TerminalPhonePortOpening.computer) {
+      final shown = await _platformGateway.openComputerPort(
+        TerminalComputerPort(
+          service: ComputerService(service, server, terminalPageScopeId),
+          port: port.port,
+        ),
+      );
+      if (!shown) _onFailure(TerminalBrowserFailure.openPort);
+      return;
+    }
     final routes = _routes(server);
     if (routes.isEmpty) {
       return;
     }
 
-    final sessionScopeId = _gateway.sessionScopeId;
     final preview = TerminalPortPreview(
       port: port.port,
       terminalBaseUri: server.baseUrl,

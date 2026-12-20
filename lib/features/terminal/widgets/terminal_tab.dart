@@ -7,8 +7,11 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_page_route.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
+import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/terminal/models/computer_models.dart';
+import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
@@ -22,6 +25,7 @@ import '../controllers/xterm_terminal_screen.dart';
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
 import '../services/terminal_service.dart';
+import 'computer_page.dart';
 import 'terminal_console_section.dart';
 import 'terminal_files_section.dart';
 import 'terminal_fullscreen_page.dart';
@@ -66,6 +70,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
       onContextFailure: _handleContextFailure,
       platformGateway: DefaultTerminalBrowserPlatformGateway(
         showPreview: _showPortPreview,
+        showComputerPort: _showComputerPort,
       ),
       schedulePostFrame: (callback) =>
           WidgetsBinding.instance.addPostFrameCallback((_) => callback()),
@@ -148,6 +153,30 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
         buildPlatformPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => TerminalPortPreviewPage(preview: preview),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  /// Opens [port] in the Computer page, held to what it was listed for
+  /// (`computerViewerPort`): not presented, nor started, once that changed.
+  /// The checks read the app's state, not this tab's, as an open can
+  /// outlive the page.
+  Future<bool> _showComputerPort(TerminalComputerPort port) async {
+    if (!mounted) return false;
+    final shown = computerViewerPort(
+      ProviderScope.containerOf(context, listen: false),
+      port,
+    );
+    unawaited(
+      ThemedSheets.showFullscreenPage<void>(
+        context: context,
+        canPresent: shown.live,
+        builder: (_) => ComputerPage(
+          service: port.service,
+          capabilities: const ComputerCapabilities(browser: true),
+          port: shown,
         ),
       ),
     );
@@ -326,6 +355,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   onOpenPort: _coordinator.canOpenPorts
                       ? (port) => unawaited(_coordinator.openPort(port))
                       : null,
+                  portsNoBrowser: _coordinator.portsNoBrowser,
                 )
               : TerminalFilesSection(
                   coordinator: _coordinator,

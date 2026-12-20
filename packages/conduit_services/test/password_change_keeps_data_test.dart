@@ -156,8 +156,15 @@ void main() {
     final status = await auth.status();
     expect(status.isAuthenticated, isFalse);
     expect(status.phase, AuthPhase.unauthenticated);
-    // Signed out, the account's file still holds all of it.
-    final onDisk = AppDatabase(NativeDatabase(databaseFile()));
+    // Signed out, the account's file still holds all of it. The app keeps
+    // the file open, and its signed-out clean-up writes after the sign-out
+    // returns: this second connection waits out such a write's lock.
+    final onDisk = AppDatabase(
+      NativeDatabase(
+        databaseFile(),
+        setup: (database) => database.execute('PRAGMA busy_timeout = 10000'),
+      ),
+    );
     expect(await storedWork(onDisk), before);
     await onDisk.close();
 

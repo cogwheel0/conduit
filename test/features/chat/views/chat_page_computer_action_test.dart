@@ -115,7 +115,7 @@ void main() {
       (tester) async {
         final service = _Computer();
         // The viewer is still connecting when the test looks at it.
-        when(() => service.open(any()))
+        when(() => service.open(any(), proceed: any(named: 'proceed')))
             .thenAnswer((_) => Completer<ComputerConnection?>().future);
         final originalErrorWidgetBuilder = ErrorWidget.builder;
         final originalFlutterErrorOnError = FlutterError.onError;
@@ -189,7 +189,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
         }
         expect(find.byType(ComputerPage), findsOneWidget);
-        verify(() => service.open(ComputerSurface.desktop)).called(1);
+        verify(() => service.open(ComputerSurface.desktop, proceed: any(named: 'proceed'))).called(1);
       },
     );
   }

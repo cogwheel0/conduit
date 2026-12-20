@@ -86,7 +86,8 @@ class ActiveChatIds extends _$ActiveChatIds {
   /// captured — guards an async optimistic clear against a racing setActive
   /// (e.g. a new stream starting for the same chat before the lookup resolves).
   void setInactiveIfUnchanged(String chatId, int? token) {
-    if (_activationToken[chatId] != token) return;
+    // The lookup may outlive the container (a shutdown, a test's end).
+    if (!ref.mounted || _activationToken[chatId] != token) return;
     setInactive(chatId);
   }
 

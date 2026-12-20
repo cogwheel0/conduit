@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/utils/debug_logger.dart';
+
 import '../models/computer_models.dart';
 
 /// Keeps sign-in proxy cookies out of the platform WebView's cookie store,
@@ -57,13 +59,26 @@ final class ComputerSocketRelay {
         (endpoint == 'audio' &&
             _connection.surface == ComputerSurface.desktop &&
             _connection.audioAvailable);
-    if (_closed ||
-        _active >= 3 ||
-        !allowed ||
-        request.uri.path != '/$_secret/$endpoint' ||
-        request.uri.hasQuery ||
-        request.headers.value('origin') != viewerOrigin ||
-        !WebSocketTransformer.isUpgradeRequest(request)) {
+    final refused = _closed
+        ? 'closed'
+        : _active >= 3
+        ? 'limit'
+        : !allowed
+        ? 'endpoint'
+        : request.uri.path != '/$_secret/$endpoint' || request.uri.hasQuery
+        ? 'path'
+        : request.headers.value('origin') != viewerOrigin
+        ? 'origin'
+        : !WebSocketTransformer.isUpgradeRequest(request)
+        ? 'not-upgrade'
+        : null;
+    if (refused != null) {
+      // The reason only: never the path, which holds the secret.
+      DebugLogger.warning(
+        'viewer-refused',
+        scope: 'computer/relay',
+        data: {'reason': refused},
+      );
       request.response.statusCode = HttpStatus.forbidden;
       await request.response.close();
       return;
@@ -152,6 +167,11 @@ final class ComputerSocketRelay {
         compression: CompressionOptions.compressionOff,
       ).timeout(const Duration(seconds: 20));
       _sockets.add(remote);
+      DebugLogger.log(
+        'upstream-open',
+        scope: 'computer/relay',
+        data: {'endpoint': endpoint},
+      );
       if (_closed || viewerGone.isCompleted) return;
       // Open WebUI reads a desktop socket's first message as its auth.
       if (_connection.surface == ComputerSurface.desktop) remote.add(_auth());
@@ -167,6 +187,15 @@ final class ComputerSocketRelay {
       ]);
     } catch (error) {
       // Never expose URLs, browser tickets, cookies or upstream error bodies.
+      DebugLogger.warning(
+        'upstream-failed',
+        scope: 'computer/relay',
+        data: {
+          'endpoint': endpoint,
+          'errorType': error.runtimeType.toString(),
+          if (error is WebSocketException) 'status': error.httpStatusCode,
+        },
+      );
       final denied =
           error is WebSocketException &&
           [

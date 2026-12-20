@@ -73,6 +73,12 @@ final class ComputerPortAccess {
         known: known,
         proceed: proceed,
         mayCleanUp: mayCleanUp,
+        // No longer the port's, whatever becomes of the new tab.
+        onGone: () {
+          if (opening.account == _account && _tabs[key]?.tab == known) {
+            _tabs.remove(key);
+          }
+        },
       );
       final tab = opened.connection.browserSession?.id;
       return ComputerPortOpen._(
@@ -83,7 +89,6 @@ final class ComputerPortAccess {
         opening,
         opened.connection,
         made: opened.made ? tab : null,
-        replaced: opened.made ? known : null,
       );
     } catch (_) {
       _release(key, turn, opening);
@@ -219,8 +224,7 @@ final class ComputerPortOpen {
     this._opening,
     this.connection, {
     this.made,
-    String? replaced,
-  }) : _replaced = replaced;
+  });
 
   final ComputerPortAccess _access;
   final ComputerService _service;
@@ -231,9 +235,6 @@ final class ComputerPortOpen {
 
   /// The tab this open made; null when it found its tab again.
   final String? made;
-
-  /// The port's tab before, which this open found gone or off the port.
-  final String? _replaced;
 
   bool _settling = false;
 
@@ -265,17 +266,11 @@ final class ComputerPortOpen {
 
   /// Its view is not shown: a tab it made is closed while [mayCleanUp]
   /// allows, and is never offered to another open; one it found again
-  /// stays, as it may be in use. A tab it found no longer the port's is
-  /// not the port's from now on either. The next open of the port waits
-  /// until the close is done.
+  /// stays, as it may be in use. The next open of the port waits until the
+  /// close is done.
   Future<void> abandon({required bool Function() mayCleanUp}) async {
     if (_settling) return;
     _settling = true;
-    if (_replaced != null &&
-        _sameAccount &&
-        _access._tabs[_key]?.tab == _replaced) {
-      _access._tabs.remove(_key);
-    }
     try {
       await ComputerPortAccess.undo(_service, made, mayCleanUp: mayCleanUp);
     } finally {
