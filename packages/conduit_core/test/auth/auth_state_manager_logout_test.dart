@@ -8,6 +8,7 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import '../support/sign_out_device.dart';
@@ -174,6 +175,46 @@ void main() {
     await signingOut;
 
     check(device.server.requests.where((r) => r.token == tokenB)).isEmpty();
+  });
+
+  test('a refusal the start\'s check is still reading the saved sign-in for, '
+      'while a sign-in begins, never cancels or signs out that sign-in',
+      () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    // The check a start runs, run again over the account it holds.
+    final validation = HeldGate();
+    device.server.answerUser = (user) async {
+      device.server.answerUser = null;
+      validation.reached.complete();
+      await validation.release.future;
+      final asked = RequestOptions(path: '/api/v1/auths/');
+      throw DioException(
+        requestOptions: asked,
+        response: Response(requestOptions: asked, statusCode: 401),
+      );
+    };
+    unawaited(process.auth.refresh());
+    await validation.reached.future;
+    // Refused: the check reads the saved sign-in, and that read is held.
+    final read = device.secure.gate('user_credentials_v2');
+    validation.release.complete();
+    await read.reached.future;
+    // A sign-in begins while the check reads.
+    final signingIn = process.auth.commitPrevalidatedProxySession(
+      serverConfig: serverA,
+      token: tokenNew,
+      user: users[tokenNew]!,
+    );
+    await pumpEventQueue();
+    read.release.complete();
+    check(await signingIn).isTrue();
+    await pumpEventQueue();
+
+    final after = await process.settled();
+    check(after.token).equals(tokenNew);
+    check(after.status).equals(AuthStatus.authenticated);
+    check(await device.secure.read(key: 'auth_token_v2')).equals(tokenNew);
   });
 
   test('a switch while a renewal is waited for, then a delete failing: every '

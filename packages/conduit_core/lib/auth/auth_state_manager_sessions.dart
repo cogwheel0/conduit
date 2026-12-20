@@ -124,6 +124,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     return _namesSavedAppSession(storage, token);
   }
 
+  /// Whether the start's check may take a refusal of [token] as its session's
+  /// end: not when the session answers its own refusals, and only while the
+  /// check still owns the session once that is read ([owns]). A sign-in, a
+  /// switch or a sign-out begun during the read owns what comes next.
+  Future<bool> _refusalEndsValidatedSession(
+    String token,
+    bool Function() owns,
+  ) async => !await _answersItsOwnRefusals(token) && owns();
+
   /// Whether a refusal of [token] is answered by renewing its session, never
   /// taken as the session's end: a token of the Open WebUI session the saved
   /// sign-in keeps. That renewal signs out when the server ended the session,

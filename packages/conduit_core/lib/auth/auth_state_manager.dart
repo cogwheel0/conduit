@@ -1447,7 +1447,7 @@ class AuthStateManager extends _$AuthStateManager {
           } catch (error) {
             if (!stillOwnsValidation()) return;
             if (isConfirmedAuthFailure(error) &&
-                !await _answersItsOwnRefusals(token)) {
+                await _refusalEndsValidatedSession(token, stillOwnsValidation)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
               await onTokenInvalidated();
