@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../network/conduit_user_agent.dart';
 import '../network/same_origin_redirect_interceptor.dart';
+import '../utils/server_version_compat.dart';
 
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -498,6 +499,10 @@ class ApiAuthInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
+    if (_endpointPath(response.requestOptions.path) == '/api/config' &&
+        _targetsServerOrigin(response.requestOptions)) {
+      _noteServerVersion(response);
+    }
     if (_resend == null ||
         response.statusCode != 401 ||
         !_targetsServerOrigin(response.requestOptions)) {
@@ -668,13 +673,31 @@ class ApiAuthInterceptor extends Interceptor {
   }
 
   /// Whether Open WebUI's own cookies stay out of a configured `Cookie`
-  /// header: on the sign-in and session routes, and with a token that names
-  /// a session (0.14.2), where any of them makes the request a browser's,
-  /// which the native session routes refuse.
-  static bool _keepsOutOpenWebUiCookies(String path, String? token) =>
-      _publicEndpoints.contains(path) ||
+  /// header: with a token that names a session (0.14.2), on the session
+  /// routes, and on the sign-in routes, where any of them makes the request
+  /// a browser's, which gets no session an app can renew. A server that said
+  /// it is from before 0.14.2 ([_beforeSessions]) has no such check: its
+  /// sign-in routes get the header as it is, as they always did.
+  bool _keepsOutOpenWebUiCookies(String path, String? token) =>
+      (token != null && openWebUiSessionKey(token) != token) ||
       path.startsWith('/api/v1/auths/sessions') ||
-      (token != null && openWebUiSessionKey(token) != token);
+      (_publicEndpoints.contains(path) && !_beforeSessions);
+
+  /// Whether this server's `/api/config`, answered through this client,
+  /// said a version from before 0.14.2. Unknown counts as not: the newer
+  /// servers refuse the cookies, the older ones ignore them.
+  bool _beforeSessions = false;
+
+  void _noteServerVersion(Response<dynamic> response) {
+    final data = response.data;
+    final version = data is Map ? data['version'] : null;
+    if (response.statusCode != 200 || version is! String) return;
+    final known = ServerVersionCompat.knownAtLeast(
+      version,
+      ServerVersionCompat.nativeSessionsVersion,
+    );
+    if (known != null) _beforeSessions = !known;
+  }
 
   /// Whether this client carries a reverse-proxy session cookie.
   bool get hasProxyCookieHeader =>
