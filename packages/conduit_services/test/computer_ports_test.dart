@@ -471,7 +471,9 @@ void main() {
 
   test("a chat's Browser open whose Computer setting goes off while it is on "
       'its way asks for no view, and publishes nothing', () async {
-    for (final waiting in ['TABS', 'VIEW']) {
+    // While the listing, the view, or the read of the current tab (the
+    // last request before the view is published) is on its way.
+    for (final waiting in ['TABS', 'VIEW', 'GET']) {
       await start(version: '0.14.2', computerOn: true);
       container.read(selectedTerminalIdProvider.notifier).set('bench');
       const browser = ComputerSurfaceKind.browser;
