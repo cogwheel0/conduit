@@ -484,11 +484,21 @@ final class ComputerRpcService {
     view.heartbeat = Timer.periodic(heartbeat, (_) {
       unawaited(
         // A pane's view renews the tab it named, which needs no listing.
-        service.keepAlive(live, byId: terminal.isNotEmpty).catchError((
-          Object _,
-        ) {
-          // The stream reports connectivity.
-        }),
+        service
+            .keepAlive(
+              live,
+              byId: terminal.isNotEmpty,
+              // Nothing more for a view closed, or of another account.
+              proceed: () {
+                _requireSession(account);
+                if (!identical(_views[handle], view)) {
+                  throw StateError('Computer view closed');
+                }
+              },
+            )
+            .catchError((Object _) {
+              // The stream reports connectivity.
+            }),
       );
     });
     _views[handle] = view;
@@ -506,14 +516,24 @@ final class ComputerRpcService {
 
   Future<ComputerTabs> tabs(String chatId, {String? terminalHandle}) async {
     final account = _session();
+    final handle = terminalHandle?.trim() ?? '';
     final service = await _require(chatId, terminalHandle);
-    if ((terminalHandle?.trim().isNotEmpty ?? false) && !_ports.allowsListing) {
-      throw _portOnly;
+    // The grant to list, asked first, before a second request (Open
+    // Terminal 0.19.3's view) and of the answer: the account, the Computer
+    // setting and, for a pane, its terminal handle.
+    void mayList() {
+      _requireSession(account);
+      if (handle.isEmpty) {
+        if (!_enabled) throw _noChat;
+        return;
+      }
+      _terminals?.computerTarget(handle);
+      if (!_ports.allowsListing) throw _portOnly;
     }
-    final tabs = await _guard(
-      () => service.browserTabs(proceed: () => _requireSession(account)),
-    );
-    _requireSession(account);
+
+    mayList();
+    final tabs = await _guard(() => service.browserTabs(proceed: mayList));
+    mayList();
     return ComputerTabs(
       tabs: <ComputerTab>[
         for (final tab in tabs)

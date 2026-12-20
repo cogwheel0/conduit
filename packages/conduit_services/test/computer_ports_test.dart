@@ -469,6 +469,42 @@ void main() {
     }
   });
 
+  test("a Tabs request whose grant ends while it is on its way asks for no "
+      'view, and returns no tabs', () async {
+    // (what the request is waiting for, what ends its grant)
+    for (final (waiting, lost) in [
+      ('TABS', 'setting'),
+      ('TABS', 'pane'),
+      ('VIEW', 'setting'),
+      ('VIEW', 'pane'),
+      ('TABS', "chat's setting"),
+    ]) {
+      final because = '$lost, during $waiting';
+      await start(version: '0.14.2', computerOn: true);
+      final byChat = lost == "chat's setting";
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final handle = await attach();
+      final held = server.hold(waiting);
+      final listing = byChat
+          ? computer.tabs('saved-chat')
+          : computer.tabs('', terminalHandle: handle);
+      await server.asked(waiting);
+      if (lost == 'pane') {
+        await terminals.detach(handle);
+      } else {
+        turn(false);
+      }
+      held.complete();
+      await check(because: because, listing).throws<RpcError>();
+      if (waiting == 'TABS') {
+        check(
+          because: because,
+          server.browserRequests,
+        ).not((it) => it.contains('browser/manage'));
+      }
+    }
+  });
+
   test(
     "a pane's tab the machine no longer has opens an empty browser",
     () async {
@@ -656,9 +692,11 @@ void main() {
     for (final view in [desktop, made, port]) {
       check(view.state).equals(ComputerViewState.live);
     }
-    // The listing is asked of the machine (Open Terminal 0.19 has none).
-    await check(computer.tabs('', terminalHandle: handle)).throws<RpcError>();
+    // The listing is asked of the machine: Open Terminal 0.19.3 and later
+    // answer it in `browser/manage`'s view.
+    check((await computer.tabs('', terminalHandle: handle)).tabs).isEmpty();
     check(server.browserRequests).contains('browser/tabs');
+    check(server.browserRequests).contains('browser/manage');
 
     Future<bool> reachable(ComputerView view) async {
       try {
@@ -885,6 +923,16 @@ final class _Server {
         },
         ('GET', 'files/cwd') => <String, dynamic>{'cwd': '/home/bench'},
         ('GET', 'desktop') => <String, dynamic>{'transport': 'frames'},
+        // Open Terminal 0.19.3 and later list no tabs here (a 404)...
+        ('GET', 'browser/tabs') => await () async {
+          await _held('TABS');
+          return null;
+        }(),
+        // ...but in the view of `browser/manage`.
+        ('POST', 'browser/manage') => await () async {
+          await _held('VIEW');
+          return <String, dynamic>{'tabs': <Object>[]};
+        }(),
         ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
           final id =

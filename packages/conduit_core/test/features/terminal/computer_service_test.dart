@@ -419,6 +419,33 @@ void main() {
     );
   });
 
+  test('a heartbeat whose view has gone while `browser/tabs` was on its way '
+      'renews nothing by id', () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    requests.clear();
+    await expectLater(
+      service.keepAlive(
+        connection,
+        proceed: () => throw StateError('the view has closed'),
+      ),
+      throwsStateError,
+    );
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      ['GET /nested/browser/tabs'],
+    );
+  });
+
   test('a watch, and a Tabs list, that find no `browser/tabs` ask whether '
       "they may go on before they ask `browser/manage`'s view", () async {
     respond = (request) async {

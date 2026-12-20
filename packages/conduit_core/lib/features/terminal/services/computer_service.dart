@@ -388,10 +388,12 @@ class ComputerService {
   ///
   /// A machine with no `browser/tabs` (Open Terminal 0.19.3 and later)
   /// renews the watched tab by its id too: its only listing, the view of
-  /// `browser/manage`, reads the whole page each time.
+  /// `browser/manage`, reads the whole page each time. [proceed] is asked
+  /// before that second request, and throws once the view has gone.
   Future<void> keepAlive(
     ComputerConnection connection, {
     bool byId = false,
+    void Function()? proceed,
   }) async {
     final session = connection.browserSession;
     if (session == null) return;
@@ -406,6 +408,7 @@ class ComputerService {
     } on DioException catch (error) {
       if (!_routeMissing(error)) rethrow;
       _listings[machine] = _Listing.view;
+      proceed?.call();
       await _json(watched);
     }
   }
