@@ -328,3 +328,16 @@ extension _SignOutSession on OptimizedStorageService {
     return result;
   }
 }
+
+/// Storage's side of keeping a lost refresh's request id no longer than its
+/// account's saved sign-in.
+extension OpenWebUiSessionRequestSweep on OptimizedStorageService {
+  /// [SecureCredentialStorage.sweepOpenWebUiSessionRequests], under the lock
+  /// every change of a saved sign-in takes: a sign-in moving between the
+  /// live slot and its vault is never caught half-way.
+  Future<void> sweepOpenWebUiSessionRequests(
+    String? Function(String password) requestKeyOf,
+  ) => _authStateLock.synchronized(
+    () => _secureCredentialStorage.sweepOpenWebUiSessionRequests(requestKeyOf),
+  );
+}

@@ -546,7 +546,36 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     final mine = _replacingAttempt;
     return running.whenComplete(() {
       if (mine != null) _endReplacing(mine);
+      unawaited(_sweepSessionRequests());
     });
+  }
+
+  bool _canCommitAuth(bool Function()? canCommit) {
+    return canCommit == null || canCommit();
+  }
+
+  /// The sweeps of what an operation left part-way: once per process,
+  /// after the first restore.
+  void _sweepOrphansOnce() {
+    _sweepOrphanBrowserSessionsOnce();
+    unawaited(_sweepSessionRequests());
+  }
+
+  /// Request records of refresh tokens no saved sign-in holds any more go:
+  /// a lost answer's request id lives as long as its account does.
+  Future<void> _sweepSessionRequests() async {
+    try {
+      await _ref
+          .read(optimizedStorageServiceProvider)
+          .sweepOpenWebUiSessionRequests((password) {
+            final session = OpenWebUiNativeSession.tryDecode(password);
+            return session == null
+                ? null
+                : openWebUiSessionRequestKey(session.refreshToken);
+          });
+    } catch (error) {
+      _logAuthenticationFailure('session-request-sweep-failed', error);
+    }
   }
 
   void _publishAuthIssue() {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -206,4 +208,50 @@ void main() {
       ]);
     });
   });
+
+  test(
+    'a request record goes once no saved sign-in holds its refresh '
+    'token: the live sign-in\'s and an account\'s vaulted one stay',
+    () async {
+      final store = InMemorySecureKeyValueStore();
+      String saved(String refresh) => jsonEncode({
+        'serverId': 's',
+        'username': 'a@example.test',
+        'password': OpenWebUiNativeSession(
+          refreshToken: refresh,
+          sessionId: 'session-$refresh',
+          userId: 'user-a',
+        ).encode(),
+        'authType': 'openwebui_session',
+      });
+      String record(String refresh) =>
+          'openwebui_session_request_v2:${openWebUiSessionRequestKey(refresh)}';
+      await store.write(key: 'user_credentials_v2', value: saved('live'));
+      await store.write(
+        key: 'user_credentials_server_v1:other',
+        value: saved('vaulted'),
+      );
+      await store.write(
+        key: 'user_credentials_server_v1:password',
+        value: jsonEncode({'username': 'b@example.test', 'password': 'pw-b'}),
+      );
+      for (final refresh in ['live', 'vaulted', 'removed']) {
+        await store.write(key: record(refresh), value: 'request-$refresh');
+      }
+
+      await SecureCredentialStorage(instance: store)
+          .sweepOpenWebUiSessionRequests((password) {
+            final session = OpenWebUiNativeSession.tryDecode(password);
+            return session == null
+                ? null
+                : openWebUiSessionRequestKey(session.refreshToken);
+          });
+
+      final left = await store.readAll();
+      check(
+        left.keys.where((k) => k.startsWith('openwebui_session_request_v2:')),
+      ).unorderedEquals([record('live'), record('vaulted')]);
+      check(left).containsKey('user_credentials_server_v1:password');
+    },
+  );
 }

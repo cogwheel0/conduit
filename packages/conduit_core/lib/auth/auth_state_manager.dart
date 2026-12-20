@@ -645,10 +645,6 @@ class AuthStateManager extends _$AuthStateManager {
     _updateApiServiceToken(_current.hasValidToken ? _current.token : null);
   }
 
-  bool _canCommitAuth(bool Function()? canCommit) {
-    return canCommit == null || canCommit();
-  }
-
   bool _claimAuthCommit({
     required String operation,
     bool Function()? claimCommit,
@@ -962,7 +958,7 @@ class AuthStateManager extends _$AuthStateManager {
     _revokeDroppedBrowserSessions();
     final attemptRevision = _beginAuthAttempt();
     await _initialize(attemptRevision: attemptRevision);
-    _sweepOrphanBrowserSessionsOnce();
+    _sweepOrphansOnce();
     return _current;
   }
 
@@ -2377,6 +2373,7 @@ class AuthStateManager extends _$AuthStateManager {
         stackTrace: stackTrace,
       );
     }
+    await _sweepSessionRequests();
     ref.read(openWebUiAccountSummariesProvider.notifier).reload();
   }
 

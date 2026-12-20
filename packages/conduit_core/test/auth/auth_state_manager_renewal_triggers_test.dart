@@ -303,6 +303,56 @@ void main() {
     });
   });
 
+  test('the request id of a refresh whose answer was lost goes with its '
+      'account: removed, its record is gone, while one an account still '
+      'holds stays', () {
+    onFakeTime(() async {
+      String recordOf(Map<String, String> stored, String credentialsKey) {
+        final saved = jsonDecode(stored[credentialsKey]!) as Map;
+        final refresh = OpenWebUiNativeSession.tryDecode(
+          saved['password'] as String,
+        )!.refreshToken;
+        return 'openwebui_session_request_v2:'
+            '${sha256.convert(utf8.encode(refresh))}';
+      }
+
+      final process = await signedIn();
+      server.dropNextRefreshAnswer = true;
+      await process.auth.renewOpenWebUiSession(process.current.token!);
+      final ofA = recordOf(
+        await device.secure.readAll(),
+        'user_credentials_v2',
+      );
+
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      check(
+        await process.auth.selectUnauthenticatedServerConfig(other),
+      ).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      server.dropNextRefreshAnswer = true;
+      await process.auth.renewOpenWebUiSession(process.current.token!);
+      final ofB = recordOf(
+        await device.secure.readAll(),
+        'user_credentials_v2',
+      );
+      check(await device.secure.readAll()).containsKey(ofA);
+
+      check(await process.auth.signOutAccount(account.id)).isTrue();
+
+      final left = await device.secure.readAll();
+      check(left).not((it) => it.containsKey(ofA));
+      check(left).containsKey(ofB);
+    });
+  });
+
   test('an account not in use removed while a renewal of its session, '
       'admitted before, still waits to send: its refresh token is never '
       'sent', () {
