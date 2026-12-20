@@ -160,18 +160,32 @@ void main() {
       check(server.requests.where((r) => r.contains('/sessions'))).isEmpty();
     });
 
-    test('a server that lets no app keep a session says so', () async {
-      server.bearerSessions = false;
-      final process = await started();
+    final refusals = {
+      'lets no app keep a session': (
+        (FakeOpenWebUiSessions s) => s.bearerSessions = false,
+        SignInFailure.openWebUiAppSessionsDisabled,
+      ),
+      // An administrator set a window shorter than the sign-in took.
+      'counts the sign-in as too old for a session': (
+        (FakeOpenWebUiSessions s) => s.signInTooOld = true,
+        SignInFailure.openWebUiSignInTooOld,
+      ),
+    };
+    for (final MapEntry(key: name, value: (setUp, failure))
+        in refusals.entries) {
+      test('a server that $name says so', () async {
+        setUp(server);
+        final process = await started();
 
-      await check(
-        process.auth.login(email, password, rememberCredentials: true),
-      ).throws<Exception>();
+        await check(
+          process.auth.login(email, password, rememberCredentials: true),
+        ).throws<Exception>();
 
-      check(
-        classifySignInFailure(process.current.error ?? ''),
-      ).equals(SignInFailure.openWebUiAppSessionsDisabled);
-    });
+        check(
+          classifySignInFailure(process.current.error ?? ''),
+        ).equals(failure);
+      });
+    }
   });
 
   /// The auth state once [done] holds for it, awaited as it is published.

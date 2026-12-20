@@ -356,6 +356,38 @@ void main() {
       await api.deleteApiKey();
     });
 
+    test('a key refused for a sign-in older than the server allows says '
+        'so, and any other refusal stays a refusal', () async {
+      // Open WebUI 0.14.2 and later (`require_recent_auth`).
+      server.answer('POST', '/api/v1/auths/api_key', 403, {
+        'detail': 'reauthentication_required',
+      });
+      await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(
+        (e) => e
+            .has((e) => e.failure, 'failure')
+            .equals(OpenWebUiAccountSecurityFailure.signInTooOld),
+      );
+      server.answerRaw(
+        'POST',
+        '/api/v1/auths/api_key',
+        403,
+        '{"detail": "reauthentication_required"}',
+      );
+      await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(
+        (e) => e
+            .has((e) => e.failure, 'failure')
+            .equals(OpenWebUiAccountSecurityFailure.signInTooOld),
+      );
+      server.answer('POST', '/api/v1/auths/api_key', 403, {
+        'detail': 'Access prohibited',
+      });
+      await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(
+        (e) => e
+            .has((e) => e.failure, 'failure')
+            .equals(OpenWebUiAccountSecurityFailure.refused),
+      );
+    });
+
     test("a proxy's 502, 503 or 504 after a key change is not known", () async {
       for (final status in [502, 503, 504]) {
         server.answer('POST', '/api/v1/auths/api_key', status, {});

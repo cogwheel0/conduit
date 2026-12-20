@@ -1,0 +1,350 @@
+import 'dart:math';
+
+import 'package:clock/clock.dart';
+import 'package:meta/meta.dart';
+
+import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
+
+/// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
+/// trusted header or a sign-in proxy, which no password form can do.
+///
+/// The app asks the server for a sign-in request
+/// (`POST /api/v1/auths/sessions/requests`), shows the server's approval
+/// page in a web view, and catches the page's last navigation: to
+/// `http://127.0.0.1:<port>?code=…&state=…`, which nothing listens on. The
+/// code and the PKCE verifier, which never left the app, are then exchanged
+/// for a session this app renews (`POST /api/v1/auths/sessions/exchange`).
+///
+/// The core (or `conduitd` for the Mac) owns the request, its `state` and
+/// its verifier. A web view only catches a URL and hands it back.
+
+/// How long the server keeps a sign-in request (`routers/sessions.py`,
+/// `authorization_request`): the request ends here at the same time.
+const Duration openWebUiWebSignInLifetime = Duration(seconds: 600);
+
+/// What a web view does with a navigation during a web sign-in
+/// ([classifyWebSignInNavigation]).
+enum WebSignInNavigation {
+  /// The sign-in's callback: cancel it, and hand the URL to the core.
+  callback,
+
+  /// Never loaded, and the sign-in goes on: another loopback address or
+  /// port, a file, data or script URL, or an app's own scheme.
+  block,
+
+  /// An ordinary web page: the server's or the identity provider's.
+  allow,
+}
+
+/// What a web view does with a navigation to [url] while a web sign-in
+/// waits for [callbackPrefix] (`http://127.0.0.1:<port>`). The same rule runs
+/// in every UI that shows the web view; its cases are in the core's
+/// `test/fixtures/web_sign_in_navigation.json`.
+WebSignInNavigation classifyWebSignInNavigation(
+  String url, {
+  required String callbackPrefix,
+}) {
+  final Uri uri;
+  final Uri callback;
+  try {
+    uri = Uri.parse(url.trim());
+    callback = Uri.parse(callbackPrefix);
+  } on FormatException {
+    return WebSignInNavigation.block;
+  }
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme == 'about') {
+    // A frame's own blank page, never a document from anywhere.
+    final page = uri.path.toLowerCase();
+    return page == 'blank' || page == 'srcdoc'
+        ? WebSignInNavigation.allow
+        : WebSignInNavigation.block;
+  }
+  if (scheme != 'http' && scheme != 'https') return WebSignInNavigation.block;
+  final host = _webHost(uri.host);
+  if (host == null) return WebSignInNavigation.block;
+  final ipv4 = _ipv4(host);
+  if (scheme == 'http' &&
+      uri.hasPort &&
+      uri.port == callback.port &&
+      ipv4 != null &&
+      ipv4.join('.') == callback.host) {
+    return WebSignInNavigation.callback;
+  }
+  if (_isLoopback(host, ipv4)) return WebSignInNavigation.block;
+  return WebSignInNavigation.allow;
+}
+
+/// [host] as a web view reads it before loading: percent-decoded, lower
+/// case, without a final dot, and an IPv6 address without its brackets.
+/// Null when it cannot be read.
+String? _webHost(String host) {
+  String decoded;
+  try {
+    decoded = Uri.decodeComponent(host).toLowerCase();
+  } on ArgumentError {
+    return null;
+  }
+  if (decoded.startsWith('[') && decoded.endsWith(']')) {
+    decoded = decoded.substring(1, decoded.length - 1);
+  }
+  return decoded;
+}
+
+bool _isLoopback(String host, List<int>? ipv4) {
+  if (ipv4 != null) return _isLoopbackIpv4(ipv4);
+  // A host that ends in a number and is still no address: a web view
+  // refuses it, and nothing here loads it.
+  if (_endsInNumber(host)) return true;
+  if (host.contains(':')) {
+    final List<int> bytes;
+    try {
+      bytes = Uri.parseIPv6Address(host);
+    } on FormatException {
+      return true;
+    }
+    final head = bytes.sublist(0, 10);
+    final zeroHead = head.every((b) => b == 0);
+    final zeroToTwelve = zeroHead && bytes[10] == 0 && bytes[11] == 0;
+    final mapped = zeroHead && bytes[10] == 0xff && bytes[11] == 0xff;
+    // `::`, `::1`, an IPv4 address mapped (`::ffff:127.0.0.1`) or carried
+    // in the old compatible form (`::127.0.0.1`).
+    return (zeroToTwelve && bytes.sublist(12).every((b) => b == 0)) ||
+        (zeroToTwelve &&
+            bytes.sublist(12, 15).every((b) => b == 0) &&
+            bytes[15] == 1) ||
+        ((mapped || zeroToTwelve) && _isLoopbackIpv4(bytes.sublist(12)));
+  }
+  final name = host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  return name == 'localhost' || name.endsWith('.localhost');
+}
+
+bool _isLoopbackIpv4(List<int> address) =>
+    address.first == 127 || address.every((b) => b == 0);
+
+/// Whether the last label of [host] is a number, which makes it an IPv4
+/// address to a web view, or no host at all (the URL standard's "ends in a
+/// number").
+bool _endsInNumber(String host) {
+  final labels = host.split('.');
+  if (labels.length > 1 && labels.last.isEmpty) labels.removeLast();
+  final last = labels.last;
+  return RegExp(r'^[0-9]+$').hasMatch(last) ||
+      RegExp(r'^0[xX][0-9a-fA-F]*$').hasMatch(last);
+}
+
+/// [host] read as the URL standard reads an IPv4 host, as web views do
+/// (`127.1`, `0x7f.0.0.1` and `2130706433` are all `127.0.0.1`), or null
+/// when it is not one.
+List<int>? _ipv4(String host) {
+  if (!_endsInNumber(host)) return null;
+  final parts = host.split('.');
+  if (parts.length > 1 && parts.last.isEmpty) parts.removeLast();
+  if (parts.length > 4) return null;
+  final numbers = <int>[];
+  for (final part in parts) {
+    final number = _ipv4Number(part);
+    if (number == null) return null;
+    numbers.add(number);
+  }
+  for (final number in numbers.take(numbers.length - 1)) {
+    if (number > 255) return null;
+  }
+  final room = 1 << (8 * (5 - numbers.length));
+  if (numbers.last >= room) return null;
+  var value = numbers.last;
+  for (var i = 0; i < numbers.length - 1; i++) {
+    value += numbers[i] << (8 * (3 - i));
+  }
+  return [value >> 24 & 255, value >> 16 & 255, value >> 8 & 255, value & 255];
+}
+
+int? _ipv4Number(String part) {
+  if (part.isEmpty) return null;
+  var digits = part;
+  var radix = 10;
+  if (digits.length >= 2 && digits.toLowerCase().startsWith('0x')) {
+    digits = digits.substring(2);
+    radix = 16;
+  } else if (digits.length >= 2 && digits.startsWith('0')) {
+    digits = digits.substring(1);
+    radix = 8;
+  }
+  if (digits.isEmpty) return 0;
+  final valid = switch (radix) {
+    16 => RegExp(r'^[0-9a-f]+$', caseSensitive: false),
+    8 => RegExp(r'^[0-7]+$'),
+    _ => RegExp(r'^[0-9]+$'),
+  };
+  // Longer than any address holds: not one.
+  if (!valid.hasMatch(digits) || digits.length > 12) return null;
+  return int.parse(digits, radix: radix);
+}
+
+/// Why a web sign-in did not finish.
+enum OpenWebUiWebSignInFailure {
+  /// No sign-in was waiting, or it ran out of time (600 s), was replaced
+  /// by another, or another sign-in finished meanwhile.
+  expired,
+
+  /// The callback was not one the server sends: wrong state, a missing or
+  /// repeated code, a fragment, or anything else.
+  unexpectedAnswer,
+
+  /// The server lets no app keep a session (`ENABLE_BEARER_SESSIONS=false`).
+  disabled,
+
+  /// The server has no web sign-in for apps (before 0.14.2).
+  unsupported,
+
+  /// The account changed, or the session the code signs in to is another
+  /// user's than the account's.
+  superseded,
+
+  /// The server refused the code (expired, used, or not this request's).
+  refused,
+}
+
+final class OpenWebUiWebSignInException implements Exception {
+  const OpenWebUiWebSignInException(this.failure);
+
+  final OpenWebUiWebSignInFailure failure;
+
+  @override
+  String toString() => 'OpenWebUiWebSignInException(${failure.name})';
+}
+
+/// A web sign-in waiting for its callback. Held in memory only, never
+/// stored or logged: its verifier is what makes the code worth anything.
+final class OpenWebUiWebSignInRequest {
+  OpenWebUiWebSignInRequest._({
+    required this.accountId,
+    required this.callbackPrefix,
+    required this.state,
+    required this.verifier,
+    required this.startedWithToken,
+    required this.expiresAt,
+  });
+
+  /// A request for [accountId] with a fresh port, state and verifier.
+  /// [takenPorts] are never used for the callback (the live Tailscale
+  /// proxy's). [startedWithToken] is the auth state's token as it begins.
+  factory OpenWebUiWebSignInRequest.start({
+    required String accountId,
+    required String? startedWithToken,
+    Set<int> takenPorts = const {},
+    Random? random,
+  }) {
+    final source = random ?? Random.secure();
+    int port;
+    do {
+      port = 49152 + source.nextInt(65535 - 49152 + 1);
+    } while (takenPorts.contains(port));
+    final pkce = OidcPkce.generate(random: source);
+    return OpenWebUiWebSignInRequest._(
+      accountId: accountId,
+      callbackPrefix: 'http://127.0.0.1:$port',
+      state: oidcRandomToken(random: source),
+      verifier: pkce.verifier,
+      startedWithToken: startedWithToken,
+      expiresAt: clock.now().add(openWebUiWebSignInLifetime),
+    );
+  }
+
+  final String accountId;
+
+  /// The callback the server sends the code to, and the redirect URI the
+  /// exchange repeats: `http://127.0.0.1:<port>`, no path.
+  final String callbackPrefix;
+
+  final String state;
+  final String verifier;
+  final String? startedWithToken;
+  final DateTime expiresAt;
+
+  /// The server's request id, once it made one.
+  String? sessionId;
+
+  String get codeChallenge => oidcS256Challenge(verifier);
+
+  bool get expired => !clock.now().isBefore(expiresAt);
+
+  /// The code in [callbackUrl] when it is this request's callback, exactly
+  /// as the server sends it; otherwise throws
+  /// [OpenWebUiWebSignInFailure.unexpectedAnswer].
+  String codeFrom(String callbackUrl) {
+    const unexpected = OpenWebUiWebSignInException(
+      OpenWebUiWebSignInFailure.unexpectedAnswer,
+    );
+    final Uri uri;
+    try {
+      uri = Uri.parse(callbackUrl.trim());
+    } on FormatException {
+      throw unexpected;
+    }
+    final callback = Uri.parse(callbackPrefix);
+    if (classifyWebSignInNavigation(
+              callbackUrl,
+              callbackPrefix: callbackPrefix,
+            ) !=
+            WebSignInNavigation.callback ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.host != callback.host) {
+      throw unexpected;
+    }
+    final parameters = uri.queryParametersAll;
+    final codes = parameters['code'];
+    final states = parameters['state'];
+    if (parameters.length != 2 ||
+        codes == null ||
+        codes.length != 1 ||
+        states == null ||
+        states.length != 1) {
+      throw unexpected;
+    }
+    final code = codes.single;
+    if (code.isEmpty ||
+        code.length > 8192 ||
+        !constantTimeEquals(states.single, state)) {
+      throw unexpected;
+    }
+    return code;
+  }
+
+  @override
+  String toString() => 'OpenWebUiWebSignInRequest(<redacted>)';
+}
+
+/// Whether [a] and [b] are equal, in a time that depends on their lengths
+/// only.
+@visibleForTesting
+bool constantTimeEquals(String a, String b) {
+  if (a.length != b.length) return false;
+  var difference = 0;
+  for (var i = 0; i < a.length; i++) {
+    difference |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return difference == 0;
+}
+
+/// The server's approval page for request [sessionId] on [serverUrl],
+/// asking [provider]'s sign-in at once when given: a sign-in that starts
+/// from the request is approved with the device's confirmation alone,
+/// without the web's "confirm your identity" step.
+Uri openWebUiApprovalUrl(
+  String serverUrl,
+  String sessionId, {
+  String? provider,
+}) {
+  final base = Uri.parse(serverUrl);
+  final path = base.path.endsWith('/')
+      ? base.path.substring(0, base.path.length - 1)
+      : base.path;
+  return base.replace(
+    path: '$path/auth/sessions/${Uri.encodeComponent(sessionId)}',
+    queryParameters: provider == null ? null : {'provider': provider},
+    fragment: null,
+  );
+}

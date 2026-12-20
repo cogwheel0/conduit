@@ -98,6 +98,56 @@ mixin _AuthApi on _ApiServiceBase {
     return Map<String, dynamic>.from(response.data as Map);
   }
 
+  /// Asks Open WebUI 0.14.2 for a web sign-in request
+  /// (`POST /api/v1/auths/sessions/requests`): its id, which the server's
+  /// approval page and the exchange name. [redirectUri] is the loopback
+  /// callback; [state] and [codeChallenge] bind the code to this app.
+  Future<String> requestWebSignIn({
+    required String name,
+    required String redirectUri,
+    required String state,
+    required String codeChallenge,
+  }) async {
+    final response = await _dio.post(
+      '/api/v1/auths/sessions/requests',
+      data: {
+        'name': name,
+        'redirect_uri': redirectUri,
+        'state': state,
+        'code_challenge': codeChallenge,
+      },
+      options: Options(extra: const {'suppressAuthFailureNotification': true}),
+    );
+    final data = response.data;
+    final id = data is Map ? data['session_id'] : null;
+    if (id is! String || id.isEmpty) {
+      throw StateError('Open WebUI answered a sign-in request without an id');
+    }
+    return id;
+  }
+
+  /// Trades a web sign-in's [code] for the session it approved
+  /// (`POST /api/v1/auths/sessions/exchange`), with the PKCE [codeVerifier]
+  /// only this app holds.
+  Future<Map<String, dynamic>> exchangeWebSignIn({
+    required String sessionId,
+    required String code,
+    required String codeVerifier,
+    required String redirectUri,
+  }) async {
+    final response = await _dio.post(
+      '/api/v1/auths/sessions/exchange',
+      data: {
+        'session_id': sessionId,
+        'code': code,
+        'code_verifier': codeVerifier,
+        'redirect_uri': redirectUri,
+      },
+      options: Options(extra: const {'suppressAuthFailureNotification': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
   /// Ends the session [sessionId] on the server
   /// (`DELETE /api/v1/auths/sessions/{id}`), asked with [bearer].
   Future<void> revokeAuthSession(
@@ -684,9 +734,11 @@ mixin _AuthApi on _ApiServiceBase {
     required bool changes,
   }) {
     final status = e.response?.statusCode;
+    final data = e.response?.data;
     final failure = classifyOpenWebUiAccountSecurityError(
       status,
       changes: changes,
+      detail: data is Map ? data['detail'] : _jsonDetail(data),
     );
     DebugLogger.warning(
       'api-key-failed',
@@ -883,5 +935,16 @@ mixin _AuthApi on _ApiServiceBase {
       }
       rethrow;
     }
+  }
+}
+
+/// The `detail` of a JSON error body taken as bytes, or null.
+Object? _jsonDetail(Object? body) {
+  if (body is! List<int>) return null;
+  try {
+    final decoded = jsonDecode(utf8.decode(body));
+    return decoded is Map ? decoded['detail'] : null;
+  } on FormatException {
+    return null;
   }
 }

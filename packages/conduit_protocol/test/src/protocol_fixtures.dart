@@ -465,6 +465,19 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     cookies: <String, String>{'oauth2_proxy': 'opaque-session-value'},
     token: 'session-token-from-the-sign-in-window',
   ),
+  'webSignInStart': const WebSignInStart(
+    account: 'server-1',
+    provider: 'example-sso',
+  ),
+  'webSignInStarted': const WebSignInStarted(
+    approvalUrl:
+        'https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso',
+    callbackPrefix: 'http://127.0.0.1:52817',
+  ),
+  'webSignInCallback': const WebSignInCallback(
+    callbackUrl:
+        'http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state',
+  ),
   'modelSummary': const ModelSummary(
     id: 'gpt-4o',
     name: 'GPT-4o',

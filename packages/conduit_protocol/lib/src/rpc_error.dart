@@ -141,6 +141,14 @@ abstract final class ConduitErrorCodes {
   static const String invalidCredentials = 'auth.invalidCredentials';
   static const String sessionExpired = 'auth.sessionExpired';
   static const String signInFailed = 'auth.signInFailed';
+
+  /// Open WebUI lets no app keep a session (`ENABLE_BEARER_SESSIONS=false`,
+  /// 0.14.2 and later): no sign-in from an app can work.
+  static const String signInDisabled = 'auth.signInDisabled';
+
+  /// Open WebUI wants a sign-in from the last few minutes for this (a new
+  /// session, an API key), and the one it has is older: sign in again.
+  static const String signInTooOld = 'auth.signInTooOld';
   static const String pendingApproval = 'auth.pendingApproval';
   static const String apiKeyNotSupported = 'auth.apiKeyNotSupported';
   static const String apiKeyNoLongerSupported = 'auth.apiKeyNoLongerSupported';

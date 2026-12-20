@@ -29,6 +29,10 @@ enum SignInFailure {
   /// administrator turns it on.
   openWebUiAppSessionsDisabled,
 
+  /// The server wants a sign-in from the last few minutes for this, and the
+  /// one it has is older (403 `reauthentication_required`): sign in again.
+  openWebUiSignInTooOld,
+
   /// Saved credentials met an account that now asks for a second step:
   /// sign in again by hand to answer it.
   twoStepRequired,
@@ -86,6 +90,10 @@ const String openWebUiSessionEndedMessage = 'openWebUiSessionEnded';
 const String openWebUiAppSessionsDisabledMessage =
     'openWebUiAppSessionsDisabled';
 
+/// The message the manager gives a sign-in Open WebUI refused for being
+/// older than its few minutes allow.
+const String openWebUiSignInTooOldMessage = 'openWebUiSignInTooOld';
+
 /// Reads a failed sign-in's [error]: an `AuthState.error`, or the text of
 /// the exception a sign-in threw (a raw `SocketException` or timeout reads
 /// as the manager's own phrase for it would).
@@ -98,6 +106,9 @@ SignInFailure classifySignInFailure(String error) {
   }
   if (error.contains(openWebUiAppSessionsDisabledMessage)) {
     return SignInFailure.openWebUiAppSessionsDisabled;
+  }
+  if (error.contains(openWebUiSignInTooOldMessage)) {
+    return SignInFailure.openWebUiSignInTooOld;
   }
   if (error.contains('twoStepVerificationRequired')) {
     return SignInFailure.twoStepRequired;
@@ -173,6 +184,9 @@ String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
   // password, which a retry would only repeat.
   if (responseDetail == 'Use the browser session endpoints.') {
     return _genericSignInFailure;
+  }
+  if (statusCode == 403 && responseDetail == 'reauthentication_required') {
+    return openWebUiSignInTooOldMessage;
   }
   if (text.contains('twostepverificationrequired')) {
     return 'twoStepVerificationRequired';

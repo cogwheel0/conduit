@@ -393,13 +393,13 @@ void main() {
 
   // A credential error is a refused sign-in, but a browser sign-in whose
   // renewal ended is signed in to again, and a saved session the server no
-  // longer lets an app keep is a failed sign-in with its reason.
+  // longer lets an app keep says so, with its reason.
   for (final (error, code, args) in [
     ('Invalid credentials', ConduitErrorCodes.invalidCredentials, const {}),
     ('browserSignInSessionExpired', ConduitErrorCodes.sessionExpired, const {}),
     (
       openWebUiAppSessionsDisabledMessage,
-      ConduitErrorCodes.signInFailed,
+      ConduitErrorCodes.signInDisabled,
       const {'reason': 'openWebUiAppSessionsDisabled'},
     ),
   ]) {
@@ -437,6 +437,35 @@ void main() {
         ..has((it) => it.errorArgs, 'errorArgs').deepEquals(args);
     });
   }
+
+  // Open WebUI 0.14.2 and later: refusals the window's words are chosen by.
+  for (final (error, code) in [
+    (openWebUiAppSessionsDisabledMessage, ConduitErrorCodes.signInDisabled),
+    (openWebUiSignInTooOldMessage, ConduitErrorCodes.signInTooOld),
+  ]) {
+    test('a sign-in refused with "$error" is told as $code', () async {
+      manager.built = AuthState(status: AuthStatus.error, error: error);
+      container.invalidate(authStateManagerProvider);
+      await container.read(authStateManagerProvider.future);
+      check((await auth.status()).errorCode).equals(code);
+    });
+  }
+
+  test('a web sign-in callback with no sign-in waiting signs nobody in, '
+      'and says it did not finish', () async {
+    await check(
+      auth.completeWebSignIn(
+        const WebSignInCallback(
+          callbackUrl: 'http://127.0.0.1:50123/?code=c&state=s',
+        ),
+      ),
+    ).throws<RpcError>(
+      (e) => e
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
+        ..has((e) => e.args, 'args').deepEquals({'reason': 'expired'}),
+    );
+    check((await auth.status()).isAuthenticated).isFalse();
+  });
 
   test('a code checked for the attempt still in charge signs in', () async {
     await signIn(OpenWebUiTwoStepKind.verify);

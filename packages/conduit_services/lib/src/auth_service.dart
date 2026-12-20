@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -508,10 +509,9 @@ final class AuthService {
     SignInFailure.browserSignInSessionExpired ||
     SignInFailure.openWebUiSessionEnded =>
       ConduitErrorCodes.sessionExpired,
-    // The Mac's own words for it come with the device sign-in's protocol;
-    // until then its reason rides in the error's args.
     SignInFailure.openWebUiAppSessionsDisabled =>
-      ConduitErrorCodes.signInFailed,
+      ConduitErrorCodes.signInDisabled,
+    SignInFailure.openWebUiSignInTooOld => ConduitErrorCodes.signInTooOld,
     SignInFailure.twoStepRequired => ConduitErrorCodes.twoStepRequired,
     SignInFailure.twoStepSessionRejected => ConduitErrorCodes.twoStepExpired,
     SignInFailure.accountPendingApproval => ConduitErrorCodes.pendingApproval,
@@ -777,6 +777,63 @@ final class AuthService {
     }
     return _snapshot();
   }
+
+  /// `auth.beginWebSignIn`: a sign-in through a web window on Open WebUI
+  /// 0.14.2 and later. The daemon asks the server for the request and keeps
+  /// its state and PKCE verifier; the window gets the page to show and the
+  /// callback to catch.
+  Future<WebSignInStarted> beginWebSignIn(WebSignInStart params) async {
+    try {
+      final started = await _manager.beginOpenWebUiWebSignIn(
+        accountId: params.account,
+        provider: params.provider,
+      );
+      return WebSignInStarted(
+        approvalUrl: started.approvalUrl.toString(),
+        callbackPrefix: started.callbackPrefix,
+      );
+    } on OpenWebUiWebSignInException catch (error) {
+      throw _webSignInError(error.failure);
+    } on RpcError {
+      rethrow;
+    } catch (error) {
+      throw _signInError(error);
+    }
+  }
+
+  /// `auth.completeWebSignIn`: the callback the window caught, checked
+  /// against the request and traded for a session this app renews.
+  Future<AuthSnapshot> completeWebSignIn(WebSignInCallback params) async {
+    try {
+      final committed = await _manager.completeOpenWebUiWebSignIn(
+        params.callbackUrl,
+      );
+      if (!committed) throw _signInAgain();
+    } on OpenWebUiWebSignInException catch (error) {
+      throw _webSignInError(error.failure);
+    } on RpcError {
+      rethrow;
+    } catch (error) {
+      throw _signInError(error);
+    }
+    return _snapshot();
+  }
+
+  /// A web sign-in that did not finish, as a code: another account in charge
+  /// is `auth.sessionExpired`, as `auth.completeExternal` says it.
+  static RpcError _webSignInError(OpenWebUiWebSignInFailure failure) =>
+      RpcError(
+        code: switch (failure) {
+          OpenWebUiWebSignInFailure.disabled => ConduitErrorCodes.signInDisabled,
+          OpenWebUiWebSignInFailure.superseded =>
+            ConduitErrorCodes.sessionExpired,
+          OpenWebUiWebSignInFailure.expired ||
+          OpenWebUiWebSignInFailure.unexpectedAnswer ||
+          OpenWebUiWebSignInFailure.unsupported ||
+          OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
+        },
+        args: <String, String>{'reason': failure.name},
+      );
 
   /// A capture that can no longer be kept as it was made: the window signs
   /// in again.

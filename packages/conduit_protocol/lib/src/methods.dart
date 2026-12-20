@@ -139,6 +139,16 @@ abstract final class ConduitMethods {
   /// Finishes an SSO, OAuth or proxy sign-in that ran in a desktop app window.
   static const String authCompleteExternal = 'auth.completeExternal';
 
+  /// Begins a sign-in through a web window (SSO, a trusted header, a sign-in
+  /// proxy) on Open WebUI 0.14.2 and later: the page to show, and the
+  /// callback to catch. Refused with `auth.signInDisabled` when the server
+  /// lets no app keep a session.
+  static const String authBeginWebSignIn = 'auth.beginWebSignIn';
+
+  /// Finishes the sign-in `auth.beginWebSignIn` began, with the callback the
+  /// window caught: the daemon checks it and trades its code for a session.
+  static const String authCompleteWebSignIn = 'auth.completeWebSignIn';
+
   /// Whether stored credentials exist, so the UI can show "signing in"
   /// instead of a login form while `auth.silentLogin` runs.
   static const String authHasSavedCredentials = 'auth.hasSavedCredentials';

@@ -565,6 +565,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       SignInFailure.openWebUiSessionEnded => l10n.authSessionExpired,
       SignInFailure.openWebUiAppSessionsDisabled =>
         l10n.openWebUiAppSessionsDisabled,
+      // Its own words come with the web sign-in's screens.
+      SignInFailure.openWebUiSignInTooOld => l10n.genericSignInFailed,
       SignInFailure.twoStepRequired => l10n.signInTwoStepVerificationRequired,
       SignInFailure.twoStepSessionRejected => l10n.twoStepExpired,
       SignInFailure.accountPendingApproval => l10n.signInAccountPendingApproval,

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-53d9f00b5ffd";
+pub const PROTOCOL_VERSION: &str = "wire-78c2cd57afa8";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2354,6 +2354,39 @@ pub struct ExternalAuthCompletion {
     /// `needsSignIn`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+}
+
+/// Params for `auth.beginWebSignIn`: which account signs in, the one in
+/// use when absent, and the identity provider to sign in with at once,
+/// when the server offers several and the user chose one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSignInStart {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+}
+
+/// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
+/// window, and the address whose navigation the window catches and hands to
+/// `auth.completeWebSignIn` instead of loading it. The daemon keeps the
+/// request's secrets; the window never sees them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSignInStarted {
+    pub approval_url: String,
+    /// `http://127.0.0.1:<port>`: a navigation to it, with or without a
+    /// trailing slash, is the callback.
+    pub callback_prefix: String,
+}
+
+/// Params for `auth.completeWebSignIn`: the navigation the sign-in window
+/// caught, exactly as it was. Never logged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSignInCallback {
+    pub callback_url: String,
 }
 
 /// Reply to `auth.hasSavedCredentials`.
@@ -20580,6 +20613,16 @@ pub enum ErrorCode {
     SessionExpired,
     /// `auth.signInFailed`
     SignInFailed,
+    /// Open WebUI lets no app keep a session (`ENABLE_BEARER_SESSIONS=false`,
+    /// 0.14.2 and later): no sign-in from an app can work.
+    ///
+    /// `auth.signInDisabled`
+    SignInDisabled,
+    /// Open WebUI wants a sign-in from the last few minutes for this (a new
+    /// session, an API key), and the one it has is older: sign in again.
+    ///
+    /// `auth.signInTooOld`
+    SignInTooOld,
     /// `auth.pendingApproval`
     PendingApproval,
     /// `auth.apiKeyNotSupported`
@@ -20639,6 +20682,8 @@ impl ErrorCode {
             Self::InvalidCredentials => "auth.invalidCredentials",
             Self::SessionExpired => "auth.sessionExpired",
             Self::SignInFailed => "auth.signInFailed",
+            Self::SignInDisabled => "auth.signInDisabled",
+            Self::SignInTooOld => "auth.signInTooOld",
             Self::PendingApproval => "auth.pendingApproval",
             Self::ApiKeyNotSupported => "auth.apiKeyNotSupported",
             Self::ApiKeyNoLongerSupported => "auth.apiKeyNoLongerSupported",
@@ -20680,6 +20725,8 @@ impl ErrorCode {
             "auth.invalidCredentials" => Self::InvalidCredentials,
             "auth.sessionExpired" => Self::SessionExpired,
             "auth.signInFailed" => Self::SignInFailed,
+            "auth.signInDisabled" => Self::SignInDisabled,
+            "auth.signInTooOld" => Self::SignInTooOld,
             "auth.pendingApproval" => Self::PendingApproval,
             "auth.apiKeyNotSupported" => Self::ApiKeyNotSupported,
             "auth.apiKeyNoLongerSupported" => Self::ApiKeyNoLongerSupported,
@@ -21071,6 +21118,34 @@ pub mod methods {
     impl RpcMethod for AuthCompleteExternal {
         const NAME: &'static str = "auth.completeExternal";
         type Params = super::ExternalAuthCompletion;
+        type Result = super::AuthSnapshot;
+    }
+
+    /// Begins a sign-in through a web window (SSO, a trusted header, a sign-in
+    /// proxy) on Open WebUI 0.14.2 and later: the page to show, and the
+    /// callback to catch. Refused with `auth.signInDisabled` when the server
+    /// lets no app keep a session.
+    ///
+    /// `auth.beginWebSignIn`: WebSignInStart -> WebSignInStarted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AuthBeginWebSignIn;
+
+    impl RpcMethod for AuthBeginWebSignIn {
+        const NAME: &'static str = "auth.beginWebSignIn";
+        type Params = super::WebSignInStart;
+        type Result = super::WebSignInStarted;
+    }
+
+    /// Finishes the sign-in `auth.beginWebSignIn` began, with the callback the
+    /// window caught: the daemon checks it and trades its code for a session.
+    ///
+    /// `auth.completeWebSignIn`: WebSignInCallback -> AuthSnapshot.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AuthCompleteWebSignIn;
+
+    impl RpcMethod for AuthCompleteWebSignIn {
+        const NAME: &'static str = "auth.completeWebSignIn";
+        type Params = super::WebSignInCallback;
         type Result = super::AuthSnapshot;
     }
 
@@ -27254,6 +27329,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AuthSnapshot"),
     },
     MethodSpec {
+        name: "auth.beginWebSignIn",
+        params: Some("WebSignInStart"),
+        result: Some("WebSignInStarted"),
+    },
+    MethodSpec {
+        name: "auth.completeWebSignIn",
+        params: Some("WebSignInCallback"),
+        result: Some("AuthSnapshot"),
+    },
+    MethodSpec {
         name: "auth.hasSavedCredentials",
         params: None,
         result: Some("SavedCredentialsResult"),
@@ -31509,6 +31594,9 @@ pub mod conformance {
         "WebSearchRegionDto",
         "WebSearchSettings",
         "WebSearchSettingsPatch",
+        "WebSignInCallback",
+        "WebSignInStart",
+        "WebSignInStarted",
         "WebhookCreate",
         "WebhookDto",
         "WebhookEventDto",
@@ -32374,6 +32462,9 @@ pub mod conformance {
             "WebSearchRegionDto" => roundtrip::<super::WebSearchRegionDto>(json),
             "WebSearchSettings" => roundtrip::<super::WebSearchSettings>(json),
             "WebSearchSettingsPatch" => roundtrip::<super::WebSearchSettingsPatch>(json),
+            "WebSignInCallback" => roundtrip::<super::WebSignInCallback>(json),
+            "WebSignInStart" => roundtrip::<super::WebSignInStart>(json),
+            "WebSignInStarted" => roundtrip::<super::WebSignInStarted>(json),
             "WebhookCreate" => roundtrip::<super::WebhookCreate>(json),
             "WebhookDto" => roundtrip::<super::WebhookDto>(json),
             "WebhookEventDto" => roundtrip::<super::WebhookEventDto>(json),

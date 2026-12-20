@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-53d9f00b5ffd"
+public let protocolVersion = "wire-78c2cd57afa8"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5250,6 +5250,101 @@ public struct ExternalAuthCompletion: Codable, Equatable, Sendable {
     try container.encode(self.cookies, forKey: .cookies)
     try container.encodeIfPresent(self.token, forKey: .token)
     try container.encodeIfPresent(self.account, forKey: .account)
+  }
+}
+
+/// Params for `auth.beginWebSignIn`: which account signs in, the one in
+/// use when absent, and the identity provider to sign in with at once,
+/// when the server offers several and the user chose one.
+public struct WebSignInStart: Codable, Equatable, Sendable {
+  public var account: String?
+  public var provider: String?
+
+  public init(
+    account: String? = nil,
+    provider: String? = nil
+  ) {
+    self.account = account
+    self.provider = provider
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case account
+    case provider
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.account = try container.decodeIfPresent(String.self, forKey: .account)
+    self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.account, forKey: .account)
+    try container.encodeIfPresent(self.provider, forKey: .provider)
+  }
+}
+
+/// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
+/// window, and the address whose navigation the window catches and hands to
+/// `auth.completeWebSignIn` instead of loading it. The daemon keeps the
+/// request's secrets; the window never sees them.
+public struct WebSignInStarted: Codable, Equatable, Sendable {
+  public var approvalUrl: String
+  /// `http://127.0.0.1:<port>`: a navigation to it, with or without a
+  /// trailing slash, is the callback.
+  public var callbackPrefix: String
+
+  public init(
+    approvalUrl: String,
+    callbackPrefix: String
+  ) {
+    self.approvalUrl = approvalUrl
+    self.callbackPrefix = callbackPrefix
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case approvalUrl
+    case callbackPrefix
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.approvalUrl = try container.decode(String.self, forKey: .approvalUrl)
+    self.callbackPrefix = try container.decode(String.self, forKey: .callbackPrefix)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.approvalUrl, forKey: .approvalUrl)
+    try container.encode(self.callbackPrefix, forKey: .callbackPrefix)
+  }
+}
+
+/// Params for `auth.completeWebSignIn`: the navigation the sign-in window
+/// caught, exactly as it was. Never logged.
+public struct WebSignInCallback: Codable, Equatable, Sendable {
+  public var callbackUrl: String
+
+  public init(
+    callbackUrl: String
+  ) {
+    self.callbackUrl = callbackUrl
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case callbackUrl
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.callbackUrl = try container.decode(String.self, forKey: .callbackUrl)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.callbackUrl, forKey: .callbackUrl)
   }
 }
 
@@ -49088,6 +49183,16 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case sessionExpired
   /// `auth.signInFailed`
   case signInFailed
+  /// Open WebUI lets no app keep a session (`ENABLE_BEARER_SESSIONS=false`,
+  /// 0.14.2 and later): no sign-in from an app can work.
+  ///
+  /// `auth.signInDisabled`
+  case signInDisabled
+  /// Open WebUI wants a sign-in from the last few minutes for this (a new
+  /// session, an API key), and the one it has is older: sign in again.
+  ///
+  /// `auth.signInTooOld`
+  case signInTooOld
   /// `auth.pendingApproval`
   case pendingApproval
   /// `auth.apiKeyNotSupported`
@@ -49145,6 +49250,8 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "auth.invalidCredentials": self = .invalidCredentials
     case "auth.sessionExpired": self = .sessionExpired
     case "auth.signInFailed": self = .signInFailed
+    case "auth.signInDisabled": self = .signInDisabled
+    case "auth.signInTooOld": self = .signInTooOld
     case "auth.pendingApproval": self = .pendingApproval
     case "auth.apiKeyNotSupported": self = .apiKeyNotSupported
     case "auth.apiKeyNoLongerSupported": self = .apiKeyNoLongerSupported
@@ -49186,6 +49293,8 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .invalidCredentials: return "auth.invalidCredentials"
     case .sessionExpired: return "auth.sessionExpired"
     case .signInFailed: return "auth.signInFailed"
+    case .signInDisabled: return "auth.signInDisabled"
+    case .signInTooOld: return "auth.signInTooOld"
     case .pendingApproval: return "auth.pendingApproval"
     case .apiKeyNotSupported: return "auth.apiKeyNotSupported"
     case .apiKeyNoLongerSupported: return "auth.apiKeyNoLongerSupported"
@@ -49504,6 +49613,28 @@ public enum Methods {
   public enum AuthCompleteExternal: ConduitMethod {
     public static let name = "auth.completeExternal"
     public typealias Params = ConduitProtocol.ExternalAuthCompletion
+    public typealias Result = ConduitProtocol.AuthSnapshot
+  }
+
+  /// Begins a sign-in through a web window (SSO, a trusted header, a sign-in
+  /// proxy) on Open WebUI 0.14.2 and later: the page to show, and the
+  /// callback to catch. Refused with `auth.signInDisabled` when the server
+  /// lets no app keep a session.
+  ///
+  /// `auth.beginWebSignIn`: WebSignInStart -> WebSignInStarted.
+  public enum AuthBeginWebSignIn: ConduitMethod {
+    public static let name = "auth.beginWebSignIn"
+    public typealias Params = ConduitProtocol.WebSignInStart
+    public typealias Result = ConduitProtocol.WebSignInStarted
+  }
+
+  /// Finishes the sign-in `auth.beginWebSignIn` began, with the callback the
+  /// window caught: the daemon checks it and trades its code for a session.
+  ///
+  /// `auth.completeWebSignIn`: WebSignInCallback -> AuthSnapshot.
+  public enum AuthCompleteWebSignIn: ConduitMethod {
+    public static let name = "auth.completeWebSignIn"
+    public typealias Params = ConduitProtocol.WebSignInCallback
     public typealias Result = ConduitProtocol.AuthSnapshot
   }
 
@@ -54094,6 +54225,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "auth.loginWithApiKey", params: "ApiKeyLogin", result: "AuthSnapshot"),
   MethodSpec(name: "auth.silentLogin", params: nil, result: "AuthSnapshot"),
   MethodSpec(name: "auth.completeExternal", params: "ExternalAuthCompletion", result: "AuthSnapshot"),
+  MethodSpec(name: "auth.beginWebSignIn", params: "WebSignInStart", result: "WebSignInStarted"),
+  MethodSpec(name: "auth.completeWebSignIn", params: "WebSignInCallback", result: "AuthSnapshot"),
   MethodSpec(name: "auth.hasSavedCredentials", params: nil, result: "SavedCredentialsResult"),
   MethodSpec(name: "auth.setReviewerMode", params: "ReviewerMode", result: "AuthSnapshot"),
   MethodSpec(name: "auth.twoStep.setup", params: nil, result: "TwoStepSetup"),
@@ -56116,6 +56249,9 @@ public enum Conformance {
     "WebSearchRegionDto",
     "WebSearchSettings",
     "WebSearchSettingsPatch",
+    "WebSignInCallback",
+    "WebSignInStart",
+    "WebSignInStarted",
     "WebhookCreate",
     "WebhookDto",
     "WebhookEventDto",
@@ -56959,6 +57095,9 @@ public enum Conformance {
     case "WebSearchRegionDto": return try json.roundTrip(WebSearchRegionDto.self)
     case "WebSearchSettings": return try json.roundTrip(WebSearchSettings.self)
     case "WebSearchSettingsPatch": return try json.roundTrip(WebSearchSettingsPatch.self)
+    case "WebSignInCallback": return try json.roundTrip(WebSignInCallback.self)
+    case "WebSignInStart": return try json.roundTrip(WebSignInStart.self)
+    case "WebSignInStarted": return try json.roundTrip(WebSignInStarted.self)
     case "WebhookCreate": return try json.roundTrip(WebhookCreate.self)
     case "WebhookDto": return try json.roundTrip(WebhookDto.self)
     case "WebhookEventDto": return try json.roundTrip(WebhookEventDto.self)

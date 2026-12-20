@@ -82,8 +82,11 @@ class ApiAuthInterceptor extends Interceptor {
     '/api/v1/auths/mfa/enroll/start',
     '/api/v1/auths/mfa/enroll/confirm',
     '/api/v1/auths/mfa/recover',
-    // Open WebUI 0.14.2: the refresh token in the body is the credential.
+    // Open WebUI 0.14.2: the refresh token in the body is the credential;
+    // a web sign-in's request and exchange carry none.
     '/api/v1/auths/sessions/refresh',
+    '/api/v1/auths/sessions/requests',
+    '/api/v1/auths/sessions/exchange',
   };
 
   // Public endpoints named by an OAuth provider. A browser sign-in asks the
