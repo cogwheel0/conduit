@@ -234,11 +234,13 @@ public final class ArchivedChatsModel: ObservableObject {
       if loadError != nil { loadError = nil }
       if loadRefusal != nil { loadRefusal = nil }
     } catch {
+      // The refresh asked for failed, whatever list came meanwhile: rows
+      // the device holds say nothing of the server. They stay, and hide the
+      // list's own error, so it is said over them.
+      if chats != nil { failure = .failed(.refresh, error) }
       guard list == lists else { return }
       loadError = Self.code(of: error)
       loadRefusal = AlwaysRefusal(error)
-      // The rows stay, and hide the list's own error: say it over them.
-      if chats != nil { failure = .failed(.refresh, error) }
     }
   }
 

@@ -470,6 +470,19 @@ void main() {
     }
   });
 
+  test(
+    'jobs reads that overlap after a failed one ask the server once',
+    () async {
+      await saveHome();
+      first.refuseJobList = true;
+      await expectLater(admin.jobs(), throwsA(isA<RpcError>()));
+      first.refuseJobList = false;
+      final before = first.jobListReads;
+      await Future.wait([admin.jobs(), admin.jobs()]);
+      expect(first.jobListReads - before, 1);
+    },
+  );
+
   test('a Hermes settings change that names no connection is refused, and '
       'nothing of it reaches the server', () async {
     await saveHome();

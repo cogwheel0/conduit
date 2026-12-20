@@ -174,6 +174,23 @@ final class ArchivedChatsModelTests: XCTestCase {
     XCTAssertEqual(model.failure, .refused(.notInBuild))
   }
 
+  func testARefusedRefreshSaysSoThoughTheDeviceCopyIsListedMeanwhile() async {
+    let model = await opened(list([chat("a"), chat("b")]))
+    host.refuse(Methods.ChatsRefresh.self, reason: "notInBuild")
+    host.hold(Methods.ChatsRefresh.self)
+    let refreshing = Task { await model.refresh() }
+    _ = await host.untilHeld(Methods.ChatsRefresh.self)
+    // The device copy changes and is listed while the server refuses.
+    host.answer(Methods.ChatsSetArchivedVisible.self, list([chat("a")]))
+    host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+    await settle()
+    host.release(Methods.ChatsRefresh.self)
+    await refreshing.value
+
+    XCTAssertEqual(model.chats?.map(\.id), ["a"])
+    XCTAssertEqual(model.failure, .refused(.notInBuild))
+  }
+
   func testEachRowActionSendsItsCallAndTheRowsItTakesOffLeaveAtOnce() async {
     let model = await opened(list([chat("a"), chat("b"), chat("c"), chat("d")]))
     // The host answers with the list as it was: the row leaves all the same.
