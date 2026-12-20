@@ -7,6 +7,7 @@ import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_port_access.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
+import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -127,6 +128,25 @@ class _Ports extends Fake implements ComputerService {
   }) async {
     asked.add('open ${surface.name}');
     return null;
+  }
+
+  /// A tab named again by its id; one the machine no longer has answers
+  /// 404, as Open Terminal does.
+  @override
+  Future<ComputerConnection> selectBrowserTab(
+    String id, {
+    void Function()? proceed,
+  }) async {
+    asked.add('select $id');
+    if (!_open.contains(id)) {
+      final request = RequestOptions(path: 'browser/sessions/$id');
+      throw DioException(
+        requestOptions: request,
+        response: Response<Object?>(requestOptions: request, statusCode: 404),
+      );
+    }
+    proceed?.call();
+    return _tab(id);
   }
 
   @override
@@ -423,6 +443,59 @@ void main() {
     expect(await opening, isFalse);
     await pumpEventQueue();
     expect(machine.asked.last, 'close tab-2');
+  });
+
+  test("Retry of a port's page shows again the tab it showed: one New Tab "
+      "made, while the setting is on (else the port's), or an empty browser "
+      'once the machine no longer has it', () async {
+    var setting = true;
+    final machine = _Ports();
+    final page = ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: ComputerPortAccess(settingOn: () => setting),
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    await page.open(machine);
+    expect(page.connection?.browserSession?.id, 'tab-1');
+    page.controlling = true;
+    await page.open(
+      machine,
+      change: (action: ComputerTabAction.create, id: null),
+    );
+    expect(page.connection?.browserSession?.id, 'tab-2');
+
+    // Retry (or Reconnect, or a return from the background): tab-2 again.
+    machine.asked.clear();
+    expect(await page.open(machine), isTrue);
+    expect(page.connection?.browserSession?.id, 'tab-2');
+    expect(machine.asked, ['select tab-2']);
+
+    // The setting off: the port's tab.
+    setting = false;
+    await page.open(machine);
+    expect(page.connection?.browserSession?.id, 'tab-1');
+    setting = true;
+
+    // Its own tab is the port's: found again as the port's.
+    machine.asked.clear();
+    await page.open(machine);
+    expect(machine.asked, ['open 5173 known tab-1']);
+
+    // A New Tab closed elsewhere: an empty browser, where New Tab makes one.
+    await page.open(
+      machine,
+      change: (action: ComputerTabAction.create, id: null),
+    );
+    final shown = page.connection!.browserSession!.id;
+    await machine.closeBrowserTab(shown);
+    expect(await page.open(machine), isTrue);
+    expect(page.status, 'empty');
+    expect(page.connection, isNull);
   });
 
   test('hold, deduplicate and restore viewport with desktop minimums', () {

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
+
 import '../models/computer_models.dart';
 import '../services/computer_port_access.dart';
 import '../services/computer_service.dart';
@@ -66,6 +68,9 @@ final class ComputerViewer {
   bool tabsOpen = false;
   bool _activating = false;
   bool _refreshing = false;
+
+  /// The browser tab shown last, kept while a later open fails.
+  String? _shownTab;
   int generation = 0;
 
   /// What the view shows is still wanted: a chat's scope, or what a port
@@ -152,6 +157,7 @@ final class ComputerViewer {
 
   void _attach(ComputerConnection? result) {
     connection = result;
+    _shownTab = result?.browserSession?.id;
     status = switch (result) {
       null => 'empty',
       ComputerConnection(requiresBrowserActivation: true) => 'inactive',
@@ -209,7 +215,15 @@ final class ComputerViewer {
     try {
       if (port != null && change == null) {
         if (selected == ComputerSurface.browser) {
-          return await _openPort(service, port, ticket);
+          // Retry and Reconnect show the tab shown last, as the Mac's window
+          // names it: one New Tab made, while the setting shows it; else
+          // the port's.
+          final shown = _shownTab;
+          return shown != null &&
+                  !port.access.isPortTab(port.terminal, shown) &&
+                  port.access.showsTab(port.terminal, shown)
+              ? await _reopen(service, shown, ticket)
+              : await _openPort(service, port, ticket);
         }
         if (!port.access.allowsSurface(selected, newTab: false)) {
           throw StateError('Computer is off: a port shows its tab only');
@@ -293,6 +307,24 @@ final class ComputerViewer {
     }
     opened.commit();
     _attach(opened.connection);
+    return true;
+  }
+
+  /// [id], a tab New Tab made, shown again; one the machine no longer has
+  /// leaves an empty browser, where New Tab makes another.
+  Future<bool> _reopen(ComputerService service, String id, int ticket) async {
+    ComputerConnection? reopened;
+    try {
+      reopened = await service.selectBrowserTab(id, proceed: _proceed(ticket));
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 404) rethrow;
+    }
+    if (!current(ticket)) return false;
+    // A port's page cannot take over a tab Chrome does not run.
+    if (reopened?.requiresBrowserActivation == true) {
+      throw const ComputerBrowserUnavailable();
+    }
+    _attach(reopened);
     return true;
   }
 
