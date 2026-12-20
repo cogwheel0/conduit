@@ -56,6 +56,10 @@ pub struct ConnectionIssueView {
     /// the session's refusal until the session's state changes, and that
     /// change drops it for good, the same refusal coming back included.
     over: Option<SessionState>,
+    /// A refusal for a server set to Always that Sign In to Proxy Again met
+    /// here before the session said it: worded only when shown, and gone
+    /// with [`Self::over`].
+    refused_here: Option<RpcError>,
     /// Tries that came back (Try Again, Sign In to Proxy Again). The status
     /// line is drawn under this number, so each outcome is a new live
     /// region and VoiceOver hears it, even the same words as the last one
@@ -72,6 +76,7 @@ impl ConnectionIssueView {
                 .is_some_and(|over| *over != s.session_state(cx))
             {
                 s.over = None;
+                s.refused_here = None;
             }
             cx.notify()
         })
@@ -85,6 +90,7 @@ impl ConnectionIssueView {
             try_scope: None,
             error: None,
             over: None,
+            refused_here: None,
             tries: 0,
         }
     }
@@ -96,6 +102,7 @@ impl ConnectionIssueView {
         self.busy = busy;
         self.error = None;
         self.over = None;
+        self.refused_here = None;
         cx.notify();
         self.try_id
     }
@@ -111,6 +118,7 @@ impl ConnectionIssueView {
         self.busy = Busy::Idle;
         self.error = None;
         self.over = None;
+        self.refused_here = None;
         cx.notify();
     }
 
@@ -123,12 +131,17 @@ impl ConnectionIssueView {
     /// server set to Always, as every window sees it, else this window's
     /// last try; a failure here after that refusal is shown over it.
     pub fn shown_error(&self, cx: &App) -> Option<String> {
-        match (self.session_refusal(cx), &self.error) {
-            (Some(_), Some(error)) if self.over.as_ref() == Some(&self.session_state(cx)) => {
-                Some(error.clone())
+        let here = self
+            .refused_here
+            .as_ref()
+            .and_then(|e| words::tailscale_always_refusal(e, cx.l10n()))
+            .or_else(|| self.error.clone());
+        match (self.session_refusal(cx), here) {
+            (Some(_), Some(here)) if self.over.as_ref() == Some(&self.session_state(cx)) => {
+                Some(here)
             }
             (Some(refused), _) => Some(refused),
-            (None, error) => error.clone(),
+            (None, here) => here,
         }
     }
 
@@ -156,6 +169,7 @@ impl ConnectionIssueView {
     /// it is now. A failure that is the session's refusal itself keeps
     /// nothing here, so nothing is left once that refusal goes.
     fn failed_here(&mut self, refusal: bool, cx: &mut Context<Self>) {
+        self.refused_here = None;
         if refusal {
             self.error = None;
             self.over = None;
@@ -291,6 +305,7 @@ impl ConnectionIssueView {
         self.busy = Busy::Idle;
         self.tries += 1;
         self.over = None;
+        self.refused_here = None;
         match result {
             Ok(snapshot) => {
                 let failed = !snapshot.is_authenticated && !snapshot.is_loading;
@@ -312,9 +327,17 @@ impl ConnectionIssueView {
             Err(e) => {
                 log::warn!("connection issue: {e}");
                 // A refusal for a server set to Always is the session's to
-                // say, as `auth.changed` brings it: never a copy kept here.
+                // say, as `auth.changed` brings it: no copy of its words is
+                // kept here.
                 let refusal = words::tailscale_always_refusal(&e, cx.l10n()).is_some();
-                if renewing {
+                if renewing && refusal && self.session_refusal(cx).is_none() {
+                    // Refused before the session said so (Tailscale went
+                    // while the proxy's page was open): said here until
+                    // the session's state changes.
+                    self.error = None;
+                    self.refused_here = Some(e);
+                    self.over = Some(self.session_state(cx));
+                } else if renewing {
                     self.failed_here(refusal, cx);
                 } else {
                     self.error = Some(cx.l10n().could_not_connect_generic());
@@ -336,6 +359,7 @@ impl ConnectionIssueView {
         if self.busy == Busy::Idle {
             self.error = None;
             self.over = None;
+            self.refused_here = None;
             cx.notify();
         }
     }
@@ -696,6 +720,29 @@ mod tests {
             view.read_with(vcx, |v, cx| v.shown_error(cx)),
             Some(proxy_failed)
         );
+    }
+
+    /// Sign In to Proxy Again refused for Tailscale before the session says
+    /// so: this window says why, until the session's state changes.
+    #[gpui_kit::test]
+    fn a_renewal_refused_before_the_session_knows_says_why(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_temp, stores, view, vcx) = open(&daemon, cx);
+        let not_connected = vcx.update(|_, cx| cx.l10n().tailscale_always_not_connected());
+        view.update(vcx, |v, cx| {
+            v.busy = Busy::Renewing;
+            v.settle(Err(refusal("off")), cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, cx| v.shown_error(cx)),
+            Some(not_connected)
+        );
+        stores.session.update(vcx, |s, cx| {
+            s.adopt_auth(issue("net.connectionFailed", serde_json::json!({})), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, cx| v.shown_error(cx)), None);
     }
 
     /// Sign In to Proxy Again refused for Tailscale keeps nothing of its
