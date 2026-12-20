@@ -26,7 +26,12 @@ Future<void> _holdingGraces(FutureOr<void> Function() body) async {
     () async => body(),
     zoneSpecification: ZoneSpecification(
       createTimer: (self, parent, zone, duration, f) {
-        if (duration != ComputerSocketRelay.endedGrace) {
+        // The relay's own grace only, made as its close runs: other timers
+        // can last as long (a client's timeout, say).
+        if (duration != ComputerSocketRelay.endedGrace ||
+            !StackTrace.current.toString().contains(
+              'ComputerSocketRelay.close',
+            )) {
           return parent.createTimer(zone, duration, f);
         }
         ends.add(f);

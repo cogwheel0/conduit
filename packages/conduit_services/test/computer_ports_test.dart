@@ -1098,6 +1098,13 @@ final class _Server {
     Object? body;
     if (path.startsWith(machine)) {
       final rest = path.substring(machine.length);
+      // A view's stream: echoed, so a viewer the relay serves gets frames.
+      if ((rest.startsWith('browser/view/') || rest == 'desktop/stream') &&
+          WebSocketTransformer.isUpgradeRequest(request)) {
+        final stream = await WebSocketTransformer.upgrade(request);
+        stream.listen(stream.add, onError: (Object _) {});
+        return;
+      }
       if (rest.startsWith('browser/')) {
         browserRequests.add(rest);
         sessionIds.add(request.headers.value('x-session-id'));
@@ -1223,20 +1230,25 @@ final class _HeldBind extends IOOverrides {
   }
 }
 
-/// Whether [view]'s relay still serves it: a viewer that connects is not
-/// told its view has ended ([ComputerSocketRelay.endedCloseCode]), as an
-/// ended view's relay tells one that comes after it closed.
+/// Whether [view]'s relay still serves it: a frame a viewer sends comes back
+/// from the machine (the fake machine echoes a view's stream). A viewer
+/// refused, told its view ended, or closed for any other reason is not
+/// served.
 Future<bool> _serves(ComputerView view) async {
+  final WebSocket socket;
   try {
-    final socket = await WebSocket.connect(
+    socket = await WebSocket.connect(
       view.streamUrl!,
       headers: <String, String>{'origin': 'http://127.0.0.1'},
     );
-    await socket.drain<void>().catchError((Object _) {});
-    return socket.closeCode != ComputerSocketRelay.endedCloseCode;
   } on Object {
     return false;
   }
+  final frames = StreamIterator<dynamic>(socket);
+  socket.add('a frame for the machine');
+  final served = await frames.moveNext().catchError((Object _) => false);
+  await socket.close();
+  return served;
 }
 
 /// Whether a viewer that comes to [view]'s address is told the view has
