@@ -25,11 +25,19 @@ String tailscaleHostKey(String raw) {
 }
 
 /// The address bytes (4 or 16) of the address [raw] names, read as
-/// [tailscaleHostKey] reads it; null for a name. Decide whether a host is
-/// an address with this, from the host: a name's key can read as one
-/// (`100.64.0.1..` keys as `100.64.0.1`).
-List<int>? tailscaleHostAddressBytes(String raw) =>
-    _addressOf(_normalized(raw));
+/// [tailscaleHostKey] reads it: an IPv4-mapped IPv6 address as its 4 IPv4
+/// bytes. Null for a name. Decide whether a host is an address with this,
+/// from the host: a name's key can read as one (`100.64.0.1..` keys as
+/// `100.64.0.1`).
+List<int>? tailscaleHostAddressBytes(String raw) {
+  final bytes = _addressOf(_normalized(raw));
+  if (bytes == null || bytes.length != 16) return bytes;
+  final mapped =
+      bytes.take(10).every((byte) => byte == 0) &&
+      bytes[10] == 0xff &&
+      bytes[11] == 0xff;
+  return mapped ? bytes.sublist(12) : bytes;
+}
 
 /// [raw] decoded, unbracketed, without an IPv6 zone, and lowercased.
 String _normalized(String raw) {

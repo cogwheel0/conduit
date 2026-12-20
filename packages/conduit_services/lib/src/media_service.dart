@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/network/io/vetted_connector.dart';
 
@@ -211,7 +212,16 @@ final class MediaService {
         url.userInfo.isNotEmpty) {
       throw const MediaFetchException(MediaFailure.invalidUrl);
     }
-    return url.removeFragment();
+    return _addressed(url.removeFragment());
+  }
+
+  /// [url] with an address host spelled as routing reads it (`100.64.276`
+  /// as `100.64.1.20`): the node, and the connection checks, are asked for
+  /// that address, never for a spelling they might read another way.
+  static Uri _addressed(Uri url) {
+    if (tailscaleHostAddressBytes(url.host) == null) return url;
+    final address = tailscaleHostKey(url.host);
+    return address == url.host ? url : url.replace(host: address);
   }
 
   /// Fetches [raw] as [kind]. One time limit bounds every wait (the
@@ -280,7 +290,7 @@ final class MediaService {
           if (location == null || redirects >= maxRedirects) {
             throw const MediaFetchException(MediaFailure.failed, 'redirects');
           }
-          final next = url.resolve(location).removeFragment();
+          final next = _addressed(url.resolve(location).removeFragment());
           if (!(next.scheme == 'http' || next.scheme == 'https') ||
               next.host.isEmpty ||
               next.userInfo.isNotEmpty) {

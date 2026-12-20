@@ -816,6 +816,21 @@ void main() {
       );
     });
 
+    // #1864: the node reads a host its own way; a short spelling of a peer's
+    // address is asked for by the address it names, as routing read it.
+    test('a peer named by a short spelling of its address is asked for by '
+        'that address', () async {
+      final media = MediaService(tailscale: tailscale);
+      addTearDown(media.close);
+      // 100.64.276 is 100.64.1.20, as a browser reads it.
+      final got = await media.fetch(
+        'http://100.64.276/tide.png',
+        MediaKind.image,
+      );
+      expect(got.bytes, _png);
+      expect(seen.last.host, '100.64.1.20');
+    });
+
     test('any other address keeps its checks: the node is never asked to '
         'reach it', () async {
       final media = MediaService(

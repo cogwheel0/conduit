@@ -633,6 +633,9 @@ void main() {
     check(TailscaleRouter.isLoopbackHost('127.1')).isTrue();
     check(TailscaleRouter.isTailscaleIpv4('100.64.0.1..')).isFalse();
     check(TailscaleRouter.isTailscaleIpv4('100.64.1')).isTrue();
+    // An IPv4-mapped IPv6 address is its IPv4 address, as its key is.
+    check(TailscaleRouter.isTailscaleIpv4('::ffff:100.64.1.5')).isTrue();
+    check(TailscaleRouter.isLoopbackHost('::ffff:127.0.0.1')).isTrue();
 
     final router = TailscaleRouter()
       ..updateState(
@@ -645,6 +648,9 @@ void main() {
         (url: 'http://100.64.0.1..', routing: ServerTailscaleRouting.never),
       ]);
     check(router.webViewRefusedProxiedDomains()).contains('100.64.0.0/10');
+    // A request to a tailnet address written IPv4-mapped needs the node.
+    check(router.decide(Uri.parse('http://[::ffff:100.64.1.5]/api')))
+        .isA<TailscaleRefusedRoute>();
   });
 
   group('TailscaleRouter.decide', () {
@@ -837,6 +843,9 @@ void main() {
         'https://nas.tail1234.ts.net/photo.png',
         'http://100.64.9.9/photo.png',
         'https://example.com/photo.png',
+        // A name whose key reads like a listed device's address: the node
+        // would look the name up, not dial that address.
+        'http://100.64.1.20../photo.png',
       ]) {
         check(because: url, router.peerRoute(Uri.parse(url))).isNull();
       }

@@ -334,7 +334,7 @@ final class TailscaleRouter {
   TailscaleRouteDecision peerDecision(Uri uri) {
     final decision = decide(uri);
     if (decision is! TailscaleProxyRoute) return decision;
-    if (_peerAddresses.contains(tailscaleHostKey(uri.host)) ||
+    if (_isPeerAddress(uri.host) ||
         _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
       return decision;
     }
@@ -343,8 +343,17 @@ final class TailscaleRouter {
 
   /// Whether [uri] names a device the node lists, by MagicDNS name or
   /// Tailscale address: one the node resolves itself.
-  bool isTailnetPeer(Uri uri) =>
-      _peerAddresses.contains(tailscaleHostKey(uri.host));
+  bool isTailnetPeer(Uri uri) => _isPeerAddress(uri.host);
+
+  /// Whether [rawHost] is a listed device's MagicDNS name or address. A
+  /// device's address is matched only by an address, never by a name whose
+  /// key reads like one (`100.64.1.20..`), which the node would look up.
+  bool _isPeerAddress(String rawHost) {
+    final key = tailscaleHostKey(rawHost);
+    if (!_peerAddresses.contains(key)) return false;
+    return tailscaleKeyAddressBytes(key) == null ||
+        tailscaleHostAddressBytes(rawHost) != null;
+  }
 
   /// The proxy route [peerDecision] gives [uri], or null.
   TailscaleProxyRoute? peerRoute(Uri uri) {
