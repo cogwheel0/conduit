@@ -10,6 +10,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         modelByIdOrSelected,
         reasoningEffortOptedIn;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeServerProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -40,6 +43,16 @@ final class QueuedCompletionsService {
     _online = _container.listen<bool>(isOnlineProvider, (previous, next) {
       if (previous != next) _show(connectionChanged: true);
     });
+    // Why an answer waits can change with Tailscale or a routing
+    // ([_alwaysRefused]): each queued chat is named again when it does.
+    _alwaysReason = _alwaysRefused();
+    _routes = _container
+        .read(tailscaleRouterProvider)
+        .changes
+        .listen((_) => _reasonChanged());
+    _server = _container.listen(activeServerProvider, (_, _) {
+      _reasonChanged();
+    });
   }
 
   final ProviderContainer _container;
@@ -47,6 +60,9 @@ final class QueuedCompletionsService {
 
   late final ProviderSubscription<AppDatabase?> _database;
   late final ProviderSubscription<bool> _online;
+  late final StreamSubscription<void> _routes;
+  late final ProviderSubscription<Object?> _server;
+  String? _alwaysReason;
   StreamSubscription<List<OutboxOp>>? _ops;
 
   /// The ops [_show] last showed: the live ops of every chat with a queued
@@ -114,8 +130,30 @@ final class QueuedCompletionsService {
         key: queuedCompletionDto(
           value,
           reasoningEffortRejected: await _rejectsEffort(db, chatId, value),
+          alwaysRefused: _alwaysRefused(),
         ),
     };
+  }
+
+  /// Why the account's server is refused now, when that is its being set to
+  /// always use Tailscale while Tailscale is not connected
+  /// ([TailscaleRouter.alwaysRefusalFor]): what its queued answers wait
+  /// for, instead of the server being reachable.
+  String? _alwaysRefused() {
+    final server = _container.read(activeServerProvider).value;
+    final uri = server == null ? null : Uri.tryParse(server.url);
+    if (uri == null || uri.host.isEmpty) return null;
+    return _container
+        .read(tailscaleRouterProvider)
+        .alwaysRefusalFor(uri, routing: server!.tailscaleRouting)
+        ?.name;
+  }
+
+  void _reasonChanged() {
+    final next = _alwaysRefused();
+    if (next == _alwaysReason) return;
+    _alwaysReason = next;
+    _show(connectionChanged: true);
   }
 
   /// [queuedCompletionRejectsReasoningEffort] for [shown], through the model
@@ -229,6 +267,8 @@ final class QueuedCompletionsService {
   void dispose() {
     _database.close();
     _online.close();
+    unawaited(_routes.cancel());
+    _server.close();
     unawaited(_ops?.cancel());
   }
 }
@@ -241,9 +281,12 @@ final RegExp _refusalPrefix = RegExp(
 
 /// [display] as the wire carries it: a refusal's error is the server's
 /// words alone, without the type and status the outbox keeps before them.
+/// [alwaysRefused] is said only for an answer still waiting, not one that
+/// failed.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
+  String? alwaysRefused,
 }) {
   // `offline` alone is the outbox's own mark, not a server's words.
   final raw = display.lastError?.trim();
@@ -258,6 +301,7 @@ QueuedCompletionDto queuedCompletionDto(
     error: error == null || error.isEmpty ? null : error,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
+    alwaysRefused: display.showsFailed ? null : alwaysRefused,
   );
 }
 

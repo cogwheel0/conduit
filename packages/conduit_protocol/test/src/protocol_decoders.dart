@@ -849,6 +849,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'diagramOp': DiagramOpDto.fromJson,
       'diagramGradient': DiagramGradientDto.fromJson,
       'queuedCompletion': QueuedCompletionDto.fromJson,
+      'queuedCompletionAlwaysRefused': QueuedCompletionDto.fromJson,
       'chatTask': ChatTaskDto.fromJson,
       'queuedTurnRef': QueuedTurnRef.fromJson,
       'chatPromptOption': ChatPromptOptionDto.fromJson,

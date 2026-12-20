@@ -10,6 +10,8 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -425,6 +427,27 @@ void main() {
       },
     );
   }
+
+  // Tried, refused because its server must go through Tailscale, and held
+  // until the node connects: it waits as one offline does, with Retry and
+  // Cancel, rather than looking like it still runs.
+  test('a completion Tailscale held surfaces the banner, online too', () async {
+    final seq = await enqueueCompletion('c1', 'a1');
+    await db.outboxDao.markDeferred(
+      seq,
+      error: tailscaleHeldError(
+        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+      ),
+      nextAttemptAt: 0,
+    );
+
+    final container = makeContainer(online: true, chatId: 'c1');
+    final info = await firstInfo(container, 'a1');
+    check(info)
+        .isNotNull()
+        .has((i) => i.phase, 'phase')
+        .equals(QueuedCompletionPhase.pending);
+  });
 
   test('an offline-deferred completion surfaces the banner', () async {
     const chatId = 'c1';

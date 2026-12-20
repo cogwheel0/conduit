@@ -666,6 +666,14 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     /// the chat (deleted here or elsewhere): sent again it would be refused
     /// again, so only Remove is offered.
     @Default(false) bool parentGone,
+
+    /// Why it waits, when that is its server being set to always use
+    /// Tailscale while Tailscale is not connected: the refusal's `reason`
+    /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+    /// `net.tailscaleNotConnected` names it. A screen then says that instead
+    /// of waiting for the server to be reachable. Null otherwise; an older
+    /// daemon never sends it, and an older app ignores it.
+    String? alwaysRefused,
   }) = _QueuedCompletionDto;
 
   factory QueuedCompletionDto.fromJson(Map<String, dynamic> json) =>

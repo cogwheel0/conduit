@@ -6,8 +6,12 @@ import 'dart:convert';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -60,8 +64,15 @@ void main() {
   late EventBus events;
   late List<EventEnvelope> seen;
   late QueuedCompletionsService queued;
+  late TailscaleRouter router;
 
   setUp(() {
+    // Settings read, inbuilt Tailscale off.
+    router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
     db = AppDatabase(NativeDatabase.memory());
     PreferencesStore.debugReset();
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -73,6 +84,14 @@ void main() {
         selectedModelProvider.overrideWith(_NoneSelected.new),
         // Signed out: no model holds a pick of its own.
         apiServiceProvider.overrideWithValue(null),
+        tailscaleRouterProvider.overrideWithValue(router),
+        activeServerProvider.overrideWith(
+          (ref) async => const ServerConfig(
+            id: 'server',
+            name: 'Harbour',
+            url: 'https://ai.internal.lan',
+          ),
+        ),
       ],
     );
     events = EventBus();
@@ -144,6 +163,60 @@ void main() {
       await db.outboxDao.markDone(completion);
     },
   );
+
+  test('an answer waiting for its server set to Always while Tailscale is '
+      'not connected says why, and its chat is named again when that '
+      'changes', () async {
+    // Another connection saved at the server's address is set to Always.
+    router.setServerOverrides([
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ]);
+    await container.read(activeServerProvider.future);
+    final completion = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0);
+    await settle();
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
+    });
+
+    // Tailscale connects: no reason, said again.
+    seen.clear();
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 4180,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+      ),
+    );
+    await settle();
+    expect(changedChats(), contains('c1'));
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(offline: true),
+    });
+
+    // Off again, then the Always connection is set back to Automatic.
+    router.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    await settle();
+    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'off');
+    seen.clear();
+    router.setServerOverrides([
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
+    ]);
+    await settle();
+    expect(changedChats(), contains('c1'));
+    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, isNull);
+  });
 
   test('an answer behind its chat\'s update shows queued once the update waits '
       'for the connection', () async {

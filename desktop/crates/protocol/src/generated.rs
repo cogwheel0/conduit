@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-999de1348a7f";
+pub const PROTOCOL_VERSION: &str = "wire-d93d84096b24";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6347,6 +6347,14 @@ pub struct QueuedCompletionDto {
     /// again, so only Remove is offered.
     #[serde(default)]
     pub parent_gone: bool,
+    /// Why it waits, when that is its server being set to always use
+    /// Tailscale while Tailscale is not connected: the refusal's `reason`
+    /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+    /// `net.tailscaleNotConnected` names it. A screen then says that instead
+    /// of waiting for the server to be reachable. Null otherwise; an older
+    /// daemon never sends it, and an older app ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_refused: Option<String>,
 }
 
 /// One item of Open WebUI's task checklist.
