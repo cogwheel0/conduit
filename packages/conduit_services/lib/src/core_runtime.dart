@@ -60,6 +60,7 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
     show textToSpeechServiceProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
     show voiceModeSpeechProvider;
+import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
@@ -291,9 +292,10 @@ final class CoreRuntime {
       dashboardCookieStore: host.secureStore,
     );
 
+    final refusedReads = TailscaleRefusedReads();
     late final ProviderContainer container;
     container = ProviderContainer(
-      observers: observers,
+      observers: [...observers, refusedReads],
       retry: daemonProviderRetry,
       overrides: <Override>[
         databaseOpenerProvider.overrideWithValue(host.databaseOpener),
@@ -361,6 +363,7 @@ final class CoreRuntime {
       ],
     );
     holdCoreSession(container);
+    refusedReads.readAgainIn(container);
     // Riverpod pauses a provider's listeners when nothing holds it.
     container.listen(hostPostCertificationSyncProvider, (_, _) {});
     return CoreRuntime._(container: container, window: window, host: host);

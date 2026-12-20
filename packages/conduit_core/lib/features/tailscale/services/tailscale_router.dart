@@ -39,10 +39,17 @@ final class TailscaleProxyRoute extends TailscaleRouteDecision {
 /// ready: it is not sent at all. [pending] says waiting for the node may
 /// still let it through.
 final class TailscaleRefusedRoute extends TailscaleRouteDecision {
-  const TailscaleRefusedRoute(this.reason, {this.pending = false});
+  const TailscaleRefusedRoute(
+    this.reason, {
+    this.pending = false,
+    this.always = false,
+  });
 
   final TailscaleRefusalReason reason;
   final bool pending;
+
+  /// Whether its server is set to Always use Tailscale.
+  final bool always;
 }
 
 /// Evaluates whether outbound HTTP/WebSocket URIs should traverse Conduit's
@@ -222,20 +229,21 @@ final class TailscaleRouter {
     }
 
     final host = tailscaleHostKey(uri.host);
-    if (host.isEmpty || isLoopbackHost(host)) {
-      return const TailscaleDirectRoute();
-    }
-
-    // Never route the coordination server itself through tsnet to avoid loops.
-    if (_isControlPlaneHost(host)) {
-      return const TailscaleDirectRoute();
-    }
+    if (host.isEmpty) return const TailscaleDirectRoute();
 
     final explicit =
         explicitOverride != null &&
             explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
         : null;
+    // This device, and the coordination server, are reached direct, unless
+    // a server there is set to Always: Always wins (#1860). The node's own
+    // control traffic never comes through here; the Go library makes it.
+    if ((isLoopbackHost(host) || _isControlPlaneHost(host)) &&
+        (explicit ?? _lookupServerOverride(uri)) !=
+            ServerTailscaleRouting.always) {
+      return const TailscaleDirectRoute();
+    }
     if (explicit == null && !_overridesLoaded && !hasWaited) {
       return const TailscaleRefusedRoute(
         TailscaleRefusalReason.starting,
@@ -279,6 +287,7 @@ final class TailscaleRouter {
     return TailscaleRefusedRoute(
       reason,
       pending: !hasWaited && reason == TailscaleRefusalReason.starting,
+      always: routing == ServerTailscaleRouting.always,
     );
   }
 
@@ -334,10 +343,18 @@ final class TailscaleRouter {
       case TailscaleProxyRoute():
         witnessedThrough();
         return decision.findProxyDirective;
-      case TailscaleRefusedRoute(:final reason, :final pending):
+      case TailscaleRefusedRoute(:final reason, :final pending, :final always):
         // dart:io fails the request with this before it opens a connection
         // or looks up the host.
-        throw witnessed(TailscaleRouteRefused(reason, pending: pending));
+        throw witnessed(
+          TailscaleRouteRefused(
+            reason,
+            pending: pending,
+            always: always,
+            uri: uri,
+            routing: explicitOverride,
+          ),
+        );
       case TailscaleDirectRoute():
         witnessedThrough();
         return HttpClient.findProxyFromEnvironment(
@@ -449,10 +466,22 @@ final class TailscaleRouter {
     if (controlUri != null && controlUri.host.isNotEmpty) {
       excluded.add(tailscaleHostKey(controlUri.host));
     } else {
-      excluded.add('*.tailscale.com');
-      excluded.add('*.tailscale.io');
+      // A wildcard covering a server set to Always would let the web view
+      // reach it direct: the control server is then named instead.
+      final always = alwaysHosts;
+      bool covers(String domain) =>
+          always.any((host) => host == domain || host.endsWith('.$domain'));
+      excluded.addAll(
+        covers('tailscale.com')
+            ? const ['controlplane.tailscale.com', 'login.tailscale.com']
+            : const ['*.tailscale.com'],
+      );
+      if (!covers('tailscale.io')) excluded.add('*.tailscale.io');
     }
-    excluded.addAll(directOnlyHosts);
+    excluded
+      ..addAll(directOnlyHosts)
+      // Always wins over this device and the control server ([decide]).
+      ..removeAll(alwaysHosts);
     return excluded.toList(growable: false);
   }
 
@@ -466,6 +495,10 @@ final class TailscaleRouter {
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
   /// is Always too.
+  /// Whether [uri]'s origin is a saved server's: its saved routing, not one
+  /// a client named when it was made, is what holds for it now.
+  bool isSavedServer(Uri uri) => _savedOrigins.contains(_originKey(uri));
+
   ServerTailscaleRouting _lookupServerOverride(Uri uri) {
     final origin = _originKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;

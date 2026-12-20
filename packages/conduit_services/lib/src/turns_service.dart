@@ -98,6 +98,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         ContinueAnswerNeedsConnection,
         ContinueAnswerStopped,
+        tailscaleAlwaysRefusalMessage,
         ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -4798,7 +4799,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               // error block does.
               args: <String, String>{
                 'detail': ?error,
-                'type': ?appleErrorType(error),
+                'type': ?(tailscaleAlwaysErrorType(error) ??
+                    appleErrorType(error)),
               },
               partialText: turn.text,
             ),
@@ -6770,6 +6772,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   static String _describe(Object error) => switch (error) {
+    _ when tailscaleAlwaysRefusalMessage(error) != null =>
+      tailscaleAlwaysRefusalMessage(error)!,
     RpcError(:final debugMessage?) => debugMessage,
     StateError(:final message) => message,
     _ => '$error',

@@ -22,10 +22,13 @@
 // the plugin they share under ~/.dartServer.
 //
 // Run it from the repository root, after tool/setup_worktree.dart.
+import 'dart:async';
 import 'dart:io';
 
+import 'affected_tests.dart' show ImportGraph;
 import 'evidence.dart' show recordChecks, sourcesNow, stepIdentity;
 import 'file_length_check.dart' show isCapped;
+import 'run_test_shards.dart' show isolatedTempEnvironment;
 
 /// The app's directory in a [Workspace]; packages are `packages/<name>`.
 const String appMember = '.';
@@ -173,6 +176,99 @@ class Workspace {
   }
 }
 
+/// The desktop Cargo workspace: member directories, crate names, and which
+/// crates depend on which.
+class DesktopWorkspace {
+  DesktopWorkspace(this.crateByDir, this.dependencies);
+
+  factory DesktopWorkspace.fromTomls(
+    String rootCargoToml,
+    Map<String, String> memberTomls,
+  ) {
+    final crateByDir = <String, String>{};
+    for (final entry in memberTomls.entries) {
+      final match = RegExp(
+        r'^name\s*=\s*"([^"]+)"',
+        multiLine: true,
+      ).firstMatch(entry.value);
+      if (match != null) crateByDir[entry.key] = match.group(1)!;
+    }
+    final crateNames = crateByDir.values.toSet();
+    final dependencies = <String, Set<String>>{};
+    for (final entry in memberTomls.entries) {
+      final crate = crateByDir[entry.key];
+      if (crate == null) continue;
+      final deps = <String>{};
+      for (final candidate in crateNames) {
+        if (candidate == crate) continue;
+        final pattern = RegExp(
+          '^${RegExp.escape(candidate)}\\s*(?:=|\\.)',
+          multiLine: true,
+        );
+        if (pattern.hasMatch(entry.value)) deps.add(candidate);
+      }
+      dependencies[crate] = deps;
+    }
+    return DesktopWorkspace(crateByDir, dependencies);
+  }
+
+  static DesktopWorkspace? read(String root) {
+    final rootFile = File('$root/desktop/Cargo.toml');
+    if (!rootFile.existsSync()) return null;
+    final rootToml = rootFile.readAsStringSync();
+    final membersMatch = RegExp(
+      r'members\s*=\s*\[([^\]]*)\]',
+      dotAll: true,
+    ).firstMatch(rootToml);
+    if (membersMatch == null) return null;
+    final memberTomls = <String, String>{};
+    for (final m in RegExp(r'"([^"]+)"').allMatches(membersMatch.group(1)!)) {
+      final dir = m.group(1)!;
+      final file = File('$root/desktop/$dir/Cargo.toml');
+      if (file.existsSync()) memberTomls[dir] = file.readAsStringSync();
+    }
+    return DesktopWorkspace.fromTomls(rootToml, memberTomls);
+  }
+
+  /// Workspace-relative directory (`crates/app`) to crate name (`conduit-desktop`).
+  final Map<String, String> crateByDir;
+
+  /// Crate name to the workspace crate names it depends on.
+  final Map<String, Set<String>> dependencies;
+
+  /// The sorted crate names affected by [changed] paths under `desktop/`, or
+  /// `null` when the whole workspace must be checked.
+  ///
+  /// Any path outside `desktop/` falls back to `--workspace` because
+  /// `crates/app/build.rs` and `include_str!` read ARBs, assets, and fixtures
+  /// from outside `desktop/`.
+  List<String>? affectedCrates(List<String> changed) {
+    final touched = <String>{};
+    for (final path in changed) {
+      if (!path.startsWith('desktop/')) return null;
+      final relative = path.substring('desktop/'.length);
+      final match = crateByDir.entries
+          .where((e) => relative.startsWith('${e.key}/'))
+          .firstOrNull;
+      if (match == null) return null;
+      touched.add(match.value);
+    }
+    if (touched.isEmpty) return null;
+    final affected = {...touched};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final entry in dependencies.entries) {
+        if (entry.value.any(affected.contains) && affected.add(entry.key)) {
+          grew = true;
+        }
+      }
+    }
+    if (affected.length >= dependencies.length) return null;
+    return affected.toList()..sort();
+  }
+}
+
 /// The text under the top-level [key] of a pubspec, up to the next one.
 String _block(String pubspec, String key) {
   final lines = pubspec.split('\n');
@@ -216,6 +312,8 @@ Plan planChecks(
   required Workspace workspace,
   required bool Function(String path) exists,
   required String base,
+  DesktopWorkspace? desktopWorkspace,
+  ImportGraph? importGraph,
 }) {
   bool any(bool Function(String path) test) => changed.any(test);
   final steps = <Step>[];
@@ -331,37 +429,88 @@ Plan planChecks(
       if (_reachesAnalyzer(path)) ?workspace.memberOf(path),
   };
   // Packages before the app, so the summary reads from the bottom of the
-  // dependency graph up.
+  // dependency graph up. Multiple non-app packages run in one `dart analyze`
+  // invocation so the analyzer reuses parsed dependencies across them.
   final affected = workspace.withDependents(changedMembers).toList()
     ..sort((a, b) => _order(a).compareTo(_order(b)));
-  for (final member in affected) {
+  final affectedPackages = [
+    for (final member in affected)
+      if (member != appMember) member,
+  ];
+  if (affectedPackages.length == 1) {
+    final member = affectedPackages.single;
     steps.add(
-      member == appMember
-          // The app carries riverpod_lint findings that do not fail CI yet.
-          ? const Step('Analyze app', [
-              'flutter',
-              'analyze',
-              '--no-fatal-warnings',
-              '--no-fatal-infos',
-            ])
-          : Step('Analyze ${_label(member)}', [
-              'dart',
-              'analyze',
-              '--fatal-infos',
-            ], directory: member),
+      Step('Analyze ${_label(member)}', [
+        'dart',
+        'analyze',
+        '--fatal-infos',
+      ], directory: member),
+    );
+  } else if (affectedPackages.length > 1) {
+    steps.add(
+      Step('Analyze packages (${affectedPackages.map(_label).join(', ')})', [
+        'dart',
+        'analyze',
+        '--fatal-infos',
+        ...affectedPackages,
+      ]),
+    );
+  }
+  if (affected.contains(appMember)) {
+    // The app carries riverpod_lint findings that do not fail CI yet.
+    steps.add(
+      const Step('Analyze app', [
+        'flutter',
+        'analyze',
+        '--no-fatal-warnings',
+        '--no-fatal-infos',
+      ]),
     );
   }
 
   final members = workspace.dependencies.keys.toList()
     ..sort((a, b) => _order(a).compareTo(_order(b)));
+  final transitiveTests = importGraph?.affectedTests(changed);
   for (final member in members) {
     if (wholeSuiteMembers.contains(member)) {
-      if (changed.any((path) => workspace.memberOf(path) == member)) {
+      final graphSelected = transitiveTests?[member]?.isNotEmpty ?? false;
+      if (graphSelected ||
+          changed.any((path) => workspace.memberOf(path) == member)) {
         steps.add(
           Step('Test ${_label(member)} (whole suite)', const [
             'dart',
             'test',
           ], directory: member),
+        );
+      }
+      continue;
+    }
+    if (transitiveTests != null) {
+      final files = transitiveTests[member];
+      if (files == null || files.isEmpty) continue;
+      final totalInMember = importGraph!.testsByMember[member]?.length ?? 0;
+      // Above 24 files, compiling separate test entrypoints is slower than
+      // running the member's sharded suite (which is a strict superset).
+      if ((totalInMember > 0 && files.length >= totalInMember) ||
+          files.length > 24) {
+        steps.add(
+          Step(
+            'Test ${_label(member)} (sharded suite; ${files.length} affected)',
+            [
+              'dart',
+              'tool/run_test_shards.dart',
+              if (member != appMember) '--package=$member',
+            ],
+          ),
+        );
+      } else {
+        steps.add(
+          Step(
+            'Test ${_label(member)} (${files.length} '
+            '${files.length == 1 ? 'file' : 'files'})',
+            [if (member == appMember) 'flutter' else 'dart', 'test', ...files],
+            directory: member,
+          ),
         );
       }
       continue;
@@ -463,6 +612,7 @@ Plan planChecks(
   }
 
   if (any((path) => path.startsWith('desktop/'))) {
+    final crates = desktopWorkspace?.affectedCrates(changed);
     steps
       ..add(
         const Step(
@@ -473,9 +623,18 @@ Plan planChecks(
         ),
       )
       ..add(
-        const Step(
+        Step(
           'Desktop build',
-          ['cargo', 'check', '--workspace', '--all-targets', '--locked'],
+          [
+            'cargo',
+            'check',
+            if (crates == null)
+              '--workspace'
+            else
+              for (final crate in crates) ...['-p', crate],
+            '--all-targets',
+            '--locked',
+          ],
           directory: 'desktop',
           optional: true,
         ),
@@ -609,13 +768,16 @@ List<String> _testsFor(String path, {required bool inApp}) {
 
 Future<void> main(List<String> args) async {
   var list = false;
+  var affectedTests = false;
   String? ref;
   for (final arg in args) {
     if (arg == '--list') {
       list = true;
+    } else if (arg == '--affected-tests') {
+      affectedTests = true;
     } else if (arg.startsWith('-') || ref != null) {
       stderr.writeln(
-        'Usage: dart run tool/check_changed.dart [--list] [<ref>]',
+        'Usage: dart run tool/check_changed.dart [--list] [--affected-tests] [<ref>]',
       );
       exitCode = 64;
       return;
@@ -661,9 +823,14 @@ Future<void> main(List<String> args) async {
     return;
   }
   final changed = {..._lines(tracked), ..._lines(untracked)}.toList()..sort();
+  final workspace = Workspace.read('.');
   final plan = planChecks(
     changed,
-    workspace: Workspace.read('.'),
+    workspace: workspace,
+    desktopWorkspace: DesktopWorkspace.read('.'),
+    importGraph: affectedTests
+        ? ImportGraph.read('.', workspace: workspace)
+        : null,
     exists: (path) => File(path).existsSync(),
     base: base,
   );
@@ -707,20 +874,119 @@ void _printLeftToCi(Plan plan) {
   stdout.writeln('Left to CI: ${plan.leftToCi.join('; ')}.');
 }
 
+/// Appends standard Rust toolchain bin directories that exist on disk when
+/// absent from [currentPath], so non-login shells still find `cargo`/`rustfmt`.
+String augmentedPath(
+  String currentPath, {
+  String? home,
+  bool? isWindows,
+  bool Function(String dir)? dirExists,
+}) {
+  final windows = isWindows ?? Platform.isWindows;
+  final sep = windows ? ';' : ':';
+  final exists = dirExists ?? (dir) => Directory(dir).existsSync();
+  final entries = currentPath
+      .split(sep)
+      .where((entry) => entry.isNotEmpty)
+      .toList();
+  final seen = entries.toSet();
+  final candidates = windows
+      ? [if (home != null) '$home\\.cargo\\bin']
+      : [
+          '/opt/homebrew/opt/rustup/bin',
+          '/usr/local/opt/rustup/bin',
+          if (home != null) '$home/.cargo/bin',
+        ];
+  for (final dir in candidates) {
+    if (!seen.contains(dir) && exists(dir)) {
+      entries.add(dir);
+      seen.add(dir);
+    }
+  }
+  return entries.join(sep);
+}
+
+Map<String, String> _stepEnvironment() {
+  final env = Map<String, String>.from(Platform.environment);
+  final pathKey = Platform.isWindows
+      ? env.keys.firstWhere(
+          (k) => k.toLowerCase() == 'path',
+          orElse: () => 'PATH',
+        )
+      : 'PATH';
+  env[pathKey] = augmentedPath(
+    env[pathKey] ?? '',
+    home: env['HOME'] ?? env['USERPROFILE'],
+  );
+  return env;
+}
+
 /// `pass` or `FAIL`. A step whose program is not installed fails too, unless
 /// it is [Step.optional], which gives `skip`.
 Future<String> _run(Step step) async {
+  final env = _stepEnvironment();
   final needs = step.needs;
   if (step.optional &&
       needs != null &&
-      !await _installed(needs, step.needsIn)) {
+      !await _installed(needs, step.needsIn, env)) {
     return 'skip';
   }
+  final isTest = step.command.length >= 2 && step.command[1] == 'test';
+  final tempDir = isTest
+      ? Directory.systemTemp.createTempSync('conduit_test_tmp_')
+      : null;
+  final runEnv = tempDir == null
+      ? env
+      : isolatedTempEnvironment(tempDir.path, base: env);
+  Process? child;
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
+
+  void cleanupTemp() {
+    if (tempDir != null && tempDir.existsSync()) {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Best-effort cleanup of per-run temp folder.
+      }
+    }
+  }
+
+  if (tempDir != null) {
+    for (final signal in [
+      ProcessSignal.sigint,
+      if (!Platform.isWindows) ...[ProcessSignal.sighup, ProcessSignal.sigterm],
+    ]) {
+      subscriptions.add(
+        signal.watch().listen((received) async {
+          final running = child;
+          if (running != null) {
+            running.kill(received);
+            await running.exitCode.timeout(
+              const Duration(seconds: 5),
+              onTimeout: () {
+                running.kill(ProcessSignal.sigkill);
+                return running.exitCode;
+              },
+            );
+          }
+          cleanupTemp();
+          final status = received == ProcessSignal.sigterm
+              ? 143
+              : received == ProcessSignal.sighup
+              ? 129
+              : 130;
+          exit(status);
+        }),
+      );
+    }
+  }
+
   try {
     final process = await Process.start(
       step.command.first,
       step.command.sublist(1),
       workingDirectory: step.directory,
+      environment: runEnv,
       mode: ProcessStartMode.inheritStdio,
       // flutter and dart are .bat shims on Windows and need a shell. Anything
       // else starts directly: through a shell, a missing program is a
@@ -730,6 +996,7 @@ Future<String> _run(Step step) async {
           Platform.isWindows &&
           const {'flutter', 'dart'}.contains(step.command.first),
     );
+    child = process;
     return await process.exitCode == 0 ? 'pass' : 'FAIL';
   } on ProcessException catch (error) {
     // 2 is "no such file" on POSIX and on Windows. Any other start error,
@@ -737,16 +1004,28 @@ Future<String> _run(Step step) async {
     if (step.optional && error.errorCode == 2) return 'skip';
     stderr.writeln('Cannot start ${step.command.first}. Is it installed?');
     return 'FAIL';
+  } finally {
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
+    cleanupTemp();
   }
 }
 
 /// Whether [program] runs in [directory] (`--version` exits 0). A rustup
 /// proxy without the pinned toolchain or component starts but fails.
-Future<bool> _installed(String program, String directory) async {
+Future<bool> _installed(
+  String program,
+  String directory,
+  Map<String, String> environment,
+) async {
   try {
-    final result = await Process.run(program, const [
-      '--version',
-    ], workingDirectory: directory);
+    final result = await Process.run(
+      program,
+      const ['--version'],
+      workingDirectory: directory,
+      environment: environment,
+    );
     return result.exitCode == 0;
   } on ProcessException catch (error) {
     // Missing (2); any other start error is the step's to report.

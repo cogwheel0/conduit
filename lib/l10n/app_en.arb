@@ -12935,5 +12935,17 @@
   "commandNoOutput": "No output",
   "@commandNoOutput": {
     "description": "Shown under an opened command line in a chat when the command printed nothing (Open WebUI)."
+  },
+  "tailscaleAlwaysNotConnected": "This server is set to always use Tailscale, and Tailscale isn't connected.",
+  "@tailscaleAlwaysNotConnected": {
+    "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
+  },
+  "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
+  "@tailscaleAlwaysNotInBuild": {
+    "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library."
+  },
+  "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
+  "@tailscaleAlwaysNote": {
+    "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."
   }
 }

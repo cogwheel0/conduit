@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart'
+    show ServerTailscaleRouting;
 
 /// Why a request that must go through inbuilt Tailscale was not sent.
 enum TailscaleRefusalReason {
@@ -26,12 +28,25 @@ enum TailscaleRefusalReason {
 
 /// A request refused before it opened a connection or looked up its host,
 /// because it must go through inbuilt Tailscale and the node is not ready.
-/// [pending] says waiting for the node may still let it through.
+/// [pending] says waiting for the node may still let it through; [always]
+/// that its server is set to Always use Tailscale, rather than a tailnet
+/// address with inbuilt Tailscale on. [uri] and [routing] are the request
+/// the router refused, so a read it failed can be read again once the
+/// router would let that request go (`TailscaleRefusedReads`).
 final class TailscaleRouteRefused implements IOException {
-  const TailscaleRouteRefused(this.reason, {this.pending = false});
+  const TailscaleRouteRefused(
+    this.reason, {
+    this.pending = false,
+    this.always = false,
+    this.uri,
+    this.routing,
+  });
 
   final TailscaleRefusalReason reason;
   final bool pending;
+  final bool always;
+  final Uri? uri;
+  final ServerTailscaleRouting? routing;
 
   // No address: this is logged.
   @override

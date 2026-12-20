@@ -117,6 +117,7 @@ import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
 
+import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
@@ -1928,34 +1929,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   Widget _buildErrorBanner(ChatMessageError error) {
     final theme = Theme.of(context);
     final errorColor = theme.colorScheme.error;
-    final errorContent = error.content;
-
-    // Known Direct failures say what to do instead of echoing the provider's
-    // wording: a model that can't call tools rejects web search's tool
-    // definitions, a provider can refuse a request for too many images, and
-    // a model can keep asking for tools after Conduit stopped offering them.
-    // So does a failed relay to one of the user's Tether devices.
-    final l10n = AppLocalizations.of(context)!;
-    final displayText = switch (assistantErrorWording(error)) {
-      AssistantErrorWording.directModelToolsUnsupported =>
-        l10n.directModelToolsUnsupported,
-      AssistantErrorWording.directModelTooManyImages =>
-        l10n.directModelTooManyImages,
-      AssistantErrorWording.directToolLoopNoAnswer =>
-        l10n.directToolLoopNoAnswer,
-      AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
-      AssistantErrorWording.channelSendError => l10n.channelSendError,
-      AssistantErrorWording.tetherRelayInterrupted =>
-        l10n.tetherRelayInterrupted,
-      AssistantErrorWording.tetherRelayUnavailable =>
-        l10n.tetherRelayUnavailable,
-      AssistantErrorWording.tetherRelayBusy => l10n.tetherRelayBusy,
-      AssistantErrorWording.chatDataControlsResponseRunning =>
-        l10n.chatDataControlsResponseRunning,
-      AssistantErrorWording.serverText => errorContent!,
-      AssistantErrorWording.generic =>
-        'An error occurred while generating this response.',
-    };
+    final displayText = assistantErrorText(
+      AppLocalizations.of(context)!,
+      error,
+    );
 
     return Container(
       padding: const EdgeInsets.all(Spacing.md),

@@ -5639,5 +5639,8 @@
   "commandFinished": "Команда завершена",
   "commandFailed": "Сбой команды",
   "commandLost": "Связь с командой потеряна",
-  "commandNoOutput": "Нет вывода"
+  "commandNoOutput": "Нет вывода",
+  "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
+  "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе."
 }

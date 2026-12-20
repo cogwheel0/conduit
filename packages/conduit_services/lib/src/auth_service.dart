@@ -13,6 +13,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountAdditionOriginProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show witnessedRefusal;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -22,6 +24,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+import 'tailscale_refusal_error.dart';
 
 /// Implements the `auth.*` family over the core's `AuthStateManager`: signing
 /// in to the active account. Signing out of one, which hands over to the
@@ -466,9 +469,27 @@ final class AuthService {
   /// are fixed phrases and codes, never server prose.
   static RpcError _signInError(Object error) {
     final failure = classifySignInFailure(error.toString());
+    // The refusal this call met, which says its reason as any refused call
+    // does; the core's words name only whether the build lacks Tailscale.
+    if (failure == SignInFailure.tailscaleAlwaysNotConnected ||
+        failure == SignInFailure.tailscaleAlwaysNotInBuild) {
+      if (witnessedRefusal() case final refusal? when refusal.always) {
+        return tailscaleRefusalRpcError(refusal)!;
+      }
+    }
     return RpcError(
       code: _signInFailureCode(failure),
-      args: <String, String>{'reason': failure.name},
+      args: switch (failure) {
+        // Told as the refusal itself is (#1860): its server is set to Always.
+        SignInFailure.tailscaleAlwaysNotConnected => const <String, String>{
+          'routing': 'always',
+        },
+        SignInFailure.tailscaleAlwaysNotInBuild => const <String, String>{
+          'routing': 'always',
+          'reason': 'notInBuild',
+        },
+        _ => <String, String>{'reason': failure.name},
+      },
     );
   }
 
@@ -484,6 +505,9 @@ final class AuthService {
     SignInFailure.ldapNotEnabled => ConduitErrorCodes.ldapNotEnabled,
     SignInFailure.invalidCredentials => ConduitErrorCodes.invalidCredentials,
     SignInFailure.serverRedirect => ConduitErrorCodes.serverRedirect,
+    SignInFailure.tailscaleAlwaysNotConnected ||
+    SignInFailure.tailscaleAlwaysNotInBuild =>
+      ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,
     SignInFailure.timedOut => ConduitErrorCodes.timeout,
     SignInFailure.failed => ConduitErrorCodes.signInFailed,

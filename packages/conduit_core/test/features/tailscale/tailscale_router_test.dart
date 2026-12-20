@@ -581,6 +581,42 @@ void main() {
     check(ranges.length).equals((32 - 10) + (128 - 48));
   });
 
+  // #1860, PR 2: only a refusal for a server set to Always is told as one.
+  test('a refusal says whether its server was set to Always', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    Object? refusalOf(Uri uri, {ServerTailscaleRouting? routing}) {
+      try {
+        router.findProxyForUri(uri, explicitOverride: routing);
+      } on TailscaleRouteRefused catch (refusal) {
+        return refusal;
+      }
+      return null;
+    }
+
+    check(refusalOf(Uri.parse('https://ai.internal.lan/api/models')))
+        .isA<TailscaleRouteRefused>()
+        .has((it) => it.always, 'always')
+        .isTrue();
+    check(
+      refusalOf(
+        Uri.parse('https://lab.tail1234.ts.net/api/models'),
+        routing: ServerTailscaleRouting.auto,
+      ),
+    ).isA<TailscaleRouteRefused>().has((it) => it.always, 'always').isFalse();
+  });
+
   group('TailscaleRouter.decide', () {
     test('routes *.ts.net, CGNAT IPv4, Tailscale IPv6, and known peer names in smartAuto', () {
       for (final url in const [
@@ -629,6 +665,76 @@ void main() {
       check(
         router.decide(Uri.parse('https://chat.tail1234.ts.net/')),
       ).isA<TailscaleProxyRoute>();
+    });
+
+    test('a server set to Always needs the node even on this device or at '
+        'the control server; set otherwise, those stay direct', () {
+      const headscale = 'https://headscale.internal.lan';
+      const config = TailscaleConfig(enabled: true, controlUrl: headscale);
+      for (final server in [
+        'http://localhost:8080',
+        'http://127.0.0.1:8080',
+        headscale,
+      ]) {
+        final uri = Uri.parse('$server/api/models');
+        final host = uri.host;
+        final router = TailscaleRouter()
+          ..setServerOverrides([
+            (url: server, routing: ServerTailscaleRouting.always),
+          ])
+          ..updateState(
+            config: config,
+            status: const TailscaleStatus(
+              state: TailscaleConnectionState.needsLogin,
+            ),
+          );
+        check(because: server, router.decide(uri))
+            .isA<TailscaleRefusedRoute>()
+            .has((it) => it.always, 'always')
+            .isTrue();
+        check(
+          because: server,
+          router.webViewExcludedDomains(),
+        ).not((it) => it.contains(host));
+
+        router.updateState(config: config, status: connectedStatus);
+        check(because: server, router.decide(uri)).isA<TailscaleProxyRoute>();
+
+        // A draft set to Always, before it is saved.
+        router.setServerOverrides(const []);
+        check(
+          because: server,
+          router.decide(uri, explicitOverride: ServerTailscaleRouting.always),
+        ).isA<TailscaleProxyRoute>();
+
+        router.setServerOverrides([
+          (url: server, routing: ServerTailscaleRouting.auto),
+        ]);
+        check(because: server, router.decide(uri)).isA<TailscaleDirectRoute>();
+        check(because: server, router.webViewExcludedDomains()).contains(host);
+      }
+    });
+
+    test('web views keep a server set to Always under the default control '
+        'domains, and still exclude the control server itself', () {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides([
+          (
+            url: 'https://chat.tailscale.com',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ]);
+      check(router.webViewExcludedDomains())
+        ..not((it) => it.contains('*.tailscale.com'))
+        ..not((it) => it.contains('chat.tailscale.com'))
+        ..contains('controlplane.tailscale.com')
+        ..contains('login.tailscale.com')
+        ..contains('*.tailscale.io');
+      check(router.webViewRefusedDomains()).contains('chat.tailscale.com');
     });
 
     test('respects per-server always and never overrides', () {

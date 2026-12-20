@@ -146,9 +146,10 @@ final class MediaService {
       TailscaleProxyRoute() => throw const MediaFetchException(
         MediaFailure.refused,
       ),
-      TailscaleRefusedRoute(:final reason, :final pending) => throw witnessed(
-        TailscaleRouteRefused(reason, pending: pending),
-      ),
+      TailscaleRefusedRoute(:final reason, :final pending, :final always) =>
+        throw witnessed(
+          TailscaleRouteRefused(reason, pending: pending, always: always),
+        ),
       TailscaleDirectRoute() => null,
     };
     // Through the node or direct: this request goes out.

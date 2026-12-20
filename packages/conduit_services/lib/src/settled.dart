@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -42,6 +43,8 @@ Future<T> readSettled<T>(
 /// as before.
 Duration? daemonProviderRetry(int retryCount, Object error) {
   if (error is Error) return null;
+  // Read again when Tailscale lets it go (`TailscaleRefusedReads`).
+  if (tailscaleRefusalIn(error) != null) return null;
   if (error is DioException) {
     final status = error.response?.statusCode;
     if (status != null && status >= 400 && status < 500) return null;

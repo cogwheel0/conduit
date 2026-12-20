@@ -526,3 +526,21 @@ fn a_search_tool_shows_the_globe() {
     assert_eq!(tool_glyph("SearchDocs"), IconName::Globe);
     assert_eq!(tool_glyph("get_weather"), IconName::Wrench);
 }
+
+/// #1860: a reply refused for a server set to Always, in the Mac's words.
+#[test]
+fn a_reply_refused_for_a_server_set_to_always_is_worded_here() {
+    let l10n = L10n::new("en");
+    let mut block = empty_block(MessageBlockKind::Error);
+    block.error = Some("The core's own English.".into());
+    block.r#type = Some("tailscaleAlwaysNotConnected".into());
+    assert_eq!(
+        error_text(&block, &l10n),
+        l10n.tailscale_always_not_connected()
+    );
+    block.r#type = Some("tailscaleAlwaysNotInBuild".into());
+    assert_eq!(
+        error_text(&block, &l10n),
+        l10n.tailscale_always_not_in_build()
+    );
+}
