@@ -239,9 +239,17 @@ class OutboxDrainer {
   /// their chat head (§7.2/§11). Runs at most once per [OutboxDrainer] instance,
   /// before the first claim. Safe to invoke from [drain] because the guard +
   /// single-threaded event loop ensure no worker is mid-push the first time.
+  ///
+  /// What a Tailscale refusal held is made due too: Tailscale may have
+  /// become ready while another account's database was bound, which this
+  /// drainer never heard (#1864). Still refused, it is held again, without
+  /// counting a try.
   Future<void> _recoverStrandedOnce() async {
     if (_recovered) return;
     final reclaimed = await _db.outboxDao.resetInFlightToPending();
+    await _db.outboxDao.releaseTailscaleRefused(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
     _recovered = true;
     if (reclaimed > 0) {
       DebugLogger.log(
