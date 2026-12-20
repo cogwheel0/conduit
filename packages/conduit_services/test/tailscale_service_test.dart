@@ -217,6 +217,25 @@ void main() {
     check(proxyAfterDisconnect.port).equals(kRefusingLoopbackPort);
     check(proxyAfterDisconnect.username).isEmpty();
     check(proxyAfterDisconnect.matchDomains).deepEquals(['ai.internal.lan']);
+    // A match domain names the hosts under it too: a sign-in page on a host
+    // beneath the server set to Always, which goes direct, is left out of
+    // the refusal, and the server itself is not.
+    final child = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://login.ai.internal.lan/',
+      ),
+    );
+    check(child.matchDomains).deepEquals(['ai.internal.lan']);
+    check(child.excludedDomains).contains('login.ai.internal.lan');
+    final itself = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://ai.internal.lan/'),
+    );
+    check(itself.excludedDomains).not((it) => it.contains('ai.internal.lan'));
+    // Not a page above it: leaving that out would leave the server out too.
+    final above = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://internal.lan/'),
+    );
+    check(above.excludedDomains).not((it) => it.contains('internal.lan'));
 
     TailscaleRouter.instance.setServerOverrides(const []);
     final nothingRefused = await service.webviewProxy(
