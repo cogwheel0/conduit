@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -297,10 +298,299 @@ void main() {
         );
       }
       expect(lists, outcome == 'unauthorized' ? 1 : 2);
-      expect(requests.every((request) => request.method == 'GET'), isTrue);
+      // Reads only: a listing gone is asked of `browser/manage`'s view, which
+      // changes nothing.
+      expect(
+        requests.every(
+          (request) =>
+              request.method == 'GET' ||
+              (request.path.endsWith('/browser/manage') &&
+                  (request.data as Map)['method'] == 'view'),
+        ),
+        isTrue,
+      );
       expect(requests.length, lessThanOrEqualTo(4));
     });
   }
+
+  test('on Open Terminal 0.19.3 and later, which has no `browser/tabs`, the '
+      "tabs and the current one come from `browser/manage`'s view, asked "
+      'first from then on', () async {
+    var listing = true;
+    var empty = false;
+    respond = (request) async {
+      final path = request.uri.path;
+      if (path.endsWith('/browser/tabs')) {
+        if (listing) {
+          request.response.write(
+            '{"current_session_id":"tab-b","tabs":[{"session_id":"tab-b",'
+            '"url":"http://localhost:5173/","title":"Bench","selected":true}]}',
+          );
+        } else {
+          request.response.statusCode = 404;
+        }
+      } else if (path.endsWith('/browser/manage')) {
+        if (listing) {
+          request.response.statusCode = 404;
+        } else {
+          request.response.write(
+            empty
+                ? '{"tabs":[]}'
+                : '{"tabs":[{"session_id":"tab-a","url":"http://localhost:3000/",'
+                      '"title":"Notes","active":false},{"session_id":"tab-b",'
+                      '"url":"http://localhost:5173/","title":"Bench",'
+                      '"active":true}],"session_id":"tab-b","url":'
+                      '"http://localhost:5173/","title":"Bench","snapshot":"- main"}',
+          );
+        }
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    String asked(int from) => [
+      for (final request in requests.skip(from))
+        '${request.method} ${request.path.replaceFirst('/nested/', '')}',
+    ].join(', ');
+
+    // An older machine: `browser/tabs`, as before.
+    var tabs = await service.browserTabs();
+    expect(tabs.single.id, 'tab-b');
+    expect(asked(0), 'GET browser/tabs');
+
+    // Upgraded: the view, then only the view.
+    listing = false;
+    var from = requests.length;
+    tabs = await service.browserTabs();
+    expect(
+      [for (final tab in tabs) (tab.id, tab.title, tab.url, tab.selected)],
+      [
+        ('tab-a', 'Notes', 'http://localhost:3000/', false),
+        ('tab-b', 'Bench', 'http://localhost:5173/', true),
+      ],
+    );
+    expect(asked(from), 'GET browser/tabs, POST browser/manage');
+    expect(requests.last.data, {'method': 'view'});
+    expect(requests.last.scope, 'chat-fixture');
+    from = requests.length;
+    final connection = await service.open(ComputerSurface.browser);
+    expect(connection?.browserSession?.id, 'tab-b');
+    expect(asked(from), 'POST browser/manage, GET browser/sessions/tab-b');
+    // Its heartbeat renews the watched tab by its id, never by the view,
+    // which reads the whole page.
+    from = requests.length;
+    await service.keepAlive(connection!);
+    expect(asked(from), 'GET browser/sessions/tab-b');
+    empty = true;
+    expect(await service.open(ComputerSurface.browser), isNull);
+    expect(await service.browserTabs(), isEmpty);
+
+    // Downgraded again: `browser/tabs` once the view is gone.
+    listing = true;
+    from = requests.length;
+    expect((await service.browserTabs()).single.id, 'tab-b');
+    expect(asked(from), 'POST browser/manage, GET browser/tabs');
+  });
+
+  test('a heartbeat that finds no `browser/tabs` renews the watched tab by '
+      'its id, then and from then on', () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    requests.clear();
+    await service.keepAlive(connection);
+    await service.keepAlive(connection);
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      [
+        'GET /nested/browser/tabs',
+        'GET /nested/browser/sessions/tab-b',
+        'GET /nested/browser/sessions/tab-b',
+      ],
+    );
+  });
+
+  test("a heartbeat's late answer does not undo a newer decision on where "
+      'the machine lists its tabs', () async {
+    var hasTabs = false, hasView = true, held = false;
+    final release = Completer<void>();
+    respond = (request) async {
+      final path = request.uri.path;
+      if (path.endsWith('/browser/tabs')) {
+        // Decided as asked, answered once released.
+        final missing = !hasTabs;
+        if (!held) {
+          held = true;
+          await release.future;
+        }
+        if (missing) {
+          request.response.statusCode = 404;
+        } else {
+          request.response.write('{"current_session_id":null,"tabs":[]}');
+        }
+      } else if (path.endsWith('/browser/manage')) {
+        if (hasView) {
+          request.response.write('{"tabs":[]}');
+        } else {
+          request.response.statusCode = 404;
+        }
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    // A heartbeat asks `browser/tabs`, which the machine (0.19.3) has not.
+    final late = service.keepAlive(connection);
+    await pumpEventQueue();
+    // Meanwhile a list learns the view, then the machine is downgraded and
+    // the next list learns `browser/tabs` again.
+    await service.browserTabs();
+    hasTabs = true;
+    hasView = false;
+    await service.browserTabs();
+    // The heartbeat's 404 comes now, after that decision.
+    release.complete();
+    await late;
+    requests.clear();
+    await service.keepAlive(connection);
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      ['GET /nested/browser/tabs'],
+    );
+  });
+
+  test('a heartbeat whose view has gone while `browser/tabs` was on its way '
+      'renews nothing by id', () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    requests.clear();
+    await expectLater(
+      service.keepAlive(
+        connection,
+        proceed: () => throw StateError('the view has closed'),
+      ),
+      throwsStateError,
+    );
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      ['GET /nested/browser/tabs'],
+    );
+  });
+
+  test('a watch, and a Tabs list, that find no `browser/tabs` ask whether '
+      "they may go on before they ask `browser/manage`'s view", () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write('{"tabs":[]}');
+      }
+    };
+    for (final (name, list) in [
+      (
+        'watch',
+        (void Function() proceed) =>
+            service.open(ComputerSurface.browser, proceed: proceed),
+      ),
+      // The Tabs sheet closed while `browser/tabs` was on its way.
+      (
+        'tabs',
+        (void Function() proceed) => service.browserTabs(proceed: proceed),
+      ),
+    ]) {
+      requests.clear();
+      var asked = 0;
+      await expectLater(
+        list(() {
+          asked++;
+          throw StateError('gone');
+        }),
+        throwsStateError,
+        reason: name,
+      );
+      expect(asked, 1, reason: name);
+      expect(
+        [for (final request in requests) request.path],
+        ['/nested/browser/tabs'],
+        reason: name,
+      );
+    }
+  });
+
+  test('watching needs only the current tab: a tab the list cannot read does '
+      'not stop it', () async {
+    respond = (request) async => request.response.write(
+      request.uri.path.endsWith('/tabs')
+          ? '{"current_session_id":"agent-tab","tabs":[{"title":"no id"}]}'
+          : '{"id":"agent-tab","token":"scoped-capability",'
+                '"chrome_available":true,"mode":"chrome"}',
+    );
+    final connection = await service.open(ComputerSurface.browser);
+    expect(connection?.browserSession?.id, 'agent-tab');
+    // The Tabs list itself is refused, as before.
+    await expectLater(service.browserTabs(), throwsFormatException);
+  });
+
+  test('a listing that fails for another reason than a missing route is not '
+      'asked of the other route', () async {
+    for (final (tabsStatus, manageStatus, expected, asked) in [
+      (500, 200, 500, ['GET browser/tabs']),
+      (401, 200, 401, ['GET browser/tabs']),
+      // The current tab's Chrome is gone (Open Terminal 0.19.4's view).
+      (404, 409, 409, ['GET browser/tabs', 'POST browser/manage']),
+      // Neither route: the machine's own answer for the first.
+      (404, 404, 404, ['GET browser/tabs', 'POST browser/manage']),
+    ]) {
+      requests.clear();
+      respond = (request) async {
+        request.response.statusCode = request.uri.path.endsWith('/tabs')
+            ? tabsStatus
+            : manageStatus;
+        request.response.write('{"tabs":[]}');
+      };
+      await expectLater(
+        service.browserTabs(),
+        throwsA(
+          isA<DioException>().having(
+            (error) => error.response?.statusCode,
+            'status',
+            expected,
+          ),
+        ),
+        reason: '$tabsStatus then $manageStatus',
+      );
+      expect(
+        [
+          for (final request in requests)
+            '${request.method} ${request.path.replaceFirst('/nested/', '')}',
+        ],
+        asked,
+        reason: '$tabsStatus then $manageStatus',
+      );
+    }
+  });
 
   test(
     'reattaches the selected browser without spawning or closing a tab',
@@ -434,6 +724,17 @@ void main() {
         true,
         ['GET', 'PATCH', 'POST', 'PATCH'],
       ),
+      // Taken off the port between its lookup and its activation, as its
+      // activation answers: a new tab, and the old one left as it is.
+      (
+        't3',
+        here,
+        'moved',
+        'chrome',
+        null,
+        true,
+        ['GET', 'PATCH', 'POST', 'PATCH'],
+      ),
       (null, '', null, 'chrome', null, true, ['POST', 'PATCH']),
       // Its activation still answers a proxy: unavailable, and kept, since
       // the tab may be in use.
@@ -481,9 +782,12 @@ void main() {
         final misread =
             (activation && mode == 'other') ||
             (request.method == 'GET' && mode == 'misread');
+        final at = gone == 'moved' && activation && id == 't3'
+            ? 'http://localhost:3000/'
+            : url;
         request.response.write(
           '{"id":"${misread ? 'other-tab' : id}",'
-          '"url":"$url","token":"synthetic-ticket","chrome_available":true,'
+          '"url":"$at","token":"synthetic-ticket","chrome_available":true,'
           '"mode":"${activation && mode == 'proxy' ? 'proxy' : 'chrome'}"}',
         );
       };
@@ -491,6 +795,7 @@ void main() {
       // The 404-shaped refusal comes once: read as the machine's answer, the
       // open would go on to make a tab.
       var asked = 0;
+      var gones = 0;
       final missing = DioException(
         requestOptions: RequestOptions(),
         response: Response(requestOptions: RequestOptions(), statusCode: 404),
@@ -506,6 +811,7 @@ void main() {
           if (stop == refused404 && asked == 1) throw missing;
         },
         mayCleanUp: () => cleanUp ?? (throw StateError('cleanup')),
+        onGone: () => gones++,
       );
       if (stop != null || mode != 'chrome') {
         await expectLater(
@@ -535,6 +841,10 @@ void main() {
         methods,
         reason: reason,
       );
+      // No longer the port's, whatever became of it.
+      if (gone == 'activation' || gone == 'moved') {
+        expect(gones, 1, reason: reason);
+      }
       final post = requests.where((request) => request.method == 'POST');
       expect(opened.made, post.isNotEmpty, reason: reason);
       expect(

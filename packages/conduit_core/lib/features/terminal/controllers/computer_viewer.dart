@@ -376,7 +376,9 @@ final class ComputerViewer {
     }
     await service.closeBrowserTab(id);
     if (!current(ticket)) return null;
-    final tab = preferredBrowserTab(await service.browserTabs());
+    final tab = preferredBrowserTab(
+      await service.browserTabs(proceed: _proceed(ticket)),
+    );
     if (tab == null || !current(ticket)) return null;
     return service.selectBrowserTab(tab.id, proceed: _proceed(ticket));
   }
