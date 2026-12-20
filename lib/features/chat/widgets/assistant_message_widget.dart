@@ -45,6 +45,8 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 import '../providers/text_to_speech_provider.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
 import 'enhanced_image_attachment.dart';
@@ -1720,8 +1722,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         : info.isOffline
         ? l10n.chatQueuedOfflineTitle
         : l10n.chatQueuedPendingTitle;
+    // A waiting answer whose server is set to Always says why it waits.
+    final refused = info.showsFailed
+        ? null
+        : ref.watch(queuedAlwaysRefusalProvider);
     final message = info.showsFailed
         ? l10n.chatQueuedFailedMessage
+        : refused == TailscaleRefusalReason.notInBuild
+        ? l10n.tailscaleAlwaysNotInBuild
+        : refused != null
+        ? l10n.tailscaleAlwaysNotConnected
         : info.isOffline
         ? l10n.chatQueuedOfflineMessage
         : l10n.chatQueuedPendingMessage;

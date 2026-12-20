@@ -8,6 +8,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -41,6 +43,21 @@ enum QueuedCompletionPhase { pending, failed }
 /// first-attempt failure — e.g. a cold network/socket connection on the first
 /// message of a session — auto-retries invisibly instead of flashing the banner.
 const int _queuedCompletionStallAttempts = 2;
+
+/// Why the account's server is refused now, when that is its being set to
+/// always use Tailscale while Tailscale is not connected
+/// (`TailscaleRouter.alwaysRefusalFor`): what its waiting queued answers say
+/// in place of waiting for the server. Read again on every router change
+/// (Tailscale's state, a saved routing) and with the server in use.
+final queuedAlwaysRefusalProvider = Provider<TailscaleRefusalReason?>((ref) {
+  final router = ref.watch(tailscaleRouterProvider);
+  final changes = router.changes.listen((_) => ref.invalidateSelf());
+  ref.onDispose(changes.cancel);
+  final server = ref.watch(activeServerProvider).value;
+  final uri = server == null ? null : Uri.tryParse(server.url);
+  if (server == null || uri == null || uri.host.isEmpty) return null;
+  return router.alwaysRefusalFor(uri, routing: server.tailscaleRouting);
+});
 
 /// Test seam at the final account/session admission point for queue writes.
 /// Production resolves an already-completed future.

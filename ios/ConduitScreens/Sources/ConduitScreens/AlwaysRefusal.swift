@@ -17,6 +17,13 @@ public enum AlwaysRefusal: Equatable, Sendable {
     self = error.args["reason"] == "notInBuild" ? .notInBuild : .notConnected
   }
 
+  /// From the refusal's `reason` as the wire names it (a queued answer's
+  /// `alwaysRefused`); nil for none.
+  public init?(reason: String?) {
+    guard let reason else { return nil }
+    self = reason == "notInBuild" ? .notInBuild : .notConnected
+  }
+
   public func words(_ strings: ConduitStrings) -> String {
     switch self {
     case .notConnected: strings.tailscaleAlwaysNotConnected
