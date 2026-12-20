@@ -102,14 +102,17 @@ class ThemedSheets {
 
   /// Presents a full-screen workspace above every pane, removing covered
   /// UIKit chrome before entry and restoring it after the exit transition.
+  /// [canPresent] can cancel presentation after the native-chrome handoff.
   static Future<T?> showFullscreenPage<T>({
     required BuildContext context,
     required WidgetBuilder builder,
+    bool Function()? canPresent,
   }) {
     FocusManager.instance.primaryFocus?.unfocus();
     return _showTracked<T>(
       context: context,
       useRootNavigator: true,
+      canPresent: canPresent,
       present: (coverage) async {
         final route = buildPlatformPageRoute<T>(
           builder: (_) => _SheetCoverageBoundary(

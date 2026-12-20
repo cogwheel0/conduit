@@ -5,6 +5,7 @@ import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart'
 
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -152,6 +153,34 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
     super.dispose();
   }
 
+  /// The viewer's steps, for a stream that never shows: names and states
+  /// only, never an address, a ticket or what the page shows.
+  void _log(String step, [Map<String, Object?>? data]) => DebugLogger.log(
+    step,
+    scope: 'computer/surface',
+    data: {'surface': widget.connection.surface.name, ...?data},
+  );
+
+  /// What the viewer page reports of its stream, by the statuses it has:
+  /// page states (titles and addresses), pointer and audio reports, and
+  /// anything else the page might send, are left out.
+  void _logStatus(Map<String, dynamic> message) {
+    final status = message['status'];
+    if (!const {
+      'connecting',
+      'live',
+      'reconnecting',
+      'lost',
+      'unavailable',
+    }.contains(status)) {
+      return;
+    }
+    _log('viewer-$status', {
+      if (message['code'] is int) 'code': message['code'],
+      if (message['attempt'] is int) 'attempt': message['attempt'],
+    });
+  }
+
   void _sendViewport(Size size) {
     final controller = widget.controller;
     if (!identical(_web, controller._web)) return;
@@ -231,6 +260,7 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                   final message = Map<String, dynamic>.from(
                     data.args.first as Map,
                   );
+                  _logStatus(message);
                   if (message['status'] == 'lost') {
                     final code = message['code'];
                     final attempt = message['attempt'];
@@ -251,6 +281,7 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
             // callback is handed its own wrapper of it, so the one given
             // here never matches the controller's by identity.
             onLoadStop: (_, _) async {
+              _log('viewer-loaded', {'started': _started, 'mounted': mounted});
               final web = _web;
               if (_started || !mounted || web == null) return;
               _started = true;
@@ -261,9 +292,14 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 if (!mounted ||
                     !context.mounted ||
                     !identical(web, widget.controller._web)) {
+                  _log('relay-unused', {
+                    'mounted': mounted,
+                    'current': identical(web, widget.controller._web),
+                  });
                   await relay.close();
                   return;
                 }
+                _log('relay-started');
                 _relay = relay;
                 final size = context.size;
                 final config = widget.connection.toViewerConfig()
@@ -285,7 +321,11 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 await web.evaluateJavascript(
                   source: '($computerViewerStartScript)(${jsonEncode(config)})',
                 );
-              } catch (_) {
+                _log('viewer-start-sent', {'visible': config['visible']});
+              } catch (error) {
+                _log('viewer-start-failed', {
+                  'errorType': error.runtimeType.toString(),
+                });
                 if (mounted) widget.onState({'status': 'unavailable'});
               }
             },

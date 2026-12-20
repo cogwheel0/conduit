@@ -2209,6 +2209,7 @@
   "terminalCopied": "Скопировано в буфер обмена",
   "terminalPasteWhileDisconnected": "Подключитесь, чтобы вставить",
   "terminalPortsToggle": "Прослушиваемые порты",
+  "terminalPortsNoBrowser": "На этом компьютере нет браузера, поэтому его порты здесь не открыть.",
   "releaseNotesManualSubtitle": "Встроенный список изменений для {currentVersion}",
   "settingsCategoryApp": "Приложение",
   "settingsCategoryAi": "ИИ",

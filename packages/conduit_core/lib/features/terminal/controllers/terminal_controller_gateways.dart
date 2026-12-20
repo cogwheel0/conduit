@@ -13,6 +13,7 @@ import 'package:conduit_core/models/server_config.dart';
 
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
+import '../services/computer_service.dart';
 import '../services/terminal_port_preview.dart';
 import '../services/terminal_service.dart';
 
@@ -177,6 +178,25 @@ final class RiverpodTerminalControllerGateway
       _read(terminalConnectionStateProvider.notifier).set(state);
 }
 
+/// A terminal's listening port, to show in the Computer page: the tab of the
+/// machine's own browser at it ([ComputerService.openBrowserAt]).
+final class TerminalComputerPort {
+  const TerminalComputerPort({required this.service, required this.port});
+
+  /// The terminal's Computer, in the scope its port was listed in.
+  final ComputerService service;
+  final int port;
+
+  /// The terminal, as its ports' tabs are remembered
+  /// (`ComputerPortAccess.open`'s `terminal`): the one selected, for its
+  /// model, in its scope.
+  String get terminal => [
+    service.server.selectionId,
+    service.server.modelId ?? '',
+    service.scope,
+  ].join('\n');
+}
+
 final class TerminalUploadFile {
   const TerminalUploadFile({required this.name, required this.path});
 
@@ -191,6 +211,10 @@ abstract interface class TerminalBrowserPlatformGateway {
 
   /// Shows [preview]; false when it could not be shown.
   Future<bool> openPort(TerminalPortPreview preview);
+
+  /// Shows [port] in the Computer page, on the machine's own browser; false
+  /// when it could not be shown.
+  Future<bool> openComputerPort(TerminalComputerPort port);
 
   /// Whether the preview's web view shares the app's cookies and web
   /// storage, single sign-on's included (Android), rather than keeping a
