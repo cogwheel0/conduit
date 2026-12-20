@@ -171,7 +171,7 @@ void main() {
         // Answers once the page's socket listens: the server binds, then
         // serves from a process of its own, whose id it leaves for teardown.
         final started = await request('POST', 'execute', {
-          'command': "cd /tmp && python3 -c '$_servePage' $port",
+          'command': "python3 -c '$_servePage' $port",
         });
         expect(started['exit_code'], 0, reason: '$started');
         pages.add(port);
@@ -225,14 +225,20 @@ void main() {
   );
 }
 
-/// Serves the directory it runs in on the port its argument names, from a
-/// process of its own, and exits once the socket listens. The server's id is
-/// left in `/tmp/phone-check-<port>.pid`.
+/// Serves an invented page of its own, from `/tmp/phone-check-<port>`, on
+/// the machine's loopback at the port its argument names, from a process of
+/// its own, and exits once the socket listens. The server's id is left in
+/// `/tmp/phone-check-<port>.pid`.
 const _servePage = r"""
-import http.server, os, sys
+import functools, http.server, os, sys
 port = int(sys.argv[1])
+root = f"/tmp/phone-check-{port}"
+os.makedirs(root, mode=0o700, exist_ok=True)
+with open(f"{root}/index.html", "w") as page:
+    page.write("<!doctype html><title>Lamp bench</title><h1>Lamp bench</h1>")
 server = http.server.ThreadingHTTPServer(
-    ("", port), http.server.SimpleHTTPRequestHandler)
+    ("127.0.0.1", port),
+    functools.partial(http.server.SimpleHTTPRequestHandler, directory=root))
 child = os.fork()
 if child:
     with open(f"/tmp/phone-check-{port}.pid", "w") as pid:
