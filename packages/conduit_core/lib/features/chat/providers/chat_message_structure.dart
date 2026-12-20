@@ -181,18 +181,48 @@ class _CitationInputs {
   int get hashCode => messages.length.hashCode;
 }
 
-bool _messagesAreStreaming(
-  List<ChatMessage> messages, [
-  Set<String> queued = const {},
-]) {
+bool _messagesAreStreaming(List<ChatMessage> messages) {
   // The answers of one multi-model turn sit side by side at the end of the
   // list, so the chat is streaming while ANY of them is, not just the last.
-  // One waiting in the queue keeps its placeholder streaming until it is
-  // sent, and nothing answers it meanwhile.
   for (var index = messages.length - 1; index >= 0; index -= 1) {
     final message = messages[index];
     if (message.role != 'assistant') return false;
-    if (message.isStreaming && !queued.contains(message.id)) return true;
+    if (message.isStreaming) return true;
+  }
+  return false;
+}
+
+/// Whether a reply is being written in the open chat, as its "Responding"
+/// label says: [isChatStreamingProvider], less the answers of a request
+/// waiting in the outbox (shown queued), which write nothing until it goes.
+/// Stop, the message queue, the account guards and the outbox runner read
+/// [isChatStreamingProvider], where a queued answer still counts.
+final isChatRespondingProvider = Provider<bool>((ref) {
+  // With nothing streaming the outbox is not read (nor what it watches).
+  if (!ref.watch(isChatStreamingProvider)) return false;
+  final queued = ref.watch(
+    queuedCompletionInfoByMessageProvider.select(
+      (infos) => <String>{
+        for (final info in infos.value?.values ?? <QueuedCompletionInfo>[]) ...{
+          info.assistantMessageId,
+          ...info.answerIds,
+        },
+      },
+    ),
+  );
+  return ref.watch(
+    chatMessagesProvider.select(
+      (messages) => _answersStreamingBesides(messages, queued),
+    ),
+  );
+});
+
+/// [_messagesAreStreaming], leaving out the answers [skipped].
+bool _answersStreamingBesides(List<ChatMessage> messages, Set<String> skipped) {
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (message.role != 'assistant') return false;
+    if (message.isStreaming && !skipped.contains(message.id)) return true;
   }
   return false;
 }
@@ -204,16 +234,7 @@ bool _messagesAreStreaming(
 final isChatStreamingProvider = Provider<bool>(_isChatStreaming);
 
 bool _isChatStreaming(Ref ref) {
-  final queued = ref.watch(
-    queuedCompletionInfoByMessageProvider.select(
-      (infos) => infos.value?.keys.toSet() ?? const <String>{},
-    ),
-  );
-  return ref.watch(
-    chatMessagesProvider.select(
-      (messages) => _messagesAreStreaming(messages, queued),
-    ),
-  );
+  return ref.watch(chatMessagesProvider.select(_messagesAreStreaming));
 }
 
 /// Whether the newest reply streaming at the end of [messages], the one Stop
@@ -375,11 +396,7 @@ final shouldProtectLocalStreamingStateProvider = Provider<bool>(
 );
 
 bool _shouldProtectLocalStreamingState(Ref ref) {
-  // An answer waiting in the queue is not streaming, but its placeholder is
-  // still only local: a refresh from the server must not replace it.
-  final isStreaming = ref.watch(
-    chatMessagesProvider.select(_messagesAreStreaming),
-  );
+  final isStreaming = ref.watch(isChatStreamingProvider);
   if (isStreaming) {
     return true;
   }

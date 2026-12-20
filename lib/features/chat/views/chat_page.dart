@@ -5383,7 +5383,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       hermes:
           (selectedModel != null && isHermesModel(selectedModel)) ||
           isNativeHermesConversation(activeConversation),
-      answering: ref.watch(isChatStreamingProvider),
+      answering: ref.watch(isChatRespondingProvider),
       temporaryAction: switch (_nativeBar?.actions.temporary) {
         ChatBarTemporaryAction.toggle =>
           PlatformNativeChatTemporaryAction.toggle,
