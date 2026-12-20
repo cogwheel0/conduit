@@ -235,6 +235,27 @@ void main() {
       });
     });
 
+    test('stops waiting for a rule the platform never acknowledges', () {
+      fakeAsync((time) {
+        final router = loading()..setServerOverrides(const []);
+        final gate = TailscaleWebViewGate(
+          draft,
+          ServerTailscaleRouting.always,
+          router: router,
+          sync: WebViewProxySync<TailscaleRouter>(
+            (_) => Completer<bool>().future,
+          ),
+        );
+        bool? ready;
+        unawaited(gate.ready().then((it) => ready = it));
+        time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
+        expect(ready, isNull);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(ready, isFalse);
+        gate.dispose();
+      });
+    });
+
     test('where web views have no proxy, opens at once and holds nothing', () {
       fakeAsync((time) {
         final router = loading();

@@ -83,6 +83,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
 
   late final TailscaleWebViewGate _gate;
 
+  /// The web session was cleared for this sign-in: a Retry after only the
+  /// Tailscale rule was not in force asks for that again, clearing nothing.
+  bool _sessionCleared = false;
+
   @override
   void initState() {
     super.initState();
@@ -104,7 +108,9 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// otherwise sign this one in.
   Future<void> _prepare() async {
     if (_cleanupFailed) setState(() => _cleanupFailed = false);
-    final cleared = await (widget.prepareSession ?? _clearWebSession)();
+    final cleared =
+        _sessionCleared || await (widget.prepareSession ?? _clearWebSession)();
+    _sessionCleared = cleared;
     // A page the Tailscale rule must cover never loads without it.
     final ready = cleared && await _gate.ready();
     if (!mounted) return;

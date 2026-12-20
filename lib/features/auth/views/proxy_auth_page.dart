@@ -596,6 +596,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   bool _isOnTargetServer = false;
   bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
+  bool _sessionCleared = false;
 
   @override
   void initState() {
@@ -638,6 +639,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       });
       return;
     }
+    if (_error != null) setState(() => _error = null);
 
     final serverUrl = widget.config.serverConfig.url;
     final gate = _gate ??= TailscaleWebViewGate(
@@ -654,12 +656,14 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     // already requested before this flow so that purge cannot erase
     // cookies/storage after the new WebView starts loading.
     var webViewDataReady =
+        _sessionCleared ||
         await WebViewCookieHelper.ensurePendingLogoutDataCleared();
-    if (webViewDataReady && widget.config.freshSession) {
+    if (webViewDataReady && !_sessionCleared && widget.config.freshSession) {
       webViewDataReady =
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
+    _sessionCleared = webViewDataReady;
     webViewDataReady = webViewDataReady && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
@@ -960,8 +964,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     final path = Uri.parse(url).path;
 
     try {
-      // Check if this is an OpenWebUI page by looking for specific elements
-      // or the /api/config endpoint being accessible
       final result = await controller.evaluateJavascript(
         source: '''
         (function() {
@@ -1333,7 +1335,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return null;
     }
 
-    // Strategy 1: Check token cookie
     try {
       final cookieResult = await controller.evaluateJavascript(
         source: '''
@@ -1375,7 +1376,6 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       return null;
     }
 
-    // Strategy 2: Check localStorage
     try {
       final result = await controller.evaluateJavascript(
         source: 'localStorage.getItem("token")',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
@@ -89,6 +91,25 @@ void main() {
         return true;
       }),
     ).isFalse();
+    // Closed and shown again while it waited: not the Settings it began
+    // over, so not opened over the new one.
+    bridge.debugSettingsSheetOpen = true;
+    check(
+      await present(() async {
+        bridge
+          ..debugSettingsSheetOpen = false
+          ..debugSettingsSheetOpen = true;
+        return true;
+      }),
+    ).isFalse();
+    check(presented).equals(0);
+
+    // Settings dismissed while the wait never ends: it ends with it, so
+    // nothing queued behind the sign-in is held.
+    bridge.debugSettingsSheetOpen = true;
+    final waiting = present(() => Completer<bool>().future);
+    bridge.onDismissed();
+    check(await waiting).isFalse();
     check(presented).equals(0);
   });
 

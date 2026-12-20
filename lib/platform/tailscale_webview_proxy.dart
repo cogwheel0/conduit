@@ -104,7 +104,13 @@ final class TailscaleWebViewGate {
     _ready = () async {
       await active.waitForServers();
       proxy.request(active);
-      if (await proxy.applied) return true;
+      // A platform that never acknowledges the rule is not waited on for
+      // ever: its page then stays shut if it needs the rule.
+      final applied = proxy.applied.timeout(
+        kTailscaleNodeWait,
+        onTimeout: () => false,
+      );
+      if (await applied) return true;
       final page = Uri.tryParse(url);
       if (page == null || page.host.isEmpty) return true;
       // A web view's rule is by host: one the rule covers needs it, even
