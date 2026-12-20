@@ -64,7 +64,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   bool _finishing = false;
   bool _loading = true;
 
-  /// The web view's earlier session could not be cleared; nothing loads.
+  /// The web view's earlier session could not be cleared, or the Tailscale
+  /// rule the page needs is not in force; nothing loads.
   bool _cleanupFailed = false;
 
   /// LibreChat's OAuth callback has loaded: the next page of LibreChat's is
@@ -80,10 +81,26 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
 
   late final List<Uri> _origins = [_base];
 
+  late final TailscaleWebViewGate _gate;
+
+  /// The web session was cleared for this sign-in: a Retry after only the
+  /// Tailscale rule was not in force asks for that again, clearing nothing.
+  bool _sessionCleared = false;
+
   @override
   void initState() {
     super.initState();
+    _gate = TailscaleWebViewGate(
+      widget.server.baseUrl,
+      widget.server.tailscaleRouting,
+    );
     unawaited(_prepare());
+  }
+
+  @override
+  void dispose() {
+    _gate.dispose();
+    super.dispose();
   }
 
   /// A fresh web session, so no earlier sign-in's cookies are taken. When it
@@ -91,7 +108,11 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// otherwise sign this one in.
   Future<void> _prepare() async {
     if (_cleanupFailed) setState(() => _cleanupFailed = false);
-    final cleared = await (widget.prepareSession ?? _clearWebSession)();
+    final cleared =
+        _sessionCleared || await (widget.prepareSession ?? _clearWebSession)();
+    _sessionCleared = cleared;
+    // A page the Tailscale rule must cover never loads without it.
+    final ready = cleared && await _gate.ready();
     if (!mounted) return;
     if (!cleared) {
       DebugLogger.warning(
@@ -100,8 +121,8 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
       );
     }
     setState(() {
-      _ready = cleared;
-      _cleanupFailed = !cleared;
+      _ready = ready;
+      _cleanupFailed = !ready;
     });
   }
 
