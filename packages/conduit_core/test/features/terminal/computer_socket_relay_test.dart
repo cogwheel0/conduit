@@ -206,6 +206,53 @@ void main() {
     expect(socket.closeCode, greaterThanOrEqualTo(4000));
   });
 
+  test('a viewer whose upgrade completes as the relay closes ends for good, '
+      'and nothing is asked upstream for it', () async {
+    await relay.close();
+    ComputerSocketRelay? closing;
+    var closeOnUpgrade = true;
+    // The relay closes just as its accept resumes with the upgraded socket:
+    // after its sweep, before it registers the viewer.
+    closing = await runZoned(
+      () => start(),
+      zoneSpecification: ZoneSpecification(
+        runUnary: <R, T>(self, parent, zone, f, arg) {
+          if (closeOnUpgrade && arg is WebSocket) {
+            closeOnUpgrade = false;
+            unawaited(closing!.close());
+          }
+          return parent.runUnary(zone, f, arg);
+        },
+      ),
+    );
+    relay = closing!;
+    final socket = await connect(relay.streamUri);
+    await socket.drain<void>().catchError((Object _) {});
+    expect(socket.closeCode, ComputerSocketRelay.endedCloseCode);
+    expect(requests, isEmpty);
+  });
+
+  test('a viewer that first comes to its relay after the relay closed is '
+      'told its view ended, and nothing is asked upstream', () async {
+    // A view ended before the viewer page opened its socket (Computer turned
+    // off as the Mac's window was loading it).
+    final ended = relay.streamUri;
+    await relay.close();
+    final socket = await connect(ended);
+    await socket.drain<void>().catchError((Object _) {});
+    expect(socket.closeCode, ComputerSocketRelay.endedCloseCode);
+    expect(requests, isEmpty);
+    // Only at its secret path and from the viewer's origin, as before.
+    await expectLater(
+      connect(ended.replace(path: '/not-the-secret/stream')),
+      throwsA(isA<WebSocketException>()),
+    );
+    await expectLater(
+      connect(ended, origin: 'http://elsewhere.example'),
+      throwsA(isA<WebSocketException>()),
+    );
+  });
+
   test('proxy denial and backend permanent close reach the viewer', () async {
     reject = true;
     var socket = await connect(relay.streamUri);
@@ -231,7 +278,12 @@ void main() {
       final oldUri = relay.streamUri;
       await relay.close();
       expect(await frames.moveNext(), isFalse);
-      await expectLater(connect(oldUri), throwsA(isA<SocketException>()));
+      // A viewer coming back is told its view ended, and reaches nothing.
+      final asked = requests.length;
+      final back = await connect(oldUri);
+      await back.drain<void>().catchError((Object _) {});
+      expect(back.closeCode, ComputerSocketRelay.endedCloseCode);
+      expect(requests, hasLength(asked));
       relay = await start(cookies: {});
       final next = await connect(relay.streamUri);
       next.add('new viewer');

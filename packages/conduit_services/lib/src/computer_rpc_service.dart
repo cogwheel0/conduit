@@ -227,7 +227,9 @@ final class ComputerRpcService {
       final service = byHandle
           ? await _require(chatId, terminalHandle)
           : await _service(chatId);
-      if (service == null) return const ComputerStatus(enabled: true);
+      // None found: the setting as it is now, which may have gone off
+      // meanwhile.
+      if (service == null) return ComputerStatus(enabled: _enabled);
       // The grant, asked once the terminal is found: nothing is asked of
       // the machine once a chat's Computer is off.
       if (!byHandle && !_enabled) return const ComputerStatus();

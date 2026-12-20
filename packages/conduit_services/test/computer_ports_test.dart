@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -201,12 +202,8 @@ void main() {
         surface: ComputerSurfaceKind.browser,
         port: 5173,
       );
-      Future<void> ended(ComputerView view) => check(
-        WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        ),
-      ).throws<Object>();
+      Future<void> ended(ComputerView view) async =>
+          check(await _serves(view)).isFalse();
 
       // The window closes it.
       final handle = await attach();
@@ -462,18 +459,7 @@ void main() {
       }
       final view = await retry;
       check(view.state).equals(ComputerViewState.live);
-      Future<bool> reachable() async {
-        try {
-          final socket = await WebSocket.connect(
-            view.streamUrl!,
-            headers: <String, String>{'origin': 'http://127.0.0.1'},
-          );
-          await socket.close();
-          return true;
-        } on Object {
-          return false;
-        }
-      }
+      Future<bool> reachable() => _serves(view);
 
       check(await reachable()).isTrue();
       turn(false);
@@ -548,18 +534,7 @@ void main() {
       ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
     );
     // Whether a viewer can still reach the view's relay.
-    Future<bool> reachable(ComputerView view) async {
-      try {
-        final socket = await WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        );
-        await socket.close();
-        return true;
-      } on Object {
-        return false;
-      }
-    }
+    Future<bool> reachable(ComputerView view) => _serves(view);
 
     check(await reachable(chat)).isTrue();
     turn(false);
@@ -569,6 +544,19 @@ void main() {
       await reachable(chat),
     ).isFalse();
     check(because: "a port's view does not", await reachable(port)).isTrue();
+  });
+
+  test("a chat's Computer status with no terminal found, whose setting went "
+      'off meanwhile, answers off', () async {
+    await start(version: '0.14.2', computerOn: true);
+    // A selection the machine list does not have.
+    container.read(selectedTerminalIdProvider.notifier).set('gone-machine');
+    final finding = server.hold('MACHINES');
+    final asking = computer.status('saved-chat');
+    await server.asked('MACHINES');
+    turn(false);
+    finding.complete();
+    check((await asking).enabled).isFalse();
   });
 
   test("a key sent to an open chat view once Computer is off reaches no "
@@ -901,18 +889,7 @@ void main() {
     check(server.browserRequests).contains('browser/tabs');
     check(server.browserRequests).contains('browser/manage');
 
-    Future<bool> reachable(ComputerView view) async {
-      try {
-        final socket = await WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        );
-        await socket.close();
-        return true;
-      } on Object {
-        return false;
-      }
-    }
+    Future<bool> reachable(ComputerView view) => _serves(view);
 
     // A new tab being made as the setting goes off is not activated, and
     // is closed again.
@@ -1234,5 +1211,21 @@ final class _HeldBind extends IOOverrides {
       v6Only: v6Only,
       shared: shared,
     );
+  }
+}
+
+/// Whether [view]'s relay still serves it: a viewer that connects is not
+/// told its view has ended ([ComputerSocketRelay.endedCloseCode]), as an
+/// ended view's relay tells one that comes after it closed.
+Future<bool> _serves(ComputerView view) async {
+  try {
+    final socket = await WebSocket.connect(
+      view.streamUrl!,
+      headers: <String, String>{'origin': 'http://127.0.0.1'},
+    );
+    await socket.drain<void>().catchError((Object _) {});
+    return socket.closeCode != ComputerSocketRelay.endedCloseCode;
+  } on Object {
+    return false;
   }
 }

@@ -30,6 +30,11 @@ final class ComputerSocketRelay {
   /// above tell the viewer page to say so rather than reconnect
   /// (`lostDelayMs` in `tool/computer_viewer/protocol.js`).
   static const endedCloseCode = 4000;
+
+  /// How long a closed relay still answers its viewer, to tell one that
+  /// comes only now (a page still loading when its view ended) that the
+  /// view has ended. The viewer page retries after 1, 2, 4 and 8 seconds.
+  static const endedGrace = Duration(seconds: 30);
   bool _closed = false;
   int _active = 0;
 
@@ -67,9 +72,7 @@ final class ComputerSocketRelay {
         (endpoint == 'audio' &&
             _connection.surface == ComputerSurface.desktop &&
             _connection.audioAvailable);
-    final refused = _closed
-        ? 'closed'
-        : _active >= 3
+    final refused = !_closed && _active >= 3
         ? 'limit'
         : !allowed
         ? 'endpoint'
@@ -91,6 +94,12 @@ final class ComputerSocketRelay {
       await request.response.close();
       return;
     }
+    if (_closed) {
+      // Its view has ended: told so, and nothing is asked upstream.
+      final ended = await WebSocketTransformer.upgrade(request);
+      await ended.close(endedCloseCode);
+      return;
+    }
     _active++;
     WebSocket? local;
     WebSocket? remote;
@@ -100,6 +109,12 @@ final class ComputerSocketRelay {
       final fromViewer = local = await WebSocketTransformer.upgrade(request);
       _sockets.add(fromViewer);
       _viewers.add(fromViewer);
+      // Closed while it was upgraded, after [close] went through the
+      // viewers: its view has ended too.
+      if (_closed) {
+        await fromViewer.close(endedCloseCode);
+        return;
+      }
       final upstreamClient = client =
           (_connection.createHttpClient?.call() ?? HttpClient())
             ..connectionTimeout = const Duration(seconds: 15);
@@ -298,6 +313,8 @@ final class ComputerSocketRelay {
     for (final client in _clients.toList()) {
       client.close(force: true);
     }
-    await _server.close(force: true);
+    // Still answers, for [endedGrace], a viewer that comes only now; never
+    // with anything of the machine's.
+    Timer(endedGrace, () => unawaited(_server.close(force: true)));
   }
 }
