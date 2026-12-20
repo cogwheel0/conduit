@@ -532,6 +532,40 @@ void main() {
       check(server.refreshes).isEmpty();
     });
 
+    test('a hold taken while a renewal asks whether its session is still '
+        'its own is waited out too: the refresh is never sent under it',
+        () async {
+      final process = await signedIn();
+      final renewer = process.container.read(openWebUiSessionRenewerProvider);
+      final session = OpenWebUiNativeSession.tryDecode(
+        (await savedSignIn())['password'] as String,
+      )!;
+      final api = process.container.read(apiServiceProvider)!;
+      final first = await renewer.holdRenewalsOf([account.id]);
+      Future<void Function()>? second;
+      final renewing = renewer.renew(
+        accountId: account.id,
+        api: api,
+        session: session,
+        // Asked once the first hold goes; a second is taken while it asks.
+        stillOwned: () async {
+          if (second == null) {
+            second = renewer.holdRenewalsOf([account.id]);
+            await second;
+          }
+          return true;
+        },
+      );
+      first();
+      await pumpEventQueue();
+
+      check(server.refreshes).isEmpty();
+      (await second!)();
+      await renewing;
+      renewer.release(session.refreshToken);
+      check(server.refreshes).length.equals(1);
+    });
+
     test('a request refused while its token is renewed ahead of time waits '
         'for that renewal and is answered with its token; one refresh',
         () async {

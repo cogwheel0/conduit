@@ -326,23 +326,7 @@ class OpenWebUiSessionRenewer {
     // Running, for a hold to wait for, only once past any hold: one waiting
     // for a hold is not what a later hold waits for (each would wait on the
     // other).
-    final renewal = _afterHold(accountId).then((waited) async {
-      if (waited && stillOwned != null && !await stillOwned()) {
-        throw const OpenWebUiRenewalWithdrawn();
-      }
-      final work = _renew(accountId, api, session);
-      final settled = work.then<void>(
-        (_) {},
-        onError: (Object _, StackTrace _) {},
-      );
-      _runningFor[accountId] = settled;
-      settled.whenComplete(() {
-        if (identical(_runningFor[accountId], settled)) {
-          _runningFor.remove(accountId);
-        }
-      }).ignore();
-      return work;
-    });
+    final renewal = _afterHolds(accountId, api, session, stillOwned);
     _running[spent] = renewal;
     _holders[spent] = 1;
     // A failed renewal is not kept: the next asker sends the saved request.
@@ -371,14 +355,39 @@ class OpenWebUiSessionRenewer {
     _running.remove(spent);
   }
 
-  /// Waits out every hold of [accountId]; whether there was one.
-  Future<bool> _afterHold(String accountId) async {
+  /// Waits out every hold of [accountId], then renews. The last look for a
+  /// hold and the renewal's registration ([_runningFor]) are one synchronous
+  /// step: a hold taken after it waits for this renewal, never one before.
+  Future<OpenWebUiRenewal> _afterHolds(
+    String accountId,
+    ApiService api,
+    OpenWebUiNativeSession session,
+    Future<bool> Function()? stillOwned,
+  ) async {
     var waited = false;
-    for (var held = _holds[accountId]; held != null; held = _holds[accountId]) {
-      waited = true;
-      await held;
+    for (;;) {
+      for (var held = _holds[accountId]; held != null;) {
+        waited = true;
+        await held;
+        held = _holds[accountId];
+      }
+      if (!waited || stillOwned == null) break;
+      if (!await stillOwned()) throw const OpenWebUiRenewalWithdrawn();
+      // Asking waited: a hold taken meanwhile is waited out, and asked after.
+      if (_holds[accountId] == null) break;
     }
-    return waited;
+    final work = _renew(accountId, api, session);
+    final settled = work.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _runningFor[accountId] = settled;
+    settled.whenComplete(() {
+      if (identical(_runningFor[accountId], settled)) {
+        _runningFor.remove(accountId);
+      }
+    }).ignore();
+    return work;
   }
 
   /// Holds the renewals of [accountIds] while a sign-out, a removal or a
