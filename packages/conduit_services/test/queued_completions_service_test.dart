@@ -221,6 +221,17 @@ void main() {
       'a1': const QueuedCompletionDto(offline: true),
     });
 
+    // The node needs a login: that is why, said again.
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      ),
+    );
+    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'needsLogin');
+
     // Off again, then the Always connection is set back to Automatic.
     await namedAfter(
       () => router.updateState(
