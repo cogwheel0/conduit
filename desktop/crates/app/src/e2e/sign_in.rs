@@ -455,7 +455,7 @@ pub async fn proxy(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             tried && page == Some(crate::views::setup_window::Page::ConnectionIssue),
         );
         // What the page says now: the try's error, or the issue's own line.
-        let shown = in_setup(cx, |sw, _, cx| sw.connection_issue.read(cx).error.clone())
+        let shown = in_setup(cx, |sw, _, cx| sw.connection_issue.read(cx).shown_error(cx))
             .flatten()
             .unwrap_or_else(|| l10n.desktop_proxy_session_ended());
         let said: Vec<String> = cx.update(|cx| {

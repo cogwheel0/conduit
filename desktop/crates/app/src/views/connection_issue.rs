@@ -43,7 +43,9 @@ pub struct ConnectionIssueView {
     /// nothing.
     try_id: u64,
     try_scope: Option<(Option<String>, bool)>,
-    /// Why the last try didn't work, when it says more than the page.
+    /// Why the last try didn't work, when it says more than the page. A
+    /// refusal the session keeps is drawn from the session instead
+    /// ([`Self::shown_error`]), so another window's later try clears it here.
     pub error: Option<String>,
     /// Tries that came back (Try Again, Sign In to Proxy Again). The status
     /// line is drawn under this number, so each outcome is a new live
@@ -94,6 +96,21 @@ impl ConnectionIssueView {
     /// An answer for try [id]: true when it is still the one running.
     fn answers(&self, id: u64) -> bool {
         self.try_id == id
+    }
+
+    /// What the page says went wrong: the refusal the session keeps for a
+    /// server set to Always, as every window sees it, else this window's
+    /// last try.
+    pub fn shown_error(&self, cx: &App) -> Option<String> {
+        self.stores
+            .session
+            .read(cx)
+            .auth
+            .as_ref()
+            .and_then(|a| {
+                words::tailscale_always_coded(a.error_code.as_deref(), &a.error_args, cx.l10n())
+            })
+            .or_else(|| self.error.clone())
     }
 
     /// The account's server is reached through a sign-in proxy whose
@@ -228,12 +245,7 @@ impl ConnectionIssueView {
                     self.error = Some(if renewing {
                         l10n.desktop_proxy_sign_in_failed()
                     } else {
-                        words::tailscale_always_coded(
-                            snapshot.error_code.as_deref(),
-                            &snapshot.error_args,
-                            l10n,
-                        )
-                        .unwrap_or_else(|| l10n.could_not_connect_generic())
+                        l10n.could_not_connect_generic()
                     });
                 }
                 self.stores
@@ -284,11 +296,11 @@ impl Render for ConnectionIssueView {
         let idle = self.busy == Busy::Idle;
         // What went wrong: the proxy's session, or the server turning the
         // account away; a failed try says why instead.
-        let status = match (&self.error, self.busy) {
+        let status = match (self.shown_error(cx), self.busy) {
             (_, Busy::Retrying) | (_, Busy::Renewing) => {
                 form_note(l10n.desktop_connecting(), false, cx).into_any_element()
             }
-            (Some(e), _) => form_error("connection-issue-error", e.clone(), cx).into_any_element(),
+            (Some(e), _) => form_error("connection-issue-error", e, cx).into_any_element(),
             (None, _) => form_error(
                 "connection-issue-status",
                 if proxy {
@@ -436,7 +448,7 @@ mod tests {
     }
 
     /// A Retry refused because the server is set to Always use Tailscale
-    /// says so, from the snapshot's code and arguments or from the error.
+    /// says so, from the error or from the snapshot's code and arguments.
     #[gpui_kit::test]
     fn a_retry_refused_for_a_server_set_to_always_says_why(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -447,7 +459,6 @@ mod tests {
         }))
         .unwrap();
         daemon
-            .once::<methods::AuthRetry>(Ok(refused))
             .once::<methods::AuthRetry>(Err(RpcError {
                 code: conduit_protocol::ErrorCode::TailscaleNotConnected,
                 args: [("reason", "off"), ("routing", "always")]
@@ -455,7 +466,8 @@ mod tests {
                     .into(),
                 debug_message: None,
                 retryable: true,
-            }));
+            }))
+            .once::<methods::AuthRetry>(Ok(refused));
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
@@ -474,12 +486,66 @@ mod tests {
                 l.tailscale_always_not_connected(),
             )
         });
-        for words in [not_in_build, not_connected] {
+        for words in [not_connected, not_in_build] {
             view.update_in(vcx, |v, window, cx| v.retry(window, cx));
             vcx.run_until_parked();
-            view.read_with(vcx, |v, _| {
-                assert_eq!(v.error.as_deref(), Some(words.as_str()))
+            view.read_with(vcx, |v, cx| {
+                assert_eq!(v.shown_error(cx).as_deref(), Some(words.as_str()))
             });
         }
+    }
+
+    /// Another window's later try, answered otherwise, clears the refusal
+    /// the session kept: this window stops saying it too.
+    #[gpui_kit::test]
+    fn a_refusal_another_window_cleared_is_no_longer_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let snapshot = |code: serde_json::Value, args: serde_json::Value| -> AuthSnapshot {
+            serde_json::from_value(serde_json::json!({
+                "phase": "error", "isAuthenticated": false, "hasToken": true,
+                "isLoading": false, "errorCode": code, "errorArgs": args,
+            }))
+            .unwrap()
+        };
+        daemon.once::<methods::AuthRetry>(Ok(snapshot(
+            "net.tailscaleNotConnected".into(),
+            serde_json::json!({"routing": "always", "reason": "off"}),
+        )));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ConnectionIssueView::new(s, window, cx));
+        let (refused, generic) = vcx.update(|_, cx| {
+            let l = cx.l10n();
+            (
+                l.tailscale_always_not_connected(),
+                l.could_not_connect_generic(),
+            )
+        });
+        view.update_in(vcx, |v, window, cx| v.retry(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, cx| v.shown_error(cx)),
+            Some(refused)
+        );
+        // The session as `auth.status` answers it after the other window's
+        // try (`auth.changed`).
+        let cleared = snapshot("net.connectionFailed".into(), serde_json::json!({}));
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(cleared, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            view.read_with(vcx, |v, cx| v.shown_error(cx)),
+            Some(generic)
+        );
     }
 }

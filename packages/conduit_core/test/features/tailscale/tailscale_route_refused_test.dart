@@ -56,9 +56,9 @@ void main() {
         (TailscaleRefusalReason.off, kTailscaleNotConnectedMessage),
         (TailscaleRefusalReason.notInBuild, kTailscaleNotInBuildMessage),
       ]) {
-        final error = wrap(
-          refused(TailscaleRouteRefused(reason, always: true)),
-        );
+        final refusal = TailscaleRouteRefused(reason, always: true);
+        final error = wrap(refused(refusal));
+        check(because: reason.name, alwaysRefusalIn(error)).equals(refusal);
         check(
           because: reason.name,
           tailscaleAlwaysRefusalMessage(error),
@@ -79,6 +79,7 @@ void main() {
         ),
       ]) {
         final error = wrap(refused(refusal));
+        check(alwaysRefusalIn(error)).isNull();
         check(tailscaleAlwaysRefusalMessage(error)).isNull();
         check(chatErrorContentForException(error))
           ..not((it) => it.equals(kTailscaleNotConnectedMessage))
@@ -169,20 +170,6 @@ void main() {
             return 'unreachable';
           }),
         ).equals('unreachable');
-      }
-    });
-
-    test('finds a final refusal for a server set to Always only', () {
-      check(alwaysRefusalIn(refused(always))).equals(always);
-      for (final refusal in const [
-        TailscaleRouteRefused(TailscaleRefusalReason.off),
-        TailscaleRouteRefused(
-          TailscaleRefusalReason.starting,
-          pending: true,
-          always: true,
-        ),
-      ]) {
-        check(alwaysRefusalIn(refused(refusal))).isNull();
       }
     });
   });

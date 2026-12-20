@@ -114,6 +114,34 @@ void main() {
     });
   });
 
+  // A kept session whose Retry is answered in another window: what its
+  // connection issue says changes, though its status does not.
+  test('auth.changed when only what the issue says changes', () {
+    fakeAsync((clock) {
+      final events = EventBus();
+      final seen = <String>[];
+      events.attach('window', (event) => seen.add(event.event));
+      final observed = AuthService(container, events: events);
+      addTearDown(observed.dispose);
+      void issue(String error) {
+        manager.publish(
+          AuthState(status: AuthStatus.error, token: 'kept', error: error),
+        );
+        clock.elapse(const Duration(milliseconds: 150));
+      }
+
+      issue(kTailscaleNotConnectedMessage);
+      expect(seen, hasLength(1));
+      issue(kTailscaleNotInBuildMessage);
+      expect(seen, hasLength(2));
+      issue('The server answered 500.');
+      expect(seen, hasLength(3));
+      // Other words for the same issue are not announced.
+      issue('The server answered 502.');
+      expect(seen, hasLength(3));
+    });
+  });
+
   Future<void> signIn(OpenWebUiTwoStepKind kind) async {
     manager.next = kind;
     final snapshot = await auth.loginWithPassword(
