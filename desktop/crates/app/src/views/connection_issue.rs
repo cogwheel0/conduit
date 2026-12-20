@@ -9,6 +9,7 @@
 //! Nothing here signs out by itself: the account, its chats and its sign-in
 //! stay until the user chooses.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use conduit_components::views::kit::Button;
@@ -24,6 +25,9 @@ use crate::stores::Stores;
 use crate::views::forms::{form_buttons, form_error, form_note};
 use crate::views::sign_in::server_chip;
 use crate::views::words;
+
+/// A session's error as a window compares it: its code and arguments.
+type SessionState = (Option<String>, BTreeMap<String, String>);
 
 /// What the page is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,10 +51,11 @@ pub struct ConnectionIssueView {
     /// refusal the session keeps is drawn from the session instead
     /// ([`Self::shown_error`]), so another window's later try clears it here.
     pub error: Option<String>,
-    /// The session's refusal, in words, that [`Self::error`] came after when
-    /// it failed here and not in the session (Sign In to Proxy Again): it is
-    /// shown over that refusal until the session says something else.
-    over: Option<String>,
+    /// The session's state that [`Self::error`] came after when it failed
+    /// here and not in the session (Sign In to Proxy Again): it is shown over
+    /// the session's refusal until the session's state changes, and that
+    /// change drops it for good, the same refusal coming back included.
+    over: Option<SessionState>,
     /// Tries that came back (Try Again, Sign In to Proxy Again). The status
     /// line is drawn under this number, so each outcome is a new live
     /// region and VoiceOver hears it, even the same words as the last one
@@ -61,7 +66,16 @@ pub struct ConnectionIssueView {
 
 impl ConnectionIssueView {
     pub fn new(stores: Stores, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&stores.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&stores.session, |s: &mut Self, _, cx| {
+            if s.over
+                .as_ref()
+                .is_some_and(|over| *over != s.session_state(cx))
+            {
+                s.over = None;
+            }
+            cx.notify()
+        })
+        .detach();
         cx.observe(&stores.accounts, |s: &mut Self, _, cx| s.follow_account(cx))
             .detach();
         Self {
@@ -110,12 +124,24 @@ impl ConnectionIssueView {
     /// last try; a failure here after that refusal is shown over it.
     pub fn shown_error(&self, cx: &App) -> Option<String> {
         match (self.session_refusal(cx), &self.error) {
-            (Some(refused), Some(error)) if self.over.as_ref() == Some(&refused) => {
+            (Some(_), Some(error)) if self.over.as_ref() == Some(&self.session_state(cx)) => {
                 Some(error.clone())
             }
             (Some(refused), _) => Some(refused),
             (None, error) => error.clone(),
         }
+    }
+
+    /// The session's state as this window compares it: its error's code and
+    /// arguments, never their words, so another language changes nothing.
+    fn session_state(&self, cx: &App) -> SessionState {
+        self.stores
+            .session
+            .read(cx)
+            .auth
+            .as_ref()
+            .map(|a| (a.error_code.clone(), a.error_args.clone()))
+            .unwrap_or_default()
     }
 
     /// The refusal for a server set to Always that the session keeps, in
@@ -126,15 +152,17 @@ impl ConnectionIssueView {
         })
     }
 
-    /// Sign In to Proxy Again failed here: said over the session's refusal
-    /// as it is now, unless the failure is that refusal itself.
+    /// Sign In to Proxy Again failed here: said over the session's state as
+    /// it is now. A failure that is the session's refusal itself keeps
+    /// nothing here, so nothing is left once that refusal goes.
     fn failed_here(&mut self, refusal: bool, cx: &mut Context<Self>) {
-        self.error = Some(cx.l10n().desktop_proxy_sign_in_failed());
-        self.over = if refusal {
-            None
+        if refusal {
+            self.error = None;
+            self.over = None;
         } else {
-            self.session_refusal(cx)
-        };
+            self.error = Some(cx.l10n().desktop_proxy_sign_in_failed());
+            self.over = Some(self.session_state(cx));
+        }
     }
 
     /// The account's server is reached through a sign-in proxy whose
@@ -592,57 +620,101 @@ mod tests {
         }
     }
 
+    fn refused_off() -> AuthSnapshot {
+        issue(
+            "net.tailscaleNotConnected",
+            serde_json::json!({"routing": "always", "reason": "off"}),
+        )
+    }
+
+    fn connection_failed() -> RpcError {
+        RpcError {
+            code: conduit_protocol::ErrorCode::ConnectionFailed,
+            args: Default::default(),
+            debug_message: None,
+            retryable: true,
+        }
+    }
+
     /// A failure in this window after the session's refusal (Sign In to
-    /// Proxy Again failing) is shown over it, until the session says
-    /// something new.
+    /// Proxy Again failing) is shown over that refusal, and only over it:
+    /// once the session says anything else, that is what counts, the same
+    /// refusal coming back included.
     #[gpui_kit::test]
     fn a_later_failure_here_shows_over_an_older_refusal(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let (_temp, stores, view, vcx) = open(&daemon, cx);
-        let (proxy_failed, not_in_build) = vcx.update(|_, cx| {
+        let (proxy_failed, not_connected) = vcx.update(|_, cx| {
             let l = cx.l10n();
             (
                 l.desktop_proxy_sign_in_failed(),
-                l.tailscale_always_not_in_build(),
+                l.tailscale_always_not_connected(),
             )
         });
-        stores.session.update(vcx, |s, cx| {
-            s.adopt_auth(
-                issue(
-                    "net.tailscaleNotConnected",
-                    serde_json::json!({"routing": "always", "reason": "off"}),
-                ),
-                cx,
-            )
-        });
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, cx| v.shown_error(cx))
+        };
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(refused_off(), cx));
         view.update(vcx, |v, cx| {
             v.busy = Busy::Renewing;
-            v.settle(
-                Err(RpcError {
-                    code: conduit_protocol::ErrorCode::ConnectionFailed,
-                    args: Default::default(),
-                    debug_message: None,
-                    retryable: true,
-                }),
-                cx,
-            );
+            v.settle(Err(connection_failed()), cx);
         });
+        assert_eq!(shown(vcx), Some(proxy_failed.clone()));
+        // Another window's Retry is answered otherwise: this window's own
+        // failure is all there is to say.
+        stores.session.update(vcx, |s, cx| {
+            s.adopt_auth(issue("net.connectionFailed", serde_json::json!({})), cx)
+        });
+        assert_eq!(shown(vcx), Some(proxy_failed));
+        // Then the same refusal again: it is newer than the failure here.
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(refused_off(), cx));
+        assert_eq!(shown(vcx), Some(not_connected));
+    }
+
+    /// What the failure here was shown over is the session's state, not
+    /// its words: another language changes nothing.
+    #[gpui_kit::test]
+    fn a_failure_here_stays_shown_in_another_language(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_temp, stores, view, vcx) = open(&daemon, cx);
+        let proxy_failed = vcx.update(|_, cx| cx.l10n().desktop_proxy_sign_in_failed());
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(refused_off(), cx));
+        view.update(vcx, |v, cx| {
+            v.busy = Busy::Renewing;
+            v.settle(Err(connection_failed()), cx);
+        });
+        vcx.update(|_, cx| cx.set_global(crate::l10n::L10n::new("de")));
+        vcx.run_until_parked();
         assert_eq!(
             view.read_with(vcx, |v, cx| v.shown_error(cx)),
             Some(proxy_failed)
         );
-        stores.session.update(vcx, |s, cx| {
-            s.adopt_auth(
-                issue(
-                    "net.tailscaleNotConnected",
-                    serde_json::json!({"routing": "always", "reason": "notInBuild"}),
-                ),
-                cx,
-            )
+    }
+
+    /// Sign In to Proxy Again refused for Tailscale keeps nothing of its
+    /// own: once the session's refusal goes, nothing stale is left.
+    #[gpui_kit::test]
+    fn a_renewal_refused_for_tailscale_leaves_no_failure_of_its_own(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_temp, stores, view, vcx) = open(&daemon, cx);
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(refused_off(), cx));
+        view.update(vcx, |v, cx| {
+            v.busy = Busy::Renewing;
+            v.settle(Err(refusal("off")), cx);
         });
-        assert_eq!(
-            view.read_with(vcx, |v, cx| v.shown_error(cx)),
-            Some(not_in_build)
-        );
+        stores.session.update(vcx, |s, cx| {
+            s.adopt_auth(issue("net.connectionFailed", serde_json::json!({})), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, cx| v.shown_error(cx)), None);
     }
 }
