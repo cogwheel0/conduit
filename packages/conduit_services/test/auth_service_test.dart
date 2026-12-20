@@ -8,10 +8,15 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kTailscaleNotConnectedMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -116,6 +121,50 @@ void main() {
     );
     check(snapshot.twoStep).isNotNull();
   }
+
+  // The sign-in's refusal says why as any refused call does: its reason
+  // and `routing: always`.
+  test(
+    'a sign-in refused for a server set to Always carries its reason',
+    () async {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.needsLogin,
+          ),
+        );
+      manager.signIn = () async {
+        try {
+          router.findProxyForUri(
+            Uri.parse('https://harbour.example/api/v1/auths/signin'),
+            explicitOverride: ServerTailscaleRouting.always,
+          );
+        } on TailscaleRouteRefused {
+          // The core words it, as its sign-in does.
+        }
+        throw Exception(kTailscaleNotConnectedMessage);
+      };
+
+      await check(
+        withTailscaleRefusals(
+          () => auth.loginWithPassword(
+            const PasswordLogin(username: 'robin', password: 'tide-tables'),
+          ),
+        ),
+      ).throws<RpcError>(
+        (it) => it
+          ..has(
+            (it) => it.code,
+            'code',
+          ).equals(ConduitErrorCodes.tailscaleNotConnected)
+          ..has(
+            (it) => it.args,
+            'args',
+          ).deepEquals({'reason': 'needsLogin', 'routing': 'always'}),
+      );
+    },
+  );
 
   for (final failure in OpenWebUiTwoStepFailure.values) {
     test(
@@ -352,6 +401,10 @@ final class _Manager extends AuthStateManager {
   bool? recovery;
   bool rejectSession = false;
 
+  /// Run by the next sign-in before it is answered, when set: a refused
+  /// request, say.
+  Future<bool> Function()? signIn;
+
   @override
   Future<OpenWebUiTwoStepChallenge> redeemTwoStepResetToken(
     OpenWebUiTwoStepChallenge challenge,
@@ -402,6 +455,7 @@ final class _Manager extends AuthStateManager {
     bool showLoading = true,
     bool publishErrors = true,
   }) async {
+    if (signIn case final run?) return run();
     _challenges++;
     throw OpenWebUiTwoStepRequired(
       OpenWebUiTwoStepChallenge(

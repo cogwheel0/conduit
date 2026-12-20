@@ -7732,5 +7732,8 @@
   "commandFinished": "Príkaz dokončený",
   "commandFailed": "Príkaz zlyhal",
   "commandLost": "Spojenie s príkazom stratené",
-  "commandNoOutput": "Žiadny výstup"
+  "commandNoOutput": "Žiadny výstup",
+  "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
+  "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
+  "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec."
 }

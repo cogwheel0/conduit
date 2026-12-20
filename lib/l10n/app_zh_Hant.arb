@@ -5601,5 +5601,8 @@
   "commandFinished": "指令已完成",
   "commandFailed": "指令失敗",
   "commandLost": "指令連線已中斷",
-  "commandNoOutput": "無輸出"
+  "commandNoOutput": "無輸出",
+  "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
+  "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
+  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。"
 }

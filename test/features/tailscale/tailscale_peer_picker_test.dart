@@ -359,10 +359,43 @@ void main() {
     expect(find.text('https://example.test').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('TailscaleServerRoutingSelector updates routing override', (
-    tester,
-  ) async {
-    ServerTailscaleRouting selected = ServerTailscaleRouting.auto;
+  for (final inBuild in [true, false]) {
+    testWidgets('TailscaleServerRoutingSelector '
+        '${inBuild ? 'offers' : 'withholds'} Always '
+        '${inBuild ? 'with' : 'without'} the library', (tester) async {
+      ServerTailscaleRouting selected = ServerTailscaleRouting.auto;
+      await tester.pumpWidget(
+        _wrap(
+          Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => TailscaleServerRoutingSelector(
+                value: selected,
+                onChanged: (next) => setState(() => selected = next),
+              ),
+            ),
+          ),
+          [
+            if (inBuild)
+              tailscaleRuntimePortProvider.overrideWithValue(
+                _FakeTailscaleRuntime(),
+              ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Always'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(
+        selected,
+        inBuild ? ServerTailscaleRouting.always : ServerTailscaleRouting.auto,
+      );
+    });
+  }
+
+  testWidgets('a saved Always stays shown without the library, and once '
+      'left cannot be chosen again', (tester) async {
+    ServerTailscaleRouting selected = ServerTailscaleRouting.always;
     await tester.pumpWidget(
       _wrap(
         Scaffold(
@@ -377,10 +410,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    Set<ServerTailscaleRouting> shown() => tester
+        .widget<SegmentedButton<ServerTailscaleRouting>>(
+          find.byType(SegmentedButton<ServerTailscaleRouting>),
+        )
+        .selected;
+    expect(shown(), {ServerTailscaleRouting.always});
 
-    await tester.tap(find.text('Always'));
+    await tester.tap(find.text('Automatic'));
     await tester.pumpAndSettle();
-    expect(selected, ServerTailscaleRouting.always);
+    await tester.tap(find.text('Always'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(selected, ServerTailscaleRouting.auto);
+    expect(shown(), {ServerTailscaleRouting.auto});
   });
 
   group('the device picker', () {

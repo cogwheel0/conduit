@@ -1,0 +1,33 @@
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/models/chat_message.dart';
+
+/// What an assistant reply's error banner says, in [l10n]'s language.
+String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
+  // Known Direct failures say what to do instead of echoing the provider's
+  // wording: a model that can't call tools rejects web search's tool
+  // definitions, a provider can refuse a request for too many images, and
+  // a model can keep asking for tools after Conduit stopped offering them.
+  // So does a failed relay to one of the user's Tether devices.
+  return switch (assistantErrorWording(error)) {
+    AssistantErrorWording.directModelToolsUnsupported =>
+      l10n.directModelToolsUnsupported,
+    AssistantErrorWording.directModelTooManyImages =>
+      l10n.directModelTooManyImages,
+    AssistantErrorWording.directToolLoopNoAnswer => l10n.directToolLoopNoAnswer,
+    AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
+    AssistantErrorWording.channelSendError => l10n.channelSendError,
+    AssistantErrorWording.tetherRelayInterrupted => l10n.tetherRelayInterrupted,
+    AssistantErrorWording.tetherRelayUnavailable => l10n.tetherRelayUnavailable,
+    AssistantErrorWording.tetherRelayBusy => l10n.tetherRelayBusy,
+    AssistantErrorWording.chatDataControlsResponseRunning =>
+      l10n.chatDataControlsResponseRunning,
+    AssistantErrorWording.tailscaleAlwaysNotConnected =>
+      l10n.tailscaleAlwaysNotConnected,
+    AssistantErrorWording.tailscaleAlwaysNotInBuild =>
+      l10n.tailscaleAlwaysNotInBuild,
+    AssistantErrorWording.serverText => error.content!,
+    AssistantErrorWording.generic =>
+      'An error occurred while generating this response.',
+  };
+}

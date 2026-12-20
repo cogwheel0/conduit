@@ -277,6 +277,8 @@ chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
+tailscaleAlwaysNotConnected
+tailscaleAlwaysNotInBuild
 tetherRelayInterrupted
 tetherRelayUnavailable
 tetherRelayBusy

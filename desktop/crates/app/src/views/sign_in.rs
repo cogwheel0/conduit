@@ -296,7 +296,7 @@ impl SignInView {
                 self.focus_secret(window, cx);
             }
             Err(e) => {
-                self.error = Some(words::sign_in_error(e.code.as_str(), &l10n));
+                self.error = Some(words::sign_in_rpc_error(&e, &l10n));
                 self.focus_secret(window, cx);
             }
         }

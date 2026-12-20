@@ -163,6 +163,8 @@ final class TailscaleService {
       excluded.add('controlplane.tailscale.com');
       excluded.add('login.tailscale.com');
     }
+    // Always wins over this device and the control server, as requests do.
+    excluded.removeAll(router.alwaysHosts);
 
     final matchDomains = <String>{'.ts.net'};
     final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';
