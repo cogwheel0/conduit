@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -454,6 +455,31 @@ void main() {
     check(
       {for (final session in sessions) session.config.id: session.token},
     ).deepEquals({'a': 'token-a', 'b': 'token-b'});
+  });
+
+  test('a kept session is read with the route its server is reached '
+      'through now, not its first', () async {
+    await configure(['a', 'b']);
+    await storage.setActiveServerId('b');
+    await storage.saveAuthToken('token-b');
+    await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final kept = registry.server(registry.account('b')!.serverId)!;
+    await storage.saveServer(
+      OpenWebUiServer(
+        id: kept.id,
+        name: kept.name,
+        endpoints: [
+          ...kept.endpoints,
+          OpenWebUiEndpoint(id: 'lan', url: 'http://10.0.0.2:3000'),
+        ],
+      ),
+    );
+    check(await storage.selectEndpoint(kept.id, 'lan')).isTrue();
+
+    final sessions = await storage.vaultedSessions(accountIds: {'b'});
+    check(sessions.map((session) => (session.config.url, session.token)))
+        .deepEquals([('http://10.0.0.2:3000', 'token-b')]);
   });
 }
 
