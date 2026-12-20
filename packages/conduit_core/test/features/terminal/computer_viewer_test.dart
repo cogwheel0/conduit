@@ -573,6 +573,39 @@ void main() {
     expect(page.connection?.browserSession?.id, 'tab-2');
   });
 
+  test("a port's empty browser the setting no longer allows opens the "
+      "port's tab on its return; one it still allows stays empty", () async {
+    var setting = true;
+    final machine = _Ports();
+    final page = ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: ComputerPortAccess(settingOn: () => setting),
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    await page.open(machine);
+    page.controlling = true;
+    // Close Tab of its own tab: an empty browser, which needs the setting.
+    await page.open(
+      machine,
+      change: (action: ComputerTabAction.close, id: 'tab-1'),
+    );
+    expect(page.status, 'empty');
+
+    // Hidden and back, the setting still on: the empty browser stays.
+    page.visibility(false);
+    expect(page.visibility(true), ComputerResume.refresh);
+
+    // Hidden, the setting turned off, then back: the port's tab.
+    page.visibility(false);
+    setting = false;
+    expect(page.visibility(true), ComputerResume.discover);
+  });
+
   test('hold, deduplicate and restore viewport with desktop minimums', () {
     ComputerViewport? sent;
     for (final row in rows('viewport')) {

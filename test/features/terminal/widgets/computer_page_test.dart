@@ -991,6 +991,9 @@ void main() {
         onGone: any(named: 'onGone'),
       ),
     ).called(2);
+    // And it shows that tab.
+    expect(_view(tester).connection.surface, ComputerSurface.browser);
+    expect(_view(tester).connection.browserSession?.id, 'port-tab');
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -153,6 +153,12 @@ final class ComputerViewer {
     _activating = controlling = stopping = false;
     if (!waiting) status = 'connecting';
     if (!visible) return ComputerResume.hidden;
+    // A port's page refreshes nothing: an empty browser the setting no
+    // longer allows opens the port's tab again.
+    final port = this.port;
+    if (waiting && port != null && needsSetting && !port.access.settingOn) {
+      return ComputerResume.discover;
+    }
     if (waiting) return ComputerResume.refresh;
     return connection == null ? ComputerResume.discover : ComputerResume.watch;
   }
