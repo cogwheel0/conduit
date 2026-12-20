@@ -35,6 +35,7 @@ class TerminalConsoleSection extends StatefulWidget {
     required this.onDisconnect,
     required this.onOpenFullscreen,
     required this.onOpenPort,
+    this.portsNoBrowser = false,
     super.key,
   });
 
@@ -54,6 +55,10 @@ class TerminalConsoleSection extends StatefulWidget {
 
   /// Null when the ports are listed but not opened in the app.
   final ValueChanged<TerminalListeningPort>? onOpenPort;
+
+  /// The ports are listed only because the machine has no browser, which
+  /// the list then says.
+  final bool portsNoBrowser;
 
   @override
   State<TerminalConsoleSection> createState() => _TerminalConsoleSectionState();
@@ -303,6 +308,25 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
                     showDivider: index != widget.ports.length - 1,
                   ),
                   childCount: widget.ports.length,
+                ),
+              ),
+            ),
+          if (widget.portsNoBrowser &&
+              !widget.loadingPorts &&
+              widget.ports.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Spacing.md,
+                  Spacing.xs,
+                  Spacing.md,
+                  0,
+                ),
+                child: Text(
+                  l10n.terminalPortsNoBrowser,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: context.conduitTheme.textSecondary,
+                  ),
                 ),
               ),
             ),

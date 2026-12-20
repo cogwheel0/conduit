@@ -410,6 +410,65 @@ void main() {
     check(view.url).isEmpty();
   });
 
+  test("a named Retry of a port's tab closed while its relay starts needs "
+      'the setting from then on: refused with it off, and ended when it goes '
+      'off', () async {
+    for (final on in [false, true]) {
+      await start(version: '0.14.2', computerOn: on);
+      final handle = await attach();
+      const browser = ComputerSurfaceKind.browser;
+      final port = await computer.open(
+        ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+      );
+      final starting = Completer<void>();
+      final release = Completer<void>();
+      // Retry or Reconnect names the tab it showed last.
+      final retry = IOOverrides.runWithIOOverrides(
+        () => computer.open(
+          ComputerOpen(
+            terminalHandle: handle,
+            surface: browser,
+            tabId: port.tabId,
+          ),
+        ),
+        _HeldBind(starting, release.future),
+      );
+      await starting.future;
+      // Its window's Close Tab: no longer the port's.
+      await computer.closeTab(
+        ComputerTabRef(terminalHandle: handle, tabId: port.tabId!),
+      );
+      release.complete();
+      if (!on) {
+        await check(retry).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.unsupported),
+        );
+        continue;
+      }
+      final view = await retry;
+      check(view.state).equals(ComputerViewState.live);
+      Future<bool> reachable() async {
+        try {
+          final socket = await WebSocket.connect(
+            view.streamUrl!,
+            headers: <String, String>{'origin': 'http://127.0.0.1'},
+          );
+          await socket.close();
+          return true;
+        } on Object {
+          return false;
+        }
+      }
+
+      check(await reachable()).isTrue();
+      turn(false);
+      await pumpEventQueue();
+      check(await reachable()).isFalse();
+    }
+  });
+
   test(
     "a pane's tab the machine no longer has opens an empty browser",
     () async {
@@ -882,5 +941,33 @@ final class _Server {
       response.write(jsonEncode(body));
     }
     await response.close();
+  }
+}
+
+/// Holds the next socket bound in its zone (the relay a view starts) until
+/// [release], saying when it is asked for ([asked]).
+final class _HeldBind extends IOOverrides {
+  _HeldBind(this.asked, this.release);
+
+  final Completer<void> asked;
+  final Future<void> release;
+
+  @override
+  Future<ServerSocket> serverSocketBind(
+    dynamic address,
+    int port, {
+    int backlog = 0,
+    bool v6Only = false,
+    bool shared = false,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await release;
+    return super.serverSocketBind(
+      address,
+      port,
+      backlog: backlog,
+      v6Only: v6Only,
+      shared: shared,
+    );
   }
 }

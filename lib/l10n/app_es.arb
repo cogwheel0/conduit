@@ -2196,6 +2196,7 @@
   "terminalCopied": "Copiado al portapapeles",
   "terminalPasteWhileDisconnected": "Conéctate para pegar",
   "terminalPortsToggle": "Puertos en escucha",
+  "terminalPortsNoBrowser": "Este equipo no tiene navegador, así que sus puertos no se pueden abrir aquí.",
   "releaseNotesManualSubtitle": "Registro de cambios incluido para {currentVersion}",
   "settingsCategoryApp": "Aplicación",
   "settingsCategoryAi": "IA",

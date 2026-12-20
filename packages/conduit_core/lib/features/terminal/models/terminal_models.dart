@@ -96,7 +96,6 @@ class TerminalServerInfo {
   /// model keeps it.
   TerminalServerInfo forModel(String? model) {
     if (!requiresModelContext) return this;
-    final id = model?.trim();
     return TerminalServerInfo(
       kind: kind,
       selectionId: selectionId,
@@ -110,7 +109,7 @@ class TerminalServerInfo {
       chatContextAvailable: chatContextAvailable,
       requiresSavedChatContext: requiresSavedChatContext,
       requiresModelContext: true,
-      modelId: id == null || id.isEmpty ? null : id,
+      modelId: terminalModelId(model),
     );
   }
 
@@ -160,10 +159,21 @@ class TerminalServerInfo {
 /// them (`utils/chat_id.py`).
 const _unsavedChatIdPrefixes = ['local:', 'temporary:', 'channel:'];
 
+/// The model a terminal made per model is used for, as [model] names it:
+/// none when it names none.
+String? terminalModelId(String? model) {
+  final id = model?.trim();
+  return id == null || id.isEmpty ? null : id;
+}
+
+/// The scope of a terminal used outside any chat, which no chat's browser
+/// or session is.
+const terminalPageScopeId = 'sidebar-terminal';
+
 bool isSavedTerminalChatScopeId(String value) {
   final id = value.trim();
   return id.isNotEmpty &&
-      id != 'sidebar-terminal' &&
+      id != terminalPageScopeId &&
       !_unsavedChatIdPrefixes.any(id.startsWith);
 }
 
