@@ -507,7 +507,9 @@ final class ComputerRpcService {
     if ((terminalHandle?.trim().isNotEmpty ?? false) && !_ports.allowsListing) {
       throw _portOnly;
     }
-    final tabs = await _guard(service.browserTabs);
+    final tabs = await _guard(
+      () => service.browserTabs(proceed: () => _requireSession(account)),
+    );
     _requireSession(account);
     return ComputerTabs(
       tabs: <ComputerTab>[

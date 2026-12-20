@@ -129,9 +129,7 @@ class ComputerService {
   /// other one when that route is missing (404 or 405), so a machine
   /// upgraded or downgraded is followed. Any other failure is the
   /// machine's answer. [proceed] is asked before the second route.
-  Future<({String? current, List<ComputerBrowserTab>? tabs})> _listing([
-    void Function()? proceed,
-  ]) async {
+  Future<_Listed> _listing([void Function()? proceed]) async {
     final machine = server.baseUrl.toString();
     final first = _listings[machine] ?? _Listing.tabs;
     try {
@@ -154,9 +152,7 @@ class ComputerService {
   static bool _routeMissing(DioException error) =>
       const {404, 405}.contains(error.response?.statusCode);
 
-  Future<({String? current, List<ComputerBrowserTab>? tabs})> _listed(
-    _Listing listing,
-  ) async {
+  Future<_Listed> _listed(_Listing listing) async {
     final response = switch (listing) {
       _Listing.tabs => await _json('browser/tabs'),
       // The current tab is the one its page is read from (`session_id`).
@@ -171,27 +167,32 @@ class ComputerService {
       _Listing.tabs => response['current_session_id'],
       _Listing.view => response['session_id'],
     };
-    final current = named is String && named.isNotEmpty ? named : null;
+    // Watching needs only the current tab; the list is read for the Tabs
+    // menu alone, so a tab in it that cannot be read stops only that.
     return (
-      current: current,
-      // Watching needs only the current tab; the Tabs menu needs the list.
-      tabs: tabs is! List
-          ? null
-          : [
-              for (final tab in tabs)
-                ComputerBrowserTab.fromJson({
-                  ...Map<String, dynamic>.from(tab as Map),
-                  if (listing == _Listing.view)
-                    'selected': tab['session_id'] == current,
-                }),
-            ],
+      current: named is String && named.isNotEmpty ? named : null,
+      tabs: tabs,
+      listing: listing,
     );
   }
 
-  Future<List<ComputerBrowserTab>> browserTabs() async => List.unmodifiable(
-    (await _listing()).tabs ??
-        (throw const FormatException('Invalid browser tabs')),
-  );
+  /// The browser's tabs, the current one selected. [proceed] is asked
+  /// before a second request (`browser/manage`'s view, where `browser/tabs`
+  /// is missing) and throws once the list is no longer wanted.
+  Future<List<ComputerBrowserTab>> browserTabs({
+    void Function()? proceed,
+  }) async {
+    final (:current, :tabs, :listing) = await _listing(proceed);
+    if (tabs is! List) throw const FormatException('Invalid browser tabs');
+    return List.unmodifiable([
+      for (final tab in tabs)
+        ComputerBrowserTab.fromJson({
+          ...Map<String, dynamic>.from(tab as Map),
+          if (listing == _Listing.view)
+            'selected': tab['session_id'] == current,
+        }),
+    ]);
+  }
 
   /// Selects the tab and activates Chrome mode, changing server state.
   /// Throws [ComputerBrowserUnavailable] if the session cannot use Chrome.
@@ -447,3 +448,7 @@ typedef ComputerPortTab = ({ComputerConnection connection, bool made});
 /// Where a machine lists its browser's tabs: `browser/tabs` before Open
 /// Terminal 0.19.3, the view of `browser/manage` from it.
 enum _Listing { tabs, view }
+
+/// A listing's answer: the current tab, and its list as the machine sent
+/// it.
+typedef _Listed = ({String? current, Object? tabs, _Listing listing});

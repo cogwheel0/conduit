@@ -59,7 +59,14 @@ class ComputerBrowserTabs extends StatefulWidget {
 }
 
 class _ComputerBrowserTabsState extends State<ComputerBrowserTabs> {
-  late Future<List<ComputerBrowserTab>> _tabs = widget.service.browserTabs();
+  late Future<List<ComputerBrowserTab>> _tabs = _list();
+
+  /// Nothing more is asked for a sheet that has closed.
+  Future<List<ComputerBrowserTab>> _list() => widget.service.browserTabs(
+    proceed: () {
+      if (!mounted) throw StateError('Browser tabs closed');
+    },
+  );
 
   void _choose(ComputerTabAction action, [String? id]) =>
       Navigator.of(context).pop((action: action, id: id));
@@ -90,7 +97,7 @@ class _ComputerBrowserTabsState extends State<ComputerBrowserTabs> {
                   semanticLabel: l10n.computerRefreshTabs,
                   icon: Icons.refresh_rounded,
                   onPressed: () => setState(() {
-                    _tabs = widget.service.browserTabs();
+                    _tabs = _list();
                   }),
                 ),
                 AdaptiveButton.icon(

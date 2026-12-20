@@ -180,7 +180,13 @@ final class ComputerViewer {
   ) async {
     await service.closeBrowserTab(id);
     if (!current(ticket)) return null;
-    final tab = preferredBrowserTab(await service.browserTabs());
+    final tab = preferredBrowserTab(
+      await service.browserTabs(
+        proceed: () {
+          if (!current(ticket)) throw StateError('Computer view moved on');
+        },
+      ),
+    );
     if (tab == null || !current(ticket)) return null;
     return service.selectBrowserTab(tab.id);
   }

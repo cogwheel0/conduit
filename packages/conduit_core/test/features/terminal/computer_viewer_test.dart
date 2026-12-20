@@ -27,7 +27,9 @@ class _Browser extends Fake implements ComputerService {
   Future<void> closeBrowserTab(String id) async => closing?.future;
 
   @override
-  Future<List<ComputerBrowserTab>> browserTabs() async => tabs;
+  Future<List<ComputerBrowserTab>> browserTabs({
+    void Function()? proceed,
+  }) async => tabs;
 
   @override
   Future<ComputerConnection> selectBrowserTab(

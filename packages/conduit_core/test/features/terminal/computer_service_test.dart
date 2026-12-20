@@ -419,8 +419,8 @@ void main() {
     );
   });
 
-  test('a watch that finds no `browser/tabs` asks whether it may go on '
-      "before it asks `browser/manage`'s view", () async {
+  test('a watch, and a Tabs list, that find no `browser/tabs` ask whether '
+      "they may go on before they ask `browser/manage`'s view", () async {
     respond = (request) async {
       if (request.uri.path.endsWith('/browser/tabs')) {
         request.response.statusCode = 404;
@@ -428,22 +428,49 @@ void main() {
         request.response.write('{"tabs":[]}');
       }
     };
-    var asked = 0;
-    await expectLater(
-      service.open(
-        ComputerSurface.browser,
-        proceed: () {
+    for (final (name, list) in [
+      (
+        'watch',
+        (void Function() proceed) =>
+            service.open(ComputerSurface.browser, proceed: proceed),
+      ),
+      // The Tabs sheet closed while `browser/tabs` was on its way.
+      (
+        'tabs',
+        (void Function() proceed) => service.browserTabs(proceed: proceed),
+      ),
+    ]) {
+      requests.clear();
+      var asked = 0;
+      await expectLater(
+        list(() {
           asked++;
           throw StateError('gone');
-        },
-      ),
-      throwsStateError,
+        }),
+        throwsStateError,
+        reason: name,
+      );
+      expect(asked, 1, reason: name);
+      expect(
+        [for (final request in requests) request.path],
+        ['/nested/browser/tabs'],
+        reason: name,
+      );
+    }
+  });
+
+  test('watching needs only the current tab: a tab the list cannot read does '
+      'not stop it', () async {
+    respond = (request) async => request.response.write(
+      request.uri.path.endsWith('/tabs')
+          ? '{"current_session_id":"agent-tab","tabs":[{"title":"no id"}]}'
+          : '{"id":"agent-tab","token":"scoped-capability",'
+                '"chrome_available":true,"mode":"chrome"}',
     );
-    expect(asked, 1);
-    expect(
-      [for (final request in requests) request.path],
-      ['/nested/browser/tabs'],
-    );
+    final connection = await service.open(ComputerSurface.browser);
+    expect(connection?.browserSession?.id, 'agent-tab');
+    // The Tabs list itself is refused, as before.
+    await expectLater(service.browserTabs(), throwsFormatException);
   });
 
   test('a listing that fails for another reason than a missing route is not '
