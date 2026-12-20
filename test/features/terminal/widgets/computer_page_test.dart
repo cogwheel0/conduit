@@ -200,6 +200,25 @@ class _DroppingWeb extends ComputerTestWebController {
   }
 }
 
+/// Holds the first command until [release], as a send that is slow to
+/// reach the viewer.
+class _HoldingWeb extends ComputerTestWebController {
+  final release = Completer<void>();
+  var _held = false;
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) async {
+    if (!_held && source.startsWith('window.computer?.command(')) {
+      _held = true;
+      await release.future;
+    }
+    return super.evaluateJavascript(source: source, contentWorld: contentWorld);
+  }
+}
+
 /// Mounts the viewer's WebView controller and reports the stream live.
 Future<ComputerTestWebController> _live(
   WidgetTester tester, {
@@ -432,6 +451,42 @@ void main() {
     expect(_commands(web), [
       {'type': 'shortcut', 'key': 'Tab'},
     ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('keystrokes typed for one surface are never sent to the next', (
+    tester,
+  ) async {
+    final service = _Service();
+    when(() => service.open(any(), proceed: any(named: 'proceed'))).thenAnswer(
+      (call) async =>
+          _connection(call.positionalArguments.first as ComputerSurface),
+    );
+    await tester.pumpWidget(_harness(service));
+    await _frames(tester);
+    final desktop =
+        await _live(tester, controller: _HoldingWeb()) as _HoldingWeb;
+    await tester.tap(find.byKey(const ValueKey('computer-keyboard-button')));
+    await _frames(tester);
+    final field = find.byKey(const ValueKey('computer-keyboard-field'));
+    final text = tester.widget<EditableText>(field).controller.text;
+    // Three commands for the desktop; the first is slow to reach it.
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: '${text}a\nb',
+        selection: TextSelection.collapsed(offset: text.length + 3),
+      ),
+    );
+    await tester.pump();
+
+    await _switchTo(tester, 'Browser');
+    final browser = await _live(tester);
+    desktop.release.complete();
+    await _frames(tester);
+    expect(_commands(desktop), [
+      {'type': 'paste', 'text': 'a'},
+    ]);
+    expect(_commands(browser), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -664,6 +664,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
 
   void _sendKeystrokes(int deleted, String typed) {
     if (!_viewer.controlling) return;
+    final typedFor = _viewer.connection;
     final commands = <Map<String, Object?>>[
       for (var i = 0; i < deleted; i++)
         {'type': 'shortcut', 'key': 'Backspace'},
@@ -679,7 +680,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     ];
     _enqueue(() async {
       for (final command in commands) {
-        if (!mounted || !_viewer.controlling) return;
+        if (!_stillFor(typedFor)) return;
         await _surface.command(command);
       }
     });
@@ -687,16 +688,22 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
 
   void _sendKey(String key) {
     if (!_viewer.controlling) return;
+    final typedFor = _viewer.connection;
     _enqueue(() async {
-      if (mounted && _viewer.controlling) {
+      if (_stillFor(typedFor)) {
         await _surface.command({'type': 'shortcut', 'key': key});
       }
     });
   }
 
+  /// Whether a keystroke typed for [typedFor] may still go out: the page
+  /// still controls that same view, not one that replaced it meanwhile.
+  bool _stillFor(ComputerConnection? typedFor) =>
+      mounted && _viewer.controlling && identical(_viewer.connection, typedFor);
+
   /// One queue keeps keystrokes in typing order across quick edits. A send
   /// that fails, as when the viewer is replaced mid-send, drops only itself;
-  /// later keystrokes still go out.
+  /// later keystrokes still go out, to the view they were typed for only.
   void _enqueue(Future<void> Function() send) {
     _keystrokes = _keystrokes.then((_) => send()).catchError((Object _) {});
   }
