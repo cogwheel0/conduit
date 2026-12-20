@@ -193,19 +193,6 @@ void main() {
     },
   );
 
-  test('a relay closed ends its viewer for good, so it does not reconnect to '
-      'a view that has ended', () async {
-    final socket = await connect(relay.streamUri);
-    final frames = StreamIterator(socket);
-    socket.add('ready');
-    await frames.moveNext();
-    await relay.close();
-    expect(await frames.moveNext(), isFalse);
-    // 4000 and above: the viewer page reports the view unavailable rather
-    // than reconnecting (lostDelayMs in tool/computer_viewer/protocol.js).
-    expect(socket.closeCode, greaterThanOrEqualTo(4000));
-  });
-
   test('a viewer whose upgrade completes as the relay closes ends for good, '
       'and nothing is asked upstream for it', () async {
     await relay.close();
@@ -237,7 +224,20 @@ void main() {
     // A view ended before the viewer page opened its socket (Computer turned
     // off as the Mac's window was loading it).
     final ended = relay.streamUri;
-    await relay.close(answerLate: true);
+    // Its grace held rather than started, to end it here.
+    void Function()? graceEnds;
+    await runZoned(
+      () => relay.close(answerLate: true),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, f) {
+          if (duration != ComputerSocketRelay.endedGrace) {
+            return parent.createTimer(zone, duration, f);
+          }
+          graceEnds = f;
+          return _HeldTimer();
+        },
+      ),
+    );
     final socket = await connect(ended);
     await socket.drain<void>().catchError((Object _) {});
     expect(socket.closeCode, ComputerSocketRelay.endedCloseCode);
@@ -251,6 +251,10 @@ void main() {
       connect(ended, origin: 'http://elsewhere.example'),
       throwsA(isA<WebSocketException>()),
     );
+    // Its grace over, the listener is gone.
+    graceEnds!();
+    await pumpEventQueue();
+    await expectLater(connect(ended), throwsA(isA<SocketException>()));
   });
 
   test('proxy denial and backend permanent close reach the viewer', () async {
@@ -278,6 +282,10 @@ void main() {
       final oldUri = relay.streamUri;
       await relay.close();
       expect(await frames.moveNext(), isFalse);
+      // Ended for good: 4000 and above, the viewer page says the view is
+      // unavailable rather than reconnecting (lostDelayMs in
+      // tool/computer_viewer/protocol.js).
+      expect(socket.closeCode, ComputerSocketRelay.endedCloseCode);
       await expectLater(connect(oldUri), throwsA(isA<SocketException>()));
       relay = await start(cookies: {});
       final next = await connect(relay.streamUri);
@@ -500,4 +508,18 @@ void main() {
     await relay.close();
     while (await frames.moveNext().catchError((_) => false)) {}
   });
+}
+
+/// A timer that never fires on its own: the test runs its callback by hand.
+final class _HeldTimer implements Timer {
+  var _active = true;
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
 }

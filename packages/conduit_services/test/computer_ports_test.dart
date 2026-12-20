@@ -36,6 +36,9 @@ void main() {
   /// What the account's client began to ask, in order, as it began.
   late List<String> began;
 
+  /// Told of each request the account's client begins.
+  void Function(String path)? onBegan;
+
   /// Turns the Computer setting (Settings › Chats) on or off.
   void turn(bool on) {
     setting = on;
@@ -65,6 +68,7 @@ void main() {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           began.add(options.path);
+          onBegan?.call(options.path);
           handler.next(options);
         },
       ),
@@ -604,28 +608,41 @@ void main() {
                   newTab: true,
                 ),
         ),
+        // Held rather than started: the heartbeat runs only when fired.
         zoneSpecification: ZoneSpecification(
           createPeriodicTimer: (self, parent, zone, period, tick) {
-            final timer = parent.createPeriodicTimer(zone, period, tick);
-            if (period == ComputerRpcService.heartbeat) {
-              beat = () => tick(timer);
+            if (period != ComputerRpcService.heartbeat) {
+              return parent.createPeriodicTimer(zone, period, tick);
             }
-            return timer;
+            final held = _HeldTimer();
+            beat = () => tick(held);
+            return held;
           },
         ),
       );
       check(because: 'pane $pane', view.state).equals(ComputerViewState.live);
       turn(false);
       final before = began.length;
+      final renewal = Completer<String>();
+      onBegan = (path) {
+        if (path.contains('/browser/') && !renewal.isCompleted) {
+          renewal.complete(path);
+        }
+      };
+      addTearDown(() => onBegan = null);
       beat!();
-      await pumpEventQueue();
-      final renewal = began
-          .skip(before)
-          .where((path) => path.contains('/browser/'));
       if (pane) {
-        check(because: 'a port view needs no setting', renewal).isNotEmpty();
+        // Its renewal begins.
+        check(
+          because: 'a port view needs no setting',
+          await renewal.future,
+        ).contains('/browser/');
       } else {
-        check(because: 'a chat view needs the setting', renewal).isEmpty();
+        // A refused tick does nothing more: it asks nothing, now or later.
+        check(
+          because: 'a chat view needs the setting',
+          began.skip(before),
+        ).isEmpty();
       }
     }
   });
@@ -1245,4 +1262,18 @@ Future<bool> _told(ComputerView view) async {
   } on Object {
     return false;
   }
+}
+
+/// A timer that never fires on its own: the test runs its callback by hand.
+final class _HeldTimer implements Timer {
+  var _active = true;
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
 }
