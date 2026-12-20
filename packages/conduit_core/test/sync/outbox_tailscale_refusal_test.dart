@@ -140,6 +140,56 @@ void main() {
     check(await db.outboxDao.pendingForChat('failed')).length.equals(1);
   });
 
+  // #1864: Tailscale became ready while another account's database was
+  // bound, so this one's drainer heard nothing; it is bound again later.
+  test('what a refusal held goes on the first drain of a database bound '
+      'again', () async {
+    await db.chatsDao.upsertServerChat(
+      rows: ChatBlobMapper.blobToRows(
+        chatId: 'held',
+        title: 'Moon phases',
+        createdAt: 1,
+        updatedAt: 1,
+        blob: const <String, dynamic>{
+          'title': 'Moon phases',
+          'history': <String, dynamic>{
+            'currentId': null,
+            'messages': <String, dynamic>{},
+          },
+        },
+      ),
+    );
+    await db.transaction(
+      () => db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'held',
+        payload: const {
+          'assistantMessageId': 'a1',
+          'model': 'm',
+          'toolIds': <String>[],
+        },
+      ),
+    );
+    final completion = _RefusedCompletion(refusals: 1);
+    OutboxDrainer drainer() => OutboxDrainer(
+      db: db,
+      clock: clock,
+      backoff: Backoff(jitter: () => 0.0),
+      isOnline: () => true,
+      completion: completion,
+      adapters: const [],
+    );
+
+    await drainer().drain();
+    check(completion.runs).equals(1);
+
+    clock.now += 1;
+    await drainer().drain();
+
+    check(completion.runs).equals(2);
+    check(await db.outboxDao.pendingForChat('held')).isEmpty();
+  });
+
   // CodeRabbit on #1862: a send under way as Tailscale becomes ready, whose
   // refusal is recorded after the release passed it by.
   test('a send refused while Tailscale became ready goes at once', () async {

@@ -306,6 +306,83 @@ void main() {
       },
     );
 
+    /// A read whose client names what [named] gives when it builds, telling
+    /// [built] each time; held at [gate] on its first build, if given.
+    FutureProvider<String> namedRead(
+      ServerTailscaleRouting Function() named,
+      void Function() built, {
+      Future<void>? gate,
+    }) {
+      var first = true;
+      final provider = FutureProvider<String>((ref) async {
+        built();
+        Object? refusal;
+        try {
+          router.findProxyForUri(
+            Uri.parse('$_server/api/models'),
+            explicitOverride: named(),
+          );
+        } on TailscaleRouteRefused catch (error) {
+          refusal = error;
+        }
+        if (first && gate != null) await gate;
+        first = false;
+        if (refusal != null) throw refusal;
+        return _server;
+      });
+      bench.container.listen(provider, (_, _) {});
+      return provider;
+    }
+
+    test('once, when its server is edited while its refusal is on its way, '
+        'though its client still names Always', () async {
+      saved(_server, ServerTailscaleRouting.always);
+      final gate = Completer<void>();
+      var builds = 0;
+      final provider = namedRead(
+        () => ServerTailscaleRouting.always,
+        () => builds++,
+        gate: gate.future,
+      );
+      await pumpEventQueue();
+      saved(_server, ServerTailscaleRouting.auto);
+      await pumpEventQueue();
+      gate.complete();
+      await pumpEventQueue(times: 100);
+
+      check(builds).equals(2);
+      check(bench.container.read(provider).hasError).isTrue();
+    });
+
+    test('when one of two servers saved Always at its address is set to '
+        'Direct only, and the other once per change', () async {
+      router.setServerOverrides([
+        (url: _server, routing: ServerTailscaleRouting.always),
+        (url: _server, routing: ServerTailscaleRouting.always),
+      ]);
+      var named = ServerTailscaleRouting.always;
+      var editedBuilds = 0, otherBuilds = 0;
+      final edited = namedRead(() => named, () => editedBuilds++);
+      final other = namedRead(
+        () => ServerTailscaleRouting.always,
+        () => otherBuilds++,
+      );
+      await pumpEventQueue();
+      check(bench.container.read(edited).hasError).isTrue();
+
+      named = ServerTailscaleRouting.never;
+      router.setServerOverrides([
+        (url: _server, routing: ServerTailscaleRouting.never),
+        (url: _server, routing: ServerTailscaleRouting.always),
+      ]);
+      await pumpEventQueue(times: 100);
+
+      check(editedBuilds).equals(2);
+      check(bench.container.read(edited).value).equals(_server);
+      check(otherBuilds).equals(2);
+      check(bench.container.read(other).hasError).isTrue();
+    });
+
     test('in the child container that owns it', () async {
       saved(_server, ServerTailscaleRouting.always);
       var builds = 0;
