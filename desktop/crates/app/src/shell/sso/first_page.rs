@@ -58,7 +58,8 @@ impl Shown {
     /// once `next` is attached. One kept from it loads it once a proxy
     /// carries it, or no rule refuses it any more: none at all, or one
     /// that refuses only other hosts (a server set to Always). One that
-    /// loaded it directly loads it again once a proxy carries it. A window
+    /// loaded it directly loads it again once a working proxy carries it
+    /// (covers it): one for other hosts changes nothing for it. A window
     /// that went on (to a sign-in provider, say) keeps its page.
     pub fn loads_again(
         &self,
@@ -70,25 +71,29 @@ impl Shown {
             && if self.kept_off {
                 next.is_none_or(|next| !refuses(next, target))
             } else {
-                self.rule.is_none() && next.is_some_and(carries)
+                self.rule.is_none()
+                    && next.is_some_and(|next| carries(next) && covers(next, target))
             }
     }
 
     /// What the window has once `next` was `attached`, or not, and its
     /// first page loaded again or not: a rule that could not be attached
-    /// leaves the window as it was. A page that loaded is never kept off:
-    /// a refusing rule after it applies to the next navigation, and the
-    /// page is not loaded again over what was typed in it.
+    /// leaves the window as it was. A page `showing` (the web view has its
+    /// URL) is never kept off: a refusing rule after it applies to the next
+    /// navigation, and the page is not loaded again over what was typed in
+    /// it. A first navigation that failed shows nothing, has nothing typed
+    /// to lose, and stays pending.
     pub fn after(
         &self,
         next: Option<TailscaleWebViewProxyDto>,
         attached: bool,
         reloaded: bool,
+        showing: bool,
     ) -> Self {
         if !attached {
             return self.clone();
         }
-        let kept_off = !(reloaded || self.loaded);
+        let kept_off = !(reloaded || (self.loaded && showing));
         Self {
             rule: next,
             kept_off,
@@ -214,11 +219,37 @@ mod tests {
     fn a_loaded_page_is_not_loaded_again_over_what_was_typed() {
         let refusing = proxy(1, "");
         let working = proxy(54321, "u");
-        let refused = Shown::opened(None, true, T).after(Some(refusing.clone()), true, false);
+        let refused = Shown::opened(None, true, T).after(Some(refusing.clone()), true, false, true);
         assert!(!refused.kept_off);
         assert!(!refused.takes(Some(&refusing)));
         assert!(refused.takes(Some(&working)));
         assert!(!refused.loads_again(Some(&working), true, T));
+    }
+
+    /// A first navigation that failed shows nothing: a refusing rule after
+    /// it keeps the page pending, and a working proxy after that loads it.
+    #[test]
+    fn a_failed_first_navigation_loads_once_a_working_proxy_follows_a_refusing_rule() {
+        let refusing = proxy(1, "");
+        let working = proxy(54321, "u");
+        let refused =
+            Shown::opened(None, true, T).after(Some(refusing.clone()), true, false, false);
+        assert!(refused.kept_off);
+        assert!(refused.takes(Some(&working)));
+        assert!(refused.loads_again(Some(&working), true, T));
+    }
+
+    /// A page loaded with no rule is loaded again through a working proxy
+    /// only when that proxy carries it: one that names only other hosts
+    /// would load the page again for nothing, over what was typed.
+    #[test]
+    fn a_page_loaded_directly_is_not_loaded_again_for_a_proxy_that_does_not_carry_it() {
+        let mut elsewhere = proxy(54321, "u");
+        elsewhere.match_domains = vec!["notes.internal.lan".into()];
+        let public = "https://sign-in.example.com/";
+        let shown = Shown::opened(None, true, public);
+        assert!(!shown.loads_again(Some(&elsewhere), true, public));
+        assert!(Shown::opened(None, true, T).loads_again(Some(&proxy(54321, "u")), true, T));
     }
 
     /// Inbuilt Tailscale turned off to use the system app's, say. A page a
@@ -287,12 +318,12 @@ mod tests {
         assert!(!failed.loads_again(Some(&refusing), true, T));
 
         // Not attached again: still pending, still nothing loaded.
-        assert!(failed.after(Some(working.clone()), false, false) == failed);
+        assert!(failed.after(Some(working.clone()), false, false, false) == failed);
         // A refusing rule attached: nothing loads, the page stays pending.
-        let refused = failed.after(Some(refusing.clone()), true, false);
+        let refused = failed.after(Some(refusing.clone()), true, false, false);
         assert!(refused.kept_off && !refused.loaded);
         // A working proxy attached and the page loaded: taken no more.
-        let shown = failed.after(Some(working.clone()), true, true);
+        let shown = failed.after(Some(working.clone()), true, true, true);
         assert!(!shown.takes(Some(&working)));
         assert!(!shown.kept_off && shown.loaded);
     }
@@ -308,7 +339,7 @@ mod tests {
         let shown = Shown::opened(Some(elsewhere.clone()), true, public);
         assert!(!shown.kept_off && shown.loaded);
         assert!(!shown.takes(Some(&elsewhere)));
-        let after = shown.after(Some(elsewhere.clone()), true, false);
+        let after = shown.after(Some(elsewhere.clone()), true, false, true);
         assert!(!after.kept_off);
         // One that covers the page keeps it off.
         let covering = Shown::opened(Some(proxy(1, "")), true, T);
@@ -329,7 +360,7 @@ mod tests {
         assert!(shown.at_start(no_read, T));
         assert!(shown.takes(Some(&working)));
         assert!(shown.loads_again(Some(&working), shown.at_start(no_read, T), T));
-        let after = shown.after(Some(working.clone()), true, true);
+        let after = shown.after(Some(working.clone()), true, true, true);
         assert!(after.loaded && !after.kept_off);
     }
 

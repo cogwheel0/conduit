@@ -136,15 +136,20 @@ pub fn follow(
                             true
                         }
                     };
-                    let at_start = before.at_start(|| current_url(webview.raw()), &target);
+                    // Read once, and only once something has loaded.
+                    let url = before.loaded.then(|| current_url(webview.raw())).flatten();
+                    let showing = url
+                        .as_deref()
+                        .is_some_and(|url| !url.is_empty() && url != "about:blank");
+                    let at_start = before.at_start(|| url, &target);
                     let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
                     if reloaded {
                         let _ = webview.raw().load_url(&target);
                     }
-                    (attached, reloaded)
+                    (attached, reloaded, showing)
                 });
-                if let Ok((attached, reloaded)) = done {
-                    *shown.borrow_mut() = before.after(next, attached, reloaded);
+                if let Ok((attached, reloaded, showing)) = done {
+                    *shown.borrow_mut() = before.after(next, attached, reloaded, showing);
                 }
             },
         )
