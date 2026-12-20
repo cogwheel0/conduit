@@ -1361,9 +1361,9 @@ impl AddressEditor {
                         }
                         let url = found.url.clone().unwrap_or_default();
                         let title = l10n.desktop_sso_window_title(&forms::host_of(&url));
-                        let Ok(sso) = cx.update(|_, cx| run_proxy_sso(&url, title, cx)) else {
-                            return;
-                        };
+                        let routing = Some(request.form.tailscale_routing.clone());
+                        let sso = cx.update(|_, cx| run_proxy_sso(&url, routing, title, cx));
+                        let Ok(sso) = sso else { return };
                         match sso.await {
                             SsoOutcome::Captured {
                                 origin,

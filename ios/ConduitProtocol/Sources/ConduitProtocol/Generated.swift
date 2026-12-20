@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-999de1348a7f"
+public let protocolVersion = "wire-b794f4621558"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -43086,27 +43086,37 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
 }
 
 /// Params for `tailscale.webviewProxy`.
+///
+/// [routing] (`auto`, `always` or `never`) is the routing of the server
+/// [targetUrl] belongs to when it is not saved yet, as while it is being
+/// added: the rule counts it as a saved server with that routing.
 public struct TailscaleWebViewProxyRequest: Codable, Equatable, Sendable {
   public var targetUrl: String?
+  public var routing: String?
 
   public init(
-    targetUrl: String? = nil
+    targetUrl: String? = nil,
+    routing: String? = nil
   ) {
     self.targetUrl = targetUrl
+    self.routing = routing
   }
 
   private enum CodingKeys: String, CodingKey {
     case targetUrl
+    case routing
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.targetUrl = try container.decodeIfPresent(String.self, forKey: .targetUrl)
+    self.routing = try container.decodeIfPresent(String.self, forKey: .routing)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.targetUrl, forKey: .targetUrl)
+    try container.encodeIfPresent(self.routing, forKey: .routing)
   }
 }
 

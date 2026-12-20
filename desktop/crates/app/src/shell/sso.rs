@@ -382,19 +382,26 @@ pub fn is_open_webui_auth_page(url: &str, server_url: &str) -> bool {
 /// Opens the sign-in window for `server_url` and resolves when it is done,
 /// closed or out of time. `title` is the window's title.
 pub fn run_sso(server_url: &str, title: String, cx: &mut App) -> Task<SsoOutcome> {
-    run_sign_in_window(server_url, title, false, cx)
+    run_sign_in_window(server_url, None, title, false, cx)
 }
 
 /// The sign-in window again for a sign-in proxy whose session expired: done
 /// as soon as the proxy lets it through to Open WebUI's own sign-in page,
 /// with the proxy's new cookies (and Open WebUI's token, if it signed in
-/// there too).
-pub fn run_proxy_sso(server_url: &str, title: String, cx: &mut App) -> Task<SsoOutcome> {
-    run_sign_in_window(server_url, title, true, cx)
+/// there too). `routing` is the routing of an address not saved yet, for
+/// the window's Tailscale rule.
+pub fn run_proxy_sso(
+    server_url: &str,
+    routing: Option<String>,
+    title: String,
+    cx: &mut App,
+) -> Task<SsoOutcome> {
+    run_sign_in_window(server_url, routing, title, true, cx)
 }
 
 fn run_sign_in_window(
     server_url: &str,
+    routing: Option<String>,
     title: String,
     proxy: bool,
     cx: &mut App,
@@ -404,11 +411,19 @@ fn run_sign_in_window(
     };
     #[cfg(target_os = "macos")]
     {
-        macos::run(origin, start, server_url.to_string(), title, proxy, cx)
+        macos::run(
+            origin,
+            start,
+            server_url.to_string(),
+            routing,
+            title,
+            proxy,
+            cx,
+        )
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (origin, start, title, proxy, cx);
+        let _ = (origin, start, routing, title, proxy, cx);
         Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
     }
 }
@@ -431,7 +446,7 @@ mod macos {
 
     use super::*;
 
-    pub(super) use super::first_page::Shown;
+    pub(super) use super::first_page::{Page, Shown};
 
     mod tailscale_proxy;
 
@@ -471,27 +486,50 @@ mod macos {
         origin: String,
         start: String,
         server_url: String,
+        routing: Option<String>,
         title: String,
         proxy: bool,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
         tailscale_proxy::with_current_rule(
             start.clone(),
+            routing.clone(),
             cx,
-            move |rule, cx| run_with_proxy(origin, start, server_url, title, proxy, rule, cx),
+            move |rule, cx| {
+                let target = Target {
+                    origin,
+                    start,
+                    server_url,
+                    routing,
+                };
+                run_with_proxy(target, title, proxy, rule, cx)
+            },
             SsoOutcome::Failed,
         )
     }
 
-    fn run_with_proxy(
+    /// The server a sign-in window is for: its origin, the page it starts
+    /// on, its address, and the routing of an address not saved yet.
+    struct Target {
         origin: String,
         start: String,
         server_url: String,
+        routing: Option<String>,
+    }
+
+    fn run_with_proxy(
+        target: Target,
         title: String,
         proxy: bool,
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
+        let Target {
+            origin,
+            start,
+            server_url,
+            routing,
+        } = target;
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         // Set by any navigation away from the server, redirects included:
         // a flow that goes through a provider only by redirects never
@@ -504,6 +542,8 @@ mod macos {
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
         let opened = open_window_clear_root(options, cx, |window, cx| {
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent WKWebsiteDataStore: only cookies
                 // this flow sets can be read, and none outlive the window.
@@ -515,6 +555,7 @@ mod macos {
                     url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = loads_tx.unbounded_send(url);
                     }
@@ -531,7 +572,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), shown, cx);
+                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -669,6 +710,7 @@ mod macos {
     ) -> Task<SsoOutcome> {
         tailscale_proxy::with_current_rule(
             plan.start_url.clone(),
+            None,
             cx,
             move |rule, cx| run_librechat_with_proxy(plan, title, rule, cx),
             SsoOutcome::Failed,
@@ -698,6 +740,8 @@ mod macos {
             let nav_tx = signals_tx.clone();
             let load_tx = signals_tx.clone();
             let returned = returned.clone();
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's cookies
                 // can sign this one in, and none outlive the window.
@@ -728,6 +772,7 @@ mod macos {
                     }
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = (url, load_tx.unbounded_send(LibreChatSignal::Loaded));
                     }
@@ -744,7 +789,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), shown, cx);
+                tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -851,6 +896,7 @@ mod macos {
     ) -> Task<DashboardOutcome> {
         tailscale_proxy::with_current_rule(
             plan.login_url.clone(),
+            None,
             cx,
             move |rule, cx| {
                 run_hermes_dashboard_with_proxy(
@@ -897,6 +943,8 @@ mod macos {
         let nav = Arc::new(Mutex::new(DashboardNav::default()));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's
                 // cookies can sign this one in, and none outlive the window
@@ -915,6 +963,7 @@ mod macos {
                     allowed
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = loads_tx.unbounded_send(url);
                     }
@@ -931,7 +980,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &plan.login_url,
                 );
-                tailscale_proxy::follow(plan.login_url.clone(), shown, cx);
+                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {

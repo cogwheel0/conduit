@@ -123,33 +123,68 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
+    final targetUri = request.targetUrl != null
+        ? Uri.tryParse(request.targetUrl!.trim())
+        : null;
+    // A server not saved yet (being added) counts as saved with the routing
+    // the window names; Always wins at a host saved as Always.
+    final draftHost = targetUri == null || targetUri.host.isEmpty
+        ? null
+        : tailscaleHostKey(targetUri.host);
+    final draft = draftHost == null || request.routing == null
+        ? null
+        : ServerTailscaleRouting.fromStorage(request.routing);
+    final draftAlways = draft == ServerTailscaleRouting.always;
+    final always = {...router.alwaysHosts, if (draftAlways) draftHost!};
+    // Excluded domains name the hosts under them: Always wins beneath one.
+    bool shields(String domain) =>
+        always.any((host) => TailscaleRouter.webViewDomainNames(domain, host));
+    final draftDirect =
+        draft == ServerTailscaleRouting.never && !shields(draftHost!);
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary
       // network (#1860).
-      final refused = router.webViewRefusedDomains();
+      final refused = {
+        ...router.webViewRefusedDomains(),
+        if (draftAlways) draftHost!,
+      };
       if (refused.isEmpty) return const TailscaleWebViewProxyDto();
+      final matched = [
+        for (final domain in refused)
+          domain.startsWith('*.') ? domain.substring(1) : domain,
+      ];
+      // A match domain names the hosts under it too: the window's own page
+      // is left out when it goes direct (by its draft's routing, if it has
+      // one), as one on a host beneath a server set to Always does. An
+      // excluded domain does too, so not when something refused is beneath
+      // the page's host.
+      final page = draftHost;
+      final leftOut =
+          page != null &&
+          router.decide(targetUri!, explicitOverride: draft, waited: true)
+              is TailscaleDirectRoute &&
+          !matched.any((domain) => domain == page || domain.endsWith('.$page'));
       return TailscaleWebViewProxyDto(
         enabled: true,
         port: kRefusingLoopbackPort,
-        matchDomains: [
-          for (final domain in refused)
-            domain.startsWith('*.') ? domain.substring(1) : domain,
-        ],
-        excludedDomains: router.webViewExcludedDomains(),
+        matchDomains: matched,
+        excludedDomains: <String>{
+          ...router.webViewExcludedDomains(alsoAlways: always),
+          if (draftDirect) draftHost,
+          if (leftOut) page,
+        }.toList(growable: false),
       );
     }
 
-    final targetUri = request.targetUrl != null
-        ? Uri.tryParse(request.targetUrl!.trim())
-        : null;
     // A sign-in can be sent on from where it starts to a tailnet host, so the
     // window always gets the node's rules; the target only adds itself when
     // it goes through the node.
     final targetProxied =
         targetUri != null &&
         targetUri.host.isNotEmpty &&
-        router.decide(targetUri, waited: true) is TailscaleProxyRoute;
+        router.decide(targetUri, explicitOverride: draft, waited: true)
+            is TailscaleProxyRoute;
 
     final excluded = <String>{
       'localhost',
@@ -164,8 +199,10 @@ final class TailscaleService {
       excluded.add('controlplane.tailscale.com');
       excluded.add('login.tailscale.com');
     }
-    // Always wins over this device and the control server, as requests do.
-    excluded.removeAll(router.alwaysHosts);
+    // Always wins over this device, the control server and a Direct only
+    // server, as requests do.
+    excluded.removeWhere(shields);
+    if (draftDirect) excluded.add(draftHost);
 
     final matchDomains = <String>{'.ts.net'};
     final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';

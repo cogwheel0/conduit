@@ -656,14 +656,13 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     // already requested before this flow so that purge cannot erase
     // cookies/storage after the new WebView starts loading.
     var webViewDataReady =
-        _sessionCleared ||
         await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (webViewDataReady && !_sessionCleared && widget.config.freshSession) {
       webViewDataReady =
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
-    _sessionCleared = webViewDataReady;
+    if (webViewDataReady) _sessionCleared = true;
     webViewDataReady = webViewDataReady && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
