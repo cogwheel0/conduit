@@ -249,7 +249,8 @@
         collectionView.isHidden = true
         notice.isHidden = false
         noticeImage.isHidden = true
-        noticeLabel.text = strings.failedToLoadChats
+        let refusal = content == .unreachable(canRetry: true) ? nil : model.loadRefusal
+        noticeLabel.text = refusal?.words(strings) ?? strings.failedToLoadChats
         retry.isHidden = false
         notice.isUserInteractionEnabled = true
       case .unreachable(canRetry: false):

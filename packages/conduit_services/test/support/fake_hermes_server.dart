@@ -50,6 +50,9 @@ final class FakeHermesServer {
   /// not retry), as a server that made a job but fails the read after it.
   bool refuseJobList = false;
 
+  /// How many times the jobs list was asked for.
+  int jobListReads = 0;
+
   /// While set, the skills are listed only once it completes;
   /// [skillsAsked] completes when such a request has come in.
   Completer<void>? holdSkills;
@@ -305,6 +308,7 @@ final class FakeHermesServer {
       case ('POST', '/v1/responses'):
         return _respond(await body(), response);
       case ('GET', '/api/jobs'):
+        jobListReads++;
         if (refuseJobList) {
           return json(<String, dynamic>{'error': 'busy'}, 409);
         }
