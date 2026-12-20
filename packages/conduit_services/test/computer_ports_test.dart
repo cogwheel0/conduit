@@ -543,6 +543,8 @@ void main() {
       because: "a chat's view needs Computer",
       await reachable(chat),
     ).isFalse();
+    // Told so, not refused: a Mac window still loading shows it ended.
+    check(await _told(chat)).isTrue();
     check(because: "a port's view does not", await reachable(port)).isTrue();
   });
 
@@ -1225,6 +1227,21 @@ Future<bool> _serves(ComputerView view) async {
     );
     await socket.drain<void>().catchError((Object _) {});
     return socket.closeCode != ComputerSocketRelay.endedCloseCode;
+  } on Object {
+    return false;
+  }
+}
+
+/// Whether a viewer that comes to [view]'s address is told the view has
+/// ended ([ComputerSocketRelay.endedCloseCode]); refused is not told.
+Future<bool> _told(ComputerView view) async {
+  try {
+    final socket = await WebSocket.connect(
+      view.streamUrl!,
+      headers: <String, String>{'origin': 'http://127.0.0.1'},
+    );
+    await socket.drain<void>().catchError((Object _) {});
+    return socket.closeCode == ComputerSocketRelay.endedCloseCode;
   } on Object {
     return false;
   }

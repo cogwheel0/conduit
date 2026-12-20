@@ -926,8 +926,9 @@ Future<(WebSocketChannel, Future<int?>)> _windowPair() async {
 }
 
 /// Whether a viewer that comes to [view]'s address is told the view has
-/// ended ([ComputerSocketRelay.endedCloseCode]), as a relay closed with its
-/// view answers one for a while, or is refused outright.
+/// ended ([ComputerSocketRelay.endedCloseCode]), as a daemon view's relay
+/// answers one for a while once it ends. Refused is not told: a Mac window
+/// still loading would reconnect for ever.
 Future<bool> _endedFor(ComputerView view) async {
   try {
     final socket = await WebSocket.connect(
@@ -937,6 +938,6 @@ Future<bool> _endedFor(ComputerView view) async {
     await socket.drain<void>().catchError((Object _) {});
     return socket.closeCode == ComputerSocketRelay.endedCloseCode;
   } on Object {
-    return true;
+    return false;
   }
 }
