@@ -68,17 +68,43 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
     }
     final renewer = _ref.read(openWebUiSessionRenewerProvider);
-    final renewal = await renewer.renew(
-      accountId: accountId,
-      api: api,
-      session: session,
-    );
+    final OpenWebUiRenewal renewal;
+    try {
+      renewal = await renewer.renew(
+        accountId: accountId,
+        api: api,
+        session: session,
+      );
+    } on DioException catch (error) {
+      // The refresh answered by a sign-in proxy's page: as below.
+      final response = error.response;
+      if (response == null || !answeredWithWebPage(response.headers)) rethrow;
+      _publishAuthIssue();
+      throw const BrowserSignInException(
+        BrowserSignInFailure.proxySignInRequired,
+      );
+    }
     try {
       _acceptFreshlyIssuedServerToken(
         renewal.token,
         source: 'session-renewal',
       );
-      final user = await _validateIssuedToken(api, renewal.token);
+      final User user;
+      try {
+        // A sign-in proxy's page in front of the server is not the server
+        // ending the session: kept, the proxy's need shown, as a request
+        // meeting that page shows it.
+        user = await _validateIssuedToken(
+          api,
+          renewal.token,
+          proxyPageForNow: true,
+        );
+      } on BrowserSignInException catch (error) {
+        if (error.failure == BrowserSignInFailure.proxySignInRequired) {
+          _publishAuthIssue();
+        }
+        rethrow;
+      }
       if (user.id != session.userId) {
         throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
       }

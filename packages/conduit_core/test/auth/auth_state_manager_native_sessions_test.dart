@@ -499,6 +499,45 @@ void main() {
       check(process.current.token).equals(began);
     });
 
+    for (final atRefresh in [false, true]) {
+      test('a renewal whose ${atRefresh ? 'refresh' : 'token check'} meets a '
+          'sign-in proxy\'s page keeps the session and its refresh token, '
+          'shows the proxy\'s need, and renews once the proxy lets it '
+          'through', () async {
+        final process = await signedIn();
+        final began = await tokenEverywhere(process);
+        final saved = await savedSignIn();
+        server.expireAccessTokens();
+        if (atRefresh) {
+          server.proxyPageOnRefresh = true;
+        } else {
+          server.proxyPageOnUserChecks = true;
+        }
+
+        await check(
+          process.container.read(apiServiceProvider)!.dio.get<dynamic>(
+            '/api/v1/chats/',
+          ),
+        ).throws<Object>();
+        await process.settled();
+
+        check(process.current.status).equals(AuthStatus.error);
+        check(process.current.token).equals(began);
+        check(await savedSignIn()).deepEquals(saved);
+        check((await stored())['auth_token_v2']).equals(began);
+
+        server
+          ..proxyPageOnUserChecks = false
+          ..proxyPageOnRefresh = false;
+        final renewed = await process.auth.renewOpenWebUiSession(began);
+        check(renewed).isNotNull();
+        check(
+          sessionOf(await tokenEverywhere(process)),
+        ).equals(sessionOf(began));
+        check(server.sessionLive(sessionOf(began)!)).isTrue();
+      });
+    }
+
     test('a rotation whose token check failed offline is asked for again '
         'with the same request once the network is back, its access token '
         'run out meanwhile, and signs nobody out', () async {

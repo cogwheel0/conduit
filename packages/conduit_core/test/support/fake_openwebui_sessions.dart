@@ -57,6 +57,13 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// gone, while set.
   var userChecksOffline = false;
 
+  /// Checks of a token are answered by a sign-in proxy in front of the
+  /// server, with its own HTML 401 page, while set.
+  var proxyPageOnUserChecks = false;
+
+  /// Refreshes are answered by that proxy's page, while set.
+  var proxyPageOnRefresh = false;
+
   /// While set, a refresh waits for it before it is answered; [refreshAsked]
   /// completes when one does.
   Completer<void>? holdRefresh;
@@ -127,6 +134,14 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
             ? _access(_start(user.id, 'API client'))
             : _token({'id': user.id});
         return _json({'token': token, 'token_type': 'Bearer', ..._user(user.id)});
+      case ('GET', '/api/v1/auths/') when proxyPageOnUserChecks:
+        return ResponseBody.fromString(
+          '<html><body>Sign in to the proxy</body></html>',
+          401,
+          headers: {
+            Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+          },
+        );
       case ('GET', '/api/v1/auths/') when userChecksOffline:
         throw DioException.connectionError(
           requestOptions: options,
@@ -149,6 +164,15 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         final session = _start(userId, body['name'] as String);
         return _json(_credentials(session));
       case ('POST', '/api/v1/auths/sessions/refresh') when native:
+        if (proxyPageOnRefresh) {
+          return ResponseBody.fromString(
+            '<html><body>Sign in to the proxy</body></html>',
+            401,
+            headers: {
+              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+            },
+          );
+        }
         if (refreshOffline) {
           throw DioException.connectionError(
             requestOptions: options,
