@@ -450,6 +450,38 @@ void main() {
       check(after.status).equals(AuthStatus.unauthenticated);
     });
 
+    test('a sign-out that cannot finish clears every saved sign-in, and asks '
+        'each other account\'s server to end the session it deleted', () async {
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      final process = await signedIn();
+      final sessionA = sessionOf(await tokenEverywhere(process))!;
+      check(await process.auth.selectUnauthenticatedServerConfig(other)).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final sessionB = sessionOf(process.current.token)!;
+      check(await process.auth.switchToAccount(account.id)).isTrue();
+      await process.settled();
+
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      await pumpEventQueue();
+
+      check(process.current.error).isNotNull();
+      check(device.markerSet).isTrue();
+      final kept = await stored();
+      check(kept['auth_token_server_v1:b']).isNull();
+      check(kept['user_credentials_server_v1:b']).isNull();
+      check(server.sessionLive(sessionA)).isFalse();
+      check(server.sessionLive(sessionB)).isFalse();
+    });
+
     test('an account not in use renews its own session when its client is '
         'asked for, and the account in use renews its own', () async {
       const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');

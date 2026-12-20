@@ -181,7 +181,12 @@ extension _SignOut on AuthStateManager {
       // Storage could not say what it cleared. Fail safe, as a sign-out
       // always has: the marker kept, so a refresh or the next start clears
       // every saved sign-in rather than restoring this one.
-      cleared = (inUse: true, token: null, error: error);
+      cleared = (
+        inUse: true,
+        token: null,
+        error: error,
+        othersWiped: const [],
+      );
       try {
         await fence.persist(true, publishState: false);
       } catch (persistError) {
@@ -285,6 +290,12 @@ extension _SignOut on AuthStateManager {
           revokedCopyError,
         );
       }
+    }
+
+    // Deleted with every saved sign-in, the other accounts' sessions are
+    // ended as signing out of all accounts ends them. Best effort.
+    if (cleared.othersWiped.isNotEmpty) {
+      unawaited(revokeSessions(cleared.othersWiped));
     }
 
     final complete = cleared.error == null && revokedCopyError == null;

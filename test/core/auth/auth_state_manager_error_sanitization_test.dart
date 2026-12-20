@@ -273,9 +273,9 @@ final class _Storage extends Mock implements OptimizedStorageService {
         canClear: () => !newerSessionCommitted(),
       );
       await retireMarker();
-      return (inUse: cleared, token: token, error: null);
+      return (inUse: cleared, token: token, error: null, othersWiped: const <Never>[]);
     } catch (error) {
-      return (inUse: true, token: token, error: error);
+      return (inUse: true, token: token, error: error, othersWiped: const <Never>[]);
     }
   }
 

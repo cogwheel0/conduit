@@ -1,5 +1,17 @@
 part of 'optimized_storage_service.dart';
 
+/// What [OptimizedStorageService.signOutSession] did: whether the session
+/// it cleared was the one in use (the live slots), its token (for the server
+/// to end), the first step that failed, if any did, and the app sessions
+/// (Open WebUI 0.14.2) of other accounts a sign-out that could not finish
+/// deleted with every saved sign-in, for their servers to end.
+typedef SignOutSessionResult = ({
+  bool inUse,
+  String? token,
+  Object? error,
+  List<({ServerConfig config, String token})> othersWiped,
+});
+
 /// Storage's side of signing out of one Open WebUI session
 /// ([OptimizedStorageService.signOutSession]), kept apart from the rest of
 /// the service.
@@ -16,7 +28,17 @@ extension _SignOutSession on OptimizedStorageService {
     bool byIdIfNotFound = true,
   }) async {
     final dropped = <StoredBrowserSignInSession>[];
+    var othersWiped = const <({ServerConfig config, String token})>[];
     final hasToken = token != null && token.isNotEmpty;
+    // Every saved sign-in cleared, the app sessions of other accounts read
+    // first: the device keeps no way to end them after this.
+    Future<void> wipe({required String? ending}) async {
+      if (othersWiped.isEmpty) {
+        othersWiped = await _appSessionsBesidesUnlocked(ending);
+      }
+      await _clearAuthDataUnlocked(dropped);
+    }
+
     final SignOutSessionResult result;
     try {
       result = await _authStateLock.synchronized(() async {
@@ -35,16 +57,17 @@ extension _SignOutSession on OptimizedStorageService {
           Object error, {
           String? ended,
         }) async {
+          final bearer = ended ?? token;
           try {
-            await _clearAuthDataUnlocked(dropped);
+            await wipe(ending: bearer);
           } catch (_) {
             // The marker leaves it to the crash recovery.
           }
-          final bearer = ended ?? token;
           return (
             inUse: true,
             token: bearer == null || bearer.isEmpty ? null : bearer,
             error: error,
+            othersWiped: othersWiped,
           );
         }
 
@@ -84,11 +107,17 @@ extension _SignOutSession on OptimizedStorageService {
             inUse: inUse,
             token: ended == null || ended.isEmpty ? null : ended,
             error: null,
+            othersWiped: othersWiped,
           );
         }
 
         if (newerSessionCommitted()) {
-          return (inUse: false, token: hasToken ? token : null, error: null);
+          return (
+            inUse: false,
+            token: hasToken ? token : null,
+            error: null,
+            othersWiped: othersWiped,
+          );
         }
 
         // The bearer to end at the server when a wipe goes first: the one
@@ -133,9 +162,14 @@ extension _SignOutSession on OptimizedStorageService {
         if (unfinishedBefore) {
           final ended = await newestHeld();
           try {
-            await _clearAuthDataUnlocked(dropped);
+            await wipe(ending: ended);
           } catch (error) {
-            return (inUse: true, token: ended, error: error);
+            return (
+              inUse: true,
+              token: ended,
+              error: error,
+              othersWiped: othersWiped,
+            );
           }
           return finish(inUse: true, ended: ended);
         }
@@ -215,6 +249,7 @@ extension _SignOutSession on OptimizedStorageService {
             inUse: true,
             token: ended,
             error: StateError('Whose the signed-out session is was not read.'),
+            othersWiped: othersWiped,
           );
         }
 
@@ -326,6 +361,49 @@ extension _SignOutSession on OptimizedStorageService {
       scope: 'storage/optimized',
     );
     return result;
+  }
+
+  /// The app sessions (Open WebUI 0.14.2) held for accounts, live or
+  /// vaulted, besides [ending]'s, each with the config of the server it was
+  /// kept for; none when they cannot be read.
+  Future<List<({ServerConfig config, String token})>>
+  _appSessionsBesidesUnlocked(String? ending) async {
+    try {
+      return await _serverConfigsLock.synchronized(() async {
+        final registry = await _getRegistryStrictUnlocked(
+          bypassReadSuppression: true,
+        );
+        final activeId = _rawStoredActiveServerId(bypassReadSuppression: true);
+        final sessions = <String, ({ServerConfig config, String token})>{};
+        void add(String id, String? held) {
+          final config = registry.project(id);
+          final session = openWebUiSessionKey(held);
+          if (config == null || held == null || session == held) return;
+          if (sameOpenWebUiSession(held, ending)) return;
+          final kept = sessions[session!]?.token;
+          sessions[session] = (
+            config: config,
+            token: kept == null ? held : latestOfSession(kept, held)!,
+          );
+        }
+
+        for (final account in registry.accounts) {
+          add(
+            account.id,
+            await _secureCredentialStorage.getServerToken(account.id),
+          );
+        }
+        if (activeId != null) {
+          add(
+            activeId,
+            await _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
+          );
+        }
+        return sessions.values.toList();
+      });
+    } catch (_) {
+      return const [];
+    }
   }
 }
 

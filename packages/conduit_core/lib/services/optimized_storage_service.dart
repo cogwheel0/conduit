@@ -155,11 +155,6 @@ typedef StoredBrowserSignInSession = ({
   BrowserSignInSession session,
 });
 
-/// What [OptimizedStorageService.signOutSession] did: whether the session
-/// it cleared was the one in use (the live slots), its token (for the server
-/// to end), and the first step that failed, if any did.
-typedef SignOutSessionResult = ({bool inUse, String? token, Object? error});
-
 /// One operation-scoped database reference for structured cache access.
 ///
 /// Production supplies a manager lifetime lease so a server switch cannot
