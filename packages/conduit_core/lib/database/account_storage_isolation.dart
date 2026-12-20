@@ -733,6 +733,7 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
             settledServerId,
             identity,
           ),
+          ownerProven: true,
         );
       } else if (_ownerMarkerCarriesOver(settledServerId, identity)) {
         // Same user, with a token the server accepted in this process: a
@@ -976,11 +977,18 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     );
   }
 
-  void _scheduleCertification({bool markerAlreadyDurable = false}) {
+  /// With [ownerProven], the marker already names this identity's session:
+  /// writing it for the token is a repair for older builds, and a failed
+  /// write never puts the database in question.
+  void _scheduleCertification({
+    bool markerAlreadyDurable = false,
+    bool ownerProven = false,
+  }) {
     final generation = ++_certificationGeneration;
     _settled = _certifyPendingIdentity(
       generation: generation,
       markerAlreadyDurable: markerAlreadyDurable,
+      ownerProven: ownerProven,
     );
   }
 
@@ -1009,6 +1017,7 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
   Future<void> _certifyPendingIdentity({
     required int generation,
     required bool markerAlreadyDurable,
+    bool ownerProven = false,
   }) async {
     final identity = _pendingIdentity;
     if (identity == null || _disposed) return;
@@ -1043,9 +1052,13 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
           stackTrace: stackTrace,
           data: {'serverId': serverId},
         );
-        _purgeRequired = true;
-        ref.read(openWebUiDatabaseAccessProvider.notifier).close();
-        return;
+        // A marker that names this session already proves the owner: the
+        // database opens, and the next renewal's refresh writes the marker.
+        if (!ownerProven || !_ownerMarkerMatches(serverId, identity)) {
+          _purgeRequired = true;
+          ref.read(openWebUiDatabaseAccessProvider.notifier).close();
+          return;
+        }
       }
     }
 

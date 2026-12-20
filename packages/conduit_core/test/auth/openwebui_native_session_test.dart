@@ -55,6 +55,78 @@ void main() {
     check(endedBy(401, contentType: 'text/html')).isNull();
   });
 
+  group('a refresh whose answer was lost', () {
+    late FakeOpenWebUiSessions server;
+    late ApiService api;
+    late OpenWebUiSessionRenewer renewer;
+
+    setUp(() {
+      server = FakeOpenWebUiSessions()
+        ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+      api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://a.example',
+        ),
+        workerManager: WorkerManager(),
+      )..dio.httpClientAdapter = server;
+      renewer = OpenWebUiSessionRenewer(
+        OpenWebUiSessionRequests(
+          SecureCredentialStorage(instance: InMemorySecureKeyValueStore()),
+        ),
+      );
+    });
+
+    Future<OpenWebUiNativeSession> opened() async {
+      final signIn = await api.login('a@example.test', 'invented-a');
+      final renewal = await openOpenWebUiNativeSession(
+        api,
+        signIn['token'] as String,
+        name: 'Conduit on Mac',
+      );
+      return renewal!.session;
+    }
+
+    Future<void> lostAnswer(String accountId, OpenWebUiNativeSession s) async {
+      server
+        ..expireAccessTokens()
+        ..dropNextRefreshAnswer = true;
+      await check(
+        renewer.renew(accountId: accountId, api: api, session: s),
+      ).throws<Object>();
+    }
+
+    test('is sent again with its request by whichever account holds its '
+        'refresh token now, as after a merge of two accounts', () async {
+      final session = await opened();
+      await lostAnswer('a', session);
+
+      await renewer.renew(accountId: 'merged', api: api, session: session);
+
+      check(server.refreshes).length.equals(2);
+      check(server.refreshes[1].requestId)
+          .isNotNull()
+          .equals(server.refreshes[0].requestId!);
+      check(server.sessionLive(session.sessionId)).isTrue();
+    });
+
+    test('keeps its request when an earlier refresh token of the account is '
+        'done with meanwhile', () async {
+      final earlier = await opened();
+      final session = await opened();
+      await lostAnswer('a', session);
+
+      await renewer.saved('a', spent: earlier.refreshToken);
+      await renewer.renew(accountId: 'a', api: api, session: session);
+
+      check(server.refreshes[1].requestId)
+          .isNotNull()
+          .equals(server.refreshes[0].requestId!);
+      check(server.sessionLive(session.sessionId)).isTrue();
+    });
+  });
+
   test('a renewal asked for while a hold waits is not what a later hold '
       'waits for: the later hold is taken as the first is let go, and the '
       'renewal runs after both', () {

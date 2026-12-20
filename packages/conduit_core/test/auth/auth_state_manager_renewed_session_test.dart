@@ -144,6 +144,23 @@ void main() {
     check(stored.contains(renewed) || stored.contains(began)).isFalse();
   });
 
+  test('a wipe that begins with a client holding no token tells the server '
+      'with the token storage keeps for the account', () async {
+    await device.twoAccounts(a: began);
+    final process = await device.start();
+    device.server.answer.complete();
+    process.container.read(apiServiceProvider)!.updateAuthToken(null);
+
+    final outcome = await process.auth.logoutAndClearAppData(
+      keepServerDetails: false,
+      beforeClear: () async {},
+    );
+
+    check(outcome).equals(FullAppDataClearOutcome.cleared);
+    check(device.server.endedTokens).deepEquals([began]);
+    check((await device.secure.readAll()).values.contains(began)).isFalse();
+  });
+
   test('a proxy renewal that finds the session renewed while it checked '
       'still asks the server again, as Retry does, and the account signs '
       'in', () async {

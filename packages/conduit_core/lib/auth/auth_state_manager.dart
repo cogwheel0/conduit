@@ -5451,19 +5451,19 @@ class AuthStateManager extends _$AuthStateManager {
         Error.throwWithStackTrace(error, stackTrace);
       }
 
-      // Call server logout if possible
-      if (logoutApi != null) {
+      // Call server logout if possible. A client holding no bearer sends
+      // nothing (its interceptor refuses the request): the saved token, if
+      // storage keeps one, is sent through `tellServerOnce` instead.
+      if (logoutApi != null && logoutToken != null && logoutToken.isNotEmpty) {
         try {
           // Once dispatched, the server may revoke the session even if the
           // client times out, is disposed, or never receives the response.
           // Treat this exact bearer as possibly revoked from this point on.
           remoteLogoutAttempted = true;
-          if (logoutToken != null && logoutToken.isNotEmpty) {
-            _recentlyRevokedTokens.remove(logoutToken);
-            _recentlyRevokedTokens.add(logoutToken);
-            if (_recentlyRevokedTokens.length > 8) {
-              _recentlyRevokedTokens.removeAt(0);
-            }
+          _recentlyRevokedTokens.remove(logoutToken);
+          _recentlyRevokedTokens.add(logoutToken);
+          if (_recentlyRevokedTokens.length > 8) {
+            _recentlyRevokedTokens.removeAt(0);
           }
           await logoutApi
               .logout(authSnapshot: logoutAuthSnapshot)

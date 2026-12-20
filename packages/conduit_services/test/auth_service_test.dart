@@ -392,10 +392,16 @@ void main() {
   });
 
   // A credential error is a refused sign-in, but a browser sign-in whose
-  // renewal ended is signed in to again.
-  for (final (error, code) in [
-    ('Invalid credentials', ConduitErrorCodes.invalidCredentials),
-    ('browserSignInSessionExpired', ConduitErrorCodes.sessionExpired),
+  // renewal ended is signed in to again, and a saved session the server no
+  // longer lets an app keep is a failed sign-in with its reason.
+  for (final (error, code, args) in [
+    ('Invalid credentials', ConduitErrorCodes.invalidCredentials, const {}),
+    ('browserSignInSessionExpired', ConduitErrorCodes.sessionExpired, const {}),
+    (
+      openWebUiAppSessionsDisabledMessage,
+      ConduitErrorCodes.signInFailed,
+      const {'reason': 'openWebUiAppSessionsDisabled'},
+    ),
   ]) {
     test('a credential error "$error" is told as $code', () async {
       manager.built = AuthState(
@@ -404,25 +410,11 @@ void main() {
       );
       container.invalidate(authStateManagerProvider);
       await container.read(authStateManagerProvider.future);
-      check((await auth.status()).errorCode).equals(code);
+      check(await auth.status())
+        ..has((it) => it.errorCode, 'errorCode').equals(code)
+        ..has((it) => it.errorArgs, 'errorArgs').deepEquals(args);
     });
   }
-
-  test('a saved session that ended because the server stopped letting apps '
-      'keep one is a failed sign-in with its reason, not wrong credentials',
-      () async {
-    manager.built = const AuthState(
-      status: AuthStatus.credentialError,
-      error: openWebUiAppSessionsDisabledMessage,
-    );
-    container.invalidate(authStateManagerProvider);
-    await container.read(authStateManagerProvider.future);
-    check(await auth.status())
-      ..has((it) => it.errorCode, 'errorCode')
-          .equals(ConduitErrorCodes.signInFailed)
-      ..has((it) => it.errorArgs, 'errorArgs')
-          .deepEquals({'reason': 'openWebUiAppSessionsDisabled'});
-  });
 
   // A sign-in refused for a server set to Always says which refusal, so a
   // build without the Tailscale library is told as one.

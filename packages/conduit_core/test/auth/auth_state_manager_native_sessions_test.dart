@@ -582,9 +582,6 @@ void main() {
       await process.container.read(apiServiceProvider)!.getCurrentUser();
       // The rotated refresh token is lost: the spent one comes back.
       await device.secure.write(key: 'user_credentials_v2', value: copy);
-      await device.secure.delete(
-        key: 'openwebui_session_request_v1:${account.id}',
-      );
       server.expireAccessTokens();
 
       await check(

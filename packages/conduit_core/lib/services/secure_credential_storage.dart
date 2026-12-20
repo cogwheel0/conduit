@@ -433,35 +433,36 @@ class SecureCredentialStorage {
   static final RegExp _accountIdPattern = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
 
   // An Open WebUI 0.14.2 session refresh sent and not yet answered: the
-  // request id it went with, beside a digest of the refresh token it spent,
+  // request id it went with, under a digest of the refresh token it spent,
   // so a retry after a lost answer sends the same id and gets that rotation
-  // back. Paired with its token, so one left over from another is ignored.
+  // back, whichever account holds the token by then.
   static const String _openWebUiSessionRequestPrefix =
-      'openwebui_session_request_v1:';
+      'openwebui_session_request_v2:';
+  static final RegExp _digestPattern = RegExp(r'^[0-9a-f]{64}$');
 
   Future<void> saveOpenWebUiSessionRequest(
-    String accountId,
-    String payload,
+    String tokenDigest,
+    String requestId,
   ) async {
-    if (!_accountIdPattern.hasMatch(accountId)) {
-      throw ArgumentError.value(accountId, 'accountId', 'Invalid id');
+    if (!_digestPattern.hasMatch(tokenDigest)) {
+      throw ArgumentError.value(tokenDigest, 'tokenDigest', 'Invalid digest');
     }
     await _secureStorage.write(
-      key: '$_openWebUiSessionRequestPrefix$accountId',
-      value: payload,
+      key: '$_openWebUiSessionRequestPrefix$tokenDigest',
+      value: requestId,
     );
   }
 
   /// Strict: a platform failure is not "no refresh is pending".
-  Future<String?> getOpenWebUiSessionRequest(String accountId) async =>
-      _accountIdPattern.hasMatch(accountId)
-      ? _secureStorage.read(key: '$_openWebUiSessionRequestPrefix$accountId')
+  Future<String?> getOpenWebUiSessionRequest(String tokenDigest) async =>
+      _digestPattern.hasMatch(tokenDigest)
+      ? _secureStorage.read(key: '$_openWebUiSessionRequestPrefix$tokenDigest')
       : null;
 
-  Future<void> deleteOpenWebUiSessionRequest(String accountId) async {
-    if (!_accountIdPattern.hasMatch(accountId)) return;
+  Future<void> deleteOpenWebUiSessionRequest(String tokenDigest) async {
+    if (!_digestPattern.hasMatch(tokenDigest)) return;
     await _secureStorage.delete(
-      key: '$_openWebUiSessionRequestPrefix$accountId',
+      key: '$_openWebUiSessionRequestPrefix$tokenDigest',
     );
   }
 

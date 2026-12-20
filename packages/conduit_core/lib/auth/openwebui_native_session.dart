@@ -237,8 +237,10 @@ Future<OpenWebUiRenewal?> openOpenWebUiNativeSession(
   return opened;
 }
 
-/// The refresh in flight for an account: its request id, kept beside a
-/// digest of the refresh token it spends, through [SecureCredentialStorage].
+/// The refresh in flight for a refresh token: its request id, kept under a
+/// digest of that token through [SecureCredentialStorage]. Keyed by the
+/// token, not the account: a merge moves the token to another account, and
+/// a refresh of one token never touches another's record.
 final class OpenWebUiSessionRequests {
   OpenWebUiSessionRequests(this._storage);
 
@@ -249,22 +251,14 @@ final class OpenWebUiSessionRequests {
 
   /// The request id a refresh of [refreshToken] went with and never heard
   /// back from, or null.
-  Future<String?> pendingFor(String accountId, String refreshToken) async {
-    final stored = await _storage.getOpenWebUiSessionRequest(accountId);
-    final separator = stored?.indexOf(':') ?? -1;
-    if (stored == null || separator < 0) return null;
-    if (stored.substring(0, separator) != _digest(refreshToken)) return null;
-    return stored.substring(separator + 1);
-  }
+  Future<String?> pendingFor(String refreshToken) =>
+      _storage.getOpenWebUiSessionRequest(_digest(refreshToken));
 
-  Future<void> save(String accountId, String refreshToken, String requestId) =>
-      _storage.saveOpenWebUiSessionRequest(
-        accountId,
-        '${_digest(refreshToken)}:$requestId',
-      );
+  Future<void> save(String refreshToken, String requestId) =>
+      _storage.saveOpenWebUiSessionRequest(_digest(refreshToken), requestId);
 
-  Future<void> clear(String accountId) =>
-      _storage.deleteOpenWebUiSessionRequest(accountId);
+  Future<void> clear(String refreshToken) =>
+      _storage.deleteOpenWebUiSessionRequest(_digest(refreshToken));
 }
 
 /// Renews Open WebUI 0.14.2 sessions: once at a time per refresh token, with
@@ -367,7 +361,7 @@ class OpenWebUiSessionRenewer {
   /// The rotation of [spent] is saved: its request is done.
   Future<void> saved(String accountId, {required String spent}) async {
     try {
-      await _requests.clear(accountId);
+      await _requests.clear(spent);
     } catch (_) {
       // Paired with a spent token, it is ignored from now on.
     }
@@ -381,8 +375,8 @@ class OpenWebUiSessionRenewer {
     final spent = session.refreshToken;
     // Written before anything is sent: a failed write sends nothing.
     final requestId =
-        await _requests.pendingFor(accountId, spent) ?? _newRequestId();
-    await _requests.save(accountId, spent, requestId);
+        await _requests.pendingFor(spent) ?? _newRequestId();
+    await _requests.save(spent, requestId);
     final Map<String, dynamic> answer;
     try {
       answer = await api.refreshAuthSession(
@@ -399,7 +393,7 @@ class OpenWebUiSessionRenewer {
         data: {'reason': ended.reason.name},
       );
       try {
-        await _requests.clear(accountId);
+        await _requests.clear(spent);
       } catch (_) {}
       throw ended;
     }

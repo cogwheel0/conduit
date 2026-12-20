@@ -56,6 +56,37 @@ void _renewalTests() {
       );
     });
 
+    test('a start whose marker repair fails still opens the account: its '
+        'marker names this session, so its chats are never marked for '
+        'deletion, and the next renewal writes the marker', () async {
+      final began = _sessionToken(_userA, 'session-a', 1);
+      final harness = await _harness(
+        initialAuth: _authenticated(_sessionToken(_userA, 'session-a', 2), _userA),
+        ownerMarker: openWebUiAccountOwnerMarker(token: began, userId: _userA.id),
+        firstMarkerWrite: Future<void>.error(StateError('writes closed'))
+          ..ignore(),
+      );
+      check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
+
+      // A renewal, then the server read again: what would run a purge.
+      final later = _sessionToken(_userA, 'session-a', 3);
+      harness.auth.publish(_authenticated(later, _userA));
+      harness.serverSelection.set(_server);
+      for (var i = 0; i < 3; i++) {
+        await pumpEventQueue();
+        await harness.container
+            .read(openWebUiAccountStorageIsolationProvider.notifier)
+            .settled;
+      }
+
+      check(harness.container.read(openWebUiDatabaseAccessProvider))
+          .equals(OpenWebUiDatabaseAccessPhase.open);
+      check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
+      check(harness.markerStore.read(_server.id)?.tokenFingerprint).equals(
+        sha256.convert(utf8.encode(later)).toString(),
+      );
+    });
+
     test('a Hermes proof kept by a turn that began before a renewal is the '
         'one the next turn looks for, and a purge revokes it', () async {
       HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
