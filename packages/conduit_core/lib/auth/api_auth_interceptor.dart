@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
@@ -338,7 +339,7 @@ class ApiAuthInterceptor extends Interceptor {
     }
     final resend = _resend;
     if (resend != null &&
-        _refusedAnEarlierToken(err.requestOptions, err.response?.statusCode)) {
+        _refusedAnEarlierToken(err.requestOptions, err.response)) {
       unawaited(_resendOnce(err, resend, handler));
       return;
     }
@@ -405,14 +406,19 @@ class ApiAuthInterceptor extends Interceptor {
     handler.next(err);
   }
 
-  /// Whether [err] refused a request that went with an earlier token of the
-  /// session now in use: a renewal landed while it was out, so the refusal
-  /// says nothing of the session. Tried once more with the session's token.
-  bool _refusedAnEarlierToken(RequestOptions options, int? code) {
+  /// Whether [response] refused the earlier token of the session now in use
+  /// that its request went with: a renewal landed while it was out, so the
+  /// refusal says nothing of the session. Tried once more with the session's
+  /// token.
+  bool _refusedAnEarlierToken(
+    RequestOptions options,
+    Response<dynamic>? response, {
+    bool? refused,
+  }) {
     final sent = options.extra[_requestAuthTokenExtraKey];
     final current = _authToken;
     final data = options.data;
-    return (code == 401 || code == 403) &&
+    return (refused ?? _refusesTheToken(response)) &&
         options.extra[_resentExtraKey] != true &&
         options.extra[candidateAuthTokenExtraKey] is! String &&
         sent is String &&
@@ -431,15 +437,52 @@ class ApiAuthInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
+    if (_resend == null ||
+        response.statusCode != 401 ||
+        !_targetsServerOrigin(response.requestOptions)) {
+      handler.next(response);
+      return;
+    }
+    unawaited(_answerAcceptedRefusal(response, handler));
+  }
+
+  Future<void> _answerAcceptedRefusal(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    // A streamed refusal is read whole, to learn what it refuses, and handed
+    // on as it came: a short error body.
+    final body = response.data;
+    var detail = _detailOf(body);
+    if (body is ResponseBody) {
+      try {
+        final bytes = await body.stream.fold<List<int>>(
+          <int>[],
+          (read, chunk) => read..addAll(chunk),
+        );
+        response.data = ResponseBody.fromBytes(
+          bytes,
+          body.statusCode,
+          headers: body.headers,
+          statusMessage: body.statusMessage,
+        );
+        detail = _detailOf(bytes);
+      } catch (_) {
+        handler.next(response);
+        return;
+      }
+    }
     final options = response.requestOptions;
+    final refusesToken = _refusesTheToken(response, detail: detail);
     final resend = _resend;
     final renew = renewSession;
-    if (resend == null || !_targetsServerOrigin(options)) {
+    if (resend == null || !refusesToken) {
       handler.next(response);
-    } else if (_refusedAnEarlierToken(options, response.statusCode)) {
-      unawaited(_resendAcceptedOnce(response, resend, handler));
-    } else if (renew != null && _refusedTheSessionToken(options, response)) {
-      unawaited(_renewAndResendAcceptedOnce(response, renew, resend, handler));
+    } else if (_refusedAnEarlierToken(options, response, refused: true)) {
+      await _resendAcceptedOnce(response, resend, handler);
+    } else if (renew != null &&
+        _refusedTheSessionToken(options, response, refused: true)) {
+      await _renewAndResendAcceptedOnce(response, renew, resend, handler);
     } else {
       handler.next(response);
     }
@@ -478,16 +521,48 @@ class ApiAuthInterceptor extends Interceptor {
     }
   }
 
-  /// Whether [err] is Open WebUI refusing the session token in use: a 401
-  /// to the token that names a session (0.14.2), which a renewal may answer.
+  /// Whether [response] is Open WebUI refusing the bearer token itself, as
+  /// 0.14.2 and 0.14.3 answer it (seen on both): "401 Unauthorized" for one
+  /// that has run out or does not decode, "Invalid token" for one whose
+  /// session ended. Their other 401s say nothing of the token (a wrong code,
+  /// "You do not have permission…", a chat they cannot find, a terminal's
+  /// refusal passed through): never renewed, never sent again. Some of their
+  /// routes word a permission refusal "401 Unauthorized" too: that one costs
+  /// a renewal and one more try. "Not authenticated" means no token reached
+  /// the server: one was sent, so renewing cannot help.
+  static bool _refusesTheToken(Response<dynamic>? response, {Object? detail}) =>
+      response?.statusCode == 401 &&
+      !answeredWithWebPage(response!.headers) &&
+      _tokenRefusals.contains(detail ?? _detailOf(response.data));
+
+  static const _tokenRefusals = {
+    '401 Unauthorized',
+    'Invalid token',
+    'Your session has expired or the token is invalid. Please sign in again.',
+  };
+
+  /// The `detail` of an Open WebUI error body, decoded or not.
+  static Object? _detailOf(Object? data) {
+    Object? json = data;
+    try {
+      if (data is List<int>) json = jsonDecode(utf8.decode(data));
+      if (data is String) json = jsonDecode(data);
+    } catch (_) {
+      return null;
+    }
+    return json is Map ? json['detail'] : null;
+  }
+
+  /// Whether [response] is Open WebUI refusing the session token in use,
+  /// one that names a session (0.14.2), which a renewal may answer.
   bool _refusedTheSessionToken(
     RequestOptions options,
-    Response<dynamic>? response,
-  ) {
+    Response<dynamic>? response, {
+    bool? refused,
+  }) {
     final sent = options.extra[_requestAuthTokenExtraKey];
     final data = options.data;
-    return response?.statusCode == 401 &&
-        !answeredWithWebPage(response!.headers) &&
+    return (refused ?? _refusesTheToken(response)) &&
         options.extra[_resentExtraKey] != true &&
         options.extra[candidateAuthTokenExtraKey] is! String &&
         sent is String &&

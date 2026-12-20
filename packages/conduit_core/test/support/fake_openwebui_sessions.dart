@@ -86,6 +86,10 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// answering without closing the connection.
   var hangs = false;
 
+  /// The authenticator code a two-step change takes, and every code sent.
+  var twoStepCode = '123456';
+  final twoStepCodes = <String>[];
+
   var _expiredUpTo = 0;
 
   /// Every access token issued so far has run out of time, as 15 minutes
@@ -167,18 +171,16 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         );
       case ('GET', '/api/v1/auths/'):
         final userId = _authorized(bearer);
-        return userId == null ? _detail(401, 'Not authenticated') : _json(_user(userId));
+        return userId == null ? _refused(bearer) : _json(_user(userId));
       case ('POST', '/api/v1/auths/signout'):
         // Signing out takes a token the server still accepts.
-        if (_authorized(bearer) == null) {
-          return _detail(401, 'Not authenticated');
-        }
+        if (_authorized(bearer) == null) return _refused(bearer);
         final sid = _claims(bearer)?['sid'];
         if (sid is String) _sessions[sid]?.revoked = true;
         return _json({'status': true});
       case ('POST', '/api/v1/auths/sessions') when native:
         final userId = _authorized(bearer);
-        if (userId == null) return _detail(401, 'Not authenticated');
+        if (userId == null) return _refused(bearer);
         final session = _start(userId, body['name'] as String);
         return _json(_credentials(session));
       case ('POST', '/api/v1/auths/sessions/refresh') when native:
@@ -201,13 +203,23 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         }
         return _refresh(options, body);
       case ('DELETE', final p) when native && p.startsWith('/api/v1/auths/sessions/'):
-        if (_authorized(bearer) == null) return _detail(401, 'Not authenticated');
+        if (_authorized(bearer) == null) return _refused(bearer);
         _sessions[p.substring('/api/v1/auths/sessions/'.length)]?.revoked = true;
         return _json({'status': true});
+      case ('POST', '/api/v1/auths/mfa/replace'):
+        if (_authorized(bearer) == null) return _refused(bearer);
+        twoStepCodes.add('${body['code']}');
+        return body['code'] == twoStepCode
+            ? _json({
+                'next_step': 'enroll',
+                'challenge_token': 'challenge-${++_counter}',
+                'expires_in': 300,
+              })
+            : _detail(401, 'Invalid or already used code.');
       default:
         // Any other route: answered for a live session, refused otherwise.
         return _authorized(bearer) == null
-            ? _detail(401, 'Not authenticated')
+            ? _refused(bearer)
             : _json({'ok': true});
     }
   }
@@ -247,6 +259,21 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
     // An earlier refresh token spent again: the session is revoked.
     session.revoked = true;
     return _detail(401, 'Invalid refresh token. Sign in again.');
+  }
+
+  /// How Open WebUI 0.14.2 and 0.14.3 refuse a token, word for word as the
+  /// local servers answered: one that has run out or does not decode is
+  /// "401 Unauthorized", one whose session ended is "Invalid token".
+  ResponseBody _refused(String? bearer) {
+    if (bearer == null) return _detail(401, 'Not authenticated');
+    final claims = _claims(bearer);
+    final exp = claims?['exp'];
+    final issued = int.tryParse('${claims?['jti']}'.split('-').last);
+    final undecodable =
+        claims == null ||
+        (exp is int && exp <= _now()) ||
+        (issued != null && issued <= _expiredUpTo);
+    return _detail(401, undecodable ? '401 Unauthorized' : 'Invalid token');
   }
 
   _Session _start(String userId, String name) {

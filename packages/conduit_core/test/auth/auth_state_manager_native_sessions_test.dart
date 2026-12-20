@@ -7,7 +7,9 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_account_security.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
+import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -718,6 +720,79 @@ void main() {
 
       check((await api.getCurrentUser()).id).equals('user-a');
       check(process.current.token).not((it) => it.equals(token));
+      check(sameOpenWebUiSession(process.current.token!, token)).isTrue();
+    });
+
+    for (final browser in [false, true]) {
+      test('a wrong code for a two-step change, '
+          '${browser ? 'signed in through the browser' : 'with an app session'}'
+          ', is sent once and renews nothing', () async {
+        final process = await signedIn();
+        final token = process.current.token!;
+        if (browser) {
+          await device.storage.saveCredentials(
+            serverId: account.id,
+            username: 'jwt_user',
+            password: token,
+            authType: AuthTypes.ssoBrowser,
+          );
+        }
+        final saved = await savedSignIn();
+        final seen = <AuthStatus>[];
+        final watching = process.container.listen<AsyncValue<AuthState>>(
+          authStateManagerProvider,
+          (_, next) {
+            if (next.value case final state?) seen.add(state.status);
+          },
+        );
+        addTearDown(watching.close);
+        final api = process.container.read(apiServiceProvider)!;
+
+        await check(api.startTwoStepReplacement('000000'))
+            .throws<OpenWebUiTwoStepChangeException>(
+              (it) => it
+                  .has((e) => e.failure, 'failure')
+                  .equals(OpenWebUiTwoStepChangeFailure.invalidCode),
+            );
+        await pumpEventQueue();
+
+        check(server.twoStepCodes).deepEquals(['000000']);
+        check(server.refreshes).isEmpty();
+        check(process.current.token).equals(token);
+        check(seen).not((it) => it.contains(AuthStatus.error));
+        check(await savedSignIn()).deepEquals(saved);
+      });
+    }
+
+    test('a token run out, refused as Open WebUI refuses it ("401 '
+        'Unauthorized"), is renewed at the first refusal and the request '
+        'answered', () async {
+      final process = await signedIn();
+      final token = process.current.token!;
+      final api = process.container.read(apiServiceProvider)!;
+      server.expireAccessTokens();
+
+      check((await api.getCurrentUser()).id).equals('user-a');
+      check(server.refreshes).length.equals(1);
+      check(process.current.token).not((it) => it.equals(token));
+      check(sameOpenWebUiSession(process.current.token!, token)).isTrue();
+    });
+
+    test('a two-step change sent with a token that ran out is renewed and '
+        'sent once more', () async {
+      final process = await signedIn();
+      final token = process.current.token!;
+      final api = process.container.read(apiServiceProvider)!;
+      server.expireAccessTokens();
+
+      final step = await api.startTwoStepReplacement(server.twoStepCode);
+
+      check(step.kind).equals(OpenWebUiTwoStepKind.enroll);
+      check(
+        server.requests.where((r) => r == 'POST /api/v1/auths/mfa/replace'),
+      ).length.equals(2);
+      check(server.twoStepCodes).deepEquals([server.twoStepCode]);
+      check(server.refreshes).length.equals(1);
       check(sameOpenWebUiSession(process.current.token!, token)).isTrue();
     });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -365,6 +366,100 @@ void main() {
     check(renewals).equals(3);
     check(sent.skip(4)).deepEquals(['Bearer ${token(3)}']);
   });
+
+  test('a 401 that refuses something other than the token is neither '
+      'renewed nor sent again, streamed or not, and is handed on whole',
+      () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        api.updateAuthToken(token(9 + renewals));
+        return token(9 + renewals);
+      },
+    );
+    final held = <String, Completer<void>>{};
+    final sent = <String>[];
+    final adapter = _GatedAdapter((options) async {
+      sent.add(options.path);
+      await held.remove(options.path)?.future;
+      return 401;
+    })..refusal = 'Invalid or already used code.';
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final streamed = Options(
+      responseType: ResponseType.stream,
+      validateStatus: (status) => status != null && status < 600,
+    );
+    Future<String?> detailOf(ResponseBody body) async => (jsonDecode(
+      utf8.decode(await body.stream.fold(<int>[], (a, b) => a..addAll(b))),
+    ) as Map)['detail'] as String?;
+
+    // With the token in use: a wrong code, a route for admins (Open WebUI
+    // words it with 401), and a terminal's own refusal passed through.
+    for (final refusal in [
+      'You do not have permission to access this resource. Please contact '
+          'your administrator for assistance.',
+      'Not authenticated',
+      adapter.refusal,
+    ]) {
+      adapter.refusal = refusal;
+      await check(
+        api.dio.post<dynamic>('/api/v1/auths/mfa/replace', data: {'c': '0'}),
+      ).throws<DioException>();
+    }
+    final refused = await api.dio.post<ResponseBody>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: streamed,
+    );
+    check(refused.statusCode).equals(401);
+    check(await detailOf(refused.data!)).equals(adapter.refusal);
+    // With an earlier token of the session, renewed while it was out.
+    final gate = held['/api/v1/auths/mfa/enroll/confirm'] = Completer<void>();
+    final out = api.dio.post<dynamic>(
+      '/api/v1/auths/mfa/enroll/confirm',
+      data: {'code': '0'},
+    );
+    await pumpEventQueue();
+    api.updateAuthToken(token(9));
+    gate.complete();
+    await check(out).throws<DioException>();
+
+    check(renewals).equals(0);
+    check(sent).deepEquals([
+      for (var i = 0; i < 3; i++) '/api/v1/auths/mfa/replace',
+      '/api/chat/completions',
+      '/api/v1/auths/mfa/enroll/confirm',
+    ]);
+
+    // A streamed refusal of the token itself is renewed and sent once more.
+    adapter.refusal = 'Invalid token';
+    final again = await api.dio.post<ResponseBody>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: streamed,
+    );
+    check(renewals).equals(1);
+    check(sent.skip(5)).length.equals(2);
+    check(again.statusCode).equals(401);
+    check(await detailOf(again.data!)).equals('Invalid token');
+  });
 }
 
 final class _RecordingAdapter implements HttpClientAdapter {
@@ -395,18 +490,25 @@ final class _GatedAdapter implements HttpClientAdapter {
 
   final Future<int> Function(RequestOptions options) status;
 
+  /// What a 401 says: by default, Open WebUI's words for a token that has
+  /// run out (as the local 0.14.2 and 0.14.3 servers answered).
+  String refusal = '401 Unauthorized';
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    '{}',
-    await status(options),
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  ) async {
+    final code = await status(options);
+    return ResponseBody.fromString(
+      code == 401 ? jsonEncode({'detail': refusal}) : '{}',
+      code,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}
