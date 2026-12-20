@@ -88,6 +88,72 @@ Set<TerminalPreviewRoute> terminalPreviewRoutes({
   };
 }
 
+/// What a listening port of a terminal opens in on a phone.
+enum TerminalPhonePortOpening {
+  /// The app's preview, by the routes [terminalPreviewRoutes] gives.
+  preview,
+
+  /// The Computer page, on a tab of the machine's own browser at the port.
+  computer,
+
+  /// Nothing, as the machine has no browser to open it in: listed, saying
+  /// so.
+  noBrowser,
+
+  /// Nothing: listed only.
+  listed,
+}
+
+/// What a phone opens a port of [terminalPreviewRoutes]'s terminal in: its
+/// preview wherever that has a route; else the Computer page, where the
+/// terminal opens browser tabs at an address (an Open WebUI machine from
+/// 0.13.0, whose 0.14.1 and later serve no preview a phone may show, or a
+/// direct terminal) and has a browser ([browserFeature]), and a line saying
+/// so where it has none. An Open WebUI server before 0.13.0, or of unknown
+/// version, has no such tabs: its ports are only listed. So are those of a
+/// terminal made per chat ([perChat]): the page opens a port in a browser of
+/// its own, no chat's, as a Mac pane does, and such a terminal has only its
+/// chat's (the Mac has no pane for it).
+///
+/// | Terminal                                  | iOS     | Android  |
+/// |-------------------------------------------|---------|----------|
+/// | Open WebUI machine, 0.14.1 and later      | C / -!  | C / -!   |
+/// | Open WebUI 0.13.0-0.14.0, browser session | preview | preview  |
+/// | Open WebUI 0.13.0-0.14.0, no browser      | preview | -!       |
+/// | Open WebUI before 0.13.0, or unknown      | preview | -        |
+/// | Direct terminal on another host           | preview | preview  |
+/// | Direct terminal on an Open WebUI host     | preview | C / -!   |
+///
+/// C: the Computer page with a browser; -!: listed, with the no-browser
+/// line; -: listed. A terminal made per chat is listed (-) wherever C or -!
+/// would be. The Computer page shows a picture of the page, which
+/// runs in the machine's own browser and so never in the app's web view.
+TerminalPhonePortOpening terminalPhonePortOpening({
+  required bool isDirect,
+  required bool sharesAppStore,
+  required bool onOpenWebUiHost,
+  required bool liveFeatures,
+  required bool browserFrames,
+  required bool browserFeature,
+  required bool perChat,
+}) {
+  final routes = terminalPreviewRoutes(
+    isDirect: isDirect,
+    sharesAppStore: sharesAppStore,
+    onOpenWebUiHost: onOpenWebUiHost,
+    liveFeatures: liveFeatures,
+    browserFrames: browserFrames,
+    browserFeature: browserFeature,
+  );
+  if (routes.isNotEmpty) return TerminalPhonePortOpening.preview;
+  if (!isDirect && !liveFeatures) return TerminalPhonePortOpening.listed;
+  // Listed, without the line, whatever its browser: that is not why.
+  if (perChat) return TerminalPhonePortOpening.listed;
+  return browserFeature
+      ? TerminalPhonePortOpening.computer
+      : TerminalPhonePortOpening.noBrowser;
+}
+
 /// What a listening port of a terminal opens in on the Mac.
 enum TerminalPortOpening {
   /// The Mac's own preview, through the terminal's port proxy.

@@ -2198,6 +2198,7 @@
   "terminalCopied": "In die Zwischenablage kopiert",
   "terminalPasteWhileDisconnected": "Zum Einfügen verbinden",
   "terminalPortsToggle": "Lauschende Ports",
+  "terminalPortsNoBrowser": "Dieser Rechner hat keinen Browser, daher lassen sich seine Ports hier nicht öffnen.",
   "releaseNotesManualSubtitle": "Gebündeltes Changelog für {currentVersion}",
   "settingsCategoryApp": "App",
   "settingsCategoryAi": "KI",

@@ -3484,6 +3484,7 @@
     "description": "Message shown when the user tries to paste while the terminal is disconnected."
   },
   "terminalPortsToggle": "Nasłuchujące porty",
+  "terminalPortsNoBrowser": "Ten komputer nie ma przeglądarki, więc nie można tu otworzyć jego portów.",
   "@terminalPortsToggle": {
     "description": "Label for the collapsible header that shows or hides the listening ports list."
   },

@@ -100,11 +100,11 @@ class ComputerService {
     }
 
     // Viewing or refreshing an empty browser must never create a tab.
-    var tabs = await _json('browser/tabs');
+    var tabs = await _listing(proceed);
     var rechecked = false;
     while (true) {
-      final current = tabs['current_session_id'];
-      if (current is! String || current.isEmpty) return null;
+      final current = tabs.current;
+      if (current == null) return null;
       proceed?.call();
       try {
         return _browserConnection(await _tab(current));
@@ -114,22 +114,97 @@ class ComputerService {
         proceed?.call();
         // The agent may have closed this tab. A removed server still fails
         // the fresh listing; do not misrepresent it as an empty browser.
-        tabs = await _json('browser/tabs');
+        tabs = await _listing(proceed);
       }
     }
   }
 
-  Future<List<ComputerBrowserTab>> browserTabs() async {
-    final response = await _json('browser/tabs');
+  /// Which listing each machine answered last, for this process: Open
+  /// Terminal 0.19.3 removed `browser/tabs`, and the view of
+  /// `browser/manage` is the only listing it has.
+  static final Map<String, _Listing> _listings = <String, _Listing>{};
+
+  /// How many times each machine's listing was decided: an answer to a
+  /// request sent before the last decision decides nothing.
+  static final Map<String, int> _decided = <String, int>{};
+
+  /// Remembers [listing] for [machine], unless another decision came after
+  /// the request that learned it began ([seen]).
+  static void _decide(String machine, _Listing listing, int seen) {
+    if ((_decided[machine] ?? 0) != seen) return;
+    _listings[machine] = listing;
+    _decided[machine] = seen + 1;
+  }
+
+  /// The browser's tabs and its current one (the active tab, else the one
+  /// used last): from the listing the machine answered last, else the
+  /// other one when that route is missing (404 or 405), so a machine
+  /// upgraded or downgraded is followed. Any other failure is the
+  /// machine's answer. [proceed] is asked before the second route.
+  Future<_Listed> _listing([void Function()? proceed]) async {
+    final machine = server.baseUrl.toString();
+    final seen = _decided[machine] ?? 0;
+    final first = _listings[machine] ?? _Listing.tabs;
+    try {
+      return await _listed(first);
+    } on DioException catch (error, stack) {
+      if (!_routeMissing(error)) rethrow;
+      proceed?.call();
+      final other = first == _Listing.tabs ? _Listing.view : _Listing.tabs;
+      try {
+        final listed = await _listed(other);
+        _decide(machine, other, seen);
+        return listed;
+      } on DioException catch (second) {
+        if (_routeMissing(second)) Error.throwWithStackTrace(error, stack);
+        rethrow;
+      }
+    }
+  }
+
+  static bool _routeMissing(DioException error) =>
+      const {404, 405}.contains(error.response?.statusCode);
+
+  Future<_Listed> _listed(_Listing listing) async {
+    final response = switch (listing) {
+      _Listing.tabs => await _json('browser/tabs'),
+      // The current tab is the one its page is read from (`session_id`).
+      _Listing.view => await _json(
+        'browser/manage',
+        method: 'POST',
+        data: {'method': 'view'},
+      ),
+    };
     final tabs = response['tabs'];
+    final named = switch (listing) {
+      _Listing.tabs => response['current_session_id'],
+      _Listing.view => response['session_id'],
+    };
+    // Watching needs only the current tab; the list is read for the Tabs
+    // menu alone, so a tab in it that cannot be read stops only that.
+    return (
+      current: named is String && named.isNotEmpty ? named : null,
+      tabs: tabs,
+      listing: listing,
+    );
+  }
+
+  /// The browser's tabs, the current one selected. [proceed] is asked
+  /// before a second request (`browser/manage`'s view, where `browser/tabs`
+  /// is missing) and throws once the list is no longer wanted.
+  Future<List<ComputerBrowserTab>> browserTabs({
+    void Function()? proceed,
+  }) async {
+    final (:current, :tabs, :listing) = await _listing(proceed);
     if (tabs is! List) throw const FormatException('Invalid browser tabs');
-    return tabs
-        .map(
-          (tab) => ComputerBrowserTab.fromJson(
-            Map<String, dynamic>.from(tab as Map),
-          ),
-        )
-        .toList(growable: false);
+    return List.unmodifiable([
+      for (final tab in tabs)
+        ComputerBrowserTab.fromJson({
+          ...Map<String, dynamic>.from(tab as Map),
+          if (listing == _Listing.view)
+            'selected': tab['session_id'] == current,
+        }),
+    ]);
   }
 
   /// Selects the tab and activates Chrome mode, changing server state.
@@ -212,22 +287,31 @@ class ComputerService {
   /// [proceed] and [mayCleanUp] are [createBrowserTab]'s: asked before each
   /// request after the first, and before closing a tab this made. Whatever
   /// [proceed] throws ends the open as it is, never read as the machine's
-  /// answer.
+  /// answer. [onGone] is told as soon as [known] is found gone or off the
+  /// port, before a new tab is asked for, which can still fail.
   Future<ComputerPortTab> openBrowserAt(
     int port, {
     String? known,
     void Function()? proceed,
     bool Function()? mayCleanUp,
+    void Function()? onGone,
   }) async {
     final address =
         portAddress(port) ?? (throw RangeError.range(port, 1, 65535, 'port'));
     if (known != null && known.isNotEmpty) {
       final session = await _missingAs404(() => _tab(known));
+      final there = session != null && _atAddress(session.url, address);
+      if (!there) onGone?.call();
       proceed?.call();
-      if (session != null && _atAddress(session.url, address)) {
+      if (there) {
         final connection = await _missingAs404(() => _activated(session));
-        if (connection != null) return (connection: connection, made: false);
-        // Closed between the two.
+        // Still on the port, by its activation's own answer.
+        if (connection != null &&
+            _atAddress(connection.browserSession?.url ?? '', address)) {
+          return (connection: connection, made: false);
+        }
+        // Closed, or taken off the port, between the two: left as it is.
+        onGone?.call();
         proceed?.call();
       }
     }
@@ -317,19 +401,34 @@ class ComputerService {
   /// Renews the server's current tab without changing selection. Touching a
   /// previously watched session can otherwise win an inactive-tab selection
   /// tie. With [byId], for a window that watches only tabs it named, renews
-  /// the watched tab itself, which needs no listing (Open Terminal 0.19 has
-  /// none).
+  /// the watched tab itself, which needs no listing.
+  ///
+  /// A machine with no `browser/tabs` (Open Terminal 0.19.3 and later)
+  /// renews the watched tab by its id too: its only listing, the view of
+  /// `browser/manage`, reads the whole page each time. [proceed] is asked
+  /// before that second request, and throws once the view has gone.
   Future<void> keepAlive(
     ComputerConnection connection, {
     bool byId = false,
+    void Function()? proceed,
   }) async {
     final session = connection.browserSession;
     if (session == null) return;
-    await _json(
-      byId
-          ? 'browser/sessions/${Uri.encodeComponent(session.id)}'
-          : 'browser/tabs',
-    );
+    final watched = 'browser/sessions/${Uri.encodeComponent(session.id)}';
+    final machine = server.baseUrl.toString();
+    final seen = _decided[machine] ?? 0;
+    if (byId || _listings[machine] == _Listing.view) {
+      await _json(watched);
+      return;
+    }
+    try {
+      await _json('browser/tabs');
+    } on DioException catch (error) {
+      if (!_routeMissing(error)) rethrow;
+      _decide(machine, _Listing.view, seen);
+      proceed?.call();
+      await _json(watched);
+    }
   }
 
   /// Sends a named key combination to the displayed surface and chat scope.
@@ -371,3 +470,11 @@ class ComputerBrowserUnavailable implements Exception {
 /// A port's tab, watched by [ComputerService.openBrowserAt]: [made] when
 /// that made it, rather than finding the port's tab again.
 typedef ComputerPortTab = ({ComputerConnection connection, bool made});
+
+/// Where a machine lists its browser's tabs: `browser/tabs` before Open
+/// Terminal 0.19.3, the view of `browser/manage` from it.
+enum _Listing { tabs, view }
+
+/// A listing's answer: the current tab, and its list as the machine sent
+/// it.
+typedef _Listed = ({String? current, Object? tabs, _Listing listing});

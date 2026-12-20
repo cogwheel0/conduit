@@ -410,6 +410,131 @@ void main() {
     check(view.url).isEmpty();
   });
 
+  test("a named Retry of a port's tab closed while its relay starts needs "
+      'the setting from then on: refused with it off, and ended when it goes '
+      'off', () async {
+    for (final on in [false, true]) {
+      await start(version: '0.14.2', computerOn: on);
+      final handle = await attach();
+      const browser = ComputerSurfaceKind.browser;
+      final port = await computer.open(
+        ComputerOpen(terminalHandle: handle, surface: browser, port: 5173),
+      );
+      final starting = Completer<void>();
+      final release = Completer<void>();
+      // Retry or Reconnect names the tab it showed last.
+      final retry = IOOverrides.runWithIOOverrides(
+        () => computer.open(
+          ComputerOpen(
+            terminalHandle: handle,
+            surface: browser,
+            tabId: port.tabId,
+          ),
+        ),
+        _HeldBind(starting, release.future),
+      );
+      await starting.future;
+      // Its window's Close Tab: no longer the port's.
+      await computer.closeTab(
+        ComputerTabRef(terminalHandle: handle, tabId: port.tabId!),
+      );
+      release.complete();
+      if (!on) {
+        await check(retry).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.unsupported),
+        );
+        continue;
+      }
+      final view = await retry;
+      check(view.state).equals(ComputerViewState.live);
+      Future<bool> reachable() async {
+        try {
+          final socket = await WebSocket.connect(
+            view.streamUrl!,
+            headers: <String, String>{'origin': 'http://127.0.0.1'},
+          );
+          await socket.close();
+          return true;
+        } on Object {
+          return false;
+        }
+      }
+
+      check(await reachable()).isTrue();
+      turn(false);
+      await pumpEventQueue();
+      check(await reachable()).isFalse();
+    }
+  });
+
+  test("a chat's Browser open whose Computer setting goes off while it is on "
+      'its way asks for no view, and publishes nothing', () async {
+    // While the listing, the view, or the read of the current tab (the
+    // last request before the view is published) is on its way.
+    for (final waiting in ['TABS', 'VIEW', 'GET']) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      const browser = ComputerSurfaceKind.browser;
+      // A tab in the chat's browser, for the view to name as current.
+      await computer.open(
+        ComputerOpen(chatId: 'saved-chat', surface: browser, newTab: true),
+      );
+      final asked = server.browserRequests.length;
+      final held = server.hold(waiting);
+      final opening = computer.open(
+        ComputerOpen(chatId: 'saved-chat', surface: browser),
+      );
+      await server.asked(waiting);
+      turn(false);
+      held.complete();
+      await check(because: waiting, opening).throws<RpcError>();
+      if (waiting == 'TABS') {
+        check(
+          because: waiting,
+          server.browserRequests.skip(asked),
+        ).not((it) => it.contains('browser/manage'));
+      }
+    }
+  });
+
+  test("a Tabs request whose grant ends while it is on its way asks for no "
+      'view, and returns no tabs', () async {
+    // (what the request is waiting for, what ends its grant)
+    for (final (waiting, lost) in [
+      ('TABS', 'setting'),
+      ('TABS', 'pane'),
+      ('VIEW', 'setting'),
+      ('VIEW', 'pane'),
+      ('TABS', "chat's setting"),
+    ]) {
+      final because = '$lost, during $waiting';
+      await start(version: '0.14.2', computerOn: true);
+      final byChat = lost == "chat's setting";
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final handle = await attach();
+      final held = server.hold(waiting);
+      final listing = byChat
+          ? computer.tabs('saved-chat')
+          : computer.tabs('', terminalHandle: handle);
+      await server.asked(waiting);
+      if (lost == 'pane') {
+        await terminals.detach(handle);
+      } else {
+        turn(false);
+      }
+      held.complete();
+      await check(because: because, listing).throws<RpcError>();
+      if (waiting == 'TABS') {
+        check(
+          because: because,
+          server.browserRequests,
+        ).not((it) => it.contains('browser/manage'));
+      }
+    }
+  });
+
   test(
     "a pane's tab the machine no longer has opens an empty browser",
     () async {
@@ -597,9 +722,13 @@ void main() {
     for (final view in [desktop, made, port]) {
       check(view.state).equals(ComputerViewState.live);
     }
-    // The listing is asked of the machine (Open Terminal 0.19 has none).
-    await check(computer.tabs('', terminalHandle: handle)).throws<RpcError>();
+    // The listing is asked of the machine: Open Terminal 0.19.3 and later
+    // answer it in `browser/manage`'s view.
+    check(
+      (await computer.tabs('', terminalHandle: handle)).tabs.map((t) => t.id),
+    ).contains(made.tabId!);
     check(server.browserRequests).contains('browser/tabs');
+    check(server.browserRequests).contains('browser/manage');
 
     Future<bool> reachable(ComputerView view) async {
       try {
@@ -826,6 +955,27 @@ final class _Server {
         },
         ('GET', 'files/cwd') => <String, dynamic>{'cwd': '/home/bench'},
         ('GET', 'desktop') => <String, dynamic>{'transport': 'frames'},
+        // Open Terminal 0.19.3 and later list no tabs here (a 404)...
+        ('GET', 'browser/tabs') => await () async {
+          await _held('TABS');
+          return null;
+        }(),
+        // ...but in the view of `browser/manage`.
+        ('POST', 'browser/manage') => await () async {
+          await _held('VIEW');
+          final open = [
+            for (final tab in _made.toSet())
+              if (_live('browser/sessions/$tab') != null) tab,
+          ];
+          // The current tab is the one its page is read from.
+          return <String, dynamic>{
+            'tabs': [
+              for (final tab in open)
+                <String, dynamic>{'session_id': tab, 'url': '', 'title': ''},
+            ],
+            if (open.isNotEmpty) 'session_id': open.last,
+          };
+        }(),
         ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
           final id =
@@ -882,5 +1032,33 @@ final class _Server {
       response.write(jsonEncode(body));
     }
     await response.close();
+  }
+}
+
+/// Holds the next socket bound in its zone (the relay a view starts) until
+/// [release], saying when it is asked for ([asked]).
+final class _HeldBind extends IOOverrides {
+  _HeldBind(this.asked, this.release);
+
+  final Completer<void> asked;
+  final Future<void> release;
+
+  @override
+  Future<ServerSocket> serverSocketBind(
+    dynamic address,
+    int port, {
+    int backlog = 0,
+    bool v6Only = false,
+    bool shared = false,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await release;
+    return super.serverSocketBind(
+      address,
+      port,
+      backlog: backlog,
+      v6Only: v6Only,
+      shared: shared,
+    );
   }
 }

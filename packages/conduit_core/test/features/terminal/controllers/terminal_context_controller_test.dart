@@ -996,8 +996,9 @@ void main() {
       check(current.bearerToken).equals('jwt');
     });
 
-    // Who opens a port in the app's own web view, by platform, server and
-    // terminal (TerminalBrowserController.canOpenPorts has the reasons).
+    // Who opens a port in the app's own web view or the Computer page, by
+    // platform, server and terminal (terminalPhonePortOpening has the
+    // reasons).
     test('ports open in the app only where the page is kept from the '
         'account', () async {
       final sameHost = TerminalServerInfo(
@@ -1005,13 +1006,58 @@ void main() {
         selectionId: 'https://example.test:8000',
         baseUrl: Uri.parse('https://example.test:8000'),
       );
+      // A machine made per chat, whose browser is its chat's.
+      final perChat = TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'system:per-chat',
+        baseUrl: Uri.parse('https://example.test'),
+        requiresSavedChatContext: true,
+      );
       const browser = TerminalServerFeatures(browser: true);
       const noBrowser = TerminalServerFeatures(events: true);
       // (name, terminal, live features, browser frames, its features, then
-      // on iOS and on Android: listed, or what shows the page once a browser
+      // on iOS and on Android: listed, listed saying the machine has no
+      // browser, the Computer page, or what shows the page once a browser
       // session cannot be opened, the port proxy or nothing)
       final cells = [
-        ('Open WebUI 0.14.1', server, true, false, browser, 'listed', 'listed'),
+        (
+          'Open WebUI 0.14.1',
+          server,
+          true,
+          false,
+          browser,
+          'computer',
+          'computer',
+        ),
+        (
+          'Open WebUI 0.14.1, a machine per chat',
+          perChat,
+          true,
+          false,
+          browser,
+          'listed',
+          'listed',
+        ),
+        // Listed, plainly, whatever its browser: the line would give one
+        // reason of two.
+        (
+          'Open WebUI 0.14.1, a machine per chat, no browser',
+          perChat,
+          true,
+          false,
+          noBrowser,
+          'listed',
+          'listed',
+        ),
+        (
+          'Open WebUI 0.14.1, no browser',
+          server,
+          true,
+          false,
+          noBrowser,
+          'no browser',
+          'no browser',
+        ),
         (
           '0.13 to 0.14.0, sessions',
           server,
@@ -1028,7 +1074,7 @@ void main() {
           true,
           noBrowser,
           'proxy',
-          'listed',
+          'no browser',
         ),
         ('older or unknown', server, false, false, browser, 'proxy', 'listed'),
         ('direct elsewhere', direct, true, false, browser, 'proxy', 'proxy'),
@@ -1039,7 +1085,16 @@ void main() {
           false,
           browser,
           'proxy',
-          'listed',
+          'computer',
+        ),
+        (
+          'direct on its host, no browser',
+          sameHost,
+          true,
+          false,
+          noBrowser,
+          'proxy',
+          'no browser',
         ),
       ];
       for (final (name, terminal, live, frames, features, ios, android)
@@ -1070,15 +1125,35 @@ void main() {
           harness.platform.previewSharesAppStore = sharesStore;
           harness.browser.setFeatures(terminal, 'scope', features);
 
+          final listed = outcome == 'listed' || outcome == 'no browser';
+          check(because: because, harness.browser.canOpenPorts).equals(!listed);
           check(
             because: because,
-            harness.browser.canOpenPorts,
-          ).equals(outcome != 'listed');
+            harness.browser.portsNoBrowser,
+          ).equals(outcome == 'no browser');
           await harness.browser.openPort(
             const TerminalListeningPort(port: 5173),
           );
-          if (outcome == 'listed') {
+          if (outcome != 'computer') {
+            check(because: because, harness.platform.computerPorts).isEmpty();
+          }
+          if (listed) {
             check(because: because, harness.platform.previews).isEmpty();
+          } else if (outcome == 'computer') {
+            check(because: because, harness.platform.previews).isEmpty();
+            final opened = harness.platform.computerPorts.single;
+            check(because: because, opened.port).equals(5173);
+            check(
+              because: because,
+              opened.service.server,
+            ).identicalTo(terminal);
+            // Its own browser, as a Mac pane's: no chat's, so no chat's
+            // response is in its way.
+            check(
+              because: because,
+              opened.service.scope,
+            ).equals('sidebar-terminal');
+            check(because: because, opened.service.chatId).isEmpty();
           } else {
             final page = TerminalPortPreviewController(
               harness.platform.previews.single,
@@ -1229,6 +1304,7 @@ final class _FakeTerminalGateway
 final class _FakeTerminalPlatformGateway
     implements TerminalBrowserPlatformGateway {
   final List<TerminalPortPreview> previews = [];
+  final List<TerminalComputerPort> computerPorts = [];
 
   @override
   bool previewSharesAppStore = false;
@@ -1242,6 +1318,12 @@ final class _FakeTerminalPlatformGateway
   @override
   Future<bool> openPort(TerminalPortPreview preview) async {
     previews.add(preview);
+    return true;
+  }
+
+  @override
+  Future<bool> openComputerPort(TerminalComputerPort port) async {
+    computerPorts.add(port);
     return true;
   }
 }
