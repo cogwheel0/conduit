@@ -600,7 +600,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           .read(optimizedStorageServiceProvider)
           .getLocalBackendConfig();
       if (kept != null && kept.serverId == server.id) {
-        OpenWebUiServerVersions.note(server.url, kept.version);
+        OpenWebUiServerVersions.kept(server.url, kept.version);
       }
     } catch (error) {
       _logAuthenticationFailure('kept-config-read-failed', error);

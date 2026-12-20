@@ -244,6 +244,36 @@ void main() {
       check(server.requests.where((r) => r.endsWith('/signin'))).length.equals(2);
     });
 
+    test('upgraded behind a sign-in proxy, its kept config still saying '
+        '0.14.1: the saved password signs in as the server now answers, '
+        'Open WebUI\'s own cookie names left out', () async {
+      server.version = '0.14.1';
+      const proxied = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://a.example',
+        customHeaders: {'Cookie': 'token=proxy-own; theme=dark'},
+      );
+      await device.storage.saveServerConfigs([proxied]);
+      await device.storage.setActiveServerId(proxied.id);
+      final process = await device.start(openWebUi: server);
+      check(
+        await process.auth.login(email, password, rememberCredentials: true),
+      ).isTrue();
+      await device.storage.saveLocalBackendConfig(
+        const BackendConfig(version: '0.14.1', serverId: 'a'),
+      );
+      server.version = '0.14.3';
+
+      await check(
+        process.container.read(apiServiceProvider)!.getCurrentUser(),
+      ).throws<Object>();
+      final after = await until(process, (s) => sessionOf(s.token) != null);
+
+      check(after.status).equals(AuthStatus.authenticated);
+      check(server.signInCookies.last).equals('theme=dark');
+    });
+
     // What the build before sessions left on a 0.14.2 server: the password
     // saved, and its 15-minute token, long expired by this start.
     Future<void> savedByTheBuildBefore() async {

@@ -79,7 +79,7 @@ void main() {
   test('the version a server gave reaches a new client of it before that '
       'client asks anything, and no client of another server', () async {
     // As the app's kept config for the server tells it.
-    OpenWebUiServerVersions.note('$_serverUrl/', '0.14.1');
+    OpenWebUiServerVersions.kept('$_serverUrl/', '0.14.1');
 
     check(await _cookieSent(null, '/api/v1/auths/signin')).equals(_captured);
     check(
@@ -89,6 +89,24 @@ void main() {
         serverUrl: 'https://other.example',
       ),
     ).equals('proxy_session=abc');
+  });
+
+  test('what a server answers wins over what the app kept for it, and the '
+      'next answer wins over that, whichever way the server moved', () async {
+    bool before() => OpenWebUiServerVersions.beforeSessions(_serverUrl);
+
+    OpenWebUiServerVersions.kept(_serverUrl, '0.14.1');
+    check(before()).isTrue();
+    OpenWebUiServerVersions.heard(_serverUrl, '0.14.3');
+    check(before()).isFalse();
+    // A kept config, older than the answer: it changes nothing.
+    OpenWebUiServerVersions.kept(_serverUrl, '0.14.1');
+    check(before()).isFalse();
+    // Downgraded, then upgraded again, while the app runs.
+    OpenWebUiServerVersions.heard(_serverUrl, '0.14.1');
+    check(before()).isTrue();
+    OpenWebUiServerVersions.heard(_serverUrl, '0.14.2');
+    check(before()).isFalse();
   });
 }
 

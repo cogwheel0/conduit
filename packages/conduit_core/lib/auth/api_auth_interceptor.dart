@@ -718,7 +718,7 @@ class ApiAuthInterceptor extends Interceptor {
       }
     }
     if (data is Map) {
-      OpenWebUiServerVersions.note(_serverUri.toString(), data['version']);
+      OpenWebUiServerVersions.heard(_serverUri.toString(), data['version']);
     }
   }
 
