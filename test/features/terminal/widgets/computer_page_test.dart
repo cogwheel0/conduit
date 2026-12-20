@@ -457,7 +457,8 @@ void main() {
     var tabs = [const ComputerBrowserTab(id: 'one', title: 'Workshop')];
     when(() => service.open(ComputerSurface.browser))
         .thenAnswer((_) async => tabs.isEmpty ? null : _tab('one'));
-    when(service.browserTabs).thenAnswer((_) async => tabs);
+    when(() => service.browserTabs(proceed: any(named: 'proceed')))
+        .thenAnswer((_) async => tabs);
     when(() => service.closeBrowserTab('one')).thenAnswer((_) async {
       tabs = [];
     });
@@ -710,7 +711,8 @@ void main() {
       final service = _Service();
       final connection = _connection(ComputerSurface.browser);
       when(() => service.open(any())).thenAnswer((_) async => connection);
-      when(service.browserTabs).thenAnswer((_) async => []);
+      when(() => service.browserTabs(proceed: any(named: 'proceed')))
+          .thenAnswer((_) async => []);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
       final web = await _live(tester);
@@ -749,7 +751,8 @@ void main() {
       final service = _Service();
       when(() => service.open(any()))
           .thenAnswer((_) async => _connection(ComputerSurface.browser));
-      when(service.browserTabs).thenAnswer((_) async => []);
+      when(() => service.browserTabs(proceed: any(named: 'proceed')))
+          .thenAnswer((_) async => []);
       await tester.pumpWidget(_harness(service, capabilities: _browserOnly));
       await _frames(tester);
       final context = tester.element(find.byType(ComputerPage));
