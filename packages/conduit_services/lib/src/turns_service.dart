@@ -139,6 +139,7 @@ part 'open_chat_approvals.dart';
 part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
 part 'queue_service.dart';
+part 'turns_held.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
 /// streams through.
@@ -848,12 +849,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app's open chat is followed from now on; a turn already running
       // there is taken now, its `turn.started` sent as it is taken.
       var startedNow = false;
+      var endedNow = false;
       if (chatId == _appChatId()) {
         final before = _appChat?.turn;
+        final endedBefore = _appChat?.ended;
         _reconcileAppChat();
         final session = _appChat ?? _openAppChat();
         _project(session);
         startedNow = !identical(session.turn, before);
+        // Its end, if taking the chat ended a turn, went out as it ended.
+        endedNow = !identical(session.ended, endedBefore);
       }
       final running = progress(chatId);
       if (running != null) {
@@ -947,7 +952,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         continue;
       }
-      if (alreadySubscribed.contains(chatId)) continue;
+      if (alreadySubscribed.contains(chatId) || endedNow) continue;
       final ended = _sessionOf(chatId)?.ended;
       if (ended == null) continue;
       if (wants(ConduitEvents.turnFinished)) {
@@ -1182,6 +1187,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A comparison's answers, its first column the turn, as a window's own
     // comparison is followed ([_maybeStart]).
     final columns = _comparisonColumns(messages, streaming);
+    // A held request's empty answers only wait to be taken away.
+    if (columns.any((c) => _requestHeld(c.id))) return null;
     for (final column in columns) {
       if (_publishedElsewhere(session, chatId, column.id)) {
         session.toldElsewhere.add(column.id);
@@ -3794,11 +3801,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
           if (answer == null || !answer.isStreaming) turn.settled.add(id);
         }
       }
-      if (messages.lastOrNull?.isHeldByServer ?? false) {
+      final showsHeld = _showsHeldAnswer(session);
+      if (showsHeld || (messages.lastOrNull?.isHeldByServer ?? false)) {
         session.heldSince ??= _now();
+        if (!showsHeld && session.heldUnannounced) {
+          session.heldUnannounced = false;
+          if (session.chatId case final held?) _announce(held);
+        }
       } else if (session.heldSince != null) {
         // The held question's answer has come: the windows read the chat
         // again to show it.
+        session.heldUnannounced = false;
         session.heldSince = null;
         session.heldWait = null;
         _scheduleLinger(session);
@@ -4003,13 +4016,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final answer = session.root && session.requestedChatId == null
         ? null
         : _pendingAnswer(session, pending, messages);
-    if (answer == null) {
-      final answerId = pending.assistantMessageId;
-      if (answerId != null && _requestHeld(answerId)) {
-        _endQueuedBeforeStart(session, pending, answerId);
-        _emitHeld(session, session.chatId, answerId);
-        return;
+    if (pending.compare && answer != null) {
+      for (final column in _comparisonColumns(messages, answer)) {
+        pending.columns.add(column.id);
       }
+    }
+    // A held request never becomes a turn, though its empty answers may
+    // still show as its send settles: the core takes them away after, as
+    // Open WebUI's own client does at once.
+    final answerId = pending.assistantMessageId;
+    if (answerId != null && _requestHeld(answerId)) {
+      _endHeldBeforeStart(session, pending, answerId);
+      return;
+    }
+    if (answer == null) {
       if (pending.sendSettled && pending.sendError == null) {
         pending.started.completeError(
           const RpcError(
@@ -4108,7 +4128,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               m.role == 'assistant' &&
               m.isStreaming &&
               queued.wasQueued(chatId, m.id) &&
-              !queued.isQueued(chatId, m.id),
+              !queued.isQueued(chatId, m.id) &&
+              !_requestHeld(m.id),
         )
         .lastOrNull;
     if (answer == null) return null;
@@ -4218,99 +4239,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
     );
     _announce(chatId);
-  }
-
-  /// Whether the server held the request for answer [answerId] until another
-  /// reply in its chat ends (Open WebUI 0.13.4), as the core recorded it: the
-  /// core takes that empty answer away, and the server's own answer comes
-  /// under other ids. Not the question's mark, which the core leaves off once
-  /// a pull has stored an answer to it, and which a pull can replace.
-  bool _requestHeld(String answerId) =>
-      _container.read(heldCompletionsProvider).contains(answerId);
-
-  /// [turn]'s request was held by the server ([_requestHeld]): the turn ends
-  /// here, with neither an answer nor a failure, as a queued one does
-  /// ([_handOffQueued]), even once the server has answered the question. The
-  /// windows fetch the chat, where the question shows waiting, or with the
-  /// answer a pull stored meanwhile; a later answer comes with a later fetch.
-  /// A comparison's other answers end held first, the same way.
-  void _endHeld(_ChatSession session, _Turn turn) {
-    final companions = <TurnFinished>[];
-    for (final entry in turn.companions.entries) {
-      if (entry.value.finished) continue;
-      entry.value.finished = true;
-      _remember(entry.key);
-      final finished = TurnFinished(
-        chatId: turn.chatId,
-        messageId: entry.key,
-        ok: true,
-        held: true,
-      );
-      companions.add(finished);
-      _events.emit(ConduitEventSpecs.turnFinished, finished);
-    }
-    turn.finished = true;
-    _releaseTurnStreams(turn);
-    if (!turn.ended.isCompleted) turn.ended.complete();
-    turn.ticker?.cancel();
-    final pending = session.pending;
-    if (pending != null && identical(pending, turn.pending)) {
-      session.pending = null;
-    }
-    _scheduleLinger(session);
-    _emitHeld(session, turn.chatId, turn.messageId, companions: companions);
-  }
-
-  /// Tells the windows [messageId]'s turn ended held, after [companions], its
-  /// comparison's other answers that did. From now on the scope waits for
-  /// the server's answer ([_scheduleLinger]), and announces the chat when it
-  /// comes ([_project]), however soon that is.
-  void _emitHeld(
-    _ChatSession session,
-    String? chatId,
-    String messageId, {
-    List<TurnFinished> companions = const <TurnFinished>[],
-  }) {
-    session.heldSince ??= _now();
-    if (chatId == null) return;
-    _remember(messageId);
-    final finished = TurnFinished(
-      chatId: chatId,
-      messageId: messageId,
-      ok: true,
-      held: true,
-    );
-    // A window back after `turn.started` is told too ([catchUp]): once the
-    // server has answered, nothing in the chat shows the turn ended.
-    session.ended = _Ended.held(<TurnFinished>[...companions, finished]);
-    _events.emit(ConduitEventSpecs.turnFinished, finished);
-    _announce(chatId);
-  }
-
-  /// Ends [pending], whose answer [answerId] the core queued (or removed)
-  /// before it ever started: `turns.send` answers with it, and the chat no
-  /// longer counts as answering, so its scope can linger and close.
-  void _endQueuedBeforeStart(
-    _ChatSession session,
-    _PendingTurn pending,
-    String answerId,
-  ) {
-    final chatId = session.chatId;
-    if (chatId == null) return;
-    if (!pending.started.isCompleted) {
-      pending.started.complete(
-        _Turn(
-          streamId: _nextStreamId++,
-          chatId: chatId,
-          messageId: answerId,
-          model: pending.model,
-          userMessageId: pending.userMessageId,
-          clientOwned: false,
-        )..finished = true,
-      );
-    }
-    if (identical(session.pending, pending)) session.pending = null;
-    _scheduleLinger(session);
   }
 
   /// `turns.retryQueued`: sends a queued answer's request again now.
@@ -6852,6 +6780,10 @@ final class _ChatSession {
   /// comes on its socket ([TurnsService._scheduleLinger]). Null otherwise.
   DateTime? heldSince;
 
+  /// A held request's end was told while its empty answers still showed:
+  /// the chat is announced once they go.
+  bool heldUnannounced = false;
+
   /// The wait for that answer now running ([TurnsService._waitForHeld]).
   Object? heldWait;
 
@@ -7077,6 +7009,9 @@ final class _PendingTurn {
   /// windows show the chat answering from here on, as the phone does once
   /// the batch's answer appears, instead of offering Send.
   bool committed = false;
+
+  /// A comparison's answers, as they showed before its turn started.
+  final Set<String> columns = <String>{};
 
   /// A Compare Models turn: its other answers are the turn's companions.
   final bool compare;

@@ -24,6 +24,7 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
         showFoldersProvider,
         showPinnedProvider,
         showRecentProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show PreferenceKeys;
 import 'package:conduit_core/persistence/preferences_store.dart'
@@ -1058,6 +1059,9 @@ void main() {
     late HttpServer site;
     late Uint8List picture;
     late MediaService media;
+    // Told when a fetch asks for the account's server, the step just before
+    // its request is routed.
+    Completer<void>? ownAsked;
 
     setUp(() async {
       // A picture on the account's own server, larger than three frames.
@@ -1076,8 +1080,13 @@ void main() {
           ..add(picture);
         unawaited(request.response.close());
       });
+      ownAsked = null;
       media = MediaService(
-        ownServer: () async => Uri.parse('http://127.0.0.1:${site.port}'),
+        ownServer: () async {
+          ownAsked?.complete();
+          ownAsked = null;
+          return Uri.parse('http://127.0.0.1:${site.port}');
+        },
       );
       addTearDown(media.close);
     });
@@ -1090,12 +1099,24 @@ void main() {
     test('a download arrives in 64 KiB frames, whole', () async {
       await startApp();
       final (_, bytes) = await startHost(media: media);
-      final answer = await bytes.request(
+      // The saved servers are still being read: the picture waits for them,
+      // as every request naming no routing does, rather than fail (#1864).
+      final router = TailscaleRouter.instance;
+      router.setServerOverrides(const [], complete: false);
+      addTearDown(() => router.setServerOverrides(const []));
+      final routing = ownAsked = Completer<void>();
+      final asked = bytes.request(
         1,
         'GET',
         '/media/image',
         query: pictureQuery(),
       );
+      // From the account's server to its request's route is no more than
+      // microtasks: once they have run, the request is waiting.
+      await routing.future;
+      await pumpEventQueue();
+      router.setServerOverrides(const []);
+      final answer = await asked;
       await answer.done;
       check(answer.status).equals(200);
       check(answer.headers['content-type']).equals('image/png');
