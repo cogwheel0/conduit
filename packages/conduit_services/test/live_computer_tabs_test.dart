@@ -19,8 +19,8 @@ import 'support/local_owui.dart';
 /// file names is checked through Open WebUI: `OWUI_BROWSER_MACHINE` (Open
 /// Terminal 0.19.3 or later, which has no `browser/tabs`) and
 /// `OWUI_OLD_BROWSER_MACHINE` (0.19.2 or earlier, which has). So is every
-/// direct terminal in the account's settings. Skipped without that server,
-/// as in CI. Every tab here is blank.
+/// direct terminal in the account's settings whose machine has a browser.
+/// Skipped without that server, as in CI. Every tab here is blank.
 void main() {
   final owui = LocalOwui.read();
   final machines = [
@@ -126,13 +126,15 @@ void main() {
         });
       }
 
-      test('each direct terminal in the account', () async {
+      test('each direct terminal in the account with a browser', () async {
+        // A terminal without one (a shell only) has no tabs to list.
         final direct = [
           for (final server in servers)
-            if (server.isDirect) server,
+            if (server.isDirect && (await terminal.getFeatures(server)).browser)
+              server,
         ];
         if (direct.isEmpty) {
-          markTestSkipped('no direct terminal in the account');
+          markTestSkipped('no direct terminal with a browser in the account');
           return;
         }
         for (final server in direct) {
