@@ -33,6 +33,7 @@ unsafe extern "C" {
 /// every Tailscale state ([`crate::stores::tailscale::TailscaleStore::webview_proxy`]).
 pub fn fetch(
     target_url: String,
+    routing: Option<String>,
     cx: &App,
 ) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
     let state = cx.try_global::<crate::AppState>()?;
@@ -41,7 +42,7 @@ pub fn fetch(
             .stores
             .tailscale
             .read(cx)
-            .webview_proxy(target_url, cx),
+            .webview_proxy(target_url, routing, cx),
     )
 }
 
@@ -53,6 +54,7 @@ pub fn fetch(
 /// failed. Without the app's state, `open` runs with no rule.
 pub fn with_current_rule<T: 'static>(
     target_url: String,
+    routing: Option<String>,
     cx: &mut App,
     open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
     failed: impl FnOnce(String) -> T + 'static,
@@ -68,7 +70,10 @@ pub fn with_current_rule<T: 'static>(
         loop {
             let (seen, asking) = cx.update(|cx| {
                 let store = store.read(cx);
-                (store.changes(), store.webview_proxy(target_url.clone(), cx))
+                (
+                    store.changes(),
+                    store.webview_proxy(target_url.clone(), routing.clone(), cx),
+                )
             });
             let rule = match asking.await {
                 Ok(rule) => rule,
@@ -86,13 +91,30 @@ pub fn with_current_rule<T: 'static>(
     })
 }
 
+/// Whether a navigation committed in a window since its first page was
+/// last asked for: wry's `PageLoadEvent::Started` is WebKit's
+/// `didCommitNavigation`, and nothing tells of a navigation that failed.
+#[derive(Clone, Default)]
+pub struct Commits(std::rc::Rc<std::cell::Cell<bool>>);
+
+impl Commits {
+    /// Takes a page-load `event` from the window's web view.
+    pub fn saw(&self, event: &wry::PageLoadEvent) {
+        if matches!(event, wry::PageLoadEvent::Started) {
+            self.0.set(true);
+        }
+    }
+}
+
 /// Keeps an open window's proxy current: a node that restarts
 /// serves its proxy on another port with other credentials, which
 /// the settings applied when the window opened no longer name, and
 /// one that connects after the window opened has a proxy to give it.
 pub fn follow(
     target_url: String,
+    routing: Option<String>,
     shown: super::Shown,
+    commits: Commits,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
 ) {
     let Some(store) = cx
@@ -105,7 +127,7 @@ pub fn follow(
     // Lookups answered out of order: only the newest one's answer counts.
     let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
     cx.observe(&store, move |_, _, cx| {
-        let Some(fetching) = fetch(target_url.clone(), cx) else {
+        let Some(fetching) = fetch(target_url.clone(), routing.clone(), cx) else {
             return;
         };
         let ticket = asked.get() + 1;
@@ -113,6 +135,7 @@ pub fn follow(
         let asked = asked.clone();
         let shown = shown.clone();
         let target = target_url.clone();
+        let commits = commits.clone();
         cx.spawn(
             async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
                         cx: &mut gpui_kit::AsyncApp| {
@@ -122,10 +145,10 @@ pub fn follow(
                 let Ok(next) = fetching.await else {
                     return;
                 };
-                if asked.get() != ticket || !shown.borrow().takes(next.as_ref()) {
+                let before = shown.borrow().seen(commits.0.get());
+                if asked.get() != ticket || !before.takes(next.as_ref()) {
                     return;
                 }
-                let before = shown.borrow().clone();
                 let done = webview.update(cx, |webview, _| {
                     // A rule not attached keeps what the window had, and is
                     // asked for again at the next change.
@@ -139,6 +162,7 @@ pub fn follow(
                     let at_start = before.at_start(|| current_url(webview.raw()), &target);
                     let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
                     if reloaded {
+                        commits.0.set(false);
                         let _ = webview.raw().load_url(&target);
                     }
                     (attached, reloaded)
@@ -169,7 +193,7 @@ pub fn open_first_page(
         log::error!("sso: the Tailscale rule could not be attached");
     }
     let shown = super::Shown::opened(Some(rule.clone()), attached, target);
-    if shown.loaded {
+    if shown.page == super::Page::Pending {
         let _ = webview.load_url(target);
     }
     shown
@@ -300,7 +324,7 @@ mod tests {
             cx.update(|cx| crate::install_state_for_test(stores, cx));
 
             let task = cx
-                .update(|cx| fetch("https://ai.internal.lan/".into(), cx))
+                .update(|cx| fetch("https://ai.internal.lan/".into(), None, cx))
                 .expect("the app's state is installed");
             let rule = cx.foreground_executor().block_test(task);
             assert!(rule == Ok(Some(refusing)), "{state}");
@@ -348,6 +372,7 @@ mod tests {
             let opened = opened.clone();
             with_current_rule(
                 "https://ai.internal.lan/".into(),
+                None,
                 cx,
                 move |rule, _| {
                     opened.borrow_mut().push(rule);

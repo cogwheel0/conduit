@@ -782,6 +782,52 @@ void main() {
       check(router.webViewRefusedDomains()).contains('chat.tailscale.com');
     });
 
+    test('web views exclude no domain that names a host set to Always, '
+        'saved or a draft, beneath it', () {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides([
+          (
+            url: 'https://lab.example.test',
+            routing: ServerTailscaleRouting.never,
+          ),
+          (
+            url: 'https://api.docs.example.test',
+            routing: ServerTailscaleRouting.always,
+          ),
+          (
+            url: 'https://docs.example.test',
+            routing: ServerTailscaleRouting.never,
+          ),
+        ]);
+      check(router.webViewExcludedDomains())
+        ..contains('lab.example.test')
+        ..not((it) => it.contains('docs.example.test'));
+      // A draft set to Always counts as a saved one.
+      check(
+          router.webViewExcludedDomains(
+            alsoAlways: const ['wiki.lab.example.test', 'chat.tailscale.com'],
+          ),
+        )
+        ..not((it) => it.contains('lab.example.test'))
+        ..not((it) => it.contains('*.tailscale.com'))
+        ..contains('controlplane.tailscale.com');
+      router.updateState(
+        config: const TailscaleConfig(
+          controlUrl: 'https://gateway.example.test',
+        ),
+        status: const TailscaleStatus(),
+      );
+      check(
+        router.webViewExcludedDomains(
+          alsoAlways: const ['chat.gateway.example.test'],
+        ),
+      ).not((it) => it.contains('gateway.example.test'));
+    });
+
     test('respects per-server always and never overrides', () {
       router.setServerOverrides([
         (

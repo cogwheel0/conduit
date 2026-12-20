@@ -248,7 +248,7 @@ impl ConnectionIssueView {
         // for any other.
         let account = self.scope(cx).0;
         let rpc = self.stores.connection.read(cx).rpc();
-        let outcome = run_proxy_sso(&url, l10n.desktop_sso_window_title(&name), cx);
+        let outcome = run_proxy_sso(&url, None, l10n.desktop_sso_window_title(&name), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
