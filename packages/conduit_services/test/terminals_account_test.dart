@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -159,103 +160,110 @@ void main() {
         server.refusedSocket.future.then((_) => 'refused'),
       ]);
       check(outcome).isA<TerminalChanged>();
-      check(
-        (outcome as TerminalChanged).ports,
-      ).isNotNull().has((p) => p.single.port, 'port').equals(8080);
+      check((outcome as TerminalChanged).ports)
+          .isNotNull()
+          .has((p) => p.single.port, 'port')
+          .equals(8080);
     });
   });
 
-  group('a terminal socket takes its address and credentials from one account', () {
-    test('a shell asked for as the account changes sends nothing of the next '
-        "account's to the last one's server", () async {
-      final (next, away) = await awayAccount();
-      final terminals = TerminalsService(container);
-      addTearDown(terminals.dispose);
-      final attached = await terminals.attach(
-        const TerminalAttach(serverId: 'box'),
-      );
-      final hold = Completer<void>();
-      server.sessionHold = hold;
-      final (window, closed) = await _windowPair();
-      final tunnel = terminals.tunnel(attached.handle, window);
-      await server.sessionAsked.future;
-      switchAccount(next);
-      hold.complete();
-      await tunnel;
-      check(server.socketGates).not((it) => it.contains('away-gate'));
-      check(away.socketGates).isEmpty();
-      check(await closed).equals(4502);
-    });
-  });
+  group(
+    'a terminal socket takes its address and credentials from one account',
+    () {
+      test('a shell asked for as the account changes sends nothing of the next '
+          "account's to the last one's server", () async {
+        final (next, away) = await awayAccount();
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        final attached = await terminals.attach(
+          const TerminalAttach(serverId: 'box'),
+        );
+        final hold = Completer<void>();
+        server.sessionHold = hold;
+        final (window, closed) = await _windowPair();
+        final tunnel = terminals.tunnel(attached.handle, window);
+        await server.sessionAsked.future;
+        switchAccount(next);
+        hold.complete();
+        await tunnel;
+        check(server.socketGates).not((it) => it.contains('away-gate'));
+        check(away.socketGates).isEmpty();
+        check(await closed).equals(4502);
+      });
+    },
+  );
 
-  group('the Open WebUI account owns its terminals, with LibreChat in charge too', () {
-    test('its sign-out closes its terminals and Computer views', () async {
-      primary = PrimaryAccountKind.libreChat;
-      container.invalidate(primaryAccountKindProvider);
-      final terminals = TerminalsService(container);
-      addTearDown(terminals.dispose);
-      final computer = ComputerRpcService(container);
-      addTearDown(computer.dispose);
-      final attached = await terminals.attach(
-        const TerminalAttach(serverId: 'box'),
-      );
-      final view = await computer.open(
-        const ComputerOpen(
-          chatId: 'chat-lighthouse',
-          surface: ComputerSurfaceKind.desktop,
-        ),
-      );
+  group(
+    'the Open WebUI account owns its terminals, with LibreChat in charge too',
+    () {
+      test('its sign-out closes its terminals and Computer views', () async {
+        primary = PrimaryAccountKind.libreChat;
+        container.invalidate(primaryAccountKindProvider);
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        final computer = ComputerRpcService(container);
+        addTearDown(computer.dispose);
+        final attached = await terminals.attach(
+          const TerminalAttach(serverId: 'box'),
+        );
+        final view = await computer.open(
+          const ComputerOpen(
+            chatId: 'chat-lighthouse',
+            surface: ComputerSurfaceKind.desktop,
+          ),
+        );
 
-      signOut();
+        signOut();
 
-      // The handle itself is gone, not only the account behind it.
-      check(
-        () => terminals.watch(
-          TerminalWatch(handle: attached.handle, path: '/srv'),
-        ),
-      ).throws<RpcError>().has((e) => e.code, 'code').equals(
-        ConduitErrorCodes.notFound,
-      );
-      await check(
-        WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        ),
-      ).throws<Object>();
-    });
-  });
+        // The handle itself is gone, not only the account behind it.
+        check(
+              () => terminals.watch(
+                TerminalWatch(handle: attached.handle, path: '/srv'),
+              ),
+            )
+            .throws<RpcError>()
+            .has((e) => e.code, 'code')
+            .equals(ConduitErrorCodes.notFound);
+        check(await _endedFor(view)).isTrue();
+      });
+    },
+  );
 
   group('a terminal that needs a saved chat', () {
-    test('is listed for the window, and selected from a saved chat only', () async {
-      final terminals = TerminalsService(container);
-      addTearDown(terminals.dispose);
-      Future<void> notFound(Future<Object?> call) => check(call).throws<RpcError>(
-        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-      );
+    test(
+      'is listed for the window, and selected from a saved chat only',
+      () async {
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        Future<void> notFound(Future<Object?> call) => check(call)
+            .throws<RpcError>(
+              (e) => e
+                  .has((e) => e.code, 'code')
+                  .equals(ConduitErrorCodes.notFound),
+            );
 
-      final listed = await terminals.servers('');
-      check(
-        listed.servers.map((s) => (s.id, s.requiresSavedChat)),
-      ).deepEquals([('box', false), ('per-chat', true)]);
-      check(
-        (await terminals.servers('local:draft')).servers.map((s) => s.id),
-      ).deepEquals(['box']);
+        final listed = await terminals.servers('');
+        check(listed.servers.map((s) => (s.id, s.requiresSavedChat)))
+            .deepEquals([('box', false), ('per-chat', true)]);
+        check((await terminals.servers('local:draft')).servers.map((s) => s.id))
+            .deepEquals(['box']);
 
-      await notFound(terminals.select('per-chat', scopeId: 'local:draft'));
-      await notFound(terminals.select('per-chat'));
-      check(container.read(selectedTerminalIdProvider)).equals('box');
+        await notFound(terminals.select('per-chat', scopeId: 'local:draft'));
+        await notFound(terminals.select('per-chat'));
+        check(container.read(selectedTerminalIdProvider)).equals('box');
 
-      final selected = await terminals.select(
-        'per-chat',
-        scopeId: 'chat-lighthouse',
-      );
-      check(selected.selectedId).equals('per-chat');
-      check(container.read(selectedTerminalIdProvider)).equals('per-chat');
-      // The terminal page opens it outside any chat, which it cannot be.
-      await notFound(
-        terminals.attach(const TerminalAttach(serverId: 'per-chat')),
-      );
-    });
+        final selected = await terminals.select(
+          'per-chat',
+          scopeId: 'chat-lighthouse',
+        );
+        check(selected.selectedId).equals('per-chat');
+        check(container.read(selectedTerminalIdProvider)).equals('per-chat');
+        // The terminal page opens it outside any chat, which it cannot be.
+        await notFound(
+          terminals.attach(const TerminalAttach(serverId: 'per-chat')),
+        );
+      },
+    );
   });
 
   group('a terminal made per model (Open WebUI 0.13.4)', () {
@@ -568,32 +576,36 @@ void main() {
   group('Computer views belong to the account they opened under', () {
     const chat = 'chat-lighthouse';
 
-    test('an account change closes the view and refuses its shortcuts', () async {
-      final computer = ComputerRpcService(container);
-      addTearDown(computer.dispose);
-      final view = await computer.open(
-        const ComputerOpen(chatId: chat, surface: ComputerSurfaceKind.desktop),
-      );
-      check(view.state).equals(ComputerViewState.live);
-      await computer.shortcut(
-        ComputerShortcut(handle: view.handle!, key: 'Ctrl+S'),
-      );
-      check(server.shortcuts).length.equals(1);
+    test(
+      'an account change closes the view and refuses its shortcuts',
+      () async {
+        final computer = ComputerRpcService(container);
+        addTearDown(computer.dispose);
+        final view = await computer.open(
+          const ComputerOpen(
+            chatId: chat,
+            surface: ComputerSurfaceKind.desktop,
+          ),
+        );
+        check(view.state).equals(ComputerViewState.live);
+        await computer.shortcut(
+          ComputerShortcut(handle: view.handle!, key: 'Ctrl+S'),
+        );
+        check(server.shortcuts).length.equals(1);
 
-      switchAccount();
+        switchAccount();
 
-      await check(
-        computer.shortcut(ComputerShortcut(handle: view.handle!, key: 'Ctrl+S')),
-      ).throws<RpcError>();
-      check(server.shortcuts).length.equals(1);
-      // The relay is gone with the view: its address takes no viewer.
-      await check(
-        WebSocket.connect(
-          view.streamUrl!,
-          headers: <String, String>{'origin': 'http://127.0.0.1'},
-        ),
-      ).throws<Object>();
-    });
+        await check(
+          computer.shortcut(
+            ComputerShortcut(handle: view.handle!, key: 'Ctrl+S'),
+          ),
+        ).throws<RpcError>();
+        check(server.shortcuts).length.equals(1);
+        // The relay is gone with the view: a viewer that comes to its address
+        // is told the view ended, and reaches nothing.
+        check(await _endedFor(view)).isTrue();
+      },
+    );
 
     test('an open that the account change overtakes makes no view', () async {
       final computer = ComputerRpcService(container);
@@ -607,9 +619,9 @@ void main() {
       switchAccount();
       hold.complete();
       await check(open).throws<RpcError>(
-        (e) => e.has((e) => e.code, 'code').equals(
-          ConduitErrorCodes.sessionExpired,
-        ),
+        (e) => e
+            .has((e) => e.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
       );
     });
 
@@ -630,9 +642,9 @@ void main() {
       switchAccount(next);
       hold.complete();
       await check(open).throws<RpcError>(
-        (e) => e.has((e) => e.code, 'code').equals(
-          ConduitErrorCodes.sessionExpired,
-        ),
+        (e) => e
+            .has((e) => e.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
       );
       check(server.writes).isEmpty();
     });
@@ -911,4 +923,20 @@ Future<(WebSocketChannel, Future<int?>)> _windowPair() async {
     onDone: () => closed.complete(viewer.closeCode),
   );
   return (await daemonSide.future, closed.future);
+}
+
+/// Whether a viewer that comes to [view]'s address is told the view has
+/// ended ([ComputerSocketRelay.endedCloseCode]), as a relay closed with its
+/// view answers one for a while, or is refused outright.
+Future<bool> _endedFor(ComputerView view) async {
+  try {
+    final socket = await WebSocket.connect(
+      view.streamUrl!,
+      headers: <String, String>{'origin': 'http://127.0.0.1'},
+    );
+    await socket.drain<void>().catchError((Object _) {});
+    return socket.closeCode == ComputerSocketRelay.endedCloseCode;
+  } on Object {
+    return true;
+  }
 }

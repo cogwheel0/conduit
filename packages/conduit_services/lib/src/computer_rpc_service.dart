@@ -53,7 +53,8 @@ final class _View {
 
   Future<void> close() async {
     heartbeat?.cancel();
-    await relay.close();
+    // Its window may still be loading its page: told the view ended.
+    await relay.close(answerLate: true);
   }
 }
 

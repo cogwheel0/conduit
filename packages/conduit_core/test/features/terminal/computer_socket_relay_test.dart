@@ -237,7 +237,7 @@ void main() {
     // A view ended before the viewer page opened its socket (Computer turned
     // off as the Mac's window was loading it).
     final ended = relay.streamUri;
-    await relay.close();
+    await relay.close(answerLate: true);
     final socket = await connect(ended);
     await socket.drain<void>().catchError((Object _) {});
     expect(socket.closeCode, ComputerSocketRelay.endedCloseCode);
@@ -278,12 +278,7 @@ void main() {
       final oldUri = relay.streamUri;
       await relay.close();
       expect(await frames.moveNext(), isFalse);
-      // A viewer coming back is told its view ended, and reaches nothing.
-      final asked = requests.length;
-      final back = await connect(oldUri);
-      await back.drain<void>().catchError((Object _) {});
-      expect(back.closeCode, ComputerSocketRelay.endedCloseCode);
-      expect(requests, hasLength(asked));
+      await expectLater(connect(oldUri), throwsA(isA<SocketException>()));
       relay = await start(cookies: {});
       final next = await connect(relay.streamUri);
       next.add('new viewer');

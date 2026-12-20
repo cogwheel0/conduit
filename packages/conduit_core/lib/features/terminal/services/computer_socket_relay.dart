@@ -31,9 +31,10 @@ final class ComputerSocketRelay {
   /// (`lostDelayMs` in `tool/computer_viewer/protocol.js`).
   static const endedCloseCode = 4000;
 
-  /// How long a closed relay still answers its viewer, to tell one that
-  /// comes only now (a page still loading when its view ended) that the
-  /// view has ended. The viewer page retries after 1, 2, 4 and 8 seconds.
+  /// How long a relay closed with `answerLate` still answers its viewer, to
+  /// tell one that comes only now (a page still loading when its view
+  /// ended) that the view has ended. The viewer page retries after 1, 2, 4
+  /// and 8 seconds.
   static const endedGrace = Duration(seconds: 30);
   bool _closed = false;
   int _active = 0;
@@ -302,7 +303,11 @@ final class ComputerSocketRelay {
   }
 
   /// Releases this viewer’s listener, sockets and pending native connections.
-  Future<void> close() async {
+  ///
+  /// With [answerLate], for a view ended while its viewer may not have come
+  /// yet (conduitd's, which a window loads after it is published), the
+  /// listener goes only after [endedGrace].
+  Future<void> close({bool answerLate = false}) async {
     if (_closed) return;
     _closed = true;
     for (final socket in _sockets.toList()) {
@@ -312,6 +317,10 @@ final class ComputerSocketRelay {
     }
     for (final client in _clients.toList()) {
       client.close(force: true);
+    }
+    if (!answerLate) {
+      await _server.close(force: true);
+      return;
     }
     // Still answers, for [endedGrace], a viewer that comes only now; never
     // with anything of the machine's.
