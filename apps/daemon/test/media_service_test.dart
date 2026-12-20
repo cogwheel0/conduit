@@ -78,6 +78,21 @@ void main() {
     expect(headers.value(HttpHeaders.acceptHeader), startsWith('image/'));
   });
 
+  // A host may install its own client before the process-wide Tailscale
+  // one, which wraps it: media's clients are made through it too.
+  test('a client made under the process-wide Tailscale overrides keeps what '
+      'they wrap', () async {
+    pages['/tide.png'] = (r) => serve(r, _png, 'image/png');
+    final wrapped = _CountingOverrides();
+    final got = await HttpOverrides.runWithHttpOverrides(() async {
+      final media = MediaService(ownServer: own);
+      addTearDown(media.close);
+      return media.fetch(at('/tide.png'), MediaKind.image);
+    }, TailscaleHttpOverrides(previous: wrapped));
+    expect(got.bytes, _png);
+    expect(wrapped.made, 1);
+  });
+
   test('a type the site gets wrong is read from the bytes; a page that is '
       'not a picture is refused', () async {
     pages['/mislabelled'] = (r) => serve(r, _png, 'application/octet-stream');
@@ -884,13 +899,10 @@ void main() {
           },
         );
         Object? failure;
-        HttpOverrides.runZoned(
-          () => media
-              .fetch('http://pictures.example.org/tide.png', MediaKind.image)
-              .then<void>((_) {}, onError: (Object e) => failure = e),
-          createHttpClient: TailscaleHttpOverrides(router: tailscale)
-              .createHttpClient,
-        );
+        // With no client waiting process-wide: media waits by itself.
+        media
+            .fetch('http://pictures.example.org/tide.png', MediaKind.image)
+            .then<void>((_) {}, onError: (Object e) => failure = e);
         time.elapse(const Duration(seconds: 9));
         expect(looked, isEmpty);
         time.elapse(const Duration(seconds: 2));
@@ -984,6 +996,17 @@ Future<InternetAddress?> _lanAddress() async {
 
 Matcher _failure(MediaFailure failure) =>
     isA<MediaFetchException>().having((e) => e.failure, 'failure', failure);
+
+/// Makes plain clients, counting them.
+final class _CountingOverrides extends HttpOverrides {
+  int made = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    made++;
+    return super.createHttpClient(context);
+  }
+}
 
 /// The fetch's time limit, fired by the test instead of a clock.
 final class _Deadline implements Timer {
