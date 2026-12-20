@@ -355,7 +355,7 @@ final class TailscaleRouter {
     final decision = decide(uri, explicitOverride: explicitOverride);
     switch (decision) {
       case TailscaleProxyRoute():
-        witnessedThrough();
+        witnessedThrough(uri);
         return decision.findProxyDirective;
       case TailscaleRefusedRoute(:final reason, :final pending, :final always):
         // dart:io fails the request with this before it opens a connection
@@ -370,7 +370,7 @@ final class TailscaleRouter {
           ),
         );
       case TailscaleDirectRoute():
-        witnessedThrough();
+        witnessedThrough(uri);
         return HttpClient.findProxyFromEnvironment(
           uri,
           environment: environment,
