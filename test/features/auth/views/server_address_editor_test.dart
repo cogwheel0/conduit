@@ -16,7 +16,9 @@ import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -59,6 +61,8 @@ void main() {
       overrides: [
         optimizedStorageServiceProvider.overrideWithValue(storage),
         openWebUiRouteResolverProvider.overrideWith(_Routes.new),
+        // A build with the library, so Always can be chosen.
+        tailscaleRuntimePortProvider.overrideWithValue(_TailscaleInBuild()),
       ],
     );
   });
@@ -185,6 +189,10 @@ void main() {
       ),
     );
     await tester.tap(find.text('Advanced Settings'));
+    await tester.pumpAndSettle();
+    // With the library, the device picker's row puts the routing control
+    // under the page's bottom bar until it is scrolled to.
+    await tester.ensureVisible(find.text('Always'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Always'));
     read.complete();
@@ -545,6 +553,29 @@ final class _Routes extends OpenWebUiRouteResolver {
 
   @override
   Future<void> resolve({String reason = 'manual'}) async => reasons.add(reason);
+}
+
+final class _TailscaleInBuild implements TailscaleRuntimePort {
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Stream<TailscaleRuntimeEvent> get events => const Stream.empty();
+
+  @override
+  Future<void> start(TailscaleStartParams params) async {}
+
+  @override
+  Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void dispose() {}
 }
 
 class _RealHttpOverrides extends HttpOverrides {}

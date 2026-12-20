@@ -129,7 +129,10 @@ void main() {
               (it) => it.code,
               'code',
             ).equals(ConduitErrorCodes.tailscaleNotConnected)
-            ..has((it) => it.args, 'args').deepEquals({'reason': 'needsLogin'}),
+            ..has(
+              (it) => it.args,
+              'args',
+            ).deepEquals({'reason': 'needsLogin', 'routing': 'always'}),
         );
       });
     }

@@ -50,6 +50,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
 };
+use crate::views::words::{apple_error_text, refused_block};
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
 /// reveal: a little longer than TextView keeps a reveal it cannot show.
@@ -415,7 +416,7 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
         Some("tetherBusy") => Some(l10n.tether_relay_busy()),
-        Some(t) => apple_error_text(t, l10n),
+        Some(t) => refused_block(t, l10n).or_else(|| apple_error_text(t, l10n)),
         None => None,
     };
     typed.unwrap_or_else(|| {
@@ -424,36 +425,6 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
             .clone()
             .filter(|e| !e.trim().is_empty())
             .unwrap_or_else(|| l10n.desktop_something_went_wrong())
-    })
-}
-
-/// Apple's on-device engine's failure (the daemon's `appleFailure.*` and
-/// `appleUnavailable.*` types) in this language; None for another type,
-/// whose block keeps the words it came with.
-pub fn apple_error_text(kind: &str, l10n: &L10n) -> Option<String> {
-    Some(match kind {
-        "appleUnavailable.systemTooOld" => l10n.desktop_apple_error_system_too_old(),
-        "appleUnavailable.deviceNotEligible" => l10n.desktop_apple_mac_not_eligible(),
-        "appleUnavailable.appleIntelligenceNotEnabled" => {
-            l10n.desktop_apple_error_intelligence_off()
-        }
-        "appleUnavailable.modelNotReady" => l10n.desktop_apple_error_model_not_ready(),
-        "appleUnavailable.notOffered" => l10n.desktop_apple_error_pcc_not_offered(),
-        "appleUnavailable.other" => l10n.desktop_apple_error_unavailable(),
-        "appleFailure.contextExceeded" => l10n.desktop_apple_error_context_exceeded(),
-        "appleFailure.notReady" => l10n.desktop_apple_error_not_ready(),
-        "appleFailure.guardrail" => l10n.desktop_apple_error_guardrail(),
-        "appleFailure.refusal" => l10n.desktop_apple_error_refusal(),
-        "appleFailure.unsupported" => l10n.desktop_apple_error_unsupported(),
-        "appleFailure.decoding" => l10n.desktop_apple_error_decoding(),
-        "appleFailure.busy" => l10n.desktop_apple_error_busy(),
-        "appleFailure.timedOut" => l10n.desktop_apple_error_timed_out(),
-        "appleFailure.invalidRequest" => l10n.desktop_apple_error_invalid_request(),
-        "appleFailure.invalidSchema" => l10n.desktop_apple_error_invalid_schema(),
-        "appleFailure.invalidToolSchema" => l10n.desktop_apple_error_invalid_tool_schema(),
-        "appleFailure.invalidStream" => l10n.desktop_apple_error_invalid_stream(),
-        "appleFailure.failed" => l10n.desktop_apple_error_failed(),
-        _ => return None,
     })
 }
 

@@ -170,6 +170,30 @@ void main() {
     // A redirect can land on a server saved as Always.
     check(fromPublic.matchDomains).contains('ai.internal.lan');
 
+    // Always wins over this device and the control server: such a server
+    // is matched, not excluded.
+    TailscaleRouter.instance.setServerOverrides([
+      (
+        url: 'https://headscale.example.com',
+        routing: ServerTailscaleRouting.always,
+      ),
+      (url: 'http://localhost:8080', routing: ServerTailscaleRouting.always),
+    ]);
+    final always = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'https://chat.example.com'),
+    );
+    check(always.matchDomains)
+      ..contains('headscale.example.com')
+      ..contains('localhost');
+    check(always.excludedDomains)
+      ..not((it) => it.contains('headscale.example.com'))
+      ..not((it) => it.contains('localhost'))
+      ..contains('127.0.0.1');
+    TailscaleRouter.instance.setServerOverrides([
+      (url: 'https://lab.demo.ts.net', routing: ServerTailscaleRouting.never),
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ]);
+
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();
     expect(snapshots, isNotEmpty);

@@ -6,7 +6,10 @@ import 'dart:convert';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kHeldReplyUnresolvedMessage;
+    show
+        kHeldReplyUnresolvedMessage,
+        kTailscaleNotConnectedMessage,
+        kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
     show parseOpenWebUIStructuredOutput;
 import 'package:conduit_core/services/structured_output_renderer.dart'
@@ -1014,6 +1017,21 @@ void main() {
       final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
       expect(error.type, 'directToolsUnsupported');
       expect(error.error, 'HTTP 400: model does not support tools');
+    });
+
+    // #1860: a server set to Always that Tailscale could not reach: the
+    // core keeps the words in English; each window says them its way.
+    test('a reply refused for a server set to Always says so', () {
+      for (final (text, type) in [
+        (kTailscaleNotConnectedMessage, 'tailscaleAlwaysNotConnected'),
+        (kTailscaleNotInBuildMessage, 'tailscaleAlwaysNotInBuild'),
+      ]) {
+        final dtos = MessageBlocks().forMessage(
+          answer(content: '').copyWith(error: ChatMessageError(content: text)),
+        );
+        final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
+        expect(error.type, type);
+      }
     });
 
     test('a held reply a polling-only server may still write says so', () {

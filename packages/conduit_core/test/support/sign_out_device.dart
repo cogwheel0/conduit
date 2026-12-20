@@ -417,6 +417,10 @@ final class SignOutServer {
   /// Each sign-out request: where it went, its bearer, and its Cookie.
   final requests = <({String url, String? token, String? cookie})>[];
   Object? failure;
+
+  /// What asking who a token belongs to fails with, if anything: its
+  /// request fails as the client's transport does with it.
+  Object? userFailure;
   Completer<Completer<void>>? _next;
 
   /// The answer of the next sign-out call after the first, once asked.
@@ -461,6 +465,12 @@ final class _Api extends ApiService {
     String? candidateAuthToken,
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    if (_server.userFailure case final error?) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/api/v1/auths/'),
+        error: error,
+      );
+    }
     final user = userOf(candidateAuthToken ?? authToken);
     if (user == null) throw StateError('unknown token');
     return user;
@@ -594,6 +604,10 @@ final class _ServerTransport implements HttpClientAdapter {
   ) async {
     final bearer = options.headers['Authorization'] as String?;
     _server.endpoints.add('${options.method} ${options.uri.path}');
+    if (_server.userFailure case final error?
+        when options.uri.path.endsWith('/api/v1/auths/')) {
+      throw error;
+    }
     await _server.signOut(
       bearer?.replaceFirst('Bearer ', ''),
       url: options.uri.origin,

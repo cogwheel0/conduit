@@ -8,6 +8,8 @@ import 'package:conduit_core/features/direct_connections/providers/apple_pcc_pro
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleControllerProvider;
 import 'package:conduit_core/features/web_search/web_search.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -182,6 +184,9 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
   final Map<String, String> _notices = {};
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
+
+  bool get _tailscaleInBuild =>
+      _ref.read(tailscaleControllerProvider).status.nativeAvailable;
 
   DirectSettingsView get _view => DirectSettingsView.read(_ref.read);
 
@@ -465,6 +470,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
             l10n,
             editorKey: key,
             form: editor.form,
+            tailscaleInBuild: _tailscaleInBuild,
           ),
           buildDirectConnectionHeaderPage(l10n, editorKey: key),
         ])
@@ -497,6 +503,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         l10n,
         editorKey: key,
         form: editor.form,
+        tailscaleInBuild: _tailscaleInBuild,
       ),
       detailSheets: [
         if (registerChildren ||

@@ -1191,7 +1191,7 @@ void main() {
     final listerAsked = config.watch = Completer<void>();
     final rerouting = module.handleChange(
       _row('tailscale-routing', _work),
-      ServerTailscaleRouting.always.storageValue,
+      ServerTailscaleRouting.never.storageValue,
       _l10n,
     );
     // The live renewal holds the token until the new route's client asks.

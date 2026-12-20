@@ -10,9 +10,15 @@ RpcError? tailscaleRefusalRpcError(Object? error) {
   return refusal == null ? null : _wire(refusal);
 }
 
+/// `routing: always` says the refused server is set to Always use Tailscale,
+/// which is when a window says so; a tailnet address set to Automatic, or
+/// the saved servers unread, keep the usual connection wording.
 RpcError _wire(TailscaleRouteRefused refusal) => RpcError(
   code: ConduitErrorCodes.tailscaleNotConnected,
-  args: <String, String>{'reason': refusal.reason.name},
+  args: <String, String>{
+    'reason': refusal.reason.name,
+    if (refusal.always) 'routing': 'always',
+  },
   debugMessage: refusal.toString(),
   retryable: true,
 );

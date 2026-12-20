@@ -6,6 +6,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sy
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:path_provider/path_provider.dart';
 import 'platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -393,7 +394,12 @@ void main() {
         NativeChatPage.instance.attach();
       }
 
+      // A read Tailscale refused is not retried for some 42 s before it
+      // says so: it is read again when Tailscale lets it go (#1860).
+      final refusedReads = TailscaleRefusedReads();
       final providerContainer = ProviderContainer(
+        retry: retryUnlessTailscaleRefused,
+        observers: [refusedReads],
         overrides: [
           // Host ports. `lib/core` declares these without a value so it
           // stays free of Flutter plugins; each host binds its own.
@@ -686,6 +692,7 @@ void main() {
           ),
         ],
       );
+      refusedReads.readAgainIn(providerContainer);
       // CarPlay can cold-launch Conduit without a visible Flutter scene, so
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);
