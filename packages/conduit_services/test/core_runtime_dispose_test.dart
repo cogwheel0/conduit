@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatDatabaseProvider;
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -20,6 +22,23 @@ import 'support/core.dart';
 /// dispose returns: nothing may write the account database after that, and
 /// a server that does not answer must not hold it up.
 void main() {
+  // A request naming no routing waits while the saved servers load (#1864):
+  // a runtime gone before they arrived must not leave the process's router
+  // waiting for lists nobody will read.
+  test('dispose while the saved servers load leaves no request waiting for '
+      'them', () async {
+    final temporary = Directory.systemTemp.createTempSync('router_hold');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    runtime.container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+    expect(TailscaleRouter.instance.serversRead, isFalse);
+
+    await runtime.dispose();
+
+    expect(TailscaleRouter.instance.serversRead, isTrue);
+  });
+
   test('dispose cuts off a LibreChat refresh the server holds, and nothing '
       'writes the account database after it', () async {
     final bench = await _Bench.start();
