@@ -55,7 +55,7 @@ void main() {
     check(endedBy(401, contentType: 'text/html')).isNull();
   });
 
-  group('a refresh whose answer was lost', () {
+  group('a refresh token\'s renewal', () {
     late FakeOpenWebUiSessions server;
     late ApiService api;
     late OpenWebUiSessionRenewer renewer;
@@ -97,8 +97,9 @@ void main() {
       ).throws<Object>();
     }
 
-    test('is sent again with its request by whichever account holds its '
-        'refresh token now, as after a merge of two accounts', () async {
+    test('whose answer was lost is sent again with its request by whichever '
+        'account holds its refresh token now, as after a merge of two '
+        'accounts', () async {
       final session = await opened();
       await lostAnswer('a', session);
 
@@ -111,8 +112,8 @@ void main() {
       check(server.sessionLive(session.sessionId)).isTrue();
     });
 
-    test('keeps its request when an earlier refresh token of the account is '
-        'done with meanwhile', () async {
+    test('whose answer was lost keeps its request when an earlier refresh '
+        'token of the account is done with meanwhile', () async {
       final earlier = await opened();
       final session = await opened();
       await lostAnswer('a', session);
@@ -123,6 +124,30 @@ void main() {
       check(server.refreshes[1].requestId)
           .isNotNull()
           .equals(server.refreshes[0].requestId!);
+      check(server.sessionLive(session.sessionId)).isTrue();
+    });
+
+    test('not yet saved by its caller is what a second asker of its spent '
+        'token gets, even once its request is cleared: never a second '
+        'spend, which the server takes for a replay', () async {
+      final session = await opened();
+      server.expireAccessTokens();
+      final first = await renewer.renew(
+        accountId: 'a',
+        api: api,
+        session: session,
+      );
+      // The first caller saved it; its commit is not finished.
+      await renewer.saved('a', spent: session.refreshToken);
+
+      final second = await renewer.renew(
+        accountId: 'a',
+        api: api,
+        session: session,
+      );
+
+      check(second.token).equals(first.token);
+      check(server.refreshes).length.equals(1);
       check(server.sessionLive(session.sessionId)).isTrue();
     });
   });

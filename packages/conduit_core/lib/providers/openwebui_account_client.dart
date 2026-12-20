@@ -152,12 +152,14 @@ Future<String?> renewVaultedOpenWebUiSession(
     serverConfig: config,
     workerManager: ref.read(workerManagerProvider),
   );
+  var renewing = false;
   try {
     final renewal = await renewer.renew(
       accountId: accountId,
       api: api,
       session: session,
     );
+    renewing = true;
     final saved = await storage.replaceVaultedSessionIfCurrent(
       accountId,
       expectedToken: vaulted.token,
@@ -179,6 +181,7 @@ Future<String?> renewVaultedOpenWebUiSession(
     await renewer.saved(accountId, spent: session.refreshToken);
     return renewal.token;
   } finally {
+    if (renewing) renewer.release(session.refreshToken);
     api.dispose();
   }
 }

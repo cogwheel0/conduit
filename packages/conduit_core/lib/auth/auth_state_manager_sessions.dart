@@ -73,28 +73,35 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       api: api,
       session: session,
     );
-    _acceptFreshlyIssuedServerToken(renewal.token, source: 'session-renewal');
-    final user = await _validateIssuedToken(api, renewal.token);
-    if (user.id != session.userId) {
-      throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
+    try {
+      _acceptFreshlyIssuedServerToken(
+        renewal.token,
+        source: 'session-renewal',
+      );
+      final user = await _validateIssuedToken(api, renewal.token);
+      if (user.id != session.userId) {
+        throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
+      }
+      final committed = await _commitSilentLoginResult(
+        storage: storage,
+        ownership: ownership,
+        token: renewal.token,
+        user: user,
+        expectedSavedCredentials: saved,
+        rememberedCredentials: renewal.session.credentials(
+          serverId: accountId,
+          username: saved['username'] ?? user.email,
+        ),
+        canCommit: canCommit,
+        claimCommit: claimCommit,
+      );
+      if (committed) {
+        await renewer.saved(accountId, spent: session.refreshToken);
+      }
+      return committed;
+    } finally {
+      renewer.release(session.refreshToken);
     }
-    final committed = await _commitSilentLoginResult(
-      storage: storage,
-      ownership: ownership,
-      token: renewal.token,
-      user: user,
-      expectedSavedCredentials: saved,
-      rememberedCredentials: renewal.session.credentials(
-        serverId: accountId,
-        username: saved['username'] ?? user.email,
-      ),
-      canCommit: canCommit,
-      claimCommit: claimCommit,
-    );
-    if (committed) {
-      await renewer.saved(accountId, spent: session.refreshToken);
-    }
-    return committed;
   }
 
   /// Whether the stored [token] opens the account at start without waiting

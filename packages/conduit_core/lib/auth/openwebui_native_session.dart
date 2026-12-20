@@ -278,8 +278,13 @@ class OpenWebUiSessionRenewer {
   final OpenWebUiSessionRequests _requests;
   final String Function() _newRequestId;
 
-  /// Renewals in flight, by the refresh token they spend.
+  /// Renewals by the refresh token they spend: in flight, or answered and
+  /// not yet released by every caller ([release]). Until then an asker of
+  /// that token gets this renewal, never a second spend of it.
   final Map<String, Future<OpenWebUiRenewal>> _running = {};
+
+  /// Callers of each renewal in [_running] that have not released it.
+  final Map<String, int> _holders = {};
 
   /// Sessions the server ended, by the refresh token it refused.
   final Map<String, OpenWebUiSessionEnded> _ended = {};
@@ -303,7 +308,10 @@ class OpenWebUiSessionRenewer {
     final ended = _ended[spent];
     if (ended != null) return Future.error(ended);
     final running = _running[spent];
-    if (running != null) return running;
+    if (running != null) {
+      _holders[spent] = (_holders[spent] ?? 0) + 1;
+      return running;
+    }
     // Running, for a hold to wait for, only once past any hold: one waiting
     // for a hold is not what a later hold waits for (each would wait on the
     // other).
@@ -322,9 +330,31 @@ class OpenWebUiSessionRenewer {
       return work;
     });
     _running[spent] = renewal;
-    return renewal.whenComplete(() {
-      _running.remove(spent);
-    });
+    _holders[spent] = 1;
+    // A failed renewal is not kept: the next asker sends the saved request.
+    renewal.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {
+        if (identical(_running[spent], renewal)) {
+          _running.remove(spent);
+          _holders.remove(spent);
+        }
+      },
+    ).ignore();
+    return renewal;
+  }
+
+  /// Each caller of [renew] calls this once it has saved the rotation of
+  /// [spent] ([saved] first), or given up on saving it: the renewal goes
+  /// once every caller has.
+  void release(String spent) {
+    final left = (_holders[spent] ?? 0) - 1;
+    if (left > 0) {
+      _holders[spent] = left;
+      return;
+    }
+    _holders.remove(spent);
+    _running.remove(spent);
   }
 
   Future<void> _afterHold(String accountId) async {

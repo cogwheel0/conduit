@@ -141,7 +141,57 @@ void _renewalTests() {
             .read(openWebUiAccountStorageIsolationProvider.notifier)
             .settled;
       }
+      // The durable record alone: not the block this process keeps.
+      HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
       check(trusted(atLaunch)).isFalse();
+    });
+
+    test('a Hermes proof the build before kept under the token is found by '
+        'the session once the account opens', () async {
+      HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+      addTearDown(HermesMixedSessionBindingTrustStore.debugResetRuntimeState);
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+      addTearDown(PreferencesStore.debugReset);
+      final token = _sessionToken(_userA, 'session-a', 1);
+      final marker = openWebUiAccountOwnerMarker(
+        token: token,
+        userId: _userA.id,
+      )!;
+      String identity(String key) =>
+          HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+            serverId: _server.id,
+            userId: _userA.id,
+            tokenFingerprint: key,
+          );
+      final proof = (
+        conversationId: 'account-a-chat',
+        assistantMessageId: 'assistant-a',
+        sessionId: 'hermes-session-a',
+        connectionIdentity: 'connection-a',
+      );
+      await HermesMixedSessionBindingTrustStore.remember(
+        storageAccountIdentity: identity(marker.tokenFingerprint),
+        conversationId: proof.conversationId,
+        assistantMessageId: proof.assistantMessageId,
+        sessionId: proof.sessionId,
+        connectionIdentity: proof.connectionIdentity,
+      );
+      HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+
+      await _harness(initialAuth: _authenticated(token, _userA));
+
+      check(
+        HermesMixedSessionBindingTrustStore.trusts(
+          storageAccountIdentity: identity(
+            openWebUiAccountOwnerProofKey(marker),
+          ),
+          conversationId: proof.conversationId,
+          assistantMessageId: proof.assistantMessageId,
+          sessionId: proof.sessionId,
+          connectionIdentity: proof.connectionIdentity,
+        ),
+      ).isTrue();
     });
 
     test('a renewal while the account is open keeps it open, its chats and '
