@@ -157,8 +157,10 @@ final class TailscaleRouter {
       final originKey = _originKey(uri);
       _savedOrigins.add(originKey);
       if (entry.routing == ServerTailscaleRouting.auto) continue;
-      // When connections saved for one origin disagree, Direct only wins.
-      if (_originOverrides[originKey] != ServerTailscaleRouting.never) {
+      // When connections saved for one origin disagree, Always wins
+      // (#1860): a request naming no routing never reaches an Always server
+      // over the ordinary network. A connection's own requests name theirs.
+      if (_originOverrides[originKey] != ServerTailscaleRouting.always) {
         _originOverrides[originKey] = entry.routing;
       }
       // Web view rules name hosts, not ports: on a host shared by an
