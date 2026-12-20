@@ -164,6 +164,8 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         final session = _start(userId, body['name'] as String);
         return _json(_credentials(session));
       case ('POST', '/api/v1/auths/sessions/refresh') when native:
+        if (!refreshAsked.isCompleted) refreshAsked.complete();
+        await holdRefresh?.future;
         if (proxyPageOnRefresh) {
           return ResponseBody.fromString(
             '<html><body>Sign in to the proxy</body></html>',
@@ -179,8 +181,6 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
             reason: 'offline',
           );
         }
-        if (!refreshAsked.isCompleted) refreshAsked.complete();
-        await holdRefresh?.future;
         return _refresh(options, body);
       case ('DELETE', final p) when native && p.startsWith('/api/v1/auths/sessions/'):
         if (_authorized(bearer) == null) return _detail(401, 'Not authenticated');

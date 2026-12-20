@@ -1759,40 +1759,7 @@ class AuthStateManager extends _$AuthStateManager {
   /// session. A failure changes nothing: the session is good for now, and a
   /// request it fails on renews it then. A session that already expired is
   /// not good for now, so it is renewed as one the server refused.
-  Future<void> renewBrowserSessionIfExpiring() async {
-    final current = _current;
-    final token = current.token;
-    if (!current.isAuthenticated ||
-        token == null ||
-        !browserSessionNeedsRenewal(token)) {
-      return;
-    }
-    // Only a browser sign-in with its session renews here. Any other sign-in
-    // is left for the server to judge: the device clock is no refusal. A
-    // sign-in begun while that is read owns what comes next.
-    final revision = _authAttemptRevision;
-    if (!await _canRenewBrowserSignIn() ||
-        !ref.mounted ||
-        _current.token != token ||
-        _authAttemptRevision != revision) {
-      return;
-    }
-    // An Open WebUI session this app keeps is renewed ahead of time only:
-    // the server alone says its token was refused.
-    final saved = await _savedBrowserSignIn(
-      ref.read(optimizedStorageServiceProvider),
-    );
-    if (!ref.mounted || _current.token != token) return;
-    final appSession = saved?['authType'] == AuthTypes.openWebUiSession;
-    try {
-      await _renewBrowserSessionInBackground(
-        token,
-        rejected: !appSession && browserSessionExpired(token),
-      );
-    } catch (error) {
-      _logAuthenticationFailure('session-early-renewal-failed', error);
-    }
-  }
+  Future<void> renewBrowserSessionIfExpiring() => _renewIfExpiring();
 
   /// Who a browser sign-in for [accountId] signs in as: the registry server
   /// it is on and that server's browser sign-in settings, and what to ask the

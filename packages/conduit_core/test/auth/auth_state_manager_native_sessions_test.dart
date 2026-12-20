@@ -566,6 +566,137 @@ void main() {
       check(server.sessionLive(sid)).isTrue();
     });
 
+    for (final (step, atRefresh) in [
+      ('refresh', true),
+      ('token check', false),
+    ]) {
+      test('a renewal of A whose $step meets a sign-in proxy\'s page after the '
+          'user switched to B leaves B as it is', () async {
+        const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+        server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+        final process = await signedIn();
+        check(await process.auth.selectUnauthenticatedServerConfig(other)).isTrue();
+        await process.container.read(activeServerProvider.future);
+        check(
+          await process.auth.login(
+            'b@example.test',
+            'invented-b',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        check(await process.auth.switchToAccount(account.id)).isTrue();
+        await process.settled();
+        server.holdRefresh = Completer<void>();
+        final renewingA = withClock(
+          Clock.fixed(clock.now().add(const Duration(minutes: 14))),
+          process.auth.renewBrowserSessionIfExpiring,
+        );
+        await server.refreshAsked.future;
+
+        check(await process.auth.switchToAccount(other.id)).isTrue();
+        final onB = await process.settled();
+        final seen = <AuthStatus>[];
+        final watching = process.container.listen<AsyncValue<AuthState>>(
+          authStateManagerProvider,
+          (_, next) {
+            if (next.value case final state?) seen.add(state.status);
+          },
+        );
+        addTearDown(watching.close);
+        if (atRefresh) {
+          server.proxyPageOnRefresh = true;
+        } else {
+          server.proxyPageOnUserChecks = true;
+        }
+        server.holdRefresh!.complete();
+        await renewingA;
+        await pumpEventQueue();
+
+        check(seen).not((it) => it.contains(AuthStatus.error));
+        check(process.current.status).equals(onB.status);
+        check(process.current.token).equals(onB.token);
+        check(sessionOf(onB.token)).isNotNull();
+      });
+    }
+
+    test('a sign-in begun while coming back to the app reads the saved '
+        'sign-in is never superseded by the renewal that read was for',
+        () async {
+      final process = await signedIn();
+      final later = clock.now().add(const Duration(minutes: 14));
+      final first = device.secure.gate('user_credentials_v2');
+      final renewing = withClock(
+        Clock.fixed(later),
+        process.auth.renewBrowserSessionIfExpiring,
+      );
+      await first.reached.future;
+      final second = device.secure.gate('user_credentials_v2');
+      first.release.complete();
+      await second.reached.future;
+
+      final signingIn = process.auth.login(
+        email,
+        password,
+        rememberCredentials: true,
+      );
+      await pumpEventQueue();
+      second.release.complete();
+      await renewing;
+
+      check(await signingIn).isTrue();
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.authenticated);
+      check(server.refreshes).isEmpty();
+    });
+
+    test('a sign-in begun while the old token is kept is never superseded '
+        'by a renewal of that token the server refused meanwhile', () async {
+      final process = await signedIn();
+      final kept = process.current.token!;
+
+      final signingIn = process.auth.login(
+        email,
+        password,
+        rememberCredentials: true,
+      );
+      final renewing = process.auth.renewOpenWebUiSession(kept);
+
+      check(await signingIn).isTrue();
+      await renewing;
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.authenticated);
+      check(server.refreshes).isEmpty();
+    });
+
+    test('a renewal that meets a sign-in proxy\'s page while the user signs '
+        'out never shows the proxy\'s need over the sign-out', () async {
+      final process = await signedIn();
+      server.holdRefresh = Completer<void>();
+      final renewing = withClock(
+        Clock.fixed(clock.now().add(const Duration(minutes: 14))),
+        process.auth.renewBrowserSessionIfExpiring,
+      );
+      await server.refreshAsked.future;
+      final seen = <AuthStatus>[];
+      final watching = process.container.listen<AsyncValue<AuthState>>(
+        authStateManagerProvider,
+        (_, next) {
+          if (next.value case final state?) seen.add(state.status);
+        },
+      );
+      addTearDown(watching.close);
+
+      final signingOut = process.auth.logout();
+      await pumpEventQueue();
+      server.proxyPageOnRefresh = true;
+      server.holdRefresh!.complete();
+      await renewing;
+      await signingOut;
+
+      check(seen).not((it) => it.contains(AuthStatus.error));
+      check(process.current.status).equals(AuthStatus.unauthenticated);
+    });
+
     test('offline when the token runs out, the account stays signed in, its '
         'session kept, and renews once the network is back', () async {
       final process = await signedIn();

@@ -76,10 +76,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         session: session,
       );
     } on DioException catch (error) {
-      // The refresh answered by a sign-in proxy's page: as below.
+      // The refresh answered by a sign-in proxy's page: as below. Shown only
+      // while this renewal still owns what the user sees.
       final response = error.response;
       if (response == null || !answeredWithWebPage(response.headers)) rethrow;
-      _publishAuthIssue();
+      if (_canCommitAuth(canCommit)) _publishAuthIssue();
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
       );
@@ -100,7 +101,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           proxyPageForNow: true,
         );
       } on BrowserSignInException catch (error) {
-        if (error.failure == BrowserSignInFailure.proxySignInRequired) {
+        if (error.failure == BrowserSignInFailure.proxySignInRequired &&
+            _canCommitAuth(canCommit)) {
           _publishAuthIssue();
         }
         rethrow;
@@ -127,6 +129,47 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       return committed;
     } finally {
       renewer.release(session.refreshToken);
+    }
+  }
+
+  /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
+  /// it waits on is followed by a check that nothing began meanwhile.
+  Future<void> _renewIfExpiring() async {
+    final current = _current;
+    final token = current.token;
+    if (!current.isAuthenticated ||
+        token == null ||
+        !browserSessionNeedsRenewal(token)) {
+      return;
+    }
+    // Only a browser sign-in with its session renews here. Any other sign-in
+    // is left for the server to judge: the device clock is no refusal. A
+    // sign-in begun while that is read owns what comes next.
+    final revision = _authAttemptRevision;
+    if (!await _canRenewBrowserSignIn() ||
+        !_ref.mounted ||
+        _current.token != token ||
+        _authAttemptRevision != revision) {
+      return;
+    }
+    // An Open WebUI session this app keeps is renewed ahead of time only:
+    // the server alone says its token was refused.
+    final saved = await _savedBrowserSignIn(
+      _ref.read(optimizedStorageServiceProvider),
+    );
+    if (!_ref.mounted ||
+        _current.token != token ||
+        _authAttemptRevision != revision) {
+      return;
+    }
+    final appSession = saved?['authType'] == AuthTypes.openWebUiSession;
+    try {
+      await _renewBrowserSessionInBackground(
+        token,
+        rejected: !appSession && browserSessionExpired(token),
+      );
+    } catch (error) {
+      _logAuthenticationFailure('session-early-renewal-failed', error);
     }
   }
 
@@ -209,7 +252,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         : null;
     final already = renewedFrom(_current.token);
     if (already != null) return already;
-    if (_current.token != staleToken) return null;
+    // A sign-in under way keeps the old token while it shows loading, and
+    // owns what comes next.
+    if (_current.token != staleToken ||
+        _current.isLoading ||
+        _current.status == AuthStatus.loading) {
+      return null;
+    }
     await _renewBrowserSessionInBackground(staleToken, rejected: true);
     return _ref.mounted ? renewedFrom(_current.token) : null;
   }
