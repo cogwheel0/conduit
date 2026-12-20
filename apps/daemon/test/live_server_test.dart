@@ -3307,9 +3307,11 @@ void main() {
           }
 
           expect(await next(), 'ready\r\n');
+          // The session its requests named (the page's scope, above).
           expect(fake.authFrames.single, <String, dynamic>{
             'type': 'auth',
             'token': fake.key,
+            'chat_id': 'sidebar-terminal',
           });
           window.sink.add(
             jsonEncode(<String, dynamic>{

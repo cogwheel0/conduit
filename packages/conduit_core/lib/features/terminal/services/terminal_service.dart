@@ -15,25 +15,39 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import '../models/terminal_models.dart';
 import 'terminal_port_preview.dart';
 
-/// The first frame on a terminal's socket: the credential, and for Open
-/// WebUI's own terminals the session the socket belongs to and the model a
+/// The session [server]'s requests name in `X-Session-Id` for
+/// [sessionScopeId], empty for none: for Open WebUI's own terminals a saved
+/// chat, or outside one a `local:` id Open WebUI reads as no chat
+/// ([terminalProxySessionId]); for a direct terminal the scope as it is.
+String terminalRequestSessionId(
+  TerminalServerInfo server,
+  String? sessionScopeId,
+) {
+  final scope = _stringValue(sessionScopeId);
+  if (scope.isEmpty) return '';
+  return server.isSystem ? terminalProxySessionId(scope) : scope;
+}
+
+/// The first frame on a terminal's socket: the credential, the session the
+/// socket belongs to, and for Open WebUI's own terminals the model a
 /// terminal made per model is used for.
 ///
-/// The session is the one the terminal's requests name in `X-Session-Id`
-/// ([terminalProxySessionId]): a saved chat, or outside one a `local:` id
-/// Open WebUI reads as no chat. Open WebUI hands it to the machine, and Open
-/// Terminal 0.19 finds a terminal by its user and that session, so a socket
-/// naming another reaches none and is closed.
+/// The session is the one the terminal's requests name
+/// ([terminalRequestSessionId]). Open Terminal 0.19 finds a terminal by its
+/// user and that session, from the socket's `X-Session-Id` (which Open
+/// WebUI sets from this frame) or else this frame's `chat_id` (a direct
+/// terminal's socket has no headers), so a socket naming another reaches
+/// none and is closed.
 Map<String, dynamic> buildTerminalWebSocketAuthPayload(
   TerminalServerInfo server, {
   required String token,
   required String sessionScopeId,
 }) {
-  final session = terminalProxySessionId(sessionScopeId);
+  final session = terminalRequestSessionId(server, sessionScopeId);
   return <String, dynamic>{
     'type': 'auth',
     'token': token,
-    if (server.isSystem && session.isNotEmpty) 'chat_id': session,
+    if (session.isNotEmpty) 'chat_id': session,
     if (server.isSystem) 'model_id': ?server.modelId,
   };
 }
@@ -1113,9 +1127,7 @@ class TerminalService {
     TerminalServerInfo server, {
     String? sessionScopeId,
   }) {
-    final scope = sessionScopeId == null
-        ? ''
-        : terminalProxySessionId(sessionScopeId);
+    final scope = terminalRequestSessionId(server, sessionScopeId);
     return {
       if (scope.isNotEmpty) 'X-Session-Id': scope,
       // Open WebUI answers 409 without it for a terminal made per model:
@@ -1154,15 +1166,6 @@ class TerminalService {
     );
   }
 
-  Map<String, dynamic> _sessionScopeHeaders(String? sessionScopeId) {
-    final headers = <String, dynamic>{};
-    final scopeId = _stringValue(sessionScopeId);
-    if (scopeId.isNotEmpty) {
-      headers['X-Session-Id'] = scopeId;
-    }
-    return headers;
-  }
-
   Map<String, dynamic> _directHeaders(
     TerminalServerInfo server,
     String? sessionScopeId,
@@ -1172,7 +1175,8 @@ class TerminalService {
     if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
-    headers.addAll(_sessionScopeHeaders(sessionScopeId));
+    final session = terminalRequestSessionId(server, sessionScopeId);
+    if (session.isNotEmpty) headers['X-Session-Id'] = session;
     return headers;
   }
 }

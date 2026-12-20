@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
@@ -152,19 +153,33 @@ void main() {
       ),
     ).deepEquals({'type': 'auth', 'token': 'token', 'chat_id': 'chat-1'});
 
-    // A terminal's socket names the session its requests name: Open
-    // Terminal 0.19 finds a terminal by its user and that session, so the
-    // terminal page's socket (no chat) reached none and was closed with
-    // 4004.
-    for (final scope in [
-      'chat-1',
-      'sidebar-terminal',
-      'local:draft',
-      'temporary:socket',
-      'channel:team',
+    // A terminal's socket names the session its requests name in
+    // `X-Session-Id`: Open Terminal 0.19 finds a terminal by its user and
+    // that session (from the socket's own header, else its first frame's
+    // `chat_id`), and closes a socket naming another with 4004. Open
+    // WebUI's own terminals name a scope outside a saved chat as a `local:`
+    // id; a direct terminal's requests carry the scope as it is, and its
+    // socket, opened without headers, names it in the frame.
+    final direct = TerminalServerInfo(
+      kind: TerminalServerKind.direct,
+      selectionId: 'https://pocket.example.test',
+      baseUrl: Uri.parse('https://pocket.example.test'),
+      apiKey: 'pocket-key',
+    );
+    for (final (scope, system, directSession) in [
+      ('chat-1', 'chat-1', 'chat-1'),
+      ('sidebar-terminal', 'local:sidebar-terminal', 'sidebar-terminal'),
+      ('local:draft', 'local:draft', 'local:draft'),
+      ('temporary:socket', 'temporary:socket', 'temporary:socket'),
+      ('channel:team', 'channel:team', 'channel:team'),
+      ('', null, null),
     ]) {
       server.requests.clear();
       await service.getCwd(mine, sessionScopeId: scope);
+      check(
+        because: scope,
+        server.requests.single.headers['X-Session-Id'],
+      ).equals(system);
       check(
         because: scope,
         buildTerminalWebSocketAuthPayload(
@@ -172,7 +187,19 @@ void main() {
           token: 'token',
           sessionScopeId: scope,
         )['chat_id'],
-      ).equals(server.requests.single.headers['X-Session-Id']);
+      ).equals(system);
+      check(
+        because: scope,
+        buildTerminalWebSocketAuthPayload(
+          direct,
+          token: 'pocket-key',
+          sessionScopeId: scope,
+        ),
+      ).deepEquals({
+        'type': 'auth',
+        'token': 'pocket-key',
+        'chat_id': ?directSession,
+      });
     }
 
     // Another model: the selected terminal is that model's, and the list is

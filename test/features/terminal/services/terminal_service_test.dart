@@ -164,53 +164,6 @@ void main() {
       expect(parentTerminalPath('/tmp/data/project/'), '/tmp/data/');
     });
 
-    test('system websocket auth names the session its requests name', () {
-      final system = TerminalServerInfo(
-        kind: TerminalServerKind.system,
-        selectionId: 'system',
-        baseUrl: Uri.parse('https://example.test'),
-      );
-      final direct = TerminalServerInfo(
-        kind: TerminalServerKind.direct,
-        selectionId: 'direct',
-        baseUrl: Uri.parse('https://terminal.example.test'),
-      );
-
-      expect(
-        buildTerminalWebSocketAuthPayload(
-          system,
-          token: 'token',
-          sessionScopeId: 'saved-chat',
-        ),
-        {'type': 'auth', 'token': 'token', 'chat_id': 'saved-chat'},
-      );
-      expect(
-        buildTerminalWebSocketAuthPayload(
-          direct,
-          token: 'key',
-          sessionScopeId: 'saved-chat',
-        ),
-        {'type': 'auth', 'token': 'key'},
-      );
-      // Outside a saved chat, the `local:` session the requests carry in
-      // `X-Session-Id`, which Open WebUI reads as no chat.
-      for (final (scope, session) in [
-        ('sidebar-terminal', 'local:sidebar-terminal'),
-        ('local:draft', 'local:draft'),
-        ('temporary:socket', 'temporary:socket'),
-        ('channel:team', 'channel:team'),
-      ]) {
-        expect(
-          buildTerminalWebSocketAuthPayload(
-            system,
-            token: 'token',
-            sessionScopeId: scope,
-          ),
-          {'type': 'auth', 'token': 'token', 'chat_id': session},
-        );
-      }
-    });
-
     test('events sockets live next to the terminal API', () {
       final service = TerminalService(
         ApiService(

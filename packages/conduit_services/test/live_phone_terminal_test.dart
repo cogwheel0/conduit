@@ -17,10 +17,14 @@ import 'package:web_socket_channel/io.dart';
 import 'support/local_owui.dart';
 
 /// The phone's terminal, headless, against a local Open WebUI with a
-/// machine (`OWUI_BROWSER_MACHINE` in the env file): the session and the
-/// socket as the phone's terminal page makes them, in the page's own scope
-/// (no chat) and a saved chat's. Skipped without that server, as in CI.
-/// Everything typed here is invented.
+/// machine: the session and the socket as the phone's terminal page makes
+/// them, in the page's own scope (no chat) and a saved chat's. Skipped
+/// without that server, as in CI. Everything typed here is invented.
+///
+/// `tool/local_owui` starts no machine. This needs an Open WebUI 0.14.2 or
+/// later with an Open Terminal 0.19 machine connected, and its id as
+/// `OWUI_BROWSER_MACHINE` in the env file `LocalOwui` reads, beside the
+/// sign-in it already holds.
 void main() {
   final owui = LocalOwui.read();
   final machine = owui?.values['OWUI_BROWSER_MACHINE'];
@@ -76,6 +80,18 @@ void main() {
           final session = await terminal.createSession(
             server,
             sessionScopeId: scopeId,
+          );
+          // A shell left without a socket keeps running on the machine.
+          addTearDown(
+            () => api.dio.delete<Object?>(
+              '/api/v1/machines/$machine/api/terminals/${session.sessionId}',
+              options: Options(
+                headers: terminal.machineContextHeaders(
+                  server,
+                  sessionScopeId: scopeId,
+                ),
+              ),
+            ),
           );
           final client = HttpClient();
           addTearDown(() => client.close(force: true));
