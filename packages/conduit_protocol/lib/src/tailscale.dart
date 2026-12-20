@@ -103,11 +103,19 @@ abstract class TailscaleConfigPatchDto with _$TailscaleConfigPatchDto {
 }
 
 /// Params for `tailscale.webviewProxy`.
+///
+/// [routing] (`auto`, `always` or `never`) is the routing of the server
+/// [targetUrl] belongs to when it is not saved yet, as while it is being
+/// added: the rule counts it as a saved server with that routing. A daemon
+/// from before this field ignores it and builds the rule from saved servers
+/// only.
 @freezed
 abstract class TailscaleWebViewProxyRequest
     with _$TailscaleWebViewProxyRequest {
-  const factory TailscaleWebViewProxyRequest({String? targetUrl}) =
-      _TailscaleWebViewProxyRequest;
+  const factory TailscaleWebViewProxyRequest({
+    String? targetUrl,
+    String? routing,
+  }) = _TailscaleWebViewProxyRequest;
 
   factory TailscaleWebViewProxyRequest.fromJson(Map<String, dynamic> json) =>
       _$TailscaleWebViewProxyRequestFromJson(json);

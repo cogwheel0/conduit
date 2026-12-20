@@ -123,11 +123,29 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
+    final targetUri = request.targetUrl != null
+        ? Uri.tryParse(request.targetUrl!.trim())
+        : null;
+    // A server not saved yet (being added) counts as saved with the routing
+    // the window names; Always wins at a host saved as Always.
+    final draftHost = targetUri == null || targetUri.host.isEmpty
+        ? null
+        : tailscaleHostKey(targetUri.host);
+    final draft = draftHost == null || request.routing == null
+        ? null
+        : ServerTailscaleRouting.fromStorage(request.routing);
+    final draftAlways = draft == ServerTailscaleRouting.always;
+    final draftDirect =
+        draft == ServerTailscaleRouting.never &&
+        !router.alwaysHosts.contains(draftHost);
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary
       // network (#1860).
-      final refused = router.webViewRefusedDomains();
+      final refused = {
+        ...router.webViewRefusedDomains(),
+        if (draftAlways) draftHost!,
+      };
       if (refused.isEmpty) return const TailscaleWebViewProxyDto();
       return TailscaleWebViewProxyDto(
         enabled: true,
@@ -136,20 +154,22 @@ final class TailscaleService {
           for (final domain in refused)
             domain.startsWith('*.') ? domain.substring(1) : domain,
         ],
-        excludedDomains: router.webViewExcludedDomains(),
+        excludedDomains: [
+          for (final domain in router.webViewExcludedDomains())
+            if (!draftAlways || domain != draftHost) domain,
+          if (draftDirect) draftHost!,
+        ],
       );
     }
 
-    final targetUri = request.targetUrl != null
-        ? Uri.tryParse(request.targetUrl!.trim())
-        : null;
     // A sign-in can be sent on from where it starts to a tailnet host, so the
     // window always gets the node's rules; the target only adds itself when
     // it goes through the node.
     final targetProxied =
         targetUri != null &&
         targetUri.host.isNotEmpty &&
-        router.decide(targetUri, waited: true) is TailscaleProxyRoute;
+        router.decide(targetUri, explicitOverride: draft, waited: true)
+            is TailscaleProxyRoute;
 
     final excluded = <String>{
       'localhost',
@@ -166,6 +186,8 @@ final class TailscaleService {
     }
     // Always wins over this device and the control server, as requests do.
     excluded.removeAll(router.alwaysHosts);
+    if (draftAlways) excluded.remove(draftHost);
+    if (draftDirect) excluded.add(draftHost!);
 
     final matchDomains = <String>{'.ts.net'};
     final suffix = status.magicDnsSuffix?.trim().toLowerCase() ?? '';

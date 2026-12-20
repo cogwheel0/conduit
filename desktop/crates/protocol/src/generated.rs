@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-999de1348a7f";
+pub const PROTOCOL_VERSION: &str = "wire-b794f4621558";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -18156,11 +18156,19 @@ impl std::fmt::Debug for TailscaleConfigPatchDto {
 }
 
 /// Params for `tailscale.webviewProxy`.
+///
+/// `routing` (`auto`, `always` or `never`) is the routing of the server
+/// `targetUrl` belongs to when it is not saved yet, as while it is being
+/// added: the rule counts it as a saved server with that routing. A daemon
+/// from before this field ignores it and builds the rule from saved servers
+/// only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TailscaleWebViewProxyRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<String>,
 }
 
 /// Loopback HTTP CONNECT proxy settings for an in-app WebView (such as

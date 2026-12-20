@@ -202,6 +202,23 @@ void main() {
       (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
     ]);
 
+    // A server being added is not saved yet: the window names its routing,
+    // and the rule counts it as a saved server with that routing.
+    Future<TailscaleWebViewProxyDto> draft(String url, String routing) =>
+        service.webviewProxy(
+          TailscaleWebViewProxyRequest(targetUrl: url, routing: routing),
+        );
+    check((await draft('https://draft.internal.lan/', 'always')).matchDomains)
+        .contains('draft.internal.lan');
+    final draftHere = await draft('http://localhost:3000/', 'always');
+    check(draftHere.matchDomains).contains('localhost');
+    check(draftHere.excludedDomains).not((it) => it.contains('localhost'));
+    final draftDirect = await draft('https://lab2.demo.ts.net/', 'never');
+    check(draftDirect.excludedDomains).contains('lab2.demo.ts.net');
+    // Always wins at a host saved as Always.
+    check((await draft('https://ai.internal.lan/', 'never')).excludedDomains)
+        .not((it) => it.contains('ai.internal.lan'));
+
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();
     expect(snapshots, isNotEmpty);
@@ -218,11 +235,30 @@ void main() {
     check(proxyAfterDisconnect.username).isEmpty();
     check(proxyAfterDisconnect.matchDomains).deepEquals(['ai.internal.lan']);
 
+    final draftOff = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://draft.internal.lan/',
+        routing: 'always',
+      ),
+    );
+    check(draftOff.port).equals(kRefusingLoopbackPort);
+    check(draftOff.matchDomains)
+        .deepEquals(['ai.internal.lan', 'draft.internal.lan']);
+
     TailscaleRouter.instance.setServerOverrides(const []);
     final nothingRefused = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
     );
     check(nothingRefused.enabled).isFalse();
+    final onlyTheDraft = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://draft.internal.lan/',
+        routing: 'always',
+      ),
+    );
+    check(onlyTheDraft.enabled).isTrue();
+    check(onlyTheDraft.port).equals(kRefusingLoopbackPort);
+    check(onlyTheDraft.matchDomains).deepEquals(['draft.internal.lan']);
   });
 
   // A sign-in window's rule, asked for while a saved list is still loading,
