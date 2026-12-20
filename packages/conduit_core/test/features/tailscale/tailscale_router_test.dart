@@ -626,6 +626,33 @@ void main() {
     ).isA<TailscaleRouteRefused>().has((it) => it.always, 'always').isFalse();
   });
 
+  // #1864: a name's key can read like an address (`100.64.0.1..` keys as
+  // `100.64.0.1`); whether a host is an address is read from the host.
+  test('a name ending in an address is no address', () {
+    check(TailscaleRouter.isLoopbackHost('127.0.0.1..')).isFalse();
+    check(TailscaleRouter.isLoopbackHost('127.1')).isTrue();
+    check(TailscaleRouter.isTailscaleIpv4('100.64.0.1..')).isFalse();
+    check(TailscaleRouter.isTailscaleIpv4('100.64.1')).isTrue();
+    // An IPv4-mapped IPv6 address is its IPv4 address, as its key is.
+    check(TailscaleRouter.isTailscaleIpv4('::ffff:100.64.1.5')).isTrue();
+    check(TailscaleRouter.isLoopbackHost('::ffff:127.0.0.1')).isTrue();
+
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      )
+      ..setServerOverrides([
+        (url: 'http://100.64.0.1..', routing: ServerTailscaleRouting.never),
+      ]);
+    check(router.webViewRefusedProxiedDomains()).contains('100.64.0.0/10');
+    // A request to a tailnet address written IPv4-mapped needs the node.
+    check(router.decide(Uri.parse('http://[::ffff:100.64.1.5]/api')))
+        .isA<TailscaleRefusedRoute>();
+  });
+
   group('TailscaleRouter.decide', () {
     test('routes *.ts.net, CGNAT IPv4, Tailscale IPv6, and known peer names in smartAuto', () {
       for (final url in const [
@@ -654,8 +681,17 @@ void main() {
         'http://100.128.0.1:8080/',
         'http://127.0.0.1:8080/',
         'http://localhost:3000/',
+        // Names, with two trailing dots, whose keys read as a tailnet
+        // address if read again.
+        'http://1681916161../',
+        'http://100.64.1../',
+        // A name ending in a whole address, with two trailing dots.
+        'http://100.64.0.1../',
       ]) {
-        check(router.decide(Uri.parse(url))).isA<TailscaleDirectRoute>();
+        check(
+          because: url,
+          router.decide(Uri.parse(url)),
+        ).isA<TailscaleDirectRoute>();
       }
     });
 
@@ -807,6 +843,9 @@ void main() {
         'https://nas.tail1234.ts.net/photo.png',
         'http://100.64.9.9/photo.png',
         'https://example.com/photo.png',
+        // A name whose key reads like a listed device's address: the node
+        // would look the name up, not dial that address.
+        'http://100.64.1.20../photo.png',
       ]) {
         check(because: url, router.peerRoute(Uri.parse(url))).isNull();
       }

@@ -137,7 +137,17 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       final connection = _viewer.connection;
       if (connection == null || !_viewer.shouldKeepAlive) return;
       try {
-        await widget.service.keepAlive(connection, byId: _viewer.renewsById);
+        await widget.service.keepAlive(
+          connection,
+          byId: _viewer.renewsById,
+          // Nothing more once the page shows another view, or none.
+          proceed: () {
+            if (!_viewer.shouldKeepAlive ||
+                !identical(_viewer.connection, connection)) {
+              throw StateError('Computer view moved on');
+            }
+          },
+        );
       } catch (_) {
         /* Stream reports connectivity. */
       }

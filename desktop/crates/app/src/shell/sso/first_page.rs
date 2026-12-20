@@ -143,7 +143,9 @@ fn covers(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
 /// `target`'s host as the daemon names hosts in a rule (`tailscaleHostKey`
 /// in the core): no brackets or trailing dot, lowercase, an international
 /// name as its A-label (the `url` crate's), IPv6 compressed (RFC 5952, as
-/// `Ipv6Addr` writes it), and an IPv4-mapped address as its IPv4 address.
+/// `Ipv6Addr` writes it), an IPv4-mapped address as its IPv4 address, and
+/// IPv4 in the URL Standard's reading (`10.1` is `10.0.0.1`), as the
+/// daemon's key reads it too.
 fn host_key(target: &str) -> Option<String> {
     let url = url::Url::parse(target).ok()?;
     Some(match url.host()? {
@@ -347,6 +349,14 @@ mod tests {
             ("http://[::ffff:100.64.1.5]/", "100.64.1.5"),
             ("http://[::FFFF:6440:105]/", "100.64.1.5"),
             ("http://100.64.1.5/", "100.64.1.5"),
+            ("http://10.1/", "10.0.0.1"),
+            ("http://10.1./", "10.0.0.1"),
+            ("http://10.1../", "10.1"),
+            ("http://1.2.3../", "1.2.3"),
+            ("http://0x7f.1/", "127.0.0.1"),
+            ("http://010.0.0.1/", "8.0.0.1"),
+            ("http://100.064.1.5/", "100.52.1.5"),
+            ("http://1681916161/", "100.64.1.1"),
             ("https://AI.Internal.LAN./", "ai.internal.lan"),
             ("https://b\u{fc}cher.example/", "xn--bcher-kva.example"),
             ("https://m\u{fc}nchen.de/", "xn--mnchen-3ya.de"),

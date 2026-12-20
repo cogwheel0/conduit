@@ -33,7 +33,9 @@ class _Browser extends Fake implements ComputerService {
   Future<void> closeBrowserTab(String id) async => closing?.future;
 
   @override
-  Future<List<ComputerBrowserTab>> browserTabs() async => tabs;
+  Future<List<ComputerBrowserTab>> browserTabs({
+    void Function()? proceed,
+  }) async => tabs;
 
   @override
   Future<ComputerConnection> selectBrowserTab(
@@ -125,7 +127,9 @@ class _Ports extends Fake implements ComputerService {
   }
 
   @override
-  Future<List<ComputerBrowserTab>> browserTabs() async {
+  Future<List<ComputerBrowserTab>> browserTabs({
+    void Function()? proceed,
+  }) async {
     asked.add('list');
     return const [];
   }
@@ -188,11 +192,49 @@ class _Ports extends Fake implements ComputerService {
   );
 }
 
+/// A browser whose current tab is read in two requests (Open Terminal
+/// 0.19.3 and later: `browser/tabs` answers 404, then `browser/manage`'s
+/// view): the first held, and the view asked only while the work is still
+/// wanted.
+class _TwoStepListing extends Fake implements ComputerService {
+  final firstAnswered = Completer<void>();
+  final asked = <String>[];
+
+  @override
+  Future<ComputerConnection?> open(
+    ComputerSurface surface, {
+    void Function()? proceed,
+  }) async {
+    await firstAnswered.future;
+    proceed?.call();
+    asked.add('view');
+    return null;
+  }
+}
+
 void main() {
   final fixture = jsonDecode(
     File('test/fixtures/computer_viewer.json').readAsStringSync(),
   ) as _Row;
   Iterable<_Row> rows(String key) => (fixture[key] as List).cast<_Row>();
+
+  test('a view backgrounded while its listing is on its way asks for no '
+      'second listing, opening or refreshing', () async {
+    for (final step in ['open', 'refresh']) {
+      final machine = _TwoStepListing();
+      final viewer = ComputerViewer(ComputerSurface.browser);
+      // An empty browser refreshes while it waits for the agent's tab.
+      if (step == 'refresh') viewer.status = 'empty';
+      final pending = step == 'open'
+          ? viewer.open(machine)
+          : viewer.refresh(machine);
+      await pumpEventQueue();
+      viewer.visibility(false);
+      machine.firstAnswered.complete();
+      expect(await pending, isFalse, reason: step);
+      expect(machine.asked, isEmpty, reason: step);
+    }
+  });
 
   test('discovery, activation, watch and attach gates', () async {
     for (final row in rows('sessions')) {
