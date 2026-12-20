@@ -71,6 +71,12 @@ class _Ports extends Fake implements ComputerService {
   /// Holds the answer for a tab found again.
   Completer<void>? finding;
 
+  /// Tabs the user has taken elsewhere, off their port.
+  final moved = <String>{};
+
+  /// Refuses to make a tab, as at the machine's tab limit.
+  var refuseMaking = false;
+
   /// Holds a new tab's answer, once it is made and activated.
   Completer<void>? creating;
 
@@ -96,11 +102,14 @@ class _Ports extends Fake implements ComputerService {
     void Function()? onGone,
   }) async {
     asked.add('open $port known $known');
-    if (known != null && _open.contains(known)) {
+    if (known != null && moved.contains(known)) {
+      onGone?.call();
+    } else if (known != null && _open.contains(known)) {
       proceed?.call();
       await finding?.future;
       return (connection: _tab(known), made: false);
     }
+    if (refuseMaking) throw StateError('No more browser tabs');
     final id = 'tab-${++_made}';
     _open.add(id);
     proceed?.call();
@@ -496,6 +505,36 @@ void main() {
     expect(await page.open(machine), isTrue);
     expect(page.status, 'empty');
     expect(page.connection, isNull);
+  });
+
+  test("Retry after a port's tab was found off its port, and no replacement "
+      'could be made, asks for the port again, never that tab', () async {
+    final machine = _Ports();
+    final page = ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: ComputerPortAccess(settingOn: () => true),
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    await page.open(machine);
+    expect(page.connection?.browserSession?.id, 'tab-1');
+
+    machine
+      ..moved.add('tab-1')
+      ..refuseMaking = true;
+    await page.open(machine);
+    expect(page.status, 'unavailable');
+
+    machine
+      ..refuseMaking = false
+      ..asked.clear();
+    await page.open(machine);
+    expect(machine.asked, ['open 5173 known null']);
+    expect(page.connection?.browserSession?.id, 'tab-2');
   });
 
   test('hold, deduplicate and restore viewport with desktop minimums', () {

@@ -69,8 +69,9 @@ final class ComputerViewer {
   bool _activating = false;
   bool _refreshing = false;
 
-  /// The browser tab shown last, kept while a later open fails.
-  String? _shownTab;
+  /// The tab New Tab made that the page shows, which Retry shows again;
+  /// kept while a later open fails, and dropped once another is shown.
+  String? _madeTab;
   int generation = 0;
 
   /// What the view shows is still wanted: a chat's scope, or what a port
@@ -157,7 +158,7 @@ final class ComputerViewer {
 
   void _attach(ComputerConnection? result) {
     connection = result;
-    _shownTab = result?.browserSession?.id;
+    if (result?.browserSession?.id != _madeTab) _madeTab = null;
     status = switch (result) {
       null => 'empty',
       ComputerConnection(requiresBrowserActivation: true) => 'inactive',
@@ -217,12 +218,10 @@ final class ComputerViewer {
         if (selected == ComputerSurface.browser) {
           // Retry and Reconnect show the tab shown last, as the Mac's window
           // names it: one New Tab made, while the setting shows it; else
-          // the port's.
-          final shown = _shownTab;
-          return shown != null &&
-                  !port.access.isPortTab(port.terminal, shown) &&
-                  port.access.showsTab(port.terminal, shown)
-              ? await _reopen(service, shown, ticket)
+          // the port's, even one found gone or off its port.
+          final made = _madeTab;
+          return made != null && port.access.showsTab(port.terminal, made)
+              ? await _reopen(service, made, ticket)
               : await _openPort(service, port, ticket);
         }
         if (!port.access.allowsSurface(selected, newTab: false)) {
@@ -268,6 +267,9 @@ final class ComputerViewer {
         throw const ComputerBrowserUnavailable();
       }
       _attach(result);
+      if (change?.action == ComputerTabAction.create) {
+        _madeTab = result?.browserSession?.id;
+      }
     } catch (error) {
       if (!current(ticket)) return false;
       status = error is ComputerBrowserUnavailable
