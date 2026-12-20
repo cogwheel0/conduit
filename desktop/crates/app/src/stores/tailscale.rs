@@ -53,16 +53,20 @@ impl TailscaleStore {
     /// that refuses what needs the node (#1860), so a window never goes
     /// without one on its own. `None` when the daemon names no proxy; the
     /// task fails when the rule cannot be read in time, so a page meant to go
-    /// through the node is never loaded directly instead.
+    /// through the node is never loaded directly instead. `routing` is the
+    /// routing of a server not saved yet (being added) that `target_url`
+    /// belongs to: the rule counts it as saved with that routing.
     pub fn webview_proxy(
         &self,
         target_url: String,
+        routing: Option<String>,
         cx: &App,
     ) -> Task<Result<Option<TailscaleWebViewProxyDto>, String>> {
         let call = self
             .rpc
             .call::<methods::TailscaleWebviewProxy>(&TailscaleWebViewProxyRequest {
                 target_url: Some(target_url),
+                routing,
             });
         let deadline = cx.background_executor().timer(WEBVIEW_PROXY_DEADLINE);
         cx.background_executor().spawn(async move {
@@ -318,7 +322,7 @@ mod tests {
         let asked = cx.update(|cx| {
             store
                 .read(cx)
-                .webview_proxy("https://ai.internal.lan/".into(), cx)
+                .webview_proxy("https://ai.internal.lan/".into(), None, cx)
         });
         cx.run_until_parked();
         cx.executor()

@@ -202,6 +202,55 @@ void main() {
       (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
     ]);
 
+    // A server being added is not saved yet: the window names its routing,
+    // and the rule counts it as a saved server with that routing.
+    Future<TailscaleWebViewProxyDto> draft(String url, String routing) =>
+        service.webviewProxy(
+          TailscaleWebViewProxyRequest(targetUrl: url, routing: routing),
+        );
+    check((await draft('https://draft.internal.lan/', 'always')).matchDomains)
+        .contains('draft.internal.lan');
+    final draftHere = await draft('http://localhost:3000/', 'always');
+    check(draftHere.matchDomains).contains('localhost');
+    check(draftHere.excludedDomains).not((it) => it.contains('localhost'));
+    final draftDirect = await draft('https://lab2.demo.ts.net/', 'never');
+    check(draftDirect.excludedDomains).contains('lab2.demo.ts.net');
+    // Always wins at a host saved as Always.
+    check((await draft('https://ai.internal.lan/', 'never')).excludedDomains)
+        .not((it) => it.contains('ai.internal.lan'));
+    // An excluded domain names the hosts under it: Always wins beneath one,
+    // a draft's or a saved server's, and beneath the control server.
+    final overlapping = [
+      (
+        url: 'https://api.lab.example.test',
+        routing: ServerTailscaleRouting.always,
+      ),
+      (url: 'https://docs.example.test', routing: ServerTailscaleRouting.never),
+    ];
+    Future<void> alwaysWinsBeneath() async {
+      check((await draft('https://lab.example.test/', 'never')).excludedDomains)
+          .not((it) => it.contains('lab.example.test'));
+      check(
+        (await draft(
+          'https://wiki.docs.example.test/',
+          'always',
+        )).excludedDomains,
+      ).not((it) => it.contains('docs.example.test'));
+      check(
+        (await draft(
+          'https://chat.headscale.example.com/',
+          'always',
+        )).excludedDomains,
+      ).not((it) => it.contains('headscale.example.com'));
+    }
+
+    TailscaleRouter.instance.setServerOverrides(overlapping);
+    await alwaysWinsBeneath();
+    TailscaleRouter.instance.setServerOverrides([
+      (url: 'https://lab.demo.ts.net', routing: ServerTailscaleRouting.never),
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ]);
+
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();
     expect(snapshots, isNotEmpty);
@@ -236,12 +285,47 @@ void main() {
       const TailscaleWebViewProxyRequest(targetUrl: 'https://internal.lan/'),
     );
     check(above.excludedDomains).not((it) => it.contains('internal.lan'));
+    // The same page as a server being added and set to Always is refused,
+    // not left out.
+    final childAlways = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://login.ai.internal.lan/',
+        routing: 'always',
+      ),
+    );
+    check(childAlways.matchDomains)
+        .deepEquals(['ai.internal.lan', 'login.ai.internal.lan']);
+    check(childAlways.excludedDomains)
+        .not((it) => it.contains('login.ai.internal.lan'));
+
+    final draftOff = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://draft.internal.lan/',
+        routing: 'always',
+      ),
+    );
+    check(draftOff.port).equals(kRefusingLoopbackPort);
+    check(draftOff.matchDomains)
+        .deepEquals(['ai.internal.lan', 'draft.internal.lan']);
 
     TailscaleRouter.instance.setServerOverrides(const []);
     final nothingRefused = await service.webviewProxy(
       const TailscaleWebViewProxyRequest(targetUrl: 'https://nas.demo.ts.net'),
     );
     check(nothingRefused.enabled).isFalse();
+    final onlyTheDraft = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(
+        targetUrl: 'https://draft.internal.lan/',
+        routing: 'always',
+      ),
+    );
+    check(onlyTheDraft.enabled).isTrue();
+    check(onlyTheDraft.port).equals(kRefusingLoopbackPort);
+    check(onlyTheDraft.matchDomains).deepEquals(['draft.internal.lan']);
+
+    // Off, as connected.
+    TailscaleRouter.instance.setServerOverrides(overlapping);
+    await alwaysWinsBeneath();
   });
 
   // A sign-in window's rule, asked for while a saved list is still loading,

@@ -33,6 +33,7 @@ unsafe extern "C" {
 /// every Tailscale state ([`crate::stores::tailscale::TailscaleStore::webview_proxy`]).
 pub fn fetch(
     target_url: String,
+    routing: Option<String>,
     cx: &App,
 ) -> Option<Task<Result<Option<TailscaleWebViewProxyDto>, String>>> {
     let state = cx.try_global::<crate::AppState>()?;
@@ -41,7 +42,7 @@ pub fn fetch(
             .stores
             .tailscale
             .read(cx)
-            .webview_proxy(target_url, cx),
+            .webview_proxy(target_url, routing, cx),
     )
 }
 
@@ -53,6 +54,7 @@ pub fn fetch(
 /// failed. Without the app's state, `open` runs with no rule.
 pub fn with_current_rule<T: 'static>(
     target_url: String,
+    routing: Option<String>,
     cx: &mut App,
     open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
     failed: impl FnOnce(String) -> T + 'static,
@@ -68,7 +70,10 @@ pub fn with_current_rule<T: 'static>(
         loop {
             let (seen, asking) = cx.update(|cx| {
                 let store = store.read(cx);
-                (store.changes(), store.webview_proxy(target_url.clone(), cx))
+                (
+                    store.changes(),
+                    store.webview_proxy(target_url.clone(), routing.clone(), cx),
+                )
             });
             let rule = match asking.await {
                 Ok(rule) => rule,
@@ -107,6 +112,7 @@ impl Commits {
 /// one that connects after the window opened has a proxy to give it.
 pub fn follow(
     target_url: String,
+    routing: Option<String>,
     shown: super::Shown,
     commits: Commits,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
@@ -121,7 +127,7 @@ pub fn follow(
     // Lookups answered out of order: only the newest one's answer counts.
     let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
     cx.observe(&store, move |_, _, cx| {
-        let Some(fetching) = fetch(target_url.clone(), cx) else {
+        let Some(fetching) = fetch(target_url.clone(), routing.clone(), cx) else {
             return;
         };
         let ticket = asked.get() + 1;
@@ -318,7 +324,7 @@ mod tests {
             cx.update(|cx| crate::install_state_for_test(stores, cx));
 
             let task = cx
-                .update(|cx| fetch("https://ai.internal.lan/".into(), cx))
+                .update(|cx| fetch("https://ai.internal.lan/".into(), None, cx))
                 .expect("the app's state is installed");
             let rule = cx.foreground_executor().block_test(task);
             assert!(rule == Ok(Some(refusing)), "{state}");
@@ -366,6 +372,7 @@ mod tests {
             let opened = opened.clone();
             with_current_rule(
                 "https://ai.internal.lan/".into(),
+                None,
                 cx,
                 move |rule, _| {
                     opened.borrow_mut().push(rule);

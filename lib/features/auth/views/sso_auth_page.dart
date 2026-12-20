@@ -139,7 +139,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   TailscaleWebViewGate? _gate;
 
   /// The session was cleared for this sign-in: a Retry after only the
-  /// Tailscale rule was not in force asks for that again, clearing nothing.
+  /// Tailscale rule was not in force clears it no more.
   bool _sessionCleared = false;
 
   @override
@@ -209,8 +209,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       scope: 'auth/sso',
     );
 
+    // A logout purge asked for while an earlier try waited is waited for too.
     final webViewDataReady =
-        _sessionCleared ||
         await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted) return;
     if (!webViewDataReady) {

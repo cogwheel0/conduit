@@ -551,8 +551,14 @@ final class TailscaleRouter {
   }
 
   /// Domains that WebViews must bypass (loopback, control plane, and servers
-  /// explicitly set to [ServerTailscaleRouting.never]).
-  List<String> webViewExcludedDomains() {
+  /// explicitly set to [ServerTailscaleRouting.never]). [alsoAlways] names
+  /// hosts counted as set to Always, as a server not saved yet.
+  List<String> webViewExcludedDomains({
+    Iterable<String> alsoAlways = const [],
+  }) {
+    final always = {...alwaysHosts, ...alsoAlways};
+    bool covers(String domain) =>
+        always.any((host) => webViewDomainNames(domain, host));
     final excluded = <String>{'localhost', '127.0.0.1', '::1'};
     final controlUri = _parseServerUri(_config.controlUrl);
     if (controlUri != null && controlUri.host.isNotEmpty) {
@@ -560,9 +566,6 @@ final class TailscaleRouter {
     } else {
       // A wildcard covering a server set to Always would let the web view
       // reach it direct: the control server is then named instead.
-      final always = alwaysHosts;
-      bool covers(String domain) =>
-          always.any((host) => host == domain || host.endsWith('.$domain'));
       excluded.addAll(
         covers('tailscale.com')
             ? const ['controlplane.tailscale.com', 'login.tailscale.com']
@@ -572,9 +575,20 @@ final class TailscaleRouter {
     }
     excluded
       ..addAll(directOnlyHosts)
-      // Always wins over this device and the control server ([decide]).
-      ..removeAll(alwaysHosts);
+      // Always wins over this device, the control server and a Direct only
+      // server ([decide]), also beneath one: an excluded domain names the
+      // hosts under it.
+      ..removeWhere(covers);
     return excluded.toList(growable: false);
+  }
+
+  /// Whether a web view's rule [domain] may name [host]: the host itself
+  /// and the hosts under it, with a leading `*.` only those under it. A
+  /// leading `.` is read as naming the host too, as the Mac's guard reads it.
+  static bool webViewDomainNames(String domain, String host) {
+    if (domain.startsWith('*.')) return host.endsWith(domain.substring(1));
+    final name = domain.startsWith('.') ? domain.substring(1) : domain;
+    return host == name || host.endsWith('.$name');
   }
 
   TailscaleProxyRoute _proxyDecision() => TailscaleProxyRoute(
