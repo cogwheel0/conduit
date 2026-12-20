@@ -16,4 +16,9 @@ abstract final class AuthTypes {
   /// A session token from a sign-in in the system browser, renewed with the
   /// identity provider's refresh token kept for the account.
   static const String ssoBrowser = 'sso_browser';
+
+  /// An Open WebUI 0.14.2 session this app renews with its refresh token,
+  /// kept as the saved sign-in's `password` (`OpenWebUiNativeSession`). It
+  /// holds no password.
+  static const String openWebUiSession = 'openwebui_session';
 }

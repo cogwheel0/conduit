@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -295,6 +297,305 @@ void main() {
     check(sent).length.equals(5);
     check(reported).length.equals(1);
   });
+
+  test('a refusal of the session\'s token in use is renewed and tried once '
+      'more, also for a request that takes the refusal as its answer', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    String? next = token(2);
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        final renewed = next;
+        if (renewed != null) api.updateAuthToken(renewed);
+        return renewed;
+      },
+    );
+    var taken = 'Bearer ${token(2)}';
+    final sent = <String?>[];
+    api.dio.httpClientAdapter = _GatedAdapter((options) async {
+      final bearer = options.headers[HttpHeaders.authorizationHeader];
+      sent.add(bearer as String?);
+      return bearer == taken ? 200 : 401;
+    });
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final accepting = Options(validateStatus: (status) => status != null);
+
+    final answered = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(answered.statusCode).equals(200);
+    check(renewals).equals(1);
+    check(sent).deepEquals(['Bearer ${token(1)}', 'Bearer ${token(2)}']);
+
+    // Renewed, and refused again: the second refusal is the answer.
+    next = token(3);
+    taken = '';
+    final again = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(again.statusCode).equals(401);
+    check(renewals).equals(2);
+    check(sent.skip(2)).deepEquals(['Bearer ${token(2)}', 'Bearer ${token(3)}']);
+
+    // No renewal came: the refusal is handed back as it was.
+    next = null;
+    final unrenewed = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(unrenewed.statusCode).equals(401);
+    check(renewals).equals(3);
+    check(sent.skip(4)).deepEquals(['Bearer ${token(3)}']);
+  });
+
+  test('a 401 that refuses something other than the token is neither '
+      'renewed nor sent again, streamed or not, and is handed on whole',
+      () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        api.updateAuthToken(token(9 + renewals));
+        return token(9 + renewals);
+      },
+    );
+    final held = <String, Completer<void>>{};
+    final sent = <String>[];
+    final adapter = _GatedAdapter((options) async {
+      sent.add(options.path);
+      await held.remove(options.path)?.future;
+      return 401;
+    })..refusal = 'Invalid or already used code.';
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final streamed = Options(
+      responseType: ResponseType.stream,
+      validateStatus: (status) => status != null && status < 600,
+    );
+    Future<String?> detailOf(ResponseBody body) async => (jsonDecode(
+      utf8.decode(await body.stream.fold(<int>[], (a, b) => a..addAll(b))),
+    ) as Map)['detail'] as String?;
+
+    // With the token in use: a wrong code, a route for admins (Open WebUI
+    // words it with 401), and a terminal's own refusal passed through.
+    for (final refusal in [
+      'You do not have permission to access this resource. Please contact '
+          'your administrator for assistance.',
+      'Not authenticated',
+      adapter.refusal,
+    ]) {
+      adapter.refusal = refusal;
+      await check(
+        api.dio.post<dynamic>('/api/v1/auths/mfa/replace', data: {'c': '0'}),
+      ).throws<DioException>();
+    }
+    final refused = await api.dio.post<ResponseBody>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: streamed,
+    );
+    check(refused.statusCode).equals(401);
+    check(await detailOf(refused.data!)).equals(adapter.refusal);
+    // With an earlier token of the session, renewed while it was out.
+    final gate = held['/api/v1/auths/mfa/enroll/confirm'] = Completer<void>();
+    final out = api.dio.post<dynamic>(
+      '/api/v1/auths/mfa/enroll/confirm',
+      data: {'code': '0'},
+    );
+    await pumpEventQueue();
+    api.updateAuthToken(token(9));
+    gate.complete();
+    await check(out).throws<DioException>();
+
+    check(renewals).equals(0);
+    check(sent).deepEquals([
+      for (var i = 0; i < 3; i++) '/api/v1/auths/mfa/replace',
+      '/api/chat/completions',
+      '/api/v1/auths/mfa/enroll/confirm',
+    ]);
+
+    // A streamed refusal of the token itself is renewed and sent once more.
+    adapter.refusal = 'Invalid token';
+    final again = await api.dio.post<ResponseBody>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: streamed,
+    );
+    check(renewals).equals(1);
+    check(sent.skip(5)).length.equals(2);
+    check(again.statusCode).equals(401);
+    check(await detailOf(again.data!)).equals('Invalid token');
+  });
+
+  test('a streamed request whose client refuses a 401 (as the chat export '
+      'and file content do) is renewed and sent once more when the token was '
+      'refused, and handed back whole when something else was', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        api.updateAuthToken(token(1 + renewals));
+        return token(1 + renewals);
+      },
+    );
+    var taken = 'Bearer ${token(2)}';
+    final sent = <String>[];
+    final adapter = _GatedAdapter((options) async {
+      sent.add(options.path);
+      return options.headers[HttpHeaders.authorizationHeader] == taken
+          ? 200
+          : 401;
+    });
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    // Refused as Open WebUI refuses a token that ran out.
+    await (await api.openChatLibraryExport()).drain<void>();
+    check(renewals).equals(1);
+    check(sent).deepEquals(['/api/v1/chats/all', '/api/v1/chats/all']);
+
+    // Refused for something else: a file it cannot find.
+    taken = '';
+    adapter.refusal = "We could not find what you're looking for :/";
+    final DioException failure;
+    try {
+      await api.dio.get<ResponseBody>(
+        '/api/v1/files/file-1/content',
+        options: Options(responseType: ResponseType.stream),
+      );
+      fail('a 401 was answered');
+    } on DioException catch (e) {
+      failure = e;
+    }
+    check(renewals).equals(1);
+    check(sent).length.equals(3);
+    final body = failure.response!.data as ResponseBody;
+    final read = utf8.decode(
+      await body.stream.fold(<int>[], (a, b) => a..addAll(b)),
+    );
+    check((jsonDecode(read) as Map)['detail']).equals(adapter.refusal);
+  });
+
+  test('a streamed refusal whose body fails part-way is handed back as '
+      'what was read, then that failure', () async {
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+    );
+    api.setAuthCallbacks(renewSession: (stale) async => null);
+    api.dio.httpClientAdapter = _BrokenRefusalAdapter();
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    final DioException failure;
+    try {
+      await api.dio.get<ResponseBody>(
+        '/api/v1/files/file-1/content',
+        options: Options(responseType: ResponseType.stream),
+      );
+      fail('a 401 was answered');
+    } on DioException catch (e) {
+      failure = e;
+    }
+    final read = <int>[];
+    Object? broke;
+    try {
+      await for (final chunk in (failure.response!.data as ResponseBody)
+          .stream) {
+        read.addAll(chunk);
+      }
+    } catch (e) {
+      broke = e;
+    }
+    check(utf8.decode(read)).equals('{"detail":');
+    check(broke).isA<StateError>()
+        .has((e) => e.message, 'message')
+        .equals('connection reset');
+  });
+}
+
+/// A 401 whose body breaks off after its first bytes.
+final class _BrokenRefusalAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Stream<Uint8List> body() async* {
+      yield Uint8List.fromList(utf8.encode('{"detail":'));
+      throw StateError('connection reset');
+    }
+
+    return ResponseBody(
+      body(),
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _RecordingAdapter implements HttpClientAdapter {
@@ -325,18 +626,25 @@ final class _GatedAdapter implements HttpClientAdapter {
 
   final Future<int> Function(RequestOptions options) status;
 
+  /// What a 401 says: by default, Open WebUI's words for a token that has
+  /// run out (as the local 0.14.2 and 0.14.3 servers answered).
+  String refusal = '401 Unauthorized';
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    '{}',
-    await status(options),
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  ) async {
+    final code = await status(options);
+    return ResponseBody.fromString(
+      code == 401 ? jsonEncode({'detail': refusal}) : '{}',
+      code,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}

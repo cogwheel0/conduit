@@ -91,6 +91,15 @@ class ServerVersionCompat {
   /// terminals (Claude Code, Codex, Pi and others) as models.
   static const String terminalAgentsVersion = '0.13.1';
 
+  /// The first Open WebUI whose sign-in token names a session the app renews,
+  /// and which refuses a token from before it.
+  static const String nativeSessionsVersion = '0.14.2';
+
+  /// The first Open WebUI whose sign-in from an app opens a session that
+  /// ends with its token, and whose session revocation drops every live
+  /// connection of the user's.
+  static const String expiringSignInSessionsVersion = '0.14.3';
+
   /// The first Open WebUI release that runs a coding agent as a scheduled
   /// task, and lists the agents a task's terminal offers.
   static const String automationAgentsVersion = '0.13.3';

@@ -33,7 +33,10 @@ import 'secure_credential_storage.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+
 export 'optimized_storage_exceptions.dart';
+
+part 'optimized_storage_sign_out.dart';
 
 typedef OptimizedStorageDatabaseResolver =
     FutureOr<OptimizedStorageDatabaseHandle?> Function();
@@ -3539,6 +3542,69 @@ class OptimizedStorageService {
     return (config: config, token: token);
   });
 
+  /// [accountId]'s vaulted token and saved sign-in, while it is not the
+  /// account in use: what renews an Open WebUI 0.14.2 session it keeps.
+  /// Null while it is in use, or when it holds either not.
+  Future<({String token, Map<String, String> savedSignIn})?> vaultedSignInFor(
+    String accountId,
+  ) => _authStateLock.synchronized(() async {
+    if (await _isActiveAccountUnlocked(accountId)) return null;
+    final (:token, :credentials) = await _readVaultedSessionUnlocked(
+      accountId,
+    );
+    if (token == null || token.isEmpty || credentials == null) return null;
+    final decoded = jsonDecode(credentials);
+    if (decoded is! Map) return null;
+    return (
+      token: token,
+      savedSignIn: <String, String>{
+        for (final MapEntry(:key, :value) in decoded.entries)
+          if (key is String && value is String) key: value,
+      },
+    );
+  });
+
+  /// Replaces [accountId]'s vaulted session with its renewal, [token] and
+  /// [savedSignIn], while the vault still holds [expectedToken] and the
+  /// account is not in use; returns whether it did. The saved sign-in, which
+  /// holds the new refresh token, is written before the token.
+  Future<bool> replaceVaultedSessionIfCurrent(
+    String accountId, {
+    required String expectedToken,
+    required String token,
+    required Map<String, String> savedSignIn,
+  }) => _authStateLock.synchronized(() async {
+    if (await _isActiveAccountUnlocked(accountId)) return false;
+    final held = await _retrySecureStorageRead(
+      () => _secureCredentialStorage.getServerToken(accountId),
+      scope: 'storage/optimized/token-vault-read',
+    );
+    if (held != expectedToken) return false;
+    await _secureCredentialStorage.saveServerCredentialsPayload(
+      accountId,
+      jsonEncode(<String, String>{
+        ...savedSignIn,
+        'savedAt': DateTime.now().toIso8601String(),
+        'version': '2.1',
+      }),
+    );
+    await _secureCredentialStorage.saveServerToken(accountId, token);
+    return true;
+  });
+
+  Future<bool> _isActiveAccountUnlocked(String accountId) async {
+    final configs = await _serverConfigsLock.synchronized(
+      _getServerConfigsStrictUnlockedBypassingSuppression,
+    );
+    return _effectiveActiveServerId(
+          configs: configs,
+          rawActiveServerId: _rawStoredActiveServerId(
+            bypassReadSuppression: true,
+          ),
+        ) ==
+        accountId;
+  }
+
   /// The token vaulted for [accountId], an account that is not active, so it
   /// can be revoked on the server when signing out of that account.
   Future<String?> vaultedTokenFor(String accountId) =>
@@ -5384,300 +5450,17 @@ class OptimizedStorageService {
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
-  }) async {
-    final dropped = <StoredBrowserSignInSession>[];
-    final hasToken = token != null && token.isNotEmpty;
-    final SignOutSessionResult result;
-    try {
-      result = await _authStateLock.synchronized(() async {
-        Future<bool> twice(Future<bool> Function() write) async {
-          for (var attempt = 0; attempt < 2; attempt++) {
-            try {
-              if (await write()) return true;
-            } catch (_) {}
-          }
-          return false;
-        }
-
-        // A sign-out that cannot finish ends as one always has: every saved
-        // sign-in cleared, the marker kept.
-        Future<SignOutSessionResult> failSafe(
-          Object error, {
-          String? ended,
-        }) async {
-          try {
-            await _clearAuthDataUnlocked(dropped);
-          } catch (_) {
-            // The marker leaves it to the crash recovery.
-          }
-          final bearer = ended ?? token;
-          return (
-            inUse: true,
-            token: bearer == null || bearer.isEmpty ? null : bearer,
-            error: error,
-          );
-        }
-
-        Future<SignOutSessionResult> finish({
-          required bool inUse,
-          required String? ended,
-        }) async {
-          var purged = true;
-          if (webViewPurge != null) {
-            try {
-              purged = await webViewPurge.timeout(
-                signOutWebViewPurgeLimit,
-                onTimeout: () => false,
-              );
-            } catch (_) {
-              purged = false;
-            }
-          }
-          if (!purged) {
-            return failSafe(
-              StateError('The WebView could not be purged.'),
-              ended: ended,
-            );
-          }
-          if (!await twice(retireMarker)) {
-            // A failed clear may already have dropped the marker from the
-            // preferences held in memory: set it again before the wipe, so
-            // what the wipe cannot delete is still recovered at the next
-            // start.
-            await twice(markIncomplete);
-            return failSafe(
-              StateError('The incomplete sign-out marker was not cleared.'),
-              ended: ended,
-            );
-          }
-          return (
-            inUse: inUse,
-            token: ended == null || ended.isEmpty ? null : ended,
-            error: null,
-          );
-        }
-
-        if (newerSessionCommitted()) {
-          return (inUse: false, token: hasToken ? token : null, error: null);
-        }
-
-        // The bearer to end at the server when a wipe goes first: the one
-        // captured, else the account's own, read before anything deletes it.
-        Future<String?> heldById() async {
-          if (hasToken) return token;
-          if (accountId == null) return null;
-          try {
-            return await _secureCredentialStorage.getServerToken(accountId);
-          } catch (_) {
-            return null;
-          }
-        }
-
-        final unfinishedBefore = markerFound?.call() ?? false;
-        if (!await twice(markIncomplete)) {
-          return failSafe(
-            StateError('The incomplete sign-out marker was not written.'),
-            ended: await heldById(),
-          );
-        }
-
-        if (unfinishedBefore) {
-          final ended = await heldById();
-          try {
-            await _clearAuthDataUnlocked(dropped);
-          } catch (error) {
-            return (inUse: true, token: ended, error: error);
-          }
-          return finish(inUse: true, ended: ended);
-        }
-
-        List<ServerConfig>? configs;
-        OpenWebUiRegistry? registry;
-        String? liveToken;
-        var liveRead = false;
-        try {
-          configs = await _serverConfigsLock.synchronized(
-            _getServerConfigsStrictUnlockedBypassingSuppression,
-          );
-          registry = await _retrySecureStorageRead<OpenWebUiRegistry>(
-            () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
-            scope: 'storage/optimized/sign-out',
-          );
-        } catch (_) {}
-        try {
-          liveToken = await _retrySecureStorageRead(
-            () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
-            scope: 'storage/optimized/sign-out',
-          );
-          liveRead = true;
-        } catch (_) {}
-        final server =
-            serverId ??
-            (accountId == null ? null : registry?.account(accountId)?.serverId);
-
-        if (accountId == null && !hasToken && liveRead) {
-          // No account named and no token (no client, and no active id kept
-          // while the server reloads): the account in use, as storage counts
-          // it, signs out, as it always has, saved password included, live
-          // token or not.
-          final live = liveToken;
-          final inUse = live == null || live.isEmpty ? null : live;
-          try {
-            await _clearActiveAccountAuthDataUnlocked(
-              onBrowserSessionDropped: dropped.add,
-            );
-          } catch (error) {
-            return failSafe(error, ended: inUse);
-          }
-          return finish(inUse: inUse != null, ended: inUse);
-        }
-        // With no account known there is no server to tell it by: as a
-        // sign-out of the account in use, only the live slots can hold it.
-        if (configs == null ||
-            registry == null ||
-            !liveRead ||
-            (server == null && accountId != null)) {
-          // Whose the live slots are cannot be told: deleted as a sign-out of
-          // the account in use deletes them. The account's own vault is its
-          // by its id, with nothing to attribute: it goes too (empty while
-          // the account is in use; its session after a switch or a park).
-          // What ends it at the server is the newest token of it deleted.
-          var ended = latestOfSession(await heldById(), liveToken);
-          try {
-            await _clearActiveAccountAuthDataUnlocked(
-              onBrowserSessionDropped: dropped.add,
-            );
-          } catch (_) {}
-          if (accountId != null) {
-            try {
-              // Another token there came with a sign-in since: it stays.
-              final held = await _secureCredentialStorage.getServerToken(
-                accountId,
-              );
-              if (!hasToken ||
-                  held == null ||
-                  sameOpenWebUiSession(held, token)) {
-                ended = latestOfSession(ended, held);
-                await _clearVaultedAccountUnlocked(accountId, dropped);
-              }
-            } catch (_) {}
-          }
-          return (
-            inUse: true,
-            token: ended,
-            error: StateError('Whose the signed-out session is was not read.'),
-          );
-        }
-
-        final activeId = _effectiveActiveServerId(
-          configs: configs,
-          rawActiveServerId: _rawStoredActiveServerId(
-            bypassReadSuppression: true,
-          ),
-        );
-        bool isThisSession(String? id, String? held, {bool live = false}) =>
-            _isSignedOutSession(
-              token: token,
-              server: server,
-              registry: registry!,
-              id: id,
-              held: held,
-              live: live,
-            );
-
-        String? found;
-        try {
-          var live = false;
-          final vaulted = <String>{};
-          // The session's newest token found: what ends it at the server.
-          var newest = token;
-          if (hasToken) {
-            live = isThisSession(activeId, liveToken, live: true);
-            if (live) newest = latestOfSession(newest, liveToken);
-            for (final config in configs) {
-              // Only that server's vaults are read: another account's read
-              // failing must not fail this sign-out.
-              if (!_onSignedOutServer(server, registry, config.id)) continue;
-              final held = await _secureCredentialStorage.getServerToken(
-                config.id,
-              );
-              if (isThisSession(config.id, held)) {
-                vaulted.add(config.id);
-                newest = latestOfSession(newest, held);
-              }
-            }
-          }
-          found = live || vaulted.isNotEmpty ? newest : null;
-          // A token found nowhere left only what has no token of its own:
-          // another token in the account's slots is a sign-in since (a
-          // renewal's bearer is committed as one), never this session.
-          if (byIdIfNotFound && !live && vaulted.isEmpty && accountId != null) {
-            if (accountId == activeId) {
-              if (!hasToken || liveToken == null) {
-                found = liveToken;
-                live = true;
-              }
-            } else {
-              final held = await _secureCredentialStorage.getServerToken(
-                accountId,
-              );
-              if (!hasToken || held == null) {
-                found = held;
-                vaulted.add(accountId);
-              }
-            }
-          }
-
-          if (live) {
-            // The live session is the active account's, wherever it began: a
-            // merge hands it on with the saved sign-in it came with.
-            await _clearActiveAccountAuthDataUnlocked(
-              onBrowserSessionDropped: dropped.add,
-            );
-            // The signed-out account's own vault, unless it holds another
-            // token: a sign-in of its own since.
-            if (accountId != null &&
-                accountId != activeId &&
-                configs.any((config) => config.id == accountId)) {
-              final held = await _secureCredentialStorage.getServerToken(
-                accountId,
-              );
-              if (held == null || isThisSession(accountId, held)) {
-                vaulted.add(accountId);
-              }
-            }
-          }
-          for (final id in vaulted) {
-            if (live && id == activeId) continue;
-            // A stale copy beside a newer session of the same account (the
-            // account in use, its live slots holding another token): only the
-            // copy goes. That session's sign-in, browser session and cookies
-            // are its own.
-            if (id == activeId &&
-                liveToken != null &&
-                !sameOpenWebUiSession(liveToken, token)) {
-              await _clearStaleVaultCopyUnlocked(id);
-            } else {
-              await _clearVaultedAccountUnlocked(id, dropped);
-            }
-          }
-          _sessionRevocationRevision++;
-          return await finish(inUse: live, ended: found);
-        } catch (error) {
-          return await failSafe(error, ended: found);
-        }
-      });
-    } finally {
-      _notifyBrowserSessionsDropped(dropped);
-    }
-    DebugLogger.log(
-      result.error == null
-          ? 'Signed-out session cleared'
-          : 'Signed-out session not cleared; failing safe',
-      scope: 'storage/optimized',
-    );
-    return result;
-  }
+  }) => _signOutSessionLocked(
+    accountId: accountId,
+    token: token,
+    newerSessionCommitted: newerSessionCommitted,
+    markIncomplete: markIncomplete,
+    retireMarker: retireMarker,
+    markerFound: markerFound,
+    serverId: serverId,
+    webViewPurge: webViewPurge,
+    byIdIfNotFound: byIdIfNotFound,
+  );
 
   /// Whether [held], in [id]'s slots, is the session a sign-out began with:
   /// its [token], on its [server]. Without a server known (no account was),

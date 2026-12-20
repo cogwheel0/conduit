@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -43,7 +44,7 @@ class TokenValidator {
 
         if (exp != null) {
           final expiryTime = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
-          final now = DateTime.now();
+          final now = clock.now();
 
           if (expiryTime.isBefore(now)) {
             return TokenValidationResult.expired('Token expired');

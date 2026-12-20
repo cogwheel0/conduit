@@ -86,8 +86,13 @@ void main() {
     final began = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
     final renewed = sessionToken(user: 'user-a', session: 'session-a', exp: 2);
     // Renewed in the live slot (the account in use) or in its vault (after
-    // a switch away from it).
-    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+    // a switch away from it); or nothing captured, the live slot's token
+    // the only one there.
+    for (final (key, captured) in [
+      ('auth_token_v2', began),
+      ('auth_token_server_v1:a', began),
+      ('auth_token_v2', null),
+    ]) {
       await storage.saveServerConfigs([
         const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
       ]);
@@ -97,7 +102,7 @@ void main() {
 
       final result = await storage.signOutSession(
         accountId: 'a',
-        token: began,
+        token: captured,
         newerSessionCommitted: () => false,
         markIncomplete: () async => true,
         retireMarker: () async => true,
@@ -106,6 +111,37 @@ void main() {
       keychain.unreadable = null;
       check(result.error).isNotNull();
       check(await keychain.read(key: key)).isNull();
+      check(result.token).equals(renewed);
+    }
+  });
+
+  test('a sign-out that cannot write its marker, or finds one left before '
+      'it, ends the newest token of the session: the live slot\'s, renewed '
+      'since; with no token captured, the live slot\'s', () async {
+    final began = sessionToken(user: 'user-a', session: 'session-a', exp: 1);
+    final renewed = sessionToken(user: 'user-a', session: 'session-a', exp: 2);
+    for (final (captured, markerWritten, markerLeft) in [
+      (began, false, false),
+      (began, true, true),
+      (null, false, false),
+      (null, true, true),
+    ]) {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
+      ]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(renewed);
+
+      final result = await storage.signOutSession(
+        accountId: 'a',
+        token: captured,
+        newerSessionCommitted: () => false,
+        markIncomplete: () async => markerWritten,
+        retireMarker: () async => true,
+        markerFound: () => markerLeft,
+      );
+
+      check(await storage.getAuthTokenStrict()).isNull();
       check(result.token).equals(renewed);
     }
   });

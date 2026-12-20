@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -9,6 +11,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'openwebui_server_versions.dart';
 import 'openwebui_session_key.dart';
 
 /// Immutable authorization value captured for work that must remain bound to
@@ -60,6 +63,12 @@ class ApiAuthInterceptor extends Interceptor {
 
   // Callbacks for auth events
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
+
+  /// Renews the session [staleToken] belongs to, after the server refused
+  /// it, and answers the token now in use, or null when it could not. Set on
+  /// the live client only: a refused request is sent once more with what it
+  /// answers.
+  Future<String?> Function(String staleToken)? renewSession;
   Future<void> Function()? onTokenInvalidated;
 
   // Public endpoints that don't require authentication. The two-step sign-in
@@ -73,6 +82,8 @@ class ApiAuthInterceptor extends Interceptor {
     '/api/v1/auths/mfa/enroll/start',
     '/api/v1/auths/mfa/enroll/confirm',
     '/api/v1/auths/mfa/recover',
+    // Open WebUI 0.14.2: the refresh token in the body is the credential.
+    '/api/v1/auths/sessions/refresh',
   };
 
   // Public endpoints named by an OAuth provider. A browser sign-in asks the
@@ -306,7 +317,11 @@ class ApiAuthInterceptor extends Interceptor {
           return;
         }
         if (requestCookieSuppressed && lowerKey == 'cookie') return;
-        options.headers[key] = value;
+        final kept =
+            lowerKey == 'cookie' && _keepsOutOpenWebUiCookies(path, token)
+            ? withoutOpenWebUiBrowserCookies(value)
+            : value;
+        if (kept.isNotEmpty) options.headers[key] = kept;
       });
     }
 
@@ -324,13 +339,95 @@ class ApiAuthInterceptor extends Interceptor {
       handler.next(err);
       return;
     }
+    final refused = err.response;
+    if (_resend != null &&
+        refused?.statusCode == 401 &&
+        refused?.data is ResponseBody) {
+      unawaited(_answerStreamedRefusal(err, handler));
+      return;
+    }
+    _answerRefusal(err, handler);
+  }
+
+  /// A streamed request refused before its body was read (its client takes
+  /// only a success as an answer): read, then answered as any other.
+  Future<void> _answerStreamedRefusal(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final Object? detail;
+    try {
+      detail = await _detailOfRefusal(err.response!);
+    } catch (_) {
+      _answerError(err, handler);
+      return;
+    }
+    _answerRefusal(
+      err,
+      handler,
+      refused: _refusesTheToken(err.response, detail: detail),
+    );
+  }
+
+  void _answerRefusal(
+    DioException err,
+    ErrorInterceptorHandler handler, {
+    bool? refused,
+  }) {
     final resend = _resend;
     if (resend != null &&
-        _refusedAnEarlierToken(err.requestOptions, err.response?.statusCode)) {
+        _refusedAnEarlierToken(
+          err.requestOptions,
+          err.response,
+          refused: refused,
+        )) {
       unawaited(_resendOnce(err, resend, handler));
       return;
     }
+    final renew = renewSession;
+    if (resend != null &&
+        renew != null &&
+        _refusedTheSessionToken(
+          err.requestOptions,
+          err.response,
+          refused: refused,
+        )) {
+      unawaited(_renewAndResendOnce(err, renew, resend, handler));
+      return;
+    }
+    _answerError(err, handler);
+  }
 
+  /// The `detail` of [response]'s refusal. A streamed body is read whole, a
+  /// short error body, and put back as it came; one whose read fails is put
+  /// back as what was read, then that failure.
+  static Future<Object?> _detailOfRefusal(Response<dynamic> response) async {
+    final body = response.data;
+    if (body is! ResponseBody) return _detailOf(body);
+    final bytes = <int>[];
+    try {
+      await for (final chunk in body.stream) {
+        bytes.addAll(chunk);
+      }
+    } catch (error, stackTrace) {
+      response.data = ResponseBody(
+        _readThenFailed(bytes, error, stackTrace),
+        body.statusCode,
+        headers: body.headers,
+        statusMessage: body.statusMessage,
+      );
+      rethrow;
+    }
+    response.data = ResponseBody.fromBytes(
+      bytes,
+      body.statusCode,
+      headers: body.headers,
+      statusMessage: body.statusMessage,
+    );
+    return _detailOf(bytes);
+  }
+
+  void _answerError(DioException err, ErrorInterceptorHandler handler) {
     final statusCode = err.response?.statusCode;
     // Classify the endpoint-relative path rather than the fully resolved URI.
     // The latter includes a configured Open WebUI base-path prefix and would
@@ -383,14 +480,19 @@ class ApiAuthInterceptor extends Interceptor {
     handler.next(err);
   }
 
-  /// Whether [err] refused a request that went with an earlier token of the
-  /// session now in use: a renewal landed while it was out, so the refusal
-  /// says nothing of the session. Tried once more with the session's token.
-  bool _refusedAnEarlierToken(RequestOptions options, int? code) {
+  /// Whether [response] refused the earlier token of the session now in use
+  /// that its request went with: a renewal landed while it was out, so the
+  /// refusal says nothing of the session. Tried once more with the session's
+  /// token.
+  bool _refusedAnEarlierToken(
+    RequestOptions options,
+    Response<dynamic>? response, {
+    bool? refused,
+  }) {
     final sent = options.extra[_requestAuthTokenExtraKey];
     final current = _authToken;
     final data = options.data;
-    return (code == 401 || code == 403) &&
+    return (refused ?? _refusesTheToken(response)) &&
         options.extra[_resentExtraKey] != true &&
         options.extra[candidateAuthTokenExtraKey] is! String &&
         sent is String &&
@@ -409,15 +511,58 @@ class ApiAuthInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    final options = response.requestOptions;
-    final resend = _resend;
-    if (resend == null ||
-        !_targetsServerOrigin(options) ||
-        !_refusedAnEarlierToken(options, response.statusCode)) {
+    if (_endpointPath(response.requestOptions.path) == '/api/config' &&
+        _targetsServerOrigin(response.requestOptions)) {
+      _noteServerVersion(response);
+    }
+    if (_resend == null ||
+        response.statusCode != 401 ||
+        !_targetsServerOrigin(response.requestOptions)) {
       handler.next(response);
       return;
     }
-    unawaited(_resendAcceptedOnce(response, resend, handler));
+    unawaited(_answerAcceptedRefusal(response, handler));
+  }
+
+  Future<void> _answerAcceptedRefusal(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final Object? detail;
+    try {
+      detail = await _detailOfRefusal(response);
+    } catch (_) {
+      handler.next(response);
+      return;
+    }
+    final options = response.requestOptions;
+    final refusesToken = _refusesTheToken(response, detail: detail);
+    final resend = _resend;
+    final renew = renewSession;
+    if (resend == null || !refusesToken) {
+      handler.next(response);
+    } else if (_refusedAnEarlierToken(options, response, refused: true)) {
+      await _resendAcceptedOnce(response, resend, handler);
+    } else if (renew != null &&
+        _refusedTheSessionToken(options, response, refused: true)) {
+      await _renewAndResendAcceptedOnce(response, renew, resend, handler);
+    } else {
+      handler.next(response);
+    }
+  }
+
+  Future<void> _renewAndResendAcceptedOnce(
+    Response<dynamic> refused,
+    Future<String?> Function(String staleToken) renew,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final options = refused.requestOptions;
+    if (await _renewedFrom(options, renew) == null) {
+      handler.next(refused);
+      return;
+    }
+    await _resendAcceptedOnce(refused, resend, handler);
   }
 
   Future<void> _resendAcceptedOnce(
@@ -439,6 +584,99 @@ class ApiAuthInterceptor extends Interceptor {
     }
   }
 
+  /// Whether [response] is Open WebUI refusing the bearer token itself, as
+  /// 0.14.2 and 0.14.3 answer it (seen on both): "401 Unauthorized" for one
+  /// that has run out or does not decode, "Invalid token" for one whose
+  /// session ended. Their other 401s say nothing of the token (a wrong code,
+  /// "You do not have permission…", a chat they cannot find, a terminal's
+  /// refusal passed through): never renewed, never sent again. Some of their
+  /// routes word a permission refusal "401 Unauthorized" too: that one costs
+  /// a renewal and one more try. "Not authenticated" means no token reached
+  /// the server: one was sent, so renewing cannot help.
+  static bool _refusesTheToken(Response<dynamic>? response, {Object? detail}) =>
+      response?.statusCode == 401 &&
+      !answeredWithWebPage(response!.headers) &&
+      _tokenRefusals.contains(detail ?? _detailOf(response.data));
+
+  static const _tokenRefusals = {
+    '401 Unauthorized',
+    'Invalid token',
+    'Your session has expired or the token is invalid. Please sign in again.',
+  };
+
+  static Stream<Uint8List> _readThenFailed(
+    List<int> read,
+    Object error,
+    StackTrace stackTrace,
+  ) async* {
+    if (read.isNotEmpty) yield Uint8List.fromList(read);
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+
+  /// The `detail` of an Open WebUI error body, decoded or not.
+  static Object? _detailOf(Object? data) {
+    Object? json = data;
+    try {
+      if (data is List<int>) json = jsonDecode(utf8.decode(data));
+      if (data is String) json = jsonDecode(data);
+    } catch (_) {
+      return null;
+    }
+    return json is Map ? json['detail'] : null;
+  }
+
+  /// Whether [response] is Open WebUI refusing the session token in use,
+  /// one that names a session (0.14.2), which a renewal may answer.
+  bool _refusedTheSessionToken(
+    RequestOptions options,
+    Response<dynamic>? response, {
+    bool? refused,
+  }) {
+    final sent = options.extra[_requestAuthTokenExtraKey];
+    final data = options.data;
+    return (refused ?? _refusesTheToken(response)) &&
+        options.extra[_resentExtraKey] != true &&
+        options.extra[candidateAuthTokenExtraKey] is! String &&
+        sent is String &&
+        sent == _authToken &&
+        openWebUiSessionKey(sent) != sent &&
+        data is! FormData &&
+        data is! Stream;
+  }
+
+  Future<void> _renewAndResendOnce(
+    DioException err,
+    Future<String?> Function(String staleToken) renew,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ErrorInterceptorHandler handler,
+  ) async {
+    // A renewal that did not come answered the refusal itself (signed out,
+    // or the connection issue shown): passed on without telling it again.
+    if (await _renewedFrom(err.requestOptions, renew) == null) {
+      handler.next(err);
+      return;
+    }
+    await _resendOnce(err, resend, handler);
+  }
+
+  /// The token that renewed the one [options] went with, now in use, or
+  /// null when no renewal came.
+  Future<String?> _renewedFrom(
+    RequestOptions options,
+    Future<String?> Function(String staleToken) renew,
+  ) async {
+    final sent = options.extra[_requestAuthTokenExtraKey] as String;
+    String? renewed;
+    try {
+      renewed = await renew(sent);
+    } catch (_) {
+      renewed = null;
+    }
+    return renewed == null || renewed == sent || renewed != _authToken
+        ? null
+        : renewed;
+  }
+
   Future<void> _resendOnce(
     DioException err,
     Future<Response<dynamic>> Function(RequestOptions options) resend,
@@ -454,6 +692,38 @@ class ApiAuthInterceptor extends Interceptor {
       handler.next(err);
     }
   }
+
+  /// Whether Open WebUI's own cookies stay out of a configured `Cookie`
+  /// header: with a token that names a session (0.14.2), on the session
+  /// routes, and on the sign-in routes, where any of them makes the request
+  /// a browser's, which gets no session an app can renew. A server that said
+  /// it is from before 0.14.2, as any of its clients heard or the app keeps
+  /// ([OpenWebUiServerVersions]), has no such check: its sign-in routes get
+  /// the header as it is, as they always did.
+  bool _keepsOutOpenWebUiCookies(String path, String? token) =>
+      (token != null && openWebUiSessionKey(token) != token) ||
+      path.startsWith('/api/v1/auths/sessions') ||
+      (_publicEndpoints.contains(path) && !_beforeSessions);
+
+  /// Every `/api/config` answer through this client tells the other clients
+  /// of its server ([OpenWebUiServerVersions]), a JSON object or its text.
+  void _noteServerVersion(Response<dynamic> response) {
+    if (response.statusCode != 200) return;
+    var data = response.data;
+    if (data is String) {
+      try {
+        data = jsonDecode(data);
+      } catch (_) {
+        return;
+      }
+    }
+    if (data is Map) {
+      OpenWebUiServerVersions.heard(_serverUri.toString(), data['version']);
+    }
+  }
+
+  bool get _beforeSessions =>
+      OpenWebUiServerVersions.beforeSessions(_serverUri.toString());
 
   /// Whether this client carries a reverse-proxy session cookie.
   bool get hasProxyCookieHeader =>
