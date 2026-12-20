@@ -554,7 +554,7 @@
 
     /// Says what a search found when nothing on screen moves VoiceOver to it.
     private func announce(_ state: ChatListModel.SearchState, _ refusal: AlwaysRefusal?) {
-      guard state == model.searchState else { return }
+      guard state == model.searchState, refusal == model.searchRefusal else { return }
       let said: String? =
         switch state {
         case .empty: model.strings.noResults

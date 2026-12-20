@@ -603,6 +603,51 @@ void main() {
     ]);
   });
 
+  test('a change whose list fails after another connection came into use '
+      'leaves that connection its notices', () async {
+    await saveHome();
+    final home = (await admin.connections()).connection;
+    first.jobs['j-home'] = <String, dynamic>{
+      'id': 'j-home',
+      'name': 'Morning watering',
+      'prompt': 'Water the seedlings',
+      'schedule': '0 7 * * *',
+      'enabled': true,
+    };
+    await admin.jobs();
+    // Home's change is made; the list after it is still out.
+    first.holdJobList = Completer<void>();
+    final toggled = admin.setJobEnabled(
+      HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+    );
+    await first.jobListAsked.future;
+
+    await admin.activate((await saveSecond('Studio')).id);
+    final studio = (await admin.connections()).connection;
+    second.jobs['j-studio'] = <String, dynamic>{
+      'id': 'j-studio',
+      'name': 'Kiln check',
+      'prompt': 'Check the kiln',
+      'schedule': '0 9 * * *',
+      'enabled': true,
+    };
+    // Home's read goes on to Studio's first list, which will fail.
+    second
+      ..holdJobList = Completer<void>()
+      ..refuseJobList = true;
+    first.holdJobList!.complete();
+    await second.jobListAsked.future;
+    // A Stop on Studio queues its notice, and waits on that list too.
+    final stopped = admin.stopJob('j-studio', connection: studio);
+    await pumpEventQueue();
+
+    second.holdJobList!.complete();
+    await expectLater(toggled, throwsA(isA<RpcError>()));
+    expect((await stopped).notices.map((n) => (n.jobId, n.kind)), [
+      ('j-studio', 'stopUnsupported'),
+    ]);
+  });
+
   test('a Hermes settings change that names no connection is refused, and '
       'nothing of it reaches the server', () async {
     await saveHome();

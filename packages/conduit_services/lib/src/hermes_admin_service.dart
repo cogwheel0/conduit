@@ -116,10 +116,9 @@ final class HermesAdminService {
   /// The daemon's name for the connection in use now.
   String? get _connection => hermes?.connection.current;
 
-  /// What a request is made under: the connection's name and the
-  /// configuration in use, read together once, before any wait. A request
-  /// naming another connection (its `connection`; none from an older
-  /// window) is refused.
+  /// What a request is made under: the connection's name and the configuration
+  /// in use, read together once, before any wait. A request naming another
+  /// connection (its `connection`; none from an older window) is refused.
   _Scope _enter([String? asked]) {
     hermes?.connection.require(asked);
     return (
@@ -164,11 +163,13 @@ final class HermesAdminService {
   /// rather than turning the change into an error. Another connection in
   /// use meanwhile is still refused.
   Future<HermesJobs> _jobsAfter({String? saved}) async {
+    final scope = _enter();
     try {
       return (await jobs()).copyWith(savedId: saved);
     } on Object catch (error) {
       if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
       if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
+      _check(scope);
       final notices = List<HermesJobNotice>.of(_notices);
       _notices.clear();
       return HermesJobs(savedId: saved, listFailed: true, notices: notices);
@@ -1498,9 +1499,8 @@ final class HermesAdminService {
   // Catalog
   // ---------------------------------------------------------------------------
 
-  /// The agent's skills and toolsets, and the `/` commands a Hermes chat
-  /// offers (the phone's skill prompts: none when the server says it has
-  /// no skills).
+  /// The agent's skills and toolsets, and the `/` commands a Hermes chat offers
+  /// (the phone's skill prompts: none when the server says it has no skills).
   Future<HermesCatalog> catalog() => _bound(null, (scope) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const HermesCatalog();

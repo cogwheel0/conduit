@@ -255,8 +255,7 @@ impl Order {
     }
 }
 
-/// The connection a Hermes page opened under: its saved id and the
-/// daemon's name for it.
+/// The connection a Hermes page opened under: its saved id and the daemon's name for it.
 type InUse = (Option<String>, Option<String>);
 
 /// A read or action of the connection in use, as it was asked: its
@@ -340,8 +339,7 @@ impl HermesAdminStore {
         self.is_current(ticket.generation) && order(self).take(ticket.seq)
     }
 
-    /// Forgets everything (another account, a reconnect): read again when
-    /// asked.
+    /// Forgets everything (another account, a reconnect): read again when asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.connections = None;
         self.connections_failed = false;
@@ -1103,8 +1101,7 @@ impl HermesAdminStore {
     /// Changes the fallback list by `edit`, for the connection and profile
     /// `opened` names: nothing when another is in use now, or the edit
     /// would send nothing ([`Self::can_edit_fallbacks`]). The whole list is
-    /// sent; the list shows the result while the call is out. Whether it
-    /// was sent.
+    /// sent; the list shows the result while the call is out. Whether it was sent.
     pub fn change_fallbacks(
         &mut self,
         opened: &Opened,
@@ -1433,8 +1430,7 @@ impl HermesAdminStore {
     }
 
     /// The servers `ticket`'s action answered with: taken unless another
-    /// connection came into use or something asked later was taken first.
-    /// Whether they were.
+    /// connection came into use or something asked later was taken first. Whether they were.
     pub fn answer_mcp(
         &mut self,
         ticket: Ticket,
@@ -1588,24 +1584,25 @@ impl HermesAdminStore {
 
     /// The jobs `ticket`'s read or action answered with: taken unless
     /// another connection came into use or something asked later was taken
-    /// first (then only what it says once, its notices, is kept). Whether
-    /// they were.
+    /// first, or its list could not be read; what it says once, its notices,
+    /// is kept either way. Whether they were.
     pub fn answer_jobs(
         &mut self,
         ticket: Ticket,
-        jobs: HermesJobs,
+        mut jobs: HermesJobs,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.is_current(ticket.generation) {
             return false;
         }
+        self.pending_notices.append(&mut jobs.notices);
         if !self.jobs_order.take(ticket.seq) {
-            self.pending_notices.extend(jobs.notices);
             self.changed(cx);
             return false;
         }
         // Made, but not read again after: the list shown stays, read anew.
         if jobs.list_failed {
+            self.changed(cx);
             self.refresh_jobs(cx);
             return true;
         }
@@ -1639,7 +1636,6 @@ impl HermesAdminStore {
             .filter(|j| !j.running && was_running.contains(&j.id))
             .map(|j| j.id.clone())
             .collect();
-        self.pending_notices.extend(jobs.notices.iter().cloned());
         self.jobs = Some(Loaded::Ready(jobs));
         for id in ended {
             if self.runs_open.contains(&id) {
@@ -2382,15 +2378,17 @@ mod tests {
     }
 
     /// A change whose list could not be read again after it keeps the
-    /// list shown (it is not emptied) and reads it again.
+    /// list shown (it is not emptied), says its notices and reads it again.
     #[gpui_kit::test]
     fn a_change_whose_list_failed_keeps_the_list_and_reads_it_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::HermesJobs>(jobs("Morning watering", None));
         daemon.returns::<methods::HermesMcpList>(servers("seed-catalogue"));
         let store = cx.new(|_| HermesAdminStore::new(daemon.rpc()));
+        let notice = json!([{"jobId": "j1", "kind": "stopFailed"}]);
         let failed_jobs: HermesJobs =
-            serde_json::from_value(json!({"savedId": "j2", "listFailed": true})).unwrap();
+            serde_json::from_value(json!({"savedId": "j2", "listFailed": true, "notices": notice}))
+                .unwrap();
         let failed_mcp: HermesMcpServers =
             serde_json::from_value(json!({"available": true, "listFailed": true})).unwrap();
         store.update(cx, |s, cx| {
@@ -2400,7 +2398,7 @@ mod tests {
             s.adopt_jobs(failed_jobs, cx);
             s.adopt_mcp(failed_mcp, cx);
         });
-        store.read_with(cx, |s, _| {
+        store.update(cx, |s, _| {
             assert_eq!(
                 s.jobs
                     .as_ref()
@@ -2417,6 +2415,8 @@ mod tests {
                 Some(1),
                 "the servers shown were emptied"
             );
+            let said: Vec<String> = s.take_notices().into_iter().map(|n| n.kind).collect();
+            assert_eq!(said, ["stopFailed"], "the Stop's notice was dropped");
         });
         cx.run_until_parked();
         assert_eq!(
