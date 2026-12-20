@@ -1190,13 +1190,15 @@ void main() {
     addTearDown(() {
       if (!pullRead.isCompleted) pullRead.complete();
     });
+    // The turn may finish before its send returns, or after.
+    final pullAsked = Completer<void>();
     final untap = events.tap((event, _, _) {
       if (event != ConduitEvents.turnFinished || chats.holdChatReads != null) {
         return;
       }
-      chats
-        ..chatReadAsked = Completer<void>()
-        ..holdChatReads = pullRead;
+      final asked = chats.chatReadAsked = Completer<void>();
+      chats.holdChatReads = pullRead;
+      asked.future.then(pullAsked.complete);
     });
     addTearDown(untap);
     await clock.during(
@@ -1208,7 +1210,7 @@ void main() {
         ),
       ),
     );
-    await clock.during(chats.chatReadAsked.future);
+    await clock.during(pullAsked.future);
     final row = chats.stored[chatId]!;
     row['title'] = 'Bread bin';
     row['updated_at'] = (row['updated_at'] as int) + 1;
