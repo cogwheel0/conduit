@@ -13,6 +13,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -824,6 +825,8 @@ void main() {
       _portHarness(service, live: () => live, enabled: () => enabled),
     );
     await tester.tap(find.text('Open port'));
+    // Pushed, then opened, then its viewer's page loaded.
+    await _frames(tester);
     await _frames(tester);
     await _live(tester);
     final container = ProviderScope.containerOf(
@@ -852,8 +855,9 @@ void main() {
     expect(find.byKey(const ValueKey('computer-surface-menu')), findsOneWidget);
     expect(await offersNewTab(), isTrue);
 
+    // Another terminal selected: no longer what the port was listed for.
     live = false;
-    container.invalidate(terminalSessionScopeIdProvider);
+    container.read(selectedTerminalIdProvider.notifier).set('other');
     await _frames(tester);
     await _frames(tester);
     expect(find.byType(ComputerPage), findsNothing);
