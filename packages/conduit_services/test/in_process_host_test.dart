@@ -24,6 +24,7 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
         showFoldersProvider,
         showPinnedProvider,
         showRecentProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show PreferenceKeys;
 import 'package:conduit_core/persistence/preferences_store.dart'
@@ -1102,6 +1103,9 @@ void main() {
       check(answer.chunks.map((c) => c.length))
           .deepEquals(<int>[65536, 65536, 65536, 200 * 1024 - 3 * 65536]);
       check(answer.body).deepEquals(picture);
+      // The picture waited for the saved servers, which this host's core
+      // read: no frames needed (#1864).
+      check(TailscaleRouter.instance.serversRead).isTrue();
     });
 
     test('a download the client abandons sends nothing more', () async {

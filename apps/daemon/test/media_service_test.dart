@@ -884,13 +884,10 @@ void main() {
           },
         );
         Object? failure;
-        HttpOverrides.runZoned(
-          () => media
-              .fetch('http://pictures.example.org/tide.png', MediaKind.image)
-              .then<void>((_) {}, onError: (Object e) => failure = e),
-          createHttpClient: TailscaleHttpOverrides(router: tailscale)
-              .createHttpClient,
-        );
+        // With no client waiting process-wide: media waits by itself.
+        media
+            .fetch('http://pictures.example.org/tide.png', MediaKind.image)
+            .then<void>((_) {}, onError: (Object e) => failure = e);
         time.elapse(const Duration(seconds: 9));
         expect(looked, isEmpty);
         time.elapse(const Duration(seconds: 2));

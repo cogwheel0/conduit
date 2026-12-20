@@ -78,6 +78,14 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
+  /// The saved-server lists still loading will not arrive (what read them
+  /// is gone): requests stop waiting for them and follow the routes known.
+  void stopWaitingForServers() {
+    if (_overridesLoaded) return;
+    _overridesLoaded = true;
+    _changes.add(null);
+  }
+
   final StreamController<void> _changes = StreamController<void>.broadcast();
 
   /// Fires when the node's state or the saved overrides change, so a request
@@ -238,6 +246,15 @@ final class TailscaleRouter {
             explicitOverride != ServerTailscaleRouting.auto
         ? explicitOverride
         : null;
+    // A request naming no routing waits for the saved servers wherever it
+    // goes: one on this device or at the coordination server may be set to
+    // Always too.
+    if (explicit == null && !_overridesLoaded && !hasWaited) {
+      return const TailscaleRefusedRoute(
+        TailscaleRefusalReason.starting,
+        pending: true,
+      );
+    }
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
     // control traffic never comes through here; the Go library makes it.
@@ -245,12 +262,6 @@ final class TailscaleRouter {
         (explicit ?? _lookupServerOverride(uri)) !=
             ServerTailscaleRouting.always) {
       return const TailscaleDirectRoute();
-    }
-    if (explicit == null && !_overridesLoaded && !hasWaited) {
-      return const TailscaleRefusedRoute(
-        TailscaleRefusalReason.starting,
-        pending: true,
-      );
     }
     final routing = explicit ?? _lookupServerOverride(uri);
     if (routing == ServerTailscaleRouting.never) {
