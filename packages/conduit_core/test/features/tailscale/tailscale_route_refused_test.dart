@@ -123,27 +123,33 @@ void main() {
 
   // A call that met an Automatic refusal, then one of a server set to
   // Always, says why: the Always one is what it reports.
-  test('a call reports a standing refusal of a server set to Always first', () {
-    final witness = TailscaleRefusalWitness();
-    runZoned(() {
-      witnessed(
-        TailscaleRouteRefused(
-          TailscaleRefusalReason.needsLogin,
-          uri: Uri.parse('https://100.64.1.20/api'),
-        ),
-      );
-      witnessed(
-        TailscaleRouteRefused(
-          TailscaleRefusalReason.needsLogin,
-          always: true,
-          uri: Uri.parse('https://ai.internal.lan/api'),
-        ),
-      );
-    }, zoneValues: {tailscaleRefusalWitnessKey: witness});
-    check(witness.refusal)
-        .isNotNull()
-        .has((it) => it.always, 'always')
-        .isTrue();
+  test('a call reports a standing refusal of a server set to Always first, '
+      'even at an address an Automatic request was refused at', () {
+    for (final always in [
+      'https://ai.internal.lan/api',
+      'https://100.64.1.20/chats',
+    ]) {
+      final witness = TailscaleRefusalWitness();
+      runZoned(() {
+        witnessed(
+          TailscaleRouteRefused(
+            TailscaleRefusalReason.needsLogin,
+            uri: Uri.parse('https://100.64.1.20/api'),
+          ),
+        );
+        witnessed(
+          TailscaleRouteRefused(
+            TailscaleRefusalReason.needsLogin,
+            always: true,
+            uri: Uri.parse(always),
+          ),
+        );
+      }, zoneValues: {tailscaleRefusalWitnessKey: witness});
+      check(
+        because: always,
+        witness.refusal,
+      ).isNotNull().has((it) => it.always, 'always').isTrue();
+    }
   });
 
   group('a check that words its own failures', () {

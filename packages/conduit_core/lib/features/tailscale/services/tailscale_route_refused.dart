@@ -92,7 +92,11 @@ final Object tailscaleRefusalWitnessKey = Object();
 TailscaleRouteRefused witnessed(TailscaleRouteRefused refusal) {
   final witness = Zone.current[tailscaleRefusalWitnessKey];
   if (!refusal.pending && witness is TailscaleRefusalWitness) {
-    witness._standing.putIfAbsent(_addressOf(refusal.uri), () => refusal);
+    final address = _addressOf(refusal.uri);
+    final held = witness._standing[address];
+    if (held == null || (refusal.always && !held.always)) {
+      witness._standing[address] = refusal;
+    }
   }
   return refusal;
 }
