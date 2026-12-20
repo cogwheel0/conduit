@@ -1059,6 +1059,9 @@ void main() {
     late HttpServer site;
     late Uint8List picture;
     late MediaService media;
+    // Told when a fetch asks for the account's server, the step just before
+    // its request is routed.
+    Completer<void>? ownAsked;
 
     setUp(() async {
       // A picture on the account's own server, larger than three frames.
@@ -1077,8 +1080,13 @@ void main() {
           ..add(picture);
         unawaited(request.response.close());
       });
+      ownAsked = null;
       media = MediaService(
-        ownServer: () async => Uri.parse('http://127.0.0.1:${site.port}'),
+        ownServer: () async {
+          ownAsked?.complete();
+          ownAsked = null;
+          return Uri.parse('http://127.0.0.1:${site.port}');
+        },
       );
       addTearDown(media.close);
     });
@@ -1096,12 +1104,16 @@ void main() {
       final router = TailscaleRouter.instance;
       router.setServerOverrides(const [], complete: false);
       addTearDown(() => router.setServerOverrides(const []));
+      final routing = ownAsked = Completer<void>();
       final asked = bytes.request(
         1,
         'GET',
         '/media/image',
         query: pictureQuery(),
       );
+      // From the account's server to its request's route is no more than
+      // microtasks: once they have run, the request is waiting.
+      await routing.future;
       await pumpEventQueue();
       router.setServerOverrides(const []);
       final answer = await asked;
