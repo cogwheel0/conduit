@@ -135,9 +135,12 @@ final class TailscaleService {
         ? null
         : ServerTailscaleRouting.fromStorage(request.routing);
     final draftAlways = draft == ServerTailscaleRouting.always;
+    final always = {...router.alwaysHosts, if (draftAlways) draftHost!};
+    // Excluded domains name the hosts under them: Always wins beneath one.
+    bool shields(String domain) =>
+        always.any((host) => TailscaleRouter.webViewDomainNames(domain, host));
     final draftDirect =
-        draft == ServerTailscaleRouting.never &&
-        !router.alwaysHosts.contains(draftHost);
+        draft == ServerTailscaleRouting.never && !shields(draftHost!);
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary
@@ -155,8 +158,7 @@ final class TailscaleService {
             domain.startsWith('*.') ? domain.substring(1) : domain,
         ],
         excludedDomains: [
-          for (final domain in router.webViewExcludedDomains())
-            if (!draftAlways || domain != draftHost) domain,
+          ...router.webViewExcludedDomains(alsoAlways: always),
           if (draftDirect) draftHost!,
         ],
       );
@@ -184,9 +186,9 @@ final class TailscaleService {
       excluded.add('controlplane.tailscale.com');
       excluded.add('login.tailscale.com');
     }
-    // Always wins over this device and the control server, as requests do.
-    excluded.removeAll(router.alwaysHosts);
-    if (draftAlways) excluded.remove(draftHost);
+    // Always wins over this device, the control server and a Direct only
+    // server, as requests do.
+    excluded.removeWhere(shields);
     if (draftDirect) excluded.add(draftHost!);
 
     final matchDomains = <String>{'.ts.net'};
