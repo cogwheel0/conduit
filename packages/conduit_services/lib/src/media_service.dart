@@ -148,12 +148,17 @@ final class MediaService {
       ),
       TailscaleRefusedRoute(:final reason, :final pending, :final always) =>
         throw witnessed(
-          TailscaleRouteRefused(reason, pending: pending, always: always),
+          TailscaleRouteRefused(
+            reason,
+            pending: pending,
+            always: always,
+            uri: uri,
+          ),
         ),
       TailscaleDirectRoute() => null,
     };
     // Through the node or direct: this request goes out.
-    witnessedThrough();
+    witnessedThrough(uri);
     return route;
   }
 
