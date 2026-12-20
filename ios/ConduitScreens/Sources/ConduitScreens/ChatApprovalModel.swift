@@ -463,9 +463,11 @@ public final class ChatApprovalModel {
       // be gone already.
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
+      // The services take the answer and send it later, so a refusal is
+      // never this call's.
       if self.owned == owned {
         failedFor = owned
-        failedRefusal = AlwaysRefusal(error)
+        failedRefusal = nil
       }
       keepTried(owned, card: card, LibreChatAgain(choice: choice, text: text ?? ""))
       return false

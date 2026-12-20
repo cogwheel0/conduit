@@ -935,7 +935,6 @@
         switch outcome {
         case .effortNotCleared: self.say?(self.strings.reasoningEffortClearIncomplete)
         case .failed: self.say?(self.strings.errorMessage)
-        case .refused(let refusal): self.say?(refusal.words(self.strings))
         case .done, .ignored: break
         }
       }

@@ -147,18 +147,11 @@ final class ChatApprovalModelTests: XCTestCase {
     let failed = await model.choose("r-1", "deny")
     XCTAssertFalse(failed)
     XCTAssertTrue(model.failed)
-    XCTAssertNil(model.refusal)
-
-    host.refuse(Methods.UiRespond.self, reason: "notInBuild")
-    _ = await model.choose("r-1", "deny")
-    XCTAssertTrue(model.failed)
-    XCTAssertEqual(model.refusal, .notInBuild, "said in the Always words")
 
     host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
     let again = await model.choose("r-1", "deny")
     XCTAssertTrue(again)
     XCTAssertFalse(model.failed)
-    XCTAssertNil(model.refusal)
   }
 
   func testAnApprovalIsAnnouncedOnceEachTimeItComes() {

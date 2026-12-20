@@ -47,8 +47,6 @@ public final class ChatPromptModel {
   /// The prompt whose decision failed: its card says so until it is pressed
   /// again or goes.
   private var failedFor: Owned?
-  /// Why `failedFor` failed, when it was refused by Always.
-  private var failedRefusal: AlwaysRefusal?
   /// The prompt the page last said had arrived, while it is shown.
   private var arrived: Owned?
   /// Counts the arrivals `takeArrival` reported: a card keeps what was
@@ -99,8 +97,6 @@ public final class ChatPromptModel {
 
   /// The last decision on the prompt shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
-  /// Set with `failed` when the decision was refused by Always.
-  public var refusal: AlwaysRefusal? { failed ? failedRefusal : nil }
 
   /// The field the last accept of the form shown did not pass, by name.
   public var invalidField: String? {
@@ -200,10 +196,7 @@ public final class ChatPromptModel {
       let result = try await call(owned.chatId)
       return result.accepted && self.owned == owned
     } catch {
-      if self.owned == owned {
-        failedFor = owned
-        failedRefusal = AlwaysRefusal(error)
-      }
+      if self.owned == owned { failedFor = owned }
       return false
     }
   }

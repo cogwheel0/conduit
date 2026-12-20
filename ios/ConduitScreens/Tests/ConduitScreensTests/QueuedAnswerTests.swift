@@ -77,9 +77,6 @@ final class QueuedAnswerTests: XCTestCase {
     host.fail(Methods.TurnsRemoveQueued.self, .internal)
     let outcome = await actions.run(.cancel, "a1")
     XCTAssertEqual(outcome, .failed)
-    host.refuse(Methods.TurnsRetryQueued.self)
-    let refused = await actions.run(.retry, "a1")
-    XCTAssertEqual(refused, .refused(.notConnected))
   }
 
   func testAnAnswerThatAlreadyWentSaysNothing() async {

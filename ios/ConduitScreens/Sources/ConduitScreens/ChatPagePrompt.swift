@@ -112,8 +112,8 @@
     /// monospace font and the buttons' arrangement do not follow it).
     private var last:
       (
-        prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-        invalidField: String?, strings: ConduitStrings
+        prompt: ChatPromptDto, arrival: Int, deciding: Bool, failed: Bool, invalidField: String?,
+        strings: ConduitStrings
       )?
 
     override init(frame: CGRect) {
@@ -178,10 +178,10 @@
     required init?(coder: NSCoder) { nil }
 
     func show(
-      _ prompt: ChatPromptDto, arrival: Int = 0, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-      invalidField: String? = nil, strings: ConduitStrings
+      _ prompt: ChatPromptDto, arrival: Int = 0, deciding: Bool, failed: Bool, invalidField: String? = nil,
+      strings: ConduitStrings
     ) {
-      last = (prompt, arrival, deciding, failed, refusal, invalidField, strings)
+      last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
       mcp.isHidden = true
       libreChatTool.endTyping()
@@ -196,8 +196,7 @@
         questions.endTyping()
         questions.isHidden = true
         form.show(
-          prompt, arrival: arrival, deciding: deciding, failed: failed, refusal: refusal, invalidField: invalidField,
-          strings: strings)
+          prompt, arrival: arrival, deciding: deciding, failed: failed, invalidField: invalidField, strings: strings)
         return
       }
       let asks = prompt.kind == .askUser
@@ -205,7 +204,7 @@
       if !asks { questions.endTyping() }
       questions.isHidden = !asks
       if asks {
-        questions.show(prompt, deciding: deciding, failed: failed, refusal: refusal, strings: strings)
+        questions.show(prompt, deciding: deciding, failed: failed, strings: strings)
         return
       }
       let approval = prompt.kind == .toolApproval
@@ -216,7 +215,7 @@
         approval ? .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular) : footnote
       message.text = prompt.message
       scroll.isHidden = prompt.message.isEmpty
-      problem.text = refusal?.words(strings) ?? strings.errorMessage
+      problem.text = strings.errorMessage
       problem.isHidden = !failed
       refuse.configuration?.title = approval ? strings.hermesApprovalDenyAction : strings.cancel
       refuse.configuration?.baseForegroundColor = .secondaryLabel
@@ -228,10 +227,7 @@
     }
 
     /// A Hermes approval in place of an Open WebUI prompt.
-    func show(
-      _ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-      strings: ConduitStrings
-    ) {
+    func show(_ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       last = nil
       endTyping()
       decision.isHidden = true
@@ -242,14 +238,11 @@
       mcp.isHidden = true
       libreChatTool.isHidden = true
       hermes.isHidden = false
-      hermes.show(approval, deciding: deciding, failed: failed, refusal: refusal, strings: strings)
+      hermes.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
 
     /// A Direct MCP approval in place of an Open WebUI prompt.
-    func show(
-      _ approval: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-      strings: ConduitStrings
-    ) {
+    func show(_ approval: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       last = nil
       endTyping()
       decision.isHidden = true
@@ -260,7 +253,7 @@
       hermesQuestion.isHidden = true
       libreChatTool.isHidden = true
       mcp.isHidden = false
-      mcp.show(approval, deciding: deciding, failed: failed, refusal: refusal, strings: strings)
+      mcp.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
 
     /// A Hermes question in place of an Open WebUI prompt.
@@ -283,10 +276,7 @@
     }
 
     /// A LibreChat run's tool call in place of an Open WebUI prompt.
-    func show(
-      _ tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-      strings: ConduitStrings
-    ) {
+    func show(_ tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       last = nil
       questions.endTyping()
       form.endTyping()
@@ -298,7 +288,7 @@
       hermesQuestion.isHidden = true
       mcp.isHidden = true
       libreChatTool.isHidden = false
-      libreChatTool.show(tool, deciding: deciding, failed: failed, refusal: refusal, strings: strings)
+      libreChatTool.show(tool, deciding: deciding, failed: failed, strings: strings)
     }
 
     override func layoutSubviews() {
@@ -321,7 +311,7 @@
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let last
       else { return }
       show(
-        last.prompt, arrival: last.arrival, deciding: last.deciding, failed: last.failed, refusal: last.refusal,
+        last.prompt, arrival: last.arrival, deciding: last.deciding, failed: last.failed,
         invalidField: last.invalidField, strings: last.strings)
     }
 
@@ -436,19 +426,16 @@
       if case .card(let waiting) = prompt.shown, !facts.readOnly {
         promptCard.show(
           waiting, arrival: prompt.arrival, deciding: prompt.deciding != nil, failed: prompt.failed,
-          refusal: prompt.refusal, invalidField: prompt.invalidField, strings: strings)
+          invalidField: prompt.invalidField, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
-        promptCard.show(
-          waiting, deciding: approval.busy, failed: approval.failed, refusal: approval.refusal, strings: strings)
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.mcp, !facts.readOnly {
-        promptCard.show(
-          waiting, deciding: approval.busy, failed: approval.failed, refusal: approval.refusal, strings: strings)
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.libreChatTool, !facts.readOnly {
-        promptCard.show(
-          waiting, deciding: approval.busy, failed: approval.failed, refusal: approval.refusal, strings: strings)
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.question, !facts.readOnly {
         promptCard.show(

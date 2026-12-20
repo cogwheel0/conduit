@@ -33,8 +33,6 @@ public final class ChatQueueModel {
     /// are not sent again.
     case uncertain
     case refused
-    /// The server is set to Always use Tailscale, which isn't on.
-    case always(AlwaysRefusal)
     case ignored
   }
 
@@ -196,8 +194,7 @@ public final class ChatQueueModel {
       guard self.owner == owner else { return .ignored }
       return result.accepted ? .done : result.uncertain ? .uncertain : .refused
     } catch {
-      guard self.owner == owner else { return .ignored }
-      return AlwaysRefusal(error).map { .always($0) } ?? .refused
+      return self.owner == owner ? .refused : .ignored
     }
   }
 

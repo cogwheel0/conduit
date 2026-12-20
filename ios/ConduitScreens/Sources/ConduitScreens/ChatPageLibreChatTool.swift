@@ -58,11 +58,7 @@
     /// What the field was last brought into view for: again only when one
     /// of these changes, so the person's own scrolling otherwise stays.
     private var keptInView: (height: CGFloat, requestId: String, outside: Bool)?
-    private var shown:
-      (
-        tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-        strings: ConduitStrings
-      )?
+    private var shown: (tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, strings: ConduitStrings)?
     /// The decision pressed for the request shown, whose button shows it
     /// working while the answer is out.
     private var pressed: (requestId: String, decision: String)?
@@ -135,10 +131,7 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(
-      _ tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?,
-      strings: ConduitStrings
-    ) {
+    func show(_ tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       if shown?.tool.requestId != tool.requestId {
         scrollWindow.contentOffset = .zero
         endTyping()
@@ -154,7 +147,7 @@
         responding = true
         response.text = again.text
       }
-      shown = (tool, deciding, failed, refusal, strings)
+      shown = (tool, deciding, failed, strings)
       title.text = strings.hermesApprovalRequired
       let question = strings.libreChatApprovalRun(tool: tool.tool.isEmpty ? strings.tools : tool.tool)
       line.text = [question, tool.description].filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -164,7 +157,7 @@
       arguments.text = tool.shownArguments
       arguments.isHidden = tool.arguments.isEmpty
       if failed || tool.failed {
-        problem.text = refusal?.words(strings) ?? strings.libreChatAnswerFailed
+        problem.text = strings.libreChatAnswerFailed
       } else if tool.refusal == "invalidArguments" {
         problem.text = strings.workspaceModelInvalidJson
       } else {
@@ -331,7 +324,7 @@
       super.traitCollectionDidChange(previous)
       guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let shown
       else { return }
-      show(shown.tool, deciding: shown.deciding, failed: shown.failed, refusal: shown.refusal, strings: shown.strings)
+      show(shown.tool, deciding: shown.deciding, failed: shown.failed, strings: shown.strings)
     }
   }
 

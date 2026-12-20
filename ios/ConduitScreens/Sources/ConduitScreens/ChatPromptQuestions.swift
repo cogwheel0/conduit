@@ -384,7 +384,7 @@ enum PromptButtonRows {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ prompt: ChatPromptDto, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?, strings: ConduitStrings) {
+    func show(_ prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       if prompt.id != promptId {
         promptId = prompt.id
         answers = PromptAnswers(prompt.questions)
@@ -392,7 +392,7 @@ enum PromptButtonRows {
         drawn = nil
       }
       self.deciding = deciding
-      problem.text = refusal?.words(strings) ?? strings.errorMessage
+      problem.text = strings.errorMessage
       problem.isHidden = !failed
       cancel.configuration?.title = strings.cancel
       cancel.configuration?.baseForegroundColor = .secondaryLabel
