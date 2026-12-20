@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -129,6 +131,115 @@ void main() {
       });
     });
   }
+
+  // Each sign-in entry point marks its attempt and ends the mark itself:
+  // one case for each, as a test failing at one never reaches the other.
+  for (final withToken in [false, true]) {
+    final how = withToken ? 'with a token' : 'with a password';
+
+    test('a sign-in $how that fails without publishing its error leaves the '
+        'token it would have replaced renewing', () {
+      onFakeTime(() async {
+        final process = await signedIn();
+        final kept = process.current.token!;
+
+        await check(
+          withToken
+              ? process.auth.loginWithApiKey(
+                  'not-a-token',
+                  publishErrors: false,
+                )
+              : process.auth.login(
+                  email,
+                  'not-the-password',
+                  rememberCredentials: true,
+                  publishErrors: false,
+                ),
+        ).throws<Object>();
+        server.expireAccessTokens();
+
+        check(await process.auth.renewOpenWebUiSession(kept)).isNotNull();
+        check(server.refreshes).length.equals(1);
+      });
+    });
+
+    test('a sign-in $how not showing loading keeps the token it replaces '
+        'from renewal, a connection issue shown meanwhile included, and '
+        'signs in', () {
+      onFakeTime(() async {
+        final process = await signedIn();
+        final kept = process.current.token!;
+        if (withToken) {
+          server
+            ..holdUserChecks = Completer<void>()
+            ..userCheckAsked = Completer<void>();
+        } else {
+          server
+            ..holdSignIns = Completer<void>()
+            ..signInAsked = Completer<void>();
+        }
+        final signingIn = withToken
+            ? process.auth.loginWithApiKey(kept, showLoading: false)
+            : process.auth.login(
+                email,
+                password,
+                rememberCredentials: true,
+                showLoading: false,
+              );
+        await (withToken ? server.userCheckAsked : server.signInAsked).future;
+
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        check(process.current.status).equals(AuthStatus.error);
+        check(await process.auth.renewOpenWebUiSession(kept)).isNull();
+        check(server.refreshes).isEmpty();
+
+        (withToken ? server.holdUserChecks : server.holdSignIns)!.complete();
+        check(await signingIn).isTrue();
+        check(process.current.status).equals(AuthStatus.authenticated);
+        check(server.refreshes).isEmpty();
+      });
+    });
+  }
+
+  test('signing out: a refusal meanwhile renews nothing, and sends no '
+      'refresh after', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final kept = process.current.token!;
+      final hold = device.holdNextRenewalHold();
+
+      final signingOut = process.auth.logout();
+      await hold.reached.future;
+      final renewing = process.auth.renewOpenWebUiSession(kept);
+      hold.release.complete();
+      await signingOut;
+
+      check(await renewing).isNull();
+      check(server.refreshes).isEmpty();
+      check(process.current.status).equals(AuthStatus.unauthenticated);
+    });
+  });
+
+  test('wiping the app\'s data: a refusal meanwhile renews nothing, and '
+      'sends no refresh after', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final kept = process.current.token!;
+      Future<String?>? renewing;
+
+      await process.auth.logoutAndClearAppData(
+        keepServerDetails: false,
+        beforeClear: () async {
+          renewing = process.auth.renewOpenWebUiSession(kept);
+          await pumpEventQueue();
+        },
+      );
+
+      check(renewing).isNotNull();
+      check(await renewing!).isNull();
+      check(server.refreshes).isEmpty();
+    });
+  });
 
   test('the connection issue a sign-in proxy\'s page shows: neither the '
       'timer nor a return to the app renews, and a refusal does', () {

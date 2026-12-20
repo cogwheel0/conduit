@@ -349,9 +349,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     String token, {
     required bool rejected,
   }) async {
-    // A sign-in under way keeps the token it replaces until it ends, and
-    // owns what comes next: no trigger renews that token meanwhile.
-    if (_signInAttempt == _authAttemptRevision || _browserSignInsUnderWay > 0) {
+    // A sign-in, sign-out or wipe under way keeps the token it replaces or
+    // ends until it finishes, and owns what comes next: no trigger renews
+    // that token meanwhile.
+    if (_replacingAttempt == _authAttemptRevision ||
+        _browserSignInsUnderWay > 0) {
       return false;
     }
     if (_renewingRejectedToken == token) {
@@ -529,5 +531,33 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       AuthTypes.ssoBrowser || AuthTypes.openWebUiSession => saved,
       _ => null,
     };
+  }
+
+  /// Ends the mark of [revision] ([AuthStateManager._replacingAttempt]) as
+  /// the operation that began it finishes, unless another has replaced it.
+  void _endReplacing(int revision) {
+    if (_replacingAttempt == revision) _replacingAttempt = null;
+  }
+
+  /// [running], a sign-out or wipe that marked its attempt before it first
+  /// waited: its mark ends with it.
+  Future<T> _endingWith<T>(Future<T> running) {
+    final mine = _replacingAttempt;
+    return running.whenComplete(() {
+      if (mine != null) _endReplacing(mine);
+    });
+  }
+
+  void _publishAuthIssue() {
+    DebugLogger.auth('Auth issue detected - showing connection issue page');
+    // Don't clear token or user data - just set error state
+    // The router will show connection issue page
+    _update(
+      (current) => current.copyWith(
+        status: AuthStatus.error,
+        error: 'Connection issue - please check your connection',
+        clearError: false,
+      ),
+    );
   }
 }

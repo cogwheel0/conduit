@@ -355,10 +355,11 @@ class AuthStateManager extends _$AuthStateManager {
   /// [retryBrowserExchange]).
   int _browserSignInsUnderWay = 0;
 
-  /// The attempt of a sign-in under way, which keeps the token it replaces
-  /// while it runs: begun last, and neither settled nor aborted since.
-  /// Browser sign-ins are counted by [_browserSignInsUnderWay] instead.
-  int? _signInAttempt;
+  /// A sign-in, sign-out or wipe under way and begun last: it keeps the token
+  /// it replaces or ends until it finishes, and ends this mark itself
+  /// ([_endReplacing]). Browser sign-ins are counted by
+  /// [_browserSignInsUnderWay] instead.
+  int? _replacingAttempt;
 
   /// Grants nothing keeps, revoked once no browser sign-in is under way
   /// ([_revokeAbandonedBrowserGrants]).
@@ -423,13 +424,13 @@ class AuthStateManager extends _$AuthStateManager {
       state.asData?.value ?? const AuthState(status: AuthStatus.initial);
 
   /// [keepTwoStep] keeps the pending second step, for the attempt that
-  /// finishes it. [signIn] marks a sign-in ([_signInAttempt]).
-  int _beginAuthAttempt({bool keepTwoStep = false, bool signIn = false}) {
+  /// finishes it. [replacing] marks it [_replacingAttempt].
+  int _beginAuthAttempt({bool keepTwoStep = false, bool replacing = false}) {
     // Any newer attempt, a sign-out included, ends a pending second step.
     if (!keepTwoStep) _dropPendingTwoStep();
     _authAttemptSafetyEpoch = _sessionSafetyEpoch;
     final revision = ++_authAttemptRevision;
-    _signInAttempt = signIn ? revision : null;
+    _replacingAttempt = replacing ? revision : null;
     _signalAuthChange();
     return revision;
   }
@@ -616,7 +617,6 @@ class AuthStateManager extends _$AuthStateManager {
       _restoreApiServiceTokenToCurrent();
       return;
     }
-    _signInAttempt = null;
 
     final current = _current;
     if (!current.isLoading && current.status != AuthStatus.loading) {
@@ -806,7 +806,6 @@ class AuthStateManager extends _$AuthStateManager {
     final userCacheSafetyEpoch = _sessionSafetyEpoch;
     if (!next.isLoading && next.status != AuthStatus.loading) {
       _lastSettledState = next;
-      _signInAttempt = null;
     }
     if (next.status != AuthStatus.error) _connectionIssueRechecked = false;
     // Riverpod listeners run synchronously during this assignment. Any cache
@@ -2960,7 +2959,7 @@ class AuthStateManager extends _$AuthStateManager {
         ? _lastSettledState
         : currentState;
     final capturedSessionSafetyEpoch = _sessionSafetyEpoch;
-    final attemptRevision = _beginAuthAttempt(signIn: true);
+    final attemptRevision = _beginAuthAttempt(replacing: true);
     bool superseded() =>
         _authAttemptSuperseded(attemptRevision) || !_canCommitAuth(canCommit);
     _update(
@@ -3070,6 +3069,8 @@ class AuthStateManager extends _$AuthStateManager {
         stackTrace: stackTrace,
       );
       Error.throwWithStackTrace(Exception(failureMessage), stackTrace);
+    } finally {
+      _endReplacing(attemptRevision);
     }
   }
 
@@ -3176,7 +3177,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool showLoading = true,
     bool publishErrors = true,
   }) async {
-    _beginAuthAttempt(signIn: true);
+    _beginAuthAttempt(replacing: true);
 
     if (showLoading) {
       _update(
@@ -3305,6 +3306,8 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
       Error.throwWithStackTrace(Exception(failureMessage), stack);
+    } finally {
+      _endReplacing(attemptRevision);
     }
   }
 
@@ -3332,7 +3335,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool showLoading = true,
     bool publishErrors = true,
   }) async {
-    _beginAuthAttempt(signIn: true);
+    _beginAuthAttempt(replacing: true);
 
     if (showLoading) {
       _update(
@@ -3468,6 +3471,8 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
       Error.throwWithStackTrace(Exception(failureMessage), stack);
+    } finally {
+      _endReplacing(attemptRevision);
     }
   }
 
@@ -3480,7 +3485,7 @@ class AuthStateManager extends _$AuthStateManager {
     String password, {
     bool rememberCredentials = false,
   }) async {
-    _beginAuthAttempt(signIn: true);
+    _beginAuthAttempt(replacing: true);
     _update(
       (current) => current.copyWith(
         status: AuthStatus.loading,
@@ -3615,6 +3620,8 @@ class AuthStateManager extends _$AuthStateManager {
         _updateApiServiceToken(null);
       }
       Error.throwWithStackTrace(Exception(failureMessage), stack);
+    } finally {
+      _endReplacing(attemptRevision);
     }
   }
 
@@ -4259,7 +4266,7 @@ class AuthStateManager extends _$AuthStateManager {
   Future<bool> finishTwoStepSignIn(OpenWebUiTwoStepSession session) async {
     final pending = _pendingTwoStep;
     // Kept until the session is signed in to, so a failed attempt can retry.
-    _beginAuthAttempt(keepTwoStep: true, signIn: true);
+    _beginAuthAttempt(keepTwoStep: true, replacing: true);
     _update(
       (current) => current.copyWith(
         status: AuthStatus.loading,
@@ -4357,6 +4364,8 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(Exception(failureMessage), stack);
+    } finally {
+      _endReplacing(attemptRevision);
     }
   }
 
@@ -4715,19 +4724,6 @@ class AuthStateManager extends _$AuthStateManager {
       return;
     }
     _publishAuthIssue();
-  }
-
-  void _publishAuthIssue() {
-    DebugLogger.auth('Auth issue detected - showing connection issue page');
-    // Don't clear token or user data - just set error state
-    // The router will show connection issue page
-    _update(
-      (current) => current.copyWith(
-        status: AuthStatus.error,
-        error: 'Connection issue - please check your connection',
-        clearError: false,
-      ),
-    );
   }
 
   /// Deletes, and revokes, browser sign-in sessions an operation interrupted
@@ -5131,7 +5127,7 @@ class AuthStateManager extends _$AuthStateManager {
     _activeLogoutOperations++;
     final bool signedOut;
     try {
-      signedOut = await _signOutSession(accountId);
+      signedOut = await _endingWith(_signOutSession(accountId));
     } finally {
       _activeLogoutOperations--;
     }
@@ -5178,9 +5174,11 @@ class AuthStateManager extends _$AuthStateManager {
     // this logout's cleanup and ownership arbitration have fully settled.
     _activeLogoutOperations++;
     try {
-      return await _logoutInternal(
-        keepServerDetails: keepServerDetails,
-        beforeFullAppDataClear: beforeFullAppDataClear,
+      return await _endingWith(
+        _logoutInternal(
+          keepServerDetails: keepServerDetails,
+          beforeFullAppDataClear: beforeFullAppDataClear,
+        ),
       );
     } finally {
       _activeLogoutOperations--;
@@ -5206,7 +5204,7 @@ class AuthStateManager extends _$AuthStateManager {
     // itself.
     _dropRetryableBrowserGrant();
 
-    final attemptRevision = _beginAuthAttempt();
+    final attemptRevision = _beginAuthAttempt(replacing: true);
     _update(
       (current) =>
           current.copyWith(status: AuthStatus.loading, isLoading: true),

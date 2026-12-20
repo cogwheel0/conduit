@@ -81,7 +81,7 @@ extension _SignOut on AuthStateManager {
     // keeps this one stored.
     _rememberRemotelyRevokedToken(clientToken);
     _dropRetryableBrowserGrant();
-    final attemptRevision = _beginAuthAttempt();
+    final attemptRevision = _beginAuthAttempt(replacing: true);
     _update(
       (current) =>
           current.copyWith(status: AuthStatus.loading, isLoading: true),
