@@ -52,7 +52,10 @@ String? latestOfSession(String? captured, String? current) =>
     current != null &&
         current.isNotEmpty &&
         sameOpenWebUiSession(captured, current) &&
-        openWebUiTokenReplaces(captured, current)
+        openWebUiTokenReplaces(captured, current) &&
+        // Issued in the same second (`iat` has one-second resolution), the
+        // two cannot be ordered: [captured] stays, as a commit's own does.
+        !openWebUiTokenReplaces(current, captured)
     ? current
     : captured;
 
@@ -60,3 +63,24 @@ String? latestOfSession(String? captured, String? current) =>
 /// ([openWebUiSessionKey]).
 bool sameOpenWebUiSession(String? a, String? b) =>
     a == b || openWebUiSessionKey(a) == openWebUiSessionKey(b);
+
+/// Open WebUI's own cookies that make a request a browser's to its native
+/// session routes (0.14.2 `is_browser_request`), which then refuse it.
+const Set<String> openWebUiBrowserCookieNames = {
+  'token',
+  'refresh_token',
+  'mfa_challenge',
+};
+
+/// [cookieHeader] (`a=1; b=2`) without [openWebUiBrowserCookieNames]: what
+/// a sign-in proxy's captured cookies may send to Open WebUI as an app.
+String withoutOpenWebUiBrowserCookies(String cookieHeader) => cookieHeader
+    .split(';')
+    .map((part) => part.trim())
+    .where((part) {
+      if (part.isEmpty) return false;
+      final separator = part.indexOf('=');
+      final name = separator < 0 ? part : part.substring(0, separator).trim();
+      return !openWebUiBrowserCookieNames.contains(name);
+    })
+    .join('; ');

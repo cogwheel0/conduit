@@ -505,8 +505,13 @@ final class AuthService {
       };
 
   static String _signInFailureCode(SignInFailure failure) => switch (failure) {
-    SignInFailure.browserSignInSessionExpired =>
+    SignInFailure.browserSignInSessionExpired ||
+    SignInFailure.openWebUiSessionEnded =>
       ConduitErrorCodes.sessionExpired,
+    // The Mac's own words for it come with the device sign-in's protocol;
+    // until then its reason rides in the error's args.
+    SignInFailure.openWebUiAppSessionsDisabled =>
+      ConduitErrorCodes.signInFailed,
     SignInFailure.twoStepRequired => ConduitErrorCodes.twoStepRequired,
     SignInFailure.twoStepSessionRejected => ConduitErrorCodes.twoStepExpired,
     SignInFailure.accountPendingApproval => ConduitErrorCodes.pendingApproval,
@@ -892,6 +897,10 @@ final class AuthService {
           switch (state) {
             AuthState(status: AuthStatus.error, :final error?) =>
               _alwaysRefusalArgs(classifySignInFailure(error)),
+            AuthState(status: AuthStatus.credentialError, :final error?)
+                when classifySignInFailure(error) ==
+                    SignInFailure.openWebUiAppSessionsDisabled =>
+              const <String, String>{'reason': 'openWebUiAppSessionsDisabled'},
             _ => null,
           } ??
           const <String, String>{},
@@ -927,11 +936,16 @@ final class AuthService {
       };
 
   static String? _errorCodeFor(AuthState state) => switch (state.status) {
-    AuthStatus.credentialError
-        when classifySignInFailure(state.error ?? '') ==
-            SignInFailure.browserSignInSessionExpired =>
-      ConduitErrorCodes.sessionExpired,
-    AuthStatus.credentialError => ConduitErrorCodes.invalidCredentials,
+    AuthStatus.credentialError => switch (classifySignInFailure(
+      state.error ?? '',
+    )) {
+      final failure
+          when failure == SignInFailure.browserSignInSessionExpired ||
+              failure == SignInFailure.openWebUiSessionEnded ||
+              failure == SignInFailure.openWebUiAppSessionsDisabled =>
+        _signInFailureCode(failure),
+      _ => ConduitErrorCodes.invalidCredentials,
+    },
     AuthStatus.tokenExpired => ConduitErrorCodes.sessionExpired,
     AuthStatus.error when state.error != null => switch (classifySignInFailure(
       state.error!,

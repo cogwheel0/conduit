@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -103,16 +104,19 @@ final class SignOutDevice {
   late OptimizedStorageService storage = _newStorage();
   HeldGate? _renewalGate;
 
-  static Future<SignOutDevice> open() async {
+  /// [inMemory] keeps every box in memory, so the device runs on fake time:
+  /// nothing it does then waits on a file.
+  static Future<SignOutDevice> open({bool inMemory = false}) async {
     final dir = await Directory.systemTemp.createTemp('logout-test');
     Hive.init(dir.path);
+    Future<Box<dynamic>> box(String name) => inMemory
+        ? Hive.openBox<dynamic>(name, bytes: Uint8List(0))
+        : Hive.openBox<dynamic>(name);
     final boxes = HiveBoxes(
-      preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
-      caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
-      attachmentQueue: await Hive.openBox<dynamic>(
-        HiveBoxNames.attachmentQueue,
-      ),
-      metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
+      preferences: await box(HiveBoxNames.preferences),
+      caches: await box(HiveBoxNames.caches),
+      attachmentQueue: await box(HiveBoxNames.attachmentQueue),
+      metadata: await box(HiveBoxNames.metadata),
     );
     return SignOutDevice._(
       dir,
@@ -130,6 +134,13 @@ final class SignOutDevice {
 
   /// When set, the next full clear throws once it has cleared.
   var clearAllThrows = false;
+
+  /// While set, there is no live client: the server reloading.
+  var clientless = false;
+
+  /// When set, the next commit of a session fails once it was shown,
+  /// and storage rolls it back.
+  var commitFailsAfterShown = false;
 
   /// When set, the next hold of browser renewals fails.
   var renewalHoldFails = false;
@@ -167,11 +178,14 @@ final class SignOutDevice {
   /// A and B signed in, each with a saved password; A in use, with [a].
   /// (The start-up sweep drops a browser sign-in session no browser sign-in
   /// saved; storage's own tests cover those sessions.)
-  Future<void> twoAccounts({String a = tokenA}) async {
-    await storage.saveServerConfigs([serverA, serverB, serverC]);
+  Future<void> twoAccounts({
+    String a = tokenA,
+    ServerConfig aServer = serverA,
+  }) async {
+    await storage.saveServerConfigs([aServer, serverB, serverC]);
     await _signIn(serverB, tokenB);
     await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
-    await _signIn(serverA, a);
+    await _signIn(aServer, a);
   }
 
   /// A and B signed in, A in use, B on another server that issued the same
@@ -194,16 +208,27 @@ final class SignOutDevice {
     await _signIn(serverANew, tokenNew);
   }
 
-  /// A process: a fresh container over this device's storage.
-  Future<SignOutProcess> start({TailscaleRuntimePort? tailscale}) async {
+  /// A process: a fresh container over this device's storage, returned once
+  /// its auth settles unless [settle] is false.
+  ///
+  /// With [openWebUi], every Open WebUI client is the production one, live
+  /// client included, with only its transport answered by [openWebUi].
+  Future<SignOutProcess> start({
+    TailscaleRuntimePort? tailscale,
+    HttpClientAdapter? openWebUi,
+    bool settle = true,
+  }) async {
+    HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
       overrides: [
         if (tailscale != null)
           tailscaleRuntimePortProvider.overrideWithValue(tailscale),
         optimizedStorageServiceProvider.overrideWithValue(storage),
-        apiServiceProvider.overrideWith((ref) {
+        secureStorageProvider.overrideWithValue(secure),
+        if (openWebUi == null)
+          apiServiceProvider.overrideWith((ref) {
           final active = ref.watch(activeServerProvider).asData?.value;
-          if (active == null) return null;
+          if (active == null || clientless) return null;
           final api = _Api(
             active,
             _workers,
@@ -216,10 +241,10 @@ final class SignOutDevice {
         // The production factories, interceptor and all, with only their
         // transport answered by the server.
         savedCredentialAuthApiFactoryProvider.overrideWith(
-          (ref) => _answeredBy(server, savedCredentialAuthApiFactory(ref)),
+          (ref) => _answeredBy(transport, savedCredentialAuthApiFactory(ref)),
         ),
         signOutRequestApiFactoryProvider.overrideWith(
-          (ref) => _answeredBy(server, signOutRequestApiFactory(ref)),
+          (ref) => _answeredBy(transport, signOutRequestApiFactory(ref)),
         ),
         hostSignedOutProvider.overrideWithValue(hostToldSignedOut.add),
         browserSignInServiceProvider.overrideWith(
@@ -231,9 +256,14 @@ final class SignOutDevice {
       ],
     );
     _processes.add(container);
+    if (openWebUi != null) {
+      container.listen<ApiService?>(apiServiceProvider, (_, api) {
+        api?.dio.httpClientAdapter = openWebUi;
+      }, fireImmediately: true);
+    }
     container.read(openWebUiAccountStorageIsolationProvider);
     final process = SignOutProcess(container);
-    await process.settled();
+    if (settle) await process.settled();
     return process;
   }
 
@@ -305,14 +335,14 @@ final class SignOutDevice {
 }
 
 SavedCredentialAuthApiFactory _answeredBy(
-  SignOutServer server,
+  HttpClientAdapter Function() transport,
   SavedCredentialAuthApiFactory factory,
 ) => ({required serverConfig, required workerManager}) {
   final api = factory(
     serverConfig: serverConfig,
     workerManager: workerManager,
   );
-  api.dio.httpClientAdapter = _ServerTransport(server);
+  api.dio.httpClientAdapter = transport();
   return api;
 };
 
@@ -511,6 +541,34 @@ final class _Storage extends OptimizedStorageService {
   });
 
   final SignOutDevice _device;
+
+  @override
+  Future<bool> commitExistingServerSession({
+    required ServerSessionOwnershipSnapshot ownership,
+    required String token,
+    required bool Function() canCommit,
+    required FutureOr<void> Function() publish,
+    Map<String, String>? rememberedCredentials,
+    Map<String, String>? expectedSavedCredentials,
+    BrowserSessionCommit? browserSession,
+    void Function()? onRollbackUncertain,
+  }) {
+    final fails = _device.commitFailsAfterShown;
+    _device.commitFailsAfterShown = false;
+    return super.commitExistingServerSession(
+      ownership: ownership,
+      token: token,
+      canCommit: canCommit,
+      publish: () async {
+        await publish();
+        if (fails) throw StateError('the commit failed once it was shown');
+      },
+      rememberedCredentials: rememberedCredentials,
+      expectedSavedCredentials: expectedSavedCredentials,
+      browserSession: browserSession,
+      onRollbackUncertain: onRollbackUncertain,
+    );
+  }
 
   @override
   Future<bool> clearAllIf({

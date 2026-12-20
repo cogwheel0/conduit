@@ -372,6 +372,8 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
           api != null &&
           cached.serverId == api.serverConfig.id) {
         api.seedMemoryDefault(cached);
+        // And every client of the server its version, before one asks.
+        OpenWebUiServerVersions.kept(api.serverConfig.url, cached.version);
       }
       // The cached config answers now; the refresh behind it may fail (a
       // server switch whose stored configs cannot be read, a storage write)
@@ -410,6 +412,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     if (ownership == null) return;
 
     final tagged = config.copyWith(serverId: serverId);
+    OpenWebUiServerVersions.kept(api.serverConfig.url, config.version);
     await _storage.saveLocalBackendConfig(tagged);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
 

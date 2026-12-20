@@ -1,3 +1,4 @@
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
@@ -54,6 +55,7 @@ class AdaptiveAuthHarness {
     this.browserSupported = false,
     this.browserSignInConfig,
     this.chosenBrowserSignIn,
+    this.authState,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer(
       (_) async => savedUsername == null ? null : {'username': savedUsername!},
@@ -146,6 +148,9 @@ class AdaptiveAuthHarness {
   /// page with the server.
   final BrowserSignInConfig? chosenBrowserSignIn;
 
+  /// The auth state the page opens with, as the auth manager left it.
+  final AuthState? authState;
+
   /// The device storage, for a test to see what was saved.
   OptimizedStorageService get storage => _storage;
   final _MockOptimizedStorageService _storage = _MockOptimizedStorageService();
@@ -227,6 +232,8 @@ class AdaptiveAuthHarness {
           accountlessBackendUsable,
         ),
         optimizedStorageServiceProvider.overrideWithValue(_storage),
+        if (authState case final state?)
+          authStateManagerProvider.overrideWith(() => _AuthStateAs(state)),
         if (addingAccountFrom != null)
           accountAdditionOriginProvider.overrideWith(
             () => _AddingAccountFrom(addingAccountFrom!),
@@ -450,3 +457,13 @@ class _MockApiService extends Mock implements ApiService {}
 
 class _MockOptimizedStorageService extends Mock
     implements OptimizedStorageService {}
+
+/// The auth manager as some earlier step left it.
+final class _AuthStateAs extends AuthStateManager {
+  _AuthStateAs(this.initial);
+
+  final AuthState initial;
+
+  @override
+  Future<AuthState> build() async => initial;
+}

@@ -35,6 +35,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/error/error_recovery_policy.dart';

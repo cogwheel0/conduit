@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:crypto/crypto.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -396,6 +397,7 @@ _harness({
   bool expectInitiallyOpen = true,
   bool seedMatchingOwnerMarker = true,
   OpenWebUiAccountOwnerMarker? ownerMarker,
+  Future<void>? firstMarkerWrite,
   OpenWebUiAccountCacheClear? accountCacheClear,
   OpenWebUiDatabasePurge? databasePurge,
   OpenWebUiPostCertificationSyncKickoff? postCertificationSyncKickoff,
@@ -434,7 +436,8 @@ _harness({
 
   final resolvedInitialAuth = initialAuth ?? _authenticated('token-a', _userA);
   final auth = _MutableAuthStateManager(resolvedInitialAuth);
-  final markerStore = _MemoryAccountOwnerMarkerStore();
+  final markerStore = _MemoryAccountOwnerMarkerStore()
+    ..nextWriteGate = firstMarkerWrite;
   final initialToken = resolvedInitialAuth.token;
   final initialUserId = resolvedInitialAuth.user?.id;
   final matchingMarker = initialToken == null

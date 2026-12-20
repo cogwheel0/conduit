@@ -432,6 +432,70 @@ class SecureCredentialStorage {
 
   static final RegExp _accountIdPattern = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
 
+  // An Open WebUI 0.14.2 session refresh sent and not yet answered: the
+  // request id it went with, under a digest of the refresh token it spent,
+  // so a retry after a lost answer sends the same id and gets that rotation
+  // back, whichever account holds the token by then.
+  static const String _openWebUiSessionRequestPrefix =
+      'openwebui_session_request_v2:';
+  static final RegExp _digestPattern = RegExp(r'^[0-9a-f]{64}$');
+
+  Future<void> saveOpenWebUiSessionRequest(
+    String tokenDigest,
+    String requestId,
+  ) async {
+    if (!_digestPattern.hasMatch(tokenDigest)) {
+      throw ArgumentError.value(tokenDigest, 'tokenDigest', 'Invalid digest');
+    }
+    await _secureStorage.write(
+      key: '$_openWebUiSessionRequestPrefix$tokenDigest',
+      value: requestId,
+    );
+  }
+
+  /// Strict: a platform failure is not "no refresh is pending".
+  Future<String?> getOpenWebUiSessionRequest(String tokenDigest) async =>
+      _digestPattern.hasMatch(tokenDigest)
+      ? _secureStorage.read(key: '$_openWebUiSessionRequestPrefix$tokenDigest')
+      : null;
+
+  Future<void> deleteOpenWebUiSessionRequest(String tokenDigest) async {
+    if (!_digestPattern.hasMatch(tokenDigest)) return;
+    await _secureStorage.delete(
+      key: '$_openWebUiSessionRequestPrefix$tokenDigest',
+    );
+  }
+
+  /// Deletes each refresh request record whose refresh token no saved
+  /// sign-in holds any more, the live one or an account's: its account
+  /// signed out or removed. [requestKeyOf] gives a saved sign-in's record
+  /// key from its password, or null for one that keeps no session.
+  Future<void> sweepOpenWebUiSessionRequests(
+    String? Function(String password) requestKeyOf,
+  ) async {
+    final all = await _secureStorage.readAll();
+    final held = <String>{};
+    for (final MapEntry(:key, :value) in all.entries) {
+      if (key != _credentialsKey && !key.startsWith(_serverCredentialsPrefix)) {
+        continue;
+      }
+      try {
+        final saved = jsonDecode(value);
+        final password = saved is Map ? saved['password'] : null;
+        final requestKey = password is String ? requestKeyOf(password) : null;
+        if (requestKey != null) held.add(requestKey);
+      } catch (_) {
+        // Unreadable, it holds no session a request could be for.
+      }
+    }
+    for (final key in all.keys) {
+      if (key.startsWith(_openWebUiSessionRequestPrefix) &&
+          !held.contains(key.substring(_openWebUiSessionRequestPrefix.length))) {
+        await _secureStorage.delete(key: key);
+      }
+    }
+  }
+
   /// The key of [accountId]'s browser sign-in session, or null for an id no
   /// session can be saved under.
   static String? _browserSignInSessionKey(String accountId) =>

@@ -8,6 +8,7 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import '../support/sign_out_device.dart';
@@ -152,6 +153,68 @@ void main() {
     // B's sign-in owns the live session now; A was still signed out here.
     check(device.hostToldSignedOut).deepEquals(['a']);
     await thenRefreshAndSwitchToB(process);
+  });
+
+  test('a sign-out of A holding no token of A\'s, whose marker cannot be '
+      'written, never sends B\'s token anywhere when the user switches to B '
+      'meanwhile', () async {
+    PreferencesStore.debugOverride(_FenceWritesFail());
+    await device.twoAccounts();
+    device.clientless = true;
+    final process = await device.start();
+    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+      await device.secure.delete(key: key);
+    }
+    device.server.answer.complete();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    await process.auth.switchToAccount('b');
+    renewal.release.complete();
+    await signingOut;
+
+    check(device.server.requests.where((r) => r.token == tokenB)).isEmpty();
+  });
+
+  test('a refusal the start\'s check is still reading the saved sign-in for, '
+      'while a sign-in begins, never cancels or signs out that sign-in',
+      () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    // The check a start runs, run again over the account it holds.
+    final validation = HeldGate();
+    device.server.answerUser = (user) async {
+      device.server.answerUser = null;
+      validation.reached.complete();
+      await validation.release.future;
+      final asked = RequestOptions(path: '/api/v1/auths/');
+      throw DioException(
+        requestOptions: asked,
+        response: Response(requestOptions: asked, statusCode: 401),
+      );
+    };
+    unawaited(process.auth.refresh());
+    await validation.reached.future;
+    // Refused: the check reads the saved sign-in, and that read is held.
+    final read = device.secure.gate('user_credentials_v2');
+    validation.release.complete();
+    await read.reached.future;
+    // A sign-in begins while the check reads.
+    final signingIn = process.auth.commitPrevalidatedProxySession(
+      serverConfig: serverA,
+      token: tokenNew,
+      user: users[tokenNew]!,
+    );
+    await pumpEventQueue();
+    read.release.complete();
+    check(await signingIn).isTrue();
+    await pumpEventQueue();
+
+    final after = await process.settled();
+    check(after.token).equals(tokenNew);
+    check(after.status).equals(AuthStatus.authenticated);
+    check(await device.secure.read(key: 'auth_token_v2')).equals(tokenNew);
   });
 
   test('a switch while a renewal is waited for, then a delete failing: every '
@@ -678,6 +741,34 @@ void main() {
     await device.checkKept('b', tokenB);
   });
 
+  test('a sign-out that knows no token of its own (no client, none stored) '
+      'never takes a sign-in that commits meanwhile for its own: that '
+      'session is never ended at the server', () async {
+    await device.twoAccounts();
+    device.clientless = true;
+    final process = await device.start();
+    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+      await device.secure.delete(key: key);
+    }
+    device.server.answer.complete();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: serverA,
+        token: tokenNew,
+        user: users[tokenNew]!,
+      ),
+    ).isTrue();
+    renewal.release.complete();
+    await signingOut;
+
+    check(device.server.endedTokens).not((it) => it.contains(tokenNew));
+    check(process.current.token).equals(tokenNew);
+  });
+
   test('a sign-out that finishes after one whose purge failed releases the '
       'live cookie fence the failure set', () async {
     await device.twoAccounts();
@@ -863,4 +954,15 @@ void main() {
     check(after.status).not((it) => it.equals(AuthStatus.authenticated));
     await device.checkSignedOut('a', tokenA);
   });
+}
+
+/// Preferences that refuse the incomplete sign-out marker every time.
+final class _FenceWritesFail extends InMemoryKeyValueStore {
+  @override
+  Future<bool> setBool(String key, bool value) {
+    if (key == PreferenceKeys.incompleteLogoutFence) {
+      throw StateError('preferences unavailable');
+    }
+    return super.setBool(key, value);
+  }
 }
