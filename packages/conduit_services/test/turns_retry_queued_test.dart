@@ -50,6 +50,8 @@ void main() {
   late TurnsService turns;
   late QueuedCompletionsService queued;
   late StepClock clock;
+  // The window's completed turns, as `queuedAnswer` subscribes it.
+  final completed = <String>[];
   // Runs inside a queue change's transaction, right before it writes.
   Future<void> Function()? beforeQueueWrite;
 
@@ -57,6 +59,7 @@ void main() {
 
   setUp(() async {
     beforeQueueWrite = null;
+    completed.clear();
     final temporary = Directory.systemTemp.createTempSync('retry-queued');
     addTearDown(() => temporary.deleteSync(recursive: true));
     runtime = await startTestCore(
@@ -148,7 +151,6 @@ void main() {
   /// chat opted in to a high effort: the answer that waits in the outbox.
   Future<String> queuedAnswer() async {
     final chats = owui.chats..seed(chatId, userId: 'user-ada');
-    final completed = <String>[];
     events.attach('probe', (envelope) {
       if (envelope.event == ConduitEvents.turnCompleted) {
         completed.add(TurnCompleted.fromJson(envelope.payload).messageId);
@@ -283,6 +285,7 @@ void main() {
       final answerId = await queuedAnswer();
       expect(queued.wasQueued(chatId, answerId), isTrue);
       final db = runtime.container.read(appDatabaseProvider)!;
+      int? answerSeq;
       beforeQueueWrite = () async {
         beforeQueueWrite = null;
         // What the drain does: the chat's earlier ops go, then the answer's.
@@ -291,7 +294,10 @@ void main() {
             nowEpochSeconds: 1 << 40,
             busyChatIds: const <String>{},
           );
-          if (claimed == null || claimed.payload.contains(answerId)) break;
+          if (claimed == null || claimed.payload.contains(answerId)) {
+            answerSeq = claimed?.seq;
+            break;
+          }
           await db.outboxDao.markDone(claimed.seq);
         }
       };
@@ -302,6 +308,24 @@ void main() {
 
       expect(removed, const OkResult(ok: false));
       expect(queued.wasQueued(chatId, answerId), isTrue);
+
+      // The drain sends it once the server is back: the window hears it.
+      await db.outboxDao.markOfflineDeferred(answerSeq!, nextAttemptAt: 0);
+      owui.chats.startServer();
+      runtime.reportNetwork(online: true);
+      await until(() => completed.contains(answerId));
     },
   );
+
+  test('a Cancel that removes the answer stops following it', () async {
+    final answerId = await queuedAnswer();
+
+    final removed = await clock.during(
+      turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
+    );
+
+    expect(removed, const OkResult(ok: true));
+    expect(queued.wasQueued(chatId, answerId), isFalse);
+    expect(turns.isRunning(chatId), isFalse);
+  });
 }

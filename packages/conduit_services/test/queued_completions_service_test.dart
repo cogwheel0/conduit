@@ -191,6 +191,11 @@ void main() {
       (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
     ]);
     await container.read(activeServerProvider.future);
+    // The answer waits, saying [reason] or none.
+    Future<void> waits([String? reason]) async => expect(
+      await queued.forChat('c1'),
+      {'a1': QueuedCompletionDto(offline: true, alwaysRefused: reason)},
+    );
     final completion = await enqueue(
       OutboxKind.requestCompletion,
       payload: const RequestCompletionPayload(
@@ -213,7 +218,7 @@ void main() {
         status: const TailscaleStatus(state: TailscaleConnectionState.starting),
       ),
     );
-    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, isNull);
+    await waits();
     await namedAfter(
       () => router.updateState(
         config: const TailscaleConfig(enabled: true),
@@ -222,7 +227,7 @@ void main() {
         ),
       ),
     );
-    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'needsLogin');
+    await waits('needsLogin');
 
     // Tailscale connects: no reason, said again.
     await namedAfter(
@@ -247,13 +252,13 @@ void main() {
         status: const TailscaleStatus(),
       ),
     );
-    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'off');
+    await waits('off');
     await namedAfter(
       () => router.setServerOverrides([
         (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
       ]),
     );
-    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, isNull);
+    await waits();
   });
 
   test('an answer behind its chat\'s update shows queued once the update waits '
