@@ -106,9 +106,7 @@ abstract class TailscaleConfigPatchDto with _$TailscaleConfigPatchDto {
 ///
 /// [routing] (`auto`, `always` or `never`) is the routing of the server
 /// [targetUrl] belongs to when it is not saved yet, as while it is being
-/// added: the rule counts it as a saved server with that routing. A daemon
-/// from before this field ignores it and builds the rule from saved servers
-/// only.
+/// added: the rule counts it as a saved server with that routing.
 @freezed
 abstract class TailscaleWebViewProxyRequest
     with _$TailscaleWebViewProxyRequest {

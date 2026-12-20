@@ -43089,9 +43089,7 @@ public struct TailscaleConfigPatchDto: Codable, Equatable, Sendable, CustomStrin
 ///
 /// [routing] (`auto`, `always` or `never`) is the routing of the server
 /// [targetUrl] belongs to when it is not saved yet, as while it is being
-/// added: the rule counts it as a saved server with that routing. A daemon
-/// from before this field ignores it and builds the rule from saved servers
-/// only.
+/// added: the rule counts it as a saved server with that routing.
 public struct TailscaleWebViewProxyRequest: Codable, Equatable, Sendable {
   public var targetUrl: String?
   public var routing: String?
