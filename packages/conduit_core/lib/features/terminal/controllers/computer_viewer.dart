@@ -70,7 +70,8 @@ final class ComputerViewer {
   bool _refreshing = false;
 
   /// The tab New Tab made that the page shows, which Retry shows again;
-  /// kept while a later open fails, and dropped once another is shown.
+  /// kept while a later open fails or the Desktop is shown, and dropped
+  /// once the browser shows another or none.
   String? _madeTab;
   int generation = 0;
 
@@ -158,7 +159,11 @@ final class ComputerViewer {
 
   void _attach(ComputerConnection? result) {
     connection = result;
-    if (result?.browserSession?.id != _madeTab) _madeTab = null;
+    // The Desktop shown meanwhile leaves the browser's tab as it was.
+    if (result?.surface != ComputerSurface.desktop &&
+        result?.browserSession?.id != _madeTab) {
+      _madeTab = null;
+    }
     status = switch (result) {
       null => 'empty',
       ComputerConnection(requiresBrowserActivation: true) => 'inactive',

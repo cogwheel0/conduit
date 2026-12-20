@@ -216,6 +216,11 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       if (!mounted) return;
       setState(() {});
       if (on || !_viewer.needsSetting) return;
+      // Dropped even while the page is hidden: on its return it opens the
+      // port's tab, rather than watching this view again.
+      _viewer
+        ..connection = null
+        ..controlling = false;
       _dismissTabs();
       _keyboardFocus.unfocus();
       if (_viewer.selected != ComputerSurface.browser) {
@@ -531,11 +536,10 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   Future<void> _paste() async {
+    final pastingFor = _viewer.connection;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (!mounted || text == null || text.isEmpty || !_viewer.controlling) {
-      return;
-    }
+    if (text == null || text.isEmpty || !_stillFor(pastingFor)) return;
     await _surface.command({'type': 'paste', 'text': text});
   }
 

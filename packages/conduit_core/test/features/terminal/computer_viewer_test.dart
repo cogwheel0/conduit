@@ -136,7 +136,12 @@ class _Ports extends Fake implements ComputerService {
     void Function()? proceed,
   }) async {
     asked.add('open ${surface.name}');
-    return null;
+    return surface == ComputerSurface.desktop
+        ? ComputerConnection(
+            surface: surface,
+            streamUri: Uri.parse('ws://viewer.example.invalid/desktop/stream'),
+          )
+        : null;
   }
 
   /// A tab named again by its id; one the machine no longer has answers
@@ -534,6 +539,37 @@ void main() {
       ..asked.clear();
     await page.open(machine);
     expect(machine.asked, ['open 5173 known null']);
+    expect(page.connection?.browserSession?.id, 'tab-2');
+  });
+
+  test("a port's page that shows the Desktop after New Tab comes back to "
+      "that tab, not the port's", () async {
+    final machine = _Ports();
+    final page = ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: ComputerPortAccess(settingOn: () => true),
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    await page.open(machine);
+    page.controlling = true;
+    await page.open(
+      machine,
+      change: (action: ComputerTabAction.create, id: null),
+    );
+    expect(page.connection?.browserSession?.id, 'tab-2');
+    page.selected = ComputerSurface.desktop;
+    await page.open(machine);
+    expect(page.connection?.surface, ComputerSurface.desktop);
+
+    page.selected = ComputerSurface.browser;
+    machine.asked.clear();
+    await page.open(machine);
+    expect(machine.asked, ['select tab-2']);
     expect(page.connection?.browserSession?.id, 'tab-2');
   });
 

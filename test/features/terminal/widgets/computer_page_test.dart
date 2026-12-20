@@ -490,6 +490,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a paste read for one surface is never sent to the next', (
+    tester,
+  ) async {
+    final reading = Completer<void>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method != 'Clipboard.getData') return null;
+      await reading.future;
+      return <String, Object?>{'text': 'synthetic clipboard'};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final service = _Service();
+    when(() => service.open(any(), proceed: any(named: 'proceed'))).thenAnswer(
+      (call) async =>
+          _connection(call.positionalArguments.first as ComputerSurface),
+    );
+    await tester.pumpWidget(_harness(service));
+    await _frames(tester);
+    final desktop = await _live(tester);
+    await _menu(tester, 'Paste');
+
+    await _switchTo(tester, 'Browser');
+    final browser = await _live(tester);
+    reading.complete();
+    await _frames(tester);
+    bool pasted(ComputerTestWebController web) =>
+        _commands(web).any((command) => command['type'] == 'paste');
+    expect(pasted(desktop), isFalse);
+    expect(pasted(browser), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('keyboard shortcuts preserve literal input', (tester) async {
     final service = _Service();
     final connection = _connection(ComputerSurface.desktop);
@@ -916,6 +950,47 @@ void main() {
     await _frames(tester);
     await _frames(tester);
     expect(find.byType(ComputerPage), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a port's page whose setting goes off while it is in the "
+      "background opens its port's tab on its return, not the Desktop it "
+      'showed', (tester) async {
+    final service = _portMachine();
+    when(
+      () =>
+          service.open(ComputerSurface.desktop, proceed: any(named: 'proceed')),
+    ).thenAnswer((_) async => _connection(ComputerSurface.desktop));
+    var enabled = true;
+    await tester.pumpWidget(
+      _portHarness(service, live: () => true, enabled: () => enabled),
+    );
+    await tester.tap(find.text('Open port'));
+    await _frames(tester);
+    await _frames(tester);
+    await _live(tester);
+    await _switchTo(tester, 'Desktop');
+    await _live(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ComputerPage)),
+    );
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    enabled = false;
+    container.invalidate(computerEnabledProvider);
+    await _frames(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _frames(tester);
+    verify(
+      () => service.openBrowserAt(
+        5173,
+        known: any(named: 'known'),
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+        onGone: any(named: 'onGone'),
+      ),
+    ).called(2);
     await tester.pumpWidget(const SizedBox());
   });
 
