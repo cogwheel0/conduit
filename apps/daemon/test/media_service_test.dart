@@ -901,7 +901,8 @@ void main() {
       });
     });
 
-    // #1860: never the ordinary network instead.
+    // #1860: never the ordinary network instead, even where a Direct only
+    // connection is saved at this account's server's own address.
     test(
       'while the node needs a login, an Always server of this account or '
       'another, and a tailnet device it has never seen, are refused before '
@@ -915,6 +916,10 @@ void main() {
             ),
           )
           ..setServerOverrides([
+            (
+              url: 'http://ai.internal.lan',
+              routing: ServerTailscaleRouting.never,
+            ),
             (
               url: 'http://ai.internal.lan',
               routing: ServerTailscaleRouting.always,
