@@ -418,7 +418,14 @@ final class ChatApprovalModelTests: XCTestCase {
     let failed = await model.answer("q-1", value: "demo-secret-7f")
     XCTAssertEqual(failed, .failed)
     XCTAssertTrue(model.failed)
+    XCTAssertNil(model.refusal)
     XCTAssertFalse(model.sent)
+
+    host.refuse(Methods.HermesDecisionsAnswer.self)
+    let refused = await model.answer("q-1", value: "demo-secret-7f")
+    XCTAssertEqual(refused, .refused(.notConnected))
+    XCTAssertTrue(model.failed)
+    XCTAssertEqual(model.refusal, .notConnected, "said in the Always words")
 
     host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .answered))
     let took = await model.answer("q-1", value: "demo-secret-7f")

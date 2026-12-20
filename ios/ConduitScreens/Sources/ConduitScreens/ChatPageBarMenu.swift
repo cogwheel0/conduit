@@ -116,7 +116,7 @@
         } catch {
           PageLog.refused("save-chat", error, answering: self?.answering ?? false)
           if let self, model.conversation == conversation, (error as? RpcError)?.code != .sessionExpired {
-            self.say(self.strings.chatSaveFailed)
+            self.say(AlwaysRefusal(error)?.words(self.strings) ?? self.strings.chatSaveFailed)
           }
         }
         self?.saving = false
@@ -242,7 +242,7 @@
           PageLog.refused("export", error, answering: self?.answering ?? false)
           guard let self, actions.stillOwns(owner), (error as? RpcError)?.code != .sessionExpired
           else { return }
-          self.say(self.strings.chatExportFailed)
+          self.say(AlwaysRefusal(error)?.words(self.strings) ?? self.strings.chatExportFailed)
         }
       }
     }
@@ -291,7 +291,7 @@
     func shareFailed(_ error: Error, _ owner: ChatPageActions.Owner, words: KeyPath<ConduitStrings, String>) {
       PageLog.refused("share", error, answering: answering)
       guard pageActions?.stillOwns(owner) == true, (error as? RpcError)?.code != .sessionExpired else { return }
-      say(strings[keyPath: words])
+      say(AlwaysRefusal(error)?.words(strings) ?? strings[keyPath: words])
     }
 
     /// Presents one of the share flow's sheets, recorded so that it closes

@@ -93,7 +93,7 @@ public final class ChatPageHermesActions: HermesRowActing {
       try await call(client)
     } catch {
       guard (error as? RpcError)?.code != .sessionExpired, page.sameAccount(as: bound.owner) else { return }
-      onFailure?(failing)
+      onFailure?(.failed(failing, error))
     }
   }
 }

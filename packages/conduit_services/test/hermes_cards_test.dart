@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:typed_data';
+
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -9,13 +11,18 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/message_blocks.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -421,6 +428,92 @@ void main() {
       },
     );
 
+    test('an answer refused for a server set to Always says so, while one '
+        'that fails otherwise is a failed answer', () async {
+      final router = TailscaleRouter.instance
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.needsLogin,
+          ),
+        );
+      addTearDown(router.reset);
+      var always = true;
+      final dio = Dio()
+        // Each request asks the router for its route, as dart:io does.
+        ..httpClientAdapter = _Refusing((uri) {
+          router.setServerOverrides([
+            (
+              url: 'https://hermes-a.example',
+              routing: always
+                  ? ServerTailscaleRouting.always
+                  : ServerTailscaleRouting.auto,
+            ),
+          ]);
+          router.findProxyForUri(uri);
+        });
+      final service = HermesApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes-a.example',
+          apiKey: 'key',
+          mode: HermesBackendMode.responsesApi,
+        ),
+        dio: dio,
+      );
+      final chat = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => service),
+          activeConversationProvider.overrideWith(
+            () => _Chat(
+              Conversation(
+                id: 'c1',
+                title: 'Garden shed',
+                createdAt: DateTime.utc(2026, 11, 11),
+                updatedAt: DateTime.utc(2026, 11, 11),
+                metadata: const <String, dynamic>{
+                  'hermesSessionId': 'session-1',
+                },
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(chat.dispose);
+      chat.read(hermesApiServiceProvider);
+      cards.project(
+        'local:hermes_session-1',
+        chat,
+        'c1',
+        answer(<String, dynamic>{
+          'kind': 'clarify',
+          'question': 'Which bed gets the tomatoes?',
+          'executionGeneration': 1,
+        }),
+      );
+      await pumpEventQueue();
+      final sent = HermesDecisionAnswer(
+        requestId: requests().single.requestId,
+        value: 'The east bed',
+      );
+
+      await expectLater(
+        withTailscaleRefusals(() => cards.answer(sent)),
+        throwsA(
+          isA<RpcError>()
+              .having(
+                (e) => e.code,
+                'code',
+                ConduitErrorCodes.tailscaleNotConnected,
+              )
+              .having((e) => e.args['routing'], 'routing', 'always'),
+        ),
+      );
+      always = false;
+      final failed = await withTailscaleRefusals(() => cards.answer(sent));
+      expect(failed.status, HermesDecisionStatus.failed);
+    });
+
     // A replay keeps a card only for the connection that asked: asked again
     // by the next one, the card closes, a new one asks, and nothing typed
     // for the first goes to the next.
@@ -622,4 +715,24 @@ final class _Chat extends ActiveConversationNotifier {
 
   @override
   Conversation? build() => conversation;
+}
+
+/// Asks [route] for each request's route, then fails it: the server is down.
+final class _Refusing implements HttpClientAdapter {
+  _Refusing(this.route);
+
+  final void Function(Uri uri) route;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    route(options.uri);
+    throw StateError('the server is down');
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

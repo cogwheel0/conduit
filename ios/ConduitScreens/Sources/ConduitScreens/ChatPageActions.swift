@@ -223,9 +223,9 @@ public final class ChatPageActions: ChatRowActing {
 
   /// A failure is said, unless the account it was for has gone: nothing of
   /// it is the next account's. Another chat of the same account still hears
-  /// it.
+  /// it. A refusal for Always says so, as the lists' menus do.
   private func say(_ failure: ChatActionFailure, _ error: Error, _ owner: Owner) {
     if (error as? RpcError)?.code == .sessionExpired || !sameAccount(as: owner) { return }
-    onFailure?(failure)
+    onFailure?(.failed(failure, error))
   }
 }
