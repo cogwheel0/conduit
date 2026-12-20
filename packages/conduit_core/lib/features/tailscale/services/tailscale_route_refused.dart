@@ -70,11 +70,11 @@ final class TailscaleRefusalWitness {
   /// one going out to an address is no answer about another's refusal.
   final Map<String, TailscaleRouteRefused> _standing = {};
 
-  /// The oldest refusal still standing.
-  TailscaleRouteRefused? get refusal => _standing.values.firstOrNull;
-
-  /// Every refusal still standing, oldest first.
-  Iterable<TailscaleRouteRefused> get refusals => _standing.values;
+  /// The refusal the call reports: a standing refusal of a server set to
+  /// Always, so the call says why, else the oldest still standing.
+  TailscaleRouteRefused? get refusal =>
+      _standing.values.where((refusal) => refusal.always).firstOrNull ??
+      _standing.values.firstOrNull;
 }
 
 /// The address a refusal or a request is held under: its origin as routing
@@ -180,11 +180,10 @@ Future<T> refusingAlways<T>(Future<T> Function() check) async {
   final witness = TailscaleRefusalWitness(
     outer: outer is TailscaleRefusalWitness ? outer : null,
   );
-  TailscaleRouteRefused? always() =>
-      switch (witness.refusals.where((refusal) => refusal.always).firstOrNull) {
-        final refusal? => witnessed(refusal),
-        null => null,
-      };
+  TailscaleRouteRefused? always() => switch (witness.refusal) {
+    final refusal? when refusal.always => witnessed(refusal),
+    _ => null,
+  };
   final T answer;
   try {
     answer = await runZoned(
