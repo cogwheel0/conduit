@@ -645,8 +645,15 @@ void main() {
         'http://100.128.0.1:8080/',
         'http://127.0.0.1:8080/',
         'http://localhost:3000/',
+        // Names, with two trailing dots, whose keys read as a tailnet
+        // address if read again.
+        'http://1681916161../',
+        'http://100.64.1../',
       ]) {
-        check(router.decide(Uri.parse(url))).isA<TailscaleDirectRoute>();
+        check(
+          because: url,
+          router.decide(Uri.parse(url)),
+        ).isA<TailscaleDirectRoute>();
       }
     });
 

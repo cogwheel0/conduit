@@ -45,6 +45,20 @@ String tailscaleHostKey(String raw) {
   return name.split('.').map(_asciiLabel).join('.');
 }
 
+/// [key]'s address bytes (4 or 16) when it is the key of an address, which
+/// [tailscaleHostKey] writes in canonical form; null for a name's key, even
+/// one a URL would read as an address (`10.1`, the key of the name `10.1..`).
+/// Read keys with this, never with [tailscaleAddressBytes].
+List<int>? tailscaleKeyAddressBytes(String key) {
+  try {
+    return key.contains(':')
+        ? Uri.parseIPv6Address(key)
+        : Uri.parseIPv4Address(key);
+  } on FormatException {
+    return null;
+  }
+}
+
 /// [host]'s address bytes (4 or 16) when it is an IPv4 or IPv6 address,
 /// parsed in Dart; null for a name.
 List<int>? tailscaleAddressBytes(String host) {

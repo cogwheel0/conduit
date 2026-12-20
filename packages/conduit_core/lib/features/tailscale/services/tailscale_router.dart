@@ -241,7 +241,7 @@ final class TailscaleRouter {
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
     // control traffic never comes through here; the Go library makes it.
-    if ((isLoopbackHost(host) || _isControlPlaneHost(host)) &&
+    if ((isLoopbackHost(uri.host) || _isControlPlaneHost(host)) &&
         (explicit ?? _lookupServerOverride(uri)) !=
             ServerTailscaleRouting.always) {
       return const TailscaleDirectRoute();
@@ -261,7 +261,7 @@ final class TailscaleRouter {
     if (routing == ServerTailscaleRouting.always) {
       needsNode = true;
     } else if (!isTailscaleTargetHost(
-      host,
+      uri.host,
       magicDnsSuffix: _status.magicDnsSuffix,
       knownPeerHosts: _peerHosts,
     )) {
@@ -539,20 +539,20 @@ final class TailscaleRouter {
     }
 
     if (knownPeerHosts.contains(host)) return true;
-    if (isTailscaleIpv4(host) || isTailscaleIpv6(host)) return true;
+    if (isTailscaleIpv4(rawHost) || isTailscaleIpv6(rawHost)) return true;
     return false;
   }
 
   /// RFC 6598 CGNAT range (`100.64.0.0/10`) used by Tailscale IPv4 addresses.
   static bool isTailscaleIpv4(String rawHost) {
-    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    final bytes = tailscaleKeyAddressBytes(tailscaleHostKey(rawHost));
     if (bytes == null || bytes.length != 4) return false;
     return bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
   }
 
   /// Tailscale IPv6 ULA range (`fd7a:115c:a1e0::/48`).
   static bool isTailscaleIpv6(String rawHost) {
-    final bytes = tailscaleAddressBytes(tailscaleHostKey(rawHost));
+    final bytes = tailscaleKeyAddressBytes(tailscaleHostKey(rawHost));
     if (bytes == null || bytes.length != 16) return false;
     return bytes[0] == 0xfd &&
         bytes[1] == 0x7a &&
@@ -571,7 +571,7 @@ final class TailscaleRouter {
         host == '0.0.0.0') {
       return true;
     }
-    final bytes = tailscaleAddressBytes(host);
+    final bytes = tailscaleKeyAddressBytes(host);
     if (bytes == null) return false;
     return bytes.length == 4
         ? bytes[0] == 127
