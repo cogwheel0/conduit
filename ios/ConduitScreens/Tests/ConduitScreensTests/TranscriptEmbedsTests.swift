@@ -92,6 +92,9 @@ final class TranscriptEmbedsTests: XCTestCase {
     host.fail(Methods.EmbedsDocument.self, .invalidParams)
     let outcome = await documents().document(EmbedDto(kind: .url, source: "https://"))
     XCTAssertEqual(outcome, .failed)
+    host.refuse(Methods.EmbedsDocument.self)
+    let always = await documents().document(html)
+    XCTAssertEqual(always, .refused(.notConnected))
     let unhosted = EmbedDocuments(client: nil) { ("c1", 1) }
     let none = await unhosted.document(html)
     XCTAssertEqual(none, .failed)

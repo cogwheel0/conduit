@@ -258,6 +258,9 @@ final class ValveFormTests: XCTestCase {
     XCTAssertEqual(refusal("denied"), .unavailable)
     XCTAssertEqual(refusal("ownerChanged"), .ownerChanged)
     XCTAssertEqual(ValveSaveFailure(RpcError(code: .offline)), .failed)
+    let always = ValveSaveFailure(RpcError(code: .tailscaleNotConnected, args: ["routing": "always"]))
+    XCTAssertEqual(always, .refused(.notConnected))
+    XCTAssertEqual(always.words(strings), strings.tailscaleAlwaysNotConnected)
   }
 }
 
@@ -392,6 +395,11 @@ final class ToolSettingsModelTests: XCTestCase {
     host.fail(Methods.ValvesGet.self, .offline)
     await model.retry()
     XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertNil(model.loadRefusal)
+    host.refuse(Methods.ValvesGet.self)
+    await model.retry()
+    XCTAssertEqual(model.phase, .loadFailed)
+    XCTAssertEqual(model.loadRefusal, .notConnected)
   }
 
   func testAnotherAccountInUseClosesTheFormAndSavesNothing() async {
@@ -614,6 +622,9 @@ final class McpContentModelTests: XCTestCase {
     let refused = await model.preview(McpResourceSummary(uri: "tides://harbour", displayName: "Harbour"))
     XCTAssertEqual(refused, .failed(.unsupported))
     XCTAssertEqual(McpLoadFailure.unsupported.words(strings), strings.directMcpContentUnsupported)
+    host.refuse(Methods.McpGetPrompt.self, reason: "notInBuild")
+    let always = await model.preview(summary, arguments: ["place": "Harbour Point"])
+    XCTAssertEqual(always, .failed(.refused(.notInBuild)))
 
     host.answer(
       Methods.McpReadResource.self,
@@ -648,6 +659,19 @@ final class McpContentModelTests: XCTestCase {
     let failed = McpContentModel(client: failing, strings: strings)
     await failed.start()
     XCTAssertEqual(failed.servers, .failed)
+    XCTAssertNil(failed.loadRefusal)
+
+    failing.refuse(Methods.McpList.self)
+    await failed.start()
+    XCTAssertEqual(failed.servers, .failed)
+    XCTAssertEqual(failed.loadRefusal, .notConnected)
+
+    let refusing = host()
+    refusing.refuse(Methods.McpContent.self, reason: "notInBuild")
+    let content = McpContentModel(client: refusing, strings: strings)
+    await content.start()
+    XCTAssertEqual(content.content, .failed)
+    XCTAssertEqual(content.loadRefusal, .notInBuild)
   }
 }
 

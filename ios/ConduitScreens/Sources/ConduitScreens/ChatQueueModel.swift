@@ -41,7 +41,16 @@ public final class ChatQueueModel {
     /// The message started sending, or is gone.
     case conflict
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
     case ignored
+
+    public var refusal: AlwaysRefusal? {
+      if case .refused(let refusal) = self { refusal } else { nil }
+    }
+
+    /// The call did not reach the services: it is said, and Undo stays.
+    public var isFailure: Bool { self == .failed || refusal != nil }
   }
 
   public enum SendNowOutcome: Equatable, Sendable {
@@ -52,6 +61,7 @@ public final class ChatQueueModel {
     /// Nothing to stop or send any more: nothing to say.
     case nothing
     case failed
+    case refused(AlwaysRefusal)
     case ignored
   }
 
@@ -236,7 +246,7 @@ public final class ChatQueueModel {
     let outcome = await change(draftId) { chatId in
       try await self.client.call(Methods.QueueRestore.self, QueueDraftRef(chatId: chatId, draftId: draftId))
     }
-    if outcome != .failed { forget(draftId) }
+    if !outcome.isFailure { forget(draftId) }
     return outcome
   }
 
@@ -267,7 +277,11 @@ public final class ChatQueueModel {
       }
     } catch {
       guard self.owner == owner else { return .ignored }
-      return Self.outcome(error) == .failed ? .failed : .ignored
+      return switch Self.outcome(error) {
+      case .failed: .failed
+      case .refused(let refusal): .refused(refusal)
+      default: .ignored
+      }
     }
   }
 
@@ -312,7 +326,8 @@ public final class ChatQueueModel {
   /// A refusal: the message froze or went (`conflict`); the chat's queue
   /// went with its session, or the account signed out (nothing to say).
   private static func outcome(_ error: Error) -> Outcome {
-    switch (error as? RpcError)?.code {
+    if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
+    return switch (error as? RpcError)?.code {
     case .conflict: .conflict
     case .notFound, .sessionExpired: .ignored
     default: .failed

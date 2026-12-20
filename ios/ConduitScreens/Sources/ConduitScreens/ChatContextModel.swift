@@ -24,10 +24,14 @@ public final class ChatContextModel {
     case wait
     case result(HermesCompactResultDto)
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
   }
 
   public let chatId: String
   public private(set) var phase: Phase = .loading
+  /// Set with `.loadFailed` when the report was refused by Always.
+  public private(set) var loadRefusal: AlwaysRefusal?
   public private(set) var report: HermesContextReportDto?
   /// Compact Now is out.
   public private(set) var compacting = false
@@ -100,13 +104,17 @@ public final class ChatContextModel {
       guard load == loads, owns else { return }
       self.report = report
       phase = .ready
+      loadRefusal = nil
       // The report says no compaction runs any more.
       if case .result(let result) = note, result.outcome == .pending, !report.compacting { note = nil }
     } catch {
       sheetLog.error("context-load-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
       guard load == loads, owns else { return }
       // A report already shown stays; a refresh that failed says nothing.
-      if report == nil { phase = .loadFailed }
+      if report == nil {
+        phase = .loadFailed
+        loadRefusal = AlwaysRefusal(error)
+      }
     }
     onChange?()
   }
@@ -138,7 +146,7 @@ public final class ChatContextModel {
       sheetLog.error("context-compact-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
       guard owns else { return }
       compacting = false
-      note = .failed
+      note = AlwaysRefusal(error).map { .refused($0) } ?? .failed
       onChange?()
     }
   }
@@ -267,6 +275,7 @@ enum ChatContextRows {
     switch note {
     case .wait: return ([strings.hermesContextCompactWait], true)
     case .failed: return ([strings.hermesContextCompactFailed], true)
+    case .refused(let refusal): return ([refusal.words(strings)], true)
     case .result(let result):
       switch result.outcome {
       case .compacted:
