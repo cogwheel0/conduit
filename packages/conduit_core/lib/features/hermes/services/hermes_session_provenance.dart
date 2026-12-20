@@ -223,44 +223,6 @@ final class HermesMixedSessionBindingTrustStore {
     );
   }
 
-  /// Moves the durable bindings kept under the storage account [from] to
-  /// [to], once: an owner whose proofs a build before Open WebUI 0.14.2's
-  /// renewed sessions kept under its token, and this build under its
-  /// session, which a renewal keeps.
-  static Future<void> carryStorageAccount({
-    required String from,
-    required String to,
-  }) async {
-    bool durable(String identity) {
-      final parts = identity.split(':');
-      return parts.length == 2 &&
-          parts.first == 'd1' &&
-          _isSha256Digest(parts.last);
-    }
-
-    if (from == to || !durable(from) || !durable(to)) return;
-    final prefix = '$from:';
-    await _serializeDurableMutation(() async {
-      if (!PreferencesStore.isReady) return;
-      final records =
-          PreferencesStore.getStringList(
-            PreferenceKeys.hermesMixedSessionBindingTrust,
-          ) ??
-          const <String>[];
-      if (!records.any((record) => record.startsWith(prefix))) return;
-      final carried = <String>{
-        for (final record in records)
-          record.startsWith(prefix)
-              ? '$to:${record.substring(prefix.length)}'
-              : record,
-      };
-      await PreferencesStore.putChecked(
-        PreferenceKeys.hermesMixedSessionBindingTrust,
-        carried.toList(),
-      );
-    });
-  }
-
   /// Revokes every binding to one Hermes connection identity, e.g. when its
   /// saved connection is deleted.
   static Future<void> forgetConnectionIdentity(

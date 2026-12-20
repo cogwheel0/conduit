@@ -1062,31 +1062,6 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
       }
     }
 
-    // Hermes proofs a build before renewed sessions kept under this token go
-    // under its session, which this build looks them up by.
-    final session = marker.sessionFingerprint;
-    if (session != null) {
-      String identity(String key) =>
-          HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-            serverId: serverId,
-            userId: marker.userId,
-            tokenFingerprint: key,
-          );
-      try {
-        await HermesMixedSessionBindingTrustStore.carryStorageAccount(
-          from: identity(marker.tokenFingerprint),
-          to: identity(session),
-        );
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'hermes-proof-carry-failed',
-          scope: 'auth/storage-isolation',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-    }
-
     if (_disposed || generation != _certificationGeneration) return;
     final latest = _identityFrom(ref.read(authStateManagerProvider));
     final pending = _pendingIdentity;
