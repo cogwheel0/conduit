@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/terminal/widgets/computer_browser_tabs.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -23,7 +25,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final service = _Service();
-    when(service.browserTabs).thenAnswer(
+    when(() => service.browserTabs(proceed: any(named: 'proceed'))).thenAnswer(
       (_) async => [
         const ComputerBrowserTab(
           id: 'one',
@@ -72,12 +74,75 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a Tabs sheet closed while its list is on its way asks for '
+      'nothing more', (tester) async {
+    final service = _Service();
+    void Function()? proceed;
+    when(() => service.browserTabs(proceed: any(named: 'proceed')))
+        .thenAnswer((call) {
+          proceed = call.namedArguments[#proceed] as void Function()?;
+          return Completer<List<ComputerBrowserTab>>().future;
+        });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ComputerBrowserTabs(
+            service: service,
+            currentId: null,
+            controlling: true,
+          ),
+        ),
+      ),
+    );
+    expect(proceed, isNotNull);
+    proceed!();
+    await tester.pumpWidget(const SizedBox());
+    expect(proceed, throwsStateError);
+  });
+
+  testWidgets('a Tabs sheet whose page no longer wants its tabs asks for '
+      'nothing more, though it is still shown', (tester) async {
+    final service = _Service();
+    void Function()? proceed;
+    var wanted = true;
+    when(() => service.browserTabs(proceed: any(named: 'proceed')))
+        .thenAnswer((call) {
+          proceed = call.namedArguments[#proceed] as void Function()?;
+          return Completer<List<ComputerBrowserTab>>().future;
+        });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ComputerBrowserTabs(
+            service: service,
+            currentId: null,
+            controlling: true,
+            wanted: () => wanted,
+          ),
+        ),
+      ),
+    );
+    proceed!();
+    // The page's view ended (its chat or terminal changed, or Computer went
+    // off); the sheet goes only after the frame.
+    wanted = false;
+    expect(find.byType(ComputerBrowserTabs), findsOneWidget);
+    expect(proceed, throwsStateError);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final controlling in [false, true]) {
     testWidgets(
       'tabs respect Watch and return exact actions (control=$controlling)',
       (tester) async {
         final service = _Service();
-        when(service.browserTabs).thenAnswer(
+        when(
+          () => service.browserTabs(proceed: any(named: 'proceed')),
+        ).thenAnswer(
           (_) async => const [
             ComputerBrowserTab(
               id: 'one',
@@ -130,7 +195,7 @@ void main() {
     tester,
   ) async {
     final service = _Service();
-    when(service.browserTabs).thenAnswer(
+    when(() => service.browserTabs(proceed: any(named: 'proceed'))).thenAnswer(
       (_) async => throw StateError('synthetic-server-internal-detail'),
     );
     await tester.pumpWidget(
@@ -152,7 +217,8 @@ void main() {
       find.textContaining('synthetic-server-internal-detail'),
       findsNothing,
     );
-    when(service.browserTabs).thenAnswer((_) async => []);
+    when(() => service.browserTabs(proceed: any(named: 'proceed')))
+        .thenAnswer((_) async => []);
     await tester.tap(find.bySemanticsLabel('Refresh Tabs'));
     await tester.pumpAndSettle();
     expect(find.text('No browser tabs'), findsOneWidget);

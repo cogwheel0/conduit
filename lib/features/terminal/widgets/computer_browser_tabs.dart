@@ -36,6 +36,7 @@ Future<ComputerTabChoice?> showComputerBrowserTabs(
             service: service,
             currentId: currentId,
             controlling: controlling,
+            wanted: canPresent,
           ),
         ),
       ),
@@ -49,17 +50,33 @@ class ComputerBrowserTabs extends StatefulWidget {
     required this.service,
     required this.currentId,
     required this.controlling,
+    this.wanted,
   });
   final ComputerService service;
   final String? currentId;
   final bool controlling;
+
+  /// Whether the page that opened the sheet still wants its tabs: its own
+  /// grant (its chat, its terminal, the Computer setting), which ends
+  /// before the sheet is removed.
+  final bool Function()? wanted;
 
   @override
   State<ComputerBrowserTabs> createState() => _ComputerBrowserTabsState();
 }
 
 class _ComputerBrowserTabsState extends State<ComputerBrowserTabs> {
-  late Future<List<ComputerBrowserTab>> _tabs = widget.service.browserTabs();
+  late Future<List<ComputerBrowserTab>> _tabs = _list();
+
+  /// Nothing more is asked for a sheet that has closed, or once its page
+  /// no longer wants its tabs.
+  Future<List<ComputerBrowserTab>> _list() => widget.service.browserTabs(
+    proceed: () {
+      if (!mounted || widget.wanted?.call() == false) {
+        throw StateError('Browser tabs closed');
+      }
+    },
+  );
 
   void _choose(ComputerTabAction action, [String? id]) =>
       Navigator.of(context).pop((action: action, id: id));
@@ -90,7 +107,7 @@ class _ComputerBrowserTabsState extends State<ComputerBrowserTabs> {
                   semanticLabel: l10n.computerRefreshTabs,
                   icon: Icons.refresh_rounded,
                   onPressed: () => setState(() {
-                    _tabs = widget.service.browserTabs();
+                    _tabs = _list();
                   }),
                 ),
                 AdaptiveButton.icon(
