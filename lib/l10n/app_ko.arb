@@ -1975,6 +1975,7 @@
   "terminalCopied": "클립보드에 복사됨",
   "terminalPasteWhileDisconnected": "붙여넣으려면 연결하세요",
   "terminalPortsToggle": "수신 대기 포트",
+  "terminalPortsNoBrowser": "이 컴퓨터에는 브라우저가 없어 여기에서 포트를 열 수 없습니다.",
   "releaseNotesManualSubtitle": "{currentVersion}용 내장 변경 기록",
   "settingsCategoryApp": "앱",
   "settingsCategoryAi": "AI",

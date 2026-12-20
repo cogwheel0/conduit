@@ -2196,6 +2196,7 @@
   "terminalCopied": "Gekopieerd naar klembord",
   "terminalPasteWhileDisconnected": "Maak verbinding om te plakken",
   "terminalPortsToggle": "Luisterende poorten",
+  "terminalPortsNoBrowser": "Deze computer heeft geen browser, dus de poorten kunnen hier niet worden geopend.",
   "releaseNotesManualSubtitle": "Meegeleverde changelog voor {currentVersion}",
   "settingsCategoryApp": "App",
   "settingsCategoryAi": "AI",

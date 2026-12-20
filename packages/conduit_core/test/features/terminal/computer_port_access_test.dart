@@ -9,6 +9,7 @@ import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 /// A terminal's ports in the Computer viewer, against a direct terminal on
@@ -20,13 +21,18 @@ void main() {
   late List<(String, String)> requests;
   late List<String> made;
   late List<String> closed;
+  late Set<String> moved;
   var setting = true;
+  var failMaking = false;
+  var failReading = false;
 
   setUp(() async {
     requests = [];
     made = [];
     closed = [];
+    moved = {};
     setting = true;
+    failMaking = failReading = false;
     http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final url = 'http://127.0.0.1:${http.port}';
     final api = ApiService(
@@ -51,12 +57,16 @@ void main() {
       requests.add((request.method, path));
       final id = path.split('/').last;
       final String body;
-      if (request.method == 'POST') {
+      if ((request.method == 'POST' && failMaking) ||
+          (request.method == 'GET' && failReading)) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        body = '{}';
+      } else if (request.method == 'POST') {
         made.add('tab-${made.length + 1}');
         body = _tab(made.last);
       } else if (made.contains(id) && !closed.contains(id)) {
         if (request.method == 'DELETE') closed.add(id);
-        body = _tab(id);
+        body = _tab(id, port: moved.contains(id) ? 8080 : 5173);
       } else {
         request.response.statusCode = HttpStatus.notFound;
         body = '{}';
@@ -231,6 +241,35 @@ void main() {
     pending.commit();
   });
 
+  test("a port's tab found gone or off the port is no longer the port's, "
+      'even when making its replacement fails; one the machine could not '
+      'say of stays', () async {
+    final ports = access();
+    for (final how in ['moved', 'gone']) {
+      (await open(ports)).commit();
+      final tab = made.last;
+      if (how == 'moved') {
+        moved.add(tab);
+      } else {
+        closed.add(tab);
+      }
+      failMaking = true;
+      await expectLater(open(ports), throwsA(isA<DioException>()));
+      failMaking = false;
+      expect(ports.isPortTab('pane-1', tab), isFalse, reason: how);
+      setting = false;
+      expect(ports.allowsClose('pane-1', tab), isFalse, reason: how);
+      expect(ports.showsTab('pane-1', tab), isFalse, reason: how);
+      setting = true;
+    }
+    (await open(ports)).commit();
+    final kept = made.last;
+    failReading = true;
+    await expectLater(open(ports), throwsA(isA<DioException>()));
+    failReading = false;
+    expect(ports.isPortTab('pane-1', kept), isTrue);
+  });
+
   test(
     "an open whose turn comes once it is no longer wanted asks nothing",
     () async {
@@ -298,9 +337,9 @@ void main() {
   );
 }
 
-String _tab(String id) => jsonEncode({
+String _tab(String id, {int port = 5173}) => jsonEncode({
   'id': id,
-  'url': 'http://localhost:5173/',
+  'url': 'http://localhost:$port/',
   'token': 'synthetic-ticket',
   'chrome_available': true,
   'mode': 'chrome',

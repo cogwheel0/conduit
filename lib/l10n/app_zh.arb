@@ -2197,6 +2197,7 @@
   "terminalCopied": "已复制到剪贴板",
   "terminalPasteWhileDisconnected": "连接后粘贴",
   "terminalPortsToggle": "监听端口",
+  "terminalPortsNoBrowser": "这台电脑没有浏览器，因此无法在这里打开它的端口。",
   "releaseNotesManualSubtitle": "{currentVersion} 的内置更新日志",
   "settingsCategoryApp": "应用",
   "settingsCategoryAi": "AI",

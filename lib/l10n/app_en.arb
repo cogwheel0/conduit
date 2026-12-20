@@ -3780,6 +3780,10 @@
   "@terminalPortsToggle": {
     "description": "Label for the collapsible header that shows or hides the listening ports list."
   },
+  "terminalPortsNoBrowser": "This machine has no browser, so its ports can't be opened here.",
+  "@terminalPortsNoBrowser": {
+    "description": "Shown under a terminal's listening ports when its machine has no browser, so the ports are listed but cannot be opened."
+  },
   "closeSidebar": "Close Sidebar",
   "@closeSidebar": {
     "description": "Tooltip for the sidebar close button"

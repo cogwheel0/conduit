@@ -138,7 +138,7 @@ List<String> terminalPreviewUserScripts(TerminalPreviewNavigator? navigator) {
 /// web view the app used before did. A page shown through the port proxy
 /// would there read what that store holds for Open WebUI, such as the
 /// `token` cookie and local storage a single sign-on leaves behind, so
-/// Android opens no such page (`TerminalBrowserController.canOpenPorts`).
+/// Android opens no such page (`terminalPreviewRoutes`).
 @visibleForTesting
 InAppWebViewSettings terminalPreviewWebViewSettings({
   TargetPlatform? platform,

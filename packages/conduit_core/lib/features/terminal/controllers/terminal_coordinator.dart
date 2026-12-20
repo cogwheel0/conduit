@@ -151,8 +151,13 @@ final class TerminalCoordinator<S extends TerminalScreen>
   bool get loadingPorts => _browserController.loadingPorts;
   bool get terminalSupported => _contextController.terminalSupported;
 
-  /// Whether the selected terminal's ports open in the app's preview.
+  /// Whether the selected terminal's ports open in the app: its preview or
+  /// the Computer page.
   bool get canOpenPorts => _browserController.canOpenPorts;
+
+  /// Whether the selected terminal's ports are listed only because its
+  /// machine has no browser.
+  bool get portsNoBrowser => _browserController.portsNoBrowser;
 
   /// Starts initial synchronization after the widget's first frame.
   void start() {

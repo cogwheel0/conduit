@@ -2197,6 +2197,7 @@
   "terminalCopied": "已複製到剪貼簿",
   "terminalPasteWhileDisconnected": "連線後貼上",
   "terminalPortsToggle": "監聽連接埠",
+  "terminalPortsNoBrowser": "這台電腦沒有瀏覽器，因此無法在這裡開啟它的連接埠。",
   "releaseNotesManualSubtitle": "{currentVersion} 的內建更新日誌",
   "settingsCategoryApp": "應用程式",
   "settingsCategoryAi": "AI",

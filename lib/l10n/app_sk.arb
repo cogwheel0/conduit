@@ -4331,6 +4331,7 @@
   "terminalCopied": "Skopírované do schránky",
   "terminalPasteWhileDisconnected": "Na prilepenie sa pripojte",
   "terminalPortsToggle": "Počúvajúce porty",
+  "terminalPortsNoBrowser": "Tento počítač nemá prehliadač, takže jeho porty tu nemožno otvoriť.",
   "releaseNotesManualSubtitle": "Zabudovaný changelog pre verziu {currentVersion}",
   "settingsCategoryApp": "Aplikácia",
   "settingsCategoryAi": "AI",

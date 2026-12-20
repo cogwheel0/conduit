@@ -4025,6 +4025,7 @@
   "terminalCopied": "クリップボードにコピーしました",
   "terminalPasteWhileDisconnected": "ペーストするには接続してください",
   "terminalPortsToggle": "待ち受けポート",
+  "terminalPortsNoBrowser": "このコンピュータにはブラウザがないため、ここではポートを開けません。",
   "releaseNotesManualSubtitle": "{currentVersion} の同梱変更履歴",
   "settingsCategoryApp": "アプリ",
   "settingsCategoryAi": "AI",
