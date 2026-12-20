@@ -295,6 +295,76 @@ void main() {
     check(sent).length.equals(5);
     check(reported).length.equals(1);
   });
+
+  test('a refusal of the session\'s token in use is renewed and tried once '
+      'more, also for a request that takes the refusal as its answer', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    String? next = token(2);
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        final renewed = next;
+        if (renewed != null) api.updateAuthToken(renewed);
+        return renewed;
+      },
+    );
+    var taken = 'Bearer ${token(2)}';
+    final sent = <String?>[];
+    api.dio.httpClientAdapter = _GatedAdapter((options) async {
+      final bearer = options.headers[HttpHeaders.authorizationHeader];
+      sent.add(bearer as String?);
+      return bearer == taken ? 200 : 401;
+    });
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final accepting = Options(validateStatus: (status) => status != null);
+
+    final answered = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(answered.statusCode).equals(200);
+    check(renewals).equals(1);
+    check(sent).deepEquals(['Bearer ${token(1)}', 'Bearer ${token(2)}']);
+
+    // Renewed, and refused again: the second refusal is the answer.
+    next = token(3);
+    taken = '';
+    final again = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(again.statusCode).equals(401);
+    check(renewals).equals(2);
+    check(sent.skip(2)).deepEquals(['Bearer ${token(2)}', 'Bearer ${token(3)}']);
+
+    // No renewal came: the refusal is handed back as it was.
+    next = null;
+    final unrenewed = await api.dio.post<dynamic>(
+      '/api/chat/completions',
+      data: {'stream': true},
+      options: accepting,
+    );
+    check(unrenewed.statusCode).equals(401);
+    check(renewals).equals(3);
+    check(sent.skip(4)).deepEquals(['Bearer ${token(3)}']);
+  });
 }
 
 final class _RecordingAdapter implements HttpClientAdapter {

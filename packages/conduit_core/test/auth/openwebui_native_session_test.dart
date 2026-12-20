@@ -12,17 +12,6 @@ import 'package:test/test.dart';
 import '../support/fake_openwebui_sessions.dart';
 
 void main() {
-  test('the session is listed under the kind of device, never its own name',
-      () {
-    check(openWebUiSessionNameFor('ios')).equals('Conduit on iPhone');
-    check(openWebUiSessionNameFor('ios', tablet: true))
-        .equals('Conduit on iPad');
-    check(openWebUiSessionNameFor('android')).equals('Conduit on Android');
-    check(openWebUiSessionNameFor('android', tablet: true))
-        .equals('Conduit on Android');
-    check(openWebUiSessionNameFor('macos')).equals('Conduit on Mac');
-  });
-
   test('a session route\'s refusal ends the session only when the server '
       'said so', () {
     OpenWebUiSessionEndReason? endedBy(

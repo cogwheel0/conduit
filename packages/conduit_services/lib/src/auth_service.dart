@@ -897,6 +897,10 @@ final class AuthService {
           switch (state) {
             AuthState(status: AuthStatus.error, :final error?) =>
               _alwaysRefusalArgs(classifySignInFailure(error)),
+            AuthState(status: AuthStatus.credentialError, :final error?)
+                when classifySignInFailure(error) ==
+                    SignInFailure.openWebUiAppSessionsDisabled =>
+              const <String, String>{'reason': 'openWebUiAppSessionsDisabled'},
             _ => null,
           } ??
           const <String, String>{},
@@ -932,14 +936,16 @@ final class AuthService {
       };
 
   static String? _errorCodeFor(AuthState state) => switch (state.status) {
-    AuthStatus.credentialError
-        when switch (classifySignInFailure(state.error ?? '')) {
-          SignInFailure.browserSignInSessionExpired ||
-          SignInFailure.openWebUiSessionEnded => true,
-          _ => false,
-        } =>
-      ConduitErrorCodes.sessionExpired,
-    AuthStatus.credentialError => ConduitErrorCodes.invalidCredentials,
+    AuthStatus.credentialError => switch (classifySignInFailure(
+      state.error ?? '',
+    )) {
+      final failure
+          when failure == SignInFailure.browserSignInSessionExpired ||
+              failure == SignInFailure.openWebUiSessionEnded ||
+              failure == SignInFailure.openWebUiAppSessionsDisabled =>
+        _signInFailureCode(failure),
+      _ => ConduitErrorCodes.invalidCredentials,
+    },
     AuthStatus.tokenExpired => ConduitErrorCodes.sessionExpired,
     AuthStatus.error when state.error != null => switch (classifySignInFailure(
       state.error!,

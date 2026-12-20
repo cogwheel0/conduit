@@ -378,6 +378,10 @@ class AuthStateManager extends _$AuthStateManager {
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
   bool _renewingTokenRefused = false;
+
+  /// Completes once the renewal of [_renewingRejectedToken] has ended, and
+  /// the renewal it hands a refusal meanwhile on to with it.
+  Completer<void>? _renewingDone;
   int _authAttemptRevision = 0;
   int _authAttemptSafetyEpoch = 0;
   int _sessionSafetyEpoch = 0;
@@ -1773,10 +1777,17 @@ class AuthStateManager extends _$AuthStateManager {
         _authAttemptRevision != revision) {
       return;
     }
+    // An Open WebUI session this app keeps is renewed ahead of time only:
+    // the server alone says its token was refused.
+    final saved = await _savedBrowserSignIn(
+      ref.read(optimizedStorageServiceProvider),
+    );
+    if (!ref.mounted || _current.token != token) return;
+    final appSession = saved?['authType'] == AuthTypes.openWebUiSession;
     try {
       await _renewBrowserSessionInBackground(
         token,
-        rejected: browserSessionExpired(token),
+        rejected: !appSession && browserSessionExpired(token),
       );
     } catch (error) {
       _logAuthenticationFailure('session-early-renewal-failed', error);
@@ -3414,7 +3425,10 @@ class AuthStateManager extends _$AuthStateManager {
       // Validate the issued token before publishing authenticated state. Some
       // servers can return a token that is then rejected by /api/v1/auths/.
       final user = await _validateIssuedToken(api, tokenStr);
-      final native = await _openNativeSession(api, tokenStr, user);
+      // Not remembered: no session to renew is kept, so none is opened.
+      final native = rememberCredentials
+          ? await _openNativeSession(api, tokenStr, user)
+          : null;
 
       // A concurrent login / logout that started during validation owns the
       // session now; don't persist this token or publish over its state.
@@ -3559,7 +3573,9 @@ class AuthStateManager extends _$AuthStateManager {
       // Validate the issued token before publishing authenticated state. Some
       // servers can return a token that is then rejected by /api/v1/auths/.
       final user = await _validateIssuedToken(api, tokenStr);
-      final native = await _openNativeSession(api, tokenStr, user);
+      final native = rememberCredentials
+          ? await _openNativeSession(api, tokenStr, user)
+          : null;
 
       // A concurrent login / logout that started during validation owns the
       // session now; don't persist this token or publish over its state.
@@ -4305,7 +4321,12 @@ class AuthStateManager extends _$AuthStateManager {
       }
       _acceptFreshlyIssuedServerToken(token, source: 'two-step');
       final user = await _validateIssuedToken(api, token);
-      final native = await _openNativeSession(api, token, user);
+      // A browser sign-in keeps its own session with the identity provider,
+      // as it does without a second step.
+      final native =
+          pending.browserGrant == null && pending.rememberCredentials
+          ? await _openNativeSession(api, token, user)
+          : null;
       if (_authAttemptSuperseded(attemptRevision)) {
         _resolveAbortedAuthAttempt(attemptRevision);
         return false;
@@ -4749,12 +4770,16 @@ class AuthStateManager extends _$AuthStateManager {
   }) async {
     if (_renewingRejectedToken == token) {
       // Already being renewed. A refusal meanwhile is answered once that
-      // renewal ends, unless it replaced the token.
-      if (rejected) _renewingTokenRefused = true;
+      // renewal ends, unless it replaced the token: it waits for that.
+      if (rejected) {
+        _renewingTokenRefused = true;
+        await _renewingDone?.future;
+      }
       return false;
     }
     _renewingRejectedToken = token;
     _renewingTokenRefused = rejected;
+    final done = _renewingDone = Completer<void>();
     // Read before the saved sign-in is: a sign-in begun while it is read
     // owns what comes next.
     final startRevision = _authAttemptRevision;
@@ -4850,6 +4875,7 @@ class AuthStateManager extends _$AuthStateManager {
         _renewingRejectedToken = null;
         _renewingTokenRefused = false;
       }
+      if (identical(_renewingDone, done)) _renewingDone = null;
       // The server refused the token while it was renewed ahead of expiry,
       // and it is still the one in use: answer the refusal as one, unless a
       // sign-in begun meanwhile owns what comes next.
@@ -4860,7 +4886,14 @@ class AuthStateManager extends _$AuthStateManager {
           attemptOwned &&
           ref.mounted &&
           _current.token == token) {
-        unawaited(_renewBrowserSessionInBackground(token, rejected: true));
+        done.complete(
+          _renewBrowserSessionInBackground(token, rejected: true).then(
+            (_) {},
+            onError: (Object _, StackTrace _) {},
+          ),
+        );
+      } else {
+        done.complete();
       }
     }
   }

@@ -274,8 +274,9 @@ final class OpenWebUiSessionRequests {
 ///
 /// The rotated refresh token must be saved (with the account's saved
 /// sign-in) before its access token is used, and [saved] called after: until
-/// then a renewal of the spent token answers the same rotation again,
-/// without the network.
+/// then a renewal of the spent token is sent with the same request, and Open
+/// WebUI answers it with the same rotation and an access token of its own
+/// time (`rotate_session`'s retry).
 class OpenWebUiSessionRenewer {
   OpenWebUiSessionRenewer(this._requests, {String Function()? newRequestId})
     : _newRequestId = newRequestId ?? (() => const Uuid().v4());
@@ -285,9 +286,6 @@ class OpenWebUiSessionRenewer {
 
   /// Renewals in flight, by the refresh token they spend.
   final Map<String, Future<OpenWebUiRenewal>> _running = {};
-
-  /// Rotations not yet saved, by the refresh token they spent.
-  final Map<String, OpenWebUiRenewal> _unsaved = {};
 
   /// Sessions the server ended, by the refresh token it refused.
   final Map<String, OpenWebUiSessionEnded> _ended = {};
@@ -310,8 +308,6 @@ class OpenWebUiSessionRenewer {
     final spent = session.refreshToken;
     final ended = _ended[spent];
     if (ended != null) return Future.error(ended);
-    final unsaved = _unsaved[spent];
-    if (unsaved != null) return Future.value(unsaved);
     final running = _running[spent];
     if (running != null) return running;
     // Running, for a hold to wait for, only once past any hold: one waiting
@@ -370,7 +366,6 @@ class OpenWebUiSessionRenewer {
 
   /// The rotation of [spent] is saved: its request is done.
   Future<void> saved(String accountId, {required String spent}) async {
-    _unsaved.remove(spent);
     try {
       await _requests.clear(accountId);
     } catch (_) {
@@ -412,7 +407,6 @@ class OpenWebUiSessionRenewer {
     if (renewal == null || renewal.session.userId != session.userId) {
       throw StateError('Open WebUI answered a refresh without the session');
     }
-    _unsaved[spent] = renewal;
     DebugLogger.auth('native-session-renewed', scope: 'auth/session');
     return renewal;
   }

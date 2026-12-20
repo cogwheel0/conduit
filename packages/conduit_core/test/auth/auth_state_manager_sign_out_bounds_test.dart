@@ -30,16 +30,16 @@ void main() {
     PreferencesStore.debugReset();
   });
 
-  /// Runs [body] on fake time and answers how long it took there; fails
-  /// when it has not finished after [limit].
-  Duration onFakeTime(
-    Future<void> Function() body, {
-    Duration limit = const Duration(minutes: 3),
-  }) {
+  // Each wait has its own bound: the server's answer 5 s, a renewal under
+  // way 10 s. Nothing waits for the network beyond them.
+  const bound = Duration(seconds: 40);
+
+  /// Runs [body] on fake time, and fails unless it has finished once [bound]
+  /// has passed there.
+  void finishesWithinBound(Future<void> Function() body) {
     var done = false;
     Object? error;
     StackTrace? stackTrace;
-    late Duration took;
     fakeAsync((async) {
       body().then(
         (_) => done = true,
@@ -49,19 +49,13 @@ void main() {
           done = true;
         },
       );
-      while (!done && async.elapsed < limit) {
-        async.elapse(const Duration(milliseconds: 100));
-      }
-      took = async.elapsed;
+      async
+        ..elapse(bound)
+        ..flushMicrotasks();
     });
     if (error != null) Error.throwWithStackTrace(error!, stackTrace!);
-    check(because: 'still waiting after $limit', done).isTrue();
-    return took;
+    check(because: 'still waiting after $bound', done).isTrue();
   }
-
-  // Each wait has its own bound: the server's answer 5 s, a renewal under
-  // way 10 s. Nothing waits for the network beyond them.
-  const bound = Duration(seconds: 40);
 
   final ways =
       <String, Future<void> Function(SignOutProcess process)>{
@@ -95,14 +89,13 @@ void main() {
       test('$way of an account $kind ends on the device while the server '
           'never answers', () async {
         late SignOutProcess process;
-        final took = onFakeTime(() async {
+        finishesWithinBound(() async {
           await device.twoAccounts(a: token);
           process = await device.start();
           // The server's sign-out answer never comes.
           await signOut(process);
         });
 
-        check(took).isLessThan(bound);
         check(device.server.endedTokens).contains(token);
         final stored = await device.secure.readAll();
         check(stored.values.contains(token)).isFalse();
@@ -119,7 +112,7 @@ void main() {
       final server = FakeOpenWebUiSessions()
         ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
       late String signedIn;
-      final took = onFakeTime(() async {
+      finishesWithinBound(() async {
         await device.storage.saveServerConfigs([account, serverB]);
         await device.storage.setActiveServerId('a');
         final process = await device.start(openWebUi: server);
@@ -134,7 +127,6 @@ void main() {
         await signOut(process);
       });
 
-      check(took).isLessThan(bound);
       final stored = await device.secure.readAll();
       check(stored.values.any((v) => v == signedIn)).isFalse();
       check(stored['user_credentials_v2']).isNull();

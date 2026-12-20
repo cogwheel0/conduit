@@ -678,6 +678,34 @@ void main() {
     await device.checkKept('b', tokenB);
   });
 
+  test('a sign-out that knows no token of its own (no client, none stored) '
+      'never takes a sign-in that commits meanwhile for its own: that '
+      'session is never ended at the server', () async {
+    await device.twoAccounts();
+    device.clientless = true;
+    final process = await device.start();
+    for (final key in ['auth_token_v2', 'auth_token_server_v1:a']) {
+      await device.secure.delete(key: key);
+    }
+    device.server.answer.complete();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: serverA,
+        token: tokenNew,
+        user: users[tokenNew]!,
+      ),
+    ).isTrue();
+    renewal.release.complete();
+    await signingOut;
+
+    check(device.server.endedTokens).not((it) => it.contains(tokenNew));
+    check(process.current.token).equals(tokenNew);
+  });
+
   test('a sign-out that finishes after one whose purge failed releases the '
       'live cookie fence the failure set', () async {
     await device.twoAccounts();

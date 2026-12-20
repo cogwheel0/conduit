@@ -343,7 +343,9 @@ class ApiAuthInterceptor extends Interceptor {
       return;
     }
     final renew = renewSession;
-    if (resend != null && renew != null && _refusedTheSessionToken(err)) {
+    if (resend != null &&
+        renew != null &&
+        _refusedTheSessionToken(err.requestOptions, err.response)) {
       unawaited(_renewAndResendOnce(err, renew, resend, handler));
       return;
     }
@@ -431,13 +433,30 @@ class ApiAuthInterceptor extends Interceptor {
   ) {
     final options = response.requestOptions;
     final resend = _resend;
-    if (resend == null ||
-        !_targetsServerOrigin(options) ||
-        !_refusedAnEarlierToken(options, response.statusCode)) {
+    final renew = renewSession;
+    if (resend == null || !_targetsServerOrigin(options)) {
       handler.next(response);
+    } else if (_refusedAnEarlierToken(options, response.statusCode)) {
+      unawaited(_resendAcceptedOnce(response, resend, handler));
+    } else if (renew != null && _refusedTheSessionToken(options, response)) {
+      unawaited(_renewAndResendAcceptedOnce(response, renew, resend, handler));
+    } else {
+      handler.next(response);
+    }
+  }
+
+  Future<void> _renewAndResendAcceptedOnce(
+    Response<dynamic> refused,
+    Future<String?> Function(String staleToken) renew,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final options = refused.requestOptions;
+    if (await _renewedFrom(options, renew) == null) {
+      handler.next(refused);
       return;
     }
-    unawaited(_resendAcceptedOnce(response, resend, handler));
+    await _resendAcceptedOnce(refused, resend, handler);
   }
 
   Future<void> _resendAcceptedOnce(
@@ -461,12 +480,14 @@ class ApiAuthInterceptor extends Interceptor {
 
   /// Whether [err] is Open WebUI refusing the session token in use: a 401
   /// to the token that names a session (0.14.2), which a renewal may answer.
-  bool _refusedTheSessionToken(DioException err) {
-    final options = err.requestOptions;
+  bool _refusedTheSessionToken(
+    RequestOptions options,
+    Response<dynamic>? response,
+  ) {
     final sent = options.extra[_requestAuthTokenExtraKey];
     final data = options.data;
-    return err.response?.statusCode == 401 &&
-        !answeredWithWebPage(err.response!.headers) &&
+    return response?.statusCode == 401 &&
+        !answeredWithWebPage(response!.headers) &&
         options.extra[_resentExtraKey] != true &&
         options.extra[candidateAuthTokenExtraKey] is! String &&
         sent is String &&
@@ -482,20 +503,31 @@ class ApiAuthInterceptor extends Interceptor {
     Future<Response<dynamic>> Function(RequestOptions options) resend,
     ErrorInterceptorHandler handler,
   ) async {
-    final sent = err.requestOptions.extra[_requestAuthTokenExtraKey] as String;
+    // A renewal that did not come answered the refusal itself (signed out,
+    // or the connection issue shown): passed on without telling it again.
+    if (await _renewedFrom(err.requestOptions, renew) == null) {
+      handler.next(err);
+      return;
+    }
+    await _resendOnce(err, resend, handler);
+  }
+
+  /// The token that renewed the one [options] went with, now in use, or
+  /// null when no renewal came.
+  Future<String?> _renewedFrom(
+    RequestOptions options,
+    Future<String?> Function(String staleToken) renew,
+  ) async {
+    final sent = options.extra[_requestAuthTokenExtraKey] as String;
     String? renewed;
     try {
       renewed = await renew(sent);
     } catch (_) {
       renewed = null;
     }
-    // A renewal that did not come answered the refusal itself (signed out,
-    // or the connection issue shown): passed on without telling it again.
-    if (renewed == null || renewed == sent || renewed != _authToken) {
-      handler.next(err);
-      return;
-    }
-    await _resendOnce(err, resend, handler);
+    return renewed == null || renewed == sent || renewed != _authToken
+        ? null
+        : renewed;
   }
 
   Future<void> _resendOnce(

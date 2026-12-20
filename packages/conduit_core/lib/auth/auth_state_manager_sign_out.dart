@@ -27,6 +27,12 @@ final class _EndingSession {
     _newest = _newest == null ? token : latestOfSession(_newest, token);
   }
 
+  /// Takes [token] only as a later token of the session already known: with
+  /// none known, a token in use may be a newer sign-in's.
+  void observeLater(String? token) {
+    if (_newest != null) observe(token);
+  }
+
   /// Notes that [token], committed under [revision], renews this session
   /// (a token naming it): that commit was never a newer sign-in.
   void renewedAt(int revision, String? token) {
@@ -208,7 +214,7 @@ extension _SignOut on AuthStateManager {
     // server. The live client sends only the token it began with.
     ending
       ..observe(cleared.token)
-      ..observe(_current.token);
+      ..observeLater(_current.token);
     final ended = ending.newest;
     final liveClientClosed = logoutApi?.isDisposed ?? false;
     if (logoutApi != null &&

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -406,6 +407,22 @@ void main() {
       check((await auth.status()).errorCode).equals(code);
     });
   }
+
+  test('a saved session that ended because the server stopped letting apps '
+      'keep one is a failed sign-in with its reason, not wrong credentials',
+      () async {
+    manager.built = const AuthState(
+      status: AuthStatus.credentialError,
+      error: openWebUiAppSessionsDisabledMessage,
+    );
+    container.invalidate(authStateManagerProvider);
+    await container.read(authStateManagerProvider.future);
+    check(await auth.status())
+      ..has((it) => it.errorCode, 'errorCode')
+          .equals(ConduitErrorCodes.signInFailed)
+      ..has((it) => it.errorArgs, 'errorArgs')
+          .deepEquals({'reason': 'openWebUiAppSessionsDisabled'});
+  });
 
   // A sign-in refused for a server set to Always says which refusal, so a
   // build without the Tailscale library is told as one.

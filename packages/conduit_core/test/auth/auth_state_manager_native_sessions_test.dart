@@ -128,6 +128,19 @@ void main() {
       ).length.equals(1);
     });
 
+    test('a sign-in asked to remember nothing opens no session to renew, '
+        'and keeps none', () async {
+      final process = await started();
+
+      check(await process.auth.login(email, password)).isTrue();
+
+      check(sessionOf(await tokenEverywhere(process))).equals('session-1');
+      check(
+        server.requests.where((r) => r == 'POST /api/v1/auths/sessions'),
+      ).isEmpty();
+      check((await stored())['user_credentials_v2']).isNull();
+    });
+
     test('on 0.14.1 a sign-in keeps the password as before, and asks for '
         'no session', () async {
       server.version = '0.14.1';
@@ -381,6 +394,8 @@ void main() {
       server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
       final process = await signedIn();
       final sessionA = sessionOf(await tokenEverywhere(process))!;
+      // A token of another of A's sessions.
+      final began = sessionToken(user: 'user-a', session: 'gone', exp: 1);
       // B is added as an account is: chosen signed out, A kept in its vault.
       check(await process.auth.selectUnauthenticatedServerConfig(other)).isTrue();
       await process.container.read(activeServerProvider.future);
@@ -394,24 +409,122 @@ void main() {
       final sessionB = sessionOf(await tokenEverywhere(process))!;
       final ref = process.container.read(Provider<Ref>((ref) => ref));
 
-      // A quarter of an hour on: every access token has run out.
+      // A quarter of an hour on: every access token has run out. Two
+      // clients of A asked for at once share one renewal.
       final later = clock.now().add(const Duration(minutes: 20));
-      final clientA = await withClock(
+      final clientsA = await withClock(
         Clock.fixed(later),
-        () => openWebUiClientForAccount(ref, account.id),
+        () => Future.wait([
+          openWebUiClientForAccount(ref, account.id),
+          openWebUiClientForAccount(ref, account.id),
+        ]),
       );
       server.expireAccessTokens();
       await process.container.read(apiServiceProvider)!.getCurrentUser();
 
+      final clientA = clientsA.first;
       check(clientA).isNotNull();
-      check(sessionOf(clientA!.authToken)).equals(sessionA);
+      check(clientsA.last?.authToken).equals(clientA!.authToken);
+      check(sessionOf(clientA.authToken)).equals(sessionA);
       check((await stored())['auth_token_server_v1:${account.id}'])
           .equals(clientA.authToken);
-      clientA.dispose();
+      for (final client in clientsA) {
+        client?.dispose();
+      }
       check(sessionOf(await tokenEverywhere(process))).equals(sessionB);
       check(server.refreshes).length.equals(2);
       check(server.sessionLive(sessionA)).isTrue();
       check(server.sessionLive(sessionB)).isTrue();
+
+      // Refused by the server while the device's clock still counts it
+      // valid: A's own client renews it and asks once more.
+      final clientNow = await openWebUiClientForAccount(ref, account.id);
+      server.expireAccessTokens();
+      check((await clientNow!.getCurrentUser()).id).equals('user-a');
+      check(sessionOf(clientNow.authToken)).equals(sessionA);
+      check((await stored())['auth_token_server_v1:${account.id}'])
+          .equals(clientNow.authToken);
+      clientNow.dispose();
+      check(server.refreshes).length.equals(3);
+
+      // A token of another session than the one A's vault keeps: its
+      // refresh token is never sent for it.
+      check(
+        await renewVaultedOpenWebUiSession(
+          ref,
+          account.id,
+          config: account,
+          staleToken: began,
+        ),
+      ).isNull();
+      check(server.refreshes).length.equals(3);
+    });
+
+    test('a request refused while its token is renewed ahead of time waits '
+        'for that renewal and is answered with its token; one refresh',
+        () async {
+      final process = await signedIn();
+      final began = await tokenEverywhere(process);
+      server.holdRefresh = Completer<void>();
+      final ahead = withClock(
+        Clock.fixed(clock.now().add(const Duration(minutes: 14))),
+        process.auth.renewBrowserSessionIfExpiring,
+      );
+      await server.refreshAsked.future;
+
+      final refused = process.auth.renewOpenWebUiSession(began);
+      server.holdRefresh!.complete();
+      final renewed = await refused;
+      await ahead;
+
+      check(renewed).isNotNull().not((it) => it.equals(began));
+      check(await tokenEverywhere(process)).equals(renewed!);
+      check(server.refreshes).length.equals(1);
+    });
+
+    test('back in the app offline, with the device clock past the token\'s '
+        'time: nothing changes, since the device clock is no refusal',
+        () async {
+      final process = await signedIn();
+      final began = await tokenEverywhere(process);
+      server.refreshOffline = true;
+
+      await withClock(
+        Clock.fixed(clock.now().add(const Duration(minutes: 20))),
+        process.auth.renewBrowserSessionIfExpiring,
+      );
+      await process.settled();
+
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).equals(began);
+    });
+
+    test('a rotation whose token check failed offline is asked for again '
+        'with the same request once the network is back, its access token '
+        'run out meanwhile, and signs nobody out', () async {
+      final process = await signedIn();
+      final began = await tokenEverywhere(process);
+      final sid = sessionOf(began)!;
+      server
+        ..expireAccessTokens()
+        ..userChecksOffline = true;
+      check(await process.auth.renewOpenWebUiSession(began)).isNull();
+
+      server
+        ..userChecksOffline = false
+        ..expireAccessTokens();
+      final renewed = await process.auth.renewOpenWebUiSession(began);
+
+      check(renewed).isNotNull();
+      check(sessionOf(await tokenEverywhere(process))).equals(sid);
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(server.refreshes).length.equals(2);
+      check(server.refreshes[1].refreshToken)
+          .equals(server.refreshes[0].refreshToken);
+      check(server.refreshes[1].requestId)
+          .isNotNull()
+          .equals(server.refreshes[0].requestId!);
+      check(server.sessionLive(sid)).isTrue();
     });
 
     test('offline when the token runs out, the account stays signed in, its '

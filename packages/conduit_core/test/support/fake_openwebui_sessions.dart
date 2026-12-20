@@ -53,6 +53,10 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// Refreshes fail as if the network were gone, while set.
   var refreshOffline = false;
 
+  /// Checks of a token (`GET /api/v1/auths/`) fail as if the network were
+  /// gone, while set.
+  var userChecksOffline = false;
+
   /// While set, a refresh waits for it before it is answered; [refreshAsked]
   /// completes when one does.
   Completer<void>? holdRefresh;
@@ -123,6 +127,11 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
             ? _access(_start(user.id, 'API client'))
             : _token({'id': user.id});
         return _json({'token': token, 'token_type': 'Bearer', ..._user(user.id)});
+      case ('GET', '/api/v1/auths/') when userChecksOffline:
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'offline',
+        );
       case ('GET', '/api/v1/auths/'):
         final userId = _authorized(bearer);
         return userId == null ? _detail(401, 'Not authenticated') : _json(_user(userId));

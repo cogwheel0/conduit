@@ -2,6 +2,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/token_validator.dart';
@@ -46,12 +47,21 @@ Future<({ServerConfig config, String token})?> openWebUiAccountSession(
 /// token to another's server: the token and the server it was issued for are
 /// read together. Null when the account has no session, or its token has
 /// expired. The caller disposes it.
+///
+/// A token of an Open WebUI 0.14.2 session this app keeps is renewed when
+/// the device's clock says it ran out, and when the server refuses it: the
+/// refused request is then sent once more with the renewal.
 Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
   final session = await openWebUiAccountSession(ref, accountId);
   if (session == null) return null;
   var token = session.token;
   if (TokenValidator.validateTokenFormat(token).isExpired) {
-    final renewed = await _renewedOpenWebUiToken(ref, accountId, session);
+    final renewed = await _renewedOpenWebUiToken(
+      ref,
+      accountId,
+      session.config,
+      token,
+    );
     if (renewed == null) return null;
     token = renewed;
   }
@@ -60,28 +70,45 @@ Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
     workerManager: ref.read(workerManagerProvider),
   );
   api.updateAuthToken(token);
+  if (openWebUiSessionKey(token) != token) {
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        final renewed = await _renewedOpenWebUiToken(
+          ref,
+          accountId,
+          session.config,
+          stale,
+        );
+        if (renewed != null && !api.isDisposed) api.updateAuthToken(renewed);
+        return renewed;
+      },
+    );
+  }
   return api;
 }
 
-/// [session]'s expired token renewed, when it names an Open WebUI 0.14.2
-/// session this app keeps: through the auth state for the account in use,
-/// through its vault for any other. Null when it cannot be renewed.
+/// [staleToken], [accountId]'s token on [config]'s server, renewed when it
+/// names an Open WebUI 0.14.2 session this app keeps: through the auth state
+/// for the account in use, through its vault for any other. Null when it
+/// cannot be renewed.
 Future<String?> _renewedOpenWebUiToken(
   Ref ref,
   String accountId,
-  ({ServerConfig config, String token}) session,
+  ServerConfig config,
+  String staleToken,
 ) async {
-  if (openWebUiSessionKey(session.token) == session.token) return null;
+  if (openWebUiSessionKey(staleToken) == staleToken) return null;
   try {
     if (liveOpenWebUiClient(ref, accountId) != null) {
       return await ref
           .read(authStateManagerProvider.notifier)
-          .renewOpenWebUiSession(session.token);
+          .renewOpenWebUiSession(staleToken);
     }
     return await renewVaultedOpenWebUiSession(
       ref,
       accountId,
-      config: session.config,
+      config: config,
+      staleToken: staleToken,
     );
   } catch (error) {
     DebugLogger.auth(
@@ -93,14 +120,17 @@ Future<String?> _renewedOpenWebUiToken(
   }
 }
 
-/// Renews the Open WebUI 0.14.2 session kept for [accountId], an account
-/// not in use, on [config]'s server: the rotated refresh token goes to its
-/// vault with the new access token, before the token is used. Null when it
-/// keeps no such session, or its vault changed meanwhile.
+/// Renews the Open WebUI 0.14.2 session of [staleToken], read with [config]
+/// for [accountId], an account not in use: the rotated refresh token goes to
+/// its vault with the new access token, before the token is used. A token of
+/// that session the vault took meanwhile (another renewal's) is answered
+/// instead. Null when the vault keeps no such session: its refresh token is
+/// only ever sent for the session [staleToken] names, to [config]'s server.
 Future<String?> renewVaultedOpenWebUiSession(
   Ref ref,
   String accountId, {
   required ServerConfig config,
+  required String staleToken,
 }) async {
   final storage = ref.read(optimizedStorageServiceProvider);
   final vaulted = await storage.vaultedSignInFor(accountId);
@@ -111,7 +141,12 @@ Future<String?> renewVaultedOpenWebUiSession(
   final session = OpenWebUiNativeSession.tryDecode(
     vaulted.savedSignIn['password'],
   );
-  if (session == null) return null;
+  if (session == null ||
+      jwtClaims(staleToken)?['sid'] != session.sessionId ||
+      !sameOpenWebUiSession(vaulted.token, staleToken)) {
+    return null;
+  }
+  if (vaulted.token != staleToken) return vaulted.token;
   final renewer = ref.read(openWebUiSessionRenewerProvider);
   final api = ref.read(savedCredentialAuthApiFactoryProvider)(
     serverConfig: config,
@@ -132,7 +167,15 @@ Future<String?> renewVaultedOpenWebUiSession(
         username: vaulted.savedSignIn['username'] ?? '',
       ),
     );
-    if (!saved) return null;
+    if (!saved) {
+      // Another renewal of the session saved this rotation first.
+      final now = await storage.vaultedSignInFor(accountId);
+      return now != null &&
+              now.token != staleToken &&
+              sameOpenWebUiSession(now.token, staleToken)
+          ? now.token
+          : null;
+    }
     await renewer.saved(accountId, spent: session.refreshToken);
     return renewal.token;
   } finally {
