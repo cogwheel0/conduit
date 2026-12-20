@@ -792,6 +792,7 @@
   "queueStateHeld": "QueueState",
   "queuedAttachmentDto": "QueuedAttachmentDto",
   "queuedCompletion": "QueuedCompletionDto",
+  "queuedCompletionAlwaysRefused": "QueuedCompletionDto",
   "queuedDraftDto": "QueuedDraftDto",
   "queuedDraftDtoAttachments": "QueuedDraftDto",
   "queuedTurnRef": "QueuedTurnRef",

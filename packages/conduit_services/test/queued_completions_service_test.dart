@@ -1,13 +1,18 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -59,9 +64,17 @@ void main() {
   late ProviderContainer container;
   late EventBus events;
   late List<EventEnvelope> seen;
+  late StreamController<EventEnvelope> arrived;
   late QueuedCompletionsService queued;
+  late TailscaleRouter router;
 
   setUp(() {
+    // Settings read, inbuilt Tailscale off.
+    router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
     db = AppDatabase(NativeDatabase.memory());
     PreferencesStore.debugReset();
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -73,16 +86,29 @@ void main() {
         selectedModelProvider.overrideWith(_NoneSelected.new),
         // Signed out: no model holds a pick of its own.
         apiServiceProvider.overrideWithValue(null),
+        tailscaleRouterProvider.overrideWithValue(router),
+        activeServerProvider.overrideWith(
+          (ref) async => const ServerConfig(
+            id: 'server',
+            name: 'Harbour',
+            url: 'https://ai.internal.lan',
+          ),
+        ),
       ],
     );
     events = EventBus();
     seen = <EventEnvelope>[];
-    events.attach('w1', seen.add);
+    arrived = StreamController<EventEnvelope>.broadcast();
+    events.attach('w1', (event) {
+      seen.add(event);
+      arrived.add(event);
+    });
     events.subscribe('w1', const EventSubscription());
     queued = QueuedCompletionsService(container, events);
   });
 
   tearDown(() async {
+    await arrived.close();
     queued.dispose();
     container.dispose();
     await db.close();
@@ -99,6 +125,18 @@ void main() {
       );
 
   Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+  /// Runs [change], then waits until the chats are said to have changed for
+  /// chat `c1`.
+  Future<void> namedAfter(FutureOr<void> Function() change) async {
+    final named = arrived.stream.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.chatsChanged &&
+          ChatsChanged.fromJson(e.payload).chatId == 'c1',
+    );
+    await change();
+    await named;
+  }
 
   List<String?> changedChats() => <String?>[
     for (final e in seen)
@@ -144,6 +182,84 @@ void main() {
       await db.outboxDao.markDone(completion);
     },
   );
+
+  test('an answer waiting for its server set to Always while Tailscale is '
+      'not connected says why, and its chat is named again when that '
+      'changes', () async {
+    // Another connection saved at the server's address is set to Always.
+    router.setServerOverrides([
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ]);
+    await container.read(activeServerProvider.future);
+    // The answer waits, saying [reason] or none.
+    Future<void> waits([String? reason]) async => expect(
+      await queued.forChat('c1'),
+      {'a1': QueuedCompletionDto(offline: true, alwaysRefused: reason)},
+    );
+    final completion = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await namedAfter(
+      () => db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0),
+    );
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
+    });
+
+    // Tailscale starting: not yet a refusal, so no reason, said again; it
+    // needs a login after all: that is why, said again.
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(state: TailscaleConnectionState.starting),
+      ),
+    );
+    await waits();
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      ),
+    );
+    await waits('needsLogin');
+
+    // Tailscale connects: no reason, said again.
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.connected,
+          proxyPort: 4180,
+          proxyUsername: 'u',
+          proxyPassword: 'p',
+        ),
+      ),
+    );
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(offline: true),
+    });
+
+    // Off again, then the Always connection is set back to Automatic.
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      ),
+    );
+    await waits('off');
+    await namedAfter(
+      () => router.setServerOverrides([
+        (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.auto),
+      ]),
+    );
+    await waits();
+  });
 
   test('an answer behind its chat\'s update shows queued once the update waits '
       'for the connection', () async {

@@ -624,6 +624,26 @@ void main() {
         routing: ServerTailscaleRouting.auto,
       ),
     ).isA<TailscaleRouteRefused>().has((it) => it.always, 'always').isFalse();
+
+    // What a screen says instead of waiting: why, for Always only, and only
+    // once the refusal is final.
+    final saved = Uri.parse('https://ai.internal.lan/api');
+    final public = Uri.parse('https://chat.example.com/');
+    check(router.alwaysRefusalFor(saved))
+        .equals(TailscaleRefusalReason.needsLogin);
+    check(
+      router.alwaysRefusalFor(public, routing: ServerTailscaleRouting.always),
+    ).equals(TailscaleRefusalReason.needsLogin);
+    check(router.alwaysRefusalFor(saved, routing: ServerTailscaleRouting.never))
+        .isNull();
+    check(router.alwaysRefusalFor(Uri.parse('https://lab.tail1234.ts.net/')))
+        .isNull();
+    check(router.alwaysRefusalFor(public)).isNull();
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(state: TailscaleConnectionState.starting),
+    );
+    check(router.alwaysRefusalFor(saved)).isNull();
   });
 
   // #1864: a name's key can read like an address (`100.64.0.1..` keys as
