@@ -170,6 +170,14 @@ void main() {
     // A redirect can land on a server saved as Always.
     check(fromPublic.matchDomains).contains('ai.internal.lan');
 
+    // A tailnet address written short is named as the web view loads it.
+    final short = await service.webviewProxy(
+      const TailscaleWebViewProxyRequest(targetUrl: 'http://100.64.1/'),
+    );
+    check(short.matchDomains)
+      ..contains('100.64.0.1')
+      ..not((it) => it.contains('100.64.1'));
+
     // Always wins over this device and the control server: such a server
     // is matched, not excluded.
     TailscaleRouter.instance.setServerOverrides([
