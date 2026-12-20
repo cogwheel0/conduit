@@ -176,6 +176,8 @@ public final class ChatApprovalModel {
     case settledElsewhere
     /// It did not arrive: the card says so, to be answered again.
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
     /// Nothing to say: not sent (not the request shown, not in its shape,
     /// one already out), or the page has left its chat or account since.
     case ignored
@@ -231,6 +233,8 @@ public final class ChatApprovalModel {
   private var out: Set<Owned> = []
   /// The request whose answer failed: its card says so until pressed again.
   private var failedFor: Owned?
+  /// Why `failedFor` failed, when it was refused by Always.
+  private var failedRefusal: AlwaysRefusal?
   /// The request the page last announced, while it is shown.
   private var arrived: Owned?
   /// Which LibreChat card each waiting request puts: its kind, title and
@@ -342,6 +346,8 @@ public final class ChatApprovalModel {
 
   /// The last choice on the approval shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
+  /// Set with `failed` when the answer was refused by Always.
+  public var refusal: AlwaysRefusal? { failed ? failedRefusal : nil }
 
   /// What is shown, once each time it comes: what the page announces.
   public func takeArrival() -> Shown? {
@@ -457,7 +463,12 @@ public final class ChatApprovalModel {
       // be gone already.
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
-      if self.owned == owned { failedFor = owned }
+      // The services take the answer and send it later, so a refusal is
+      // never this call's.
+      if self.owned == owned {
+        failedFor = owned
+        failedRefusal = nil
+      }
       keepTried(owned, card: card, LibreChatAgain(choice: choice, text: text ?? ""))
       return false
     }
@@ -512,6 +523,7 @@ public final class ChatApprovalModel {
       onChange?()
     }
     let status: HermesDecisionStatus
+    var refusal: AlwaysRefusal?
     do {
       status = try await client.call(
         Methods.HermesDecisionsAnswer.self,
@@ -519,6 +531,7 @@ public final class ChatApprovalModel {
       ).status
     } catch {
       status = .failed
+      refusal = AlwaysRefusal(error)
     }
     // Its ui.settled may come before the answer's result: the request may be
     // gone already.
@@ -533,7 +546,8 @@ public final class ChatApprovalModel {
     default:
       guard here else { return .ignored }
       failedFor = owned
-      return .failed
+      failedRefusal = refusal
+      return refusal.map { .refused($0) } ?? .failed
     }
   }
 

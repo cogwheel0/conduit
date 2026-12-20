@@ -33,6 +33,7 @@ use crate::stores::rpc::Rpc;
 use crate::views::forms;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
+use crate::views::words::tailscale_always_refusal;
 
 /// The sheet's width.
 pub const WIDTH: f32 = 520.;
@@ -211,7 +212,17 @@ impl ValvesSheet {
                         Ok(doc) => s.adopt(doc, window, cx),
                         Err(e) => {
                             log::warn!("valves.get: {e}");
-                            s.failure = Some(cx.l10n().personal_tool_settings_load_failed());
+                            // A failed read ends the load as a failed form, so
+                            // the form shown before goes with its edits.
+                            let failed = ValvesDocument {
+                                kind: target.kind,
+                                id: target.id.clone(),
+                                label: target.label.clone(),
+                                phase: ValvesPhase::LoadFailed,
+                                fields: vec![],
+                            };
+                            s.adopt(failed, window, cx);
+                            s.failure = tailscale_always_refusal(&e, cx.l10n());
                             cx.notify();
                         }
                     });
@@ -423,18 +434,24 @@ impl ValvesSheet {
                         }
                         Err(e) => {
                             log::warn!("valves.save: {e}");
-                            s.failure = Some(match e.args.get("reason").map(String::as_str) {
-                                Some("invalid") => match e.args.get("detail") {
-                                    Some(detail) => format!(
-                                        "{} {detail}",
-                                        l10n.personal_tool_settings_invalid()
-                                    ),
-                                    None => l10n.personal_tool_settings_invalid(),
-                                },
-                                Some("ownerChanged") => l10n.personal_tool_settings_owner_changed(),
-                                Some("unavailable") => l10n.personal_tool_settings_unavailable(),
-                                _ => l10n.personal_tool_settings_save_failed(),
-                            });
+                            let refused = tailscale_always_refusal(&e, &l10n);
+                            s.failure =
+                                refused.or(Some(match e.args.get("reason").map(String::as_str) {
+                                    Some("invalid") => match e.args.get("detail") {
+                                        Some(detail) => format!(
+                                            "{} {detail}",
+                                            l10n.personal_tool_settings_invalid()
+                                        ),
+                                        None => l10n.personal_tool_settings_invalid(),
+                                    },
+                                    Some("ownerChanged") => {
+                                        l10n.personal_tool_settings_owner_changed()
+                                    }
+                                    Some("unavailable") => {
+                                        l10n.personal_tool_settings_unavailable()
+                                    }
+                                    _ => l10n.personal_tool_settings_save_failed(),
+                                }));
                         }
                     }
                     cx.notify();
@@ -765,13 +782,23 @@ impl Render for ValvesSheet {
                     .child(l10n.desktop_loading())
                     .into_any_element(),
             ),
+            // A failed read says why in place of the form, announced.
+            Some(doc) if doc.phase == ValvesPhase::LoadFailed => body.push(
+                forms::form_error(
+                    "valves-failure",
+                    self.failure
+                        .clone()
+                        .unwrap_or_else(|| l10n.personal_tool_settings_load_failed()),
+                    cx,
+                )
+                .into_any_element(),
+            ),
             Some(doc) if doc.phase != ValvesPhase::Ready => body.push(
                 div()
                     .px(px(4.))
                     .text_color(t.roles.text_subtle)
                     .child(match doc.phase {
                         ValvesPhase::OwnerChanged => l10n.personal_tool_settings_owner_changed(),
-                        ValvesPhase::LoadFailed => l10n.personal_tool_settings_load_failed(),
                         _ => l10n.personal_tool_settings_unavailable(),
                     })
                     .into_any_element(),
@@ -786,7 +813,12 @@ impl Render for ValvesSheet {
                 body.push(grouped_section(title, rows, None, cx).into_any_element());
             }
         }
-        if let Some(failure) = &self.failure {
+        // Said once: a failed read's failure is in place of the form.
+        let read_failed = self
+            .document
+            .as_ref()
+            .is_some_and(|d| d.phase == ValvesPhase::LoadFailed);
+        if let Some(failure) = self.failure.as_ref().filter(|_| !read_failed) {
             body.push(forms::form_error("valves-failure", failure.clone(), cx).into_any_element());
         }
         div()
@@ -838,6 +870,56 @@ mod tests {
         sheet.update(vcx, |s, cx| s.set_text("units", text.into(), cx));
     }
 
+    /// A form refused for a server set to Always, read after a switch whose
+    /// edits were discarded: it says why, and leaves nothing to discard.
+    #[gpui_kit::test]
+    fn a_refused_read_says_why_and_leaves_nothing_to_discard(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::ValvesGet>(doc("ready"));
+        let targets = ["weather", "tides"].map(|id| ValveTarget {
+            kind: ValveTargetKind::Tool,
+            id: id.into(),
+            label: id.into(),
+        });
+        let sheet = vcx
+            .update(|window, cx| {
+                sheet::open(window, WIDTH, cx, move |w, cx| {
+                    ValvesSheet::new(stores, targets.to_vec(), w, cx)
+                })
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        typed(&sheet, "imperial", vcx);
+        daemon.once::<methods::ValvesGet>(Err(conduit_daemon::RpcError {
+            code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+            args: [("reason", "off"), ("routing", "always")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            debug_message: None,
+            retryable: true,
+        }));
+        vcx.update(|window, cx| {
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            sheet.update(cx, |s, cx| {
+                let choice = SettingsChoice {
+                    menu: "valve-target".into(),
+                    value: "1".into(),
+                };
+                s.on_choice(&choice, window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, cx| {
+            assert_eq!(
+                s.document.as_ref().map(|d| d.phase),
+                Some(ValvesPhase::LoadFailed),
+                "still loading"
+            );
+            assert_eq!(s.failure, Some(cx.l10n().tailscale_always_not_connected()));
+            assert!(!s.is_dirty(), "the discarded edits came back");
+        });
+    }
+
     #[gpui_kit::test]
     fn another_account_never_gets_these_settings(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
@@ -887,6 +969,28 @@ mod tests {
                 s.failure,
                 Some(cx.l10n().personal_tool_settings_owner_changed())
             );
+            assert_eq!(s.edits[0].text, "imperial");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_save_refused_for_always_says_why_and_keeps_the_edits(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::ValvesGet>(doc("ready"));
+        daemon.once::<methods::ValvesSave>(Err(conduit_daemon::RpcError {
+            code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+            args: [("reason", "notInBuild"), ("routing", "always")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            debug_message: None,
+            retryable: true,
+        }));
+        let sheet = open(&stores, vcx);
+        typed(&sheet, "imperial", vcx);
+        vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, cx| {
+            assert_eq!(s.failure, Some(cx.l10n().tailscale_always_not_in_build()));
             assert_eq!(s.edits[0].text, "imperial");
         });
     }

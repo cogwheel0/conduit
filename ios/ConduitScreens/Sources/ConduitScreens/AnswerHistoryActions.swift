@@ -79,6 +79,8 @@ public final class AnswerHistoryActions {
     case fork(reason: String?, openWebUi: Bool)
     case branch
     case undo
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
   }
 
   private let client: ScreenHostClient
@@ -140,7 +142,7 @@ public final class AnswerHistoryActions {
     } catch {
       // Signed out meanwhile: nothing of it is the next account's.
       if (error as? RpcError)?.code == .sessionExpired { return .ignored }
-      outcome = .failed(failure(error))
+      outcome = .failed(AlwaysRefusal(error).map { .refused($0) } ?? failure(error))
     }
     return accounts.count == account ? outcome : .ignored
   }
@@ -152,6 +154,7 @@ public final class AnswerHistoryActions {
     case .undone: strings.hermesUndoLastTurnDone
     case .failed(.branch): strings.hermesBranchFailed
     case .failed(.undo): strings.hermesUndoLastTurnFailed
+    case .failed(.refused(let refusal)): refusal.words(strings)
     case .failed(.fork(let reason, let openWebUi)): forkRefusal(reason, openWebUi: openWebUi, strings: strings)
     case .ignored, .openSession, .nothingUndone: nil
     }

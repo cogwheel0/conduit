@@ -258,7 +258,8 @@
 
     /// A Hermes question in place of an Open WebUI prompt.
     func show(
-      _ question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, sent: Bool, strings: ConduitStrings
+      _ question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?, sent: Bool,
+      strings: ConduitStrings
     ) {
       last = nil
       questions.endTyping()
@@ -271,7 +272,7 @@
       libreChatTool.endTyping()
       libreChatTool.isHidden = true
       hermesQuestion.isHidden = false
-      hermesQuestion.show(question, deciding: deciding, failed: failed, sent: sent, strings: strings)
+      hermesQuestion.show(question, deciding: deciding, failed: failed, refusal: refusal, sent: sent, strings: strings)
     }
 
     /// A LibreChat run's tool call in place of an Open WebUI prompt.
@@ -438,7 +439,8 @@
         shown = true
       } else if let approval, let waiting = approval.question, !facts.readOnly {
         promptCard.show(
-          waiting, deciding: approval.busy, failed: approval.failed, sent: approval.sent, strings: strings)
+          waiting, deciding: approval.busy, failed: approval.failed, refusal: approval.refusal, sent: approval.sent,
+          strings: strings)
         shown = true
       }
       // The card going takes the keyboard its field had (the message box
