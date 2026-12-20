@@ -272,14 +272,15 @@ final class ComputerRpcService {
     final account = _session();
     _requireSession(account);
     _checkPort(request);
+    final terminal = request.terminalHandle?.trim() ?? '';
     final service = await _require(request.chatId, request.terminalHandle);
-    // Nothing is asked of the last account's terminal (a new tab, say) once
-    // another account is in use.
-    _requireSession(account);
+    // Nothing is asked of the machine once the grant has ended while its
+    // terminal was found: another account in use, a chat's Computer turned
+    // off, a pane's handle gone.
+    _requireGrant(account, terminal);
     final surface = request.surface == ComputerSurfaceKind.desktop
         ? ComputerSurface.desktop
         : ComputerSurface.browser;
-    final terminal = request.terminalHandle?.trim() ?? '';
     if (terminal.isNotEmpty) {
       if (!_ports.allowsSurface(surface, newTab: request.newTab)) {
         throw _portOnly;
@@ -492,21 +493,26 @@ final class ComputerRpcService {
         debugMessage: 'no such terminal handle',
       );
     }
+    // Asked before each renewal and its second request: the grant (a chat's
+    // Computer setting, a pane's handle; a port's view needs no setting) and
+    // this view still open.
+    void renewing() {
+      _requireGrant(account, terminal);
+      if (!identical(_views[handle], view)) {
+        throw StateError('Computer view closed');
+      }
+    }
+
     view.heartbeat = Timer.periodic(heartbeat, (_) {
+      try {
+        renewing();
+      } on Object {
+        return;
+      }
       unawaited(
         // A pane's view renews the tab it named, which needs no listing.
         service
-            .keepAlive(
-              live,
-              byId: terminal.isNotEmpty,
-              // Nothing more for a view closed, or of another account.
-              proceed: () {
-                _requireSession(account);
-                if (!identical(_views[handle], view)) {
-                  throw StateError('Computer view closed');
-                }
-              },
-            )
+            .keepAlive(live, byId: terminal.isNotEmpty, proceed: renewing)
             .catchError((Object _) {
               // The stream reports connectivity.
             }),

@@ -119,21 +119,32 @@ class ComputerService {
     }
   }
 
-  /// Which listing each machine answered last, for this process: Open
-  /// Terminal 0.19.3 removed `browser/tabs`, and the view of
-  /// `browser/manage` is the only listing it has.
-  static final Map<String, _Listing> _listings = <String, _Listing>{};
+  /// Which listing each machine answered last, and how many times that
+  /// was decided, for this process (Open Terminal 0.19.3 removed
+  /// `browser/tabs`, and the view of `browser/manage` is the only listing it
+  /// has); kept per account session (its terminal service), as a template's
+  /// machine is the user's.
+  static final Expando<_Routes> _routes = Expando<_Routes>();
 
-  /// How many times each machine's listing was decided: an answer to a
-  /// request sent before the last decision decides nothing.
-  static final Map<String, int> _decided = <String, int>{};
+  _Routes get _known => _routes[terminal] ??= _Routes();
+
+  /// The machine a request reaches. One address can stand for several
+  /// instances of an Open WebUI template, which need not run one Open
+  /// Terminal version: one per user, and per chat or per model for a
+  /// template of that scope (Open WebUI's `machine_headers`).
+  String get _machine => [
+    server.baseUrl,
+    if (server.requiresModelContext) server.modelId ?? '',
+    if (server.requiresSavedChatContext) chatId,
+  ].join('\n');
 
   /// Remembers [listing] for [machine], unless another decision came after
   /// the request that learned it began ([seen]).
-  static void _decide(String machine, _Listing listing, int seen) {
-    if ((_decided[machine] ?? 0) != seen) return;
-    _listings[machine] = listing;
-    _decided[machine] = seen + 1;
+  void _decide(String machine, _Listing listing, int seen) {
+    final known = _known;
+    if ((known.decided[machine] ?? 0) != seen) return;
+    known.listings[machine] = listing;
+    known.decided[machine] = seen + 1;
   }
 
   /// The browser's tabs and its current one (the active tab, else the one
@@ -142,9 +153,9 @@ class ComputerService {
   /// upgraded or downgraded is followed. Any other failure is the
   /// machine's answer. [proceed] is asked before the second route.
   Future<_Listed> _listing([void Function()? proceed]) async {
-    final machine = server.baseUrl.toString();
-    final seen = _decided[machine] ?? 0;
-    final first = _listings[machine] ?? _Listing.tabs;
+    final machine = _machine;
+    final seen = _known.decided[machine] ?? 0;
+    final first = _known.listings[machine] ?? _Listing.tabs;
     try {
       return await _listed(first);
     } on DioException catch (error, stack) {
@@ -415,9 +426,9 @@ class ComputerService {
     final session = connection.browserSession;
     if (session == null) return;
     final watched = 'browser/sessions/${Uri.encodeComponent(session.id)}';
-    final machine = server.baseUrl.toString();
-    final seen = _decided[machine] ?? 0;
-    if (byId || _listings[machine] == _Listing.view) {
+    final machine = _machine;
+    final seen = _known.decided[machine] ?? 0;
+    if (byId || _known.listings[machine] == _Listing.view) {
       await _json(watched);
       return;
     }
@@ -474,6 +485,13 @@ typedef ComputerPortTab = ({ComputerConnection connection, bool made});
 /// Where a machine lists its browser's tabs: `browser/tabs` before Open
 /// Terminal 0.19.3, the view of `browser/manage` from it.
 enum _Listing { tabs, view }
+
+/// An account session's machines: the listing each answered, and how many
+/// times that was decided.
+final class _Routes {
+  final listings = <String, _Listing>{};
+  final decided = <String, int>{};
+}
 
 /// A listing's answer: the current tab, and its list as the machine sent
 /// it.

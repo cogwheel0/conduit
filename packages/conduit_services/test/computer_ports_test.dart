@@ -16,6 +16,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -30,6 +31,9 @@ void main() {
   late ComputerRpcService computer;
   late Object account;
   late bool setting;
+
+  /// What the account's client began to ask, in order, as it began.
+  late List<String> began;
 
   /// Turns the Computer setting (Settings › Chats) on or off.
   void turn(bool on) {
@@ -55,6 +59,15 @@ void main() {
       authToken: 'token-a',
     );
     addTearDown(api.dispose);
+    began = <String>[];
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          began.add(options.path);
+          handler.next(options);
+        },
+      ),
+    );
     account = Object();
     container = ProviderContainer(
       overrides: [
@@ -466,6 +479,74 @@ void main() {
       turn(false);
       await pumpEventQueue();
       check(await reachable()).isFalse();
+    }
+  });
+
+  test("a chat's Browser open whose Computer setting goes off while its "
+      "terminal is found asks the machine nothing", () async {
+    await start(version: '0.14.2', computerOn: true);
+    container.read(selectedTerminalIdProvider.notifier).set('bench');
+    final asked = server.browserRequests.length;
+    final finding = server.hold('MACHINES');
+    final opening = computer.open(
+      const ComputerOpen(
+        chatId: 'saved-chat',
+        surface: ComputerSurfaceKind.browser,
+      ),
+    );
+    await server.asked('MACHINES');
+    turn(false);
+    finding.complete();
+    await check(opening).throws<RpcError>();
+    check(server.browserRequests.skip(asked)).isEmpty();
+  });
+
+  test("an open chat Browser view's heartbeat renews nothing once Computer is "
+      "off; a pane's port view's goes on", () async {
+    for (final pane in [false, true]) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      final handle = await attach();
+      const browser = ComputerSurfaceKind.browser;
+      // The view's heartbeat, fired by hand rather than after 45 seconds.
+      void Function()? beat;
+      final view = await runZoned(
+        () => computer.open(
+          pane
+              ? ComputerOpen(
+                  terminalHandle: handle,
+                  surface: browser,
+                  port: 5173,
+                )
+              : const ComputerOpen(
+                  chatId: 'saved-chat',
+                  surface: browser,
+                  newTab: true,
+                ),
+        ),
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (self, parent, zone, period, tick) {
+            final timer = parent.createPeriodicTimer(zone, period, tick);
+            if (period == ComputerRpcService.heartbeat) {
+              beat = () => tick(timer);
+            }
+            return timer;
+          },
+        ),
+      );
+      check(because: 'pane $pane', view.state).equals(ComputerViewState.live);
+      turn(false);
+      final before = began.length;
+      beat!();
+      await pumpEventQueue();
+      final renewal = began
+          .skip(before)
+          .where((path) => path.contains('/browser/'));
+      if (pane) {
+        check(because: 'a port view needs no setting', renewal).isNotEmpty();
+      } else {
+        check(because: 'a chat view needs the setting', renewal).isEmpty();
+      }
     }
   });
 
@@ -1015,9 +1096,12 @@ final class _Server {
             ],
           },
         },
-        ('GET', '/api/v1/machines/') => [
-          <String, dynamic>{'id': 'bench', 'name': 'Bench'},
-        ],
+        ('GET', '/api/v1/machines/') => await () async {
+          await _held('MACHINES');
+          return [
+            <String, dynamic>{'id': 'bench', 'name': 'Bench'},
+          ];
+        }(),
         ('GET', '/direct/api/config') => <String, dynamic>{
           'features': <String, dynamic>{'terminal': true},
         },
