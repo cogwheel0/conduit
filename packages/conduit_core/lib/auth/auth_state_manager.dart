@@ -1130,8 +1130,8 @@ class AuthStateManager extends _$AuthStateManager {
           return;
         }
 
-        // Fast path: trust token format to avoid blocking startup on network
-        final formatOk = _isValidTokenFormat(token);
+        final formatOk = await _storedTokenStartsSignedIn(storage, token);
+        if (_authAttemptSuperseded(attemptRevision)) return;
         if (formatOk) {
           // The client gets the token the auth state keeps.
           final kept = _retainedSessionToken(token);

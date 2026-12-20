@@ -97,6 +97,29 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     return committed;
   }
 
+  /// Whether the stored [token] opens the account at start without waiting
+  /// for the network (the start's fast path): a token whose format holds,
+  /// or an Open WebUI session's that ran out by the device's clock while the
+  /// app was closed and names the session the saved sign-in keeps. That one
+  /// is kept rather than deleted: the account opens with what it holds,
+  /// offline included, and the server's refusal of it renews the session.
+  Future<bool> _storedTokenStartsSignedIn(
+    OptimizedStorageService storage,
+    String token,
+  ) async {
+    if (_isValidTokenFormat(token)) return true;
+    if (!TokenValidator.validateTokenFormat(token).isExpired) return false;
+    try {
+      final saved = await storage.getSavedCredentialsStrict();
+      if (saved?['authType'] != AuthTypes.openWebUiSession) return false;
+      final session = OpenWebUiNativeSession.tryDecode(saved?['password']);
+      return session != null && jwtClaims(token)?['sid'] == session.sessionId;
+    } catch (error) {
+      _logAuthenticationFailure('saved-session-read-failed', error);
+      return false;
+    }
+  }
+
   /// Renews the session [staleToken] belongs to, which the server just
   /// refused, and answers the token now in use when that renews it; null
   /// when it could not. Every refusal of one token waits for one renewal.
