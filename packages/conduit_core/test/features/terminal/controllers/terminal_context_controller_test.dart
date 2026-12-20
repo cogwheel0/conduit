@@ -1038,6 +1038,17 @@ void main() {
           'listed',
           'listed',
         ),
+        // Listed, plainly, whatever its browser: the line would give one
+        // reason of two.
+        (
+          'Open WebUI 0.14.1, a machine per chat, no browser',
+          perChat,
+          true,
+          false,
+          noBrowser,
+          'listed',
+          'listed',
+        ),
         (
           'Open WebUI 0.14.1, no browser',
           server,
