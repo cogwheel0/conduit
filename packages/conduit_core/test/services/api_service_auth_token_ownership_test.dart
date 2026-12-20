@@ -570,6 +570,96 @@ void main() {
         .has((e) => e.message, 'message')
         .equals('connection reset');
   });
+
+  test('a streamed refusal longer than a token refusal can be is handed back '
+      'as an ordinary refusal, unread past its first bytes, and whole', () async {
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+    );
+    var renewals = 0;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        return null;
+      },
+    );
+    final adapter = _LongRefusalAdapter();
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    final DioException failure;
+    try {
+      await api.dio.get<ResponseBody>(
+        '/api/v1/files/file-1/content',
+        options: Options(responseType: ResponseType.stream),
+      );
+      fail('a 401 was answered');
+    } on DioException catch (e) {
+      failure = e;
+    }
+    check(failure.response?.statusCode).equals(401);
+    check(renewals).equals(0);
+    check(adapter.pulled).isLessThan(_LongRefusalAdapter.chunks);
+
+    final read = <int>[];
+    await for (final chunk in (failure.response!.data as ResponseBody).stream) {
+      read.addAll(chunk);
+    }
+    check(utf8.decode(read)).equals(_LongRefusalAdapter.body);
+    check(adapter.pulled).equals(_LongRefusalAdapter.chunks);
+  });
+}
+
+/// A 401 that opens as a token refusal and runs on far past one, a chunk a
+/// turn of the event loop as a network gives them, each counted as it is
+/// pulled. Dio reads ahead into its own stream until that stream's reader
+/// pauses it.
+final class _LongRefusalAdapter implements HttpClientAdapter {
+  static const chunks = 66;
+  static final body =
+      '{"detail":"Invalid token","pad":"${'x' * 1024 * 64}"}';
+
+  var pulled = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final bytes = utf8.encode(body);
+    final size = (bytes.length / chunks).ceil();
+    Stream<Uint8List> stream() async* {
+      for (var at = 0; at < bytes.length; at += size) {
+        await Future<void>(() {});
+        pulled++;
+        yield Uint8List.fromList(
+          bytes.sublist(at, (at + size).clamp(0, bytes.length)),
+        );
+      }
+    }
+
+    return ResponseBody(
+      stream(),
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// A 401 whose body breaks off after its first bytes.
