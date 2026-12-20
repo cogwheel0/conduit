@@ -114,7 +114,15 @@ final class MediaService {
   /// the time limit connects nothing). [own] is the account's server once
   /// it is known.
   HttpClient _clientFor(bool Function() stopped, Uri? Function() own) {
-    final client = HttpClient()
+    // A fetch that may need the node waits for it, and for the saved
+    // servers, as every other client does: the waiting client asks the
+    // rule set below. One installed process-wide is not stacked again, and
+    // what it wraps is kept.
+    final current = HttpOverrides.current;
+    final overrides = current is TailscaleHttpOverrides
+        ? current.forRouter(_tailscale)
+        : TailscaleHttpOverrides(router: _tailscale, previous: current);
+    final client = overrides.createHttpClient(null)
       ..connectionTimeout = connectTimeout
       ..userAgent = userAgent
       ..autoUncompress = true
