@@ -5,8 +5,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_hermes_server.dart';
@@ -436,6 +439,49 @@ void main() {
     expect(jobs.listFailed, isTrue, reason: 'the list was not read again');
     first.jobs.clear();
   });
+
+  // A read that failed is not answered from what failed before: Retry asks
+  // the server again, and a refusal says why each time.
+  test('a jobs read refused for a connection set to Always says so each time '
+      'it is asked, Retry included', () async {
+    final router = TailscaleRouter.instance;
+    addTearDown(router.reset);
+    router.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    await admin.saveConnection(
+      apiServer(first).copyWith(name: 'Home', tailscaleRouting: 'always'),
+    );
+    for (final ask in ['first', 'Retry']) {
+      await expectLater(
+        withTailscaleRefusals(admin.jobs),
+        throwsA(
+          isA<RpcError>()
+              .having(
+                (e) => e.code,
+                'code',
+                ConduitErrorCodes.tailscaleNotConnected,
+              )
+              .having((e) => e.args['routing'], 'routing', 'always'),
+        ),
+        reason: ask,
+      );
+    }
+  });
+
+  test(
+    'jobs reads that overlap after a failed one ask the server once',
+    () async {
+      await saveHome();
+      first.refuseJobList = true;
+      await expectLater(admin.jobs(), throwsA(isA<RpcError>()));
+      first.refuseJobList = false;
+      final before = first.jobListReads;
+      await Future.wait([admin.jobs(), admin.jobs()]);
+      expect(first.jobListReads - before, 1);
+    },
+  );
 
   test('a Hermes settings change that names no connection is refused, and '
       'nothing of it reaches the server', () async {

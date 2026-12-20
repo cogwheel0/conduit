@@ -97,6 +97,12 @@ final class FakeHost: ScreenHostClient {
     answers[M.name] = [.failure(RpcError(code: code, debugMessage: "refused"))]
   }
 
+  /// Fails as a server set to Always use Tailscale does while it is off.
+  func refuse<M: ConduitMethod>(_ method: M.Type, reason: String = "off") {
+    let error = RpcError(code: .tailscaleNotConnected, args: ["routing": "always", "reason": reason])
+    answers[M.name] = [.failure(error)]
+  }
+
   func hold<M: ConduitMethod>(_ method: M.Type) { held.insert(M.name) }
 
   /// Lets the oldest held call of `method` go on, or the `newest`.

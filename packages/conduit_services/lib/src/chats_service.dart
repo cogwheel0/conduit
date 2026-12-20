@@ -69,6 +69,8 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
     show expandedFoldersProvider;
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 import 'package:conduit_core/features/workspace/models/workspace_common.dart'
     show
         WorkspaceAccessGrantInput,
@@ -633,9 +635,11 @@ final class ChatsService {
   }
 
   /// What the phone's pull to refresh does: a pull now, with the check for
-  /// chats deleted elsewhere, whatever pulled a moment ago.
+  /// chats deleted elsewhere, whatever pulled a moment ago. The pull keeps
+  /// its own failures, but a refusal of a server set to Always fails the
+  /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
-    await _conversations.refresh(includeFolders: true);
+    await refusingAlways(() => _conversations.refresh(includeFolders: true));
     // That was the pull: the list answered here asks for no other. The
     // list's own throttle for this account is left as it was.
     return _listed();
