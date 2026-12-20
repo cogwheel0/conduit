@@ -337,20 +337,81 @@ class ApiAuthInterceptor extends Interceptor {
       handler.next(err);
       return;
     }
+    final refused = err.response;
+    if (_resend != null &&
+        refused?.statusCode == 401 &&
+        refused?.data is ResponseBody) {
+      unawaited(_answerStreamedRefusal(err, handler));
+      return;
+    }
+    _answerRefusal(err, handler);
+  }
+
+  /// A streamed request refused before its body was read (its client takes
+  /// only a success as an answer): read, then answered as any other.
+  Future<void> _answerStreamedRefusal(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final Object? detail;
+    try {
+      detail = await _detailOfRefusal(err.response!);
+    } catch (_) {
+      _answerError(err, handler);
+      return;
+    }
+    _answerRefusal(
+      err,
+      handler,
+      refused: _refusesTheToken(err.response, detail: detail),
+    );
+  }
+
+  void _answerRefusal(
+    DioException err,
+    ErrorInterceptorHandler handler, {
+    bool? refused,
+  }) {
     final resend = _resend;
     if (resend != null &&
-        _refusedAnEarlierToken(err.requestOptions, err.response)) {
+        _refusedAnEarlierToken(
+          err.requestOptions,
+          err.response,
+          refused: refused,
+        )) {
       unawaited(_resendOnce(err, resend, handler));
       return;
     }
     final renew = renewSession;
     if (resend != null &&
         renew != null &&
-        _refusedTheSessionToken(err.requestOptions, err.response)) {
+        _refusedTheSessionToken(
+          err.requestOptions,
+          err.response,
+          refused: refused,
+        )) {
       unawaited(_renewAndResendOnce(err, renew, resend, handler));
       return;
     }
     _answerError(err, handler);
+  }
+
+  /// The `detail` of [response]'s refusal. A streamed body is read whole, a
+  /// short error body, and put back as it came.
+  static Future<Object?> _detailOfRefusal(Response<dynamic> response) async {
+    final body = response.data;
+    if (body is! ResponseBody) return _detailOf(body);
+    final bytes = await body.stream.fold<List<int>>(
+      <int>[],
+      (read, chunk) => read..addAll(chunk),
+    );
+    response.data = ResponseBody.fromBytes(
+      bytes,
+      body.statusCode,
+      headers: body.headers,
+      statusMessage: body.statusMessage,
+    );
+    return _detailOf(bytes);
   }
 
   void _answerError(DioException err, ErrorInterceptorHandler handler) {
@@ -450,27 +511,12 @@ class ApiAuthInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) async {
-    // A streamed refusal is read whole, to learn what it refuses, and handed
-    // on as it came: a short error body.
-    final body = response.data;
-    var detail = _detailOf(body);
-    if (body is ResponseBody) {
-      try {
-        final bytes = await body.stream.fold<List<int>>(
-          <int>[],
-          (read, chunk) => read..addAll(chunk),
-        );
-        response.data = ResponseBody.fromBytes(
-          bytes,
-          body.statusCode,
-          headers: body.headers,
-          statusMessage: body.statusMessage,
-        );
-        detail = _detailOf(bytes);
-      } catch (_) {
-        handler.next(response);
-        return;
-      }
+    final Object? detail;
+    try {
+      detail = await _detailOfRefusal(response);
+    } catch (_) {
+      handler.next(response);
+      return;
     }
     final options = response.requestOptions;
     final refusesToken = _refusesTheToken(response, detail: detail);

@@ -460,6 +460,70 @@ void main() {
     check(again.statusCode).equals(401);
     check(await detailOf(again.data!)).equals('Invalid token');
   });
+
+  test('a streamed request whose client refuses a 401 (as the chat export '
+      'and file content do) is renewed and sent once more when the token was '
+      'refused, and handed back whole when something else was', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    var renewals = 0;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        api.updateAuthToken(token(1 + renewals));
+        return token(1 + renewals);
+      },
+    );
+    var taken = 'Bearer ${token(2)}';
+    final sent = <String>[];
+    final adapter = _GatedAdapter((options) async {
+      sent.add(options.path);
+      return options.headers[HttpHeaders.authorizationHeader] == taken
+          ? 200
+          : 401;
+    });
+    api.dio.httpClientAdapter = adapter;
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    // Refused as Open WebUI refuses a token that ran out.
+    await (await api.openChatLibraryExport()).drain<void>();
+    check(renewals).equals(1);
+    check(sent).deepEquals(['/api/v1/chats/all', '/api/v1/chats/all']);
+
+    // Refused for something else: a file it cannot find.
+    taken = '';
+    adapter.refusal = "We could not find what you're looking for :/";
+    final DioException failure;
+    try {
+      await api.dio.get<ResponseBody>(
+        '/api/v1/files/file-1/content',
+        options: Options(responseType: ResponseType.stream),
+      );
+      fail('a 401 was answered');
+    } on DioException catch (e) {
+      failure = e;
+    }
+    check(renewals).equals(1);
+    check(sent).length.equals(3);
+    final body = failure.response!.data as ResponseBody;
+    final read = utf8.decode(
+      await body.stream.fold(<int>[], (a, b) => a..addAll(b)),
+    );
+    check((jsonDecode(read) as Map)['detail']).equals(adapter.refusal);
+  });
 }
 
 final class _RecordingAdapter implements HttpClientAdapter {
