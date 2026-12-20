@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -158,7 +159,7 @@ final class TailscaleService {
     };
     final controlUri = Uri.tryParse(config.controlUrl.trim());
     if (controlUri != null && controlUri.host.isNotEmpty) {
-      excluded.add(controlUri.host.toLowerCase());
+      excluded.add(tailscaleHostKey(controlUri.host));
     } else {
       excluded.add('controlplane.tailscale.com');
       excluded.add('login.tailscale.com');
@@ -184,7 +185,8 @@ final class TailscaleService {
       }
     }
     matchDomains.addAll(router.alwaysHosts);
-    if (targetProxied) matchDomains.add(targetUri.host.toLowerCase());
+    // Named as the web view, and the Mac's sign-in guard, read the address.
+    if (targetProxied) matchDomains.add(tailscaleHostKey(targetUri.host));
 
     return TailscaleWebViewProxyDto(
       enabled: true,

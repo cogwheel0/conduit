@@ -6,10 +6,11 @@ import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart
 /// [hosts] that falls inside one cut out, as the fewest blocks that still
 /// cover the rest: an address costs one block per bit below its range's
 /// prefix (22 in `100.64.0.0/10`, 80 in a `/48`). Hosts that are names, or
-/// outside every range, change nothing. Addresses are read and written in
-/// Dart ([tailscaleAddressBytes]), the same on every OS.
+/// outside every range, change nothing. [hosts] are keys ([tailscaleHostKey]),
+/// read as addresses only as keys write them ([tailscaleKeyAddressBytes]), in
+/// Dart, the same on every OS.
 List<String> addressRangesWithout(List<String> ranges, Iterable<String> hosts) {
-  final addresses = [for (final host in hosts) ?tailscaleAddressBytes(host)];
+  final addresses = [for (final host in hosts) ?tailscaleKeyAddressBytes(host)];
   return [for (final range in ranges) ..._rangeWithout(range, addresses)];
 }
 
