@@ -93,6 +93,66 @@ void main() {
     expect(wrapped.made, 1);
   });
 
+  test('the account\'s server keeps its own media under any spelling of its '
+      'address, saved or fetched, its redirects included; a short spelling '
+      'of another address is no exception', () async {
+    final port = site.port;
+    pages['/tide.png'] = (r) => serve(r, _png, 'image/png');
+    pages['/moved.png'] = (r) async {
+      r.response.statusCode = HttpStatus.found;
+      r.response.headers.set(HttpHeaders.locationHeader, '/tide.png');
+    };
+    pages['/respelled.png'] = (r) async {
+      r.response.statusCode = HttpStatus.found;
+      r.response.headers.set(
+        HttpHeaders.locationHeader,
+        'http://[::ffff:127.0.0.1]:$port/tide.png',
+      );
+    };
+    // (saved, fetched): the Mac's window sends the form its URL parser
+    // writes (`127.0.0.1`, `[::ffff:7f00:1]`).
+    for (final (saved, fetched) in [
+      ('127.0.0.1', '127.0.0.1/tide.png'),
+      ('127.0.0.1', '127.1/tide.png'),
+      ('127.1', '127.1/tide.png'),
+      ('127.1', '127.1/moved.png'),
+      ('127.1', '127.0.0.1/tide.png'),
+      ('127.1', '127.1/respelled.png'),
+      ('[::ffff:127.0.0.1]', '[::ffff:127.0.0.1]/tide.png'),
+      ('[::ffff:127.0.0.1]', '[::ffff:127.0.0.1]/moved.png'),
+      ('[::ffff:127.0.0.1]', '[::ffff:7f00:1]/tide.png'),
+    ]) {
+      final media = MediaService(
+        ownServer: () async => Uri.parse('http://$saved:$port/'),
+      );
+      addTearDown(media.close);
+      final url = 'http://${fetched.replaceFirst('/', ':$port/')}';
+      seen.clear();
+      final got = await media.fetch(url, MediaKind.image);
+      expect(got.bytes, _png, reason: '$saved: $url');
+      // Sent as the address routing read, as a web view sends it.
+      expect(
+        seen.map((h) => h.host),
+        everyElement('127.0.0.1'),
+        reason: '$saved: $url',
+      );
+    }
+    for (final (saved, url) in [
+      ('ai.internal.lan', 'http://127.1:$port/tide.png'),
+      ('127.1', 'http://127.1:${port + 1}/tide.png'),
+    ]) {
+      final media = MediaService(
+        ownServer: () async => Uri.parse('http://$saved:$port/'),
+      );
+      addTearDown(media.close);
+      await expectLater(
+        media.fetch(url, MediaKind.image),
+        throwsA(_failure(MediaFailure.refused)),
+        reason: '$saved: $url',
+      );
+    }
+  });
+
   test('a type the site gets wrong is read from the bytes; a page that is '
       'not a picture is refused', () async {
     pages['/mislabelled'] = (r) => serve(r, _png, 'application/octet-stream');
@@ -899,6 +959,70 @@ void main() {
         MediaKind.image,
       );
       expect(got.bytes, _png);
+    });
+
+    test('the account\'s server saved as a short form of a tailnet address '
+        'set to Always takes its route under any spelling, its redirects '
+        'included, and is refused while the node needs a login', () async {
+      pages['/moved.png'] = (r) async {
+        r.response.statusCode = HttpStatus.found;
+        r.response.headers.set(HttpHeaders.locationHeader, '/tide.png');
+      };
+      for (final (saved, address) in [
+        ('100.64.1', '100.64.0.1'),
+        ('10.1', '10.0.0.1'),
+      ]) {
+        tailscale.setServerOverrides([
+          (url: 'http://$saved', routing: ServerTailscaleRouting.always),
+        ]);
+        final media = MediaService(
+          tailscale: tailscale,
+          ownServer: () async => Uri.parse('http://$saved/'),
+        );
+        addTearDown(media.close);
+        for (final url in [
+          'http://$saved/tide.png',
+          'http://$saved/moved.png',
+          'http://$address/moved.png',
+        ]) {
+          seen.clear();
+          final got = await media.fetch(url, MediaKind.image);
+          expect(got.bytes, _png, reason: url);
+          // The node is asked for the address, never the short spelling.
+          expect(seen.map((h) => h.host), everyElement(address), reason: url);
+        }
+      }
+      tailscale.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+      seen.clear();
+      for (final saved in ['100.64.1', '10.1']) {
+        tailscale.setServerOverrides([
+          (url: 'http://$saved', routing: ServerTailscaleRouting.always),
+        ]);
+        final media = MediaService(
+          tailscale: tailscale,
+          ownServer: () async => Uri.parse('http://$saved/'),
+        );
+        addTearDown(media.close);
+        for (final path in ['/tide.png', '/moved.png']) {
+          await expectLater(
+            media.fetch('http://$saved$path', MediaKind.image),
+            throwsA(
+              isA<MediaFetchException>().having(
+                (it) => it.detail,
+                'detail',
+                contains('TailscaleRouteRefused(needsLogin)'),
+              ),
+            ),
+            reason: '$saved$path',
+          );
+        }
+      }
+      expect(seen, isEmpty);
     });
 
     test('a picture asked for while a saved-server list loads goes once the '

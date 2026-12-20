@@ -401,16 +401,14 @@ final class MediaService {
   /// account's server. Anywhere else is refused before it is even asked.
   static bool hopAllowed(Uri start, Uri next, Uri? own) {
     if (own != null && sameOrigin(start, own)) return sameOrigin(next, own);
-    String host(Uri u) =>
-        u.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
-    return host(next) == host(start);
+    return tailscaleHostKey(next.host) == tailscaleHostKey(start.host);
   }
 
-  /// Whether [a] and [b] have one scheme, host and port.
+  /// Whether [a] and [b] have one scheme, host and port, each host read by
+  /// its key: the account's server saved as `127.1` is `127.0.0.1`.
   static bool sameOrigin(Uri a, Uri b) =>
       a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
-      a.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '') ==
-          b.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '') &&
+      tailscaleHostKey(a.host) == tailscaleHostKey(b.host) &&
       a.port == b.port;
 
   /// The type to answer [bytes] with, or null when they are not [kind]:
