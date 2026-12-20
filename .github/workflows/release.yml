@@ -222,10 +222,11 @@ jobs:
       # hermes-src/ are reference sources no build step reads.
       - parallel:
           - name: Set Up Flutter
-            uses: subosito/flutter-action@v2
+            uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              cache: false
+              pub-cache: true
           - name: Set Up Go
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
