@@ -561,4 +561,49 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       ),
     );
   }
+
+  /// Signs in with a saved password through [api], a client made for it. The
+  /// server's version the app keeps is told to that server's clients first:
+  /// one from before 0.14.2 then gets a sign-in proxy's cookies as it always
+  /// did, though this client has asked it nothing yet.
+  Future<({String token, User user})> _authenticateSavedCredentials(
+    ApiService api,
+    String username,
+    String password,
+  ) async {
+    await _noteKeptServerVersion(api.serverConfig);
+    final response = await api.login(username, password);
+    if (_unfinishedSignInStep(response) != null) {
+      throw Exception('twoStepVerificationRequired');
+    }
+    final token = response['token'] ?? response['access_token'];
+    if (token == null || token.toString().trim().isEmpty) {
+      throw Exception('No authentication token received');
+    }
+
+    final tokenStr = token.toString();
+    if (!_isValidTokenFormat(tokenStr)) {
+      throw Exception('Invalid authentication token format');
+    }
+
+    final user = await _validateIssuedToken(api, tokenStr);
+    return (token: tokenStr, user: user);
+  }
+
+
+  /// The version in the config the app keeps for [server], told to every
+  /// client of it ([OpenWebUiServerVersions]). Unread, it stays unknown:
+  /// a hint for the sign-in's cookies, never a reason to fail the sign-in.
+  Future<void> _noteKeptServerVersion(ServerConfig server) async {
+    try {
+      final kept = await _ref
+          .read(optimizedStorageServiceProvider)
+          .getLocalBackendConfig();
+      if (kept != null && kept.serverId == server.id) {
+        OpenWebUiServerVersions.note(server.url, kept.version);
+      }
+    } catch (error) {
+      _logAuthenticationFailure('kept-config-read-failed', error);
+    }
+  }
 }

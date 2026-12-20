@@ -74,6 +74,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   Completer<void>? holdUserChecks;
   var userCheckAsked = Completer<void>();
 
+  /// The `Cookie` header each password or LDAP sign-in came with.
+  final signInCookies = <String?>[];
+
   /// While set, a password or LDAP sign-in waits for it; [signInAsked]
   /// completes when one does (replace it to wait for the next).
   Completer<void>? holdSignIns;
@@ -129,6 +132,7 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
       await holdUserChecks?.future;
     }
     if (path == '/api/v1/auths/signin' || path == '/api/v1/auths/ldap') {
+      signInCookies.add(options.headers['Cookie'] as String?);
       if (!signInAsked.isCompleted) signInAsked.complete();
       await holdSignIns?.future;
     }

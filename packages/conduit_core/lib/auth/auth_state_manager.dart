@@ -31,6 +31,7 @@ import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
@@ -4138,29 +4139,6 @@ class AuthStateManager extends _$AuthStateManager {
     }
     DebugLogger.auth('Browser sign-in session renewed');
     return (token: renewal.token, user: user);
-  }
-
-  Future<({String token, User user})> _authenticateSavedCredentials(
-    ApiService api,
-    String username,
-    String password,
-  ) async {
-    final response = await api.login(username, password);
-    if (_unfinishedSignInStep(response) != null) {
-      throw Exception('twoStepVerificationRequired');
-    }
-    final token = response['token'] ?? response['access_token'];
-    if (token == null || token.toString().trim().isEmpty) {
-      throw Exception('No authentication token received');
-    }
-
-    final tokenStr = token.toString();
-    if (!_isValidTokenFormat(tokenStr)) {
-      throw Exception('Invalid authentication token format');
-    }
-
-    final user = await _validateIssuedToken(api, tokenStr);
-    return (token: tokenStr, user: user);
   }
 
   /// Open WebUI 0.12 answers a password or LDAP sign-in with a `next_step`

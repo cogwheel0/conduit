@@ -5,12 +5,12 @@ import 'package:dio/dio.dart';
 
 import '../network/conduit_user_agent.dart';
 import '../network/same_origin_redirect_interceptor.dart';
-import '../utils/server_version_compat.dart';
 
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'openwebui_server_versions.dart';
 import 'openwebui_session_key.dart';
 
 /// Immutable authorization value captured for work that must remain bound to
@@ -676,28 +676,33 @@ class ApiAuthInterceptor extends Interceptor {
   /// header: with a token that names a session (0.14.2), on the session
   /// routes, and on the sign-in routes, where any of them makes the request
   /// a browser's, which gets no session an app can renew. A server that said
-  /// it is from before 0.14.2 ([_beforeSessions]) has no such check: its
-  /// sign-in routes get the header as it is, as they always did.
+  /// it is from before 0.14.2, as any of its clients heard or the app keeps
+  /// ([OpenWebUiServerVersions]), has no such check: its sign-in routes get
+  /// the header as it is, as they always did.
   bool _keepsOutOpenWebUiCookies(String path, String? token) =>
       (token != null && openWebUiSessionKey(token) != token) ||
       path.startsWith('/api/v1/auths/sessions') ||
       (_publicEndpoints.contains(path) && !_beforeSessions);
 
-  /// Whether this server's `/api/config`, answered through this client,
-  /// said a version from before 0.14.2. Unknown counts as not: the newer
-  /// servers refuse the cookies, the older ones ignore them.
-  bool _beforeSessions = false;
-
+  /// Every `/api/config` answer through this client tells the other clients
+  /// of its server ([OpenWebUiServerVersions]), a JSON object or its text.
   void _noteServerVersion(Response<dynamic> response) {
-    final data = response.data;
-    final version = data is Map ? data['version'] : null;
-    if (response.statusCode != 200 || version is! String) return;
-    final known = ServerVersionCompat.knownAtLeast(
-      version,
-      ServerVersionCompat.nativeSessionsVersion,
-    );
-    if (known != null) _beforeSessions = !known;
+    if (response.statusCode != 200) return;
+    var data = response.data;
+    if (data is String) {
+      try {
+        data = jsonDecode(data);
+      } catch (_) {
+        return;
+      }
+    }
+    if (data is Map) {
+      OpenWebUiServerVersions.note(_serverUri.toString(), data['version']);
+    }
   }
+
+  bool get _beforeSessions =>
+      OpenWebUiServerVersions.beforeSessions(_serverUri.toString());
 
   /// Whether this client carries a reverse-proxy session cookie.
   bool get hasProxyCookieHeader =>

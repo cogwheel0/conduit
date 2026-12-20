@@ -9,9 +9,11 @@ import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_account_security.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -44,6 +46,7 @@ void main() {
   tearDown(() async {
     await device.close();
     PreferencesStore.debugReset();
+    OpenWebUiServerVersions.debugReset();
   });
 
   Future<SignOutProcess> started() async {
@@ -191,6 +194,33 @@ void main() {
       subscription.close();
     }
   }
+
+  test('on a server from before 0.14.2, the saved password signs in at '
+      'start with a sign-in proxy\'s own cookie as configured, though named '
+      '"token", from the server\'s kept config', () async {
+    server.version = '0.14.1';
+    const proxied = ServerConfig(
+      id: 'a',
+      name: 'A',
+      url: 'https://a.example',
+      customHeaders: {'Cookie': 'token=proxy-own; theme=dark'},
+    );
+    await device.storage.saveServerConfigs([proxied]);
+    await device.storage.setActiveServerId(proxied.id);
+    await device.storage.saveCredentials(
+      serverId: proxied.id,
+      username: email,
+      password: password,
+    );
+    await device.storage.saveLocalBackendConfig(
+      const BackendConfig(version: '0.14.1', serverId: 'a'),
+    );
+
+    final process = await device.start(openWebUi: server);
+
+    check(process.current.status).equals(AuthStatus.authenticated);
+    check(server.signInCookies).deepEquals(['token=proxy-own; theme=dark']);
+  });
 
   group('a server that changes under a signed-in account', () {
     test('upgraded to 0.14.2: the saved password signs in this once more, '
