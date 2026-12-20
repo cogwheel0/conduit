@@ -500,11 +500,11 @@ void main() {
         check(opened.kind).equals(TerminalServerKind.direct);
       }
       check(gateway.channels.first.decodedSent).deepEquals([
-        {'type': 'auth', 'token': 'token'},
+        {'type': 'auth', 'token': 'token', 'chat_id': 'scope'},
         {'type': 'subscribe', 'path': '/workspace/'},
       ]);
       check(gateway.channels.last.decodedSent).deepEquals([
-        {'type': 'auth', 'token': 'token'},
+        {'type': 'auth', 'token': 'token', 'chat_id': 'scope'},
         {'type': 'subscribe', 'ports': true},
       ]);
       check(harness.browser.liveUpdates).isTrue();

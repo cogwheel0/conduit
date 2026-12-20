@@ -164,51 +164,6 @@ void main() {
       expect(parentTerminalPath('/tmp/data/project/'), '/tmp/data/');
     });
 
-    test('system websocket auth carries only a saved chat id', () {
-      final system = TerminalServerInfo(
-        kind: TerminalServerKind.system,
-        selectionId: 'system',
-        baseUrl: Uri.parse('https://example.test'),
-      );
-      final direct = TerminalServerInfo(
-        kind: TerminalServerKind.direct,
-        selectionId: 'direct',
-        baseUrl: Uri.parse('https://terminal.example.test'),
-      );
-
-      expect(
-        buildTerminalWebSocketAuthPayload(
-          system,
-          token: 'token',
-          sessionScopeId: 'saved-chat',
-        ),
-        {'type': 'auth', 'token': 'token', 'chat_id': 'saved-chat'},
-      );
-      expect(
-        buildTerminalWebSocketAuthPayload(
-          direct,
-          token: 'key',
-          sessionScopeId: 'saved-chat',
-        ),
-        {'type': 'auth', 'token': 'key'},
-      );
-      for (final unsavedId in [
-        'sidebar-terminal',
-        'local:draft',
-        'temporary:socket',
-        'channel:team',
-      ]) {
-        expect(
-          buildTerminalWebSocketAuthPayload(
-            system,
-            token: 'token',
-            sessionScopeId: unsavedId,
-          ),
-          {'type': 'auth', 'token': 'token'},
-        );
-      }
-    });
-
     test('events sockets live next to the terminal API', () {
       final service = TerminalService(
         ApiService(

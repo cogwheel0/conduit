@@ -554,14 +554,22 @@ void main() {
         () => fileEvents.sink.add(captureAny()),
       ).captured;
       expect(fileFrames.map((frame) => jsonDecode(frame as String)), [
-        {'type': 'auth', 'token': 'terminal-token'},
+        {
+          'type': 'auth',
+          'token': 'terminal-token',
+          'chat_id': 'sidebar-terminal',
+        },
         {'type': 'subscribe', 'path': '/workspace/'},
       ]);
       final portFrames = verify(
         () => portEvents.sink.add(captureAny()),
       ).captured;
       expect(portFrames.map((frame) => jsonDecode(frame as String)), [
-        {'type': 'auth', 'token': 'terminal-token'},
+        {
+          'type': 'auth',
+          'token': 'terminal-token',
+          'chat_id': 'sidebar-terminal',
+        },
         {'type': 'subscribe', 'ports': true},
       ]);
       final listings = fakeService.listFilesRequestCount;
@@ -717,6 +725,7 @@ void main() {
         expect(jsonDecode(frames.first as String), {
           'type': 'auth',
           'token': 'new-jwt',
+          'chat_id': 'local:sidebar-terminal',
         });
       }
     });

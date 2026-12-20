@@ -66,8 +66,10 @@ void main() {
     final frames = gateway.channel.sent
         .map((frame) => jsonDecode(frame as String))
         .toList();
+    // The session its requests named: a direct terminal's socket has no
+    // headers to carry it.
     check(frames).deepEquals([
-      {'type': 'auth', 'token': 'key-1'},
+      {'type': 'auth', 'token': 'key-1', 'chat_id': 'scope'},
       {'type': 'resize', 'cols': 80, 'rows': 24},
     ]);
   });
