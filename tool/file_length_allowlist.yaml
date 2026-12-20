@@ -100,7 +100,7 @@ files:
   lib/shared/widgets/markdown/markdown_config.dart: 3522
   lib/shared/widgets/markdown/renderer/block_renderer.dart: 1815
   lib/shared/widgets/markdown/renderer/pdf_inline_view.dart: 1501
-  packages/conduit_core/lib/auth/auth_state_manager.dart: 6341
+  packages/conduit_core/lib/auth/auth_state_manager.dart: 6118
   packages/conduit_core/lib/database/daos/chats_dao.dart: 4147
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1996
   packages/conduit_core/lib/features/chat/providers/chat_direct_turns.dart: 2021
@@ -123,7 +123,7 @@ files:
   packages/conduit_core/lib/features/push/services/push_coordinator.dart: 2624
   packages/conduit_core/lib/services/api_service_base.dart: 2797
   packages/conduit_core/lib/services/conversation_parsing.dart: 1891
-  packages/conduit_core/lib/services/optimized_storage_service.dart: 6387
+  packages/conduit_core/lib/services/optimized_storage_service.dart: 6170
   packages/conduit_core/lib/services/settings_service.dart: 2017
   packages/conduit_core/lib/services/socket_service.dart: 2538
   packages/conduit_core/lib/services/streaming_helper.dart: 5492

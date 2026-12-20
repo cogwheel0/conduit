@@ -60,6 +60,12 @@ class ApiAuthInterceptor extends Interceptor {
 
   // Callbacks for auth events
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
+
+  /// Renews the session [staleToken] belongs to, after the server refused
+  /// it, and answers the token now in use, or null when it could not. Set on
+  /// the live client only: a refused request is sent once more with what it
+  /// answers.
+  Future<String?> Function(String staleToken)? renewSession;
   Future<void> Function()? onTokenInvalidated;
 
   // Public endpoints that don't require authentication. The two-step sign-in
@@ -73,6 +79,8 @@ class ApiAuthInterceptor extends Interceptor {
     '/api/v1/auths/mfa/enroll/start',
     '/api/v1/auths/mfa/enroll/confirm',
     '/api/v1/auths/mfa/recover',
+    // Open WebUI 0.14.2: the refresh token in the body is the credential.
+    '/api/v1/auths/sessions/refresh',
   };
 
   // Public endpoints named by an OAuth provider. A browser sign-in asks the
@@ -306,7 +314,11 @@ class ApiAuthInterceptor extends Interceptor {
           return;
         }
         if (requestCookieSuppressed && lowerKey == 'cookie') return;
-        options.headers[key] = value;
+        final kept =
+            lowerKey == 'cookie' && _keepsOutOpenWebUiCookies(path, token)
+            ? withoutOpenWebUiBrowserCookies(value)
+            : value;
+        if (kept.isNotEmpty) options.headers[key] = kept;
       });
     }
 
@@ -330,7 +342,15 @@ class ApiAuthInterceptor extends Interceptor {
       unawaited(_resendOnce(err, resend, handler));
       return;
     }
+    final renew = renewSession;
+    if (resend != null && renew != null && _refusedTheSessionToken(err)) {
+      unawaited(_renewAndResendOnce(err, renew, resend, handler));
+      return;
+    }
+    _answerError(err, handler);
+  }
 
+  void _answerError(DioException err, ErrorInterceptorHandler handler) {
     final statusCode = err.response?.statusCode;
     // Classify the endpoint-relative path rather than the fully resolved URI.
     // The latter includes a configured Open WebUI base-path prefix and would
@@ -439,6 +459,45 @@ class ApiAuthInterceptor extends Interceptor {
     }
   }
 
+  /// Whether [err] is Open WebUI refusing the session token in use: a 401
+  /// to the token that names a session (0.14.2), which a renewal may answer.
+  bool _refusedTheSessionToken(DioException err) {
+    final options = err.requestOptions;
+    final sent = options.extra[_requestAuthTokenExtraKey];
+    final data = options.data;
+    return err.response?.statusCode == 401 &&
+        !answeredWithWebPage(err.response!.headers) &&
+        options.extra[_resentExtraKey] != true &&
+        options.extra[candidateAuthTokenExtraKey] is! String &&
+        sent is String &&
+        sent == _authToken &&
+        openWebUiSessionKey(sent) != sent &&
+        data is! FormData &&
+        data is! Stream;
+  }
+
+  Future<void> _renewAndResendOnce(
+    DioException err,
+    Future<String?> Function(String staleToken) renew,
+    Future<Response<dynamic>> Function(RequestOptions options) resend,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final sent = err.requestOptions.extra[_requestAuthTokenExtraKey] as String;
+    String? renewed;
+    try {
+      renewed = await renew(sent);
+    } catch (_) {
+      renewed = null;
+    }
+    // A renewal that did not come answered the refusal itself (signed out,
+    // or the connection issue shown): passed on without telling it again.
+    if (renewed == null || renewed == sent || renewed != _authToken) {
+      handler.next(err);
+      return;
+    }
+    await _resendOnce(err, resend, handler);
+  }
+
   Future<void> _resendOnce(
     DioException err,
     Future<Response<dynamic>> Function(RequestOptions options) resend,
@@ -454,6 +513,15 @@ class ApiAuthInterceptor extends Interceptor {
       handler.next(err);
     }
   }
+
+  /// Whether Open WebUI's own cookies stay out of a configured `Cookie`
+  /// header: on the sign-in and session routes, and with a token that names
+  /// a session (0.14.2), where any of them makes the request a browser's,
+  /// which the native session routes refuse.
+  static bool _keepsOutOpenWebUiCookies(String path, String? token) =>
+      _publicEndpoints.contains(path) ||
+      path.startsWith('/api/v1/auths/sessions') ||
+      (token != null && openWebUiSessionKey(token) != token);
 
   /// Whether this client carries a reverse-proxy session cookie.
   bool get hasProxyCookieHeader =>

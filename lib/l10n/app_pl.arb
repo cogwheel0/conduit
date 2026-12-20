@@ -2892,6 +2892,10 @@
   "@ldapNotEnabled": {
     "description": "Error message when LDAP is not configured on the server."
   },
+  "openWebUiAppSessionsDisabled": "Ten serwer nie pozwala na logowanie z aplikacji. Administrator może to włączyć za pomocą ENABLE_BEARER_SESSIONS=true.",
+  "@openWebUiAppSessionsDisabled": {
+    "description": "Sign-in error when an Open WebUI server (0.14.2 or later) lets no app keep a session. ENABLE_BEARER_SESSIONS=true is a server setting and stays untranslated."
+  },
   "ssoPlatformNotSupported": "Uwierzytelnianie SSO nie jest obsługiwane na tej platformie. Użyj zamiast tego danych logowania lub uwierzytelniania LDAP.",
   "@ssoPlatformNotSupported": {
     "description": "Error message when SSO is attempted on an unsupported platform (desktop/web)."

@@ -66,6 +66,11 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
           final authManager = ref.read(authStateManagerProvider.notifier);
           await authManager.onTokenInvalidated();
         },
+        // Open WebUI 0.14.2 refused the session's token: renewed, and the
+        // request sent once more with the renewal.
+        renewSession: (staleToken) => ref
+            .read(authStateManagerProvider.notifier)
+            .renewOpenWebUiSession(staleToken),
       );
 
       // Set up callback for unified auth state manager

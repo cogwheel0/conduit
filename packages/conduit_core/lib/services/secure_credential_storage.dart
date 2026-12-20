@@ -432,6 +432,39 @@ class SecureCredentialStorage {
 
   static final RegExp _accountIdPattern = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
 
+  // An Open WebUI 0.14.2 session refresh sent and not yet answered: the
+  // request id it went with, beside a digest of the refresh token it spent,
+  // so a retry after a lost answer sends the same id and gets that rotation
+  // back. Paired with its token, so one left over from another is ignored.
+  static const String _openWebUiSessionRequestPrefix =
+      'openwebui_session_request_v1:';
+
+  Future<void> saveOpenWebUiSessionRequest(
+    String accountId,
+    String payload,
+  ) async {
+    if (!_accountIdPattern.hasMatch(accountId)) {
+      throw ArgumentError.value(accountId, 'accountId', 'Invalid id');
+    }
+    await _secureStorage.write(
+      key: '$_openWebUiSessionRequestPrefix$accountId',
+      value: payload,
+    );
+  }
+
+  /// Strict: a platform failure is not "no refresh is pending".
+  Future<String?> getOpenWebUiSessionRequest(String accountId) async =>
+      _accountIdPattern.hasMatch(accountId)
+      ? _secureStorage.read(key: '$_openWebUiSessionRequestPrefix$accountId')
+      : null;
+
+  Future<void> deleteOpenWebUiSessionRequest(String accountId) async {
+    if (!_accountIdPattern.hasMatch(accountId)) return;
+    await _secureStorage.delete(
+      key: '$_openWebUiSessionRequestPrefix$accountId',
+    );
+  }
+
   /// The key of [accountId]'s browser sign-in session, or null for an id no
   /// session can be saved under.
   static String? _browserSignInSessionKey(String accountId) =>

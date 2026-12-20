@@ -29,6 +29,8 @@ import 'package:conduit_core/auth/auth_state.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
@@ -39,6 +41,7 @@ import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/auth/auth_cache_manager.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/user_avatar_utils.dart';
 
@@ -57,6 +60,8 @@ export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
     show BrowserSessionRevocation;
 
 part 'auth_state_manager.g.dart';
+part 'auth_state_manager_sessions.dart';
+part 'auth_state_manager_sign_out.dart';
 
 typedef SavedCredentialAuthApiFactory = ApiService Function({
   required ServerConfig serverConfig,
@@ -762,6 +767,10 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
+  /// For the extension in `auth_state_manager_sessions.dart`, which is
+  /// this class's own code but cannot reach the protected [ref] directly.
+  Ref get _ref => ref;
+
   /// The token a commit of [token] writes to storage, the saved sign-in,
   /// the client and the auth state alike: the later token of its session
   /// when the auth state holds one ([latestOfSession]), so a commit of a
@@ -770,8 +779,13 @@ class AuthStateManager extends _$AuthStateManager {
   String _retainedSessionToken(String token) =>
       latestOfSession(token, _current.token) ?? token;
 
-  void _set(AuthState next, {bool cache = false}) {
-    next = withoutEarlierSessionToken(current: _current, next: next);
+  /// [restore] puts back what a rolled-back commit replaced, the earlier
+  /// token of a session included: storage has it back already, and the
+  /// client gets it with the state.
+  void _set(AuthState next, {bool cache = false, bool restore = false}) {
+    if (!restore) {
+      next = withoutEarlierSessionToken(current: _current, next: next);
+    }
     final storage = ref.read(optimizedStorageServiceProvider);
     final shouldPersistAuthenticatedUser =
         next.user != null && next.isAuthenticated;
@@ -787,6 +801,7 @@ class AuthStateManager extends _$AuthStateManager {
     // derived from the publication must therefore be fenced after listeners
     // have had a chance to replace it or start a newer auth operation.
     state = AsyncValue.data(next);
+    _scheduleOpenWebUiSessionRenewal(next);
     _signalAuthChange();
     // Publish token/user removal before starting durable cleanup. A rejected
     // bearer must stop authorizing live requests immediately even when the
@@ -1764,7 +1779,7 @@ class AuthStateManager extends _$AuthStateManager {
         rejected: browserSessionExpired(token),
       );
     } catch (error) {
-      _logAuthenticationFailure('browser-session-early-renewal-failed', error);
+      _logAuthenticationFailure('session-early-renewal-failed', error);
     }
   }
 
@@ -2164,7 +2179,9 @@ class AuthStateManager extends _$AuthStateManager {
         _rememberRemotelyRevokedToken(token);
         if (api != null) {
           try {
-            await api.logout(authSnapshot: snapshot);
+            await api
+                .logout(authSnapshot: snapshot)
+                .timeout(_signOutServerLimit);
             revoked = true;
           } catch (error) {
             _logAuthenticationFailure('server-logout-failed', error);
@@ -2423,6 +2440,12 @@ class AuthStateManager extends _$AuthStateManager {
     ref.invalidate(apiServiceProvider);
   }
 
+  /// Whether [token] belongs to a session recently ended at its server: the
+  /// token itself, or a later one of its session (Open WebUI 0.14.2), which
+  /// a renewal or a late capture can bring back while a sign-out runs.
+  bool _endedSession(String token) =>
+      _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
+
   void _rememberRemotelyRevokedToken(String? token) {
     if (token == null || token.isEmpty) return;
     _recentlyRevokedTokens
@@ -2575,12 +2598,31 @@ class AuthStateManager extends _$AuthStateManager {
   /// Holds renewals of [accountIds] ([BrowserSignInService.holdRenewalsOf]),
   /// for an operation that reads their sessions to move or end them. A
   /// manager whose service cannot be read holds nothing.
-  Future<void Function()> _holdBrowserRenewals(Iterable<String> accountIds) {
+  /// Holds the renewals of [accountIds], through the identity provider and
+  /// of Open WebUI 0.14.2 sessions alike.
+  Future<void Function()> _holdBrowserRenewals(
+    Iterable<String> accountIds,
+  ) async {
+    final ids = accountIds.toList();
+    void Function() releaseBrowser = () {};
     try {
-      return ref.read(browserSignInServiceProvider).holdRenewalsOf(accountIds);
+      releaseBrowser = await ref
+          .read(browserSignInServiceProvider)
+          .holdRenewalsOf(ids);
     } catch (error) {
       _logAuthenticationFailure('browser-renewal-hold-failed', error);
-      return Future.value(() {});
+    }
+    try {
+      final releaseNative = await ref
+          .read(openWebUiSessionRenewerProvider)
+          .holdRenewalsOf(ids);
+      return () {
+        releaseBrowser();
+        releaseNative();
+      };
+    } catch (error) {
+      _logAuthenticationFailure('session-renewal-hold-failed', error);
+      return releaseBrowser;
     }
   }
 
@@ -2646,7 +2688,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
       try {
         api.updateAuthToken(token);
-        await api.logout();
+        await api.logout().timeout(_signOutServerLimit);
       } finally {
         api.dispose();
       }
@@ -2671,7 +2713,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
       try {
         api.updateAuthToken(token);
-        await api.logout();
+        await api.logout().timeout(_signOutServerLimit);
       } finally {
         api.dispose();
       }
@@ -2822,13 +2864,13 @@ class AuthStateManager extends _$AuthStateManager {
       final previousToken = previousState.token;
       final safeState =
           previousToken != null &&
-              _recentlyRevokedTokens.contains(previousToken)
+              _endedSession(previousToken)
           ? const AuthState(
               status: AuthStatus.unauthenticated,
               isLoading: false,
             )
           : previousState;
-      _set(safeState);
+      _set(safeState, restore: true);
       _updateApiServiceToken(safeState.hasValidToken ? safeState.token : null);
       ref.invalidate(serverConfigsProvider);
       ref.invalidate(activeServerProvider);
@@ -2918,7 +2960,7 @@ class AuthStateManager extends _$AuthStateManager {
     // applies. While a logout is still in flight, the marker keeps rejecting
     // resurrection of the bearer being revoked.
     _acceptFreshlyIssuedServerToken(tokenStr, source: 'proxy');
-    if (_recentlyRevokedTokens.contains(tokenStr)) {
+    if (_endedSession(tokenStr)) {
       throw Exception(
         'This sign-in session was already signed out. Please authenticate again.',
       );
@@ -3066,8 +3108,15 @@ class AuthStateManager extends _$AuthStateManager {
     }
     if (!ref.mounted || _authAttemptRevision != attemptRevision) return;
     if (stillSaved && capturedSessionSafetyEpoch == _sessionSafetyEpoch) {
-      _set(previousState);
+      // What storage holds again, an earlier token of the session included.
+      _set(previousState, restore: true);
       _restoreApiServiceTokenToCurrent();
+      // The client refuses an earlier token of its session: it is rebuilt
+      // with the one put back.
+      final client = ref.read(apiServiceProvider);
+      if (client != null && client.authToken != _current.token) {
+        ref.invalidate(apiServiceProvider);
+      }
       return;
     }
 
@@ -3365,6 +3414,7 @@ class AuthStateManager extends _$AuthStateManager {
       // Validate the issued token before publishing authenticated state. Some
       // servers can return a token that is then rejected by /api/v1/auths/.
       final user = await _validateIssuedToken(api, tokenStr);
+      final native = await _openNativeSession(api, tokenStr, user);
 
       // A concurrent login / logout that started during validation owns the
       // session now; don't persist this token or publish over its state.
@@ -3377,17 +3427,22 @@ class AuthStateManager extends _$AuthStateManager {
       final committed = await _commitValidatedExistingServerSession(
         storage: storage,
         ownership: ownership,
-        token: tokenStr,
+        token: native?.token ?? tokenStr,
         user: user,
         attemptRevision: attemptRevision,
-        rememberedCredentials: rememberCredentials
+        rememberedCredentials:
+            native?.session.credentials(
+              serverId: ownership.serverConfig.id,
+              username: username,
+            ) ??
+            (rememberCredentials
             ? {
                 'serverId': ownership.serverConfig.id,
                 'username': username,
                 'password': password,
                 'authType': 'credentials',
               }
-            : null,
+            : null),
       );
       if (!committed) {
         _resolveAbortedAuthAttempt(attemptRevision);
@@ -3504,6 +3559,7 @@ class AuthStateManager extends _$AuthStateManager {
       // Validate the issued token before publishing authenticated state. Some
       // servers can return a token that is then rejected by /api/v1/auths/.
       final user = await _validateIssuedToken(api, tokenStr);
+      final native = await _openNativeSession(api, tokenStr, user);
 
       // A concurrent login / logout that started during validation owns the
       // session now; don't persist this token or publish over its state.
@@ -3518,17 +3574,22 @@ class AuthStateManager extends _$AuthStateManager {
       final committed = await _commitValidatedExistingServerSession(
         storage: storage,
         ownership: ownership,
-        token: tokenStr,
+        token: native?.token ?? tokenStr,
         user: user,
         attemptRevision: attemptRevision,
-        rememberedCredentials: rememberCredentials
+        rememberedCredentials:
+            native?.session.credentials(
+              serverId: ownership.serverConfig.id,
+              username: 'ldap:$username',
+            ) ??
+            (rememberCredentials
             ? {
                 'serverId': ownership.serverConfig.id,
                 'username': 'ldap:$username',
                 'password': tokenStr,
                 'authType': 'ldap',
               }
-            : null,
+            : null),
       );
       if (!committed) {
         _resolveAbortedAuthAttempt(attemptRevision);
@@ -3953,6 +4014,23 @@ class AuthStateManager extends _$AuthStateManager {
       );
     }
 
+    // An Open WebUI 0.14.2 session this app keeps is renewed: its saved
+    // access token is the one refused, or about to expire.
+    if (authType == AuthTypes.openWebUiSession) {
+      try {
+        return await _commitRenewedOpenWebUiSession(
+          storage: storage,
+          ownership: ownership,
+          api: tempApi,
+          saved: savedCredentials,
+          canCommit: canCommit,
+          claimCommit: claimCommit,
+        );
+      } finally {
+        tempApi.dispose();
+      }
+    }
+
     // Handle JWT token-based authentication (includes legacy prefixes)
     // LDAP now also stores JWT tokens for re-auth (not raw passwords)
     final usesSavedJwt =
@@ -3964,10 +4042,16 @@ class AuthStateManager extends _$AuthStateManager {
         authType == 'ldap';
 
     final ({String token, User user}) result;
+    OpenWebUiRenewal? native;
     try {
       result = usesSavedJwt
           ? await _authenticateSavedJwt(tempApi, password)
           : await _authenticateSavedCredentials(tempApi, username, password);
+      // A saved password on a server upgraded to 0.14.2 signs in this once:
+      // the session it opens replaces the password, which is not kept.
+      if (!usesSavedJwt) {
+        native = await _openNativeSession(tempApi, result.token, result.user);
+      }
     } finally {
       tempApi.dispose();
     }
@@ -3975,9 +4059,13 @@ class AuthStateManager extends _$AuthStateManager {
     return _commitSilentLoginResult(
       storage: storage,
       ownership: ownership,
-      token: result.token,
+      token: native?.token ?? result.token,
       user: result.user,
       expectedSavedCredentials: savedCredentials,
+      rememberedCredentials: native?.session.credentials(
+        serverId: ownership.serverConfig.id,
+        username: username,
+      ),
       canCommit: canCommit,
       claimCommit: claimCommit,
     );
@@ -4217,6 +4305,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
       _acceptFreshlyIssuedServerToken(token, source: 'two-step');
       final user = await _validateIssuedToken(api, token);
+      final native = await _openNativeSession(api, token, user);
       if (_authAttemptSuperseded(attemptRevision)) {
         _resolveAbortedAuthAttempt(attemptRevision);
         return false;
@@ -4225,13 +4314,18 @@ class AuthStateManager extends _$AuthStateManager {
       final committed = await _commitValidatedExistingServerSession(
         storage: storage,
         ownership: ownership,
-        token: token,
+        token: native?.token ?? token,
         user: user,
         attemptRevision: attemptRevision,
-        rememberedCredentials: pending.rememberedCredentials(
-          serverId: ownership.serverConfig.id,
-          token: token,
-        ),
+        rememberedCredentials:
+            native?.session.credentials(
+              serverId: ownership.serverConfig.id,
+              username: user.email,
+            ) ??
+            pending.rememberedCredentials(
+              serverId: ownership.serverConfig.id,
+              token: token,
+            ),
         browserSession: pending.browserSession(owuiUserId: user.id),
       );
       if (!committed) {
@@ -4293,6 +4387,16 @@ class AuthStateManager extends _$AuthStateManager {
       return false;
     }
     final retained = _retainedSessionToken(token);
+    // A saved sign-in kept as it is, holding the token (a saved JWT), is
+    // written with the token kept instead, its browser session with it.
+    if (rememberedCredentials == null &&
+        retained != token &&
+        expectedSavedCredentials?['password'] == token) {
+      rememberedCredentials = expectedSavedCredentials;
+      if (expectedSavedCredentials?['authType'] == AuthTypes.ssoBrowser) {
+        browserSession ??= BrowserSessionCommit.keep;
+      }
+    }
     rememberedCredentials = _rememberingRetained(
       rememberedCredentials,
       token: token,
@@ -4320,10 +4424,19 @@ class AuthStateManager extends _$AuthStateManager {
         attemptRevision: commitRevision,
         candidateToken: token,
         publish: () {
+          // A renewal of the session in use (a 0.14.2 token naming it) keeps
+          // the client, which takes the token in place: a rebuild would end
+          // the requests under way, a streamed reply among them.
+          final renewal =
+              _current.isAuthenticated &&
+              openWebUiSessionKey(token) != token &&
+              sameOpenWebUiSession(_current.token, token);
           _setIncompleteLogoutFenceInMemory(false);
           _updateApiServiceToken(token);
-          ref.invalidate(activeServerProvider);
-          ref.invalidate(apiServiceProvider);
+          if (!renewal) {
+            ref.invalidate(activeServerProvider);
+            ref.invalidate(apiServiceProvider);
+          }
           if (_authAttemptSuperseded(commitRevision)) {
             throw StateError(
               'Authentication attempt was superseded during publication.',
@@ -4425,6 +4538,13 @@ class AuthStateManager extends _$AuthStateManager {
     if (isBrowserSignInEnded) {
       errorMessage = browserFailure!.renewalErrorMessage;
     }
+    // Open WebUI ended the session this app renews: signed out, for good.
+    final sessionEnd = error is OpenWebUiSessionEnded ? error.reason : null;
+    if (sessionEnd != null) {
+      errorMessage = sessionEnd == OpenWebUiSessionEndReason.disabled
+          ? openWebUiAppSessionsDisabledMessage
+          : openWebUiSessionEndedMessage;
+    }
 
     // Don't clear credentials on connection errors - only clear on actual auth failures
     // Check if this is a genuine auth failure vs network issue
@@ -4466,7 +4586,8 @@ class AuthStateManager extends _$AuthStateManager {
                 errorText.contains('authentication failed'))) ||
         isInvalidSavedToken ||
         isUnfinishedSignIn ||
-        isBrowserSignInEnded) {
+        isBrowserSignInEnded ||
+        sessionEnd != null) {
       // A confirmed auth failure means the saved secret is bad: clear it so it
       // isn't retried on every cold start (the background bootstrap path turns a
       // bare `false` into a generic unauthenticated state otherwise). Only bail
@@ -4641,7 +4762,9 @@ class AuthStateManager extends _$AuthStateManager {
     int? claimRevision;
     try {
       final storage = ref.read(optimizedStorageServiceProvider);
-      final saved = await _savedBrowserSignIn(storage);
+      final saved =
+          await _savedBrowserSignIn(storage) ??
+          (rejected ? await _savedPasswordForUpgrade(storage, token) : null);
       if (!ref.mounted ||
           _current.token != token ||
           _authAttemptRevision != startRevision) {
@@ -4680,9 +4803,15 @@ class AuthStateManager extends _$AuthStateManager {
           );
         } catch (error) {
           _logAuthenticationFailure(
-            'browser-session-early-renewal-failed',
+            'session-early-renewal-failed',
             error,
           );
+          // Open WebUI ended the session (revoked, signed out elsewhere):
+          // answered as a refusal is, once this ends.
+          if (error is OpenWebUiSessionEnded &&
+              _renewingRejectedToken == token) {
+            _renewingTokenRefused = true;
+          }
         } finally {
           final claimed = claimRevision;
           if (claimed != null && _current.token == token) {
@@ -4737,12 +4866,14 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Whether the active account's saved sign-in is a browser sign-in with a
-  /// session to renew it with. False when either cannot be read.
+  /// session to renew it with, or an Open WebUI session this app renews.
+  /// False when either cannot be read.
   Future<bool> _canRenewBrowserSignIn() async {
     final storage = ref.read(optimizedStorageServiceProvider);
     final saved = await _savedBrowserSignIn(storage);
     final accountId = saved?['serverId'];
     if (accountId == null || accountId.isEmpty) return false;
+    if (saved?['authType'] == AuthTypes.openWebUiSession) return true;
     try {
       return await storage.browserSignInSessionFor(accountId) != null;
     } catch (error) {
@@ -4751,14 +4882,18 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
-  /// The active account's saved sign-in when it is a browser sign-in, or
-  /// null, also when it cannot be read.
+  /// The active account's saved sign-in when it renews a session without
+  /// the user (a browser sign-in, or an Open WebUI session this app keeps),
+  /// or null, also when it cannot be read.
   Future<Map<String, String>?> _savedBrowserSignIn(
     OptimizedStorageService storage,
   ) async {
     try {
       final saved = await storage.getSavedCredentialsStrict();
-      return saved?['authType'] == AuthTypes.ssoBrowser ? saved : null;
+      return switch (saved?['authType']) {
+        AuthTypes.ssoBrowser || AuthTypes.openWebUiSession => saved,
+        _ => null,
+      };
     } catch (error) {
       _logAuthenticationFailure('saved-sign-in-read-failed', error);
       return null;
@@ -5173,344 +5308,6 @@ class AuthStateManager extends _$AuthStateManager {
     if (accountId != null && signedOut) notifyHostSignedOut(ref, accountId);
   }
 
-  /// Signs [accountId]'s session out: off this device first, then at its
-  /// server.
-  ///
-  /// What the server needs (the client's config, with its custom headers,
-  /// proxy cookie and client certificate, and the token) is captured before
-  /// anything is awaited. Storage then takes the session off the device in
-  /// one hold of the lock every change of the account in use takes, wherever
-  /// a switch, an add, a merge or a park has put it by then, and nothing of
-  /// any other account (see [OptimizedStorageService.signOutSession]). Only
-  /// then is the server asked to end it, once, from what was captured: its
-  /// answer, or none, changes nothing on the device. The state is published
-  /// signed out after that answer, as it always was.
-  ///
-  /// Returns false when nothing of the account was signed out here: it
-  /// yielded to a newer sign-in, as a sign-out always has, or the account
-  /// signed in again since and that session owns auth.
-  Future<bool> _signOutSession(String? accountId) async {
-    final logoutApi = ref.read(apiServiceProvider);
-    final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
-    var serverConfig = logoutApi?.serverConfig;
-    final clientToken = logoutApi?.authToken;
-    var token = clientToken;
-    final storage = ref.read(optimizedStorageServiceProvider);
-    final fence = ref.read(incompleteLogoutFenceProvider.notifier);
-    // The bearer is being ended from here on, before anything is awaited: a
-    // sign-in that commits it again meanwhile (a server that issues the same
-    // token) is refused at publication, and is never a newer session that
-    // keeps this one stored.
-    _rememberRemotelyRevokedToken(token);
-    _dropRetryableBrowserGrant();
-    final attemptRevision = _beginAuthAttempt();
-    _update(
-      (current) =>
-          current.copyWith(status: AuthStatus.loading, isLoading: true),
-    );
-    // Queued before any newer auth route can construct a WebView: entry
-    // points serialize behind it. A host without a WebView has nothing to
-    // purge: cleared.
-    final cookieJar = ref.read(cookieJarProvider);
-    final webViewDataClear = cookieJar.clearAll().then(
-      (cleared) => cleared || !cookieJar.isSupported,
-    );
-    // Awaited in the hold, unless the sign-out yields first: its failure is
-    // then the newer sign-in's to meet, never unhandled.
-    webViewDataClear.ignore();
-    // Renewals of the account wait until it is cleared: a renewal running
-    // has rotated its refresh token, and the clear must take the rotated one
-    // for it to be revoked.
-    final renewalsHeld = accountId == null
-        ? null
-        : _holdBrowserRenewals([accountId]);
-    // Waited on below, after other waits: a hold that fails meanwhile is
-    // handled there, not reported as unhandled.
-    renewalsHeld?.ignore();
-    // The session's server, read before anything else is awaited: a merge
-    // meanwhile can remove the account, not where its session is held.
-    String? serverId;
-    if (accountId != null) {
-      try {
-        serverId = (await storage.getOpenWebUiRegistryStrict())
-            .account(accountId)
-            ?.serverId;
-      } catch (error) {
-        _logAuthenticationFailure('sign-out-server-read-failed', error);
-      }
-      // With no client to read them from (the server reloading, or a switch
-      // that took the token off it), the account's config and saved token
-      // come from storage: the server request needs a destination, and the
-      // clear the token it began with. A read that fails leaves them unknown.
-      if (token == null || token.isEmpty || serverConfig == null) {
-        try {
-          final saved = await storage.savedSessionFor(accountId);
-          serverConfig ??= saved.config;
-          if (token == null || token.isEmpty) {
-            token = saved.token;
-            _rememberRemotelyRevokedToken(token);
-          }
-        } catch (error) {
-          _logAuthenticationFailure('sign-out-session-read-failed', error);
-        }
-      }
-    }
-
-    // Nothing before the clear can keep it from running: each wait here is
-    // guarded on its own.
-    try {
-      // While the session is still stored: the push subscription is removed
-      // from its server with the account's own token. Bounded.
-      final pushHook = ref.read(pushSignOutHookProvider);
-      if (serverConfig != null && pushHook.inUse) {
-        await pushHook.beforeOpenWebUiSignOut(serverConfig.id);
-      }
-    } catch (error) {
-      _logAuthenticationFailure('push-sign-out-failed', error);
-    }
-    try {
-      await renewalsHeld;
-    } catch (error) {
-      _logAuthenticationFailure('browser-renewal-hold-failed', error);
-    }
-    // As a sign-out always has: a sign-in begun meanwhile is given a moment
-    // to commit (bounded), so the hold below yields to it instead of clearing
-    // what it has staged.
-    await _waitForNewerAuthAttemptToSettle(
-      attemptRevision,
-      remotelyRevokedToken: token,
-    );
-    SignOutSessionResult cleared;
-    var yielded = false;
-    try {
-      cleared = await storage.signOutSession(
-        accountId: accountId,
-        serverId: serverId,
-        token: token,
-        // Asked once, as the hold begins: yielding, nothing here is
-        // touched, as a sign-out always yielded.
-        newerSessionCommitted: () =>
-            yielded = _newerCommittedSessionOwnsAuthData(
-              attemptRevision,
-              remotelyRevokedToken: token,
-            ),
-        markIncomplete: () => fence.persist(true, publishState: false),
-        retireMarker: () => fence.persist(false, publishState: false),
-        markerFound: _incompleteSignOutMarkerStored,
-        webViewPurge: webViewDataClear,
-      );
-    } catch (error) {
-      // Storage could not say what it cleared. Fail safe, as a sign-out
-      // always has: the marker kept, so a refresh or the next start clears
-      // every saved sign-in rather than restoring this one.
-      cleared = (inUse: true, token: null, error: error);
-      try {
-        await fence.persist(true, publishState: false);
-      } catch (persistError) {
-        _logAuthenticationFailure('logout-fence-persist-failed', persistError);
-      }
-    } finally {
-      if (renewalsHeld != null) {
-        unawaited(
-          renewalsHeld.then(
-            (release) => release(),
-            onError: (Object _, StackTrace _) {},
-          ),
-        );
-      }
-    }
-
-    // Only now is the server asked to end the session: once, never again.
-    // The live client makes the call while it still holds the session it
-    // held when this began, as it always has: bound to that session, it never
-    // ends a newer one (with no bearer, its interceptor refuses the request
-    // before sending it, as it always did). A move of the account in use
-    // closes that client, and a closed client sends nothing; then the token
-    // (read from storage as the sign-out began, or found by the clear, when
-    // there was no client or a switch had taken it off the client) goes
-    // through a client of its own built from that config: that one request,
-    // with that session's proxy cookie. Without a bearer there is nothing it
-    // could send.
-    // The newest token of the session storage cleared (renewed since the
-    // sign-out began, perhaps): it ends the session at the server.
-    final ended = token != null && token.isNotEmpty
-        ? latestOfSession(token, cleared.token)
-        : cleared.token;
-    final liveClientClosed = logoutApi?.isDisposed ?? false;
-    if (logoutApi != null &&
-        !liveClientClosed &&
-        logoutAuthSnapshot != null &&
-        logoutApi.authSnapshotIsCurrent(logoutAuthSnapshot) &&
-        (ended == null || sameOpenWebUiSession(ended, clientToken))) {
-      _rememberRemotelyRevokedToken(ended);
-      try {
-        await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
-      } catch (error) {
-        _logAuthenticationFailure('server-logout-failed', error);
-      }
-    } else if (ended != null && serverConfig != null) {
-      await _endSignedOutSessionAtServer(config: serverConfig, token: ended);
-    }
-    // Memory holds the session this ended only with its token on its
-    // server: another server's account can hold the same token string. The
-    // saved servers are read first; the account in use and the bearer are
-    // read at the moment of each decision, nothing awaited in between.
-    var registry = await _registryForSignOut(storage);
-    bool holdsEnded(String? bearer) =>
-        ended != null &&
-        sameOpenWebUiSession(bearer, ended) &&
-        _accountInUseIsOnServer(registry, serverId);
-
-    Object? revokedCopyError;
-    // The attempt that committed a renewal of the session this ended, which
-    // a 0.14.2 token names: never a sign-in, so this sign-out's own.
-    int? renewedAt;
-    if (ref.mounted &&
-        _newerCommittedSessionReusesRevokedToken(attemptRevision, ended) &&
-        holdsEnded(_current.token)) {
-      if (openWebUiSessionKey(ended) != ended) renewedAt = _authAttemptRevision;
-      // A server that issues the same token again may have handed it to a
-      // sign-in that committed meanwhile: the server has just ended it, so
-      // it goes from storage as well as from memory.
-      _sanitizeRevokedCommittedSession(ended);
-      try {
-        final again = await storage.signOutSession(
-          accountId: accountId,
-          serverId: serverId,
-          token: ended,
-          newerSessionCommitted: () => false,
-          byIdIfNotFound: false,
-          markIncomplete: () => fence.persist(true, publishState: false),
-          retireMarker: () => fence.persist(false, publishState: false),
-          markerFound: _incompleteSignOutMarkerStored,
-        );
-        revokedCopyError = again.error;
-      } catch (error) {
-        revokedCopyError = error;
-        try {
-          await fence.persist(true, publishState: false);
-        } catch (_) {}
-      }
-      if (revokedCopyError != null) {
-        _logAuthenticationFailure(
-          'revoked-session-clear-failed',
-          revokedCopyError,
-        );
-      }
-    }
-
-    final complete = cleared.error == null && revokedCopyError == null;
-    if (cleared.error case final error?) {
-      _logAuthenticationFailure('logout-clear-incomplete', error);
-    }
-
-    registry = await _registryForSignOut(storage);
-    final newerOwns = _newerCommittedSessionOwnsAuthData(
-      attemptRevision,
-      remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
-    );
-    final superseded =
-        _authAttemptSuperseded(attemptRevision) &&
-        _authAttemptRevision != renewedAt;
-    if (!ref.mounted) {
-      // Nothing left to publish to.
-    } else if (newerOwns) {
-      // A sign-in since owns auth: its state and its client are its own.
-      // What this sign-out left undone, the marker holds.
-    } else if (!complete &&
-        (!superseded ||
-            _incompleteSignOutMarkerStored())) {
-      // As a sign-out that could not finish always has ended: signed out,
-      // the marker kept for the crash recovery, and told so. One a later
-      // attempt has superseded whose marker is gone (a later sign-out or
-      // refresh finished what it left) shows nothing over that; the live
-      // client is still dealt with below.
-      _publishTokenlessLogout(
-        durableAuthDataCleared: false,
-        error: 'Sign out did not finish. Please try again.',
-      );
-    } else if (!superseded && !cleared.inUse) {
-      // Another account was in use by then (a switch already under way when
-      // the sign-out began): show it as storage holds it.
-      await refresh();
-    } else if (!superseded) {
-      // Storage cleared the marker with the session; the live fence an
-      // earlier failure set is released with it, as a sign-out always did.
-      _publishTokenlessLogout(durableAuthDataCleared: true, markerRetired: true);
-    } else if ((cleared.inUse &&
-            identical(ref.read(apiServiceProvider), logoutApi)) ||
-        holdsEnded(_current.token) ||
-        holdsEnded(ref.read(apiAuthTokenMirrorProvider))) {
-      // A newer attempt that has not committed (one that failed, a switch
-      // back to this account, a client rebuilt for another route) keeps its
-      // state; memory still carries the session just cleared, in the client
-      // it began with or in whichever client now holds its token, until it
-      // is rebuilt. Another account's client holds neither.
-      _lastTransactionalSessionRevision = null;
-      _cacheManager.clearAuthCache();
-      _update(
-        (current) => current.copyWith(
-          status: current.isAuthenticated
-              ? AuthStatus.tokenExpired
-              : current.status == AuthStatus.loading ||
-                    current.status == AuthStatus.initial
-              ? AuthStatus.unauthenticated
-              : current.status,
-          error: current.isAuthenticated
-              ? 'Session expired - please sign in again'
-              : current.error,
-          clearToken: true,
-          clearUser: true,
-          isLoading: false,
-        ),
-      );
-      _updateApiServiceToken(null);
-      logoutApi?.setCookieCustomHeaderSuppressed(true);
-      ref.invalidate(serverConfigsProvider);
-      ref.invalidate(activeServerProvider);
-      ref.invalidate(apiServiceProvider);
-    }
-
-    // Signed out here, unless the sign-out yielded (nothing of it was
-    // cleared, as a sign-out always yielded) or the account has signed in
-    // again since and that session owns auth now: what the host shows for it
-    // is the new session's. Read now, as the caller tells the host at once.
-    final signedInAgain =
-        ref.mounted &&
-        _newerCommittedSessionOwnsAuthData(
-          attemptRevision,
-          remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
-        ) &&
-        PreferencesStore.getString(PreferenceKeys.activeServerId) == accountId;
-    return !yielded && !signedInAgain;
-  }
-
-  /// The saved servers, for telling which server the account in use is on;
-  /// null when they could not be read.
-  Future<OpenWebUiRegistry?> _registryForSignOut(
-    OptimizedStorageService storage,
-  ) async {
-    try {
-      return await storage.getOpenWebUiRegistryStrict();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Whether the account in use now is on [serverId], the signed-out
-  /// session's server, by [registry]. Unknown counts as on it: no server or
-  /// registry, no account in use, or an account the registry does not know.
-  /// One added since it was read cannot hold the signed-out token: a sign-in
-  /// committing that token is refused while the sign-out runs.
-  bool _accountInUseIsOnServer(OpenWebUiRegistry? registry, String? serverId) {
-    if (serverId == null || registry == null) return true;
-    final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
-    if (active == null || active.isEmpty) return true;
-    final inUse = registry.account(active)?.serverId;
-    return inUse == null || inUse == serverId;
-  }
-
-
   /// The marker of a sign-out that could not finish, as stored.
   static bool _incompleteSignOutMarkerStored() =>
       PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
@@ -5570,6 +5367,11 @@ class AuthStateManager extends _$AuthStateManager {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
     final logoutToken = logoutApi?.authToken;
+    // The session this ends, held across every wait below (see
+    // [_EndingSession]); with no client, the account's own from storage.
+    final ending = _EndingSession(logoutToken);
+    final wipedAccountId = _accountLeftByPlainLogout();
+    var wipedConfig = logoutApi?.serverConfig;
     // Signing out of every account revokes every browser sign-in session
     // itself.
     _dropRetryableBrowserGrant();
@@ -5601,12 +5403,26 @@ class AuthStateManager extends _$AuthStateManager {
     // The token whose session this ends, for telling a sign-in since from
     // it: once the server may have been told to end it, and a 0.14.2 token
     // at once, as a commit of its session is a renewal of it, never a
-    // sign-in. The attempt that committed such a renewal is this one's own.
-    String? endedSession() =>
-        remoteLogoutAttempted || openWebUiSessionKey(logoutToken) != logoutToken
-        ? logoutToken
-        : null;
-    int? renewedAt;
+    // sign-in.
+    String? endedSession() {
+      final newest = ending.newest;
+      return remoteLogoutAttempted ||
+              (newest != null && openWebUiSessionKey(newest) != newest)
+          ? newest
+          : null;
+    }
+
+    // The server is told once, with the session's newest token, when the
+    // live client did not tell it (none, or the wipe went on without it).
+    var serverTold = false;
+    Future<void> tellServerOnce() async {
+      final token = ending.newest;
+      final config = wipedConfig;
+      if (remoteLogoutAttempted || serverTold) return;
+      if (token == null || config == null) return;
+      serverTold = true;
+      await _endSignedOutSessionAtServer(config: config, token: token);
+    }
 
     Future<bool> clearAuthDataForCurrentOwnership() async {
       final storage = ref.read(optimizedStorageServiceProvider);
@@ -5702,9 +5518,7 @@ class AuthStateManager extends _$AuthStateManager {
           return true;
         }
         final resurrectedRevision = _authAttemptRevision;
-        if (openWebUiSessionKey(revokedToken) != revokedToken) {
-          renewedAt = resurrectedRevision;
-        }
+        ending.renewedAt(resurrectedRevision, _current.token);
         _sanitizeRevokedCommittedSession(revokedToken);
         if (revokedCommitRevisionBeforeClear == resurrectedRevision) {
           // This exact transaction was already present when the locked clear
@@ -5719,6 +5533,19 @@ class AuthStateManager extends _$AuthStateManager {
     }
 
     try {
+      // With no client (the server reloading), the session wiped is the
+      // account's own in storage: ended at its server too.
+      if (ending.newest == null && wipedAccountId != null) {
+        try {
+          final saved = await ref
+              .read(optimizedStorageServiceProvider)
+              .savedSessionFor(wipedAccountId);
+          wipedConfig ??= saved.config;
+          ending.observe(saved.token);
+        } catch (error) {
+          _logAuthenticationFailure('wipe-session-read-failed', error);
+        }
+      }
       // Fence restoration durably before the remote request. The live client
       // keeps its credentials long enough to call the server logout endpoint,
       // but a process death from this point onward restarts signed out.
@@ -5748,7 +5575,9 @@ class AuthStateManager extends _$AuthStateManager {
               _recentlyRevokedTokens.removeAt(0);
             }
           }
-          await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
+          await logoutApi
+              .logout(authSnapshot: logoutAuthSnapshot)
+              .timeout(_signOutServerLimit);
         } catch (e) {
           _logAuthenticationFailure('server-logout-failed', e);
         }
@@ -5759,6 +5588,7 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Logout cleanup yielded to a committed newer session');
         return FullAppDataClearOutcome.ownershipYielded;
       }
+      await tellServerOnce();
 
       DebugLogger.auth(
         keepServerDetails
@@ -5782,6 +5612,7 @@ class AuthStateManager extends _$AuthStateManager {
             );
             return FullAppDataClearOutcome.ownershipYielded;
           }
+          await tellServerOnce();
         } catch (clearError) {
           _logAuthenticationFailure('logout-clear-failed', clearError);
           terminalFailure = clearError;
@@ -5814,6 +5645,20 @@ class AuthStateManager extends _$AuthStateManager {
           data: {'errorType': e.runtimeType.toString()},
         );
       }
+      // The session wiped, committed again while that was waited for (a
+      // renewal of it): cleared as the wipe's own.
+      if (durableAuthDataCleared &&
+          ref.mounted &&
+          _newerCommittedSessionReusesRevokedToken(
+            attemptRevision,
+            endedSession(),
+          )) {
+        try {
+          durableAuthDataCleared = await clearAuthDataForCurrentOwnership();
+        } catch (error) {
+          terminalFailure ??= error;
+        }
+      }
 
       // A changed safety epoch alone does not supersede this logout. Logout is
       // the operation that can resolve an uncertain older session by clearing
@@ -5822,12 +5667,16 @@ class AuthStateManager extends _$AuthStateManager {
       final superseded =
           !ref.mounted ||
           (_authAttemptRevision != attemptRevision &&
-              _authAttemptRevision != renewedAt);
-      final newerCommitted = _newerCommittedSessionOwnsAuthData(
-        attemptRevision,
-        remotelyRevokedToken: endedSession(),
-      );
-      if (newerCommitted) {
+              !ending.renewedIn(_authAttemptRevision));
+      final newerCommitted =
+          ref.mounted &&
+          _newerCommittedSessionOwnsAuthData(
+            attemptRevision,
+            remotelyRevokedToken: endedSession(),
+          );
+      if (!ref.mounted) {
+        // The process ended while the wipe waited: nothing to publish to.
+      } else if (newerCommitted) {
         finalizationYieldedOwnership = true;
         DebugLogger.auth('Logout finalization yielded to a newer auth attempt');
       } else if (superseded) {
@@ -6130,7 +5979,7 @@ class AuthStateManager extends _$AuthStateManager {
       throw StateError('Authentication attempt was superseded before publish.');
     }
     try {
-      if (_recentlyRevokedTokens.contains(candidateToken)) {
+      if (_endedSession(candidateToken)) {
         throw StateError(
           'Authentication token was revoked before session publication.',
         );

@@ -16,7 +16,9 @@ mixin _AuthApi on _ApiServiceBase {
   void setAuthCallbacks({
     void Function(AuthFailureKind kind)? onAuthTokenInvalid,
     Future<void> Function()? onTokenInvalidated,
+    Future<String?> Function(String staleToken)? renewSession,
   }) {
+    if (renewSession != null) _authInterceptor.renewSession = renewSession;
     if (onAuthTokenInvalid != null) {
       this.onAuthTokenInvalid = onAuthTokenInvalid;
       _authInterceptor.onAuthTokenInvalid = onAuthTokenInvalid;
@@ -56,6 +58,60 @@ mixin _AuthApi on _ApiServiceBase {
     await _dio.post(
       '/api/v1/auths/signout',
       options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+  }
+
+  /// Open WebUI 0.14.2's renewable session for this app
+  /// (`POST /api/v1/auths/sessions`), made with [signInToken], the token a
+  /// sign-in just returned: the server asks for a sign-in at most minutes
+  /// old. [name] is what the server lists the session as.
+  Future<Map<String, dynamic>> createAuthSession({
+    required String name,
+    required String signInToken,
+  }) async {
+    final response = await _dio.post(
+      '/api/v1/auths/sessions',
+      data: {'name': name},
+      options: Options(
+        extra: {
+          'suppressAuthFailureNotification': true,
+          ApiAuthInterceptor.candidateAuthTokenExtraKey: signInToken,
+        },
+      ),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Rotates a session's [refreshToken] (`POST /api/v1/auths/sessions/refresh`).
+  /// Sent again with the same [requestId] after an answer that never came,
+  /// it gets that rotation back instead of reading as a replay, which would
+  /// end the session.
+  Future<Map<String, dynamic>> refreshAuthSession({
+    required String refreshToken,
+    required String requestId,
+  }) async {
+    final response = await _dio.post(
+      '/api/v1/auths/sessions/refresh',
+      data: {'refresh_token': refreshToken, 'request_id': requestId},
+      options: Options(extra: const {'suppressAuthFailureNotification': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Ends the session [sessionId] on the server
+  /// (`DELETE /api/v1/auths/sessions/{id}`), asked with [bearer].
+  Future<void> revokeAuthSession(
+    String sessionId, {
+    required String bearer,
+  }) async {
+    await _dio.delete(
+      '/api/v1/auths/sessions/${Uri.encodeComponent(sessionId)}',
+      options: Options(
+        extra: {
+          'suppressAuthFailureNotification': true,
+          ApiAuthInterceptor.candidateAuthTokenExtraKey: bearer,
+        },
+      ),
     );
   }
 

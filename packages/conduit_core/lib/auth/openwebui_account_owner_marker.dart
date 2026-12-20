@@ -142,6 +142,26 @@ bool openWebUiAccountOwnerMarkerMatches({
       _fingerprints(marker, token);
 }
 
+/// What Hermes keeps an account's continuation proof under: the session's
+/// digest when the token names one (Open WebUI 0.14.2), which a renewal
+/// keeps, else the token's own. A purge revokes both
+/// ([openWebUiAccountOwnerProofKeys]).
+String openWebUiAccountOwnerProofKey(OpenWebUiAccountOwnerMarker marker) =>
+    marker.sessionFingerprint ?? marker.tokenFingerprint;
+
+/// Every key Hermes may have kept [marker]'s owner's proof under.
+Set<String> openWebUiAccountOwnerProofKeys(
+  OpenWebUiAccountOwnerMarker marker,
+) => {openWebUiAccountOwnerProofKey(marker), marker.tokenFingerprint};
+
+/// Whether [marker] holds [token]'s own digest, the one builds before
+/// 0.14.2's sessions check; a marker that matches [token] only by its
+/// session (a renewal whose marker refresh did not finish) does not.
+bool openWebUiAccountOwnerMarkerHoldsToken({
+  required OpenWebUiAccountOwnerMarker? marker,
+  required String token,
+}) => marker != null && marker.tokenFingerprint == _digest(token);
+
 bool openWebUiAccountOwnerMarkerMatchesToken({
   required OpenWebUiAccountOwnerMarker? marker,
   required String token,

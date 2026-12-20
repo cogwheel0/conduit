@@ -505,8 +505,13 @@ final class AuthService {
       };
 
   static String _signInFailureCode(SignInFailure failure) => switch (failure) {
-    SignInFailure.browserSignInSessionExpired =>
+    SignInFailure.browserSignInSessionExpired ||
+    SignInFailure.openWebUiSessionEnded =>
       ConduitErrorCodes.sessionExpired,
+    // The Mac's own words for it come with the device sign-in's protocol;
+    // until then its reason rides in the error's args.
+    SignInFailure.openWebUiAppSessionsDisabled =>
+      ConduitErrorCodes.signInFailed,
     SignInFailure.twoStepRequired => ConduitErrorCodes.twoStepRequired,
     SignInFailure.twoStepSessionRejected => ConduitErrorCodes.twoStepExpired,
     SignInFailure.accountPendingApproval => ConduitErrorCodes.pendingApproval,
@@ -928,8 +933,11 @@ final class AuthService {
 
   static String? _errorCodeFor(AuthState state) => switch (state.status) {
     AuthStatus.credentialError
-        when classifySignInFailure(state.error ?? '') ==
-            SignInFailure.browserSignInSessionExpired =>
+        when switch (classifySignInFailure(state.error ?? '')) {
+          SignInFailure.browserSignInSessionExpired ||
+          SignInFailure.openWebUiSessionEnded => true,
+          _ => false,
+        } =>
       ConduitErrorCodes.sessionExpired,
     AuthStatus.credentialError => ConduitErrorCodes.invalidCredentials,
     AuthStatus.tokenExpired => ConduitErrorCodes.sessionExpired,

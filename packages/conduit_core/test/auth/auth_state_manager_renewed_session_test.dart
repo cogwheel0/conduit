@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/proxy_renewal.dart';
+import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -34,28 +38,31 @@ void main() {
     PreferencesStore.debugReset();
   });
 
-  test('a renewal of A\'s session committed while the sign-out waits for '
-      'renewals is still A signing out: every token of it goes, the server '
-      'is told with the newest, and A ends signed out', () async {
+  /// What a renewal of A's session commits, the way any commit does.
+  Future<bool> commitRenewal(SignOutProcess process) => process.auth
+      .commitPrevalidatedProxySession(
+        serverConfig: serverA,
+        token: renewed,
+        user: userOf(renewed)!,
+      )
+      .then((committed) => committed, onError: (Object _) => false);
+
+  test('a later token of A\'s session committed while the sign-out runs is '
+      'refused: every token of it goes, the server is told, and A ends '
+      'signed out', () async {
     await device.twoAccounts(a: began);
     final process = await device.start();
     final renewal = device.holdNextRenewalHold();
 
     final signingOut = process.auth.logout();
     await renewal.reached.future;
-    check(
-      await process.auth.commitPrevalidatedProxySession(
-        serverConfig: serverA,
-        token: renewed,
-        user: userOf(renewed)!,
-      ),
-    ).isTrue();
+    check(await commitRenewal(process)).isFalse();
     renewal.release.complete();
     await device.server.asked.future;
     device.server.answer.complete();
     await signingOut;
 
-    check(device.server.endedTokens).deepEquals([renewed]);
+    check(device.server.endedTokens).deepEquals([began]);
     await device.checkSignedOut('a', began);
     await device.checkSignedOut('a', renewed);
     await device.checkKept('b', tokenB);
@@ -66,43 +73,116 @@ void main() {
     check(device.hostToldSignedOut).deepEquals(['a']);
   });
 
-  for (final serverToldFirst in [true, false]) {
-    test('a renewal of A\'s session committed while the app\'s data is wiped '
-        '${serverToldFirst ? 'after the server was told' : 'before the '
-                  'server could be told (the marker unwritten)'} is still '
-        'the session being wiped: the wipe goes on, and A ends signed '
-        'out', () async {
-      final preferences = _FenceWriteFailsOnce(fails: !serverToldFirst);
-      PreferencesStore.debugOverride(preferences);
-      await device.twoAccounts(a: began);
-      final process = await device.start();
+  test('a later token of A\'s session committed while the app\'s data is '
+      'wiped, after the server was told, is refused: the wipe goes on, and '
+      'A ends signed out', () async {
+    await device.twoAccounts(a: began);
+    final process = await device.start();
 
-      final clearing = process.auth.logoutAndClearAppData(
-        keepServerDetails: false,
-        beforeClear: () async {
-          check(
-            await process.auth.commitPrevalidatedProxySession(
-              serverConfig: serverA,
-              token: renewed,
-              user: userOf(renewed)!,
-            ),
-          ).isTrue();
-        },
-      );
-      if (serverToldFirst) {
-        await device.server.asked.future;
-        device.server.answer.complete();
-      }
+    bool? committed;
+    final clearing = process.auth.logoutAndClearAppData(
+      keepServerDetails: false,
+      beforeClear: () async => committed ??= await commitRenewal(process),
+    );
+    await device.server.asked.future;
+    device.server.answer.complete();
 
-      check(await clearing).equals(FullAppDataClearOutcome.cleared);
-      check(device.server.endedTokens).deepEquals([?serverToldFirst ? began : null]);
-      final stored = await device.secure.readAll();
-      check(stored.values).not((it) => it.contains(renewed));
-      final after = await process.settled();
-      check(after.token).isNull();
-      check(after.status).equals(AuthStatus.unauthenticated);
+    check(await clearing).equals(FullAppDataClearOutcome.cleared);
+    check(committed).equals(false);
+    check(device.server.endedTokens).deepEquals([began]);
+    final stored = (await device.secure.readAll()).values;
+    check(stored.contains(renewed) || stored.contains(began)).isFalse();
+    final after = await process.settled();
+    check(after.token).isNull();
+    check(after.status).equals(AuthStatus.unauthenticated);
+  });
+
+  test('a later token of A\'s session committed while the app\'s data is '
+      'wiped before the server could be told (the marker unwritten) is the '
+      'session being wiped: the wipe goes on, and the server is still told, '
+      'with that token', () async {
+    PreferencesStore.debugOverride(_FenceWriteFailsOnce());
+    await device.twoAccounts(a: began);
+    final process = await device.start();
+    device.server.answer.complete();
+
+    bool? committed;
+    final clearing = process.auth.logoutAndClearAppData(
+      keepServerDetails: false,
+      beforeClear: () async => committed ??= await commitRenewal(process),
+    );
+
+    check(await clearing).equals(FullAppDataClearOutcome.cleared);
+    check(committed).equals(true);
+    check(device.server.endedTokens).deepEquals([renewed]);
+    final stored = (await device.secure.readAll()).values;
+    check(stored.contains(renewed) || stored.contains(began)).isFalse();
+    final after = await process.settled();
+    check(after.token).isNull();
+    check(after.status).equals(AuthStatus.unauthenticated);
+  });
+
+  test('a wipe that begins with no client (the server reloading) wipes A\'s '
+      'session from storage, takes a later token of it committed meanwhile '
+      'for its own, and tells the server with that token', () async {
+    await device.twoAccounts(a: began);
+    final process = await device.start();
+    device.server.answer.complete();
+    device.clientless = true;
+    process.container.invalidate(apiServiceProvider);
+
+    bool? committed;
+    final clearing = process.auth.logoutAndClearAppData(
+      keepServerDetails: false,
+      beforeClear: () async => committed ??= await commitRenewal(process),
+    );
+
+    check(await clearing).equals(FullAppDataClearOutcome.cleared);
+    check(committed).equals(true);
+    check(device.server.endedTokens).deepEquals([renewed]);
+    final stored = (await device.secure.readAll()).values;
+    check(stored.contains(renewed) || stored.contains(began)).isFalse();
+  });
+
+  test('a proxy renewal that finds the session renewed while it checked '
+      'still asks the server again, as Retry does, and the account signs '
+      'in', () async {
+    final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxied.close(force: true));
+    late SignOutProcess process;
+    proxied.listen((request) async {
+      // While the server answers who the kept session is, it renews, and
+      // the connection issue shows again, with the renewed token.
+      check(await process.auth.loginWithApiKey(renewed)).isTrue();
+      process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'id': 'user-a',
+            'email': 'a@example.test',
+            'name': 'a',
+            'role': 'user',
+          }),
+        );
+      await request.response.close();
     });
-  }
+    final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+    await device.twoAccounts(a: began, aServer: local);
+    process = await device.start();
+    process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+    check(process.current.status).equals(AuthStatus.error);
+
+    await renewProxySessionInPlace(
+      process.container,
+      activeServer: local,
+      capture: const ProxyAuthCapture(cookies: {'proxy_session': 'renewed'}),
+    );
+
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.authenticated);
+    check(after.token).equals(renewed);
+  });
 
   group('a commit of a token read before the renewal keeps the renewal in '
       'storage, the client and the auth state alike', () {
@@ -132,6 +212,7 @@ void main() {
     test('a proxy sign-in, a silent sign-in\'s commit, with it', () async {
       await device.twoAccounts(a: renewed);
       final process = await device.start();
+      final savedBefore = (await device.secure.readAll())['user_credentials_v2'];
 
       check(
         await process.auth.commitPrevalidatedProxySession(
@@ -142,12 +223,19 @@ void main() {
       ).isTrue();
 
       await checkAgree(process, saved: false);
+      // A proxy sign-in keeps no saved sign-in: the password saved before
+      // goes with it, as it always did, and holds no token either way.
+      check(savedBefore).isNotNull();
+      check((await device.secure.readAll())['user_credentials_v2']).isNull();
     });
 
-    test('a refresh that reads it from storage', () async {
+    test('a refresh that reads it from storage gives the client and the '
+        'auth state the later token, and writes nothing to storage', () async {
       await device.twoAccounts(a: renewed);
       final process = await device.start();
+      // An earlier token put back in storage behind the auth state's back.
       await device.storage.saveAuthToken(began);
+      final savedBefore = (await device.secure.readAll())['user_credentials_v2'];
 
       await process.auth.refresh();
 
@@ -155,16 +243,37 @@ void main() {
       check(process.current.token).equals(renewed);
       check(process.container.read(apiAuthTokenMirrorProvider))
           .equals(renewed);
+      check(process.container.read(apiServiceProvider)?.authToken)
+          .equals(renewed);
+      // A refresh reads storage and writes nothing: the token it found
+      // stays, and the saved sign-in with it.
+      final stored = await device.secure.readAll();
+      check(stored['auth_token_v2']).equals(began);
+      check(stored['user_credentials_v2']).equals(savedBefore);
+    });
+
+    test('a commit rolled back after it was shown puts the earlier token back '
+        'everywhere: storage, the client and the auth state', () async {
+      await device.twoAccounts(a: began);
+      final process = await device.start();
+      device.commitFailsAfterShown = true;
+
+      await check(process.auth.loginWithApiKey(renewed)).throws<Object>();
+
+      await process.settled();
+      check(process.current.token).equals(began);
+      check(process.container.read(apiAuthTokenMirrorProvider)).equals(began);
+      check(process.container.read(apiServiceProvider)?.authToken)
+          .equals(began);
+      check((await device.secure.readAll())['auth_token_v2']).equals(began);
     });
   });
 }
 
-/// Preferences whose first write of the incomplete-sign-out marker fails
-/// when [fails]: the wipe then goes on without having told the server.
+/// Preferences whose first write of the incomplete-sign-out marker fails:
+/// the wipe then goes on without having told the server.
 final class _FenceWriteFailsOnce extends InMemoryKeyValueStore {
-  _FenceWriteFailsOnce({required this.fails});
-
-  bool fails;
+  var fails = true;
 
   @override
   Future<bool> setBool(String key, bool value) {

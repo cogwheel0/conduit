@@ -9,6 +9,8 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -374,6 +376,44 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    await harness.unmount(tester);
+  });
+
+  // A session Open WebUI ended (revoked on the web, expired, spent twice)
+  // leaves the reason in the auth state the sign-in page opens with.
+  testWidgets('the sign-in page says why the session ended, and keeps saying '
+      'it once its first field has focus, until the user types', (
+    tester,
+  ) async {
+    usePhoneViewport(tester);
+    final harness = AdaptiveAuthHarness(
+      server: _server,
+      platform: TargetPlatform.iOS,
+      authState: const AuthState(
+        status: AuthStatus.credentialError,
+        error: openWebUiSessionEndedMessage,
+      ),
+    );
+    addTearDown(harness.dispose);
+
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await tester.pumpAndSettle();
+
+    const shown = 'Your session has expired. Please sign in again.';
+    expect(find.textContaining(shown), findsOneWidget);
+    final email = find.byType(EditableText).first;
+    expect(
+      tester.widget<EditableText>(email).focusNode.hasFocus,
+      isTrue,
+      reason: 'the empty field the page focused',
+    );
+
+    await tester.enterText(email, 'a');
+    await tester.pumpAndSettle();
+    expect(find.textContaining(shown), findsNothing);
 
     await harness.unmount(tester);
   });

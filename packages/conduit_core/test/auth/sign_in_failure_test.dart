@@ -67,6 +67,25 @@ void main() {
         .equals(SignInFailure.failed);
   });
 
+  // Open WebUI 0.14.2 with ENABLE_BEARER_SESSIONS=false refuses an app's
+  // sign-in with a 403 of its own: not the credentials' fault.
+  test('words a server that lets no app keep a session as that, and reads '
+      'an ended session back', () {
+    final refused = DioException(
+      requestOptions: RequestOptions(path: '/api/v1/auths/signin'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/api/v1/auths/signin'),
+        statusCode: 403,
+        data: {'detail': 'Bearer sessions are disabled.'},
+      ),
+    );
+    final words = safeLoginFailureMessage(refused, credentialRequest: true);
+    check(classifySignInFailure('Exception: $words'))
+        .equals(SignInFailure.openWebUiAppSessionsDisabled);
+    check(classifySignInFailure(openWebUiSessionEndedMessage))
+        .equals(SignInFailure.openWebUiSessionEnded);
+  });
+
   group('jwtSignInTokenProblem', () {
     test('asks for a token when none was given', () {
       check(jwtSignInTokenProblem(null)).equals(JwtTokenProblem.missing);

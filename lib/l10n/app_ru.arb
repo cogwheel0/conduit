@@ -1084,6 +1084,7 @@
   "ldapUsernameHint": "Введите имя пользователя LDAP",
   "moreSignInOptions": "Дополнительные способы входа",
   "ldapNotEnabled": "LDAP-аутентификация не включена на этом сервере",
+  "openWebUiAppSessionsDisabled": "Этот сервер не разрешает вход из приложений. Администратор может включить его с помощью ENABLE_BEARER_SESSIONS=true.",
   "ssoPlatformNotSupported": "SSO-аутентификация не поддерживается на этой платформе. Пожалуйста, используйте учётные данные или LDAP-аутентификацию.",
   "continueWithProvider": "Продолжить с {provider}",
   "or": "или",

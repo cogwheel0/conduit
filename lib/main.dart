@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/auth/openwebui_native_session.dart'
+    show openWebUiSessionNameFor, openWebUiSessionNameProvider;
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
@@ -421,6 +423,14 @@ void main() {
           ),
           signOutResetTargetsProvider.overrideWithValue(
             themePreferenceResetTargets,
+          ),
+          // What Open WebUI lists this app's session as: an iPad is told
+          // from an iPhone by its screen, never by the device's own name.
+          openWebUiSessionNameProvider.overrideWithValue(
+            openWebUiSessionNameFor(
+              defaultTargetPlatform.name.toLowerCase(),
+              tablet: _shortestSideAtLeast(600),
+            ),
           ),
           // A reply streaming in the background (screen locked, another chat
           // open) is cut off by an account switch just like a visible one.
@@ -1016,4 +1026,11 @@ class _KeyboardDismissOnScroll extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Whether the device's screen is at least [points] on its shorter side.
+bool _shortestSideAtLeast(double points) {
+  final view = WidgetsBinding.instance.platformDispatcher.implicitView;
+  if (view == null) return false;
+  return view.physicalSize.shortestSide / view.devicePixelRatio >= points;
 }

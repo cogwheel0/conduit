@@ -488,7 +488,7 @@ _HermesMixedSessionProvenance? _captureHermesMixedSessionProvenance(
           HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
             serverId: serverId,
             userId: marker.userId,
-            tokenFingerprint: marker.tokenFingerprint,
+            tokenFingerprint: openWebUiAccountOwnerProofKey(marker),
           ),
       conversationId: conversationId,
     );

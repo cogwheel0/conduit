@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:dio/dio.dart';
@@ -477,6 +479,37 @@ void main() {
         expect(authFailureCount, 0);
       },
     );
+
+    test('Open WebUI\'s own cookies stay out of a proxy\'s Cookie header '
+        'with a token that names a session, and on the session routes; a '
+        'token from before 0.14.2 sends the header as it is', () async {
+      String segment(Object json) =>
+          base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+      String token(Map<String, Object> claims) =>
+          '${segment({'alg': 'HS256'})}.${segment(claims)}.sig';
+      const captured = 'proxy_session=abc; token=web; refresh_token=r; '
+          'mfa_challenge=m';
+      Future<String?> cookieSent(String? bearer, String path) async {
+        final interceptor = ApiAuthInterceptor(
+          serverUrl: _serverUrl,
+          authToken: bearer,
+          customHeaders: const {'Cookie': captured},
+        );
+        final handler = _TestRequestInterceptorHandler();
+        interceptor.onRequest(RequestOptions(path: path), handler);
+        return (await handler.forwardedRequest)?.headers['Cookie'] as String?;
+      }
+
+      final session = token({'id': 'u', 'sid': 's', 'typ': 'session'});
+      final legacy = token({'id': 'u'});
+      expect(await cookieSent(session, '/api/models'), 'proxy_session=abc');
+      expect(
+        await cookieSent(null, '/api/v1/auths/sessions/refresh'),
+        'proxy_session=abc',
+      );
+      expect(await cookieSent(null, '/api/v1/auths/signin'), 'proxy_session=abc');
+      expect(await cookieSent(legacy, '/api/models'), captured);
+    });
 
     test(
       'cookie suppression removes proxy cookie and invalidates old callbacks',

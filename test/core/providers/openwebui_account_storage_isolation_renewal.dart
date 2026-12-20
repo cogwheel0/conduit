@@ -37,12 +37,11 @@ void _renewalTests() {
     ];
 
     test('a start with a token renewed since the marker was written opens '
-        'the account without a purge', () async {
+        'the account without a purge, its marker written for that token '
+        'first, as the build before 0.14.2 checks it', () async {
+      final renewed = _sessionToken(_userA, 'session-a', 2);
       final harness = await _harness(
-        initialAuth: _authenticated(
-          _sessionToken(_userA, 'session-a', 2),
-          _userA,
-        ),
+        initialAuth: _authenticated(renewed, _userA),
         ownerMarker: openWebUiAccountOwnerMarker(
           token: _sessionToken(_userA, 'session-a', 1),
           userId: _userA.id,
@@ -50,6 +49,68 @@ void _renewalTests() {
       );
 
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
+      // The previous build compares the token's own digest: a renewal that
+      // ended before its marker refresh would read as another owner there.
+      check(harness.markerStore.read(_server.id)?.tokenFingerprint).equals(
+        sha256.convert(utf8.encode(renewed)).toString(),
+      );
+    });
+
+    test('a Hermes proof kept by a turn that began before a renewal is the '
+        'one the next turn looks for, and a purge revokes it', () async {
+      HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+      addTearDown(HermesMixedSessionBindingTrustStore.debugResetRuntimeState);
+      final harness = await _harness(
+        initialAuth: _authenticated(
+          _sessionToken(_userA, 'session-a', 1),
+          _userA,
+        ),
+      );
+      String proofIdentity() =>
+          HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+            serverId: _server.id,
+            userId: _userA.id,
+            tokenFingerprint: openWebUiAccountOwnerProofKey(
+              harness.markerStore.read(_server.id)!,
+            ),
+          );
+      bool trusted(String identity) =>
+          HermesMixedSessionBindingTrustStore.trusts(
+            storageAccountIdentity: identity,
+            conversationId: 'account-a-chat',
+            assistantMessageId: 'assistant-a',
+            sessionId: 'hermes-session-a',
+            connectionIdentity: 'connection-a',
+          );
+      // Taken as the turn begins.
+      final atLaunch = proofIdentity();
+
+      harness.auth.publish(
+        _authenticated(_sessionToken(_userA, 'session-a', 2), _userA),
+      );
+      await harness.container
+          .read(openWebUiAccountStorageIsolationProvider.notifier)
+          .settled;
+      // The turn ends after the renewal moved the marker on.
+      await HermesMixedSessionBindingTrustStore.remember(
+        storageAccountIdentity: atLaunch,
+        conversationId: 'account-a-chat',
+        assistantMessageId: 'assistant-a',
+        sessionId: 'hermes-session-a',
+        connectionIdentity: 'connection-a',
+      );
+
+      check(trusted(proofIdentity())).isTrue();
+
+      // Another user on the account: its database, and the proof, go.
+      harness.auth.publish(_authenticated('token-b', _userB));
+      for (var i = 0; i < 5; i++) {
+        await pumpEventQueue();
+        await harness.container
+            .read(openWebUiAccountStorageIsolationProvider.notifier)
+            .settled;
+      }
+      check(trusted(atLaunch)).isFalse();
     });
 
     test('a renewal while the account is open keeps it open, its chats and '

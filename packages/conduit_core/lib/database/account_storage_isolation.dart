@@ -285,6 +285,20 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     }
   }
 
+  bool _ownerMarkerHoldsToken(
+    String serverId,
+    _OpenWebUiAccountIdentity identity,
+  ) {
+    try {
+      return openWebUiAccountOwnerMarkerHoldsToken(
+        marker: ref.read(openWebUiAccountOwnerMarkerStoreProvider).read(serverId),
+        token: identity.token,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool _ownerMarkerCarriesOver(
     String serverId,
     _OpenWebUiAccountIdentity identity,
@@ -493,13 +507,15 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
         if (ownerMarker != null &&
             ownerUserId != null &&
             ownerUserId.isNotEmpty) {
-          await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
-            HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-              serverId: accountId,
-              userId: ownerUserId,
-              tokenFingerprint: ownerMarker.tokenFingerprint,
-            ),
-          );
+          for (final key in openWebUiAccountOwnerProofKeys(ownerMarker)) {
+            await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
+              HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+                serverId: accountId,
+                userId: ownerUserId,
+                tokenFingerprint: key,
+              ),
+            );
+          }
         }
       });
       await attempt(() => ref.read(openWebUiDatabasePurgeProvider)(accountId));
@@ -707,8 +723,17 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
       _initialAuthDecisionComplete = true;
       if (_ownerMarkerMatches(settledServerId, identity)) {
         // The marker is independent of the account database and was flushed
-        // before that database was opened by the previous process.
-        _scheduleCertification(markerAlreadyDurable: true);
+        // before that database was opened by the previous process. One that
+        // matches only by the session (a renewal ended before its marker
+        // refresh) is written for this token before the database opens:
+        // a build before 0.14.2's sessions checks the token's own digest,
+        // and purges on a mismatch.
+        _scheduleCertification(
+          markerAlreadyDurable: _ownerMarkerHoldsToken(
+            settledServerId,
+            identity,
+          ),
+        );
       } else if (_ownerMarkerCarriesOver(settledServerId, identity)) {
         // Same user, with a token the server accepted in this process: a
         // re-login after expiry, or a sign-in that landed in this account.
@@ -858,22 +883,25 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
         if (ownerMarker != null &&
             ownerUserId != null &&
             ownerUserId.isNotEmpty) {
-          final storageAccountIdentity =
-              HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-                serverId: serverId,
-                userId: ownerUserId,
-                tokenFingerprint: ownerMarker.tokenFingerprint,
-              );
-          // If later cleanup fails, retry it without turning an already
-          // committed trust revocation into another fallible preference write.
-          // A changed owner is still revoked independently in this generation.
-          if (!revokedStorageAccountIdentities.contains(
-            storageAccountIdentity,
-          )) {
-            await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
+          for (final key in openWebUiAccountOwnerProofKeys(ownerMarker)) {
+            final storageAccountIdentity =
+                HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
+                  serverId: serverId,
+                  userId: ownerUserId,
+                  tokenFingerprint: key,
+                );
+            // If later cleanup fails, retry it without turning an already
+            // committed trust revocation into another fallible preference
+            // write. A changed owner is still revoked independently in this
+            // generation.
+            if (!revokedStorageAccountIdentities.contains(
               storageAccountIdentity,
-            );
-            revokedStorageAccountIdentities.add(storageAccountIdentity);
+            )) {
+              await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
+                storageAccountIdentity,
+              );
+              revokedStorageAccountIdentities.add(storageAccountIdentity);
+            }
           }
         }
         // The cache clear acts on whichever account is active when it runs,

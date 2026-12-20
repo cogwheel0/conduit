@@ -19,6 +19,16 @@ enum SignInFailure {
   /// sign in again.
   browserSignInSessionExpired,
 
+  /// Open WebUI (0.14.2 and later) ended the session this app renews: it
+  /// expired, was revoked or signed out elsewhere, or its renewal was spent
+  /// twice. Sign in again.
+  openWebUiSessionEnded,
+
+  /// Open WebUI lets no app keep a session (`ENABLE_BEARER_SESSIONS=false`,
+  /// 0.14.2 and later): no sign-in from an app can work until an
+  /// administrator turns it on.
+  openWebUiAppSessionsDisabled,
+
   /// Saved credentials met an account that now asks for a second step:
   /// sign in again by hand to answer it.
   twoStepRequired,
@@ -68,12 +78,26 @@ const String signInUnreachableMessage = 'Unable to connect to server';
 /// The message the manager gives a sign-in the server was too slow for.
 const String signInTimedOutMessage = 'Sign-in request timed out';
 
+/// The message the manager gives an Open WebUI session the server ended.
+const String openWebUiSessionEndedMessage = 'openWebUiSessionEnded';
+
+/// The message the manager gives a sign-in Open WebUI refused because it
+/// lets no app keep a session.
+const String openWebUiAppSessionsDisabledMessage =
+    'openWebUiAppSessionsDisabled';
+
 /// Reads a failed sign-in's [error]: an `AuthState.error`, or the text of
 /// the exception a sign-in threw (a raw `SocketException` or timeout reads
 /// as the manager's own phrase for it would).
 SignInFailure classifySignInFailure(String error) {
   if (error.contains('browserSignInSessionExpired')) {
     return SignInFailure.browserSignInSessionExpired;
+  }
+  if (error.contains(openWebUiSessionEndedMessage)) {
+    return SignInFailure.openWebUiSessionEnded;
+  }
+  if (error.contains(openWebUiAppSessionsDisabledMessage)) {
+    return SignInFailure.openWebUiAppSessionsDisabled;
   }
   if (error.contains('twoStepVerificationRequired')) {
     return SignInFailure.twoStepRequired;
@@ -138,6 +162,11 @@ String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
       text.contains('ldap authentication is not enabled');
   if (ldapDisabled) {
     return 'LDAP authentication is not enabled';
+  }
+  // Open WebUI 0.14.2 with ENABLE_BEARER_SESSIONS=false refuses every
+  // sign-in from an app.
+  if (responseDetail == 'Bearer sessions are disabled.') {
+    return openWebUiAppSessionsDisabledMessage;
   }
   if (text.contains('twostepverificationrequired')) {
     return 'twoStepVerificationRequired';

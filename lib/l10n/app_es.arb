@@ -1079,6 +1079,7 @@
   "ldapUsernameHint": "Ingrese su nombre de usuario LDAP",
   "moreSignInOptions": "Más opciones de inicio de sesión",
   "ldapNotEnabled": "La autenticación LDAP no está habilitada en este servidor",
+  "openWebUiAppSessionsDisabled": "Este servidor no permite iniciar sesión desde apps. Un administrador puede activarlo con ENABLE_BEARER_SESSIONS=true.",
   "ssoPlatformNotSupported": "La autenticación SSO no es compatible con esta plataforma. Por favor, use credenciales o autenticación LDAP en su lugar.",
   "continueWithProvider": "Continuar con {provider}",
   "or": "o",
