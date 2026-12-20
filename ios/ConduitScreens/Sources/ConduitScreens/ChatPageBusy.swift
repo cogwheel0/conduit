@@ -409,8 +409,9 @@ extension ComposerRules {
     private func retryQueue() {
       guard let queue else { return }
       Task { [weak self] in
-        guard await queue.retry() == .failed, let self else { return }
-        self.say(self.strings.errorMessage)
+        let outcome = await queue.retry()
+        guard outcome.isFailure, let self else { return }
+        self.say(outcome.refusal?.words(self.strings) ?? self.strings.errorMessage)
       }
     }
   }

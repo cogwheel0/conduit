@@ -484,9 +484,12 @@ void main() {
   );
 
   test('a quiet jobs read refused for a connection set to Always says so, '
-      'while one that fails otherwise keeps the list', () async {
+      'to each read sharing it, while one that fails otherwise keeps the '
+      'list, and a job run before it is still answered', () async {
     // The node's proxy, forwarding plain HTTP as a proxy is asked for it.
     final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    // While set, the node goes once a job's run has been answered.
+    var goesAfterRun = false;
     final upstream = HttpClient()
       ..findProxy = ((_) => 'DIRECT')
       ..autoUncompress = false;
@@ -504,6 +507,12 @@ void main() {
       });
       await out.addStream(request);
       final answer = await out.close();
+      if (goesAfterRun && request.uri.path.endsWith('/run')) {
+        TailscaleRouter.instance.updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      }
       request.response.statusCode = answer.statusCode;
       answer.headers.forEach((name, values) {
         if (name == 'transfer-encoding') return;
@@ -541,23 +550,48 @@ void main() {
     expect((await admin.jobs()).jobs, hasLength(1));
     first.refuseJobList = false;
 
+    final refused = throwsA(
+      isA<RpcError>()
+          .having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.tailscaleNotConnected,
+          )
+          .having((e) => e.args['routing'], 'routing', 'always'),
+    );
+    final connected = TailscaleStatus(
+      state: TailscaleConnectionState.connected,
+      proxyPort: proxy.port,
+      proxyUsername: 'u',
+      proxyPassword: 'p',
+    );
+    final on = (await admin.connections()).connection;
+
     // The node goes: the next quiet read is refused, the list still held.
     router.updateState(
       config: const TailscaleConfig(),
       status: const TailscaleStatus(),
     );
-    await expectLater(
-      withTailscaleRefusals(admin.jobs),
-      throwsA(
-        isA<RpcError>()
-            .having(
-              (e) => e.code,
-              'code',
-              ConduitErrorCodes.tailscaleNotConnected,
-            )
-            .having((e) => e.args['routing'], 'routing', 'always'),
-      ),
+    await expectLater(withTailscaleRefusals(admin.jobs), refused);
+
+    // Reads that overlap share one request; each says why it failed.
+    await Future.wait([
+      expectLater(withTailscaleRefusals(admin.jobs), refused, reason: 'first'),
+      expectLater(withTailscaleRefusals(admin.jobs), refused, reason: 'joined'),
+    ]);
+
+    // A run that was made is answered as made, its list not read after.
+    router.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: connected,
     );
+    goesAfterRun = true;
+    final ran = await withTailscaleRefusals(
+      () => admin.runJob('j-home', connection: on),
+    );
+    goesAfterRun = false;
+    expect(first.jobs['j-home']!['last_status'], 'ok', reason: 'it ran');
+    expect(ran.listFailed, isTrue);
   });
 
   test('a Hermes settings change that names no connection is refused, and '

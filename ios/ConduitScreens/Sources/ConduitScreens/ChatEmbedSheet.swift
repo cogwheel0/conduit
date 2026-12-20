@@ -10,8 +10,6 @@ public final class EmbedDocuments {
     case page(EmbedDocument)
     /// Refused (an embed with nothing to show, a session gone) or no host.
     case failed
-    /// The server is set to Always use Tailscale, which isn't on.
-    case refused(AlwaysRefusal)
     /// Answered for a chat or account the page no longer shows.
     case ignored
   }
@@ -37,7 +35,7 @@ public final class EmbedDocuments {
     do {
       outcome = .page(try await client.call(Methods.EmbedsDocument.self, EmbedDocumentQuery(embed: embed)))
     } catch {
-      outcome = AlwaysRefusal(error).map { .refused($0) } ?? .failed
+      outcome = .failed
     }
     guard current().conversation == conversation, accounts.count == account else { return .ignored }
     return outcome
@@ -62,8 +60,6 @@ struct EmbedLoad: Equatable {
   enum Failure: Equatable {
     /// The core gave no page.
     case refused
-    /// The server is set to Always use Tailscale, which isn't on.
-    case always(AlwaysRefusal)
     case offline
     /// The web page's document never answered.
     case notAnswered
@@ -92,9 +88,7 @@ struct EmbedLoad: Equatable {
     return start()
   }
 
-  mutating func documentRefused(_ always: AlwaysRefusal? = nil) {
-    shown = .failed(always.map { .always($0) } ?? .refused)
-  }
+  mutating func documentRefused() { shown = .failed(.refused) }
 
   /// True when the web view starts now.
   mutating func pathChanged(online: Bool) -> Bool {
@@ -336,7 +330,6 @@ enum EmbedAddress {
       case .refused, .notAnswered, .cannotShow: strings.embedLoadFailed
       // In the system's words, as a page's own failure is said.
       case .offline: URLError(.notConnectedToInternet).localizedDescription
-      case .always(let refusal): refusal.words(strings)
       case .status(let status): strings.embedLoadFailedWithStatus(status: status)
       case .said(let words): words.isEmpty ? strings.embedLoadFailed : words
       }
@@ -365,9 +358,6 @@ enum EmbedAddress {
           if self.load.documentArrived() { self.startPage() } else { self.show() }
         case .failed:
           self.load.documentRefused()
-          self.show()
-        case .refused(let refusal):
-          self.load.documentRefused(refusal)
           self.show()
         // Another chat or account: the sheet was for the one before.
         case .ignored: self.presentingViewController?.dismiss(animated: false)

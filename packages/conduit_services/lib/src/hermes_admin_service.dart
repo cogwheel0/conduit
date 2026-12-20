@@ -41,7 +41,7 @@ import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart'
     show HermesCadenceKind;
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_validation.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show alwaysRefusalIn, refusingAlways;
+    show TailscaleRouteRefused, alwaysRefusalIn, refusingAlways;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -83,8 +83,7 @@ final class HermesAdminService {
     DaemonHermesDashboardCookies? dashboardCookies,
   }) : _events = events,
        _dashboardCookies = dashboardCookies {
-    // A connection switch leaves nothing of the previous one's jobs to
-    // settle.
+    // A connection switch leaves nothing of the previous one's jobs to settle.
     _serviceWatch = _container.listen<HermesBackendService?>(
       hermesApiServiceProvider,
       (previous, next) {
@@ -167,8 +166,9 @@ final class HermesAdminService {
   Future<HermesJobs> _jobsAfter({String? saved}) async {
     try {
       return (await jobs()).copyWith(savedId: saved);
-    } on RpcError catch (error) {
-      if (error.code == ConduitErrorCodes.sessionExpired) rethrow;
+    } on Object catch (error) {
+      if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
+      if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
       return HermesJobs(savedId: saved, listFailed: true);
     }
   }

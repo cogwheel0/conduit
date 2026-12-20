@@ -424,7 +424,7 @@
         }
         .store(in: &watching)
       model.$searchState.combineLatest(model.$searchRefusal)
-        .removeDuplicates(by: ==)
+        .map { ($0, $0 == .failed ? $1 : nil) }.removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
         .sink { [weak self] state, _ in self?.announce(state) }

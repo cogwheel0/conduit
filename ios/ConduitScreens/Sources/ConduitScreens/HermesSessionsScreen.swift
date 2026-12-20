@@ -204,7 +204,7 @@
         }
         .store(in: &watching)
       model.$searchState.combineLatest(model.$searchRefusal)
-        .removeDuplicates(by: ==)
+        .map { ($0, $0 == .failed ? $1 : nil) }.removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
         .sink { [weak self] state, _ in self?.announce(state) }
@@ -1095,9 +1095,10 @@
 
     /// What the row says under its title, in the words Flutter's row uses.
     static func words(_ summary: HermesSchedulesSummary, strings: ConduitStrings) -> String {
-      switch summary.kind {
+      if let refusal = summary.refusal { return refusal.words(strings) }
+      return switch summary.kind {
       case .loading: strings.hermesSchedulesLoading
-      case .unavailable: summary.refusal?.words(strings) ?? strings.hermesSchedulesUnavailable
+      case .unavailable: strings.hermesSchedulesUnavailable
       case .none: strings.hermesNoSchedulesYet
       case .active: strings.hermesSchedulesSummary(active: summary.active, total: summary.total)
       }
