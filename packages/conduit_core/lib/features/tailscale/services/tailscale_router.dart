@@ -499,7 +499,7 @@ final class TailscaleRouter {
   /// empty when no server is. A saved server's routing, not one a client
   /// named when it was made, is what holds for it now.
   Set<ServerTailscaleRouting> savedRoutings(Uri uri) =>
-      _savedOrigins[_originKey(uri)] ?? const {};
+      Set.unmodifiable(_savedOrigins[_originKey(uri)] ?? const {});
 
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
