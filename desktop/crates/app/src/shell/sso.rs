@@ -446,7 +446,7 @@ mod macos {
 
     use super::*;
 
-    pub(super) use super::first_page::Shown;
+    pub(super) use super::first_page::{Page, Shown};
 
     mod tailscale_proxy;
 
@@ -542,6 +542,8 @@ mod macos {
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
         let opened = open_window_clear_root(options, cx, |window, cx| {
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent WKWebsiteDataStore: only cookies
                 // this flow sets can be read, and none outlive the window.
@@ -553,6 +555,7 @@ mod macos {
                     url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = loads_tx.unbounded_send(url);
                     }
@@ -569,7 +572,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, cx);
+                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -737,6 +740,8 @@ mod macos {
             let nav_tx = signals_tx.clone();
             let load_tx = signals_tx.clone();
             let returned = returned.clone();
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's cookies
                 // can sign this one in, and none outlive the window.
@@ -767,6 +772,7 @@ mod macos {
                     }
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = (url, load_tx.unbounded_send(LibreChatSignal::Loaded));
                     }
@@ -783,7 +789,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), None, shown, cx);
+                tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -937,6 +943,8 @@ mod macos {
         let nav = Arc::new(Mutex::new(DashboardNav::default()));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
+            let commits = tailscale_proxy::Commits::default();
+            let seen = commits.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's
                 // cookies can sign this one in, and none outlive the window
@@ -955,6 +963,7 @@ mod macos {
                     allowed
                 })
                 .with_on_page_load_handler(move |event, url: String| {
+                    seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         let _ = loads_tx.unbounded_send(url);
                     }
@@ -971,7 +980,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &plan.login_url,
                 );
-                tailscale_proxy::follow(plan.login_url.clone(), None, shown, cx);
+                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {

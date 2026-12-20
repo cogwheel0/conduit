@@ -150,17 +150,30 @@ final class TailscaleService {
         if (draftAlways) draftHost!,
       };
       if (refused.isEmpty) return const TailscaleWebViewProxyDto();
+      final matched = [
+        for (final domain in refused)
+          domain.startsWith('*.') ? domain.substring(1) : domain,
+      ];
+      // A match domain names the hosts under it too: the window's own page
+      // is left out when it goes direct (by its draft's routing, if it has
+      // one), as one on a host beneath a server set to Always does. An
+      // excluded domain does too, so not when something refused is beneath
+      // the page's host.
+      final page = draftHost;
+      final leftOut =
+          page != null &&
+          router.decide(targetUri!, explicitOverride: draft, waited: true)
+              is TailscaleDirectRoute &&
+          !matched.any((domain) => domain == page || domain.endsWith('.$page'));
       return TailscaleWebViewProxyDto(
         enabled: true,
         port: kRefusingLoopbackPort,
-        matchDomains: [
-          for (final domain in refused)
-            domain.startsWith('*.') ? domain.substring(1) : domain,
-        ],
-        excludedDomains: [
+        matchDomains: matched,
+        excludedDomains: <String>{
           ...router.webViewExcludedDomains(alsoAlways: always),
           if (draftDirect) draftHost,
-        ],
+          if (leftOut) page,
+        }.toList(growable: false),
       );
     }
 
