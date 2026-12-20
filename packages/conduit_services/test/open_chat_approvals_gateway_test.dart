@@ -574,10 +574,17 @@ void main() {
     test('a password asked again on reopening, closed on its saved row, is '
         'no longer waiting', () async {
       final prompts = <WaitingPromptChange>[];
+      // The gateway's request comes over its socket.
+      final opening = Completer<WaitingPromptOpened>();
       final watching = runtime.container
           .read(waitingPromptChangesProvider)
           .stream
-          .listen(prompts.add);
+          .listen((change) {
+            prompts.add(change);
+            if (change is WaitingPromptOpened && !opening.isCompleted) {
+              opening.complete(change);
+            }
+          });
       addTearDown(watching.cancel);
       gateway.answers['config.get'] = (_) => <String, Object?>{
         'value': 'medium',
@@ -616,8 +623,7 @@ void main() {
           'session_id': 'rt-stored-1',
           'command': 'Password for the demo box',
         });
-      await pumpEventQueue();
-      final opened = prompts.whereType<WaitingPromptOpened>().single;
+      final opened = await opening.future;
 
       closeHermesDecision(runtime.container, saved.id, 'srq-9');
 

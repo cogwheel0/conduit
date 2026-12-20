@@ -100,9 +100,10 @@ final class TailscaleRouter {
   /// port there needs the node too.
   final Set<String> _hostsWithAlways = {};
 
-  /// Every saved server's origin, Automatic ones included: each keeps its
-  /// own setting beside a server set to Always on its host.
-  final Set<String> _savedOrigins = {};
+  /// Every saved server's origin, Automatic ones included, with the
+  /// routings saved there: each keeps its own setting beside a server set to
+  /// Always on its host.
+  final Map<String, Set<ServerTailscaleRouting>> _savedOrigins = {};
 
   /// Lowercase peer hostnames, FQDNs, and Tailscale IPs for O(1) lookup.
   Set<String> _peerHosts = const <String>{};
@@ -163,7 +164,7 @@ final class TailscaleRouter {
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
       final originKey = _originKey(uri);
-      _savedOrigins.add(originKey);
+      (_savedOrigins[originKey] ??= {}).add(entry.routing);
       if (entry.routing == ServerTailscaleRouting.auto) continue;
       // When connections saved for one origin disagree, Always wins
       // (#1860): a request naming no routing never reaches an Always server
@@ -505,9 +506,11 @@ final class TailscaleRouter {
     password: _status.proxyPassword!,
   );
 
-  /// Whether [uri]'s origin is a saved server's: its saved routing, not one
-  /// a client named when it was made, is what holds for it now.
-  bool isSavedServer(Uri uri) => _savedOrigins.contains(_originKey(uri));
+  /// The routings saved for [uri]'s origin, one for each server saved there;
+  /// empty when no server is. A saved server's routing, not one a client
+  /// named when it was made, is what holds for it now.
+  Set<ServerTailscaleRouting> savedRoutings(Uri uri) =>
+      Set.unmodifiable(_savedOrigins[_originKey(uri)] ?? const {});
 
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
@@ -515,7 +518,7 @@ final class TailscaleRouter {
   ServerTailscaleRouting _lookupServerOverride(Uri uri) {
     final origin = _originKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;
-    if (_savedOrigins.contains(origin)) return ServerTailscaleRouting.auto;
+    if (_savedOrigins.containsKey(origin)) return ServerTailscaleRouting.auto;
     return _hostsWithAlways.contains(tailscaleHostKey(uri.host))
         ? ServerTailscaleRouting.always
         : ServerTailscaleRouting.auto;
