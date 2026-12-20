@@ -174,7 +174,8 @@ void main() {
         .params;
     final web = ComputerTestWebController();
     params.onWebViewCreated!(web);
-    params.onLoadStop!(web, null);
+    // iOS hands each callback its own wrapper of the same view.
+    params.onLoadStop!(ComputerTestWebController(), null);
     for (var i = 0; i < 50 && web.scripts.isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -219,7 +220,8 @@ void main() {
         .params;
     final web = ComputerTestWebController();
     params.onWebViewCreated!(web);
-    params.onLoadStop!(web, null);
+    // iOS hands each callback its own wrapper of the same view.
+    params.onLoadStop!(ComputerTestWebController(), null);
     for (var i = 0; i < 50 && web.scripts.isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
