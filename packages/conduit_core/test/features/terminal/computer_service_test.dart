@@ -420,10 +420,86 @@ void main() {
     );
   });
 
+  test('machines behind one address keep a route each: one per model, per '
+      "chat for a chat's machine, and per account", () async {
+    // The machine at the address lists no tabs at `browser/tabs`.
+    respond = (request) async {
+      final path = request.uri.path;
+      if (path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else if (path.endsWith('/browser/manage')) {
+        request.response.write('{"tabs":[]}');
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    TerminalServerInfo machine({String? model, bool perChat = false}) =>
+        TerminalServerInfo(
+          kind: TerminalServerKind.direct,
+          selectionId: 'fixture',
+          baseUrl: service.server.baseUrl,
+          apiKey: 'synthetic-terminal-key',
+          requiresModelContext: model != null,
+          modelId: model,
+          requiresSavedChatContext: perChat,
+        );
+    // One learns the view; each other instance still asks `browser/tabs`
+    // first, as its Open Terminal may be another version.
+    await ComputerService(
+      service.terminal,
+      machine(model: 'model-a'),
+      'chat-fixture',
+    ).browserTabs();
+    await ComputerService(
+      service.terminal,
+      machine(perChat: true),
+      'chat-fixture',
+    ).browserTabs();
+    final connection = await service.selectBrowserTab('tab-b');
+    for (final (name, other) in [
+      (
+        'another model',
+        ComputerService(
+          service.terminal,
+          machine(model: 'model-b'),
+          'chat-fixture',
+        ),
+      ),
+      (
+        "another chat's",
+        ComputerService(service.terminal, machine(perChat: true), 'chat-other'),
+      ),
+      (
+        'another account',
+        ComputerService(
+          TerminalService(service.terminal.api),
+          machine(model: 'model-a'),
+          'chat-fixture',
+        ),
+      ),
+    ]) {
+      requests.clear();
+      await other.keepAlive(connection);
+      expect(requests.first.path, '/nested/browser/tabs', reason: name);
+    }
+    // The same instance remembers it.
+    requests.clear();
+    await ComputerService(
+      service.terminal,
+      machine(model: 'model-a'),
+      'chat-other',
+    ).keepAlive(connection);
+    expect(requests.single.path, '/nested/browser/sessions/tab-b');
+  });
+
   test("a heartbeat's late answer does not undo a newer decision on where "
       'the machine lists its tabs', () async {
     var hasTabs = false, hasView = true, held = false;
     final release = Completer<void>();
+    final heldAsked = Completer<void>();
     respond = (request) async {
       final path = request.uri.path;
       if (path.endsWith('/browser/tabs')) {
@@ -431,6 +507,7 @@ void main() {
         final missing = !hasTabs;
         if (!held) {
           held = true;
+          heldAsked.complete();
           await release.future;
         }
         if (missing) {
@@ -454,7 +531,7 @@ void main() {
     final connection = await service.selectBrowserTab('tab-b');
     // A heartbeat asks `browser/tabs`, which the machine (0.19.3) has not.
     final late = service.keepAlive(connection);
-    await pumpEventQueue();
+    await heldAsked.future;
     // Meanwhile a list learns the view, then the machine is downgraded and
     // the next list learns `browser/tabs` again.
     await service.browserTabs();
