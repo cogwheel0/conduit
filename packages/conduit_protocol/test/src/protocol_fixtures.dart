@@ -856,6 +856,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'tailscaleWebViewProxyRequest': const TailscaleWebViewProxyRequest(
     targetUrl: 'https://homelab.tailnet.ts.net',
+    routing: 'always',
   ),
   'tailscaleWebViewProxyDto': const TailscaleWebViewProxyDto(
     enabled: true,

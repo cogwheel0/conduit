@@ -1,3 +1,4 @@
 {
-  "targetUrl": "https://homelab.tailnet.ts.net"
+  "targetUrl": "https://homelab.tailnet.ts.net",
+  "routing": "always"
 }

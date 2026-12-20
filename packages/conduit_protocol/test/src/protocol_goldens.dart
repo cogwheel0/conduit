@@ -1856,7 +1856,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'tailscaleWebViewProxyRequest': r'''
 {
-  "targetUrl": "https://homelab.tailnet.ts.net"
+  "targetUrl": "https://homelab.tailnet.ts.net",
+  "routing": "always"
 }''',
 
   'tailscaleWebViewProxyDto': r'''
