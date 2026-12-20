@@ -230,8 +230,12 @@ class ComputerService {
       proceed?.call();
       if (there) {
         final connection = await _missingAs404(() => _activated(session));
-        if (connection != null) return (connection: connection, made: false);
-        // Closed between the two.
+        // Still on the port, by its activation's own answer.
+        if (connection != null &&
+            _atAddress(connection.browserSession?.url ?? '', address)) {
+          return (connection: connection, made: false);
+        }
+        // Closed, or taken off the port, between the two: left as it is.
         onGone?.call();
         proceed?.call();
       }

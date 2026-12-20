@@ -434,6 +434,17 @@ void main() {
         true,
         ['GET', 'PATCH', 'POST', 'PATCH'],
       ),
+      // Taken off the port between its lookup and its activation, as its
+      // activation answers: a new tab, and the old one left as it is.
+      (
+        't3',
+        here,
+        'moved',
+        'chrome',
+        null,
+        true,
+        ['GET', 'PATCH', 'POST', 'PATCH'],
+      ),
       (null, '', null, 'chrome', null, true, ['POST', 'PATCH']),
       // Its activation still answers a proxy: unavailable, and kept, since
       // the tab may be in use.
@@ -481,9 +492,12 @@ void main() {
         final misread =
             (activation && mode == 'other') ||
             (request.method == 'GET' && mode == 'misread');
+        final at = gone == 'moved' && activation && id == 't3'
+            ? 'http://localhost:3000/'
+            : url;
         request.response.write(
           '{"id":"${misread ? 'other-tab' : id}",'
-          '"url":"$url","token":"synthetic-ticket","chrome_available":true,'
+          '"url":"$at","token":"synthetic-ticket","chrome_available":true,'
           '"mode":"${activation && mode == 'proxy' ? 'proxy' : 'chrome'}"}',
         );
       };
@@ -491,6 +505,7 @@ void main() {
       // The 404-shaped refusal comes once: read as the machine's answer, the
       // open would go on to make a tab.
       var asked = 0;
+      var gones = 0;
       final missing = DioException(
         requestOptions: RequestOptions(),
         response: Response(requestOptions: RequestOptions(), statusCode: 404),
@@ -506,6 +521,7 @@ void main() {
           if (stop == refused404 && asked == 1) throw missing;
         },
         mayCleanUp: () => cleanUp ?? (throw StateError('cleanup')),
+        onGone: () => gones++,
       );
       if (stop != null || mode != 'chrome') {
         await expectLater(
@@ -535,6 +551,10 @@ void main() {
         methods,
         reason: reason,
       );
+      // No longer the port's, whatever became of it.
+      if (gone == 'activation' || gone == 'moved') {
+        expect(gones, 1, reason: reason);
+      }
       final post = requests.where((request) => request.method == 'POST');
       expect(opened.made, post.isNotEmpty, reason: reason);
       expect(
