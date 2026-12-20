@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -125,6 +128,89 @@ void main() {
     expect(posted, [
       {'greeting': 'ahoy'},
     ]);
+  });
+
+  test('a form refused for a server set to Always says so each time it is '
+      'read, while one that fails otherwise is a failed form', () async {
+    const server = ServerConfig(
+      id: 'test',
+      name: 'Test',
+      url: 'https://valves.internal.lan',
+    );
+    final router = TailscaleRouter.instance
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      );
+    addTearDown(router.reset);
+    var always = true;
+    final api = ApiService(
+      serverConfig: server,
+      workerManager: WorkerManager(),
+      authToken: null,
+    );
+    api.dio.interceptors.clear();
+    // Each request asks the router for its route, as dart:io does.
+    api.dio.httpClientAdapter = _Server((request) {
+      router.setServerOverrides([
+        (
+          url: server.url,
+          routing: always
+              ? ServerTailscaleRouting.always
+              : ServerTailscaleRouting.auto,
+        ),
+      ]);
+      router.findProxyForUri(request.uri);
+      throw StateError('the server is down');
+    });
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) => server),
+        authTokenProvider3.overrideWith((ref) => 'token'),
+        currentUserProvider2.overrideWith(
+          (ref) => const User(
+            id: 'user-a',
+            username: 'user-a',
+            email: 'user-a@example.com',
+            role: 'user',
+          ),
+        ),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
+        userPermissionsProvider.overrideWith(
+          (ref) => const <String, dynamic>{},
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
+    final service = ValvesService(container);
+    const form = ValvesRef(kind: ValveTargetKind.tool, id: 'shared_tool');
+    for (final ask in ['first', 'Retry']) {
+      // The form shown before is let go before Retry is pressed.
+      await pumpEventQueue();
+      await expectLater(
+        withTailscaleRefusals(() => service.get(form)),
+        throwsA(
+          isA<RpcError>()
+              .having(
+                (e) => e.code,
+                'code',
+                ConduitErrorCodes.tailscaleNotConnected,
+              )
+              .having((e) => e.args['routing'], 'routing', 'always'),
+        ),
+        reason: ask,
+      );
+    }
+
+    always = false;
+    await pumpEventQueue();
+    final failed = await withTailscaleRefusals(() => service.get(form));
+    expect(failed.phase, ValvesPhase.loadFailed);
   });
 
   test('a switch reads true and false, in any case and spacing', () {
