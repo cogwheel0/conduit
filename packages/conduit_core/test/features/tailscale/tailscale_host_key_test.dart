@@ -24,7 +24,27 @@ void main() {
     'b%C3%BCcher.example': 'xn--bcher-kva.example',
     'münchen.de': 'xn--mnchen-3ya.de',
     'xn--bcher-kva.example': 'xn--bcher-kva.example',
-    '1.2.3': '1.2.3',
+    // IPv4 as web views and the system resolver read it (the URL
+    // Standard): one to four parts, decimal, `0x` hex or `0`-led octal, the
+    // last filling the bytes left.
+    '1.2.3': '1.2.0.3',
+    '10.1': '10.0.0.1',
+    '10.1.': '10.0.0.1',
+    '0x7f.1': '127.0.0.1',
+    '0X64.0x40.0.1': '100.64.0.1',
+    '010.0.0.1': '8.0.0.1',
+    '100.064.1.5': '100.52.1.5',
+    '1681916161': '100.64.1.1',
+    '0x': '0.0.0.0',
+    '0x00000000000000000001': '0.0.0.1',
+    // Not an address a browser takes: kept as a name.
+    '1.2.3.4.5': '1.2.3.4.5',
+    '256.1.1.1': '256.1.1.1',
+    '1.2.65536': '1.2.65536',
+    '4294967296': '4294967296',
+    '09.1.1.1': '09.1.1.1',
+    '0x1g.1': '0x1g.1',
+    '1.2.3.example': '1.2.3.example',
     'a%FF.example': 'a%ff.example',
   };
   for (final MapEntry(key: written, value: key) in keys.entries) {
