@@ -376,7 +376,7 @@ class OpenWebUiSessionRenewer {
       // Asking waited: a hold taken meanwhile is waited out, and asked after.
       if (_holds[accountId] == null) break;
     }
-    final work = _renew(accountId, api, session);
+    final work = _renew(accountId, api, session, stillOwned);
     final settled = work.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},
@@ -428,12 +428,22 @@ class OpenWebUiSessionRenewer {
     String accountId,
     ApiService api,
     OpenWebUiNativeSession session,
+    Future<bool> Function()? stillOwned,
   ) async {
     final spent = session.refreshToken;
     // Written before anything is sent: a failed write sends nothing.
     final requestId =
         await _requests.pendingFor(spent) ?? _newRequestId();
     await _requests.save(spent, requestId);
+    // Asked once more as it leaves: a hold waits for a running renewal only
+    // so long, and the account may be gone by now. Nothing is awaited
+    // between this answer and the request.
+    if (stillOwned != null && !await stillOwned()) {
+      try {
+        await _requests.clear(spent);
+      } catch (_) {}
+      throw const OpenWebUiRenewalWithdrawn();
+    }
     final Map<String, dynamic> answer;
     try {
       answer = await api.refreshAuthSession(

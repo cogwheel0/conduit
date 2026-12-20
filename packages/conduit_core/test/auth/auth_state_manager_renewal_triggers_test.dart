@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_account_client.dart';
+import 'package:crypto/crypto.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -237,6 +242,55 @@ void main() {
 
       check(renewing).isNotNull();
       check(await renewing!).isNull();
+      check(server.refreshes).isEmpty();
+    });
+  });
+
+  test('an account not in use removed while a renewal of its session, '
+      'admitted before, still waits to send: its refresh token is never '
+      'sent', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      check(
+        await process.auth.selectUnauthenticatedServerConfig(other),
+      ).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final ref = process.container.read(Provider<Ref>((ref) => ref));
+      final stored = await device.secure.readAll();
+      final vaulted = stored['auth_token_server_v1:${account.id}']!;
+      final saved =
+          jsonDecode(stored['user_credentials_server_v1:${account.id}']!)
+              as Map<String, dynamic>;
+      final refresh = OpenWebUiNativeSession.tryDecode(
+        saved['password'] as String,
+      )!.refreshToken;
+      // The renewal is admitted, and held where it reads its request id.
+      final pending = device.secure.gate(
+        'openwebui_session_request_v2:'
+        '${sha256.convert(utf8.encode(refresh))}',
+      );
+      final renewing = renewVaultedOpenWebUiSession(
+        ref,
+        account.id,
+        config: account,
+        staleToken: vaulted,
+      ).catchError((Object _) => null);
+      await pending.reached.future;
+
+      // The removal's hold waits for it as long as it may, then goes on.
+      check(await process.auth.signOutAccount(account.id)).isTrue();
+      pending.release.complete();
+
+      check(await renewing).isNull();
       check(server.refreshes).isEmpty();
     });
   });
