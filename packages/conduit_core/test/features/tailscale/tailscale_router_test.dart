@@ -360,49 +360,58 @@ void main() {
         });
       });
 
+      // On this device and at the coordination server too (#1864): a server
+      // there may be set to Always, which has no exceptions.
       test('a request naming no routing waits for the saved servers, and '
           'is refused as soon as they say it needs the node', () {
-        fakeAsync((time) {
-          final router = TailscaleRouter()
-            ..updateState(
-              config: const TailscaleConfig(enabled: true),
-              status: const TailscaleStatus(
-                state: TailscaleConnectionState.needsLogin,
-              ),
-            )
-            ..setServerOverrides(const [], complete: false);
-          final client = TailscaleHttpOverrides(router: router)
-              .createHttpClient(null);
-          final dialed = <String>[];
-          client.connectionFactory = (uri, proxyHost, proxyPort) {
-            dialed.add('$proxyHost:$proxyPort');
-            return Future.error(const SocketException('test stops here'));
-          };
-          Object? failure;
-          client
-              .getUrl(Uri.parse('https://chat.example.com/api/models'))
-              .then<void>((_) {}, onError: (Object e) => failure = e);
+        for (final server in const [
+          'https://chat.example.com',
+          'http://127.0.0.1:8080',
+          'https://headscale.internal.lan',
+        ]) {
+          fakeAsync((time) {
+            final router = TailscaleRouter()
+              ..updateState(
+                config: const TailscaleConfig(
+                  enabled: true,
+                  controlUrl: 'https://headscale.internal.lan',
+                ),
+                status: const TailscaleStatus(
+                  state: TailscaleConnectionState.needsLogin,
+                ),
+              )
+              ..setServerOverrides(const [], complete: false);
+            final client = TailscaleHttpOverrides(router: router)
+                .createHttpClient(null);
+            final dialed = <String>[];
+            client.connectionFactory = (uri, proxyHost, proxyPort) {
+              dialed.add('$proxyHost:$proxyPort');
+              return Future.error(const SocketException('test stops here'));
+            };
+            Object? failure;
+            client
+                .getUrl(Uri.parse('$server/api/models'))
+                .then<void>((_) {}, onError: (Object e) => failure = e);
 
-          time.elapse(const Duration(seconds: 1));
-          check(failure).isNull();
-          router.setServerOverrides(const [
-            (
-              url: 'https://chat.example.com',
-              routing: ServerTailscaleRouting.always,
-            ),
-          ]);
-          // Woken by the saved servers, long before the wait runs out.
-          time.elapse(const Duration(milliseconds: 10));
+            time.elapse(const Duration(seconds: 1));
+            check(because: server, failure).isNull();
+            check(because: server, dialed).isEmpty();
+            router.setServerOverrides([
+              (url: server, routing: ServerTailscaleRouting.always),
+            ]);
+            // Woken by the saved servers, long before the wait runs out.
+            time.elapse(const Duration(milliseconds: 10));
 
-          check(failure).isA<TailscaleRouteRefused>()
-            ..has(
-              (it) => it.reason,
-              'reason',
-            ).equals(TailscaleRefusalReason.needsLogin)
-            ..has((it) => it.pending, 'pending').isFalse();
-          check(dialed).isEmpty();
-          client.close(force: true);
-        });
+            check(because: server, failure).isA<TailscaleRouteRefused>()
+              ..has(
+                (it) => it.reason,
+                'reason',
+              ).equals(TailscaleRefusalReason.needsLogin)
+              ..has((it) => it.pending, 'pending').isFalse();
+            check(because: server, dialed).isEmpty();
+            client.close(force: true);
+          });
+        }
       });
 
       test('a forced close ends the wait at once, having opened nothing', () {
