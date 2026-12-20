@@ -176,12 +176,21 @@ void main() {
     test('stays shut when the rule its page needs is not in force; a page '
         'that needs no rule opens anyway', () {
       fakeAsync((time) {
-        final router = loading()..setServerOverrides(const []);
+        // Another server on this host is set to Always: the rule covers the
+        // host, even for a page whose own server is Direct only.
+        final router = loading()
+          ..setServerOverrides([
+            (
+              url: 'https://ai.internal.lan:8443',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]);
         final sync = WebViewProxySync<TailscaleRouter>((_) async => false);
         final answers = <String, bool>{};
         for (final (url, routing) in [
           (draft, ServerTailscaleRouting.always),
           ('https://nas.tail1234.ts.net', ServerTailscaleRouting.auto),
+          ('https://ai.internal.lan', ServerTailscaleRouting.never),
           ('https://chat.example.com', ServerTailscaleRouting.auto),
         ]) {
           final gate = TailscaleWebViewGate(
@@ -198,6 +207,7 @@ void main() {
         expect(answers, {
           draft: false,
           'https://nas.tail1234.ts.net': false,
+          'https://ai.internal.lan': false,
           'https://chat.example.com': true,
         });
 

@@ -10,6 +10,17 @@ import '../../../shared/services/navigation_service.dart';
 import '../views/hermes_dashboard_auth_page.dart';
 import 'hermes_dashboard_cookie_store.dart';
 
+/// How a dashboard sign-in ended.
+enum HermesDashboardSignInOutcome {
+  signedIn,
+
+  /// Closed first, or the dashboard did not say the user is signed in.
+  notSignedIn,
+
+  /// Not opened: the web view rule its server needs is not in force.
+  notCovered,
+}
+
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
   (ref) => const HermesDashboardSignIn(),
 );
@@ -22,8 +33,9 @@ class HermesDashboardSignIn {
 
   /// Signs in to [config]'s dashboard. Over the native Settings sheet the
   /// sign-in opens in a web view of the sheet's own; elsewhere it is the
-  /// Flutter page. Answers whether the dashboard says the user is signed in.
-  Future<bool> signIn(HermesConfig config) async {
+  /// Flutter page, which shows its own failures.
+  Future<HermesDashboardSignInOutcome> signIn(HermesConfig config) async {
+    const notSignedIn = HermesDashboardSignInOutcome.notSignedIn;
     final bridge = NativeSheetBridge.instance;
     if (bridge.settingsSheetOpen) {
       if (config.accessHeaders.isEmpty) return _signInOverSheet(bridge, config);
@@ -31,26 +43,38 @@ class HermesDashboardSignIn {
       // can. Settings closes first, as for any Flutter page, and has gone
       // before the page opens, so the page is not opened under it.
       if (!await bridge.dismissSettings()) {
-        if (!bridge.settingsLeaving) return false;
+        if (!bridge.settingsLeaving) return notSignedIn;
         await bridge.untilSettingsClosed();
       }
     }
     final context = NavigationService.context;
-    if (context == null || !context.mounted) return false;
-    return HermesDashboardAuthPage.open(context, config);
+    if (context == null || !context.mounted) return notSignedIn;
+    return await HermesDashboardAuthPage.open(context, config)
+        ? HermesDashboardSignInOutcome.signedIn
+        : notSignedIn;
   }
 
   /// The sheet's web view takes the app's web view rule
   /// ([TailscaleWebViewGate]): it opens only once the rule covers this
-  /// server, and not at all when a rule it needs is not in force.
-  Future<bool> _signInOverSheet(
+  /// server, and not at all when a rule it needs is not in force, which
+  /// the sign-in answers for Settings to say.
+  Future<HermesDashboardSignInOutcome> _signInOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
+    var covered = true;
     try {
-      if (!await gate.ready()) return false;
-      return await _presentOverSheet(bridge, config);
+      if (await _presentOverSheet(
+        bridge,
+        config,
+        () async => covered = await gate.ready(),
+      )) {
+        return HermesDashboardSignInOutcome.signedIn;
+      }
+      return covered
+          ? HermesDashboardSignInOutcome.notSignedIn
+          : HermesDashboardSignInOutcome.notCovered;
     } finally {
       gate.dispose();
     }
@@ -59,6 +83,7 @@ class HermesDashboardSignIn {
   Future<bool> _presentOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
+    Future<bool> Function() mayLoad,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -75,6 +100,7 @@ class HermesDashboardSignIn {
     var returnedToDashboard = false;
     final l10n = currentAppLocalizations();
     final signedIn = await bridge.presentWebSignIn(
+      mayLoad: mayLoad,
       title: l10n.hermesDashboardSignInTitle,
       cancelLabel: l10n.cancel,
       reloadLabel: l10n.retry,

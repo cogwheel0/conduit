@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
@@ -105,10 +106,13 @@ final class TailscaleWebViewGate {
       proxy.request(active);
       if (await proxy.applied) return true;
       final page = Uri.tryParse(url);
-      return page == null ||
-          page.host.isEmpty ||
-          active.decide(page, explicitOverride: routing, waited: true)
-              is TailscaleDirectRoute;
+      if (page == null || page.host.isEmpty) return true;
+      // A web view's rule is by host: one the rule covers needs it, even
+      // for a page whose own server goes direct (another server on the
+      // host set to Always), as the page could go on to that server.
+      return active.decide(page, explicitOverride: routing, waited: true)
+              is TailscaleDirectRoute &&
+          !_ruleCovers(active, tailscaleHostKey(page.host));
     };
   }
 
@@ -130,6 +134,24 @@ final class TailscaleWebViewGate {
     _release = null;
     release?.call();
   }
+}
+
+/// Whether the web view rule for [router] names [host]: what it refuses
+/// while the node is not ready, or sends through the node once it is, less
+/// what it leaves out. A domain names its host and the hosts under it.
+bool _ruleCovers(TailscaleRouter router, String host) {
+  final ready = router.config.enabled && router.status.hasProxyReady;
+  bool names(String domain) {
+    final name = domain.startsWith('*.') ? domain.substring(1) : domain;
+    return name.startsWith('.')
+        ? host.endsWith(name)
+        : host == name || host.endsWith('.$name');
+  }
+
+  final rule = ready
+      ? router.webViewMatchDomains()
+      : router.webViewRefusedDomains();
+  return rule.any(names) && !router.webViewExcludedDomains().any(names);
 }
 
 /// Applies the rule for [router]; answers whether it is in force.

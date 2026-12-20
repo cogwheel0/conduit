@@ -815,12 +815,12 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   _webSignIns = {};
   int _webSignInCount = 0;
 
-  /// Opens [url] in a web view over Settings for the user to sign in.
-  /// [allowsNavigation] decides each page its main frame may load; on a page
-  /// [checksPage] names, the web view runs [checkScript] (with [checkUrl] as
-  /// its `url`). Answers true once that says the user is signed in, false
-  /// when the web view is closed first, or cannot open.
+  /// Opens [url] over Settings, still open once [mayLoad] (a gate's `ready`)
+  /// allows, for the user to sign in: [allowsNavigation] judges each main
+  /// frame page, and on one [checksPage] names [checkScript] runs with
+  /// [checkUrl] as its `url`. True once that says signed in, else false.
   Future<bool> presentWebSignIn({
+    required Future<bool> Function() mayLoad,
     required String title,
     required String url,
     required String checkScript,
@@ -831,7 +831,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     String cancelLabel = 'Cancel',
     String reloadLabel = 'Reload',
   }) async {
-    if (!_isIOS) return false;
+    if (!_isIOS || !await mayLoad() || !settingsSheetOpen) return false;
     final sessionId = 'web-sign-in-${++_webSignInCount}';
     _webSignIns[sessionId] = (
       allowsNavigation: allowsNavigation,

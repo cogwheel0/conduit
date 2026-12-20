@@ -48,7 +48,7 @@ void main() {
           return <Object?>[true];
         });
 
-    final signedIn = await const HermesDashboardSignIn().signIn(
+    final outcome = await const HermesDashboardSignIn().signIn(
       const HermesConfig(
         enabled: true,
         baseUrl: 'https://hermes.example',
@@ -58,7 +58,38 @@ void main() {
 
     // Presented and signed in, then refused for want of its cookies.
     check(presented).isTrue();
-    check(signedIn).isFalse();
+    check(outcome).equals(HermesDashboardSignInOutcome.notSignedIn);
+  });
+
+  test('the sheet\'s web sign-in loads nothing unless its rule allows, nor '
+      'once Settings has closed while it waited', () async {
+    var presented = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (_) async {
+          presented++;
+          return <Object?>[true];
+        });
+    final bridge = NativeSheetBridge.instance;
+    Future<bool> present(Future<bool> Function() mayLoad) =>
+        bridge.presentWebSignIn(
+          mayLoad: mayLoad,
+          title: 'Sign in',
+          url: 'https://hermes.example/login',
+          checkScript: 'return true;',
+          checkUrl: 'https://hermes.example/api/status',
+          loadFailedMessage: 'Could not load',
+          allowsNavigation: (_) => true,
+          checksPage: (_) => true,
+        );
+
+    check(await present(() async => false)).isFalse();
+    check(
+      await present(() async {
+        bridge.debugSettingsSheetOpen = false;
+        return true;
+      }),
+    ).isFalse();
+    check(presented).equals(0);
   });
 
   testWidgets('a sign-in that needs the Flutter page waits for Settings to '
