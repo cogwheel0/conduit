@@ -662,7 +662,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           await WebViewCookieHelper.clearCookies() &&
           await WebViewCookieHelper.clearWebsiteData();
     }
-    _sessionCleared = webViewDataReady;
+    if (webViewDataReady) _sessionCleared = true;
     webViewDataReady = webViewDataReady && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
