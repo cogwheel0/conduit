@@ -419,6 +419,33 @@ void main() {
     );
   });
 
+  test('a watch that finds no `browser/tabs` asks whether it may go on '
+      "before it asks `browser/manage`'s view", () async {
+    respond = (request) async {
+      if (request.uri.path.endsWith('/browser/tabs')) {
+        request.response.statusCode = 404;
+      } else {
+        request.response.write('{"tabs":[]}');
+      }
+    };
+    var asked = 0;
+    await expectLater(
+      service.open(
+        ComputerSurface.browser,
+        proceed: () {
+          asked++;
+          throw StateError('gone');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(asked, 1);
+    expect(
+      [for (final request in requests) request.path],
+      ['/nested/browser/tabs'],
+    );
+  });
+
   test('a listing that fails for another reason than a missing route is not '
       'asked of the other route', () async {
     for (final (tabsStatus, manageStatus, expected, asked) in [
