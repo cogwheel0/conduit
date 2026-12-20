@@ -205,6 +205,25 @@ void main() {
       'a1': const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
     });
 
+    // Tailscale starting: not yet a refusal, so no reason, said again; it
+    // needs a login after all: that is why, said again.
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(state: TailscaleConnectionState.starting),
+      ),
+    );
+    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, isNull);
+    await namedAfter(
+      () => router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      ),
+    );
+    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'needsLogin');
+
     // Tailscale connects: no reason, said again.
     await namedAfter(
       () => router.updateState(
@@ -220,17 +239,6 @@ void main() {
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
-
-    // The node needs a login: that is why, said again.
-    await namedAfter(
-      () => router.updateState(
-        config: const TailscaleConfig(enabled: true),
-        status: const TailscaleStatus(
-          state: TailscaleConnectionState.needsLogin,
-        ),
-      ),
-    );
-    expect((await queued.forChat('c1'))['a1']?.alwaysRefused, 'needsLogin');
 
     // Off again, then the Always connection is set back to Automatic.
     await namedAfter(
