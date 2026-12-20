@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_contract.d
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 enum HermesConnectionOperation { idle, testing, saving, finishing }
 
@@ -42,6 +43,8 @@ final class HermesConnectionMessages {
     required this.connected,
     required this.saved,
     required this.unreachable,
+    required this.tailscaleAlwaysNotConnected,
+    required this.tailscaleAlwaysNotInBuild,
     required this.persistenceFailed,
     required this.activationFailed,
   });
@@ -50,8 +53,22 @@ final class HermesConnectionMessages {
   final String connected;
   final String saved;
   final String unreachable;
+
+  /// What a probe refused for a server set to Always use Tailscale says,
+  /// while Tailscale isn't connected and when the build lacks it.
+  final String tailscaleAlwaysNotConnected;
+  final String tailscaleAlwaysNotInBuild;
   final String persistenceFailed;
   final String activationFailed;
+
+  /// What a probe that failed with [error] says.
+  String probeFailed(Object? error) =>
+      whenAlwaysRefused(
+        error,
+        notConnected: tailscaleAlwaysNotConnected,
+        notInBuild: tailscaleAlwaysNotInBuild,
+      ) ??
+      unreachable;
 }
 
 @immutable
@@ -175,10 +192,12 @@ abstract class HermesConnectionWorkflow {
     if (operationEpoch == null) return false;
 
     bool reachable;
+    Object? failure;
     try {
-      reachable = await _gateway.probe(draft.config);
-    } catch (_) {
+      reachable = await refusingAlways(() => _gateway.probe(draft.config));
+    } catch (error) {
       reachable = false;
+      failure = error;
     }
     if (reachable) await _suggestName(operationEpoch, draft.config);
     _publishIfOwned(
@@ -187,7 +206,7 @@ abstract class HermesConnectionWorkflow {
         operation: HermesConnectionOperation.idle,
         attempt: reachable
             ? ConnectionAttemptState.connected(messages.connected)
-            : ConnectionAttemptState.failed(messages.unreachable),
+            : ConnectionAttemptState.failed(messages.probeFailed(failure)),
       ),
     );
     return reachable;
@@ -271,7 +290,9 @@ abstract class HermesConnectionWorkflow {
     }
 
     try {
-      final reachable = await _gateway.probe(draft.config);
+      final reachable = await refusingAlways(
+        () => _gateway.probe(draft.config),
+      );
       if (!_ownsOperation(operationEpoch)) {
         return const HermesConnectionResult(HermesConnectionOutcome.ignored);
       }
@@ -293,7 +314,7 @@ abstract class HermesConnectionWorkflow {
       _publish(
         _state.copyWith(
           operation: HermesConnectionOperation.idle,
-          attempt: ConnectionAttemptState.failed(messages.unreachable),
+          attempt: ConnectionAttemptState.failed(messages.probeFailed(error)),
         ),
       );
       return HermesConnectionResult(HermesConnectionOutcome.unreachable, error);

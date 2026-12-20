@@ -23,6 +23,7 @@ import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
 
@@ -709,7 +710,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         'Verifying OpenWebUI server...',
         scope: 'auth/connection',
       );
-      final backendConfig = await api.verifyAndGetConfig();
+      final backendConfig = await refusingAlways(api.verifyAndGetConfig);
       DebugLogger.log(
         'OpenWebUI verification result: ${backendConfig != null}',
         scope: 'auth/connection',
@@ -886,7 +887,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       ];
       final BackendConfig? backendConfig;
       try {
-        backendConfig = await apiWithCookies.verifyAndGetConfig();
+        backendConfig = await refusingAlways(apiWithCookies.verifyAndGetConfig);
       } catch (error) {
         DebugLogger.error(
           'proxy-server-verification-error',

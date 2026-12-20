@@ -21,6 +21,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show alwaysRefusalIn;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -326,6 +328,8 @@ final class HermesService {
       final ok = await testHermesDraftConnection(draft);
       return HermesTestResult(ok: ok, reason: ok ? null : 'unreachable');
     } on DioException catch (error) {
+      // A server set to Always says why: the call fails as the refusal.
+      if (alwaysRefusalIn(error) case final refused?) throw refused;
       final status = error.response?.statusCode;
       return HermesTestResult(
         reason: status == 401 || status == 403 ? 'unauthorized' : 'unreachable',

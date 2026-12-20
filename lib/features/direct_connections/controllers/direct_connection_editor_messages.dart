@@ -12,6 +12,8 @@ DirectEditorMessages directEditorMessages(AppLocalizations l10n) =>
       openWebUiFallbackName: l10n.openWebUiDirectConnectionFallbackName,
       connecting: l10n.connecting,
       reachFailed: l10n.directConnectionReachFailed,
+      tailscaleAlwaysNotConnected: l10n.tailscaleAlwaysNotConnected,
+      tailscaleAlwaysNotInBuild: l10n.tailscaleAlwaysNotInBuild,
       saveConflict: l10n.directConnectionSaveConflict,
       saveFailed: l10n.directConnectionSaveFailed,
       unavailable: l10n.openWebUiDirectConnectionsUnavailable,

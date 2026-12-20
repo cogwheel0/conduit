@@ -821,24 +821,49 @@ void main() {
       ).isNull();
     });
 
-    test('Direct only wins between routes saved for one address, in either '
+    // #1860: an address saved both as an Always server and as a Direct only
+    // connection is never reached over the ordinary network by a request
+    // that names no routing of its own. A connection's own requests name
+    // theirs, so the Direct only one still goes direct.
+    test('Always wins between routes saved for one address, in either '
         'order', () {
-      const direct = (
-        url: 'http://[fd7a:115c:a1e0::20]',
-        routing: ServerTailscaleRouting.never,
-      );
-      const always = (
-        url: 'http://[fd7a:115c:a1e0:0::20]',
-        routing: ServerTailscaleRouting.always,
-      );
-      for (final saved in [
-        [direct, always],
-        [always, direct],
+      for (final (direct, always) in [
+        ('http://[fd7a:115c:a1e0::20]', 'http://[fd7a:115c:a1e0:0::20]'),
+        ('http://127.0.0.1:8080', 'http://127.0.0.1:8080'),
       ]) {
-        router.setServerOverrides(saved);
-        check(
-          router.decide(Uri.parse('http://[fd7a:115c:a1e0::20]/api')),
-        ).isA<TailscaleDirectRoute>();
+        final uri = Uri.parse('$direct/api');
+        for (final saved in [
+          [
+            (url: direct, routing: ServerTailscaleRouting.never),
+            (url: always, routing: ServerTailscaleRouting.always),
+          ],
+          [
+            (url: always, routing: ServerTailscaleRouting.always),
+            (url: direct, routing: ServerTailscaleRouting.never),
+          ],
+        ]) {
+          final router = TailscaleRouter()
+            ..setServerOverrides(saved)
+            ..updateState(
+              config: const TailscaleConfig(enabled: true),
+              status: const TailscaleStatus(
+                state: TailscaleConnectionState.needsLogin,
+              ),
+            );
+          for (final named in [null, ServerTailscaleRouting.auto]) {
+            check(
+                  because: '$saved, naming $named',
+                  router.decide(uri, explicitOverride: named),
+                )
+                .isA<TailscaleRefusedRoute>()
+                .has((it) => it.always, 'always')
+                .isTrue();
+          }
+          check(
+            because: '$saved',
+            router.decide(uri, explicitOverride: ServerTailscaleRouting.never),
+          ).isA<TailscaleDirectRoute>();
+        }
       }
     });
 

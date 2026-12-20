@@ -40,6 +40,8 @@ import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart'
     as core_cadence
     show HermesCadenceKind;
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_validation.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show alwaysRefusalIn, refusingAlways;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -495,10 +497,12 @@ final class HermesAdminService {
     var ok = false;
     String? reason;
     try {
-      ok = await gateway.probe(config);
+      // A server set to Always says why: the call fails as the refusal.
+      ok = await refusingAlways(() => gateway.probe(config));
     } on DioException catch (error) {
       reason = _refusal(error);
-    } on Object {
+    } on Object catch (error) {
+      if (alwaysRefusalIn(error) case final refused?) throw refused;
       ok = false;
     }
     if (!ok && reason == null) reason = await _classify(config);

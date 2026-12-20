@@ -3,6 +3,8 @@
 /// outbox holds it without counting a try and the screen can say why.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/error/api_error_handler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -54,9 +56,9 @@ void main() {
         (TailscaleRefusalReason.off, kTailscaleNotConnectedMessage),
         (TailscaleRefusalReason.notInBuild, kTailscaleNotInBuildMessage),
       ]) {
-        final error = wrap(
-          refused(TailscaleRouteRefused(reason, always: true)),
-        );
+        final refusal = TailscaleRouteRefused(reason, always: true);
+        final error = wrap(refused(refusal));
+        check(because: reason.name, alwaysRefusalIn(error)).equals(refusal);
         check(
           because: reason.name,
           tailscaleAlwaysRefusalMessage(error),
@@ -69,8 +71,15 @@ void main() {
       for (final refusal in const [
         TailscaleRouteRefused(TailscaleRefusalReason.needsLogin),
         TailscaleRouteRefused(TailscaleRefusalReason.starting),
+        // One that may still go through once the node is ready.
+        TailscaleRouteRefused(
+          TailscaleRefusalReason.starting,
+          pending: true,
+          always: true,
+        ),
       ]) {
         final error = wrap(refused(refusal));
+        check(alwaysRefusalIn(error)).isNull();
         check(tailscaleAlwaysRefusalMessage(error)).isNull();
         check(chatErrorContentForException(error))
           ..not((it) => it.equals(kTailscaleNotConnectedMessage))
@@ -78,4 +87,90 @@ void main() {
       }
     });
   }
+
+  group('a check that words its own failures', () {
+    const always = TailscaleRouteRefused(
+      TailscaleRefusalReason.off,
+      always: true,
+    );
+
+    test('fails with the refusal its last request met, for a server set to '
+        'Always, and tells the call it runs in', () async {
+      final outer = TailscaleRefusalWitness();
+      Object? thrown;
+      await runZoned(() async {
+        try {
+          await refusingAlways(() async {
+            try {
+              throw witnessed(always);
+            } on TailscaleRouteRefused {
+              return 'unreachable';
+            }
+          });
+        } catch (error) {
+          thrown = error;
+        }
+      }, zoneValues: {tailscaleRefusalWitnessKey: outer});
+      check(thrown).isA<TailscaleRouteRefused>().equals(always);
+      check(outer.refusal).equals(always);
+    });
+
+    test('takes back a refusal the call met before it, when a request it '
+        'makes is let through', () async {
+      final outer = TailscaleRefusalWitness();
+      await runZoned(() async {
+        witnessed(always);
+        await refusingAlways(() async {
+          witnessedThrough();
+          return 'unreachable';
+        });
+      }, zoneValues: {tailscaleRefusalWitnessKey: outer});
+      check(outer.refusal).isNull();
+    });
+
+    test('fails with it when the check throws something else', () async {
+      await check(
+        refusingAlways<String>(() async {
+          witnessed(always);
+          throw StateError('the probe gave up');
+        }),
+      ).throws<TailscaleRouteRefused>();
+    });
+
+    test('keeps its own answer otherwise', () async {
+      for (final (name, check_) in <(String, void Function())>[
+        (
+          'a tailnet address set to Automatic',
+          () => witnessed(
+            const TailscaleRouteRefused(TailscaleRefusalReason.off),
+          ),
+        ),
+        (
+          'a refusal that may still go through',
+          () => witnessed(
+            const TailscaleRouteRefused(
+              TailscaleRefusalReason.starting,
+              pending: true,
+              always: true,
+            ),
+          ),
+        ),
+        (
+          'a request let through after the refusal',
+          () {
+            witnessed(always);
+            witnessedThrough();
+          },
+        ),
+      ]) {
+        check(
+          because: name,
+          await refusingAlways(() async {
+            check_();
+            return 'unreachable';
+          }),
+        ).equals('unreachable');
+      }
+    });
+  });
 }

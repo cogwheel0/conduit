@@ -11,13 +11,14 @@ RpcError? tailscaleRefusalRpcError(Object? error) {
 }
 
 /// `routing: always` says the refused server is set to Always use Tailscale,
-/// which is when a window says so; a tailnet address set to Automatic, or
-/// the saved servers unread, keep the usual connection wording.
+/// which is when a window says so; a tailnet address set to Automatic, the
+/// saved servers unread, or a refusal that may still go through keep the
+/// usual connection wording.
 RpcError _wire(TailscaleRouteRefused refusal) => RpcError(
   code: ConduitErrorCodes.tailscaleNotConnected,
   args: <String, String>{
     'reason': refusal.reason.name,
-    if (refusal.always) 'routing': 'always',
+    if (refusal.always && !refusal.pending) 'routing': 'always',
   },
   debugMessage: refusal.toString(),
   retryable: true,
@@ -31,6 +32,13 @@ String failureCodeOf(Object? error, {required String other}) {
     return ConduitErrorCodes.tailscaleNotConnected;
   }
   return error is RpcError ? error.code : other;
+}
+
+/// [failureCodeOf]'s arguments: a refusal's, as its wire error carries them,
+/// so a value can say so for a server set to Always; none otherwise.
+Map<String, String> failureArgsOf(Object? error) {
+  final refusal = tailscaleRefusalIn(error) ?? witnessedRefusal();
+  return refusal == null ? const <String, String>{} : _wire(refusal).args;
 }
 
 /// The codes a service gives a failure it does not tell apart: a request

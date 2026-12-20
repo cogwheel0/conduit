@@ -46,7 +46,7 @@ use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{self, field, field_hinted, form_buttons, form_error, form_group};
-use crate::views::privacy;
+use crate::views::{privacy, words};
 
 /// Where the form stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,7 +254,10 @@ impl LibreChatSignInView {
                         },
                         Err(e) => {
                             log::warn!("librechat.probe: {e}");
-                            s.error = Some(l10n.libre_chat_unreachable());
+                            s.error = Some(
+                                words::tailscale_always_refusal(&e, &l10n)
+                                    .unwrap_or_else(|| l10n.libre_chat_unreachable()),
+                            );
                         }
                     }
                     cx.notify();
@@ -357,7 +360,10 @@ impl LibreChatSignInView {
                             }
                             s.busy = false;
                             s.sso = false;
-                            s.error = Some(l10n.libre_chat_sso_unfinished());
+                            s.error = Some(
+                                words::tailscale_always_refusal(&e, &l10n)
+                                    .unwrap_or_else(|| l10n.libre_chat_sso_unfinished()),
+                            );
                             cx.notify();
                         });
                         return;
@@ -476,7 +482,10 @@ impl LibreChatSignInView {
             Ok(result) => result,
             Err(e) => {
                 log::warn!("librechat sign-in: {e}");
-                self.error = Some(l10n.error_message());
+                self.error = Some(
+                    words::tailscale_always_refusal(&e, &l10n)
+                        .unwrap_or_else(|| l10n.error_message()),
+                );
                 cx.notify();
                 return;
             }
@@ -1224,6 +1233,97 @@ mod tests {
             assert!(v.server.is_none(), "the form took the address typed before");
             assert!(matches!(v.step, Step::Server) && !v.busy);
         });
+    }
+
+    /// Each step whose call fails because the server is set to Always use
+    /// Tailscale says so, in place of "unreachable" or "something went
+    /// wrong": `librechat.probe`, `librechat.signIn`, `librechat.verify`,
+    /// `librechat.ssoStart` and `librechat.completeSso`.
+    #[gpui_kit::test]
+    fn each_step_says_why_a_server_set_to_always_was_not_reached(cx: &mut TestAppContext) {
+        let refused = || RpcError {
+            code: conduit_protocol::ErrorCode::TailscaleNotConnected,
+            args: BTreeMap::from([
+                ("reason".to_string(), "off".to_string()),
+                ("routing".to_string(), "always".to_string()),
+            ]),
+            debug_message: None,
+            retryable: true,
+        };
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatSignInView::new(stores, window, cx));
+        let words = vcx.update(|_, cx| cx.l10n().tailscale_always_not_connected());
+        let says = |vcx: &mut gpui_kit::VisualTestContext, step: &str| {
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| {
+                assert_eq!(v.error.as_deref(), Some(words.as_str()), "{step}")
+            });
+        };
+
+        daemon.once::<methods::LibrechatProbe>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| {
+            v.start_at("https://chat.internal.lan", None, window, cx)
+        });
+        says(vcx, "librechat.probe");
+
+        view.update_in(vcx, |v, window, cx| {
+            v.server = Some(LibreChatServerDto {
+                base_url: "https://chat.internal.lan".into(),
+                title: "Harbour".into(),
+                password_sign_in: true,
+                ldap: false,
+                ldap_uses_username: false,
+                sso_providers: vec![],
+            });
+            v.step = Step::Methods;
+            v.email
+                .update(cx, |i, cx| i.set_value("sample@example.com", window, cx));
+            v.password
+                .update(cx, |i, cx| i.set_value("sample-password", window, cx));
+        });
+        daemon.once::<methods::LibrechatSignIn>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| v.sign_in(window, cx));
+        says(vcx, "librechat.signIn");
+
+        view.update_in(vcx, |v, window, cx| {
+            v.flow_id = Some("flow-1".into());
+            v.step = Step::TwoFactor;
+            v.code.update(cx, |i, cx| i.set_value("246810", window, cx));
+        });
+        daemon.once::<methods::LibrechatVerify>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| v.verify(window, cx));
+        says(vcx, "librechat.verify");
+
+        view.update_in(vcx, |v, _, _| {
+            v.step = Step::Methods;
+            v.busy = false;
+        });
+        daemon.once::<methods::LibrechatSsoStart>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| {
+            v.start_sso("openid".into(), window, cx)
+        });
+        says(vcx, "librechat.ssoStart");
+
+        let round = view.read_with(vcx, |v, _| v.round);
+        daemon.once::<methods::LibrechatCompleteSso>(Err(refused()));
+        view.update_in(vcx, |v, window, cx| {
+            v.complete_sso(
+                round,
+                "https://chat.internal.lan".into(),
+                BTreeMap::from([("refreshToken".to_string(), "sample-refresh".to_string())]),
+                Some("sso-start-1".into()),
+                window,
+                cx,
+            )
+        });
+        says(vcx, "librechat.completeSso");
     }
 
     #[test]

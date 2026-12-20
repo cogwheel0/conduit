@@ -67,11 +67,16 @@ final class AuthService {
     );
     if (events == null) return;
     // A session that changes in a way the account list does not show -- a
-    // kept session becoming a connection issue, or back -- is announced, so
-    // every window asks `auth.status` again.
-    _watch = _container.listen<(AuthStatus?, bool)>(
+    // kept session becoming a connection issue, or back, or what its issue
+    // says (another window's Retry) -- is announced, so every window asks
+    // `auth.status` again.
+    _watch = _container.listen<_Announced>(
       authStateManagerProvider.select(
-        (state) => (state.value?.status, state.value?.hasValidToken ?? false),
+        (state) => (
+          state.value?.status,
+          state.value?.hasValidToken ?? false,
+          _failureOf(state.value),
+        ),
       ),
       (previous, next) {
         if (previous != next) _announce();
@@ -81,7 +86,7 @@ final class AuthService {
 
   final ProviderContainer _container;
   final EventBus? _events;
-  ProviderSubscription<(AuthStatus?, bool)>? _watch;
+  ProviderSubscription<_Announced>? _watch;
   Timer? _announcing;
 
   /// `auth.changed`, once for a burst of changes.
@@ -479,8 +484,16 @@ final class AuthService {
     }
     return RpcError(
       code: _signInFailureCode(failure),
-      args: switch (failure) {
-        // Told as the refusal itself is (#1860): its server is set to Always.
+      args:
+          _alwaysRefusalArgs(failure) ??
+          <String, String>{'reason': failure.name},
+    );
+  }
+
+  /// A sign-in refused for a server set to Always, told as the refusal
+  /// itself is (`tailscaleRefusalRpcError`); null for any other failure.
+  static Map<String, String>? _alwaysRefusalArgs(SignInFailure failure) =>
+      switch (failure) {
         SignInFailure.tailscaleAlwaysNotConnected => const <String, String>{
           'routing': 'always',
         },
@@ -488,10 +501,8 @@ final class AuthService {
           'routing': 'always',
           'reason': 'notInBuild',
         },
-        _ => <String, String>{'reason': failure.name},
-      },
-    );
-  }
+        _ => null,
+      };
 
   static String _signInFailureCode(SignInFailure failure) => switch (failure) {
     SignInFailure.browserSignInSessionExpired =>
@@ -877,6 +888,13 @@ final class AuthService {
       hasToken: state.hasValidToken,
       user: state.user == null ? null : _mapUser(state.user!),
       errorCode: _errorCodeFor(state),
+      errorArgs:
+          switch (state) {
+            AuthState(status: AuthStatus.error, :final error?) =>
+              _alwaysRefusalArgs(classifySignInFailure(error)),
+            _ => null,
+          } ??
+          const <String, String>{},
       isReviewerMode: _container.read(reviewerModeProvider),
       twoStep: signedIn
           ? null
@@ -896,6 +914,18 @@ final class AuthService {
   /// error is read as the phone's sign-in page reads it (pending approval,
   /// an API key, a second step needed); anything else is a connection
   /// issue. The prose is dropped rather than shown in the server's locale.
+  /// What [state]'s error says in a snapshot ([_errorCodeFor], and the
+  /// arguments of a refusal): its prose is never compared.
+  static (String?, SignInFailure?) _failureOf(AuthState? state) =>
+      switch (state) {
+        null => (null, null),
+        AuthState(status: AuthStatus.error, :final error?) => (
+          _errorCodeFor(state),
+          classifySignInFailure(error),
+        ),
+        _ => (_errorCodeFor(state), null),
+      };
+
   static String? _errorCodeFor(AuthState state) => switch (state.status) {
     AuthStatus.credentialError
         when classifySignInFailure(state.error ?? '') ==
@@ -922,6 +952,8 @@ final class AuthService {
     avatarUrl: user.profileImage,
   );
 }
+
+typedef _Announced = (AuthStatus?, bool, (String?, SignInFailure?));
 
 extension on OpenWebUiTwoStepAttempt {
   TwoStepStage get stage {

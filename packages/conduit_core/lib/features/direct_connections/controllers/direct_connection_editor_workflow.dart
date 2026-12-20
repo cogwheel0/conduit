@@ -8,6 +8,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_remote_mo
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways, whenAlwaysRefused;
 
 enum DirectEditorOperation { idle, saving, testing, deleting }
 
@@ -221,6 +223,8 @@ final class DirectEditorMessages {
     required this.openWebUiFallbackName,
     required this.connecting,
     required this.reachFailed,
+    required this.tailscaleAlwaysNotConnected,
+    required this.tailscaleAlwaysNotInBuild,
     required this.saveConflict,
     required this.saveFailed,
     required this.unavailable,
@@ -230,10 +234,24 @@ final class DirectEditorMessages {
   final String openWebUiFallbackName;
   final String connecting;
   final String reachFailed;
+
+  /// What a probe refused for a server set to Always use Tailscale says,
+  /// while Tailscale isn't connected and when the build lacks it.
+  final String tailscaleAlwaysNotConnected;
+  final String tailscaleAlwaysNotInBuild;
   final String saveConflict;
   final String saveFailed;
   final String unavailable;
   final String Function(DirectConnectionProbe probe) probeMessage;
+
+  /// What a probe that threw [error] says.
+  String probeFailed(Object error) =>
+      whenAlwaysRefused(
+        error,
+        notConnected: tailscaleAlwaysNotConnected,
+        notInBuild: tailscaleAlwaysNotInBuild,
+      ) ??
+      reachFailed;
 }
 
 typedef DirectCredentialTransferConfirmation = Future<bool> Function(
@@ -540,7 +558,7 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
     if (!_canContinue()) return _unavailable(messages);
     _setAttempt(ConnectionAttemptState.connecting(messages.connecting));
     try {
-      final probe = await _gateway.probe(draft);
+      final probe = await refusingAlways(() => _gateway.probe(draft));
       if (!_canContinue()) return _unavailable(messages);
       final message = messages.probeMessage(probe);
       _finishOperation(
@@ -558,7 +576,7 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
       if (!_canContinue()) return _unavailable(messages);
       _logOperationFailure('Direct connection probe threw', error, draft);
       _finishOperation(
-        attempt: ConnectionAttemptState.failed(messages.reachFailed),
+        attempt: ConnectionAttemptState.failed(messages.probeFailed(error)),
       );
       return DirectEditorActionResult(
         DirectEditorActionOutcome.failed,

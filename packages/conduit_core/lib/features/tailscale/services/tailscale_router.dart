@@ -157,8 +157,10 @@ final class TailscaleRouter {
       final originKey = _originKey(uri);
       _savedOrigins.add(originKey);
       if (entry.routing == ServerTailscaleRouting.auto) continue;
-      // When connections saved for one origin disagree, Direct only wins.
-      if (_originOverrides[originKey] != ServerTailscaleRouting.never) {
+      // When connections saved for one origin disagree, Always wins
+      // (#1860): a request naming no routing never reaches an Always server
+      // over the ordinary network. A connection's own requests name theirs.
+      if (_originOverrides[originKey] != ServerTailscaleRouting.always) {
         _originOverrides[originKey] = entry.routing;
       }
       // Web view rules name hosts, not ports: on a host shared by an
@@ -492,13 +494,13 @@ final class TailscaleRouter {
     password: _status.proxyPassword!,
   );
 
-  /// A saved server's own origin keeps its own routing, Automatic included;
-  /// a port no saved server owns, on a host with a server saved as Always,
-  /// is Always too.
   /// Whether [uri]'s origin is a saved server's: its saved routing, not one
   /// a client named when it was made, is what holds for it now.
   bool isSavedServer(Uri uri) => _savedOrigins.contains(_originKey(uri));
 
+  /// A saved server's own origin keeps its own routing, Automatic included;
+  /// a port no saved server owns, on a host with a server saved as Always,
+  /// is Always too.
   ServerTailscaleRouting _lookupServerOverride(Uri uri) {
     final origin = _originKey(uri);
     if (_originOverrides[origin] case final saved?) return saved;
