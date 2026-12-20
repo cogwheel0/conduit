@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
@@ -41,6 +42,9 @@ void main() {
       late TerminalServerInfo server;
       final tabs = <(ComputerService, String)>{};
       final pages = <int>{};
+      // This run's own name for the page servers it starts: teardown stops
+      // only a server this run started, never another run's on the port.
+      final run = Random.secure().nextInt(1 << 32).toRadixString(16);
 
       Future<Map<String, dynamic>> request(
         String method,
@@ -87,7 +91,7 @@ void main() {
         for (final port in pages) {
           try {
             await request('POST', 'execute', {
-              'command': 'kill "\$(cat /tmp/phone-check-$port.pid)"',
+              'command': 'kill "\$(cat /tmp/phone-check-$port-$run.pid)"',
             });
           } on Object catch (error) {
             stderr.writeln('could not stop the page: ${error.runtimeType}');
@@ -173,7 +177,7 @@ void main() {
         // Stopped in teardown even when its answer is lost on the way.
         pages.add(port);
         final started = await request('POST', 'execute', {
-          'command': "python3 -c '$_servePage' $port",
+          'command': "python3 -c '$_servePage' $port $run",
         });
         expect(started['exit_code'], 0, reason: '$started');
         final service = ComputerService(terminal, server, 'sidebar-terminal');
@@ -227,12 +231,13 @@ void main() {
 }
 
 /// Serves an invented page of its own, from `/tmp/phone-check-<port>`, on
-/// the machine's loopback at the port its argument names, from a process of
-/// its own, and exits once the socket listens. The server's id is left in
-/// `/tmp/phone-check-<port>.pid`.
+/// the machine's loopback at the port its first argument names, from a
+/// process of its own, and exits once the socket listens. The server's id is
+/// left in `/tmp/phone-check-<port>-<run>.pid`, named by its second argument
+/// and written only once its own bind succeeded.
 const _servePage = r"""
 import functools, http.server, os, sys
-port = int(sys.argv[1])
+port, run = int(sys.argv[1]), sys.argv[2]
 root = f"/tmp/phone-check-{port}"
 os.makedirs(root, mode=0o700, exist_ok=True)
 with open(f"{root}/index.html", "w") as page:
@@ -242,7 +247,7 @@ server = http.server.ThreadingHTTPServer(
     functools.partial(http.server.SimpleHTTPRequestHandler, directory=root))
 child = os.fork()
 if child:
-    with open(f"/tmp/phone-check-{port}.pid", "w") as pid:
+    with open(f"/tmp/phone-check-{port}-{run}.pid", "w") as pid:
         pid.write(str(child))
     os._exit(0)
 os.setsid()
