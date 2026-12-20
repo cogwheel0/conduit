@@ -41,8 +41,14 @@ public final class ChatSettingsModel {
     case notEditable
     /// Offline, or anything else.
     case failed
+    /// The server is set to Always use Tailscale, which isn't on.
+    case refused(AlwaysRefusal)
 
     public init(_ error: Error) {
+      if let refusal = AlwaysRefusal(error) {
+        self = .refused(refusal)
+        return
+      }
       switch (error as? RpcError)?.code {
       case .conflict?, .sessionExpired?: self = .ownerChanged
       case .unauthorized?: self = .locked
@@ -56,6 +62,7 @@ public final class ChatSettingsModel {
       case .ownerChanged: strings.chatSettingsOwnerChanged
       case .locked: strings.chatSettingsParametersLocked
       case .notEditable, .failed: strings.errorMessage
+      case .refused(let refusal): refusal.words(strings)
       }
     }
   }
@@ -70,6 +77,8 @@ public final class ChatSettingsModel {
   }
 
   public private(set) var phase: Phase = .loading
+  /// Set with `.loadFailed` when the form was refused by Always.
+  public private(set) var loadRefusal: AlwaysRefusal?
   public private(set) var state: ChatSettingsState?
   /// Every field the form shows, as the person holds it.
   public private(set) var edits: [ChatSettingFieldEdit] = []
@@ -168,6 +177,7 @@ public final class ChatSettingsModel {
       sheetLog.error("chat-settings-load-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
       guard load == loads, owns else { return }
       phase = .loadFailed
+      loadRefusal = AlwaysRefusal(error)
     }
     onChange?()
   }
@@ -179,6 +189,7 @@ public final class ChatSettingsModel {
     loaded = edits
     errors = Self.errors(state)
     failure = nil
+    loadRefusal = nil
     phase = .ready
   }
 
@@ -307,7 +318,7 @@ public final class ChatSettingsModel {
     } catch {
       sheetLog.error("chat-settings-advanced-failed")
       guard owns else { return }
-      failure = .failed
+      failure = AlwaysRefusal(error).map { .refused($0) } ?? .failed
       onChange?()
       return
     }

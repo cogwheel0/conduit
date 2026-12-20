@@ -233,7 +233,23 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     _backendConfig = widget.backendConfig ?? _backendConfig;
   }
 
+  /// What the fields held when the message was last let stand: focusing a
+  /// field or moving its cursor notifies its controller too, and must not
+  /// clear the message before the user has changed anything.
+  String _fieldTexts = '';
+
+  String get _currentFieldTexts => [
+    _usernameController.text,
+    _passwordController.text,
+    _apiKeyController.text,
+    _ldapUsernameController.text,
+    _ldapPasswordController.text,
+  ].join('\u0000');
+
   void _resetTransientLogin() {
+    final texts = _currentFieldTexts;
+    if (texts == _fieldTexts) return;
+    _fieldTexts = texts;
     if (!mounted || _isSigningIn) return;
     setState(() => _loginError = null);
   }
@@ -251,6 +267,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
 
   void _checkAuthStateError() {
     final authState = ref.read(authStateManagerProvider).asData?.value;
+    _fieldTexts = _currentFieldTexts;
     if (authState?.error != null && authState!.error!.isNotEmpty) {
       setState(() {
         _loginError = _formatLoginError(authState.error!);
@@ -545,6 +562,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     return switch (classifySignInFailure(error)) {
       SignInFailure.browserSignInSessionExpired =>
         l10n.browserSignInSessionExpired,
+      SignInFailure.openWebUiSessionEnded => l10n.authSessionExpired,
+      SignInFailure.openWebUiAppSessionsDisabled =>
+        l10n.openWebUiAppSessionsDisabled,
       SignInFailure.twoStepRequired => l10n.signInTwoStepVerificationRequired,
       SignInFailure.twoStepSessionRejected => l10n.twoStepExpired,
       SignInFailure.accountPendingApproval => l10n.signInAccountPendingApproval,

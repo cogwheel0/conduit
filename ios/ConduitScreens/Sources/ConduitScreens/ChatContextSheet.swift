@@ -101,7 +101,8 @@
         spinner.startAnimating()
         return spinner
       case .loadFailed:
-        return SheetMessageView(message: strings.hermesContextLoadFailed, action: strings.retry) { [weak self] in
+        let message = model.loadRefusal?.words(strings) ?? strings.hermesContextLoadFailed
+        return SheetMessageView(message: message, action: strings.retry) { [weak self] in
           guard let model = self?.model else { return }
           Task { await model.load() }
         }

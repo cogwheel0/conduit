@@ -47,16 +47,16 @@ const _userA = User(
 
 const _config = BrowserSignInConfig(provider: 'oidc', clientId: 'conduit');
 
-/// An Open WebUI session token that expires [expiresIn] from now.
-String _jwt(Duration expiresIn, {String tag = 'session'}) {
+/// An Open WebUI token expiring [expiresIn] from now, of session [sid].
+String _jwt(Duration expiresIn, {String tag = 'session', String? sid}) {
   final exp = clock.now().add(expiresIn).millisecondsSinceEpoch ~/ 1000;
-  final payload = base64Url
-      .encode(utf8.encode(jsonEncode({'id': 'user-a', 'exp': exp})))
-      .replaceAll('=', '');
+  final payload = base64Url.encode(utf8.encode(jsonEncode(
+    {'id': 'user-a', 'exp': exp, if (sid != null) ...{'sid': sid, 'typ': 'session'}},
+  ))).replaceAll('=', '');
   return 'eyJhbGciOiJIUzI1NiJ9.$payload.$tag';
 }
 
-final _issued = _jwt(const Duration(days: 1), tag: 'issued');
+final _issued = _jwt(const Duration(days: 1), tag: 'issued', sid: 'b');
 final _renewed = _jwt(const Duration(days: 1), tag: 'renewed');
 
 BrowserSignInGrant _grant({

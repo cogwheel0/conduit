@@ -262,7 +262,8 @@
         spinner.startAnimating()
         return spinner
       case .loadFailed:
-        return SheetMessageView(message: strings.errorMessage, action: strings.retry) { [weak self] in
+        let message = model.loadRefusal?.words(strings) ?? strings.errorMessage
+        return SheetMessageView(message: message, action: strings.retry) { [weak self] in
           guard let model = self?.model else { return }
           Task { await model.load() }
         }

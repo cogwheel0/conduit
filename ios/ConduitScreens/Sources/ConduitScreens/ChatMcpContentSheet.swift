@@ -120,10 +120,11 @@
         view.startAnimating()
         return view
       }
+      let failed = model.loadRefusal?.words(strings) ?? strings.directMcpContentLoadFailed
       switch model.servers {
       case .loading: return spinner()
       case .failed:
-        return SheetMessageView(message: strings.directMcpContentLoadFailed, action: strings.retry) {
+        return SheetMessageView(message: failed, action: strings.retry) {
           Task { await model.start() }
         }
       case .loaded(let servers) where servers.isEmpty:
@@ -134,7 +135,7 @@
       switch model.content {
       case .loading: return spinner()
       case .failed:
-        return SheetMessageView(message: strings.directMcpContentLoadFailed, action: strings.retry) {
+        return SheetMessageView(message: failed, action: strings.retry) {
           Task { await model.refresh() }
         }
       case .loaded:

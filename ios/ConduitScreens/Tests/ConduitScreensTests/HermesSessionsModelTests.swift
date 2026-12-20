@@ -154,9 +154,7 @@ final class HermesSessionsModelTests: XCTestCase {
 
     // A search shows its own rows over the failure, which is back once the
     // search is cleared.
-    host.answer(
-      Methods.HermesSessionsSearch.self,
-      HermesSessionSearchResults(hits: [hit("a")], titlesOnly: .unreachable))
+    host.answer(Methods.HermesSessionsSearch.self, HermesSessionSearchResults(hits: [hit("a")], titlesOnly: .unreachable))
     model.search("ferry")
     await settle()
     clock.advance()
@@ -268,9 +266,7 @@ final class HermesSessionsModelTests: XCTestCase {
   func testScheduledAgentsSaysLoadingThenHowManyOfTheSchedulesAreOn() async {
     host.answer(Methods.HermesStatus.self, status(jobs: true))
     host.hold(Methods.HermesJobs.self)
-    host.answer(
-      Methods.HermesJobs.self,
-      HermesJobs(jobs: [job("a"), job("b", enabled: false), job("c")]))
+    host.answer(Methods.HermesJobs.self, HermesJobs(jobs: [job("a"), job("b", enabled: false), job("c")]))
     let model = await opened(HermesSessions(sessions: [session("a")]))
 
     // Above the sessions, as Flutter's tab has it below Bots and Rooms.
@@ -306,6 +302,10 @@ final class HermesSessionsModelTests: XCTestCase {
     await model.refresh()
     XCTAssertEqual(summary(model), HermesSchedulesSummary(kind: .active, active: 1, total: 1))
     XCTAssertNil(model.failure, "the pull's sessions were read")
+    host.refuse(Methods.HermesJobs.self)
+    await model.refresh()
+    XCTAssertEqual(summary(model)?.kind, .active, "one refused for Always keeps the list")
+    XCTAssertEqual(summary(model)?.refusal, .notConnected, "and says why")
   }
 
   /// Hidden only when the server says it has no jobs, as `hermesJobsOffered`

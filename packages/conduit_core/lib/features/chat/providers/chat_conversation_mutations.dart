@@ -1441,3 +1441,28 @@ Future<void> cloneConversation(dynamic ref, String conversationId) async {
     rethrow;
   }
 }
+
+/// Revokes [conversation]'s Hermes proofs under every key its owner may
+/// have kept them, and no other owner's.
+Future<void> forgetMixedHermesConversationProvenance(
+  dynamic ref, {
+  required Conversation conversation,
+}) async {
+  final owner = _HermesConversationOwner.capture(ref, conversation);
+  if (!owner.usesOpenWebUiBackend) return;
+  final manager = ref.read(databaseManagerProvider) as DatabaseManager;
+  final provenance = _captureHermesMixedSessionProvenance(
+    ref,
+    owner: owner,
+    databaseManager: manager,
+  );
+  if (provenance == null) {
+    throw StateError('The OpenWebUI storage/account owner is unavailable.');
+  }
+  for (final identity in provenance.ownerIdentities) {
+    await HermesMixedSessionBindingTrustStore.forgetConversation(
+      storageAccountIdentity: identity,
+      conversationId: provenance.conversationId,
+    );
+  }
+}

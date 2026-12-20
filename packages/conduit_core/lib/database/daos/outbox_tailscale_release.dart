@@ -7,12 +7,17 @@ import 'outbox_dao.dart';
 
 /// The outbox has no column for why an op waits, so an op a Tailscale
 /// refusal held carries this mark as its last error: the one writer is
-/// [tailscaleHeldError], the one reader [OutboxTailscaleRelease].
+/// [tailscaleHeldError], the readers [OutboxTailscaleRelease] and
+/// [isTailscaleHeld].
 const String _heldMark = 'TailscaleRouteRefused(';
 
 /// The last error of an op [refusal] held.
 String tailscaleHeldError(TailscaleRouteRefused refusal) =>
     '$_heldMark${refusal.reason.name})';
+
+/// Whether [lastError] is an op's that a Tailscale refusal held.
+bool isTailscaleHeld(String? lastError) =>
+    lastError?.startsWith(_heldMark) ?? false;
 
 extension OutboxTailscaleRelease on OutboxDao {
   /// Makes due the pending ops a Tailscale refusal put off

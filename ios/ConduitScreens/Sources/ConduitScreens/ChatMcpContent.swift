@@ -128,8 +128,14 @@ public enum McpLoadFailure: Equatable, Sendable {
   case unsupported
   case tooLarge
   case failed
+  /// The server is set to Always use Tailscale, which isn't on.
+  case refused(AlwaysRefusal)
 
   public init(_ error: Error) {
+    if let refusal = AlwaysRefusal(error) {
+      self = .refused(refusal)
+      return
+    }
     switch (error as? RpcError)?.args["reason"] {
     case "changed": self = .changed
     case "unsupported": self = .unsupported
@@ -144,6 +150,7 @@ public enum McpLoadFailure: Equatable, Sendable {
     case .unsupported: return strings.directMcpContentUnsupported
     case .tooLarge: return strings.directMcpContentTooLarge
     case .failed: return strings.directMcpContentRequestFailed
+    case .refused(let refusal): return refusal.words(strings)
     }
   }
 }
@@ -173,6 +180,8 @@ public final class McpContentModel {
   public private(set) var servers: Servers = .loading
   public private(set) var selected: String?
   public private(set) var content: Content = .loading
+  /// Set with a `.failed` list of servers or content when Always refused it.
+  public private(set) var loadRefusal: AlwaysRefusal?
   public var query = "" {
     didSet { onChange?() }
   }
@@ -195,6 +204,7 @@ public final class McpContentModel {
   /// The enabled servers, then the first one's content.
   public func start() async {
     servers = .loading
+    loadRefusal = nil
     onChange?()
     do {
       let list = try await client.call(Methods.McpList.self)
@@ -208,6 +218,7 @@ public final class McpContentModel {
     } catch {
       sheetLog.error("mcp-servers-failed")
       servers = .failed
+      loadRefusal = AlwaysRefusal(error)
       onChange?()
     }
   }
@@ -225,14 +236,17 @@ public final class McpContentModel {
     content = .loading
     onChange?()
     let answer: Content
+    var refusal: AlwaysRefusal?
     do {
       answer = .loaded(try await client.call(Methods.McpContent.self, McpRef(id: id)))
     } catch {
       sheetLog.error("mcp-content-failed")
       answer = .failed
+      refusal = AlwaysRefusal(error)
     }
     guard load == contentLoads else { return }
     content = answer
+    loadRefusal = refusal
     onChange?()
   }
 

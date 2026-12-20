@@ -106,8 +106,14 @@ public enum ValveSaveFailure: Equatable, Sendable {
   case unavailable
   case ownerChanged
   case failed
+  /// The server is set to Always use Tailscale, which isn't on.
+  case refused(AlwaysRefusal)
 
   public init(_ error: Error) {
+    if let refusal = AlwaysRefusal(error) {
+      self = .refused(refusal)
+      return
+    }
     guard let error = error as? RpcError else {
       self = .failed
       return
@@ -127,6 +133,7 @@ public enum ValveSaveFailure: Equatable, Sendable {
     case .unavailable: return strings.personalToolSettingsUnavailable
     case .ownerChanged: return strings.personalToolSettingsOwnerChanged
     case .failed: return strings.personalToolSettingsSaveFailed
+    case .refused(let refusal): return refusal.words(strings)
     }
   }
 }
@@ -147,6 +154,8 @@ public final class ToolSettingsModel {
   public let targets: [ToolSettingsTarget]
   public private(set) var target: ToolSettingsTarget?
   public private(set) var phase: Phase = .loading
+  /// Set with `.loadFailed` when the valves were refused by Always.
+  public private(set) var loadRefusal: AlwaysRefusal?
   public var form = ValveForm([]) {
     didSet { onChange?() }
   }
@@ -228,6 +237,7 @@ public final class ToolSettingsModel {
     let load = loads
     phase = .loading
     failure = nil
+    loadRefusal = nil
     onChange?()
     // Nothing loads for an account not known: Retry looks it up again.
     if account == nil {
@@ -240,12 +250,14 @@ public final class ToolSettingsModel {
       }
     }
     let document: ValvesDocument?
+    var refusal: AlwaysRefusal?
     do {
       document = try await client.call(
         Methods.ValvesGet.self, ValvesRef(kind: target.kind, id: target.id, label: target.label))
     } catch {
       sheetLog.error("tool-settings-load-failed")
       document = nil
+      refusal = AlwaysRefusal(error)
     }
     // Another target, or back to the list, meanwhile.
     guard load == loads, phase != .ownerChanged else { return }
@@ -255,7 +267,9 @@ public final class ToolSettingsModel {
       phase = .ready
     case .unavailable?: phase = .unavailable
     case .ownerChanged?: phase = .ownerChanged
-    default: phase = .loadFailed
+    default:
+      phase = .loadFailed
+      loadRefusal = refusal
     }
     onChange?()
   }
@@ -537,7 +551,7 @@ public final class ToolSettingsModel {
       case .unavailable: message = strings.personalToolSettingsUnavailable
       case .ownerChanged: message = strings.personalToolSettingsOwnerChanged
       case .loadFailed:
-        message = strings.personalToolSettingsLoadFailed
+        message = model.loadRefusal?.words(strings) ?? strings.personalToolSettingsLoadFailed
         retry = true
       }
       return SheetMessageView(

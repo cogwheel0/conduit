@@ -234,6 +234,9 @@ final class ChatQueueTests: XCTestCase {
     var outcomes: [ChatQueueModel.SendNowOutcome] = []
     for _ in 0..<4 { outcomes.append(await queue.sendNow("d1")) }
     XCTAssertEqual(outcomes, [.waitingForUpload, .stopFailed, .sendFailed, .nothing])
+    host.refuse(Methods.QueueSendNow.self)
+    let refused = await queue.sendNow("d1")
+    XCTAssertEqual(refused, .refused(.notConnected))
   }
 
   func testAnEditOfAMessageAlreadySendingIsAConflict() async {
@@ -244,6 +247,10 @@ final class ChatQueueTests: XCTestCase {
     host.fail(Methods.QueueRemove.self, .notFound)
     let gone = await queue.remove(draft)
     XCTAssertEqual(gone, .ignored, "its chat's queue went with the answer: nothing to say")
+    host.refuse(Methods.QueueEdit.self)
+    host.refuse(Methods.QueueRemove.self, reason: "notInBuild")
+    let refused = [await queue.edit("d1", text: "And hills"), await queue.remove(draft)]
+    XCTAssertEqual(refused, [.refused(.notConnected), .refused(.notInBuild)])
   }
 
   /// Delete offers Undo for five seconds, which puts the message back
@@ -366,6 +373,10 @@ final class ChatQueueTests: XCTestCase {
     let failed = await queue.restore("d1")
     XCTAssertEqual(failed, .failed)
     XCTAssertEqual(queue.removed.map(\.draft.id), ["d1"], "Undo stays after a call that failed")
+    host.refuse(Methods.QueueRestore.self)
+    let refused = await queue.restore("d1")
+    XCTAssertEqual(refused, .refused(.notConnected))
+    XCTAssertEqual(queue.removed.map(\.draft.id), ["d1"], "and after one Always refused")
     clock.advanceOldest()
     await settle()
     XCTAssertEqual(queue.removed.map(\.draft.id), [])

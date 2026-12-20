@@ -203,11 +203,11 @@
           self?.menus.say(notice) { self?.model.notice = nil }
         }
         .store(in: &watching)
-      model.$searchState
-        .removeDuplicates()
+      model.$searchState.combineLatest(model.$searchRefusal)
+        .map { ($0, $0 == .failed ? $1 : nil) }.removeDuplicates(by: ==)
         .dropFirst()
         .receive(on: RunLoop.main)
-        .sink { [weak self] state in self?.announce(state) }
+        .sink { [weak self] state, refusal in self?.announce(state, refusal) }
         .store(in: &watching)
       restyle()
     }
@@ -257,11 +257,12 @@
     }
 
     /// Says what a search found when nothing on screen moves VoiceOver to it.
-    private func announce(_ state: HermesSessionsModel.SearchState) {
+    private func announce(_ state: HermesSessionsModel.SearchState, _ refusal: AlwaysRefusal?) {
+      guard state == model.searchState, refusal == model.searchRefusal else { return }
       let said: String? =
         switch state {
         case .empty: strings.noResults
-        case .failed: model.searchRefusal?.words(strings) ?? strings.hermesConversationsLoadError
+        case .failed: refusal?.words(strings) ?? strings.hermesConversationsLoadError
         default: nil
         }
       if let said { UIAccessibility.post(notification: .announcement, argument: said) }
@@ -1095,9 +1096,10 @@
 
     /// What the row says under its title, in the words Flutter's row uses.
     static func words(_ summary: HermesSchedulesSummary, strings: ConduitStrings) -> String {
-      switch summary.kind {
+      if let refusal = summary.refusal { return refusal.words(strings) }
+      return switch summary.kind {
       case .loading: strings.hermesSchedulesLoading
-      case .unavailable: summary.refusal?.words(strings) ?? strings.hermesSchedulesUnavailable
+      case .unavailable: strings.hermesSchedulesUnavailable
       case .none: strings.hermesNoSchedulesYet
       case .active: strings.hermesSchedulesSummary(active: summary.active, total: summary.total)
       }

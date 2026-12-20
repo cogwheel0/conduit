@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
+    show isTailscaleHeld;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -40,6 +42,12 @@ final class QueuedCompletionsService {
     _online = _container.listen<bool>(isOnlineProvider, (previous, next) {
       if (previous != next) _show(connectionChanged: true);
     });
+    // Why an answer waits can change with Tailscale or a routing
+    // ([queuedAlwaysRefusalProvider]): each queued chat is named again when
+    // it does.
+    _reason = _container.listen(queuedAlwaysRefusalProvider, (previous, next) {
+      if (previous != next) _show(connectionChanged: true);
+    });
   }
 
   final ProviderContainer _container;
@@ -47,6 +55,7 @@ final class QueuedCompletionsService {
 
   late final ProviderSubscription<AppDatabase?> _database;
   late final ProviderSubscription<bool> _online;
+  late final ProviderSubscription<Object?> _reason;
   StreamSubscription<List<OutboxOp>>? _ops;
 
   /// The ops [_show] last showed: the live ops of every chat with a queued
@@ -114,6 +123,7 @@ final class QueuedCompletionsService {
         key: queuedCompletionDto(
           value,
           reasoningEffortRejected: await _rejectsEffort(db, chatId, value),
+          alwaysRefused: _container.read(queuedAlwaysRefusalProvider)?.name,
         ),
     };
   }
@@ -229,6 +239,7 @@ final class QueuedCompletionsService {
   void dispose() {
     _database.close();
     _online.close();
+    _reason.close();
     unawaited(_ops?.cancel());
   }
 }
@@ -241,15 +252,19 @@ final RegExp _refusalPrefix = RegExp(
 
 /// [display] as the wire carries it: a refusal's error is the server's
 /// words alone, without the type and status the outbox keeps before them.
+/// [alwaysRefused] is said only for an answer still waiting, not one that
+/// failed.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
+  String? alwaysRefused,
 }) {
-  // `offline` alone is the outbox's own mark, not a server's words.
+  // `offline` alone, or a Tailscale hold, is the outbox's own mark, not a
+  // server's words.
   final raw = display.lastError?.trim();
   // Stripped before trimming: a refusal with no words ends in a prefix's
   // own space.
-  final error = raw == 'offline'
+  final error = raw == 'offline' || isTailscaleHeld(raw)
       ? null
       : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
@@ -258,6 +273,7 @@ QueuedCompletionDto queuedCompletionDto(
     error: error == null || error.isEmpty ? null : error,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
+    alwaysRefused: display.showsFailed ? null : alwaysRefused,
   );
 }
 
