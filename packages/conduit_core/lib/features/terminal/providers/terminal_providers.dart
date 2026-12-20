@@ -380,7 +380,7 @@ String _terminalSessionScopeId(Ref ref) {
     return conversationId;
   }
 
-  return 'sidebar-terminal';
+  return terminalPageScopeId;
 }
 
 final terminalCurrentPathProvider =

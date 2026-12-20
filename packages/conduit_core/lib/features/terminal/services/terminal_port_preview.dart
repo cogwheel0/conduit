@@ -110,7 +110,10 @@ enum TerminalPhonePortOpening {
 /// 0.13.0, whose 0.14.1 and later serve no preview a phone may show, or a
 /// direct terminal) and has a browser ([browserFeature]), and a line saying
 /// so where it has none. An Open WebUI server before 0.13.0, or of unknown
-/// version, has no such tabs: its ports are only listed.
+/// version, has no such tabs: its ports are only listed. So are those of a
+/// terminal made per chat ([perChat]): the page opens a port in a browser of
+/// its own, no chat's, as a Mac pane does, and such a terminal has only its
+/// chat's (the Mac has no pane for it).
 ///
 /// | Terminal                                  | iOS     | Android  |
 /// |-------------------------------------------|---------|----------|
@@ -121,8 +124,8 @@ enum TerminalPhonePortOpening {
 /// | Direct terminal on another host           | preview | preview  |
 /// | Direct terminal on an Open WebUI host     | preview | C / -!   |
 ///
-/// C: the Computer page with a browser; -!: listed, with the no-browser
-/// line; -: listed. The Computer page shows a picture of the page, which
+/// C: the Computer page with a browser (listed, for a terminal made per
+/// chat); -!: listed, with the no-browser line; -: listed. The Computer page shows a picture of the page, which
 /// runs in the machine's own browser and so never in the app's web view.
 TerminalPhonePortOpening terminalPhonePortOpening({
   required bool isDirect,
@@ -131,6 +134,7 @@ TerminalPhonePortOpening terminalPhonePortOpening({
   required bool liveFeatures,
   required bool browserFrames,
   required bool browserFeature,
+  required bool perChat,
 }) {
   final routes = terminalPreviewRoutes(
     isDirect: isDirect,
@@ -142,9 +146,10 @@ TerminalPhonePortOpening terminalPhonePortOpening({
   );
   if (routes.isNotEmpty) return TerminalPhonePortOpening.preview;
   if (!isDirect && !liveFeatures) return TerminalPhonePortOpening.listed;
-  return browserFeature
-      ? TerminalPhonePortOpening.computer
-      : TerminalPhonePortOpening.noBrowser;
+  if (!browserFeature) return TerminalPhonePortOpening.noBrowser;
+  return perChat
+      ? TerminalPhonePortOpening.listed
+      : TerminalPhonePortOpening.computer;
 }
 
 /// What a listening port of a terminal opens in on the Mac.

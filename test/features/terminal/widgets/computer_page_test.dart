@@ -7,10 +7,15 @@ import 'package:conduit/features/terminal/widgets/computer_surface.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,6 +88,73 @@ Widget _harness(
     home: ComputerPage(service: service, capabilities: capabilities),
   ),
 );
+
+final class _NoModel extends SelectedModel {
+  @override
+  Model? build() => null;
+}
+
+/// A terminal's port, shown in a page the Terminal tab pushes. [live] is
+/// what the port's target says; the page re-asks it when the scope changes.
+Widget _portHarness(
+  ComputerService service, {
+  required bool Function() live,
+  required bool Function() enabled,
+}) => ProviderScope(
+  overrides: [
+    computerEnabledProvider.overrideWith((ref) => enabled()),
+    terminalSessionScopeIdProvider.overrideWith((ref) => 'saved-chat'),
+    selectedModelProvider.overrideWith(_NoModel.new),
+    chatMessagesProvider.overrideWith(() => _Messages([])),
+  ],
+  child: MaterialApp(
+    localizationsDelegates: conduitLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Consumer(
+      builder: (context, ref, _) => TextButton(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ComputerPage(
+              service: service,
+              capabilities: _browserOnly,
+              port: ComputerViewerPort(
+                access: ref.read(computerPortAccessProvider),
+                terminal: 'bench',
+                number: 5173,
+                live: live,
+                sameAccount: () => true,
+              ),
+            ),
+          ),
+        ),
+        child: const Text('Open port'),
+      ),
+    ),
+  ),
+);
+
+_Service _portMachine() {
+  final service = _Service();
+  when(() => service.server).thenReturn(
+    TerminalServerInfo(
+      kind: TerminalServerKind.direct,
+      selectionId: 'bench',
+      baseUrl: Uri.parse('http://bench.example.invalid'),
+    ),
+  );
+  when(() => service.chatId).thenReturn('');
+  when(service.capabilities).thenAnswer((_) async => _both);
+  when(
+    () => service.openBrowserAt(
+      5173,
+      known: any(named: 'known'),
+      proceed: any(named: 'proceed'),
+      mayCleanUp: any(named: 'mayCleanUp'),
+      onGone: any(named: 'onGone'),
+    ),
+  ).thenAnswer((_) async => (connection: _tab('port-tab'), made: true));
+  return service;
+}
 
 ComputerConnection _connection(ComputerSurface surface) => ComputerConnection(
   surface: surface,
@@ -715,6 +787,76 @@ void main() {
       () =>
           service.selectBrowserTab('agent-tab', proceed: any(named: 'proceed')),
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a port's page whose port's target changed before it started "
+      'asks nothing of the machine and closes', (tester) async {
+    final service = _portMachine();
+    await tester.pumpWidget(
+      _portHarness(service, live: () => false, enabled: () => true),
+    );
+    await tester.tap(find.text('Open port'));
+    await _frames(tester);
+    await _frames(tester);
+    expect(find.byType(ComputerPage), findsNothing);
+    verifyNever(service.capabilities);
+    verifyNever(
+      () => service.openBrowserAt(
+        any(),
+        known: any(named: 'known'),
+        proceed: any(named: 'proceed'),
+        mayCleanUp: any(named: 'mayCleanUp'),
+        onGone: any(named: 'onGone'),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a port's page offers the desktop and New Tab only while the "
+      'Computer setting is on, and closes once its target changes', (
+    tester,
+  ) async {
+    final service = _portMachine();
+    var enabled = true;
+    var live = true;
+    await tester.pumpWidget(
+      _portHarness(service, live: () => live, enabled: () => enabled),
+    );
+    await tester.tap(find.text('Open port'));
+    await _frames(tester);
+    await _live(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ComputerPage)),
+    );
+    Future<void> turn(bool on) async {
+      enabled = on;
+      container.invalidate(computerEnabledProvider);
+      await _frames(tester);
+    }
+
+    Future<bool> offersNewTab() async {
+      await _openMenu(tester);
+      final offered = find.text('New Tab').evaluate().isNotEmpty;
+      await tester.tapAt(Offset.zero);
+      await _frames(tester);
+      return offered;
+    }
+
+    expect(find.byKey(const ValueKey('computer-surface-menu')), findsOneWidget);
+    expect(await offersNewTab(), isTrue);
+    await turn(false);
+    expect(find.byKey(const ValueKey('computer-surface-menu')), findsNothing);
+    expect(await offersNewTab(), isFalse);
+    await turn(true);
+    expect(find.byKey(const ValueKey('computer-surface-menu')), findsOneWidget);
+    expect(await offersNewTab(), isTrue);
+
+    live = false;
+    container.invalidate(terminalSessionScopeIdProvider);
+    await _frames(tester);
+    await _frames(tester);
+    expect(find.byType(ComputerPage), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -6,8 +6,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAuthSessionEpochProvider;
+    show openWebUiAuthSessionEpochProvider, selectedModelProvider;
 
+import '../controllers/computer_viewer.dart';
+import '../controllers/terminal_controller_gateways.dart';
 import '../models/computer_models.dart';
 import '../models/terminal_models.dart';
 import '../services/computer_port_access.dart';
@@ -83,24 +85,67 @@ final computerAvailableProvider = Provider<bool>((ref) {
 /// watched again.
 final computerPortAccessProvider = Provider<ComputerPortAccess>((ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
-  // Read through a listener, not `ref` in the callback: an open of the last
-  // account can still ask after this one is replaced.
-  var settingOn = false;
-  ref.listen<bool>(
-    computerEnabledProvider,
-    (_, next) => settingOn = next,
-    fireImmediately: true,
+  // Read when asked, as nothing need listen to this provider: a listener of
+  // its own would be paused then, and its answer stale. The last account's
+  // answers off.
+  return ComputerPortAccess(
+    settingOn: () => ref.mounted && ref.read(computerEnabledProvider),
   );
-  return ComputerPortAccess(settingOn: () => settingOn);
 });
 
-/// What a port's Computer page belongs to: the account session, the
-/// terminal selected, and its scope. When it changes, the page's port is no
-/// longer one the Terminal tab lists, and the page ends.
-final computerPortTargetProvider = Provider<Object>(
-  (ref) => (
-    ref.watch(openWebUiAuthSessionEpochProvider),
-    ref.watch(selectedTerminalIdProvider),
-    ref.watch(terminalSessionScopeIdProvider),
+/// What a port's Computer page was opened for, and must still be for
+/// anything more to go to the machine for it: the account session, the
+/// Terminal tab's scope, the terminal selected there and, for one made per
+/// model, the model it is used for (another model is another machine).
+typedef ComputerPortTarget = ({
+  Object account,
+  String scope,
+  String? terminal,
+  String? model,
+});
+
+/// [ComputerPortTarget] as the app has it now, for a terminal made per
+/// model ([perModel]) or not: a change of model leaves any other's the same.
+final computerPortTargetProvider = Provider.family<ComputerPortTarget, bool>(
+  (ref, perModel) => (
+    account: ref.watch(openWebUiAuthSessionEpochProvider),
+    scope: ref.watch(terminalSessionScopeIdProvider),
+    terminal: ref.watch(selectedTerminalIdProvider),
+    model: perModel
+        ? terminalModelId(
+            ref.watch(selectedModelProvider.select((model) => model?.id)),
+          )
+        : null,
   ),
 );
+
+/// [port]'s Computer page, held to what its port was listed for
+/// ([ComputerPortTarget]): the target as the app has it now, with the model
+/// [port]'s machine was resolved for, so a page for a model the app has
+/// already left never starts. Its tabs are the account's
+/// ([computerPortAccessProvider]), and one it made is closed again only
+/// while the account is the same.
+ComputerViewerPort computerViewerPort(
+  ProviderContainer container,
+  TerminalComputerPort port,
+) {
+  final server = port.service.server;
+  final perModel = server.requiresModelContext;
+  final now = container.read(computerPortTargetProvider(perModel));
+  final ComputerPortTarget target = (
+    account: now.account,
+    scope: now.scope,
+    terminal: now.terminal,
+    model: perModel ? server.modelId : null,
+  );
+  return ComputerViewerPort(
+    access: container.read(computerPortAccessProvider),
+    terminal: port.terminal,
+    number: port.port,
+    live: () => container.read(computerPortTargetProvider(perModel)) == target,
+    sameAccount: () => identical(
+      container.read(openWebUiAuthSessionEpochProvider),
+      target.account,
+    ),
+  );
+}

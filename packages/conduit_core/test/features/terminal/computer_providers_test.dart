@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
+import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
@@ -7,6 +9,8 @@ import 'package:conduit_core/features/terminal/providers/computer_providers.dart
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -14,6 +18,13 @@ import 'package:test/test.dart';
 class _Terminal extends Mock implements TerminalService {}
 
 class _Computer extends Mock implements ComputerService {}
+
+final class _Model extends SelectedModel {
+  @override
+  Model? build() => null;
+
+  void choose(String id) => state = Model(id: id, name: id);
+}
 
 void main() {
   test(
@@ -94,4 +105,104 @@ void main() {
       },
     );
   }
+
+  test("a port's page asks the Computer setting as it is, with nothing "
+      "listening to it; the last account's answers off", () {
+    var on = false;
+    var account = Object();
+    final container = ProviderContainer.test(
+      overrides: [
+        computerEnabledProvider.overrideWith((ref) => on),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
+      ],
+    );
+    final access = container.read(computerPortAccessProvider);
+    expect(access.settingOn, isFalse);
+    on = true;
+    container.invalidate(computerEnabledProvider);
+    expect(access.settingOn, isTrue);
+    on = false;
+    container.invalidate(computerEnabledProvider);
+    expect(access.settingOn, isFalse);
+
+    on = true;
+    container.invalidate(computerEnabledProvider);
+    account = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    final next = container.read(computerPortAccessProvider);
+    expect(next, isNot(same(access)));
+    expect(next.settingOn, isTrue);
+    expect(access.settingOn, isFalse);
+  });
+
+  test("a port's page goes on while what its port was listed for is the "
+      'same: the account, the scope, the terminal and, for one made per '
+      'model, its model', () {
+    var account = Object();
+    var scope = 'saved-chat';
+    final container = ProviderContainer.test(
+      overrides: [
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
+        terminalSessionScopeIdProvider.overrideWith((ref) => scope),
+        selectedModelProvider.overrideWith(_Model.new),
+      ],
+    );
+    final model = container.read(selectedModelProvider.notifier) as _Model;
+    final terminal = container.read(selectedTerminalIdProvider.notifier);
+    terminal.set('bench');
+    model.choose('model-a');
+    final regular = TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: 'bench',
+      systemServerId: 'bench',
+      baseUrl: Uri.parse('https://bench.example.invalid'),
+    );
+    final perModel = TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: 'bench',
+      systemServerId: 'bench',
+      baseUrl: Uri.parse('https://bench.example.invalid'),
+      requiresModelContext: true,
+    ).forModel(' model-a ');
+    ComputerViewerPort page(TerminalServerInfo server) => computerViewerPort(
+      container,
+      TerminalComputerPort(
+        service: ComputerService(_Terminal(), server, 'sidebar-terminal'),
+        port: 5173,
+      ),
+    );
+    final plain = page(regular);
+    final byModel = page(perModel);
+    expect(plain.live(), isTrue);
+    expect(byModel.live(), isTrue);
+
+    // Another model is another machine only for the terminal made per
+    // model; a page made for the model the app has left never starts.
+    model.choose('model-b');
+    expect(plain.live(), isTrue);
+    expect(byModel.live(), isFalse);
+    expect(page(perModel).live(), isFalse);
+    model.choose('model-a');
+    expect(byModel.live(), isTrue);
+
+    for (final (name, change, undo) in [
+      ('scope', () => scope = 'other-chat', () => scope = 'saved-chat'),
+      ('terminal', () => terminal.set('other'), () => terminal.set('bench')),
+    ]) {
+      change();
+      container.invalidate(terminalSessionScopeIdProvider);
+      expect(plain.live(), isFalse, reason: name);
+      expect(byModel.live(), isFalse, reason: name);
+      undo();
+      container.invalidate(terminalSessionScopeIdProvider);
+      expect(plain.live(), isTrue, reason: name);
+    }
+
+    expect(plain.sameAccount(), isTrue);
+    account = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    expect(plain.live(), isFalse);
+    expect(byModel.live(), isFalse);
+    expect(plain.sameAccount(), isFalse);
+  });
 }

@@ -194,12 +194,23 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     });
   }
 
-  /// A port's page ends when what its port was listed for changes, and
-  /// follows the Computer setting: off, it shows the port's tab only.
+  /// A port's page ends when what its port was listed for changes, already
+  /// before it starts included, and follows the Computer setting: off, it
+  /// shows the port's tab only.
   void _listenAsPort() {
-    final target = ref.read(computerPortTargetProvider);
-    ref.listenManual(computerPortTargetProvider, (_, next) {
-      if (next != target) _end();
+    final port = widget.port!;
+    if (!port.live()) {
+      // Nothing is asked of the machine; the page closes once it is built.
+      _viewer.invalidate();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _end();
+      });
+      return;
+    }
+    // Whatever a port's target is made of, a model included: the port's own
+    // rule says whether its target is still the same.
+    ref.listenManual(computerPortTargetProvider(true), (_, _) {
+      if (!port.live()) _end();
     });
     ref.listenManual(computerEnabledProvider, (_, on) {
       if (!mounted) return;

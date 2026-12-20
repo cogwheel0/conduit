@@ -67,6 +67,9 @@ class _Ports extends Fake implements ComputerService {
   /// Holds the making of a tab.
   Completer<void>? making;
 
+  /// Holds the answer for a tab found again.
+  Completer<void>? finding;
+
   @override
   final server = TerminalServerInfo(
     kind: TerminalServerKind.direct,
@@ -91,6 +94,7 @@ class _Ports extends Fake implements ComputerService {
     asked.add('open $port known $known');
     if (known != null && _open.contains(known)) {
       proceed?.call();
+      await finding?.future;
       return (connection: _tab(known), made: false);
     }
     final id = 'tab-${++_made}';
@@ -339,13 +343,51 @@ void main() {
       expect(port.status, 'empty');
       expect(port.needsSetting, isTrue);
 
-      // Its terminal deselected: nothing is asked.
+      // Its terminal deselected: nothing is asked, and a page showing its
+      // port's tab no longer renews it.
+      final kept = page();
+      await kept.open(machine);
+      expect(kept.shouldKeepAlive, isTrue);
       live = false;
       machine.asked.clear();
       await page().open(machine);
       expect(machine.asked, isEmpty);
+      expect(kept.shouldKeepAlive, isFalse);
     },
   );
+
+  test("a port's tab closed while the page opens it again shows an empty "
+      'browser, and is not the port\'s again', () async {
+    final machine = _Ports();
+    final access = ComputerPortAccess(settingOn: () => true);
+    ComputerViewer page() => ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: access,
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    final first = page();
+    await first.open(machine);
+    expect(access.isPortTab('bench', 'tab-1'), isTrue);
+
+    // Close Tab, finishing only once Retry has found the tab again.
+    machine.finding = Completer<void>();
+    final again = page();
+    final opening = again.open(machine);
+    await pumpEventQueue();
+    expect(machine.asked.last, 'open 5173 known tab-1');
+    access.closing(machine, 'tab-1')();
+    machine.finding!.complete();
+
+    expect(await opening, isTrue);
+    expect(again.status, 'empty');
+    expect(again.connection, isNull);
+    expect(access.isPortTab('bench', 'tab-1'), isFalse);
+  });
 
   test('hold, deduplicate and restore viewport with desktop minimums', () {
     ComputerViewport? sent;

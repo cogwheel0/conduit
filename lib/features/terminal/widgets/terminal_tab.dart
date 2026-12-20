@@ -10,12 +10,9 @@ import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAuthSessionEpochProvider;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../navigation/providers/sidebar_search_providers.dart';
@@ -162,25 +159,20 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     return true;
   }
 
-  /// Opens [port] in the Computer page, held to what it was listed for: the
-  /// account, the terminal selected and its scope. The checks read the app's
-  /// state, not this tab's, as an open can outlive the page.
+  /// Opens [port] in the Computer page, held to what it was listed for
+  /// (`computerViewerPort`): not presented, nor started, once that changed.
+  /// The checks read the app's state, not this tab's, as an open can
+  /// outlive the page.
   Future<bool> _showComputerPort(TerminalComputerPort port) async {
     if (!mounted) return false;
-    final container = ProviderScope.containerOf(context, listen: false);
-    final target = container.read(computerPortTargetProvider);
-    final account = container.read(openWebUiAuthSessionEpochProvider);
-    final shown = ComputerViewerPort(
-      access: container.read(computerPortAccessProvider),
-      terminal: port.terminal,
-      number: port.port,
-      live: () => container.read(computerPortTargetProvider) == target,
-      sameAccount: () =>
-          identical(container.read(openWebUiAuthSessionEpochProvider), account),
+    final shown = computerViewerPort(
+      ProviderScope.containerOf(context, listen: false),
+      port,
     );
     unawaited(
       ThemedSheets.showFullscreenPage<void>(
         context: context,
+        canPresent: shown.live,
         builder: (_) => ComputerPage(
           service: port.service,
           capabilities: const ComputerCapabilities(browser: true),

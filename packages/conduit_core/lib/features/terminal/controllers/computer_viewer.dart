@@ -31,8 +31,9 @@ final class ComputerViewerPort {
 
   final int number;
 
-  /// Whether the page still belongs to what the port was listed for: the
-  /// account, the terminal selected, and its scope.
+  /// Whether the page still belongs to what the port was listed for
+  /// (`computerViewerPort` in the core's Computer providers): asked, as the
+  /// viewer's scope, before anything more goes to the machine.
   final bool Function() live;
 
   /// Whether a tab an open made may still be closed: the same account.
@@ -67,13 +68,15 @@ final class ComputerViewer {
   bool _refreshing = false;
   int generation = 0;
 
-  bool get visible => active && scopeValid;
+  /// What the view shows is still wanted: a chat's scope, or what a port
+  /// was listed for. Every later step asks it: an open, its requests and
+  /// what it attaches, a tab change, the heartbeat.
+  bool get _inScope => scopeValid && (port?.live() ?? true);
+  bool get visible => active && _inScope;
   bool current(int ticket) => visible && generation == ticket;
   bool get waiting => status == 'inactive' || status == 'empty';
   bool get canAttach =>
-      scopeValid &&
-      connection != null &&
-      !connection!.requiresBrowserActivation;
+      _inScope && connection != null && !connection!.requiresBrowserActivation;
   bool get shouldKeepAlive => active && canAttach;
 
   /// A port's tab is renewed by its id, which needs no listing.
@@ -251,7 +254,8 @@ final class ComputerViewer {
 
   /// The port's tab, committed as the port's once this view still wants
   /// it; a tab made for a view that has moved on is closed again while the
-  /// account is the same.
+  /// account is the same. One closed while it was opened (a Close Tab
+  /// finishing late) leaves an empty browser.
   Future<bool> _openPort(
     ComputerService service,
     ComputerViewerPort port,
@@ -267,6 +271,12 @@ final class ComputerViewer {
     if (!current(ticket)) {
       unawaited(opened.abandon(mayCleanUp: port.sameAccount));
       return false;
+    }
+    if (opened.closed) {
+      await opened.abandon(mayCleanUp: () => false);
+      if (!current(ticket)) return false;
+      _attach(null);
+      return true;
     }
     opened.commit();
     _attach(opened.connection);
@@ -315,9 +325,9 @@ final class ComputerViewer {
 
   /// Nothing more goes to the machine for an open this viewer has moved on
   /// from (a newer open, the app in the background, its scope or its port's
-  /// terminal gone).
+  /// target gone).
   void Function() _proceed(int ticket) => () {
-    if (!current(ticket) || !(port?.live() ?? true)) {
+    if (!current(ticket)) {
       throw StateError('Computer view moved on');
     }
   };

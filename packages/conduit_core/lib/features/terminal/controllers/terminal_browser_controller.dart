@@ -540,6 +540,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
       liveFeatures: _gateway.systemTerminalLiveFeatures,
       browserFrames: _gateway.systemTerminalBrowserFrames,
       browserFeature: browserFeature,
+      perChat: server.requiresSavedChatContext,
     );
   }
 
@@ -567,7 +568,8 @@ class TerminalBrowserController with TerminalChangeNotifier {
   }
 
   /// Shows [port] where the terminal allows ([terminalPhonePortOpening]):
-  /// in the Computer page, on the machine's own browser; or in the app's
+  /// in the Computer page, on a tab of the machine's own browser outside any
+  /// chat (no chat's response is in its way, as on the Mac); or in the app's
   /// preview, by the routes the terminal allows ([terminalPreviewRoutes]):
   /// a browser session first where it may open one, and the port proxy
   /// where that is allowed too. The proxy needs the terminal's credential,
@@ -586,7 +588,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (_opening == TerminalPhonePortOpening.computer) {
       final shown = await _platformGateway.openComputerPort(
         TerminalComputerPort(
-          service: ComputerService(service, server, sessionScopeId),
+          service: ComputerService(service, server, terminalPageScopeId),
           port: port.port,
         ),
       );

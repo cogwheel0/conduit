@@ -1006,6 +1006,13 @@ void main() {
         selectionId: 'https://example.test:8000',
         baseUrl: Uri.parse('https://example.test:8000'),
       );
+      // A machine made per chat, whose browser is its chat's.
+      final perChat = TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'system:per-chat',
+        baseUrl: Uri.parse('https://example.test'),
+        requiresSavedChatContext: true,
+      );
       const browser = TerminalServerFeatures(browser: true);
       const noBrowser = TerminalServerFeatures(events: true);
       // (name, terminal, live features, browser frames, its features, then
@@ -1021,6 +1028,15 @@ void main() {
           browser,
           'computer',
           'computer',
+        ),
+        (
+          'Open WebUI 0.14.1, a machine per chat',
+          perChat,
+          true,
+          false,
+          browser,
+          'listed',
+          'listed',
         ),
         (
           'Open WebUI 0.14.1, no browser',
@@ -1120,7 +1136,13 @@ void main() {
               because: because,
               opened.service.server,
             ).identicalTo(terminal);
-            check(because: because, opened.service.scope).equals('scope');
+            // Its own browser, as a Mac pane's: no chat's, so no chat's
+            // response is in its way.
+            check(
+              because: because,
+              opened.service.scope,
+            ).equals('sidebar-terminal');
+            check(because: because, opened.service.chatId).isEmpty();
           } else {
             final page = TerminalPortPreviewController(
               harness.platform.previews.single,
