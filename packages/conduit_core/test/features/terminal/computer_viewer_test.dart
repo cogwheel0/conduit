@@ -70,6 +70,9 @@ class _Ports extends Fake implements ComputerService {
   /// Holds the answer for a tab found again.
   Completer<void>? finding;
 
+  /// Holds a new tab's answer, once it is made and activated.
+  Completer<void>? creating;
+
   @override
   final server = TerminalServerInfo(
     kind: TerminalServerKind.direct,
@@ -133,7 +136,10 @@ class _Ports extends Fake implements ComputerService {
     bool Function()? mayCleanUp,
   }) async {
     asked.add('new tab');
-    return _tab('tab-${++_made}');
+    final id = 'tab-${++_made}';
+    _open.add(id);
+    await creating?.future;
+    return _tab(id);
   }
 
   ComputerConnection _tab(String id) => ComputerConnection(
@@ -387,6 +393,36 @@ void main() {
     expect(again.status, 'empty');
     expect(again.connection, isNull);
     expect(access.isPortTab('bench', 'tab-1'), isFalse);
+  });
+
+  test("a new tab a port's page no longer shows is closed again, as the page "
+      'never finds it again', () async {
+    final machine = _Ports();
+    final page = ComputerViewer(
+      ComputerSurface.browser,
+      port: ComputerViewerPort(
+        access: ComputerPortAccess(settingOn: () => true),
+        terminal: 'bench',
+        number: 5173,
+        live: () => true,
+        sameAccount: () => true,
+      ),
+    );
+    await page.open(machine);
+    page.controlling = true;
+    machine.creating = Completer<void>();
+    final opening = page.open(
+      machine,
+      change: (action: ComputerTabAction.create, id: null),
+    );
+    await pumpEventQueue();
+    expect(machine.asked.last, 'new tab');
+    // Dismissed while the new tab is activated.
+    page.invalidate();
+    machine.creating!.complete();
+    expect(await opening, isFalse);
+    await pumpEventQueue();
+    expect(machine.asked.last, 'close tab-2');
   });
 
   test('hold, deduplicate and restore viewport with desktop minimums', () {

@@ -160,10 +160,9 @@ class ComputerService {
   /// Creates and selects a Chrome tab at [url] (blank by default), cleaning
   /// up if activation fails.
   ///
-  /// [proceed] is asked before each request after the first, and once the
-  /// tab is activated, and throws once the work is no longer wanted; the
-  /// tab made is then closed while [mayCleanUp] allows (both default to
-  /// yes).
+  /// [proceed] is asked before each request after the first, and throws
+  /// once the work is no longer wanted; the tab made is then closed while
+  /// [mayCleanUp] allows (both default to yes).
   Future<ComputerConnection> createBrowserTab({
     String url = '',
     void Function()? proceed,
@@ -177,9 +176,7 @@ class ComputerService {
     try {
       final session = ComputerBrowserSession.fromJson(made);
       proceed?.call();
-      final connection = await _activated(session);
-      proceed?.call();
-      return connection;
+      return await _activated(session);
     } catch (_) {
       // Failed Chrome startup must not consume the server's tab limit.
       await _closeMade(made['id'], mayCleanUp);

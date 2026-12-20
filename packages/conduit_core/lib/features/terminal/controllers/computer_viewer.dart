@@ -234,7 +234,20 @@ final class ComputerViewer {
           'Control does not open a tab',
         ),
       };
-      if (!current(ticket)) return false;
+      if (!current(ticket)) {
+        // A port's page lists no tabs, so it never finds a new tab it
+        // no longer shows again: it is closed while the account is the same.
+        if (port != null && change?.action == ComputerTabAction.create) {
+          unawaited(
+            ComputerPortAccess.undo(
+              service,
+              result?.browserSession?.id,
+              mayCleanUp: port.sameAccount,
+            ),
+          );
+        }
+        return false;
+      }
       // A selection that still returns a proxy must not retry activation
       // in a tight loop.
       if (change != null && result?.requiresBrowserActivation == true) {

@@ -556,38 +556,30 @@ void main() {
     Future<Object?> create(void Function() p, bool Function() c) =>
         service.createBrowserTab(proceed: p, mayCleanUp: c);
     // A port's open (openBrowserAt) has its rows in the port table.
-    // (operation, may clean up, how many times it may go on, then what the
-    // machine is asked)
-    for (final (name, _Operation operation, mayCleanUp, goes, methods) in [
+    for (final (name, _Operation operation, mayCleanUp, methods) in [
       // The current tab is not read once it may not go on.
-      ('watch', watch, true, 0, ['GET']),
+      ('watch', watch, true, ['GET']),
       // Nor activated (Retry and Reconnect name it).
-      ('select', select, true, 0, ['GET']),
+      ('select', select, true, ['GET']),
       // A tab made: closed again, unless cleanup may not reach the machine
       // (another account is in use, say).
-      ('create', create, true, 0, ['POST', 'DELETE']),
-      ('create', create, false, 0, ['POST']),
-      // Gone while it was activated (its page dismissed, say): the same.
-      ('create', create, true, 1, ['POST', 'PATCH', 'DELETE']),
-      ('create', create, false, 1, ['POST', 'PATCH']),
+      ('create', create, true, ['POST', 'DELETE']),
+      ('create', create, false, ['POST']),
     ]) {
       requests.clear();
       respond = (request) async => request.response.write(
         '{"current_session_id":"t3","id":"t3","url":"http://localhost:5173/",'
         '"token":"synthetic-ticket","chrome_available":true,"mode":"chrome"}',
       );
-      var asked = 0;
       await expectLater(
-        operation(() {
-          if (++asked > goes) throw StateError('gone');
-        }, () => mayCleanUp),
+        operation(() => throw StateError('gone'), () => mayCleanUp),
         throwsStateError,
-        reason: '$name, going on $goes',
+        reason: name,
       );
       expect(
         requests.map((request) => request.method),
         methods,
-        reason: '$name, clean up $mayCleanUp, going on $goes',
+        reason: '$name, clean up $mayCleanUp',
       );
     }
   });
