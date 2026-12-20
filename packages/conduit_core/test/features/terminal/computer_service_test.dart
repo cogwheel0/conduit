@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -416,6 +417,58 @@ void main() {
         'GET /nested/browser/sessions/tab-b',
         'GET /nested/browser/sessions/tab-b',
       ],
+    );
+  });
+
+  test("a heartbeat's late answer does not undo a newer decision on where "
+      'the machine lists its tabs', () async {
+    var hasTabs = false, hasView = true, held = false;
+    final release = Completer<void>();
+    respond = (request) async {
+      final path = request.uri.path;
+      if (path.endsWith('/browser/tabs')) {
+        // Decided as asked, answered once released.
+        final missing = !hasTabs;
+        if (!held) {
+          held = true;
+          await release.future;
+        }
+        if (missing) {
+          request.response.statusCode = 404;
+        } else {
+          request.response.write('{"current_session_id":null,"tabs":[]}');
+        }
+      } else if (path.endsWith('/browser/manage')) {
+        if (hasView) {
+          request.response.write('{"tabs":[]}');
+        } else {
+          request.response.statusCode = 404;
+        }
+      } else {
+        request.response.write(
+          '{"id":"tab-b","token":"synthetic-ticket","chrome_available":true,'
+          '"mode":"chrome"}',
+        );
+      }
+    };
+    final connection = await service.selectBrowserTab('tab-b');
+    // A heartbeat asks `browser/tabs`, which the machine (0.19.3) has not.
+    final late = service.keepAlive(connection);
+    await pumpEventQueue();
+    // Meanwhile a list learns the view, then the machine is downgraded and
+    // the next list learns `browser/tabs` again.
+    await service.browserTabs();
+    hasTabs = true;
+    hasView = false;
+    await service.browserTabs();
+    // The heartbeat's 404 comes now, after that decision.
+    release.complete();
+    await late;
+    requests.clear();
+    await service.keepAlive(connection);
+    expect(
+      [for (final request in requests) '${request.method} ${request.path}'],
+      ['GET /nested/browser/tabs'],
     );
   });
 

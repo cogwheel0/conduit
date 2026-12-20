@@ -124,6 +124,18 @@ class ComputerService {
   /// `browser/manage` is the only listing it has.
   static final Map<String, _Listing> _listings = <String, _Listing>{};
 
+  /// How many times each machine's listing was decided: an answer to a
+  /// request sent before the last decision decides nothing.
+  static final Map<String, int> _decided = <String, int>{};
+
+  /// Remembers [listing] for [machine], unless another decision came after
+  /// the request that learned it began ([seen]).
+  static void _decide(String machine, _Listing listing, int seen) {
+    if ((_decided[machine] ?? 0) != seen) return;
+    _listings[machine] = listing;
+    _decided[machine] = seen + 1;
+  }
+
   /// The browser's tabs and its current one (the active tab, else the one
   /// used last): from the listing the machine answered last, else the
   /// other one when that route is missing (404 or 405), so a machine
@@ -131,6 +143,7 @@ class ComputerService {
   /// machine's answer. [proceed] is asked before the second route.
   Future<_Listed> _listing([void Function()? proceed]) async {
     final machine = server.baseUrl.toString();
+    final seen = _decided[machine] ?? 0;
     final first = _listings[machine] ?? _Listing.tabs;
     try {
       return await _listed(first);
@@ -140,7 +153,7 @@ class ComputerService {
       final other = first == _Listing.tabs ? _Listing.view : _Listing.tabs;
       try {
         final listed = await _listed(other);
-        _listings[machine] = other;
+        _decide(machine, other, seen);
         return listed;
       } on DioException catch (second) {
         if (_routeMissing(second)) Error.throwWithStackTrace(error, stack);
@@ -399,6 +412,7 @@ class ComputerService {
     if (session == null) return;
     final watched = 'browser/sessions/${Uri.encodeComponent(session.id)}';
     final machine = server.baseUrl.toString();
+    final seen = _decided[machine] ?? 0;
     if (byId || _listings[machine] == _Listing.view) {
       await _json(watched);
       return;
@@ -407,7 +421,7 @@ class ComputerService {
       await _json('browser/tabs');
     } on DioException catch (error) {
       if (!_routeMissing(error)) rethrow;
-      _listings[machine] = _Listing.view;
+      _decide(machine, _Listing.view, seen);
       proceed?.call();
       await _json(watched);
     }

@@ -124,6 +124,20 @@ final class ComputerRpcService {
     }
   }
 
+  /// The grant work begun under [account] through [terminal] (a pane's
+  /// handle, or none for a chat) holds, asked before each request to the
+  /// machine after the first and of what it returns or publishes: the
+  /// account in use and, for a chat, the Computer setting; for a pane, its
+  /// handle still attached (a pane's setting rule is its ports').
+  void _requireGrant(Object account, String terminal) {
+    _requireSession(account);
+    if (terminal.isEmpty) {
+      if (!_enabled) throw _noChat;
+    } else {
+      _terminals?.computerTarget(terminal);
+    }
+  }
+
   /// How often a watched browser tab is renewed, as mobile's viewer does.
   static const Duration heartbeat = Duration(seconds: 45);
 
@@ -298,10 +312,7 @@ final class ComputerRpcService {
     // nothing goes to it once another account is in use, the service has
     // stopped, or the pane has gone. What an open made is closed again only
     // while its account is the one in use and the service runs.
-    void proceed() {
-      _requireSession(account);
-      if (terminal.isNotEmpty) _terminals?.computerTarget(terminal);
-    }
+    void proceed() => _requireGrant(account, terminal);
 
     bool mayCleanUp() => !_disposed && identical(account, _session());
     // A port's tab, or one New Tab made: settled once its view is published
@@ -420,7 +431,7 @@ final class ComputerRpcService {
     String terminal,
     ComputerConnection? connection,
   ) async {
-    _requireSession(account);
+    _requireGrant(account, terminal);
     if (connection == null) {
       return ComputerView(
         surface: request.surface,
@@ -457,7 +468,7 @@ final class ComputerRpcService {
     // while it started.
     final needsSettingNow = needsSetting();
     try {
-      _requireSession(account);
+      _requireGrant(account, terminal);
       if (needsSettingNow && !_enabled) throw _portOnly;
     } on RpcError {
       await relay.close();
@@ -518,17 +529,12 @@ final class ComputerRpcService {
     final account = _session();
     final handle = terminalHandle?.trim() ?? '';
     final service = await _require(chatId, terminalHandle);
-    // The grant to list, asked first, before a second request (Open
-    // Terminal 0.19.3's view) and of the answer: the account, the Computer
-    // setting and, for a pane, its terminal handle.
+    // The grant, and a pane's listing needs the setting: asked first,
+    // before a second request (Open Terminal 0.19.3's view) and of the
+    // answer.
     void mayList() {
-      _requireSession(account);
-      if (handle.isEmpty) {
-        if (!_enabled) throw _noChat;
-        return;
-      }
-      _terminals?.computerTarget(handle);
-      if (!_ports.allowsListing) throw _portOnly;
+      _requireGrant(account, handle);
+      if (handle.isNotEmpty && !_ports.allowsListing) throw _portOnly;
     }
 
     mayList();

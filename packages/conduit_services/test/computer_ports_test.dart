@@ -469,6 +469,34 @@ void main() {
     }
   });
 
+  test("a chat's Browser open whose Computer setting goes off while it is on "
+      'its way asks for no view, and publishes nothing', () async {
+    for (final waiting in ['TABS', 'VIEW']) {
+      await start(version: '0.14.2', computerOn: true);
+      container.read(selectedTerminalIdProvider.notifier).set('bench');
+      const browser = ComputerSurfaceKind.browser;
+      // A tab in the chat's browser, for the view to name as current.
+      await computer.open(
+        ComputerOpen(chatId: 'saved-chat', surface: browser, newTab: true),
+      );
+      final asked = server.browserRequests.length;
+      final held = server.hold(waiting);
+      final opening = computer.open(
+        ComputerOpen(chatId: 'saved-chat', surface: browser),
+      );
+      await server.asked(waiting);
+      turn(false);
+      held.complete();
+      await check(because: waiting, opening).throws<RpcError>();
+      if (waiting == 'TABS') {
+        check(
+          because: waiting,
+          server.browserRequests.skip(asked),
+        ).not((it) => it.contains('browser/manage'));
+      }
+    }
+  });
+
   test("a Tabs request whose grant ends while it is on its way asks for no "
       'view, and returns no tabs', () async {
     // (what the request is waiting for, what ends its grant)
@@ -694,7 +722,9 @@ void main() {
     }
     // The listing is asked of the machine: Open Terminal 0.19.3 and later
     // answer it in `browser/manage`'s view.
-    check((await computer.tabs('', terminalHandle: handle)).tabs).isEmpty();
+    check(
+      (await computer.tabs('', terminalHandle: handle)).tabs.map((t) => t.id),
+    ).contains(made.tabId!);
     check(server.browserRequests).contains('browser/tabs');
     check(server.browserRequests).contains('browser/manage');
 
@@ -931,7 +961,18 @@ final class _Server {
         // ...but in the view of `browser/manage`.
         ('POST', 'browser/manage') => await () async {
           await _held('VIEW');
-          return <String, dynamic>{'tabs': <Object>[]};
+          final open = [
+            for (final tab in _made.toSet())
+              if (_live('browser/sessions/$tab') != null) tab,
+          ];
+          // The current tab is the one its page is read from.
+          return <String, dynamic>{
+            'tabs': [
+              for (final tab in open)
+                <String, dynamic>{'session_id': tab, 'url': '', 'title': ''},
+            ],
+            if (open.isNotEmpty) 'session_id': open.last,
+          };
         }(),
         ('POST', 'browser/sessions') => await () async {
           created.add(jsonDecode(text));
