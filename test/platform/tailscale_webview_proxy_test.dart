@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,5 +73,135 @@ void main() {
     sync.request('again');
     expect(applied, ['enabled', 'disabled', 'again']);
     gates['again']!.complete();
+  });
+
+  test('applied waits until the newest request has been applied', () async {
+    final gates = <String, Completer<void>>{};
+    final sync = WebViewProxySync<String>(
+      (state) => (gates[state] = Completer<void>()).future,
+    );
+    var applied = false;
+
+    sync.request('first');
+    sync.request('newest');
+    unawaited(sync.applied.then((_) => applied = true));
+    gates['first']!.complete();
+    await pumpEventQueue();
+    expect(applied, isFalse);
+
+    gates['newest']!.complete();
+    await pumpEventQueue();
+    expect(applied, isTrue);
+
+    var idle = false;
+    unawaited(sync.applied.then((_) => idle = true));
+    await pumpEventQueue();
+    expect(idle, isTrue);
+  });
+
+  group('a sign-in page gate', () {
+    const draft = 'https://draft.internal.lan';
+    TailscaleRouter loading() => TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.needsLogin,
+        ),
+      )
+      ..setServerOverrides(const [], complete: false);
+
+    test('holds its server, waits for the saved servers, then for the rule '
+        'made with both, and lets its server go when closed', () {
+      fakeAsync((time) {
+        final router = loading();
+        final rules = <List<String>>[];
+        final applying = <Completer<void>>[];
+        final sync = WebViewProxySync<TailscaleRouter>((router) {
+          rules.add(router.webViewRefusedDomains());
+          return (applying..add(Completer<void>())).last.future;
+        });
+        final gate = TailscaleWebViewGate(
+          draft,
+          ServerTailscaleRouting.always,
+          router: router,
+          sync: sync,
+        );
+        var ready = false;
+        unawaited(gate.ready.then((_) => ready = true));
+
+        expect(router.webViewRefusedDomains(), contains('draft.internal.lan'));
+        time.elapse(const Duration(seconds: 1));
+        expect(rules, isEmpty);
+        expect(ready, isFalse);
+
+        router.setServerOverrides([
+          (
+            url: 'https://ai.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ]);
+        time.flushMicrotasks();
+        expect(rules, hasLength(1));
+        expect(
+          rules.single,
+          containsAll(['draft.internal.lan', 'ai.internal.lan']),
+        );
+        expect(ready, isFalse);
+
+        applying.single.complete();
+        time.flushMicrotasks();
+        expect(ready, isTrue);
+
+        gate.dispose();
+        expect(
+          router.webViewRefusedDomains(),
+          isNot(contains('draft.internal.lan')),
+        );
+      });
+    });
+
+    test('opens on the servers known once the node wait has passed', () {
+      fakeAsync((time) {
+        final router = loading();
+        var applied = 0;
+        final sync = WebViewProxySync<TailscaleRouter>((_) async => applied++);
+        final gate = TailscaleWebViewGate(
+          draft,
+          ServerTailscaleRouting.always,
+          router: router,
+          sync: sync,
+        );
+        var ready = false;
+        unawaited(gate.ready.then((_) => ready = true));
+
+        time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
+        expect(ready, isFalse);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(applied, 1);
+        expect(ready, isTrue);
+        gate.dispose();
+      });
+    });
+
+    test('where web views have no proxy, opens at once and holds nothing', () {
+      fakeAsync((time) {
+        final router = loading();
+        final gate = TailscaleWebViewGate(
+          draft,
+          ServerTailscaleRouting.always,
+          router: router,
+        );
+        var ready = false;
+        unawaited(gate.ready.then((_) => ready = true));
+        time.flushMicrotasks();
+
+        expect(ready, isTrue);
+        expect(
+          router.webViewRefusedDomains(),
+          isNot(contains('draft.internal.lan')),
+        );
+        gate.dispose();
+      });
+    });
   });
 }

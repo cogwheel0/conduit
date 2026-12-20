@@ -156,11 +156,57 @@ final class TailscaleRouter {
     bool complete = true,
   }) {
     _overridesLoaded = complete;
+    _saved = List.unmodifiable(entries);
+    _rebuild();
+  }
+
+  /// The saved servers' entries, as [setServerOverrides] last gave them.
+  List<({String url, ServerTailscaleRouting routing})> _saved = const [];
+
+  /// Servers being signed in to before they are saved, by the hold that
+  /// keeps each ([holdDraft]).
+  final Map<Object, ({String url, ServerTailscaleRouting routing})> _drafts =
+      {};
+
+  /// Counts [url], a server not saved yet, as saved with [routing] until the
+  /// returned function lets it go: a sign-in page for it is refused, or goes
+  /// through the node, as one for a saved server would.
+  void Function() holdDraft(String url, ServerTailscaleRouting routing) {
+    final hold = Object();
+    _drafts[hold] = (url: url, routing: routing);
+    _rebuild();
+    return () {
+      if (_drafts.remove(hold) != null) _rebuild();
+    };
+  }
+
+  /// Completes once no saved-server list is loading ([serversRead]), or
+  /// after [kTailscaleNodeWait]: then what is known is all there is.
+  Future<void> waitForServers() async {
+    if (_overridesLoaded) return;
+    final read = Completer<void>();
+    void check() {
+      if (_overridesLoaded && !read.isCompleted) read.complete();
+    }
+
+    final changes = _changes.stream.listen((_) => check());
+    final timer = Timer(kTailscaleNodeWait, () {
+      if (!read.isCompleted) read.complete();
+    });
+    try {
+      await read.future;
+    } finally {
+      timer.cancel();
+      unawaited(changes.cancel());
+    }
+  }
+
+  void _rebuild() {
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
     _savedOrigins.clear();
-    for (final entry in entries) {
+    for (final entry in [..._saved, ..._drafts.values]) {
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
       final originKey = _originKey(uri);
@@ -196,6 +242,8 @@ final class TailscaleRouter {
     _hostOverrides.clear();
     _hostsWithAlways.clear();
     _savedOrigins.clear();
+    _saved = const [];
+    _drafts.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }

@@ -136,6 +136,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   String? _expectedReplacementLoadUrl;
   VoidCallback? _releasePendingSessionReset;
   bool _shouldRenderWebView = false;
+  TailscaleWebViewGate? _gate;
 
   @override
   void initState() {
@@ -151,6 +152,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // Increment attempt ID to cancel any in-flight token capture operations
     _captureAttemptId++;
     _cancelPendingSessionReset();
+    _gate?.dispose();
     // Clear controller reference (WebViewController doesn't have a dispose method,
     // but setting to null ensures callbacks check mounted state)
     _controller = null;
@@ -190,6 +192,12 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return;
     }
 
+    final server = _ssoServerConfig!;
+    final gate = _gate = TailscaleWebViewGate(
+      server.url,
+      server.tailscaleRouting,
+    );
+
     DebugLogger.auth(
       'Initializing SSO WebView for ${webViewOriginForLog(_serverUrl)}',
       scope: 'auth/sso',
@@ -222,6 +230,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return;
     }
 
+    await gate.ready;
+    if (!mounted) return;
     setState(() {
       _controller = null;
       _shouldRenderWebView = true;

@@ -80,10 +80,22 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
 
   late final List<Uri> _origins = [_base];
 
+  late final TailscaleWebViewGate _gate;
+
   @override
   void initState() {
     super.initState();
+    _gate = TailscaleWebViewGate(
+      widget.server.baseUrl,
+      widget.server.tailscaleRouting,
+    );
     unawaited(_prepare());
+  }
+
+  @override
+  void dispose() {
+    _gate.dispose();
+    super.dispose();
   }
 
   /// A fresh web session, so no earlier sign-in's cookies are taken. When it
@@ -92,6 +104,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   Future<void> _prepare() async {
     if (_cleanupFailed) setState(() => _cleanupFailed = false);
     final cleared = await (widget.prepareSession ?? _clearWebSession)();
+    await _gate.ready;
     if (!mounted) return;
     if (!cleared) {
       DebugLogger.warning(

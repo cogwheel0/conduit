@@ -51,6 +51,8 @@ final class _HermesDashboardAuthPageState
   Set<String>? _cookieBaseline;
   late final int _cookieGeneration;
   late final HermesDashboardWebViewPolicy _policy;
+  late final TailscaleWebViewGate _gate;
+  bool _gateOpen = false;
 
   Uri get _root => hermesDashboardRoot(widget.config.baseUrl);
 
@@ -59,6 +61,13 @@ final class _HermesDashboardAuthPageState
   @override
   void initState() {
     super.initState();
+    _gate = TailscaleWebViewGate(
+      widget.config.baseUrl,
+      widget.config.tailscaleRouting,
+    );
+    _gate.ready.then((_) {
+      if (mounted) setState(() => _gateOpen = true);
+    });
     _policy = HermesDashboardWebViewPolicy(
       root: _root,
       accessHeaders: widget.config.accessHeaders,
@@ -87,6 +96,7 @@ final class _HermesDashboardAuthPageState
 
   @override
   void dispose() {
+    _gate.dispose();
     _policy.close();
     super.dispose();
   }
@@ -126,7 +136,7 @@ final class _HermesDashboardAuthPageState
               ),
             ),
           )
-        : _cookieBaseline == null || !_documentStartChecked
+        : _cookieBaseline == null || !_documentStartChecked || !_gateOpen
         ? const Center(child: CircularProgressIndicator.adaptive())
         : Stack(
             children: [

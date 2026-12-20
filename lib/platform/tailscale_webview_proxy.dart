@@ -17,18 +17,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// `androidx.webkit.ProxyController` on Android) so OAuth / reverse-proxy
 /// browser sign-in works against Tailscale-only servers.
 final tailscaleWebViewProxyProvider = Provider<void>((ref) {
-  final snapshot = ref.watch(tailscaleControllerProvider);
+  ref.watch(tailscaleControllerProvider);
   final router = ref.watch(tailscaleRouterProvider);
-  // The router holds the saved servers' overrides; a change to them changes
-  // the rules without a new snapshot.
   ref.watch(tailscaleServerOverridesSyncProvider);
-  _webViewProxySync.request((snapshot: snapshot, router: router));
+  // The router holds the saved servers and the sign-in pages' servers
+  // ([TailscaleWebViewGate]); a change to them changes the rules without a
+  // new snapshot.
+  final changes = router.changes.listen(
+    (_) => _webViewProxySync.request(router),
+  );
+  ref.onDispose(changes.cancel);
+  _webViewProxySync.request(router);
 });
 
-final _webViewProxySync =
-    WebViewProxySync<({TailscaleSnapshot snapshot, TailscaleRouter router})>(
-      (state) => _syncWebViewProxy(state.snapshot, state.router),
-    );
+final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 
 /// Runs one sync at a time. The platform calls of an older sync can finish
 /// after a newer one starts, so a request made while one runs waits for it,
@@ -41,6 +43,7 @@ final class WebViewProxySync<T> {
   T? _next;
   bool _hasNext = false;
   bool _running = false;
+  Completer<void>? _idle;
 
   void request(T state) {
     _next = state;
@@ -49,6 +52,10 @@ final class WebViewProxySync<T> {
     _running = true;
     unawaited(_drain());
   }
+
+  /// Completes once the newest state requested so far has been applied.
+  Future<void> get applied =>
+      _running ? (_idle ??= Completer<void>()).future : Future.value();
 
   Future<void> _drain() async {
     try {
@@ -60,19 +67,60 @@ final class WebViewProxySync<T> {
       }
     } finally {
       _running = false;
+      final idle = _idle;
+      _idle = null;
+      idle?.complete();
     }
   }
 }
 
-Future<void> _syncWebViewProxy(
-  TailscaleSnapshot snapshot,
-  TailscaleRouter router,
-) async {
+/// Holds a sign-in page's first load until the web views' rule counts its
+/// server, saved or not yet: the server is held as saved with [routing]
+/// until [dispose], the saved servers are read (or the node wait passes, and
+/// what is known is all there is), and that rule is applied.
+final class TailscaleWebViewGate {
+  TailscaleWebViewGate(
+    String url,
+    ServerTailscaleRouting routing, {
+    TailscaleRouter? router,
+    WebViewProxySync<TailscaleRouter>? sync,
+  }) {
+    final proxy = sync ?? _platformSync;
+    if (proxy == null) {
+      ready = Future.value();
+      return;
+    }
+    final active = router ?? TailscaleRouter.instance;
+    _release = active.holdDraft(url, routing);
+    ready = () async {
+      await active.waitForServers();
+      proxy.request(active);
+      await proxy.applied;
+    }();
+  }
+
+  /// Web views take a rule only on iOS and Android.
+  static WebViewProxySync<TailscaleRouter>? get _platformSync =>
+      kIsWeb || (!Platform.isAndroid && !Platform.isIOS)
+      ? null
+      : _webViewProxySync;
+
+  late final Future<void> ready;
+  void Function()? _release;
+
+  void dispose() {
+    final release = _release;
+    _release = null;
+    release?.call();
+  }
+}
+
+Future<void> _syncWebViewProxy(TailscaleRouter router) async {
   if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
   try {
     final controller = ProxyController.instance();
-    final status = snapshot.status;
-    final config = snapshot.config;
+    final status = router.status;
+    final config = router.config;
     if (!config.enabled || !status.hasProxyReady) {
       // A server set to Always, and the tailnet while inbuilt Tailscale is
       // on, must not be reached on the ordinary network (#1860): send them
