@@ -717,10 +717,13 @@ Plan planChecks(
           path.startsWith('packages/conduit_protocol/'),
     ))
       'Screens Swift (swift test)',
+    // Mirrors the changes job's `computer_viewer` output: the viewer, its
+    // bundle, and the surface whose injected scripts its tests read.
     if (any(
       (path) =>
           path.startsWith('tool/computer_viewer/') ||
-          path.startsWith('assets/computer/'),
+          path.startsWith('assets/computer/') ||
+          path == 'lib/features/terminal/widgets/computer_surface.dart',
     ))
       'Computer viewer (npm test, build and the shipped bundle)',
     if (any((path) => desktopWorkflowPaths.any(path.startsWith)))
