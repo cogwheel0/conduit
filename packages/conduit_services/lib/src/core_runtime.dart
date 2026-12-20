@@ -36,7 +36,7 @@ import 'package:conduit_core/features/chat/services/request_completion_runner.da
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
-    show tailscaleReleasesProvider;
+    show tailscaleReleasesProvider, tailscaleRouterProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
@@ -403,7 +403,10 @@ final class CoreRuntime {
       container.read(directLocalDatabaseManagerProvider),
       container.read(libreChatDatabaseManagerProvider),
     ];
+    final router = container.read(tailscaleRouterProvider);
     container.dispose();
+    // Saved-server lists it was still reading will not arrive now.
+    router.stopWaitingForServers();
     await _syncIdle;
     await Future.wait([for (final manager in databases) _close(manager)]);
     await _host.close?.call();
