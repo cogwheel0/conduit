@@ -14,7 +14,10 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show tailscaleAlwaysRefusalMessage;
+    show
+        isTailscaleNotConnectedError,
+        isTailscaleNotInBuildError,
+        tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 
@@ -397,6 +400,10 @@ class AuthStateManager extends _$AuthStateManager {
   /// Whether the connection issue shown now has had its session checked
   /// again on a route moved to ([recheckSessionAfterRouteChange]).
   bool _connectionIssueRechecked = false;
+
+  /// The connection issue's latest Retry: Retries from several windows can
+  /// be answered out of order.
+  int _connectionRetries = 0;
 
   AuthState get _current =>
       state.asData?.value ?? const AuthState(status: AuthStatus.initial);
@@ -4803,7 +4810,10 @@ class AuthStateManager extends _$AuthStateManager {
       return false;
     }
     _connectionIssueRechecked = true;
-    final (:accepted, :error) = await _checkKeptSession(token, user);
+    final (:accepted, answered: _, :error) = await _checkKeptSession(
+      token,
+      user,
+    );
     if (accepted) {
       DebugLogger.auth('session-rechecked-on-new-route', scope: 'auth/state');
     } else if (error != null) {
@@ -4839,10 +4849,11 @@ class AuthStateManager extends _$AuthStateManager {
       await refresh();
       return;
     }
+    final retry = ++_connectionRetries;
     final attemptRevision = _authAttemptRevision;
     final safetyEpoch = _sessionSafetyEpoch;
-    final (:accepted, :error) = await _checkKeptSession(token, user);
-    if (accepted || error == null) return;
+    final (:accepted, :answered, :error) = await _checkKeptSession(token, user);
+    if (accepted || !answered) return;
     // A newer sign-in attempt may have started while the answer came back
     // (a refresh keeps the token while it runs): the answer is then this
     // Retry's alone, and the newer attempt is left to finish.
@@ -4853,6 +4864,21 @@ class AuthStateManager extends _$AuthStateManager {
         _current.token != token) {
       return;
     }
+    // Refused for a server set to Always: the issue stays, and says why.
+    // Anything else answering the latest Retry, another user included: a
+    // refusal an earlier one stored no longer says why. Only that error is
+    // cleared.
+    final refused = tailscaleAlwaysRefusalMessage(error);
+    if (retry == _connectionRetries) {
+      if (refused != null) {
+        _update((current) => current.copyWith(error: refused));
+      } else if (isTailscaleNotConnectedError(_current.error) ||
+          isTailscaleNotInBuildError(_current.error)) {
+        _update((current) => current.copyWith(clearError: true));
+      }
+    }
+    // An answer for another user keeps the issue, with the session.
+    if (refused != null || error == null) return;
     final proxyPage =
         error is DioException &&
         error.response != null &&
@@ -4874,10 +4900,11 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Asks the server whether it takes [token] as [user], kept by the
-  /// connection issue shown now; signs back in when it does. [error] is the
-  /// server's refusal, when the check got that far; neither is set when the
-  /// session or the client changed meanwhile.
-  Future<({bool accepted, Object? error})> _checkKeptSession(
+  /// connection issue shown now; signs back in when it does. [answered] is
+  /// whether the server's answer still speaks for the issue shown, and
+  /// [error] is its refusal, if it refused; none is set when the session or
+  /// the client changed meanwhile.
+  Future<({bool accepted, bool answered, Object? error})> _checkKeptSession(
     String token,
     User user,
   ) async {
@@ -4889,7 +4916,7 @@ class AuthStateManager extends _$AuthStateManager {
         _sessionSafetyEpoch == safetyEpoch &&
         _current.status == AuthStatus.error &&
         _current.token == token;
-    const notAsked = (accepted: false, error: null);
+    const notAsked = (accepted: false, answered: false, error: null);
     Object? asked;
     try {
       // The client follows the address moved to once this settles.
@@ -4904,10 +4931,11 @@ class AuthStateManager extends _$AuthStateManager {
       );
       // An address moved to meanwhile has not been asked: the answer speaks
       // only for the client that got it.
-      if (!stillKept() ||
-          !identical(ref.read(apiServiceProvider), api) ||
-          accepted.id != user.id) {
+      if (!stillKept() || !identical(ref.read(apiServiceProvider), api)) {
         return notAsked;
+      }
+      if (accepted.id != user.id) {
+        return (accepted: false, answered: true, error: null);
       }
       _recordValidatedIdentity(token, accepted);
       _update(
@@ -4919,7 +4947,7 @@ class AuthStateManager extends _$AuthStateManager {
         ),
         cache: true,
       );
-      return (accepted: true, error: null);
+      return (accepted: true, answered: true, error: null);
     } catch (error) {
       // As with an acceptance, a refusal speaks only for the client that
       // got it: an address moved to meanwhile has not been asked.
@@ -4927,7 +4955,7 @@ class AuthStateManager extends _$AuthStateManager {
           (asked != null && !identical(ref.read(apiServiceProvider), asked))) {
         return notAsked;
       }
-      return (accepted: false, error: error);
+      return (accepted: false, answered: true, error: error);
     }
   }
 

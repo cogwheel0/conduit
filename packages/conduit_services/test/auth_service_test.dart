@@ -13,7 +13,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kTailscaleNotConnectedMessage;
+    show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
@@ -111,6 +111,34 @@ void main() {
       observed.dispose();
       clock.elapse(const Duration(milliseconds: 150));
       expect(seen, hasLength(1));
+    });
+  });
+
+  // A kept session whose Retry is answered in another window: what its
+  // connection issue says changes, though its status does not.
+  test('auth.changed when only what the issue says changes', () {
+    fakeAsync((clock) {
+      final events = EventBus();
+      final seen = <String>[];
+      events.attach('window', (event) => seen.add(event.event));
+      final observed = AuthService(container, events: events);
+      addTearDown(observed.dispose);
+      void issue(String error) {
+        manager.publish(
+          AuthState(status: AuthStatus.error, token: 'kept', error: error),
+        );
+        clock.elapse(const Duration(milliseconds: 150));
+      }
+
+      issue(kTailscaleNotConnectedMessage);
+      expect(seen, hasLength(1));
+      issue(kTailscaleNotInBuildMessage);
+      expect(seen, hasLength(2));
+      issue('The server answered 500.');
+      expect(seen, hasLength(3));
+      // Other words for the same issue are not announced.
+      issue('The server answered 502.');
+      expect(seen, hasLength(3));
     });
   });
 
@@ -376,6 +404,28 @@ void main() {
       container.invalidate(authStateManagerProvider);
       await container.read(authStateManagerProvider.future);
       check((await auth.status()).errorCode).equals(code);
+    });
+  }
+
+  // A sign-in refused for a server set to Always says which refusal, so a
+  // build without the Tailscale library is told as one.
+  for (final (error, args) in [
+    (kTailscaleNotConnectedMessage, {'routing': 'always'}),
+    (
+      kTailscaleNotInBuildMessage,
+      {'routing': 'always', 'reason': 'notInBuild'},
+    ),
+  ]) {
+    test('a sign-in refused with "$error" carries $args', () async {
+      manager.built = AuthState(status: AuthStatus.error, error: error);
+      container.invalidate(authStateManagerProvider);
+      await container.read(authStateManagerProvider.future);
+      check(await auth.status())
+        ..has(
+          (it) => it.errorCode,
+          'errorCode',
+        ).equals(ConduitErrorCodes.tailscaleNotConnected)
+        ..has((it) => it.errorArgs, 'errorArgs').deepEquals(args);
     });
   }
 

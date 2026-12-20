@@ -1063,15 +1063,10 @@ pub(crate) mod tests {
     }
 
     fn server(reachability: ServerReachability) -> ServerStatus {
-        ServerStatus {
-            active_server_id: Some("a".into()),
-            capabilities: Capabilities::default(),
-            reachability,
-            version: None,
-            is_version_supported: true,
-            max_supported_version: "0.13.2".into(),
-            error_code: None,
-        }
+        serde_json::from_value(serde_json::json!({
+            "activeServerId": "a", "reachability": reachability, "maxSupportedVersion": "0.13.2",
+        }))
+        .unwrap()
     }
 
     fn route_of(store: &Entity<SessionStore>, cx: &mut TestAppContext) -> Route {

@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_address_check.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -189,6 +190,15 @@ void main() {
       ).equals(problem(ServerAddressProblem.unreachable));
       check(classify(const SocketException('refused')))
           .equals(problem(ServerAddressProblem.unreachable));
+      // A tailnet address set to Automatic that Tailscale refused.
+      check(
+        classify(
+          DioException(
+            requestOptions: request,
+            error: const TailscaleRouteRefused(TailscaleRefusalReason.off),
+          ),
+        ),
+      ).equals(problem(ServerAddressProblem.unreachable));
       check(classify(const HttpException('broken')))
           .equals(problem(ServerAddressProblem.serverError));
       check(classify(const HandshakeException('bad')))

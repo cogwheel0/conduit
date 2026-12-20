@@ -9,9 +9,11 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -367,6 +369,91 @@ void main() {
     check(issue(tester)).equals(
       "This server isn't LibreChat. Check the address.",
     );
+  });
+
+  group('a server set to Always, while Tailscale is not connected', () {
+    const notConnected = TailscaleRouteRefused(
+      TailscaleRefusalReason.off,
+      always: true,
+    );
+
+    LibreChatSignInController controllerFor() {
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, info}) async =>
+            LibreChatAccount.forUser(server, session.user),
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    // dart:io refuses before it connects; Dio wraps what it threw.
+    void refuseFrom(String path, TailscaleRouteRefused refusal) {
+      fake.beforeAnswer = (request) async {
+        if (request.path.endsWith(path)) throw refusal;
+      };
+    }
+
+    test('checking the address says why', () async {
+      for (final (refusal, expected) in [
+        (notConnected, LibreChatSignInIssue.tailscaleAlwaysNotConnected),
+        (
+          const TailscaleRouteRefused(
+            TailscaleRefusalReason.notInBuild,
+            always: true,
+          ),
+          LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
+        ),
+        // A tailnet address set to Automatic keeps the usual words.
+        (
+          const TailscaleRouteRefused(TailscaleRefusalReason.off),
+          LibreChatSignInIssue.unreachable,
+        ),
+      ]) {
+        refuseFrom('/api/config', refusal);
+        final controller = controllerFor();
+        await controller.startAt(fake.baseUrl);
+        check(because: '$refusal', controller.issue).equals(expected);
+      }
+    });
+
+    test('signing in and the second step say why', () async {
+      fake.addUser(totpCode: '123456');
+      final controller = controllerFor();
+      await controller.startAt(fake.baseUrl);
+      controller.email.text = 'dev@example.com';
+      controller.password.text = 'devpassword';
+
+      refuseFrom('/login', notConnected);
+      await controller.signIn();
+      check(controller.issue)
+          .equals(LibreChatSignInIssue.tailscaleAlwaysNotConnected);
+
+      fake.beforeAnswer = null;
+      await controller.signIn();
+      check(controller.step).equals(LibreChatSignInStep.twoFactor);
+      controller.code.text = '123456';
+      refuseFrom('/2fa/verify-temp', notConnected);
+      await controller.verifyCode();
+      check(controller.issue)
+          .equals(LibreChatSignInIssue.tailscaleAlwaysNotConnected);
+    });
+
+    test('finishing single sign-on says why', () async {
+      final controller = controllerFor();
+      await controller.startAt(fake.baseUrl);
+      refuseFrom('', notConnected);
+      await controller.completeSingleSignOn(
+        LibreChatCookies.of(const [
+          LibreChatCookie(
+            name: LibreChatCookies.refreshTokenName,
+            value: 'sample-refresh',
+          ),
+        ]),
+      );
+      check(controller.issue)
+          .equals(LibreChatSignInIssue.tailscaleAlwaysNotConnected);
+    });
   });
 
   testWidgets('a malformed address never reaches the network', (

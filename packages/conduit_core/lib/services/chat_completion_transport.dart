@@ -275,11 +275,12 @@ const String kTailscaleNotInBuildMessage =
 
 /// What a reply says when [error] was a request refused because its server
 /// is set to Always use Tailscale and Tailscale isn't connected: null for
-/// anything else, a tailnet address set to Automatic or the saved servers
-/// unread included, which keep the usual connection wording.
+/// anything else, a tailnet address set to Automatic, the saved servers
+/// unread, or a refusal that may still go through included, which keep the
+/// usual connection wording.
 String? tailscaleAlwaysRefusalMessage(Object? error) {
-  final refusal = tailscaleRefusalIn(error);
-  if (refusal == null || !refusal.always) return null;
+  final refusal = alwaysRefusalIn(error);
+  if (refusal == null) return null;
   return refusal.reason == TailscaleRefusalReason.notInBuild
       ? kTailscaleNotInBuildMessage
       : kTailscaleNotConnectedMessage;

@@ -8,6 +8,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
 
@@ -41,6 +42,14 @@ enum LibreChatSignInIssue {
 
   /// Something else went wrong, such as saving the signed-in session.
   failed,
+
+  /// Not sent: the server is set to Always use Tailscale, and Tailscale
+  /// isn't connected.
+  tailscaleAlwaysNotConnected,
+
+  /// Not sent: the server is set to Always use Tailscale, which this build
+  /// lacks.
+  tailscaleAlwaysNotInBuild,
 }
 
 /// Saves a signed-in session as an account and returns it.
@@ -133,8 +142,8 @@ class LibreChatSignInController extends ChangeNotifier {
         issue = looksLikeOpenWebUi
             ? LibreChatSignInIssue.isOpenWebUi
             : LibreChatSignInIssue.notLibreChat;
-      case LibreChatProbeUnreachable():
-        issue = LibreChatSignInIssue.unreachable;
+      case LibreChatProbeUnreachable(:final error):
+        issue = _refused(error) ?? LibreChatSignInIssue.unreachable;
     }
   });
 
@@ -266,8 +275,12 @@ class LibreChatSignInController extends ChangeNotifier {
     try {
       await action();
     } on LibreChatApiException catch (error) {
-      issue = LibreChatSignInIssue.rejected;
-      serverMessage = error.message;
+      if (_refused(error) case final refused?) {
+        issue = refused;
+      } else {
+        issue = LibreChatSignInIssue.rejected;
+        serverMessage = error.message;
+      }
     } catch (error, stackTrace) {
       // Saving an accepted sign-in (secure storage, the account list) can
       // fail too; the form says so and the step can be tried again.
@@ -283,6 +296,12 @@ class LibreChatSignInController extends ChangeNotifier {
       _notify();
     }
   }
+
+  static LibreChatSignInIssue? _refused(Object error) => whenAlwaysRefused(
+    error,
+    notConnected: LibreChatSignInIssue.tailscaleAlwaysNotConnected,
+    notInBuild: LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
+  );
 
   void _notify() {
     if (!_disposed) notifyListeners();

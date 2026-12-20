@@ -140,6 +140,11 @@ abstract class ServerStatus with _$ServerStatus {
 
     /// Set when [reachability] is not `reachable`; localized in the UI.
     String? errorCode,
+
+    /// [errorCode]'s arguments, as an `RpcError` carries them: for
+    /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
+    /// always` when the server is set to Always use Tailscale.
+    @Default(<String, String>{}) Map<String, String> errorArgs,
   }) = _ServerStatus;
 
   factory ServerStatus.fromJson(Map<String, dynamic> json) =>
@@ -177,6 +182,14 @@ enum ServerAddressProblemCode {
   mutualTlsRefused,
   mutualTlsConnectionClosed,
   unreachable,
+
+  /// Not tried: the server is set to Always use Tailscale, and Tailscale
+  /// isn't connected.
+  tailscaleAlwaysNotConnected,
+
+  /// Not tried: the server is set to Always use Tailscale, which this build
+  /// lacks.
+  tailscaleAlwaysNotInBuild,
   notOpenWebUi,
   serverUnavailable,
   serverError,

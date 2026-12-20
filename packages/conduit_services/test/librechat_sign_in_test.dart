@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -27,6 +28,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -160,6 +162,118 @@ void main() {
       );
     },
   );
+
+  group('a server set to Always, while Tailscale is not connected', () {
+    const always = TailscaleRouteRefused(
+      TailscaleRefusalReason.off,
+      always: true,
+    );
+    // A tailnet address set to Automatic keeps today's answers.
+    const automatic = TailscaleRouteRefused(TailscaleRefusalReason.off);
+
+    // dart:io refuses before it connects; Dio wraps what it threw.
+    void refuse(String path, TailscaleRouteRefused refusal) {
+      bench.fake.beforeAnswer = (request) async {
+        if (request.path.endsWith(path)) throw refusal;
+      };
+    }
+
+    Matcher saysWhy() => throwsA(
+      isA<RpcError>()
+          .having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.tailscaleNotConnected,
+          )
+          .having((e) => e.args['routing'], 'routing', 'always'),
+    );
+
+    test('librechat.probe says why', () async {
+      final probe = LibreChatProbe(url: bench.fake.baseUrl);
+      refuse('/api/config', always);
+      await expectLater(
+        withTailscaleRefusals(() => bench.service.probe(probe)),
+        saysWhy(),
+      );
+      refuse('/api/config', automatic);
+      expect(
+        (await withTailscaleRefusals(() => bench.service.probe(probe))).outcome,
+        LibreChatProbeOutcome.unreachable,
+      );
+    });
+
+    test('librechat.signIn says why', () async {
+      final signIn = LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _avery,
+        password: 'pw-avery',
+      );
+      refuse('/api/auth/login', always);
+      await expectLater(
+        withTailscaleRefusals(() => bench.service.signIn(signIn)),
+        saysWhy(),
+      );
+      refuse('/api/auth/login', automatic);
+      expect(
+        (await withTailscaleRefusals(() => bench.service.signIn(signIn)))
+            .outcome,
+        LibreChatSignInOutcome.rejected,
+      );
+    });
+
+    test('librechat.verify says why', () async {
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+      );
+      final flow = await bench.service.signIn(
+        LibreChatSignIn(
+          url: bench.fake.baseUrl,
+          email: _casey,
+          password: 'pw-casey',
+        ),
+      );
+      final verify = LibreChatVerify(flowId: flow.flowId!, code: '246810');
+      refuse('/2fa/verify-temp', always);
+      await expectLater(
+        withTailscaleRefusals(() => bench.service.verify(verify)),
+        saysWhy(),
+      );
+      refuse('/2fa/verify-temp', automatic);
+      expect(
+        (await withTailscaleRefusals(() => bench.service.verify(verify)))
+            .outcome,
+        LibreChatSignInOutcome.rejected,
+      );
+    });
+
+    test('librechat.completeSso says why', () async {
+      bench.fake.startupConfig
+        ..['socialLoginEnabled'] = true
+        ..['openidLoginEnabled'] = true;
+      Future<LibreChatSignInResult> complete() async {
+        final plan = await bench.service.ssoStart(
+          LibreChatSsoStart(url: bench.fake.baseUrl, provider: 'openid'),
+        );
+        return bench.service.completeSso(
+          LibreChatSsoCompletion(
+            url: bench.fake.baseUrl,
+            cookies: const {'refreshToken': 'refresh-from-the-browser'},
+            startId: plan.startId,
+          ),
+        );
+      }
+
+      refuse('/api/auth/refresh', always);
+      await expectLater(withTailscaleRefusals(complete), saysWhy());
+      refuse('/api/auth/refresh', automatic);
+      expect(
+        (await withTailscaleRefusals(complete)).outcome,
+        LibreChatSignInOutcome.rejected,
+      );
+    });
+  });
 
   test('a code the server takes signs in although a wrong one was tried '
       'meanwhile', () async {

@@ -1,6 +1,8 @@
 //! How the window words what the daemon reports: error codes (the daemon
 //! sends codes, never prose) and account-change notices.
 
+use std::collections::BTreeMap;
+
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     ErrorCode, NoticeLevel, ServerAddressCheckResult, ServerAddressProblemCode, ServerReachability,
@@ -55,8 +57,28 @@ pub fn refused_block(kind: &str, l10n: &L10n) -> Option<String> {
 /// so (`routing: always`). A tailnet address set to Automatic, or the saved
 /// servers unread, read as a server not reached instead.
 pub fn tailscale_always_refusal(error: &RpcError, l10n: &L10n) -> Option<String> {
-    let arg = |key: &str| error.args.get(key).map(String::as_str);
-    if !matches!(error.code, ErrorCode::TailscaleNotConnected) || arg("routing") != Some("always") {
+    if !matches!(error.code, ErrorCode::TailscaleNotConnected) {
+        return None;
+    }
+    tailscale_always_words(&error.args, l10n)
+}
+
+/// [`tailscale_always_refusal`] for a value that carries the error's code
+/// and arguments (`servers.status`, `auth.status`).
+pub fn tailscale_always_coded(
+    code: Option<&str>,
+    args: &BTreeMap<String, String>,
+    l10n: &L10n,
+) -> Option<String> {
+    if code != Some(ErrorCode::TailscaleNotConnected.as_str()) {
+        return None;
+    }
+    tailscale_always_words(args, l10n)
+}
+
+fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let arg = |key: &str| args.get(key).map(String::as_str);
+    if arg("routing") != Some("always") {
         return None;
     }
     Some(if arg("reason") == Some("notInBuild") {
@@ -112,11 +134,18 @@ pub fn server_problem(status: &ServerStatus, l10n: &L10n) -> Option<String> {
         }
         ServerReachability::Reachable => None,
         ServerReachability::NotOpenWebUi => Some(l10n.desktop_not_open_web_ui()),
-        ServerReachability::Unreachable => Some(match status.error_code.as_deref() {
-            Some("net.tlsUntrusted") => l10n.desktop_certificate_untrusted(),
-            Some("rpc.timeout") => l10n.connection_timed_out(),
-            _ => l10n.desktop_couldnt_reach_server(),
-        }),
+        ServerReachability::Unreachable => {
+            let code = status.error_code.as_deref();
+            Some(
+                tailscale_always_coded(code, &status.error_args, l10n).unwrap_or_else(
+                    || match code {
+                        Some("net.tlsUntrusted") => l10n.desktop_certificate_untrusted(),
+                        Some("rpc.timeout") => l10n.connection_timed_out(),
+                        _ => l10n.desktop_couldnt_reach_server(),
+                    },
+                ),
+            )
+        }
         ServerReachability::Unknown => Some(l10n.could_not_connect_generic()),
     }
 }
@@ -226,6 +255,8 @@ pub fn server_address_problem(
         P::MutualTlsRefused => l10n.mutual_tls_handshake_failed(),
         P::MutualTlsConnectionClosed => l10n.mutual_tls_connection_closed(),
         P::Unreachable => l10n.could_not_connect_generic(),
+        P::TailscaleAlwaysNotConnected => l10n.tailscale_always_not_connected(),
+        P::TailscaleAlwaysNotInBuild => l10n.tailscale_always_not_in_build(),
         P::NotOpenWebUi => l10n.server_not_open_web_ui(),
         P::ServerUnavailable => l10n.server_error_unavailable(),
         P::ServerError => l10n.server_error_generic(),
@@ -332,16 +363,46 @@ mod tests {
             sign_in_rpc_error(&refused, &l10n),
             l10n.tailscale_always_not_in_build()
         );
-        // auth.status says only its code, which it gives only for Always.
+        // auth.status gives the code only for Always; its arguments say
+        // which refusal.
         assert_eq!(
             sign_in_error("net.tailscaleNotConnected", &l10n),
             l10n.tailscale_always_not_connected()
+        );
+        assert_eq!(
+            tailscale_always_coded(Some("net.tailscaleNotConnected"), &refused.args, &l10n),
+            Some(l10n.tailscale_always_not_in_build())
         );
         // A sign-in call refused for a tailnet address set to Automatic.
         let automatic = error("net.tailscaleNotConnected", "x");
         assert_eq!(
             sign_in_rpc_error(&automatic, &l10n),
             l10n.desktop_couldnt_reach_server()
+        );
+    }
+
+    /// Add Server's check of a server set to Always says so from the
+    /// status's arguments; a tailnet address set to Automatic does not.
+    #[test]
+    fn a_status_refused_for_a_server_set_to_always_says_so() {
+        let l10n = L10n::new("en");
+        let status = |args: serde_json::Value| -> ServerStatus {
+            serde_json::from_value(serde_json::json!({
+                "reachability": "unreachable", "maxSupportedVersion": "0.14.2",
+                "errorCode": "net.tailscaleNotConnected", "errorArgs": args,
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            server_problem(
+                &status(serde_json::json!({"reason": "off", "routing": "always"})),
+                &l10n
+            ),
+            Some(l10n.tailscale_always_not_connected())
+        );
+        assert_eq!(
+            server_problem(&status(serde_json::json!({"reason": "off"})), &l10n),
+            Some(l10n.desktop_couldnt_reach_server())
         );
     }
 
@@ -372,6 +433,8 @@ mod tests {
             P::MutualTlsRefused,
             P::MutualTlsConnectionClosed,
             P::Unreachable,
+            P::TailscaleAlwaysNotConnected,
+            P::TailscaleAlwaysNotInBuild,
             P::NotOpenWebUi,
             P::ServerUnavailable,
             P::ServerError,

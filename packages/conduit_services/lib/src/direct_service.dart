@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
@@ -342,9 +344,12 @@ final class DirectService {
     if (invalid != null) {
       return DirectTestResult(reachable: false, message: invalid);
     }
-    final probe = await _container
-        .read(directConnectionProfilesProvider.notifier)
-        .probe(profile);
+    // A server set to Always says why: the call fails as the refusal.
+    final probe = await refusingAlways(
+      () => _container
+          .read(directConnectionProfilesProvider.notifier)
+          .probe(profile),
+    );
     return DirectTestResult(
       reachable: probe.reachable,
       modelCount: probe.modelCount,
