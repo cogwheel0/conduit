@@ -1025,6 +1025,9 @@
       }
       title.font = Self.font(SidebarMetrics.titleSize, .semibold, .body)
       subtitle.font = Self.font(15, .regular, .subheadline)
+      // A refusal's sentence is longer than the row's other subtitles: it
+      // wraps, and the row grows to fit it.
+      subtitle.numberOfLines = 0
       count.font = Self.font(13, .semibold, .subheadline)
       for view in [count, chevron] as [UIView] {
         view.setContentCompressionResistancePriority(.required, for: .horizontal)

@@ -383,6 +383,27 @@ void main() {
       await service.refresh();
     });
 
+    test('says the refusal when its pull joined one started elsewhere: its '
+        'own reconcile met it', () async {
+      // The joined pull's requests were made, and refused, outside this
+      // refresh; the reconcile after it is this refresh's own.
+      final pulled = Completer<PullResult>();
+      final sync = _Sync()
+        ..pending = pulled
+        ..refusing = const TailscaleRouteRefused(
+          TailscaleRefusalReason.off,
+          always: true,
+        );
+      final service = ChatsService(refreshing(sync), now: () => now);
+
+      final refreshed = service.refresh();
+      pulled.complete(
+        const PullResult(success: false, watermarkAdvanced: false),
+      );
+
+      await check(refreshed).throws<TailscaleRouteRefused>();
+    });
+
     test('with no account to sync, pulls nothing and answers the list as '
         'this device has it', () async {
       final sync = _Sync(canSync: false);
