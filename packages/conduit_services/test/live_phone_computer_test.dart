@@ -40,7 +40,7 @@ void main() {
       late TerminalService terminal;
       late TerminalServerInfo server;
       final tabs = <(ComputerService, String)>{};
-      final processes = <String>{};
+      final pages = <int>{};
 
       Future<Map<String, dynamic>> request(
         String method,
@@ -84,9 +84,11 @@ void main() {
             stderr.writeln('could not close test tab: ${error.runtimeType}');
           }
         }
-        for (final process in processes) {
+        for (final port in pages) {
           try {
-            await request('DELETE', 'execute/$process');
+            await request('POST', 'execute', {
+              'command': 'kill "\$(cat /tmp/phone-check-$port.pid)"',
+            });
           } on Object catch (error) {
             stderr.writeln('could not stop the page: ${error.runtimeType}');
           }
@@ -166,12 +168,13 @@ void main() {
 
       test("a port's page streams the machine's tab at the port", () async {
         const port = 4175;
+        // Answers once the page's socket listens: the server binds, then
+        // serves from a process of its own, whose id it leaves for teardown.
         final started = await request('POST', 'execute', {
-          'command': 'cd /tmp && exec python3 -m http.server $port',
-          'background': true,
+          'command': "cd /tmp && python3 -c '$_servePage' $port",
         });
-        processes.add(started['id'] as String);
-        await Future<void>.delayed(const Duration(seconds: 2));
+        expect(started['exit_code'], 0, reason: '$started');
+        pages.add(port);
         final service = ComputerService(terminal, server, 'sidebar-terminal');
         final viewer = ComputerViewer(
           ComputerSurface.browser,
@@ -221,3 +224,23 @@ void main() {
     },
   );
 }
+
+/// Serves the directory it runs in on the port its argument names, from a
+/// process of its own, and exits once the socket listens. The server's id is
+/// left in `/tmp/phone-check-<port>.pid`.
+const _servePage = r"""
+import http.server, os, sys
+port = int(sys.argv[1])
+server = http.server.ThreadingHTTPServer(
+    ("", port), http.server.SimpleHTTPRequestHandler)
+child = os.fork()
+if child:
+    with open(f"/tmp/phone-check-{port}.pid", "w") as pid:
+        pid.write(str(child))
+    os._exit(0)
+os.setsid()
+quiet = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(quiet, fd)
+server.serve_forever()
+""";
