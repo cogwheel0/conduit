@@ -52,8 +52,10 @@ void main() {
   tearDown(OpenWebUiServerVersions.debugReset);
 
   /// A new account on the server as it says [version], signed out, last
-  /// signed in with [authType].
-  Future<void> addedAs(String version, String authType) async {
+  /// signed in with [authType] (the saved sign-in filed under [owner], the
+  /// account itself when null). The server has been checked
+  /// (`servers.status`), as the Mac checks it with every session refresh.
+  Future<void> addedAs(String version, String authType, {String? owner}) async {
     owui.version = version;
     final added = await accounts.add(
       AddAccount(
@@ -64,11 +66,14 @@ void main() {
     await runtime.container
         .read(optimizedStorageServiceProvider)
         .saveCredentials(
-          serverId: account,
+          serverId: owner ?? account,
           username: authType == AuthTypes.token ? 'jwt_user' : 'robin',
           password: 'invented-saved-secret',
           authType: authType,
         );
+    final servers = ServersService(runtime.container);
+    await servers.status();
+    servers.dispose();
   }
 
   for (final (version, authType, notice) in [
@@ -85,4 +90,21 @@ void main() {
       check(status.notice).equals(notice);
     });
   }
+
+  test('a saved pasted-token sign-in filed under another account says '
+      'nothing about this one', () async {
+    await addedAs('0.14.3', AuthTypes.token, owner: 'another-account');
+    check((await auth.status()).notice).isNull();
+  });
+
+  test('a server whose version nothing has heard yet: no notice, and '
+      'auth.status does not wait to ask it', () async {
+    await addedAs('0.14.3', AuthTypes.token);
+    OpenWebUiServerVersions.debugReset();
+    int configReads() =>
+        owui.requests.where((r) => r == 'GET /api/config').length;
+    final asked = configReads();
+    check((await auth.status()).notice).isNull();
+    check(configReads()).equals(asked);
+  });
 }

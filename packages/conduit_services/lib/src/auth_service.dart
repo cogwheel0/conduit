@@ -170,23 +170,23 @@ final class AuthService {
 
   /// Whether the account in use last signed in with a pasted token, which
   /// its server takes no more (Open WebUI 0.14.2 and later): the sign-in
-  /// page says why it offers none. The version is what the server last
-  /// said, asked for only when nothing has been heard.
+  /// page says why it offers none. Only a saved sign-in filed under that
+  /// account counts, and only a version the server already said (any
+  /// client's `/api/config` answer, or the config kept for it): an optional
+  /// notice never makes this wait on the server.
   Future<bool> _pastedTokenRetired() async {
     try {
+      final active = await readSettled(_container, activeServerProvider.future);
+      if (active == null) return false;
       final saved = await _container
           .read(optimizedStorageServiceProvider)
           .getSavedCredentials();
-      if (saved?['authType'] != AuthTypes.token) return false;
-      final active = await readSettled(_container, activeServerProvider.future);
-      if (active == null) return false;
-      var version = OpenWebUiServerVersions.versionOf(active.url);
-      if (version == null) {
-        final api = _container.read(apiServiceProvider);
-        if (api?.serverConfig.id != active.id) return false;
-        version = (await api!.verifyAndGetConfig())?.version;
+      if (saved?['authType'] != AuthTypes.token ||
+          saved?['serverId'] != active.id) {
+        return false;
       }
-      return !ServerVersionCompat.takesPastedToken(version);
+      final version = OpenWebUiServerVersions.versionOf(active.url);
+      return version != null && !ServerVersionCompat.takesPastedToken(version);
     } on Object {
       return false;
     }
