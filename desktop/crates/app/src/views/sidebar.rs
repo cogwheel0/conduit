@@ -6907,6 +6907,7 @@ mod selection_tests {
     mod hermes_footer;
     mod more_menu_cases;
     mod select_names;
+    mod two_rows;
     mod unread_mark;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
