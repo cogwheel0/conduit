@@ -37,31 +37,41 @@ extension HermesServiceSessionChanges on HermesService {
     }
   }
 
-  /// The gateway's last page ([_onPage]) and the sessions shown again
+  /// The last list read's rows ([_onPage]) and the sessions shown again
   /// since, each row as [_known] has it now: a session deleted or hidden
   /// since is gone, and one archived or brought back is in its new list.
-  /// The page is kept as read, so a session hidden and shown again keeps
-  /// its place. Null when no list was read from the connection in use.
+  /// One still in the list the gateway gave it in keeps its place there
+  /// (hidden and shown again, too); any other goes where the gateway puts
+  /// it, by when it was last active. Null when no list was read from the
+  /// connection in use.
   HermesSessions? _lastListed() {
     final archivedFailed = _archivedFailed;
     if (archivedFailed == null) return null;
     final rows = [
-      for (final id in {..._onPage, ..._shownAgain.keys})
+      for (final id in {..._onPage.keys, ..._shownAgain.keys})
         // An opened one is listed by [_view] itself.
         if (!_opened.contains(id))
           if (_known[id] case final session? when !session.hidden) session,
     ];
-    return _view(
-      [
+    List<HermesSessionSummary> section(bool archived) {
+      final listed = [
         for (final session in rows)
-          if (!session.archived) session,
-      ],
-      [
-        for (final session in rows)
-          if (session.archived) session,
-      ],
-      archivedFailed: archivedFailed,
-    );
+          if (session.archived == archived && _onPage[session.id] == archived)
+            session,
+      ];
+      for (final session in rows) {
+        if (session.archived != archived || _onPage[session.id] == archived) {
+          continue;
+        }
+        listed.insert(
+          _placeOf(listed.map((r) => r.updatedAt), session.updatedAt),
+          session,
+        );
+      }
+      return listed;
+    }
+
+    return _view(section(false), section(true), archivedFailed: archivedFailed);
   }
 
   /// Session [changed]'s row as [_known] has it now (another change may
@@ -116,7 +126,7 @@ extension HermesServiceSessionChanges on HermesService {
     for (final (rows, inArchived) in [(sessions, false), (archived, true)]) {
       for (final session in rows) {
         if (_deleted.contains(session.id)) continue;
-        _onPage.add(session.id);
+        _onPage[session.id] = inArchived;
         // In the gateway's page now: listed as any other.
         _opened.remove(session.id);
         final known = _known[session.id];
@@ -126,13 +136,13 @@ extension HermesServiceSessionChanges on HermesService {
           if (kept.add(session.id) && !known.hidden) {
             (known.archived ? archivedRows : active).add(known);
           }
+          _onPage[session.id] = known.archived;
           continue;
         }
         _known[session.id] = session;
         (inArchived ? archivedRows : active).add(session);
       }
     }
-    final page = _onPage.toList();
     // Neither page holds one brought back from the archive in between (the
     // conversations were read before, the archived after), nor one shown
     // again since the read began, whose own read may have come first.
@@ -146,24 +156,20 @@ extension HermesServiceSessionChanges on HermesService {
           // Still archived: the archived page, read after, has it.
           (known.archived && (_lastShown[id] ?? 0) <= began.shows) ||
           known.hidden ||
-          _onPage.contains(id) ||
+          _onPage.containsKey(id) ||
           _opened.contains(id) ||
           _deleted.contains(id) ||
           (_rowChanges[id] ?? 0) == (began.changes[id] ?? 0)) {
         continue;
       }
-      _onPage.add(id);
-      // In its place, the gateway listing the most recent first; in the
-      // page too, before the row after it, for the lists [_lastListed] makes.
+      _onPage[id] = null;
+      // In its place: the gateway lists the most recent first.
       final rows = known.archived ? archivedRows : active;
-      final at = _placeOf(rows.map((r) => r.updatedAt), known.updatedAt);
-      rows.insert(at, known);
-      final next = at + 1 < rows.length ? page.indexOf(rows[at + 1].id) : -1;
-      page.insert(next < 0 ? page.length : next, id);
+      rows.insert(
+        _placeOf(rows.map((r) => r.updatedAt), known.updatedAt),
+        known,
+      );
     }
-    _onPage
-      ..clear()
-      ..addAll(page);
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));
     return _view(active, archivedRows, archivedFailed: archivedFailed);

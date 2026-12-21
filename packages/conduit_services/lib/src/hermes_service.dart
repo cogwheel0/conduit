@@ -594,7 +594,7 @@ final class HermesService {
     // Shown again: a mark of unread made while it was on screen is spent.
     _unreadHere.remove(sessionId);
     final known = _known[sessionId];
-    if (known != null && _onPage.contains(sessionId)) {
+    if (known != null && _onPage.containsKey(sessionId)) {
       _readOnScreen(known);
     } else {
       // Not on the gateway's page (never listed, kept past it, or pushed
@@ -622,9 +622,11 @@ final class HermesService {
   /// read waits for them, so it lists (or leaves out) what they found.
   final Map<String, Future<void>> _adopting = <String, Future<void>>{};
 
-  /// The sessions the gateway's last page listed (both lists): kept apart
-  /// from [_known], whose rows outlive the page.
-  final Set<String> _onPage = <String>{};
+  /// The sessions the last list read listed (both lists), in its order:
+  /// kept apart from [_known], whose rows outlive the page. Each with the
+  /// list the gateway gave it in (true: the archive), or null for one the
+  /// read brought back itself.
+  final Map<String, bool?> _onPage = <String, bool?>{};
 
   /// Whether the last list read could not read the archived sessions;
   /// null before a list was read from the connection in use.
@@ -666,7 +668,7 @@ final class HermesService {
     if (generation != _serverGeneration ||
         !identical(_container.read(hermesApiServiceProvider), service) ||
         // On the page meanwhile: that row is the gateway's.
-        _onPage.contains(sessionId) ||
+        _onPage.containsKey(sessionId) ||
         // Deleted, hidden, archived or renamed meanwhile, or still being:
         // what was read may be older than that, and is never kept.
         (_rowChanges[sessionId] ?? 0) != changes ||
