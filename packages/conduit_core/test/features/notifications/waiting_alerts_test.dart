@@ -595,14 +595,24 @@ void main() {
         pending.setAll(const {});
         async.elapse(const Duration(minutes: 1));
         check(withdrawn).isEmpty();
-        pending.setAll({'chat-old', 'chat-1'}, since: pending.mark());
+        // A prompt opens before any list comes, and a second clear follows:
+        // it answers nothing either.
+        pending.set('chat-2', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised).length.equals(2);
+        pending.setAll(const {});
         async.elapse(const Duration(minutes: 1));
-        check(raised).length.equals(1);
+        check(withdrawn).isEmpty();
+        pending.setAll({'chat-old', 'chat-1', 'chat-2'}, since: pending.mark());
+        async.elapse(const Duration(minutes: 1));
+        check(raised).length.equals(2);
         check(withdrawn).isEmpty();
 
         pending.setAll(const {});
         pending.setAll({'chat-old'}, since: pending.mark());
-        check(withdrawn).deepEquals([raised.single.dedupKey]);
+        check(
+          withdrawn,
+        ).unorderedEquals([for (final alert in raised) alert.dedupKey]);
       });
     });
 

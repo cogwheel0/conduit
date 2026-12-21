@@ -181,10 +181,11 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   var waiting = <String>{};
   var listed = false;
   // The approvals listed when the set was last seen, whether it was loaded
-  // then, and those a clear for the same account dropped: still waiting,
-  // until the next list says.
+  // then, its event mark then, and those a clear for the same account
+  // dropped: still waiting, until the next list says.
   var approvalsSeen = <String>{};
   var wasLoaded = false;
+  var markSeen = 0;
   var held = <String>{};
   // Each opening of a chat's prompt is a prompt of its own.
   var openings = 0;
@@ -210,8 +211,12 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     final accountNow = ref.read(settledActiveAccountIdProvider);
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     final approvalsNow = ref.read(pendingApprovalChatIdsProvider);
-    final cleared = wasLoaded && !approvals.loaded;
+    // A clear drops chats without an event, from a loaded list or from
+    // events heard since an earlier clear.
+    final mark = approvals.mark();
+    final cleared = !approvals.loaded && (wasLoaded || mark == markSeen);
     wasLoaded = approvals.loaded;
+    markSeen = mark;
     final before = approvalsSeen;
     approvalsSeen = approvalsNow;
     // A list still loaded as the account changes may be the last one's,
@@ -229,7 +234,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     // A clear for the same account (a new client or session) answers
     // nothing: what it dropped stays waiting, its alert too, until the next
     // list keeps or leaves it.
-    if (cleared) held = {...held, ...before};
+    if (cleared) held = {...held, ...before.difference(approvalsNow)};
     final next = {...now(), if (!approvals.loaded) ...held};
     if (!listed && approvals.loaded) {
       listed = true;
