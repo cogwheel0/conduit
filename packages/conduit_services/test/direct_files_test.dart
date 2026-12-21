@@ -952,14 +952,16 @@ void main() {
       contentType: 'image/png',
     );
     letGoAfter(pic);
-    final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
-    await files.release(<String>[pic.id]);
-    await refused(
-      reading,
+    // Listened to from the start: the read can be refused before the
+    // release returns.
+    final reading = refused(
+      files.forTurn(<String>[pic.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
       reason: 'heldFileGone',
       fileId: pic.id,
     );
+    await files.release(<String>[pic.id]);
+    await reading;
   });
 
   test(
