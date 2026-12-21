@@ -27,10 +27,19 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 /// the callback back to the core, which trades its code for a session the
 /// app renews. Nothing here reads a token, a cookie or the page's text.
 class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
-  const OpenWebUiWebSignInPage({super.key, required this.serverConfig});
+  const OpenWebUiWebSignInPage({
+    super.key,
+    required this.serverConfig,
+    this.onUnsupported,
+  });
 
   /// The account signing in: saved and in use, as the SSO page's is.
   final ServerConfig serverConfig;
+
+  /// Called instead of failing when the core finds the server has no web
+  /// sign-in for apps (before 0.14.2): a page opened for a server that had
+  /// said no version gives way to the older one.
+  final VoidCallback? onUnsupported;
 
   @override
   ConsumerState<OpenWebUiWebSignInPage> createState() =>
@@ -165,7 +174,13 @@ class _OpenWebUiWebSignInPageState
       }
       setState(() => _started = _ShownSignIn(started));
     } on OpenWebUiWebSignInException catch (error) {
-      if (mounted && attempt == _attempt) _fail(error.failure);
+      if (!mounted || attempt != _attempt) return;
+      final onUnsupported = widget.onUnsupported;
+      if (error.failure == OpenWebUiWebSignInFailure.unsupported &&
+          onUnsupported != null) {
+        return onUnsupported();
+      }
+      _fail(error.failure);
     } catch (error) {
       DebugLogger.error(
         'web-sign-in-begin-failed',
