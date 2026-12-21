@@ -32,6 +32,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'push_coordinator.g.dart';
 part 'push_coordinator_hermes_watch.dart';
+part 'push_coordinator_lost_keys.dart';
 
 /// Sets up and keeps up end-to-end-encrypted push for every Open WebUI
 /// account and Hermes connection.
@@ -1275,6 +1276,7 @@ class PushCoordinator extends _$PushCoordinator {
         ),
       );
     }
+    _noticeLostKeys(native);
     final mine = native.where((keys) => keys.scope == scope).toList();
     var keys = record.sid == null
         ? mine.firstOrNull
