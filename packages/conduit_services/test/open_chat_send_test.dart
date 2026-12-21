@@ -556,12 +556,14 @@ void main() {
     );
     // This fake stores one model's answer of a comparison, and its stored
     // copy replaces the transcript before the send returns: what both
-    // answers are asked with is checked here, not how they stream.
+    // answers are asked with is checked here, not how they stream. The send
+    // can return with the request still in the outbox, for a later drain.
     await hears(
       (e) =>
           e.event == ConduitEvents.turnStarted &&
           e.payload['messageId'] == accepted.assistantMessageId,
     );
+    await owui.chats.admissionAsked.future;
     await appIdle(chatId);
 
     final sent = owui.chats.completions.last;
