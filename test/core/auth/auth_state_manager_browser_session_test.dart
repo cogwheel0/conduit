@@ -2066,7 +2066,7 @@ final class _Service extends BrowserSignInService {
   final released = <List<String>>[];
 
   @override
-  Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
+  Future<void Function()> holdRenewalsOf(Iterable<String> accountIds, {Duration? waitLimit}) async {
     final ids = accountIds.toList();
     await renewalInFlight?.future;
     onRenewalLanded?.call();

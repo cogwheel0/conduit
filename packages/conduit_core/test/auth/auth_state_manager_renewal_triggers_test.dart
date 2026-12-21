@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -245,6 +246,22 @@ void main() {
           OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
         );
         check(signedOut).equals(!own);
+        if (!own) {
+          // Its hold is let go though the renewal it waited for never ended:
+          // a later hold of that account is not stuck behind it.
+          var heldAgain = false;
+          unawaited(
+            process.container
+                .read(browserSignInServiceProvider)
+                .holdRenewalsOf(['b'])
+                .then((release) {
+                  heldAgain = true;
+                  release();
+                }),
+          );
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(heldAgain).isTrue();
+        }
 
         browserHold.release.complete();
         await signingOut;

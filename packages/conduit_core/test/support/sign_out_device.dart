@@ -632,7 +632,10 @@ final class _Renewals extends BrowserSignInService {
   // As the real service: a hold waits for the holds of the same accounts
   // taken before it to be let go.
   @override
-  Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
+  Future<void Function()> holdRenewalsOf(
+    Iterable<String> accountIds, {
+    Duration? waitLimit,
+  }) async {
     if (_device.renewalHoldFails) {
       _device.renewalHoldFails = false;
       throw StateError('renewals could not be held');
@@ -648,7 +651,11 @@ final class _Renewals extends BrowserSignInService {
     if (gate != null && (of == null || ids.contains(of))) {
       _device._renewalGate = null;
       gate.reached.complete();
-      await gate.release.future;
+      // A renewal running until the gate opens, waited for as the service
+      // waits for one.
+      await (waitLimit == null
+          ? gate.release.future
+          : gate.release.future.timeout(waitLimit, onTimeout: () {}));
     }
     await Future.wait(before);
     return () {

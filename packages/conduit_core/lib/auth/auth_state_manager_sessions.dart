@@ -548,17 +548,19 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     bool bounded = false,
   }) async {
     final ids = accountIds.toList();
-    var released = false;
-    void Function()? releaseBrowser;
+    void Function() releaseBrowser = () {};
     void Function() releaseNative = () {};
     Future<void> browserHeld = Future<void>.value();
     Future<void> nativeHeld = Future<void>.value();
     try {
       browserHeld = _ref
           .read(browserSignInServiceProvider)
-          .holdRenewalsOf(ids)
+          .holdRenewalsOf(
+            ids,
+            waitLimit: bounded ? OpenWebUiSessionRenewer.holdWaitLimit : null,
+          )
           .then<void>(
-            (release) => released ? release() : releaseBrowser = release,
+            (release) => releaseBrowser = release,
             onError: (Object error) =>
                 _logAuthenticationFailure('browser-renewal-hold-failed', error),
           );
@@ -577,19 +579,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('session-renewal-hold-failed', error);
     }
-    await Future.wait([
-      if (bounded)
-        browserHeld.timeout(
-          OpenWebUiSessionRenewer.holdWaitLimit,
-          onTimeout: () {},
-        )
-      else
-        browserHeld,
-      nativeHeld,
-    ]);
+    await Future.wait([browserHeld, nativeHeld]);
     return () {
-      released = true;
-      releaseBrowser?.call();
+      releaseBrowser();
       releaseNative();
     };
   }

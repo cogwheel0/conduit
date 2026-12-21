@@ -345,8 +345,12 @@ class BrowserSignInService {
   /// [holdRenewals], for a hold that outlives one call: holds renewals of
   /// [accountIds] from now until the function it completes with is called.
   /// The hold is taken at once; what it completes with only waits for the
-  /// renewals already running, and holds taken before it, to end.
-  Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
+  /// renewals already running, and holds taken before it, to end, or for
+  /// [waitLimit] when given: it can always be let go.
+  Future<void Function()> holdRenewalsOf(
+    Iterable<String> accountIds, {
+    Duration? waitLimit,
+  }) async {
     final ids = accountIds.toSet();
     final released = Completer<void>();
     // Taken before anything is awaited: a renewal asked for from here on
@@ -369,7 +373,10 @@ class BrowserSignInService {
     }
 
     try {
-      await Future.wait(before);
+      final waiting = Future.wait(before);
+      await (waitLimit == null
+          ? waiting
+          : waiting.timeout(waitLimit, onTimeout: () => const []));
     } catch (_) {
       // A renewal's failure is its caller's to handle.
     }
