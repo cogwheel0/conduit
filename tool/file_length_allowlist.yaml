@@ -72,9 +72,9 @@ files:
   lib/core/services/native_sheet_bridge.dart: 2214
   lib/core/services/native_sheet_hydration_service.dart: 2307
   lib/core/utils/native_sheet_utils.dart: 2591
-  lib/features/auth/views/authentication_page.dart: 1633
-  lib/features/auth/views/proxy_auth_page.dart: 1783
-  lib/features/auth/views/server_connection_page.dart: 2322
+  lib/features/auth/views/authentication_page.dart: 1580
+  lib/features/auth/views/proxy_auth_page.dart: 1766
+  lib/features/auth/views/server_connection_page.dart: 2298
   lib/features/channels/views/channel_page.dart: 1971
   lib/features/chat/views/chat_page.dart: 7401
   lib/features/chat/voice_mode/chat_voice_audio_session_coordinator.dart: 1580
