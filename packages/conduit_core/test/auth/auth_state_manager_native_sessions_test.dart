@@ -14,11 +14,13 @@ import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_account_client.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -525,35 +527,44 @@ void main() {
       ).deepEquals({('b.example', tokenB), ('c.example', tokenC)});
     });
 
-    test('a session a sign-out that cannot finish is still ending for '
-        'another account is refused to a token sign-in on its own server, '
-        'and a token naming the same ids on another server is not', () async {
+    group('a session a sign-out that cannot finish is ending for another '
+        'account', () {
       const b = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
-      const c = ServerConfig(id: 'c', name: 'C', url: 'https://c.example');
-      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
-      final process = await signedIn();
-      check(await process.auth.selectUnauthenticatedServerConfig(b)).isTrue();
-      await process.container.read(activeServerProvider.future);
-      check(
-        await process.auth.login(
-          'b@example.test',
-          'invented-b',
-          rememberCredentials: true,
-        ),
-      ).isTrue();
-      final tokenB = process.current.token!;
-      check(await process.auth.switchToAccount(account.id)).isTrue();
-      await process.settled();
+      late SignOutProcess process;
+      late String tokenB;
 
-      // A's sign-out cannot finish; B's session is asked to end, and its
-      // server has not answered yet.
-      server
-        ..holdSignOuts = Completer<void>()
-        ..holdSignOutsTo = 'b.example';
-      device.webView.purgeSucceeds = false;
-      await process.auth.logout();
-      await pumpEventQueue();
-      device.webView.purgeSucceeds = true;
+      // A in use, B signed in beside it, B's server also reached at a second
+      // saved address.
+      setUp(() async {
+        server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+        process = await signedIn();
+        check(await process.auth.selectUnauthenticatedServerConfig(b))
+            .isTrue();
+        await process.container.read(activeServerProvider.future);
+        check(
+          await process.auth.login(
+            'b@example.test',
+            'invented-b',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        tokenB = process.current.token!;
+        final registry = await device.storage.getOpenWebUiRegistryStrict();
+        final serverOfB = registry.server(registry.account('b')!.serverId)!;
+        await device.storage.saveServer(
+          OpenWebUiServer(
+            id: serverOfB.id,
+            name: serverOfB.name,
+            endpoints: [
+              ...serverOfB.endpoints,
+              OpenWebUiEndpoint(id: 'lan', url: 'https://b-lan.example'),
+            ],
+          ),
+        );
+        check(await process.auth.switchToAccount(account.id)).isTrue();
+        await process.settled();
+        device.webView.purgeSucceeds = false;
+      });
 
       Future<bool> tokenSignIn(ServerConfig to, String token) async {
         check(await process.auth.selectUnauthenticatedServerConfig(to))
@@ -566,11 +577,64 @@ void main() {
         }
       }
 
-      check(await tokenSignIn(b, tokenB)).isFalse();
-      final twin = sessionToken(user: 'user-b', session: sessionOf(tokenB)!);
-      check(await tokenSignIn(c, twin)).isTrue();
+      test('is refused to a token sign-in on its server, through any of its '
+          'saved addresses, while its server has not answered; the same ids '
+          'on another server sign in', () async {
+        server
+          ..holdSignOuts = Completer<void>()
+          ..holdSignOutsTo = 'b.example';
+        await process.auth.logout();
+        await pumpEventQueue();
+        device.webView.purgeSucceeds = true;
 
-      server.holdSignOuts!.complete();
+        check(await tokenSignIn(b, tokenB)).isFalse();
+        const lan = ServerConfig(
+          id: 'b-lan',
+          name: 'B',
+          url: 'https://b-lan.example',
+        );
+        check(await tokenSignIn(lan, tokenB)).isFalse();
+        const c = ServerConfig(id: 'c', name: 'C', url: 'https://c.example');
+        final twin = sessionToken(user: 'user-b', session: sessionOf(tokenB)!);
+        check(await tokenSignIn(c, twin)).isTrue();
+
+        server.holdSignOuts!.complete();
+      });
+
+      test('is refused already while the sign-out waits on its own server, '
+          'before it asks the other servers', () async {
+        server
+          ..holdSignOuts = Completer<void>()
+          ..holdSignOutsTo = 'a.example';
+        final signingOut = process.auth.logout();
+        await server.signOutAsked.future;
+        device.webView.purgeSucceeds = true;
+
+        check(await tokenSignIn(b, tokenB)).isFalse();
+
+        server.holdSignOuts!.complete();
+        await signingOut;
+      });
+
+      test('is no longer refused once its server failed to end it', () async {
+        server.failSignOutsTo = 'b.example';
+        await process.auth.logout();
+        await pumpEventQueue();
+        device.webView.purgeSucceeds = true;
+
+        check(device.storage.isOpenWebUiSessionBeingEnded(b, tokenB))
+            .isFalse();
+        check(await tokenSignIn(b, tokenB)).isTrue();
+      });
+
+      test('stays ended once its server answered', () async {
+        await process.auth.logout();
+        await pumpEventQueue();
+
+        check(server.sessionLive(sessionOf(tokenB)!)).isFalse();
+        check(device.storage.isOpenWebUiSessionBeingEnded(b, tokenB))
+            .isTrue();
+      });
     });
 
     test('a sign-out that cannot finish while another account\'s renewal '

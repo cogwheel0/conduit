@@ -15,6 +15,32 @@ typedef SignOutSessionResult = ({
 /// Storage's side of signing out of one Open WebUI session
 /// ([OptimizedStorageService.signOutSession]), kept apart from the rest of
 /// the service.
+/// A session a sign-out handed on to be ended at its server: the saved
+/// server it belongs to, known by its accounts and the addresses of all its
+/// routes, and the session its token names.
+typedef _SessionBeingEnded = ({
+  Set<String> accounts,
+  Set<String> routes,
+  String session,
+});
+
+/// Sessions being ended, per storage, from the clear that deleted them
+/// until their server answered (they stay ended) or the request failed
+/// ([OpenWebUiSessionsBeingEnded.openWebUiSessionNotEnded]).
+final _sessionsBeingEnded = Expando<List<_SessionBeingEnded>>(
+  'openwebui-sessions-being-ended',
+);
+
+/// [url] as a route is compared: its scheme, host, port and path.
+String? _routeOf(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return null;
+  final path = uri.path.endsWith('/')
+      ? uri.path.substring(0, uri.path.length - 1)
+      : uri.path;
+  return '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path';
+}
+
 extension _SignOutSession on OptimizedStorageService {
   Future<SignOutSessionResult> _signOutSessionLocked({
     required String? accountId,
@@ -59,21 +85,37 @@ extension _SignOutSession on OptimizedStorageService {
       } catch (_) {}
     }
 
+    // Sessions handed on to be ended at their servers, each recorded as
+    // being ended (with its saved server) under this hold, before anything
+    // else can commit: a sign-in committing one again is refused until its
+    // server has answered.
+    Future<void> handOn(
+      Iterable<({ServerConfig config, String token})> sessions,
+    ) async {
+      final added = [
+        for (final session in sessions)
+          if (!othersWiped.any(
+            (it) =>
+                it.config.id == session.config.id &&
+                sameOpenWebUiSession(it.token, session.token),
+          ))
+            session,
+      ];
+      if (added.isEmpty) return;
+      othersWiped = [...othersWiped, ...added];
+      await _recordBeingEndedUnlocked(added);
+    }
+
     // Ended too once the clear deleted it: the account in use's vaulted
     // session, when it is another session than [ending].
-    void endInUseVaultedBeside(String? ending) {
+    Future<void> endInUseVaultedBeside(String? ending) async {
       final kept = inUseVaulted;
       if (kept == null ||
           openWebUiSessionKey(kept.token) == kept.token ||
-          sameOpenWebUiSession(kept.token, ending) ||
-          othersWiped.any(
-            (it) =>
-                it.config.id == kept.config.id &&
-                sameOpenWebUiSession(it.token, kept.token),
-          )) {
+          sameOpenWebUiSession(kept.token, ending)) {
         return;
       }
-      othersWiped = [...othersWiped, kept];
+      await handOn([kept]);
     }
 
     // Every saved sign-in cleared, the sessions it deletes read first: the
@@ -90,16 +132,7 @@ extension _SignOutSession on OptimizedStorageService {
           signedOut: accountId,
           alsoHeld: inUseVaulted,
         );
-        othersWiped = [
-          ...othersWiped,
-          for (final session in more)
-            if (!othersWiped.any(
-              (it) =>
-                  it.config.id == session.config.id &&
-                  sameOpenWebUiSession(it.token, session.token),
-            ))
-              session,
-        ];
+        await handOn(more);
       }
       await _clearAuthDataUnlocked(dropped);
     }
@@ -278,7 +311,7 @@ extension _SignOutSession on OptimizedStorageService {
           } catch (error) {
             return failSafe(error, ended: inUse);
           }
-          endInUseVaultedBeside(inUse);
+          await endInUseVaultedBeside(inUse);
           return finish(inUse: inUse != null, ended: inUse);
         }
         // With no account known there is no server to tell it by: as a
@@ -299,7 +332,7 @@ extension _SignOutSession on OptimizedStorageService {
               onBrowserSessionDropped: dropped.add,
             );
           } catch (_) {}
-          endInUseVaultedBeside(ended);
+          await endInUseVaultedBeside(ended);
           if (accountId != null) {
             try {
               // Another token there came with a sign-in since: it stays.
@@ -388,7 +421,7 @@ extension _SignOutSession on OptimizedStorageService {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
-            endInUseVaultedBeside(newest);
+            await endInUseVaultedBeside(newest);
             // The signed-out account's own vault, unless it holds another
             // token: a sign-in of its own since.
             if (accountId != null &&
@@ -432,6 +465,43 @@ extension _SignOutSession on OptimizedStorageService {
       scope: 'storage/optimized',
     );
     return result;
+  }
+
+  /// Records [sessions] as being ended, each with its saved server: its
+  /// accounts and the addresses of its routes, as the registry has them.
+  /// Under [_authStateLock].
+  Future<void> _recordBeingEndedUnlocked(
+    List<({ServerConfig config, String token})> sessions,
+  ) async {
+    final OpenWebUiRegistry registry;
+    try {
+      registry = await _serverConfigsLock.synchronized(
+        () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
+      );
+    } catch (_) {
+      return;
+    }
+    final record = _sessionsBeingEnded[this] ??= [];
+    for (final (:config, :token) in sessions) {
+      final session = openWebUiSessionKey(token);
+      if (session == null || session == token) continue;
+      final serverId = registry.account(config.id)?.serverId;
+      final server = serverId == null ? null : registry.server(serverId);
+      record.add((
+        accounts: {
+          config.id,
+          for (final account in registry.accounts)
+            if (serverId != null && account.serverId == serverId) account.id,
+        },
+        routes: {
+          ?_routeOf(config.url),
+          for (final endpoint in server?.endpoints ?? const [])
+            ?_routeOf(endpoint.url),
+        },
+        session: session,
+      ));
+    }
+    if (record.length > 32) record.removeRange(0, record.length - 32);
   }
 
   /// [vaultedSessions]' read, under both locks: each account's vaulted
@@ -582,6 +652,34 @@ extension _SignOutSession on OptimizedStorageService {
     } catch (_) {
       return const [];
     }
+  }
+}
+
+/// The sessions a sign-out handed on to be ended at their servers, while
+/// they are being ended.
+extension OpenWebUiSessionsBeingEnded on OptimizedStorageService {
+  /// Whether [token]'s session is being ended on [server]'s saved server:
+  /// [server] is one of its accounts, or reaches it through one of its
+  /// routes. Another server whose tokens name the same ids is not.
+  bool isOpenWebUiSessionBeingEnded(ServerConfig server, String token) {
+    final session = openWebUiSessionKey(token);
+    if (session == null || session == token) return false;
+    final route = _routeOf(server.url);
+    return _sessionsBeingEnded[this]?.any(
+          (it) =>
+              it.session == session &&
+              (it.accounts.contains(server.id) || it.routes.contains(route)),
+        ) ??
+        false;
+  }
+
+  /// [token]'s session, which [config]'s server did not end (its request
+  /// failed): still live there, it is no longer refused.
+  void openWebUiSessionNotEnded(ServerConfig config, String token) {
+    final session = openWebUiSessionKey(token);
+    _sessionsBeingEnded[this]?.removeWhere(
+      (it) => it.session == session && it.accounts.contains(config.id),
+    );
   }
 }
 

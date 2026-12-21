@@ -48,24 +48,6 @@ final class _EndingSession {
   bool renewedIn(int revision) => _renewedAt.contains(revision);
 }
 
-/// Other accounts' sessions a sign-out that could not finish ended, each by
-/// its own server: a sign-in committing one of them again there is refused.
-/// Another server whose tokens name the same ids is not.
-final _endedOnTheirServers = Expando<List<String>>('ended-on-their-servers');
-
-/// [token]'s session on the server at [url]; null for a token that names
-/// no session.
-String? _sessionOnServer(String url, String token) {
-  final session = openWebUiSessionKey(token);
-  final uri = Uri.tryParse(url.trim());
-  if (session == null || session == token || uri == null) return null;
-  final path = uri.path.endsWith('/')
-      ? uri.path.substring(0, uri.path.length - 1)
-      : uri.path;
-  return '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path\u0000'
-      '$session';
-}
-
 extension _SignOut on AuthStateManager {
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
@@ -313,11 +295,10 @@ extension _SignOut on AuthStateManager {
     }
 
     // Deleted with every saved sign-in, the other accounts' sessions are
-    // ended as signing out of all accounts ends them. Best effort.
-    // Not kept as ended here: they are other accounts' sessions, which no
-    // sign-in of this one's commits.
+    // ended as signing out of all accounts ends them. Best effort. Storage
+    // keeps them as being ended, by their own server, from the clear on.
     if (othersWiped.isNotEmpty) {
-      unawaited(revokeSessions(othersWiped, remember: false));
+      unawaited(_endOtherSessions(storage, othersWiped));
     }
 
     final complete = cleared.error == null && revokedCopyError == null;
@@ -431,20 +412,42 @@ extension _SignOut on AuthStateManager {
     }
   }
 
-  void _rememberEndedOnItsServer(ServerConfig config, String token) {
-    final key = _sessionOnServer(config.url, token);
-    if (key == null) return;
-    final ended = _endedOnTheirServers[this] ??= <String>[];
-    ended
-      ..remove(key)
-      ..add(key);
-    if (ended.length > 32) ended.removeAt(0);
+  /// Whether [token] belongs to a session recently ended at its server: the
+  /// token itself, or a later one of its session (Open WebUI 0.14.2), which
+  /// a renewal or a late capture can bring back while a sign-out runs.
+  bool _endedSession(String token) =>
+      _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
+
+  void _rememberRemotelyRevokedToken(String? token) {
+    if (token == null || token.isEmpty) return;
+    _recentlyRevokedTokens
+      ..remove(token)
+      ..add(token);
+    if (_recentlyRevokedTokens.length > 8) _recentlyRevokedTokens.removeAt(0);
   }
 
-  bool _endedOnItsServer(ServerConfig config, String token) {
-    final key = _sessionOnServer(config.url, token);
-    return key != null && (_endedOnTheirServers[this]?.contains(key) ?? false);
-  }
+  /// Whether [token]'s session is one a sign-out handed on to be ended on
+  /// [server]'s saved server, and its server has not refused to end.
+  bool _beingEndedOn(ServerConfig? server, String token) =>
+      server != null &&
+      _ref
+          .read(optimizedStorageServiceProvider)
+          .isOpenWebUiSessionBeingEnded(server, token);
+
+  /// Ends [sessions], other accounts' a sign-out's clear deleted, each on
+  /// its own server. One whose server did not answer is still live there,
+  /// and no longer refused.
+  Future<void> _endOtherSessions(
+    OptimizedStorageService storage,
+    List<({ServerConfig config, String token})> sessions,
+  ) => Future.wait([
+    for (final (:config, :token) in sessions)
+      _revokeSession(config: config, token: token, remember: false).then((
+        ended,
+      ) {
+        if (!ended) storage.openWebUiSessionNotEnded(config, token);
+      }),
+  ]);
 
   /// Holds the renewals of every saved account: [accountId]'s (the one in
   /// use when none is named) as any operation on an account holds them, and

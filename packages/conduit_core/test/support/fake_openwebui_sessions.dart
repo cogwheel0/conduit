@@ -77,9 +77,14 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// The `Cookie` header each password or LDAP sign-in came with.
   final signInCookies = <String?>[];
 
-  /// While set, a sign-out sent to [holdSignOutsTo] waits for it.
+  /// While set, a sign-out sent to [holdSignOutsTo] waits for it;
+  /// [signOutAsked] completes when one does.
   Completer<void>? holdSignOuts;
   String? holdSignOutsTo;
+  final signOutAsked = Completer<void>();
+
+  /// A sign-out sent to this host fails, as a server error.
+  String? failSignOutsTo;
 
   /// Each sign-out: the server it was sent to, its bearer, the session that
   /// names, and its `Cookie` header.
@@ -192,7 +197,13 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
           session: _claims(bearer)?['sid'] as String?,
           cookie: options.headers['Cookie'] as String?,
         ));
-        if (options.uri.host == holdSignOutsTo) await holdSignOuts?.future;
+        if (options.uri.host == holdSignOutsTo) {
+          if (!signOutAsked.isCompleted) signOutAsked.complete();
+          await holdSignOuts?.future;
+        }
+        if (options.uri.host == failSignOutsTo) {
+          return _detail(500, 'Internal Server Error');
+        }
         // Signing out takes a token the server still accepts.
         if (_authorized(bearer) == null) return _refused(bearer);
         final sid = _claims(bearer)?['sid'];
