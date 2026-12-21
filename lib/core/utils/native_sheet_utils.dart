@@ -1890,6 +1890,9 @@ NativeSheetSectionConfig buildNativeNotificationTargetsSection(
 /// Control id of the native push switch.
 const nativePushEnabledId = 'push-enabled';
 
+/// Control id of the switch for updating server push plugins by itself.
+const nativePushAutoUpdateId = 'push-auto-update';
+
 /// Control id of the push row shown while notifications are blocked: it
 /// opens the system settings where they are allowed.
 const nativePushPermissionId = 'push-permission-denied';
@@ -1926,6 +1929,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
   List<String>? distributors,
   bool distributorsFailed = false,
   List<LocalAlertsBackend> localAlerts = const [],
+  bool autoUpdatePlugins = true,
 }) {
   final available = push?.available ?? true;
   final enabled = push?.enabled ?? false;
@@ -1979,6 +1983,15 @@ List<NativeSheetSectionConfig> buildNativePushSections(
             sfSymbol: attention.isEmpty
                 ? 'checkmark.circle'
                 : 'exclamationmark.triangle',
+          ),
+        if (enabled && push != null)
+          NativeSheetItemConfig(
+            id: nativePushAutoUpdateId,
+            title: l10n.pushAutoUpdateTitle,
+            subtitle: l10n.pushAutoUpdateDescription,
+            sfSymbol: 'arrow.triangle.2.circlepath',
+            kind: NativeSheetItemKind.toggle,
+            value: autoUpdatePlugins,
           ),
         // A page of Settings's own.
         NativeSheetItemConfig(

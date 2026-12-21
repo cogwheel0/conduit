@@ -541,6 +541,76 @@ void main() {
       );
     });
 
+    test('says what its plugin update did while updates are automatic', () {
+      const failure = PushPluginUpdateFailure(
+        version: '1.5.1',
+        installed: '1.4.0',
+      );
+      String? lineFor(
+        PushPluginUpdateState updates, {
+        String plugin = '1.4.0',
+      }) {
+        final rows = _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushOwuiTarget,
+              status: PushStatus.on,
+              pluginVersion: plugin,
+              bundledVersion: '1.5.1',
+            ),
+            title: 'x',
+            pushEnabled: true,
+            updates: updates,
+          ),
+        );
+        return rows
+            .where((row) => row.id.startsWith('push-target-plugin-update:'))
+            .map((row) => row.title)
+            .firstOrNull;
+      }
+
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            updatedTo: {_owuiScope: '1.5.1'},
+          ),
+          plugin: '1.5.1',
+        ),
+      ).equals('Updated to version 1.5.1');
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+        ),
+      ).equals(
+        "The update to version 1.5.1 didn't finish. Push keeps working with "
+        'version 1.4.0.',
+      );
+      // Updated another way since: nothing is left unfinished.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          plugin: '1.5.1',
+        ),
+      ).isNull();
+      // Off, the page is as before.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: false,
+            failures: {_owuiScope: failure},
+          ),
+        ),
+      ).isNull();
+    });
+
     testWidgets('a page whose target is gone closes', (tester) async {
       final rig = await _pump(tester, pushStateWith([_owui(PushStatus.on)]));
       final pageId = pushTargetPageId(_owuiScope);

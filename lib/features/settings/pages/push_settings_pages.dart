@@ -248,6 +248,41 @@ NativeSheetSectionConfig? _diagnosticsSection(
   );
 }
 
+/// What Conduit's own update of [target]'s server plugin did: updated in
+/// this app run, or one that didn't finish while the installed one is still
+/// older. Nothing while automatic updates are off.
+NativeSheetSectionConfig? _pluginUpdateSection(
+  AppLocalizations l10n,
+  PushTargetState target,
+  PushPluginUpdateState? updates,
+) {
+  if (updates == null || !updates.automatic) return null;
+  final scope = target.scope;
+  final String line;
+  if (updates.updatedTo[scope] case final version?) {
+    line = l10n.pushPluginUpdatedTo(version);
+  } else if (updates.failures[scope] case final failure?
+      when failure.version == target.bundledVersion &&
+          target.pluginVersion != failure.version) {
+    line = l10n.pushPluginUpdateFailed(
+      failure.version,
+      target.pluginVersion ?? failure.installed ?? '?',
+    );
+  } else {
+    return null;
+  }
+  return NativeSheetSectionConfig(
+    items: [
+      NativeSheetItemConfig(
+        id: 'push-target-plugin-update:${_encoded(scope)}',
+        title: line,
+        sfSymbol: 'puzzlepiece.extension',
+        kind: NativeSheetItemKind.info,
+      ),
+    ],
+  );
+}
+
 /// The page of one account's or connection's push: what its status means,
 /// the fix it needs, a test, whether it uses push, which replies notify
 /// (Open WebUI), and diagnostics. [title] names the account or connection.
@@ -259,6 +294,7 @@ NativeSheetDetailConfig buildPushTargetPage(
   required bool pushEnabled,
   bool waitingEnabled = false,
   PushTargetPageState page = const PushTargetPageState(),
+  PushPluginUpdateState? updates,
 }) {
   final scope = _encoded(target.scope);
   final isOpenWebUi = target.target.kind == PushTargetKind.openWebUi;
@@ -276,6 +312,7 @@ NativeSheetDetailConfig buildPushTargetPage(
     announcement: testResult ?? page.notice,
     sections: [
       _statusSection(l10n, target, waitingEnabled: waitingEnabled),
+      ?_pluginUpdateSection(l10n, target, updates),
       ?action,
       NativeSheetSectionConfig(
         // A test that went through says so; one that didn't, in its group.
@@ -424,6 +461,7 @@ class PushSettingsPages extends SettingsPageModule {
   final Set<String> _following = {};
   ProviderSubscription<Object?>? _pushSubscription;
   ProviderSubscription<Object?>? _accountsSubscription;
+  ProviderSubscription<Object?>? _updatesSubscription;
   bool _redrawQueued = false;
   AppLocalizations? _l10n;
 
@@ -493,6 +531,7 @@ class PushSettingsPages extends SettingsPageModule {
     final container = _ref.container;
     _pushSubscription = container.listen(pushStateIfUsedProvider, redraw);
     _accountsSubscription = container.listen(openWebUiAccountsProvider, redraw);
+    _updatesSubscription = container.listen(pushPluginUpdatesProvider, redraw);
   }
 
   void _stopFollowing() {
@@ -500,6 +539,8 @@ class PushSettingsPages extends SettingsPageModule {
     _pushSubscription = null;
     _accountsSubscription?.close();
     _accountsSubscription = null;
+    _updatesSubscription?.close();
+    _updatesSubscription = null;
   }
 
   /// Redraws the pages followed, once for changes that land together.
@@ -551,6 +592,7 @@ class PushSettingsPages extends SettingsPageModule {
               .read(appSettingsProvider)
               .notificationWaitingEnabled,
           page: _pages[scope] ?? const PushTargetPageState(),
+          updates: _ref.read(pushPluginUpdatesProvider),
         ),
         detailSheets: _unknown([
           if (target.target case HermesPushTarget(:final connectionId))

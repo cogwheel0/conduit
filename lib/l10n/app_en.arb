@@ -11865,6 +11865,38 @@
   "@pushExplainUpdateAvailable": {
     "description": "Detail sheet explanation when an update of the function is available."
   },
+  "pushAutoUpdateTitle": "Update Server Plugins Automatically",
+  "@pushAutoUpdateTitle": {
+    "description": "Title of the switch in push settings that lets Conduit update the push function or plugin on servers the user administers."
+  },
+  "pushAutoUpdateDescription": "On servers you administer, Conduit keeps its push function and plugin at the versions that come with this app.",
+  "@pushAutoUpdateDescription": {
+    "description": "One-line explanation under the automatic update switch in push settings."
+  },
+  "pushPluginUpdatedTo": "Updated to version {version}",
+  "@pushPluginUpdatedTo": {
+    "description": "Quiet line on an account's push page after Conduit updated the server's push function or plugin automatically. {version} is the new version.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.5.1"
+      }
+    }
+  },
+  "pushPluginUpdateFailed": "The update to version {version} didn't finish. Push keeps working with version {installed}.",
+  "@pushPluginUpdateFailed": {
+    "description": "Line on an account's push page when an automatic update of the server's push function or plugin failed, shown above the existing Update button where there is one. {version} is the version Conduit tried to install; {installed} is the one still running.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.5.1"
+      },
+      "installed": {
+        "type": "String",
+        "example": "1.4.0"
+      }
+    }
+  },
   "pushExplainPluginsDisabled": "This Open WebUI server runs with functions turned off, so Conduit Push can't run on it. An admin can turn them on.",
   "@pushExplainPluginsDisabled": {
     "description": "Detail sheet explanation when the server disables functions."
