@@ -113,10 +113,34 @@ bool _sameOrigin(Uri uri, String host, String serverUrl) {
   } on FormatException {
     return false;
   }
+  final serverHost = _webHost(server.host);
   return server.scheme.toLowerCase() == uri.scheme.toLowerCase() &&
       server.hasAuthority &&
-      _webHost(server.host) == host &&
+      serverHost != null &&
+      _sameHost(serverHost, host) &&
       server.port == uri.port;
+}
+
+/// Whether hosts [a] and [b], each as a web view reads it, are one host:
+/// an IPv4 address in any spelling (`127.1`, `2130706433`, `0x7f.0.0.1`)
+/// and an IPv6 address in any are read as the address, a name as itself.
+bool _sameHost(String a, String b) {
+  if (a.contains(':') || b.contains(':')) {
+    try {
+      final x = Uri.parseIPv6Address(a);
+      final y = Uri.parseIPv6Address(b);
+      return x.length == y.length &&
+          Iterable<int>.generate(x.length).every((i) => x[i] == y[i]);
+    } on FormatException {
+      return false;
+    }
+  }
+  final x = _ipv4(a);
+  final y = _ipv4(b);
+  if (x != null || y != null) {
+    return x != null && y != null && x.join('.') == y.join('.');
+  }
+  return a == b;
 }
 
 bool _isLoopback(String host, List<int>? ipv4) {

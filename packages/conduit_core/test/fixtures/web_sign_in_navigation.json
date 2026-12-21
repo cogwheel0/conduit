@@ -64,6 +64,13 @@
     {"case": "a server on localhost: 127.0.0.1 is another origin", "server": "http://localhost:8190", "url": "http://127.0.0.1:8190/", "expected": "block"},
     {"case": "a server on [::1]: its approval page", "server": "http://[::1]:8190", "url": "http://[::1]:8190/auth/sessions/abc", "expected": "allow"},
     {"case": "a server on [::1]: another port there", "server": "http://[::1]:8190", "url": "http://[::1]:8191/", "expected": "block"},
+    {"case": "a server saved as 127.0.0.1: its page written short", "server": "http://127.0.0.1:8190", "url": "http://127.1:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server saved as one number: its page written out", "server": "http://2130706433:8190", "url": "http://127.0.0.1:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server saved in hexadecimal: its page written out", "server": "http://0x7f.0.0.1:8190", "url": "http://127.0.0.1:8190/auth?oauth=1", "expected": "allow"},
+    {"case": "a server on 127.0.0.1: 127.0.0.2 is another host", "server": "http://127.0.0.1:8190", "url": "http://127.0.0.2:8190/", "expected": "block"},
+    {"case": "a server saved written short: another loopback host", "server": "http://127.1:8190", "url": "http://127.0.0.2:8190/", "expected": "block"},
+    {"case": "a server on [::1]: its page written out in full", "server": "http://[::1]:8190", "url": "http://[0:0:0:0:0:0:0:1]:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on [::1]: IPv4 loopback mapped is another host", "server": "http://[::1]:8190", "url": "http://[::ffff:127.0.0.1]:8190/", "expected": "block"},
     {"case": "a server on a private address: its approval page", "server": "http://192.168.1.20:3000", "url": "http://192.168.1.20:3000/auth/sessions/abc", "expected": "allow"},
     {"case": "a server on a private address: loopback still blocked", "server": "http://192.168.1.20:3000", "url": "http://127.0.0.1:3000/", "expected": "block"}
   ]

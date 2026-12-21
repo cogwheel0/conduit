@@ -516,16 +516,16 @@ void main() {
           .deepEquals(made);
     });
 
-    test('while the session ends, a sign-in begun (a web sign-in too), or '
-        'another account and back, takes over: the codes never replace its '
-        'step, and the call says they may have been made', () async {
+    test('while the session ends, a sign-in begun, or another account and '
+        'back, takes over: the codes never replace its step, and the call '
+        'says they may have been made', () async {
       Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
         await container.read(activeServerProvider.future);
       }
 
-      for (final kind in ['password', 'web', 'switch']) {
+      for (final kind in ['password', 'switch']) {
         final signIn = kind == 'password';
         owui.answer('POST', path, 200, {'recovery_codes': made});
         manager
@@ -539,12 +539,6 @@ void main() {
             const PasswordLogin(username: 'robin', password: 'tide-tables'),
           );
           check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
-        } else if (kind == 'web') {
-          try {
-            await auth.beginWebSignIn(const WebSignInStart());
-          } on RpcError {
-            // Whether the server has one to give or not, it took over.
-          }
         } else {
           switchAccount();
           await container.read(activeServerProvider.future);
@@ -568,10 +562,38 @@ void main() {
       }
     });
 
+    test('a web sign-in refused (an account not in use) takes nothing over: '
+        'the codes a Settings change made while it was asked are shown, and '
+        'codes already waiting stay', () async {
+      Future<void> refusedWebSignIn() => check(
+        auth.beginWebSignIn(const WebSignInStart(account: 'someone-else')),
+      ).throws<RpcError>();
+
+      owui.answer('POST', path, 200, {'recovery_codes': made});
+      manager
+        ..signBackIn()
+        ..loggingOut = Completer<void>()
+        ..holdLogout = Completer<void>();
+      final making = profile.regenerateTwoStep(asked());
+      await manager.loggingOut.future;
+      await refusedWebSignIn();
+      manager.holdLogout!.complete();
+      manager.holdLogout = null;
+      check((await making).ok).isTrue();
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
+
+      await refusedWebSignIn();
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
+    });
+
     test('codes, or the notice, end in the same step another account comes '
         'into use and never come back, whether or not anything was read '
         'there; a Continue in that gap finds no step; Continue, or a sign-in '
-        'beginning (a web sign-in too), ends them too', () async {
+        'beginning, ends them too', () async {
       Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
@@ -621,14 +643,6 @@ void main() {
       await auth.twoStepCancel();
       check((await auth.status()).twoStep).isNull();
 
-      await generate({'recovery_codes': made});
-      check((await auth.status()).twoStep?.stage).isNotNull();
-      try {
-        await auth.beginWebSignIn(const WebSignInStart());
-      } on RpcError {
-        // Whether the server has one to give or not: the codes are gone.
-      }
-      check((await auth.status()).twoStep).isNull();
     });
 
     test('a new session for the account by any path (here a browser '
