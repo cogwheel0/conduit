@@ -201,6 +201,23 @@ pub struct DashboardNav {
 }
 
 impl DashboardNav {
+    /// The state a navigation to `target` steps from, in a window whose
+    /// first page is `start`: that page asked for again before any page
+    /// `committed` (the window retrying it under a new Tailscale rule)
+    /// starts the flow over, or a hop to the provider already made would
+    /// read that retry as the return.
+    pub fn asking(self, target: &str, start: &str, committed: bool) -> Self {
+        let same = |a: &str, b: &str| match (url::Url::parse(a), url::Url::parse(b)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if !committed && same(target, start) {
+            Self::default()
+        } else {
+            self
+        }
+    }
+
     /// Whether a main-frame navigation to `target` is followed, and the
     /// state after it.
     pub fn step(self, target: &str, origin: &str) -> (bool, Self) {
@@ -435,6 +452,11 @@ fn run_sign_in_window(
 mod first_page;
 pub mod web_sign_in;
 
+/// The daemon's Tailscale web view rule, for every web view that loads from
+/// the network: the sign-in windows here, and the chat's embeds.
+#[cfg(target_os = "macos")]
+pub(crate) use macos::tailscale_proxy;
+
 #[cfg(target_os = "macos")]
 mod macos {
     use conduit_components::ActiveConduitTheme as _;
@@ -452,7 +474,7 @@ mod macos {
 
     pub(super) use super::first_page::{Page, Shown};
 
-    mod tailscale_proxy;
+    pub(crate) mod tailscale_proxy;
     pub(super) mod web_sign_in_window;
 
     struct SsoWindow {
@@ -950,6 +972,8 @@ mod macos {
             let nav_origin = origin.clone();
             let commits = tailscale_proxy::Commits::default();
             let seen = commits.clone();
+            let committed = commits.clone();
+            let start = plan.login_url.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's
                 // cookies can sign this one in, and none outlive the window
@@ -963,7 +987,9 @@ mod macos {
                     let Ok(mut state) = nav.lock() else {
                         return false;
                     };
-                    let (allowed, next) = state.step(&url, &nav_origin);
+                    let (allowed, next) = state
+                        .asking(&url, &start, committed.any())
+                        .step(&url, &nav_origin);
                     *state = next;
                     allowed
                 })
@@ -1362,6 +1388,28 @@ mod tests {
         assert!(!start.step("http://evil.example/", origin).0);
         // Another port is another origin.
         assert!(!start.step("http://127.0.0.1:9000/", origin).0);
+    }
+
+    /// #1909: the first page went to the provider before anything
+    /// committed, and the window asks for it again (a new Tailscale rule):
+    /// that is the flow starting over, not its return, so the provider may
+    /// still be reached. Once a page committed, coming back is the return.
+    #[test]
+    fn a_retried_first_page_starts_the_dashboard_flow_over() {
+        let origin = "https://agent.example.org";
+        let login = "https://agent.example.org/login";
+        let idp = "https://idp.example.org/authorize";
+        let (_, left) = DashboardNav::default().step(login, origin);
+        let (_, left) = left.step(idp, origin);
+        assert!(left.left && !left.returned);
+
+        let (ok, retried) = left.asking(login, login, false).step(login, origin);
+        assert!(ok);
+        assert!(retried.asking(idp, login, false).step(idp, origin).0);
+
+        let (_, back) = left.asking(login, login, true).step(login, origin);
+        assert!(back.returned);
+        assert!(!back.asking(idp, login, true).step(idp, origin).0);
     }
 
     #[test]
