@@ -58,7 +58,8 @@ final tailscaleServerOverridesSyncProvider =
       // to Always that a request naming no routing must follow, so the
       // router holds such a request for it; see [TailscaleRouter.decide].
       // Riverpod's retries of a failed read, and the waits between them,
-      // count as failed, not loading. A list unread either way whose marker
+      // count as failed, not loading. A list read only in part counts as
+      // unread too. A list unread any of these ways whose marker
       // says it may hold such a server keeps holding it after the wait, and
       // a failed one is read again ([_SavedListRetries]).
       final lists = {
@@ -105,15 +106,18 @@ final class _SavedListRetries {
   static const Duration first = Duration(seconds: 5);
   static const Duration longest = Duration(minutes: 5);
 
-  /// Whether [list], read as [saved], is unread (loading, or failed) and
-  /// its marker says it may hold a server set to Always.
+  /// Whether [list], read as [saved], is unread (loading, failed, or read
+  /// only in part) and its marker says it may hold a server set to Always.
+  /// A list read in part is not read again: its stored document reads the
+  /// same until a write replaces it.
   bool unreadMayHoldAlways(SavedServerList list, AsyncValue<Object?> saved) {
-    if (saved.hasValue && !saved.isLoading && !saved.hasError) {
+    final read = saved.hasValue && !saved.isLoading && !saved.hasError;
+    if ((read && !SavedServersAlwaysMarker.wasReadInPart(saved.value)) ||
+        !SavedServersAlwaysMarker.mayHoldAlways(list)) {
       _failures.remove(list);
       _timers.remove(list)?.cancel();
       return false;
     }
-    if (!SavedServersAlwaysMarker.mayHoldAlways(list)) return false;
     if (saved.hasError && !saved.isLoading) _readAgainLater(list);
     return true;
   }

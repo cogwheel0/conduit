@@ -83,6 +83,13 @@ final class TailscaleRouter {
   /// then refused once it has waited ([decide]).
   bool _heldBack = false;
 
+  /// Whether every web view host is held back: a saved-server list that
+  /// may hold a server set to Always is unread, so no host is known to go
+  /// direct. A web view rule then covers every host and leaves none out:
+  /// its pages go through the node when it is ready, and are refused when
+  /// it is not, until the list reads.
+  bool get webViewsHeldBack => _heldBack;
+
   /// The saved-server lists still loading will not arrive (what read them
   /// is gone): requests stop waiting for them and follow the routes known.
   void stopWaitingForServers() {

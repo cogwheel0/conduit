@@ -29,12 +29,30 @@ final class LibreChatRegistryStore {
       () => _store.read(key: key),
     );
     if (raw == null || raw.isEmpty) return const LibreChatRegistry();
+    final Object? decoded;
     try {
-      return LibreChatRegistry.fromJson(jsonDecode(raw));
+      decoded = jsonDecode(raw);
     } on FormatException {
       DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
-      return const LibreChatRegistry();
+      return SavedServersAlwaysMarker.markReadInPart(
+        LibreChatRegistry(accounts: List.unmodifiable(const [])),
+      );
     }
+    final registry = LibreChatRegistry.fromJson(decoded);
+    final accounts = decoded is Map ? decoded['accounts'] : null;
+    final whole =
+        decoded is Map &&
+        decoded['version'] == LibreChatRegistry.version &&
+        accounts is List &&
+        accounts.length == registry.accounts.length;
+    if (whole) return registry;
+    // A new object: the mark must not reach the shared empty registry.
+    return SavedServersAlwaysMarker.markReadInPart(
+      LibreChatRegistry(
+        accounts: registry.accounts,
+        activeId: registry.activeId,
+      ),
+    );
   }
 
   /// Applies [change] to the saved registry and saves the result, one change

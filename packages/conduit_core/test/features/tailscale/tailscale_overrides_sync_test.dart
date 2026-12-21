@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -9,6 +10,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/features/tailscale/services/saved_servers_always_ma
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -427,6 +430,7 @@ void main() {
       String Function() read, {
       Iterable<SavedServerList> others = const [],
       void Function()? onRead,
+      void Function(ProviderContainer container)? onContainer,
     }) {
       Future<T> reading<T>(SavedServerList which, T none, T withAlways) {
         if (which != list) return Future.value(none);
@@ -502,6 +506,7 @@ void main() {
       );
       addTearDown(container.dispose);
       container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+      onContainer?.call(container);
       return router;
     }
 
@@ -597,6 +602,101 @@ void main() {
         check(unnamed(router)).equals('waits, then refused starting');
       });
     });
+
+    test('a failed list whose marker drops to no is not read again', () {
+      fakeAsync((time) {
+        var reads = 0;
+        late ProviderContainer container;
+        boot(
+          SavedServerList.direct,
+          () => 'failed',
+          onRead: () => reads++,
+          onContainer: (it) => container = it,
+        );
+        time.elapse(const Duration(seconds: 1));
+        _markers(false, [SavedServerList.direct]);
+        container.invalidate(tailscaleServerOverridesSyncProvider);
+        time.elapse(const Duration(minutes: 10));
+        check(reads).equals(1);
+      });
+    });
+
+    // The real store: a document it cannot decode whole is read in part,
+    // and its marker comes from the stored document itself.
+    final libreChatDocuments = <String, (String, String)>{
+      'does not parse': (
+        '{"version":1,"accounts":[',
+        'waits, then refused starting',
+      ),
+      'drops an Always account': (
+        jsonEncode({
+          'version': 1,
+          'accounts': [
+            {
+              'id': 'reef',
+              'userId': 'u1',
+              'server': {
+                'baseUrl': 'https://ai.internal.lan/',
+                'tailscaleRouting': 'always',
+              },
+            },
+          ],
+        }),
+        'waits, then refused starting',
+      ),
+      'drops an Automatic account': (
+        jsonEncode({
+          'version': 1,
+          'accounts': [
+            {
+              'id': 'reef',
+              'userId': 'u1',
+              'server': {'baseUrl': 'https://ai.internal.lan/'},
+            },
+          ],
+        }),
+        'goes, then goes',
+      ),
+      'reads whole': (
+        jsonEncode({'version': 1, 'accounts': <Object>[]}),
+        'goes, then goes',
+      ),
+    };
+    for (final MapEntry(key: name, value: (raw, expected))
+        in libreChatDocuments.entries) {
+      test('LibreChat\'s stored document $name: $expected', () {
+        fakeAsync((time) {
+          final router = TailscaleRouter()
+            ..updateState(
+              config: const TailscaleConfig(enabled: true),
+              status: const TailscaleStatus(
+                state: TailscaleConnectionState.needsLogin,
+              ),
+            );
+          final container = ProviderContainer(
+            overrides: [
+              tailscaleRouterProvider.overrideWithValue(router),
+              serverConfigsProvider.overrideWith(
+                (ref) async => const <ServerConfig>[],
+              ),
+              libreChatRegistryStoreProvider.overrideWithValue(
+                LibreChatRegistryStore(
+                  InMemorySecureKeyValueStore({
+                    LibreChatRegistryStore.key: raw,
+                  }),
+                ),
+              ),
+              directConnectionProfilesProvider.overrideWith(_Profiles.new),
+              hermesConnectionsProvider.overrideWithValue(const []),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+          time.elapse(Duration.zero);
+          check(unnamed(router)).equals(expected);
+        });
+      });
+    }
 
     test('a client naming no routing is refused, dialling nothing, while a '
         'list that may hold an Always server is still loading at the '

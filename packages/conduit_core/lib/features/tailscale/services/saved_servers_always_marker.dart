@@ -87,16 +87,20 @@ final class SavedServersAlwaysMarker {
     Future<void> Function() store,
   ) => _writing(list, store, holdsAlways: documentMayHoldAlways(raw));
 
-  /// Removes [list]'s document with [remove], then lowers the marker.
+  /// Removes [list]'s document with [remove], then lowers the marker
+  /// unless [lowers] is false: when another document may still stand for
+  /// the list (a migration's source, kept when its result is rolled back).
   static Future<void> removing(
     SavedServerList list,
-    Future<void> Function() remove,
-  ) => _writing(list, remove, holdsAlways: false);
+    Future<void> Function() remove, {
+    bool lowers = true,
+  }) => _writing(list, remove, holdsAlways: false, lowers: lowers);
 
   static Future<void> _writing(
     SavedServerList list,
     Future<void> Function() write, {
     required bool holdsAlways,
+    bool lowers = true,
   }) async {
     final begun = _writesBegun[list] = (_writesBegun[list] ?? 0) + 1;
     _writesUnderWay[list] = (_writesUnderWay[list] ?? 0) + 1;
@@ -113,21 +117,30 @@ final class SavedServersAlwaysMarker {
     } finally {
       _writesUnderWay[list] = _writesUnderWay[list]! - 1;
     }
-    if (!holdsAlways) {
-      await _set(list, false, stillOwns: () => _writesBegun[list] == begun);
+    // Not while an earlier write is still storing: it may store its
+    // document, holding such a server, after this one.
+    if (!holdsAlways && lowers) {
+      await _set(
+        list,
+        false,
+        stillOwns: () =>
+            _writesBegun[list] == begun && (_writesUnderWay[list] ?? 0) == 0,
+      );
     }
   }
 
   /// Runs [read], a read of [list]'s stored document, and sets the marker
-  /// from what it returned.
+  /// from what it returned; only up unless [lowers], for a document that
+  /// may not be all the list holds.
   static Future<String?> reading(
     SavedServerList list,
-    Future<String?> Function() read,
-  ) async {
+    Future<String?> Function() read, {
+    bool lowers = true,
+  }) async {
     final quiet = (_writesUnderWay[list] ?? 0) == 0;
     final begun = _writesBegun[list] ?? 0;
     final raw = await read();
-    if (raw != null && quiet) {
+    if (raw != null && quiet && (lowers || documentMayHoldAlways(raw))) {
       await _set(
         list,
         documentMayHoldAlways(raw),
@@ -138,6 +151,23 @@ final class SavedServersAlwaysMarker {
     }
     return raw;
   }
+
+  static final Expando<bool> _readInPart = Expando<bool>('read in part');
+
+  /// Marks [value], a new object, as what a read could take from a stored
+  /// list it could not decode whole: an entry it dropped may have been a
+  /// server set to Always, so routing counts the list as unread while its
+  /// marker says it may hold one.
+  static T markReadInPart<T extends Object>(T value) {
+    _readInPart[value] = true;
+    return value;
+  }
+
+  /// Whether [value] was marked by [markReadInPart].
+  static bool wasReadInPart(Object? value) => switch (value) {
+    null || num() || String() || bool() || Record() => false,
+    _ => _readInPart[value] ?? false,
+  };
 
   /// Best effort: a marker left higher than its list only holds back more.
   static Future<void> _set(

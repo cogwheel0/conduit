@@ -42,6 +42,7 @@ typedef _List = ({
   String storedKey,
   String Function({required bool always}) document,
   bool serialised,
+  bool removalLowers,
 });
 
 String _directDocument({required bool always}) => jsonEncode({
@@ -98,6 +99,9 @@ final List<_List> _lists = [
     storedKey: 'openwebui_registry_v1',
     document: _openWebUiDocument,
     serialised: false,
+    // Only a migration rolling back its unverified write removes it, and
+    // the list it came from stays.
+    removalLowers: false,
   ),
   (
     list: SavedServerList.libreChat,
@@ -122,6 +126,7 @@ final List<_List> _lists = [
     storedKey: LibreChatRegistryStore.key,
     document: _libreChatDocument,
     serialised: true,
+    removalLowers: true,
   ),
   (
     list: SavedServerList.direct,
@@ -136,6 +141,7 @@ final List<_List> _lists = [
     storedKey: 'direct_connection_profiles_v1',
     document: _directDocument,
     serialised: false,
+    removalLowers: true,
   ),
 ];
 
@@ -178,8 +184,9 @@ void main() {
         check(SavedServersAlwaysMarker.mayHoldAlways(saved.list)).isTrue();
       });
 
-      test('saving an Always server raises it, saving without and removing '
-          'lower it, and no other list is touched', () async {
+      test('saving an Always server raises it, saving without lowers it, '
+          'removing ${saved.removalLowers ? 'lowers' : 'keeps'} it, and no '
+          'other list is touched', () async {
         final store = InMemorySecureKeyValueStore();
         await saved.save(store, always: true);
         check(marker(saved.list)).equals(true);
@@ -188,7 +195,7 @@ void main() {
         check(SavedServersAlwaysMarker.mayHoldAlways(saved.list)).isFalse();
         await saved.save(store, always: true);
         await saved.remove(store);
-        check(marker(saved.list)).equals(false);
+        check(marker(saved.list)).equals(!saved.removalLowers);
         for (final other in others) {
           check(because: other.name, marker(other)).isNull();
         }
@@ -304,6 +311,76 @@ void main() {
         await Future.wait([first, second]);
         check(marker(saved.list)).equals(true);
       });
+
+      for (final later in ['a save without one', 'a removal']) {
+        test(
+          '$later finishing while an earlier save of an Always server is '
+          'still storing does not lower it',
+          skip: saved.serialised ? 'its store writes one at a time' : null,
+          () async {
+            final store = _HeldStore()..holdWrite = Completer<void>();
+            final earlier = saved.save(store, always: true);
+            await Future<void>.delayed(Duration.zero);
+            final hold = store.holdWrite!;
+            store.holdWrite = null;
+            await (later == 'a removal'
+                ? saved.remove(store)
+                : saved.save(store, always: false));
+            hold.complete();
+            await earlier;
+            check(await store.read(key: saved.storedKey))
+                .isNotNull()
+                .contains('always');
+            check(marker(saved.list)).equals(true);
+          },
+        );
+      }
     });
   }
+
+  group('openWebUi, a migration from the one-server list:', () {
+    String legacy({required bool always}) => jsonEncode([
+      {
+        'id': 'lab',
+        'url': 'https://ai.harbor.test',
+        if (always) 'tailscaleRouting': 'always',
+      },
+    ]);
+    const legacyKey = 'server_configs_v2';
+    bool? openWebUi() => marker(SavedServerList.openWebUi);
+
+    test('a registry write it rolls back leaves the list it came from, and '
+        'the marker, holding the Always server', () async {
+      final store = InMemorySecureKeyValueStore({
+        legacyKey: legacy(always: true),
+      });
+      final storage = SecureCredentialStorage(instance: store);
+      await storage.getServerConfigs();
+      await storage.saveOpenWebUiRegistry(_openWebUiDocument(always: true));
+      await storage.deleteOpenWebUiRegistry();
+      check(openWebUi()).equals(true);
+    });
+
+    test('reading the list raises the marker, never lowers it: an '
+        'unreadable registry reads as none too', () async {
+      final storage = SecureCredentialStorage(
+        instance: InMemorySecureKeyValueStore({
+          legacyKey: legacy(always: true),
+        }),
+      );
+      await preferences.setBool(
+        SavedServersAlwaysMarker.keyOf(SavedServerList.openWebUi),
+        false,
+      );
+      await storage.getServerConfigs();
+      check(openWebUi()).equals(true);
+
+      await SecureCredentialStorage(
+        instance: InMemorySecureKeyValueStore({
+          legacyKey: legacy(always: false),
+        }),
+      ).getServerConfigs();
+      check(openWebUi()).equals(true);
+    });
+  });
 }

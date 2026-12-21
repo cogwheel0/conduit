@@ -23,8 +23,17 @@ final class TailscaleService {
     _overridesSubscription = _container.listen<List<Object?>>(
       tailscaleServerOverridesSyncProvider,
       (previous, next) {
+        // Held back or let go with the same servers changes the rule too.
+        final heldBack = _container
+            .read(tailscaleRouterProvider)
+            .webViewsHeldBack;
+        final heldBackChanged = heldBack != _heldBack;
+        _heldBack = heldBack;
         if (previous == null || _closed) return;
-        if (const ListEquality<Object?>().equals(previous, next)) return;
+        if (!heldBackChanged &&
+            const ListEquality<Object?>().equals(previous, next)) {
+          return;
+        }
         _events.publish(
           ConduitEvents.tailscaleChanged,
           payload: toDto(_container.read(tailscaleControllerProvider)).toJson(),
@@ -52,6 +61,9 @@ final class TailscaleService {
   ProviderSubscription<TailscaleSnapshot>? _subscription;
   ProviderSubscription<Object?>? _overridesSubscription;
   bool _closed = false;
+
+  /// [TailscaleRouter.webViewsHeldBack] when the saved servers last changed.
+  bool _heldBack = false;
 
   Future<TailscaleSnapshotDto> get() async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();
@@ -123,6 +135,18 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
+    if (router.webViewsHeldBack) {
+      // No match domain is every host, to the node or to a port nothing
+      // listens on, and nothing is left out (#1864).
+      final ready =
+          config.enabled && status.isConnected && status.proxyPort > 0;
+      return TailscaleWebViewProxyDto(
+        enabled: true,
+        port: ready ? status.proxyPort : kRefusingLoopbackPort,
+        username: ready ? status.proxyUsername ?? '' : '',
+        password: ready ? status.proxyPassword ?? '' : '',
+      );
+    }
     final targetUri = request.targetUrl != null
         ? Uri.tryParse(request.targetUrl!.trim())
         : null;

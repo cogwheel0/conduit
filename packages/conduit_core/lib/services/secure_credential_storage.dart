@@ -1000,9 +1000,12 @@ class SecureCredentialStorage {
     }
   }
 
+  /// Only a migration that could not verify its write removes it, and the
+  /// list it came from stays: the marker is not lowered.
   Future<void> deleteOpenWebUiRegistry() => SavedServersAlwaysMarker.removing(
     SavedServerList.openWebUi,
     () => _secureStorage.delete(key: _openWebUiRegistryKey),
+    lowers: false,
   );
 
   /// Removes the one-server config list once the registry has replaced it.
@@ -1012,7 +1015,13 @@ class SecureCredentialStorage {
   /// Get the one-server layout's config list, if it is still stored.
   Future<String?> getServerConfigs() async {
     try {
-      final storedConfigs = await _secureStorage.read(key: _serverConfigsKey);
+      // Read only while no registry is: up only, as an unreadable registry
+      // also reads as none.
+      final storedConfigs = await SavedServersAlwaysMarker.reading(
+        SavedServerList.openWebUi,
+        () => _secureStorage.read(key: _serverConfigsKey),
+        lowers: false,
+      );
       if (storedConfigs == null) return null;
 
       return storedConfigs;
