@@ -37,13 +37,18 @@ final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 final class WebViewProxySync<T> {
   WebViewProxySync(this._apply);
 
-  /// Applies a state; answers whether its rule is in force.
-  final Future<bool> Function(T state) _apply;
+  /// Applies a state; answers whether its rule is in force. It writes to
+  /// the platform only while `current` answers true.
+  final Future<bool> Function(T state, bool Function() current) _apply;
   T? _next;
   bool _hasNext = false;
   bool _running = false;
   bool _installed = false;
   Completer<bool>? _idle;
+
+  /// Moves on when an apply is given up on and when the next starts: an
+  /// apply may write only while it holds the generation it began with.
+  int _generation = 0;
 
   void request(T state) {
     _next = state;
@@ -68,15 +73,18 @@ final class WebViewProxySync<T> {
         _next = null;
         // A platform call that never settles would hold every later rule,
         // a sign-in page's server let go too. One left behind is tried once
-        // more, as nothing else may ask again.
+        // more, as nothing else may ask again; it may write no more.
         var stalled = false;
-        _installed = await _apply(state).timeout(
-          kTailscaleNodeWait,
-          onTimeout: () {
-            stalled = true;
-            return false;
-          },
-        );
+        final generation = ++_generation;
+        _installed = await _apply(state, () => _generation == generation)
+            .timeout(
+              kTailscaleNodeWait,
+              onTimeout: () {
+                stalled = true;
+                _generation++;
+                return false;
+              },
+            );
         if (stalled && !_hasNext && !retried) {
           retried = true;
           _next = state;
@@ -179,8 +187,15 @@ bool _ruleCovers(TailscaleRouter router, String host) {
   return rule.any(names) && !router.webViewExcludedDomains().any(names);
 }
 
-/// Applies the rule for [router]; answers whether it is in force.
-Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
+/// Applies the rule for [router]; answers whether it is in force. Each
+/// platform write first asks [current]: a sync given up on (one call never
+/// settled) may resume after a newer one wrote, and must not undo it. The
+/// platform takes these calls in the order they are made, so a write made
+/// while current lands before any newer sync's.
+Future<bool> _syncWebViewProxy(
+  TailscaleRouter router,
+  bool Function() current,
+) async {
   if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return false;
   try {
     final controller = ProxyController.instance();
@@ -192,11 +207,13 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
       // to a loopback port nothing listens on, so their pages fail to load.
       final refused = router.webViewRefusedDomains();
       if (refused.isEmpty) {
+        if (!current()) return false;
         await controller.clearProxyOverride();
-        return Platform.isIOS ? await _ownStoresFollow() : true;
+        return Platform.isIOS ? await _ownStoresFollow(current) : true;
       }
       return await _setProxy(
         controller,
+        current,
         proxyUrl:
             'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
             ':$kRefusingLoopbackPort',
@@ -209,6 +226,7 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
 
     return await _setProxy(
       controller,
+      current,
       proxyUrl:
           'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
           ':${status.proxyPort}',
@@ -233,8 +251,8 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
 /// when its store is made, and again here (`WebViewStoreProxyBridge`).
 const _ownStores = MethodChannel('app.cogwheel.conduit/webview_store_proxy');
 
-Future<bool> _ownStoresFollow() async =>
-    await _ownStores.invokeMethod<bool>('follow') ?? false;
+Future<bool> _ownStoresFollow(bool Function() current) async =>
+    current() && (await _ownStores.invokeMethod<bool>('follow') ?? false);
 
 /// The name Android's web views reach the loopback proxy by. Android tells
 /// a challenge's host and realm and nothing else, not its port nor whether
@@ -249,7 +267,8 @@ Future<bool> _ownStoresFollow() async =>
 /// it is left without a proxy rather than refuse every site. Answers whether
 /// the rule is in force: false when the web view cannot take it.
 Future<bool> _setProxy(
-  ProxyController controller, {
+  ProxyController controller,
+  bool Function() current, {
   required String proxyUrl,
   bool refusing = false,
   String? username,
@@ -259,6 +278,7 @@ Future<bool> _setProxy(
   required List<String> excludedDomains,
 }) async {
   if (Platform.isIOS) {
+    if (!current()) return false;
     await controller.setProxyOverride(
       settings: ProxySettings(
         proxyRules: <ProxyRule>[
@@ -273,7 +293,7 @@ Future<bool> _setProxy(
         ],
       ),
     );
-    return _ownStoresFollow();
+    return _ownStoresFollow(current);
   }
   if (!Platform.isAndroid) return false;
   final supportsOverride = await WebViewFeature.isFeatureSupported(
@@ -283,6 +303,7 @@ Future<bool> _setProxy(
   final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
     WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
   );
+  if (!current()) return false;
   if (!supportsReverseBypass && refusing) {
     await controller.clearProxyOverride();
     return false;

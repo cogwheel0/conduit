@@ -57,7 +57,7 @@ void main() {
     () async {
       final applied = <String>[];
       final gates = <String, Completer<bool>>{};
-      final sync = WebViewProxySync<String>((state) {
+      final sync = WebViewProxySync<String>((state, _) {
         applied.add(state);
         return (gates[state] = Completer<bool>()).future;
       });
@@ -89,7 +89,7 @@ void main() {
       'newer request runs, and one that stalls alone is tried once more', () {
     fakeAsync((time) {
       final applied = <String>[];
-      final sync = WebViewProxySync<String>((state) {
+      final sync = WebViewProxySync<String>((state, _) {
         applied.add(state);
         return state.startsWith('stuck')
             ? Completer<bool>().future
@@ -117,6 +117,34 @@ void main() {
     });
   });
 
+  test('an apply given up on that resumes later does not write: the platform '
+      'keeps the newer rule, and applied says it is in force', () {
+    fakeAsync((time) {
+      String? platform;
+      final featureCheck = Completer<void>();
+      final sync = WebViewProxySync<String>((state, current) async {
+        // As on Android: the rule is read, then the platform asked what it
+        // supports, then written.
+        if (state == 'proxy on') await featureCheck.future;
+        if (!current()) return false;
+        platform = state;
+        return true;
+      });
+
+      sync.request('proxy on');
+      sync.request('proxy off');
+      bool? inForce;
+      unawaited(sync.applied.then((it) => inForce = it));
+      time.elapse(kTailscaleNodeWait);
+      expect(platform, 'proxy off');
+      expect(inForce, isTrue);
+
+      featureCheck.complete();
+      time.flushMicrotasks();
+      expect(platform, 'proxy off');
+    });
+  });
+
   group('a sign-in page gate', () {
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()
@@ -134,7 +162,7 @@ void main() {
         final router = loading();
         final rules = <List<String>>[];
         final applying = <Completer<bool>>[];
-        final sync = WebViewProxySync<TailscaleRouter>((router) {
+        final sync = WebViewProxySync<TailscaleRouter>((router, _) {
           rules.add(router.webViewRefusedDomains());
           return (applying..add(Completer<bool>())).last.future;
         });
@@ -183,7 +211,7 @@ void main() {
       fakeAsync((time) {
         final router = loading();
         var applied = 0;
-        final sync = WebViewProxySync<TailscaleRouter>((_) async {
+        final sync = WebViewProxySync<TailscaleRouter>((_, _) async {
           applied++;
           return true;
         });
@@ -217,7 +245,7 @@ void main() {
               routing: ServerTailscaleRouting.always,
             ),
           ]);
-        final sync = WebViewProxySync<TailscaleRouter>((_) async => false);
+        final sync = WebViewProxySync<TailscaleRouter>((_, _) async => false);
         final answers = <String, bool>{};
         for (final (url, routing) in [
           (draft, ServerTailscaleRouting.always),
@@ -250,7 +278,7 @@ void main() {
           draft,
           ServerTailscaleRouting.always,
           router: router,
-          sync: WebViewProxySync<TailscaleRouter>((_) async => inForce),
+          sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
         );
         final tries = <bool>[];
         retrying.ready().then(tries.add);
@@ -275,7 +303,7 @@ void main() {
           ServerTailscaleRouting.always,
           router: router,
           sync: WebViewProxySync<TailscaleRouter>(
-            (_) => Completer<bool>().future,
+            (_, _) => Completer<bool>().future,
           ),
         );
         bool? ready;
