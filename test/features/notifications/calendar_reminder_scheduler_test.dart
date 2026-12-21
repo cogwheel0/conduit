@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/notifications/services/calendar_reminder_scheduler.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
@@ -9,6 +11,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
+
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -156,6 +160,58 @@ void main() {
         check(calendarReadRefused(failure!)).equals(gone);
       }
     });
+
+    // With nothing else syncing, a sign-in that could not be read is read
+    // again a few times, later each time, and then left until the next
+    // sync. Each entry: whether that read cancelled the reminders.
+    for (final (label, reads, refused) in [
+      ('then found gone: cancelled', [fails, none], [false, true]),
+      ('then found: kept', [fails, saved], [false, false]),
+      (
+        'every time: kept, read again three times only',
+        [fails, fails, fails, fails, fails],
+        [false, false, false, false],
+      ),
+    ]) {
+      test('a sign-in that could not be read, $label', () {
+        fakeAsync((async) {
+          final container = ProviderContainer(
+            overrides: [
+              settledActiveAccountIdProvider.overrideWith(_Account.new),
+              apiServiceProvider.overrideWithValue(null),
+              authStatusProvider.overrideWithValue(AuthStatus.tokenExpired),
+              optimizedStorageServiceProvider.overrideWithValue(
+                storageReading(reads),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          final outcomes = <bool>[];
+          late final CalendarSignInFollowUp followUp;
+          final sync = Provider<void Function()>(
+            (ref) =>
+                () => unawaited(
+                  calendarAgendaOf(
+                    ref,
+                    'acct-a',
+                    _now,
+                    _now,
+                    signInFollowUp: followUp,
+                  ).then<void>(
+                    (_) {},
+                    onError: (Object e) => outcomes.add(calendarReadRefused(e)),
+                  ),
+                ),
+          );
+          followUp = CalendarSignInFollowUp(() => container.read(sync)());
+          container.read(sync)();
+
+          async.elapse(const Duration(hours: 1));
+          check(outcomes).deepEquals(refused);
+          check(async.pendingTimers).isEmpty();
+        });
+      });
+    }
   });
 }
 

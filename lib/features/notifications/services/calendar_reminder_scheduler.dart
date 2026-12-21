@@ -94,13 +94,15 @@ List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
 /// The agenda of [accountId] between [start] and [end]: through the live
 /// client for the active account, and a client of its own for any other.
 /// Throws [CalendarSessionUnusable] when the account holds no session that
-/// can come back, and another error for a read that may pass later.
+/// can come back, and another error for a read that may pass later. A saved
+/// sign-in that could not be read asks [signInFollowUp] to read again.
 Future<List<CalendarAgendaItem>> calendarAgendaOf(
   Ref ref,
   String accountId,
   DateTime start,
-  DateTime end,
-) async {
+  DateTime end, {
+  CalendarSignInFollowUp? signInFollowUp,
+}) async {
   const zone = DeviceCalendarZone();
   Future<List<CalendarAgendaItem>> read(ApiService api) =>
       api.getCalendarEvents(
@@ -127,11 +129,7 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     if (!active) throw const CalendarSessionUnusable();
     final gone = switch (ref.read(authStatusProvider)) {
       AuthStatus.credentialError => true,
-      AuthStatus.tokenExpired =>
-        await ref
-                .read(optimizedStorageServiceProvider)
-                .getSavedCredentialsStrict() ==
-            null,
+      AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
       _ => false,
     };
     if (gone) throw const CalendarSessionUnusable();
@@ -144,6 +142,55 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   }
 }
 
+/// Whether the active account's saved sign-in is confirmed gone; throws
+/// when it could not be read.
+Future<bool> _signInGone(Ref ref, CalendarSignInFollowUp? followUp) async {
+  try {
+    final saved = await ref
+        .read(optimizedStorageServiceProvider)
+        .getSavedCredentialsStrict();
+    followUp?.settled();
+    return saved == null;
+  } catch (_) {
+    followUp?.failed();
+    rethrow;
+  }
+}
+
+/// Syncs again after the active account's saved sign-in could not be read,
+/// at most once per entry of [delays], each later than the last. A sign-in
+/// found gone must still cancel the account's reminders, and nothing else
+/// may sync while the app stays in front (start, resume, a finished reply
+/// and a reconnect each do). A read that settles ends it.
+class CalendarSignInFollowUp {
+  CalendarSignInFollowUp(
+    this._sync, {
+    this.delays = const [
+      Duration(seconds: 30),
+      Duration(minutes: 2),
+      Duration(minutes: 10),
+    ],
+  });
+
+  final void Function() _sync;
+  final List<Duration> delays;
+  Timer? _timer;
+  int _used = 0;
+
+  void failed() {
+    if ((_timer?.isActive ?? false) || _used >= delays.length) return;
+    _timer = Timer(delays[_used++], _sync);
+  }
+
+  void settled() {
+    _timer?.cancel();
+    _timer = null;
+    _used = 0;
+  }
+
+  void dispose() => _timer?.cancel();
+}
+
 String? _accountIdOf(String scope) =>
     switch (NotificationScope.tryParse(scope)) {
       OpenWebUiNotificationScope(:final accountId) => accountId,
@@ -152,6 +199,7 @@ String? _accountIdOf(String scope) =>
 
 @Riverpod(keepAlive: true)
 CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
+  late final CalendarSignInFollowUp signInFollowUp;
   final scheduler = CalendarReminderScheduler(
     notifications: ref.read(localNotificationServiceProvider),
     enabled: () => _remindersEnabled(ref.read(appSettingsProvider)),
@@ -164,7 +212,13 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     fetchAgenda: (scope, start, end) {
       final accountId = _accountIdOf(scope);
       if (accountId == null) throw StateError('Not an Open WebUI account');
-      return calendarAgendaOf(ref, accountId, start, end);
+      return calendarAgendaOf(
+        ref,
+        accountId,
+        start,
+        end,
+        signInFollowUp: signInFollowUp,
+      );
     },
     text: (reminder) =>
         calendarReminderText(reminder, currentAppLocalizations()),
@@ -198,6 +252,8 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   ref.onDispose(scheduler.dispose);
 
   void resync() => unawaited(scheduler.sync());
+  signInFollowUp = CalendarSignInFollowUp(resync);
+  ref.onDispose(signInFollowUp.dispose);
 
   // Turning reminders on or off, or a sound change, applies right away.
   ref.listen<({bool enabled, bool accountEnabled, bool playSound})>(
