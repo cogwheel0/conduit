@@ -24,7 +24,8 @@ final class ChatFilesTests: XCTestCase {
 
   /// An Open WebUI file, image or not, is fetched; an inline picture is
   /// shown from the chat; a picture with nothing to load opens the standard
-  /// page; anything else with nothing to load is its name.
+  /// page; anything else with nothing to load is its name, as is an Open
+  /// WebUI library item whatever it carries.
   func testEachFileHasOneWay() {
     let ways = [
       ChatFileDto(id: "file-tides", name: "tide-table.pdf", contentType: "application/pdf"),
@@ -33,10 +34,13 @@ final class ChatFilesTests: XCTestCase {
       ChatFileDto(name: "gull.png", contentType: "image/png"),
       ChatFileDto(name: "harbour-notes.txt", contentType: "text/plain"),
       ChatFileDto(name: "ferry.pdf"),
+      ChatFileDto(name: "Tide chart sketch", libraryKind: "canvas"),
+      ChatFileDto(id: "kb-coast", name: "Coastal field guide", libraryKind: "collection"),
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
-      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly])
+      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
+       .nameOnly, .nameOnly])
   }
 
   /// A chip says the kind the file's type gives; its name's extension only
@@ -51,6 +55,27 @@ final class ChatFilesTests: XCTestCase {
       ChatFileDto(name: "archive.zip", contentType: "application/zip"),
     ].map(ChatFileWay.kind)
     XCTAssertEqual(kinds, [.document, .image, .image, .image, .audio, .file])
+  }
+
+  /// A library item's kind comes before its file type, and a kind the page
+  /// does not know is still a library item, never a file.
+  func testALibraryItemsKindComesBeforeItsType() {
+    let pdf = { ChatFileDto(name: "notes.pdf", contentType: "application/pdf", libraryKind: $0) }
+    XCTAssertEqual(ChatFileWay.kind(pdf("canvas")), .canvas)
+    XCTAssertEqual(ChatFileWay.kind(pdf("folder")), .libraryItem)
+  }
+
+  /// A message with uploads beside a canvas, as the services send it: every
+  /// file keeps its own way and kind, and the canvas is its name.
+  func testUploadsBesideALibraryItemKeepTheirOwnWays() {
+    let files = [
+      ChatFileDto(id: "legacy-1", name: "old-brief.pdf"),
+      ChatFileDto(id: "img-1", name: "image", image: true, contentType: "image/png"),
+      ChatFileDto(name: "Tide chart sketch", libraryKind: "canvas"),
+      ChatFileDto(id: "doc-1", name: "ferry.pdf"),
+    ]
+    XCTAssertEqual(
+      files.map(ChatFileWay.init), [.server(id: "legacy-1"), .server(id: "img-1"), .nameOnly, .server(id: "doc-1")])
   }
 
   /// The account changed while the host could not tell the page (its

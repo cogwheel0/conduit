@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-cd3d66d6183a";
+pub const PROTOCOL_VERSION: &str = "wire-64c829384e44";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6124,6 +6124,11 @@ pub struct ChatFileDto {
     pub content_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_url: Option<String>,
+    /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
+    /// `collection`, the core's `LibraryAttachmentKind`) rather than a
+    /// file: its `name` alone, with no `id` and nothing to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_kind: Option<String>,
 }
 
 /// How an answer was produced, in the figures people read.

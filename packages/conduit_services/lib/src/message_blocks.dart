@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isLibraryAttachment, libraryAttachmentOf;
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     as core_rows
@@ -701,6 +703,12 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
 /// sent to LibreChat by a server the window does not load from: it is its
 /// name alone, a chip with nothing to load.
 ChatFileDto? chatFileDto(Map<String, dynamic> file) {
+  if (isLibraryAttachment(file)) {
+    final item = libraryAttachmentOf(file);
+    return item == null
+        ? null
+        : ChatFileDto(name: item.name, libraryKind: item.kind.name);
+  }
   if (file.containsKey('libreChatFileId') ||
       const {
         'hermes_local',

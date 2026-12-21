@@ -689,13 +689,7 @@ impl ChannelTimeline {
             let files: Vec<ChatFileDto> = message
                 .files
                 .iter()
-                .map(|f| ChatFileDto {
-                    id: Some(f.id.clone()),
-                    name: f.name.clone(),
-                    image: f.image,
-                    content_type: f.content_type.clone(),
-                    data_url: None,
-                })
+                .map(crate::stores::files::channel_file)
                 .collect();
             let server = self.pane.upgrade().and_then(|p| p.read(cx).server_id(cx));
             column = column.child(crate::views::chat::blocks::file_list(

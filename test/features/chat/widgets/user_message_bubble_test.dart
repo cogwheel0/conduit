@@ -400,6 +400,96 @@ void main() {
     expect(find.byType(EnhancedImageAttachment), findsNothing);
   });
 
+  // A library item never decides whether a message's uploads show from its
+  // files or from its attachment ids: it is drawn beside whichever does.
+  // Each message is what the app holds: Open WebUI's history parsed (a
+  // `file_id` entry with no type is an attachment id only), or the
+  // message Conduit shows while its own send is on the way.
+  final libraryBeside = <String, (ChatMessage, int, int)>{
+    'a legacy file id beside a canvas': (
+      ChatMessage(
+        id: 'legacy-and-canvas',
+        role: 'user',
+        content: '',
+        timestamp: DateTime.utc(2026, 12, 21, 10),
+        attachmentIds: const ['legacy-1'],
+        files: const [
+          <String, dynamic>{
+            'id': 'cv-1',
+            'type': 'canvas',
+            'name': 'Tide chart sketch',
+            'status': 'processed',
+          },
+        ],
+      ),
+      1,
+      0,
+    ),
+    'an upload beside a knowledge base, while it sends': (
+      ChatMessage(
+        id: 'upload-and-collection',
+        role: 'user',
+        content: 'compare',
+        timestamp: DateTime.utc(2026, 12, 21, 10),
+        attachmentIds: const ['upload-1'],
+        files: const [
+          <String, dynamic>{
+            'type': 'collection',
+            'id': 'kb-1',
+            'name': 'Tide chart sketch',
+          },
+        ],
+      ),
+      1,
+      0,
+    ),
+    'an image and a file beside a canvas': (
+      ChatMessage(
+        id: 'mixed',
+        role: 'user',
+        content: '',
+        timestamp: DateTime.utc(2026, 12, 21, 10),
+        attachmentIds: const ['legacy-1', 'img-1', 'doc-1'],
+        files: const [
+          <String, dynamic>{'type': 'image', 'url': 'img-1'},
+          <String, dynamic>{
+            'id': 'cv-1',
+            'type': 'canvas',
+            'name': 'Tide chart sketch',
+            'status': 'processed',
+          },
+          <String, dynamic>{
+            'type': 'file',
+            'id': 'doc-1',
+            'url': 'doc-1',
+            'name': 'ferry.pdf',
+          },
+        ],
+      ),
+      1,
+      1,
+    ),
+  };
+  for (final MapEntry(key: label, value: (message, files, images))
+      in libraryBeside.entries) {
+    testWidgets('$label: both show', (WidgetTester tester) async {
+      final api = _FakeAttachmentInfoApiService(
+        onGetFileInfo: (_) => Completer<Map<String, dynamic>>().future,
+      );
+      await tester.pumpWidget(
+        buildHarness(
+          message,
+          overrides: [apiServiceProvider.overrideWithValue(api)],
+        ),
+      );
+
+      expect(find.text('Tide chart sketch'), findsOneWidget);
+      expect(find.byType(EnhancedAttachment), findsNWidgets(files));
+      expect(find.byType(EnhancedImageAttachment), findsNWidgets(images));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final attachmentCount in <int>[2, 3]) {
     testWidgets(
       'renders $attachmentCount uploaded attachments without a type error',

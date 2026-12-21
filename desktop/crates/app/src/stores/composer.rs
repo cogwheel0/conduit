@@ -4185,6 +4185,7 @@ impl ComposerStore {
                     image: a.image.is_some(),
                     content_type: a.content_type.clone(),
                     data_url: None,
+                    library_kind: None,
                 }),
                 _ => None,
             })

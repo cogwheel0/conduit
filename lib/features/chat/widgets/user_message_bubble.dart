@@ -43,12 +43,14 @@ class _UserFilePartitions {
   const _UserFilePartitions({
     required this.imageFiles,
     required this.noteFiles,
+    required this.libraryFiles,
     required this.localReferenceFiles,
     required this.nonImageFiles,
   });
 
   final List<dynamic> imageFiles;
   final List<dynamic> noteFiles;
+  final List<LibraryAttachment> libraryFiles;
   final List<dynamic> localReferenceFiles;
   final List<dynamic> nonImageFiles;
 
@@ -209,6 +211,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
     final imageFiles = <dynamic>[];
     final noteFiles = <dynamic>[];
+    final libraryFiles = <LibraryAttachment>[];
     final localReferenceFiles = <dynamic>[];
     final nonImageFiles = <dynamic>[];
 
@@ -218,6 +221,12 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       }
       if (_isRenderableNoteAttachment(file)) {
         noteFiles.add(file);
+        continue;
+      }
+      // A canvas, artifact, chat or knowledge base: its id is the item's,
+      // never a file to load.
+      if (isLibraryAttachment(file)) {
+        if (libraryAttachmentOf(file) case final item?) libraryFiles.add(item);
         continue;
       }
       // These descriptors intentionally contain metadata only. Classify them
@@ -248,6 +257,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     final partitions = _UserFilePartitions(
       imageFiles: imageFiles,
       noteFiles: noteFiles,
+      libraryFiles: libraryFiles,
       localReferenceFiles: localReferenceFiles,
       nonImageFiles: nonImageFiles,
     );
@@ -573,6 +583,79 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     );
   }
 
+  Widget _buildLibraryAttachments(List<LibraryAttachment> items) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Flexible(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: Spacing.xs,
+            runSpacing: Spacing.xs,
+            children: items
+                .map<Widget>(_buildLibraryAttachmentChip)
+                .toList(growable: false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A library item's name, with no action: opening it is not offered.
+  Widget _buildLibraryAttachmentChip(LibraryAttachment item) {
+    final theme = context.conduitTheme;
+    final ios = Platform.isIOS;
+    final icon = switch (item.kind) {
+      LibraryAttachmentKind.canvas =>
+        ios ? CupertinoIcons.scribble : Icons.draw_outlined,
+      LibraryAttachmentKind.artifact =>
+        ios ? CupertinoIcons.cube : Icons.view_in_ar_outlined,
+      LibraryAttachmentKind.chat =>
+        ios ? CupertinoIcons.chat_bubble : Icons.chat_bubble_outline,
+      LibraryAttachmentKind.collection =>
+        ios ? CupertinoIcons.folder : Icons.folder_outlined,
+    };
+    return Semantics(
+      container: true,
+      label: item.name,
+      child: ExcludeSemantics(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 280),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.sm,
+            vertical: Spacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: theme.cardBackground,
+            borderRadius: BorderRadius.circular(AppBorderRadius.md),
+            border: Border.all(
+              color: theme.textPrimary.withValues(alpha: 0.12),
+              width: BorderWidth.regular,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: theme.buttonPrimary, size: IconSize.medium),
+              const SizedBox(width: Spacing.sm),
+              Flexible(
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.labelStyle.copyWith(
+                    color: theme.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHermesLocalReferenceFiles(List<dynamic> files) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
@@ -846,11 +929,24 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       Radius.circular(AppBorderRadius.chatBubble),
     );
     final actions = _buildMessageActions(context);
-    final attachmentContent = hasFilesFromArray
+    final uploads = hasFilesFromArray
         ? _buildUserFileImages(filePartitions!)
         : hasImages
         ? _buildUserAttachmentImages()
         : null;
+    // Library items are beside the uploads, never instead of them: they
+    // take no part in choosing between the files and the attachment ids.
+    final libraryFiles = filePartitions?.libraryFiles ?? const [];
+    final attachmentContent = libraryFiles.isEmpty
+        ? uploads
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              ?uploads,
+              if (uploads != null) const SizedBox(height: Spacing.xs),
+              _buildLibraryAttachments(libraryFiles),
+            ],
+          );
 
     return Container(
       width: double.infinity,

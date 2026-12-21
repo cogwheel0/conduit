@@ -1906,6 +1906,10 @@ pub fn file_list(
         };
         let name = f.name.clone();
         let element_id = ElementId::Name(format!("file-{id}-{n}").into());
+        if let Some(kind) = &f.library_kind {
+            children.push(super::library_chip::library_chip(element_id, f, kind, t));
+            continue;
+        }
         if f.image {
             let state = match (&f.data_url, &file_ref) {
                 (Some(_), _) => match decoded[n].clone() {

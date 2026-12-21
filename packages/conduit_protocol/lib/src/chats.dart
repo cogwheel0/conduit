@@ -384,6 +384,11 @@ abstract class ChatFileDto with _$ChatFileDto {
     @Default(false) bool image,
     String? contentType,
     String? dataUrl,
+
+    /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
+    /// `collection`, the core's `LibraryAttachmentKind`) rather than a
+    /// file: its [name] alone, with no [id] and nothing to open.
+    String? libraryKind,
   }) = _ChatFileDto;
 
   factory ChatFileDto.fromJson(Map<String, dynamic> json) =>
