@@ -299,6 +299,23 @@ void main() {
       }
     });
 
+    test('the account in use\'s other session, in its vault, is given though '
+        'the clear of its slots fails after deleting it', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-2');
+      final stale = sessionToken(user: 'user-a', session: 'a-1');
+      await storage.saveServerConfigs([chatA]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      await keychain.write(key: 'auth_token_server_v1:a', value: stale);
+      keychain.undeletable = 'auth_token_v2';
+
+      final result = await signOutOfA(ending);
+      keychain.undeletable = null;
+
+      check(result.error).isNotNull();
+      check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
+    });
+
     test('an account whose token cannot be read is left out, and the others '
         'are given', () async {
       final ending = sessionToken(user: 'user-a', session: 'a-1');
@@ -353,13 +370,21 @@ void main() {
   });
 }
 
-/// The keychain, with one key read as failing while [unreadable] names it.
+/// The keychain, with one key read as failing while [unreadable] names it,
+/// and one whose delete fails while [undeletable] names it.
 final class _Keychain extends InMemorySecureKeyValueStore {
   String? unreadable;
+  String? undeletable;
 
   @override
   Future<String?> read({required String key}) {
     if (key == unreadable) throw StateError('keychain locked');
     return super.read(key: key);
+  }
+
+  @override
+  Future<void> delete({required String key}) {
+    if (key == undeletable) throw StateError('keychain refused');
+    return super.delete(key: key);
   }
 }

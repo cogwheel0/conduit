@@ -30,6 +30,22 @@ extension _SignOutSession on OptimizedStorageService {
     final dropped = <StoredBrowserSignInSession>[];
     var othersWiped = const <({ServerConfig config, String token})>[];
     final hasToken = token != null && token.isNotEmpty;
+    // The account in use's vaulted token, read before a clear of its slots
+    // deletes it: a clear that fails part-way falls back to [wipe], which
+    // must still end it.
+    ({String accountId, String token})? inUseVaulted;
+    Future<void> keepInUseVault(String? id) async {
+      if (inUseVaulted != null || id == null) return;
+      try {
+        final held = await _secureCredentialStorage.getServerToken(id);
+        if (held != null && held.isNotEmpty) {
+          inUseVaulted = (accountId: id, token: held);
+        }
+      } catch (_) {
+        // Unread, it is left out, as an unreadable account is.
+      }
+    }
+
     // Every saved sign-in cleared, the sessions it deletes read first: the
     // device keeps no way to end them after this. All but [ending], which
     // this sign-out ends itself. Its account is the one in use when none is
@@ -40,6 +56,7 @@ extension _SignOutSession on OptimizedStorageService {
           ending: ending,
           endingServer: serverId,
           signedOut: accountId,
+          alsoHeld: inUseVaulted,
         );
       }
       await _clearAuthDataUnlocked(dropped);
@@ -212,6 +229,9 @@ extension _SignOutSession on OptimizedStorageService {
           final live = liveToken;
           final inUse = live == null || live.isEmpty ? null : live;
           try {
+            await keepInUseVault(
+              _rawStoredActiveServerId(bypassReadSuppression: true),
+            );
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
@@ -233,6 +253,9 @@ extension _SignOutSession on OptimizedStorageService {
           // What ends it at the server is the newest token of it deleted.
           var ended = await newestHeld();
           try {
+            await keepInUseVault(
+              _rawStoredActiveServerId(bypassReadSuppression: true),
+            );
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
@@ -321,6 +344,7 @@ extension _SignOutSession on OptimizedStorageService {
           if (live) {
             // The live session is the active account's, wherever it began: a
             // merge hands it on with the saved sign-in it came with.
+            await keepInUseVault(activeId);
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
@@ -432,11 +456,14 @@ extension _SignOutSession on OptimizedStorageService {
   /// is only ever matched within one server. An account whose token cannot
   /// be read is left out, and so is a live token storage does not count as
   /// the account in use's; none when the saved servers cannot be read.
+  /// [alsoHeld]: a vaulted token read before a clear that may have deleted
+  /// it, with its account.
   Future<List<({ServerConfig config, String token})>>
   _appSessionsBesidesUnlocked({
     required String? ending,
     required String? endingServer,
     required String? signedOut,
+    ({String accountId, String token})? alsoHeld,
   }) async {
     try {
       return await _serverConfigsLock.synchronized(() async {
@@ -481,6 +508,13 @@ extension _SignOutSession on OptimizedStorageService {
 
         for (final session in await _vaultedSessionsUnlocked(read: registry)) {
           add(session.config, session.token);
+        }
+        if (alsoHeld != null) {
+          final config = registry.project(
+            alsoHeld.accountId,
+            selectedEndpoints: selection,
+          );
+          if (config != null) add(config, alsoHeld.token);
         }
         if (activeId != null) {
           String? live;
