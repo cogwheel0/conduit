@@ -84,8 +84,11 @@ class ProxyAuthConfig {
   /// The server configuration to authenticate against.
   final ServerConfig serverConfig;
 
-  /// Optional callback when proxy authentication completes successfully.
-  final VoidCallback? onAuthComplete;
+  /// Told once how the page was left: with its result, or with null when
+  /// it went without one (back, or its route rebuilt without it). A router
+  /// refresh leaves the future of the push that opened this page
+  /// unanswered, so a host that needs the result takes it here.
+  final void Function(ProxyAuthResult? result)? onFinished;
 
   /// Start from an empty browser session instead of reusing the proxy
   /// session already in it. Adding another account needs this: the stored
@@ -94,7 +97,7 @@ class ProxyAuthConfig {
 
   const ProxyAuthConfig({
     required this.serverConfig,
-    this.onAuthComplete,
+    this.onFinished,
     this.freshSession = false,
   });
 }
@@ -597,6 +600,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
   bool _sessionCleared = false;
+  bool _finished = false;
 
   @override
   void initState() {
@@ -613,7 +617,21 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     _historyUpdateQueue.reset();
     _gate?.dispose();
     _controller = null;
+    if (!_finished) {
+      _finished = true;
+      // The tree is locked while it disposes this page.
+      final onFinished = widget.config.onFinished;
+      if (onFinished != null) scheduleMicrotask(() => onFinished(null));
+    }
     super.dispose();
+  }
+
+  void _leaveWith(ProxyAuthResult result) {
+    if (!_finished) {
+      _finished = true;
+      widget.config.onFinished?.call(result);
+    }
+    context.pop(result);
   }
 
   bool _ownsCaptureDocument(ProxyAuthDocumentTicket document) =>
@@ -1157,9 +1175,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           _cookiesCaptured = true;
           didComplete = true;
 
-          widget.config.onAuthComplete?.call();
-
-          context.pop(
+          _leaveWith(
             ProxyAuthResult.success(cookies: cookies, jwtToken: jwtToken),
           );
       }
@@ -1771,7 +1787,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             ConduitButton(
               text: l10n.back,
               icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
-              onPressed: () => context.pop(const ProxyAuthResult.failed()),
+              onPressed: () => _leaveWith(const ProxyAuthResult.failed()),
               isSecondary: true,
             ),
           ],

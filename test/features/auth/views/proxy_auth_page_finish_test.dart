@@ -1,0 +1,77 @@
+import 'package:checks/checks.dart';
+import 'package:conduit/features/auth/views/proxy_auth_page.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The proxy page tells its host how it was left, once, whichever way: a
+/// host cannot count on the push's future, which a router refresh leaves
+/// unanswered.
+void main() {
+  const server = ServerConfig(
+    id: 'server-1',
+    name: 'Open WebUI',
+    url: 'https://open-webui.example',
+    isActive: true,
+  );
+
+  for (final byButton in [true, false]) {
+    testWidgets('left ${byButton ? 'with its Back button' : 'by a pop'}, it '
+        'answers ${byButton ? 'a failure' : 'nothing'} once', (tester) async {
+      // No web view: the page shows its error, with Retry and Back.
+      debugIsWebViewSupportedOverride = false;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      final answers = <ProxyAuthResult?>[];
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const Text('home')),
+          GoRoute(
+            path: '/proxy',
+            builder: (_, _) => ProxyAuthPage(
+              config: ProxyAuthConfig(
+                serverConfig: server,
+                onFinished: answers.add,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp.router(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+          ),
+        ),
+      );
+      router.push('/proxy');
+      await tester.pumpAndSettle();
+
+      if (byButton) {
+        await tester.tap(find.text('Back').last);
+      } else {
+        router.pop();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('home'), findsOneWidget);
+      check(answers).length.equals(1);
+      if (byButton) {
+        check(answers.single)
+            .isNotNull()
+            .has((r) => r.success, 'success')
+            .isFalse();
+      } else {
+        check(answers.single).isNull();
+      }
+    });
+  }
+}

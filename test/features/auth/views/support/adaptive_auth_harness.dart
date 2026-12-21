@@ -212,6 +212,12 @@ class AdaptiveAuthHarness {
           name: RouteNames.ssoAuth,
           builder: (_, _) => const Center(child: Text('SSO page')),
         ),
+        // A stand-in for the sign-in proxy's page, as the SSO page's.
+        GoRoute(
+          path: Routes.proxyAuth,
+          name: RouteNames.proxyAuth,
+          builder: (_, _) => const Center(child: Text('Proxy page')),
+        ),
         GoRoute(
           path: Routes.serverConnection,
           name: RouteNames.serverConnection,

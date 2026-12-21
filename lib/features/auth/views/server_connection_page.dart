@@ -691,7 +691,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             );
             return;
           }
-          await _handleProxyAuth(tempConfig, workerManager, sessionRevision);
+          _handleProxyAuth(tempConfig, workerManager, sessionRevision);
           return;
         case ServerDiscoveryStep.proxyUnsupported:
           throw Exception(l10n.proxyAuthPlatformNotSupported);
@@ -784,17 +784,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   ///
   /// After proxy auth completes, the cookies are captured and added to
   /// the server config. Then the normal authentication flow proceeds.
-  Future<void> _handleProxyAuth(
+  void _handleProxyAuth(
     ServerConfig tempConfig,
     WorkerManager workerManager,
     int sessionRevision,
-  ) async {
-    // Show proxy auth page
-    final proxyConfig = ProxyAuthConfig(
-      serverConfig: tempConfig,
-      freshSession: widget.addingAccount,
-    );
-
+  ) {
     if (!mounted) return;
 
     // Addresses are edited signed in, and the router keeps a signed-in user
@@ -804,25 +798,75 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         ? ref.read(proxySignInForRouteEditingProvider.notifier)
         : null;
     routeEditing?.begin();
-    final ProxyAuthResult? result;
-    try {
-      result = await context.pushNamed<ProxyAuthResult>(
+    // Opened, not awaited: a router refresh leaves a push's future
+    // unanswered, which left this page connecting after the proxy page went.
+    // The page answers here instead, once, however it is left.
+    unawaited(
+      context.pushNamed<ProxyAuthResult>(
         RouteNames.proxyAuth,
-        extra: proxyConfig,
-      );
-    } finally {
-      routeEditing?.end();
-    }
+        extra: ProxyAuthConfig(
+          serverConfig: tempConfig,
+          freshSession: widget.addingAccount,
+          onFinished: (result) {
+            routeEditing?.end();
+            unawaited(
+              _continueAfterProxyAuth(
+                result,
+                tempConfig,
+                workerManager,
+                sessionRevision,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
+  Future<void> _continueAfterProxyAuth(
+    ProxyAuthResult? result,
+    ServerConfig tempConfig,
+    WorkerManager workerManager,
+    int sessionRevision,
+  ) async {
     if (!mounted) return;
+    setState(() => _isConnecting = true);
+    try {
+      await _afterProxyAuth(result, tempConfig, workerManager, sessionRevision);
+    } catch (e) {
+      DebugLogger.error(
+        'server-connection-error',
+        scope: 'auth/connection',
+        data: {'errorType': e.runtimeType.toString()},
+      );
+      if (mounted) {
+        setState(() {
+          _connectionError = _formatConnectionError(
+            e,
+            sensitiveValues: [
+              ...tempConfig.customHeaders.values,
+              ...?result?.cookies?.values,
+              if ((result?.jwtToken ?? '').isNotEmpty) result!.jwtToken!,
+            ],
+          );
+        });
+        ConduitHaptics.error();
+      }
+    } finally {
+      if (mounted) setState(() => _isConnecting = false);
+    }
+  }
 
+  Future<void> _afterProxyAuth(
+    ProxyAuthResult? result,
+    ServerConfig tempConfig,
+    WorkerManager workerManager,
+    int sessionRevision,
+  ) async {
     // If user cancelled or proxy auth failed, show error
     if (result == null || !result.success) {
       setState(() {
-        _connectionError =
-            AppLocalizations.of(context)?.proxyAuthFailed ??
-            'Proxy authentication was cancelled or failed.';
-        _isConnecting = false;
+        _connectionError = AppLocalizations.of(context)!.proxyAuthFailed;
       });
       return;
     }
