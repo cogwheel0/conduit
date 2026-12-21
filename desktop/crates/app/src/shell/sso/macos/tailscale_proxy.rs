@@ -98,6 +98,11 @@ pub fn with_current_rule<T: 'static>(
 pub struct Commits(std::rc::Rc<std::cell::Cell<bool>>);
 
 impl Commits {
+    /// Whether a navigation committed since the first page was last asked for.
+    pub fn any(&self) -> bool {
+        self.0.get()
+    }
+
     /// Takes a page-load `event` from the window's web view.
     pub fn saw(&self, event: &wry::PageLoadEvent) {
         if matches!(event, wry::PageLoadEvent::Started) {
@@ -110,7 +115,7 @@ impl Commits {
 /// serves its proxy on another port with other credentials, which
 /// the settings applied when the window opened no longer name, and
 /// one that connects after the window opened has a proxy to give it.
-pub fn follow(
+pub(super) fn follow(
     target_url: String,
     routing: Option<String>,
     shown: super::Shown,
@@ -180,7 +185,7 @@ pub fn follow(
 /// Attaches a window's first `rule` and loads `target` under it, when it
 /// could be attached, and says what the window has. A window with no rule
 /// loads its page from the builder already.
-pub fn open_first_page(
+pub(super) fn open_first_page(
     webview: &wry::WebView,
     rule: Option<&TailscaleWebViewProxyDto>,
     target: &str,
@@ -197,6 +202,12 @@ pub fn open_first_page(
         let _ = webview.load_url(target);
     }
     shown
+}
+
+/// Whether `rule` keeps a page at `target` off: it covers the page and
+/// does not carry it through a working proxy (the node is not ready).
+pub fn refuses(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
+    super::Shown::opened(Some(rule.clone()), true, target).page == super::Page::KeptOff
 }
 
 /// The web view's URL, or none while it has none: before a navigation

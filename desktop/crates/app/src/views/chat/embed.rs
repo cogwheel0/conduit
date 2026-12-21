@@ -19,7 +19,12 @@
 //!   Retry.
 //!
 //! Every web view is incognito, has no developer tools, refuses new
-//! windows and every navigation but its own page's.
+//! windows and every navigation but its own page's. Its page loads only
+//! once the daemon's Tailscale web view rule is attached to its data store
+//! (`tailscale.webviewProxy`, as for the sign-in windows), and the rule
+//! follows Tailscale while it is open: a server set to Always is reached
+//! only through the node, and refused while the node is not ready. A page
+//! by its address that the rule refuses is not loaded; the card says why.
 
 use std::rc::Rc;
 
@@ -137,6 +142,10 @@ pub struct EmbedView {
     /// Where the host's messages go in the page.
     deliver: String,
     _page: Option<gpui_kit::Task<()>>,
+    /// The Tailscale rule asked for before the page loads.
+    _rule: Option<gpui_kit::Task<()>>,
+    /// Keeps the open view's Tailscale rule current.
+    _follow: Option<Subscription>,
     _store: Option<Subscription>,
 }
 
@@ -171,6 +180,8 @@ impl EmbedView {
             started: false,
             deliver: format!("__conduitDeliver{}", uuid_like()),
             _page: None,
+            _rule: None,
+            _follow: None,
             _store: subscription,
         }
     }
@@ -191,6 +202,8 @@ impl EmbedView {
             self.guard = None;
         }
         self.view = None;
+        self._rule = None;
+        self._follow = None;
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -282,7 +295,6 @@ impl EmbedView {
         };
         let mut builder = self
             .builder(cx)
-            .with_html(document)
             // Its own page and frame; a remote page may go where the web
             // takes it inside its frame, as on the phone.
             .with_navigation_handler(move |url: String| {
@@ -298,29 +310,118 @@ impl EmbedView {
             );
         }
         self.height = EMBED_DEFAULT_HEIGHT;
-        self.show(builder, window, cx);
+        let target = if remote { source } else { String::new() };
+        self.show(builder, document, target, window, cx);
     }
 
-    /// Shows the web view `builder` makes, its top document's messages
-    /// going to [`Self::on_page`] through the app's own handler (see
-    /// [`super::web_guard`]); no wry IPC handler, which takes every frame's.
+    /// Asks for the Tailscale rule for `target` (a page by its address;
+    /// empty for a page with none), then [`Self::show_with`].
     fn show(
         &mut self,
         builder: wry::WebViewBuilder<'static>,
+        document: String,
+        target: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(target_os = "macos")]
+        if cx.try_global::<crate::AppState>().is_some() {
+            use crate::shell::sso::tailscale_proxy;
+            self.state = State::Loading;
+            cx.notify();
+            let this = cx.entity().downgrade();
+            let handle = window.window_handle();
+            let asked = target.clone();
+            let asking = tailscale_proxy::with_current_rule(
+                target.clone(),
+                None,
+                cx,
+                move |rule, cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        this.update(cx, |s, cx| {
+                            s.show_with(builder, &document, &asked, rule, window, cx)
+                        })
+                    });
+                    gpui_kit::Task::ready(Ok(()))
+                },
+                Err,
+            );
+            self._rule = Some(cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    if let Err(e) = asking.await {
+                        log::warn!("embed: no Tailscale rule, not loaded: {e}");
+                        let _ = this.update(cx, |s, cx| s.failed(cx));
+                    }
+                },
+            ));
+            return;
+        }
+        self.show_with(builder, &document, &target, None, window, cx);
+    }
+
+    /// The embed could not be shown: an app the daemon started for it ends
+    /// (Try Again starts another).
+    fn failed(&mut self, cx: &mut Context<Self>) {
+        self.stop_app(cx);
+        self.state = State::Failed(cx.l10n().desktop_embed_load_failed());
+        cx.notify();
+    }
+
+    /// Shows the web view `builder` makes with `rule` attached, then loads
+    /// `document` in it; its top document's messages go to
+    /// [`Self::on_page`] through the app's own handler (see
+    /// [`super::web_guard`]); no wry IPC handler, which takes every frame's.
+    /// A page at `target` that the rule refuses is not loaded, and neither
+    /// is anything when the rule could not be attached.
+    fn show_with(
+        &mut self,
+        builder: wry::WebViewBuilder<'static>,
+        document: &str,
+        target: &str,
+        rule: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        use crate::shell::sso::tailscale_proxy;
+        #[cfg(target_os = "macos")]
+        if !target.is_empty()
+            && rule
+                .as_ref()
+                .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
+        {
+            self.stop_app(cx);
+            self.state = State::Failed(crate::views::words::tailscale_always_said(
+                false,
+                cx.l10n(),
+            ));
+            cx.notify();
+            return;
+        }
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
         match InlineWebView::new(builder, window) {
             Some(view) => {
                 #[cfg(target_os = "macos")]
                 {
+                    if !rule
+                        .as_ref()
+                        .is_none_or(|rule| tailscale_proxy::apply(view.webview(), rule))
+                    {
+                        log::error!("embed: the Tailscale rule could not be attached");
+                        self.failed(cx);
+                        return;
+                    }
                     self.guard = super::web_guard::guard(view.webview(), move |body| {
                         let _ = tx.unbounded_send(body);
                     });
+                    let _ = view.webview().load_html(document);
+                    self.follow_rule(target.to_string(), cx);
                 }
                 #[cfg(not(target_os = "macos"))]
-                drop(tx);
+                {
+                    drop(tx);
+                    let _ = (document, target, rule);
+                }
                 self.view = Some(view);
                 self.state = State::Open;
                 self._page = Some(cx.spawn_in(
@@ -334,14 +435,57 @@ impl EmbedView {
                     },
                 ));
             }
-            None => {
-                // An app the daemon started for a view that never showed
-                // ends with it (Try Again starts another).
-                self.stop_app(cx);
-                self.state = State::Failed(cx.l10n().desktop_embed_load_failed());
-            }
+            None => self.failed(cx),
         }
         cx.notify();
+    }
+
+    /// Keeps the open view's Tailscale rule current: a node that connects,
+    /// or restarts on another port with other credentials. A lookup that
+    /// fails, or a rule that cannot be attached, keeps what the view has.
+    #[cfg(target_os = "macos")]
+    fn follow_rule(&mut self, target: String, cx: &mut Context<Self>) {
+        use crate::shell::sso::tailscale_proxy;
+        let Some(store) = cx
+            .try_global::<crate::AppState>()
+            .map(|state| state.stores.tailscale.clone())
+        else {
+            return;
+        };
+        // Lookups answered out of order: only the newest one's answer counts.
+        let asked = Rc::new(std::cell::Cell::new(0u64));
+        self._follow = Some(cx.observe(&store, move |_, _, cx| {
+            let Some(fetching) = tailscale_proxy::fetch(target.clone(), None, cx) else {
+                return;
+            };
+            let ticket = asked.get() + 1;
+            asked.set(ticket);
+            let asked = asked.clone();
+            cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    let Ok(next) = fetching.await else {
+                        return;
+                    };
+                    if asked.get() != ticket {
+                        return;
+                    }
+                    let _ = this.update(cx, |s, _| {
+                        let Some(view) = &s.view else {
+                            return;
+                        };
+                        match &next {
+                            Some(rule) => {
+                                if !tailscale_proxy::apply(view.webview(), rule) {
+                                    log::error!("embed: the Tailscale rule could not be attached");
+                                }
+                            }
+                            None => tailscale_proxy::clear(view.webview()),
+                        }
+                    });
+                },
+            )
+            .detach();
+        }));
     }
 
     /// What the page sent.
@@ -445,14 +589,13 @@ impl EmbedView {
         self.app_id = Some(session.app_id.clone());
         let builder = self
             .builder(cx)
-            .with_html(session.document)
             .with_initialization_script_for_main_only(app_bridge_script(&self.deliver), true)
             // The page is loaded once and never navigates; its links go
             // through the bridge (confirmed first).
             .with_navigation_handler(|url: String| {
                 url.starts_with("about:") || url.starts_with("data:")
             });
-        self.show(builder, window, cx);
+        self.show(builder, session.document, String::new(), window, cx);
     }
 
     fn app_event(&mut self, event: &McpAppEvent, cx: &mut Context<Self>) {
@@ -713,6 +856,91 @@ mod tests {
         assert!(script.contains("messageHandlers.conduitHost.postMessage(p)"));
         assert!(script.contains("\"__conduitDeliverab12\""));
         assert!(script.contains("window.open=()=>null"));
+    }
+
+    /// #1863: an embed loads nothing before the daemon's Tailscale rule is
+    /// attached. A page by its address that the rule refuses (its server is
+    /// set to Always, the node is not ready) is not loaded and says why; an
+    /// embed whose rule could not be looked up loads nothing either, and an
+    /// app the daemon started for it is closed.
+    #[gpui_kit::test]
+    fn an_embed_waits_for_its_tailscale_rule_and_a_refused_page_says_why(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::rc::Rc;
+
+        use conduit_protocol::TailscaleWebViewProxyDto;
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let l10n = cx.update(|cx| cx.l10n().clone());
+        let page = "https://board.tailnet-example.test/view";
+        let refusing = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec!["board.tailnet-example.test".into()],
+            excluded_domains: vec![],
+        };
+        let url_embed = serde_json::json!({"kind": "url", "source": page});
+        let app_embed = serde_json::json!({
+            "kind": "mcpApp",
+            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+        });
+        for (embed, rule, asked, said, closed) in [
+            (
+                url_embed,
+                Ok(refusing),
+                page,
+                crate::views::words::tailscale_always_said(false, &l10n),
+                0,
+            ),
+            (
+                app_embed,
+                Err(conduit_daemon::protocol::error(
+                    conduit_daemon::protocol::codes::DISCONNECTED,
+                    "lost",
+                )),
+                "",
+                l10n.desktop_embed_load_failed(),
+                1,
+            ),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.once::<methods::TailscaleWebviewProxy>(rule);
+            daemon.on::<methods::McpAppsOpen>(|_| {
+                Ok(serde_json::json!({"appId": "app-1", "document": "<p>Synthetic app</p>"}))
+            });
+            daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"accepted": true})));
+            let temp = crate::temp_dir_for_test();
+            let stores =
+                cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+            cx.update(|cx| crate::install_state_for_test(stores, cx));
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let embed: EmbedDto = serde_json::from_value(embed).unwrap();
+            let weak = store.downgrade();
+            let (view, vcx) = cx.add_window_view(move |_, cx| {
+                EmbedView::new("e0.0".into(), embed, true, weak, cx)
+            });
+            view.update_in(vcx, |v, window, cx| v.open(window, cx));
+            vcx.run_until_parked();
+
+            let calls = daemon.calls::<methods::TailscaleWebviewProxy>();
+            assert_eq!(calls.len(), 1, "{asked}: the rule was asked for");
+            assert_eq!(calls[0]["targetUrl"], asked);
+            view.read_with(vcx, |v, _| {
+                assert_eq!(v.failure(), Some(said.as_str()));
+                assert!(v.view.is_none());
+            });
+            assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), closed);
+        }
     }
 
     #[gpui_kit::test]
