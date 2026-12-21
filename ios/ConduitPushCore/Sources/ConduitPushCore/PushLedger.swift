@@ -117,10 +117,12 @@ public final class PushLedger {
   public func removeSubscription(sid: String, from keys: PushKeyStore) throws {
     do {
       try file.withLock {
-        try removed.update { $0[sid] = Int64((now().timeIntervalSince1970 * 1000).rounded()) }
+        var marks = try marksLocked(keys)
+        marks[sid] = nowMillis()
+        try removed.replace(with: marks)
         try keys.delete(sid: sid)
         if let live = try? Set(keys.sids()) {
-          try? removed.update { marks in marks = marks.filter { live.contains($0.key) } }
+          try? removed.replace(with: marks.filter { live.contains($0.key) })
         }
       }
     } catch {
@@ -131,22 +133,43 @@ public final class PushLedger {
   /// The subscriptions setup may use: every one in `keys` but those marked
   /// removed, whose deletion is tried again here. A marked one is never
   /// offered again, so it can't become the one in use while its pushes stay
-  /// unshown.
+  /// unshown. Without the lock, or without a list it can read or repair,
+  /// none is offered: setup then makes a new one.
   public func liveSubscriptions(from keys: PushKeyStore) throws -> [PushKeyRecord] {
     let marked: Set<String>
     do {
       marked = try file.withLock {
-        var marks = try removed.readIfReadable()
+        var marks = try marksLocked(keys)
         for sid in marks.keys where (try? keys.delete(sid: sid)) != nil {
           marks[sid] = nil
         }
-        try removed.update { $0 = marks }
+        try removed.replace(with: marks)
         return Set(marks.keys)
       }
     } catch {
-      marked = Set(removed.read().keys)
+      guard let marks = try? removed.readIfReadable() else { return [] }
+      marked = Set(marks.keys)
     }
     return try keys.all().filter { !marked.contains($0.sid) }
+  }
+
+  /// The marks, under the lock. A list that is there but can't be read may
+  /// have marked any subscription on the device: each one is deleted, and
+  /// the list is written again with a mark for every key still there. Throws
+  /// when the keys can't be listed, leaving the list as it is.
+  private func marksLocked(_ keys: PushKeyStore) throws -> [String: Int64] {
+    if let marks = try? removed.readIfReadable() { return marks }
+    let stamp = nowMillis()
+    var marks: [String: Int64] = [:]
+    for sid in try keys.sids() where (try? keys.delete(sid: sid)) == nil {
+      marks[sid] = stamp
+    }
+    try removed.replace(with: marks)
+    return marks
+  }
+
+  private func nowMillis() -> Int64 {
+    Int64((now().timeIntervalSince1970 * 1000).rounded())
   }
 
   /// Runs `body` under the lock with whether subscription `sid` was marked

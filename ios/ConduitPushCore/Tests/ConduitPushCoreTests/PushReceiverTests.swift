@@ -447,6 +447,51 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertNil(try keys.record(sid: vector.sid))
   }
 
+  // A removal list that can't be read may hold any subscription now on the
+  // device: none of them is offered to setup, and the app deletes them and
+  // writes the list again, keeping a mark for each key it could not delete.
+  // Setup then makes new subscriptions, whose pushes show.
+  func testAnUnreadableRemovalListIsRepairedWithoutOfferingWhatItMayMark() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let old = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try corruptRemovals()
+
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+    let fresh = try keys.create(scope: vector.scope)
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [fresh.sid])
+    XCTAssertTrue(receiver.publish(try push(to: fresh)) {})
+    XCTAssertFalse(receiver.publish(old) {})
+  }
+
+  func testAnUnreadableRemovalListKeepsAMarkForAKeyThatCouldNotBeDeleted() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let marked = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    let other = try keys.create(scope: "owui:acct-other")
+
+    // Corrupted, then another removal writes the list: it must not forget
+    // the mark of a key still there.
+    try corruptRemovals()
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: other.sid, from: keys))
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
+    XCTAssertFalse(receiver.publish(marked) {})
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+
+    // Once the keys can go, they do, and the list forgets them.
+    storage.failsDeletes = false
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+    XCTAssertNil(try keys.record(sid: other.sid))
+  }
+
+  private func corruptRemovals() throws {
+    try Data("not json".utf8).write(to: directory.appendingPathComponent("removed-subscriptions.json"))
+  }
+
   // iOS ends the extension soon after its time runs out: content waits only
   // briefly for the lock, and goes withdrawn without it.
   func testATimeoutHandsOverTheWithdrawnContentWhenTheLockIsBusy() throws {
