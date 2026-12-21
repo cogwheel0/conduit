@@ -1,0 +1,98 @@
+{
+  "about": "Shared cases for an open folder's rows in the sidebar (the core's sidebarFolderRows). A chat has its Pinned row when pinned, and one row in the folder the list files it in. 'listed' is every chat the list holds; 'filed' is derived from it (not archived, filed in folderId), as sidebarChatSections gives a folder's chats. 'answered' is the folder's own read (null: not read yet). A chat the list holds is drawn only where the list files it, and never when archived. Rows the list does not hold come from the folder's read, or, outside a search, a stand-in for each id of 'folderChatIds' (the folder's own list). The native iPhone has no folder id list: it skips cases with 'folderChatIds'. Every name and id is invented.",
+  "cases": [
+    {
+      "name": "before its read: the listed chats filed in it, pinned too",
+      "folderId": "f",
+      "listed": [
+        { "id": "a", "folderId": "f" },
+        { "id": "p", "folderId": "f", "pinned": true },
+        { "id": "r" }
+      ],
+      "answered": null,
+      "expected": ["a", "p"]
+    },
+    {
+      "name": "its read, in its order, then the chats moved in since",
+      "folderId": "f",
+      "listed": [
+        { "id": "a", "folderId": "f" },
+        { "id": "p", "folderId": "f", "pinned": true }
+      ],
+      "answered": [{ "id": "b", "folderId": "f" }, { "id": "a", "folderId": "f" }],
+      "expected": ["b", "a", "p"]
+    },
+    {
+      "name": "a chat the list files in another folder is not drawn from a stale read",
+      "folderId": "f",
+      "listed": [
+        { "id": "a", "folderId": "f" },
+        { "id": "x", "folderId": "g" },
+        { "id": "y" }
+      ],
+      "answered": [
+        { "id": "a", "folderId": "f" },
+        { "id": "x", "folderId": "f" },
+        { "id": "y", "folderId": "f" }
+      ],
+      "expected": ["a"]
+    },
+    {
+      "name": "an archived chat is Archived's, whoever says so",
+      "folderId": "f",
+      "listed": [
+        { "id": "a", "folderId": "f" },
+        { "id": "z", "folderId": "f", "archived": true }
+      ],
+      "answered": [
+        { "id": "a", "folderId": "f" },
+        { "id": "z", "folderId": "f" },
+        { "id": "w", "folderId": "f", "archived": true }
+      ],
+      "expected": ["a"]
+    },
+    {
+      "name": "a chat the list does not hold is kept from the read",
+      "folderId": "f",
+      "listed": [{ "id": "a", "folderId": "f" }],
+      "answered": [{ "id": "deep", "folderId": "f" }, { "id": "a", "folderId": "f" }],
+      "expected": ["deep", "a"]
+    },
+    {
+      "name": "a read of none: the listed chats",
+      "folderId": "f",
+      "listed": [{ "id": "a", "folderId": "f" }],
+      "answered": [],
+      "expected": ["a"]
+    },
+    {
+      "name": "before its read, a stand-in for each chat of its own list the list holds nowhere",
+      "folderId": "f",
+      "listed": [
+        { "id": "p", "folderId": "f", "pinned": true },
+        { "id": "moved", "folderId": "g" },
+        { "id": "gone", "archived": true }
+      ],
+      "answered": null,
+      "folderChatIds": ["p", "unloaded", "moved", "gone"],
+      "expected": ["p", "stand-in:unloaded"]
+    },
+    {
+      "name": "in a search, matches only: no stand-ins",
+      "folderId": "f",
+      "search": true,
+      "listed": [{ "id": "match", "folderId": "f" }],
+      "answered": null,
+      "folderChatIds": ["match", "other"],
+      "expected": ["match"]
+    },
+    {
+      "name": "its read wins over its own list",
+      "folderId": "f",
+      "listed": [{ "id": "a", "folderId": "f" }],
+      "answered": [{ "id": "a", "folderId": "f" }],
+      "folderChatIds": ["a", "unloaded"],
+      "expected": ["a"]
+    }
+  ]
+}

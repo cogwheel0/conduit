@@ -98,6 +98,46 @@ SidebarChatSections sidebarChatSections({
   );
 }
 
+/// An open folder's rows in the sidebar. A chat has its Pinned row when
+/// pinned and one row in the folder the list files it in, so a chat the
+/// list holds ([listed], every listed chat by id) is drawn here only when
+/// the list files it here, and never when archived.
+///
+/// [answered] is the folder's own read (null until it comes): its chats in
+/// its order, as the list has them, then the chats the list files here
+/// ([filed], from [sidebarChatSections]) that it lacks. Until it answers,
+/// or when it answers none, [filed], then a stand-in ([standIn]) for each
+/// id of the folder's own list ([folderChatIds]; none in a search, which
+/// lists matches only) that the list holds nowhere.
+List<Conversation> sidebarFolderRows({
+  required String folderId,
+  required List<Conversation> filed,
+  required List<Conversation>? answered,
+  required Map<String, Conversation> listed,
+  List<String> folderChatIds = const [],
+  required Conversation Function(String id) standIn,
+}) {
+  final seen = <String>{};
+  if (answered != null && answered.isNotEmpty) {
+    return [
+      for (final chat in answered)
+        if (listed[chat.id] ?? chat case final shown
+            when !shown.archived &&
+                (!listed.containsKey(chat.id) || shown.folderId == folderId) &&
+                seen.add(chat.id))
+          shown,
+      for (final chat in filed)
+        if (seen.add(chat.id)) chat,
+    ];
+  }
+  return [
+    for (final chat in filed)
+      if (seen.add(chat.id)) chat,
+    for (final id in folderChatIds)
+      if (!listed.containsKey(id) && seen.add(id)) standIn(id),
+  ];
+}
+
 /// [recent] ([SidebarChatSections.recent]) split into date sections, as Open
 /// WebUI's sidebar dates its chats: Today, Yesterday, Previous 7 Days,
 /// Previous 30 Days, then each earlier calendar month, newest first, leaving
