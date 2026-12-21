@@ -119,10 +119,7 @@ final class TailscalePeer {
     return TailscalePeer(
       id: (json['id'] ?? '').toString(),
       hostName: (json['hostName'] ?? '').toString(),
-      dnsName: (json['dnsName'] ?? '').toString().replaceAll(
-        RegExp(r'\.+$'),
-        '',
-      ),
+      dnsName: (json['dnsName'] ?? '').toString().replaceAll(RegExp(r'\.+$'), ''),
       tailscaleIps: _stringList(json['tailscaleIps']),
       os: (json['os'] ?? '').toString(),
       online: json['online'] == true,
@@ -225,8 +222,13 @@ final class TailscaleConfig {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, controlUrl, hostname, hasAuthKey, hasSavedNode);
+  int get hashCode => Object.hash(
+    enabled,
+    controlUrl,
+    hostname,
+    hasAuthKey,
+    hasSavedNode,
+  );
 }
 
 /// Live runtime status of the embedded Tailscale engine.
@@ -355,25 +357,19 @@ final class TailscaleStatus {
       selfIp: clearSelfIp ? null : selfIp ?? this.selfIp,
       selfIps: selfIps ?? this.selfIps,
       selfDnsName: clearSelfDnsName ? null : selfDnsName ?? this.selfDnsName,
-      selfHostName: clearSelfHostName
-          ? null
-          : selfHostName ?? this.selfHostName,
+      selfHostName: clearSelfHostName ? null : selfHostName ?? this.selfHostName,
       tailnetName: clearTailnetName ? null : tailnetName ?? this.tailnetName,
-      magicDnsSuffix: clearMagicDnsSuffix
-          ? null
-          : magicDnsSuffix ?? this.magicDnsSuffix,
+      magicDnsSuffix:
+          clearMagicDnsSuffix ? null : magicDnsSuffix ?? this.magicDnsSuffix,
       authUrl: clearAuthUrl ? null : authUrl ?? this.authUrl,
       proxyPort: proxyPort ?? this.proxyPort,
-      proxyUsername: clearProxyCredentials
-          ? null
-          : proxyUsername ?? this.proxyUsername,
-      proxyPassword: clearProxyCredentials
-          ? null
-          : proxyPassword ?? this.proxyPassword,
+      proxyUsername:
+          clearProxyCredentials ? null : proxyUsername ?? this.proxyUsername,
+      proxyPassword:
+          clearProxyCredentials ? null : proxyPassword ?? this.proxyPassword,
       peers: peers ?? this.peers,
-      errorMessage: clearErrorMessage
-          ? null
-          : errorMessage ?? this.errorMessage,
+      errorMessage:
+          clearErrorMessage ? null : errorMessage ?? this.errorMessage,
       nativeAvailable: nativeAvailable ?? this.nativeAvailable,
     );
   }

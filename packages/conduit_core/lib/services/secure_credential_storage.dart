@@ -491,9 +491,7 @@ class SecureCredentialStorage {
     }
     for (final key in all.keys) {
       if (key.startsWith(_openWebUiSessionRequestPrefix) &&
-          !held.contains(
-            key.substring(_openWebUiSessionRequestPrefix.length),
-          )) {
+          !held.contains(key.substring(_openWebUiSessionRequestPrefix.length))) {
         await _secureStorage.delete(key: key);
       }
     }
@@ -590,11 +588,12 @@ class SecureCredentialStorage {
     r'^[A-Za-z0-9_-]{1,64}$',
   );
 
-  static String _legacyHermesSecretKey(HermesSecretKind kind) => switch (kind) {
-    HermesSecretKind.apiKey => _hermesApiKeyKey,
-    HermesSecretKind.sessionKey => _hermesSessionKeyKey,
-    HermesSecretKind.desktopCredentials => _hermesDesktopCredentialsKey,
-  };
+  static String _legacyHermesSecretKey(HermesSecretKind kind) =>
+      switch (kind) {
+        HermesSecretKind.apiKey => _hermesApiKeyKey,
+        HermesSecretKind.sessionKey => _hermesSessionKeyKey,
+        HermesSecretKind.desktopCredentials => _hermesDesktopCredentialsKey,
+      };
 
   static String _hermesSecretScope(HermesSecretKind kind) => switch (kind) {
     HermesSecretKind.apiKey => 'hermes/api-key',

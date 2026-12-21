@@ -189,10 +189,8 @@ final class TailscaleStorage {
   Future<void> settled() async {
     await _writeQueue;
     if (_unsaved) {
-      await _enqueue(
-        'state-store-write-failed',
-        _saveCache,
-      ).catchError((Object _) {});
+      await _enqueue('state-store-write-failed', _saveCache)
+          .catchError((Object _) {});
     }
   }
 

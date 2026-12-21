@@ -126,7 +126,12 @@ final class LibreChatRegistryStore {
 /// Session writes that [LibreChatRegistryStore.blockSessionWrites] can stop
 /// and wait for.
 final class _GatedSessionStore implements LibreChatSessionStore {
-  _GatedSessionStore(this._inner, this._owner, this._accountId, this._signOuts);
+  _GatedSessionStore(
+    this._inner,
+    this._owner,
+    this._accountId,
+    this._signOuts,
+  );
 
   final LibreChatSessionStore _inner;
   final LibreChatRegistryStore _owner;
