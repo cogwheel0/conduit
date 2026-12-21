@@ -462,6 +462,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       temporary: state.temporary,
       hermes: state.hermes,
       answering: state.answering,
+      responding: state.responding,
       temporaryAction: state.temporaryAction,
       temporaryActionEnabled: state.temporaryActionEnabled,
       computer: state.computer,

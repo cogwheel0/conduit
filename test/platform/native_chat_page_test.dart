@@ -1313,6 +1313,7 @@ PlatformNativeChatPageState _state({
   temporary: false,
   hermes: false,
   answering: false,
+  responding: false,
   temporaryAction: PlatformNativeChatTemporaryAction.none,
   temporaryActionEnabled: true,
   computer: false,

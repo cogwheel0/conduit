@@ -1683,6 +1683,7 @@ class PlatformNativeChatPageState {
     required this.temporary,
     required this.hermes,
     required this.answering,
+    required this.responding,
     required this.temporaryAction,
     required this.temporaryActionEnabled,
     required this.computer,
@@ -1729,13 +1730,13 @@ class PlatformNativeChatPageState {
   /// A Hermes chat.
   bool hermes;
 
-  /// An answer is streaming in the chat.
+  /// An answer is streaming in the chat; [responding]: one is being written.
   bool answering;
+  bool responding;
 
-  /// The top bar's temporary switch, or Save Chat in its place, as
-  /// Flutter's bar offers it; [temporaryActionEnabled] false while the
-  /// switch cannot change the chat any more (its first message is being
-  /// sent).
+  /// The top bar's temporary switch, or Save Chat in its place, as Flutter's
+  /// bar offers it; [temporaryActionEnabled] false while the switch cannot
+  /// change the chat any more (its first message is being sent).
   PlatformNativeChatTemporaryAction temporaryAction;
   bool temporaryActionEnabled;
 
@@ -1761,9 +1762,8 @@ class PlatformNativeChatPageState {
   String draft;
   String? draftChatId;
 
-  /// What Flutter's composer knows of [draftChatId]'s draft: the page's
-  /// field takes typing, and a refused message's text, only once it is
-  /// read.
+  /// What Flutter's composer knows of [draftChatId]'s draft: the page's field
+  /// takes typing, and a refused message's text, only once it is read.
   PlatformNativeChatDraftRead draftRead;
 
   /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]

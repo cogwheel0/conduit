@@ -44,6 +44,15 @@ final class ChatPageStateTests: XCTestCase {
       english.chatComparisonSlotResponding)
   }
 
+  /// An answer waiting in the outbox: the app still counts it as streaming,
+  /// so the message box stays busy before the core's state comes, but
+  /// nothing is being written, so the bar says no "Responding".
+  func testAnAnswerWaitingToGoOutKeepsTheBoxBusyWithoutResponding() {
+    let facts = ChatPageFacts(answering: true, responding: false)
+    XCTAssertNil(ChatPageContent(facts, strings: english).status)
+    XCTAssertEqual(BusyFacts(nil, pageAnswering: facts.answering), BusyFacts(answering: true, stop: true))
+  }
+
   func testThePageKnowsItsDirectionAndShade() {
     let content = ChatPageContent(
       ChatPageFacts(rightToLeft: true, pageColor: 0xFF10_1418), strings: english)

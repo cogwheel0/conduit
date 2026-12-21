@@ -5339,6 +5339,7 @@ class PlatformNativeChatPageState {
     required this.temporary,
     required this.hermes,
     required this.answering,
+    required this.responding,
     required this.temporaryAction,
     required this.temporaryActionEnabled,
     required this.computer,
@@ -5387,13 +5388,14 @@ class PlatformNativeChatPageState {
   /// A Hermes chat.
   bool hermes;
 
-  /// An answer is streaming in the chat.
+  /// An answer is streaming in the chat; [responding]: one is being written.
   bool answering;
 
-  /// The top bar's temporary switch, or Save Chat in its place, as
-  /// Flutter's bar offers it; [temporaryActionEnabled] false while the
-  /// switch cannot change the chat any more (its first message is being
-  /// sent).
+  bool responding;
+
+  /// The top bar's temporary switch, or Save Chat in its place, as Flutter's
+  /// bar offers it; [temporaryActionEnabled] false while the switch cannot
+  /// change the chat any more (its first message is being sent).
   PlatformNativeChatTemporaryAction temporaryAction;
 
   bool temporaryActionEnabled;
@@ -5422,9 +5424,8 @@ class PlatformNativeChatPageState {
 
   String? draftChatId;
 
-  /// What Flutter's composer knows of [draftChatId]'s draft: the page's
-  /// field takes typing, and a refused message's text, only once it is
-  /// read.
+  /// What Flutter's composer knows of [draftChatId]'s draft: the page's field
+  /// takes typing, and a refused message's text, only once it is read.
   PlatformNativeChatDraftRead draftRead;
 
   /// The last of the page's own draft edits ([PlatformNativeChatPageHandOff]
@@ -5489,6 +5490,7 @@ class PlatformNativeChatPageState {
       temporary,
       hermes,
       answering,
+      responding,
       temporaryAction,
       temporaryActionEnabled,
       computer,
@@ -5533,33 +5535,34 @@ class PlatformNativeChatPageState {
       temporary: result[5]! as bool,
       hermes: result[6]! as bool,
       answering: result[7]! as bool,
-      temporaryAction: result[8]! as PlatformNativeChatTemporaryAction,
-      temporaryActionEnabled: result[9]! as bool,
-      computer: result[10]! as bool,
-      showsNewChat: result[11]! as bool,
-      rightToLeft: result[12]! as bool,
-      languageTag: result[13] as String?,
-      pageColor: result[14]! as int,
-      pageTextColor: result[15]! as int,
-      draft: result[16]! as String,
-      draftChatId: result[17] as String?,
-      draftRead: result[18]! as PlatformNativeChatDraftRead,
-      draftRevision: result[19]! as int,
-      sendOnEnter: result[20]! as bool,
-      regenerates: result[21]! as bool,
-      deletes: result[22]! as bool,
-      inlineActions: (result[23] as List<Object?>?)?.cast<String>(),
-      readAloudMessageId: result[24] as String?,
-      readAloud: result[25]! as PlatformNativeChatReadAloud,
-      readAloudUsable: result[26]! as bool,
-      dictation: result[27]! as PlatformNativeChatDictation,
-      composerNotice: result[28] as String?,
-      composerNoticeRevision: result[29]! as int,
-      composerNoticeAction: result[30] as String?,
-      attachActions: (result[31] as List<Object?>?)
+      responding: result[8]! as bool,
+      temporaryAction: result[9]! as PlatformNativeChatTemporaryAction,
+      temporaryActionEnabled: result[10]! as bool,
+      computer: result[11]! as bool,
+      showsNewChat: result[12]! as bool,
+      rightToLeft: result[13]! as bool,
+      languageTag: result[14] as String?,
+      pageColor: result[15]! as int,
+      pageTextColor: result[16]! as int,
+      draft: result[17]! as String,
+      draftChatId: result[18] as String?,
+      draftRead: result[19]! as PlatformNativeChatDraftRead,
+      draftRevision: result[20]! as int,
+      sendOnEnter: result[21]! as bool,
+      regenerates: result[22]! as bool,
+      deletes: result[23]! as bool,
+      inlineActions: (result[24] as List<Object?>?)?.cast<String>(),
+      readAloudMessageId: result[25] as String?,
+      readAloud: result[26]! as PlatformNativeChatReadAloud,
+      readAloudUsable: result[27]! as bool,
+      dictation: result[28]! as PlatformNativeChatDictation,
+      composerNotice: result[29] as String?,
+      composerNoticeRevision: result[30]! as int,
+      composerNoticeAction: result[31] as String?,
+      attachActions: (result[32] as List<Object?>?)
           ?.cast<PlatformKeyboardAttachmentActionConfig>(),
-      tray: (result[32]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
-      pasteOwner: result[33] as int?,
+      tray: (result[33]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
+      pasteOwner: result[34] as int?,
     );
   }
 
@@ -5581,6 +5584,7 @@ class PlatformNativeChatPageState {
         _deepEquals(temporary, other.temporary) &&
         _deepEquals(hermes, other.hermes) &&
         _deepEquals(answering, other.answering) &&
+        _deepEquals(responding, other.responding) &&
         _deepEquals(temporaryAction, other.temporaryAction) &&
         _deepEquals(temporaryActionEnabled, other.temporaryActionEnabled) &&
         _deepEquals(computer, other.computer) &&
@@ -5615,7 +5619,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray, pasteOwner: $pasteOwner)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, responding: $responding, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray, pasteOwner: $pasteOwner)';
   }
 }
 

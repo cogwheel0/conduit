@@ -69,6 +69,7 @@ void main() {
         temporary: false,
         hermes: false,
         answering: false,
+        responding: false,
         temporaryAction: PlatformNativeChatTemporaryAction.none,
         temporaryActionEnabled: false,
         computer: false,
@@ -142,7 +143,9 @@ void main() {
     readOnly: false,
     temporary: false,
     hermes: false,
-    answering: false,
+    // An answer waiting in the outbox: streaming, but nothing written.
+    answering: true,
+    responding: false,
     temporaryAction: PlatformNativeChatTemporaryAction.save,
     temporaryActionEnabled: true,
     computer: true,
@@ -174,6 +177,8 @@ void main() {
       final first = told();
       check(first.chatId).equals('chat-ebb');
       check(first.title).equals('Tide tables');
+      check(first.answering).isTrue();
+      check(first.responding).isFalse();
       check(first.temporaryAction)
           .equals(PlatformNativeChatTemporaryAction.save);
       check(first.temporaryActionEnabled).isTrue();
