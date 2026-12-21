@@ -54,9 +54,9 @@ void clearHermesSessionThread(
 /// `ProviderContainer`.
 void clearReadChatThreads(
   dynamic ref,
-  Iterable<String> chatIds, {
-  required String? openWebUiAccountId,
-}) {
+  Iterable<String> chatIds,
+  String? openWebUiAccountId,
+) {
   _clear(ref, {
     for (final id in chatIds)
       ...notificationThreadsOfChat(id, openWebUiAccountId: openWebUiAccountId),
@@ -83,7 +83,7 @@ final notificationThreadClearerProvider = Provider<void>((ref) {
     clearReadChatThreads(
       ref,
       cameToShow(previous, next),
-      openWebUiAccountId: ref.read(settledActiveAccountIdProvider),
+      ref.read(settledActiveAccountIdProvider),
     );
   }, fireImmediately: true);
 

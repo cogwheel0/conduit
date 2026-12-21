@@ -70,4 +70,4 @@ void _clearAllRead(
 ) => clearReadChatThreads(ref, [
   for (final id in chatIds)
     ChatStorageIdentity(rawId: id, storage: storage).scopedId,
-], openWebUiAccountId: accountId);
+], accountId);
