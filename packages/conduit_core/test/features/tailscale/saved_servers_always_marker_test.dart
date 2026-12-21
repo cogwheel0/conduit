@@ -188,6 +188,28 @@ void main() {
     }
   });
 
+  test('the Always servers a document names, under either routing key a '
+      'list has stored, or null when one has no address', () {
+    final rows = <String, List<String>?>{
+      '{"version":2,"servers":[{"url":"https://ai.internal.lan",'
+              '"tailscaleRouting":"auto","tailscale_routing":"always"}]}':
+          ['https://ai.internal.lan'],
+      '{"accounts":[{"server":{"baseUrl":"https://chat.internal.lan",'
+              '"tailscaleRouting":"always"}}]}':
+          ['https://chat.internal.lan'],
+      '{"routes":[{"tailscale_routing":"always"}]}': null,
+      '{"servers":': null,
+      '{"servers":[{"url":"https://plain.internal.lan"}]}': [],
+    };
+    for (final MapEntry(key: raw, value: urls) in rows.entries) {
+      final named = check(
+        because: raw,
+        SavedServersAlwaysMarker.alwaysUrlsIn(raw),
+      );
+      urls == null ? named.isNull() : named.isNotNull().deepEquals(urls);
+    }
+  });
+
   // What a list's read leaves for routing: unread (held while its marker
   // may hold an Always server) when it failed, or found nothing while its
   // marker says yes. The secure store says null for absent and unreadable
@@ -199,6 +221,7 @@ void main() {
       'nothing, marker no': ('nothing', false, false),
       'nothing, marker yes': ('nothing', true, true),
       'nothing, marker absent': ('nothing', null, false),
+      'a blank document': ('blank', null, true),
       'an unreadable store': ('throws', true, true),
     };
     for (final saved in _lists) {
@@ -214,6 +237,7 @@ void main() {
                 saved.storedKey: saved.document(always: true),
               }),
               'throws' => _UnreadableStore(),
+            'blank' => InMemorySecureKeyValueStore({saved.storedKey: ''}),
               _ => InMemorySecureKeyValueStore(),
             };
             var failed = false;

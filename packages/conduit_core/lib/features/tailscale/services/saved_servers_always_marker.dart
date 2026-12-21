@@ -103,17 +103,18 @@ final class SavedServersAlwaysMarker {
   }
 
   static bool _holdsAlways(Object? node) => switch (node) {
-    Map() => node.entries.any(
-      (entry) =>
-          ((entry.key == 'tailscaleRouting' ||
-                  entry.key == 'tailscale_routing') &&
-              ServerTailscaleRouting.fromStorage(entry.value) ==
-                  ServerTailscaleRouting.always) ||
-          _holdsAlways(entry.value),
-    ),
+    Map() => _setsAlways(node) || node.values.any(_holdsAlways),
     List() => node.any(_holdsAlways),
     _ => false,
   };
+
+  /// Whether [node] sets Always under either key a list has stored its
+  /// routing by.
+  static bool _setsAlways(Map<Object?, Object?> node) =>
+      ServerTailscaleRouting.fromStorage(node['tailscaleRouting']) ==
+          ServerTailscaleRouting.always ||
+      ServerTailscaleRouting.fromStorage(node['tailscale_routing']) ==
+          ServerTailscaleRouting.always;
 
   /// Stores [list]'s document [raw] with [store], keeping the marker at or
   /// above it. A raise that fails stops the store, unless
@@ -201,7 +202,8 @@ final class SavedServersAlwaysMarker {
     final quiet = (_writesUnderWay[list] ?? 0) == 0;
     final begun = _writesBegun[list] ?? 0;
     final raw = await read();
-    _foundNothing[list] = raw == null;
+    // A blank document is none either, though it may have held one.
+    _foundNothing[list] = raw == null || raw.trim().isEmpty;
     final stored = _lastStored[list];
     final lowering =
         lowers &&
@@ -234,9 +236,7 @@ final class SavedServersAlwaysMarker {
     bool walk(Object? node) {
       if (node is List) return node.every(walk);
       if (node is! Map) return true;
-      final routing = node['tailscaleRouting'] ?? node['tailscale_routing'];
-      if (ServerTailscaleRouting.fromStorage(routing) ==
-          ServerTailscaleRouting.always) {
+      if (_setsAlways(node)) {
         final url = node['baseUrl'] ?? node['url'];
         if (url is! String || url.trim().isEmpty) return false;
         urls.add(url);

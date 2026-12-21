@@ -622,6 +622,30 @@ void main() {
       });
     });
 
+    test('a read under way decides the next retry: one asked for before it '
+        'is not made', () {
+      fakeAsync((time) {
+        var reads = 0;
+        late ProviderContainer container;
+        boot(
+          SavedServerList.direct,
+          () => 'failed',
+          onRead: () => reads++,
+          onContainer: (it) => container = it,
+        );
+        time.elapse(const Duration(seconds: 2));
+        check(reads).equals(1);
+        // Another path reads the list again before the retry is due.
+        container.invalidate(directConnectionProfilesProvider);
+        time.elapse(Duration.zero);
+        check(reads).equals(2);
+        time.elapse(const Duration(seconds: 4));
+        check(because: 'the earlier retry is not made', reads).equals(2);
+        time.elapse(const Duration(seconds: 2));
+        check(reads).equals(3);
+      });
+    });
+
     test('a failed list whose marker drops to no is not read again', () {
       fakeAsync((time) {
         var reads = 0;

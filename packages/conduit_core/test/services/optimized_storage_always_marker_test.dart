@@ -50,6 +50,7 @@ void main() {
   tearDown(() async {
     workers.dispose();
     PreferencesStore.debugReset();
+    SavedServersAlwaysMarker.debugReset();
     await Hive.close();
     await directory.delete(recursive: true);
   });

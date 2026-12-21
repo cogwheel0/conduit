@@ -131,6 +131,8 @@ final class _SavedListRetries {
         !SavedServersAlwaysMarker.wasReadInPart(saved.value) ||
         SavedServersAlwaysMarker.alwaysUrlsReadInPart(saved.value) != null;
     final foundNothing = SavedServersAlwaysMarker.foundNothingWhileMarked(list);
+    // A read under way decides the next retry, not one asked for before it.
+    if (saved.isLoading) _timers.remove(list)?.cancel();
     if ((read && named && !foundNothing) ||
         !SavedServersAlwaysMarker.mayHoldAlways(list)) {
       _failures.remove(list);
