@@ -572,15 +572,21 @@
       case .audio: "waveform"
       case .document: "doc.text"
       case .file: "doc"
+      case .canvas: "scribble"
+      case .artifact: "cube"
+      case .chat: "bubble.left"
+      case .collection: "folder"
+      case .libraryItem: "square.stack"
       }
     }
 
-    private static func words(_ kind: ChatFileWay.Kind, _ strings: ConduitStrings) -> String {
+    private static func words(_ kind: ChatFileWay.Kind, _ strings: ConduitStrings) -> String? {
       switch kind {
       case .image: strings.imageFileType
       case .audio: strings.audioFileType
       case .document: strings.document
       case .file: strings.file
+      case .canvas, .artifact, .chat, .collection, .libraryItem: nil
       }
     }
 

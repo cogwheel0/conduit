@@ -1,10 +1,18 @@
 //! The session's `servers.status` answers: reachability checks, and the
 //! sign-in page's word on a server that takes no pasted token.
 
-use conduit_protocol::{NoParams, ServerReachability, ServerStatus, methods};
+use std::time::Duration;
+
+use conduit_protocol::{AuthSnapshot, NoParams, ServerReachability, ServerStatus, methods};
 use gpui_kit::Context;
 
 use super::{SessionEvent, SessionStore};
+
+/// The wait before an owed notice's failed read is tried again.
+const NOTICE_RETRY: Duration = Duration::from_secs(2);
+
+/// How many times a failed notice read is tried again.
+const NOTICE_RETRIES: u32 = 3;
 
 impl SessionStore {
     /// Takes a `servers.status` answer. Out of reach: asked again after
@@ -16,13 +24,14 @@ impl SessionStore {
     /// first word since start) is a new version heard: the notice is owed,
     /// and, signed out, `auth.status` is read again until a read applies. That
     /// read has its own slot: the start-up's own read and its follow-ups are
-    /// never replaced.
+    /// never replaced. A server that takes pasted tokens again drops it.
     pub(super) fn adopt_server(&mut self, status: ServerStatus, cx: &mut Context<Self>) {
         let was_unreachable = self.server_unreachable_now();
         let unreachable = status.reachability == ServerReachability::Unreachable;
         let back = was_unreachable && status.reachability == ServerReachability::Reachable;
         if status.takes_pasted_token {
             self.notice_owed = false;
+            self._notice = None;
         } else if self.server.as_ref().is_none_or(|was| {
             was.takes_pasted_token || was.active_server_id != status.active_server_id
         }) {
@@ -38,22 +47,62 @@ impl SessionStore {
             log::info!("session: the server answers again");
             cx.emit(SessionEvent::ServerBack);
         }
+        if self._notice.is_none() {
+            self.read_owed_notice(0, cx);
+        }
+    }
+
+    /// Takes the start-up's `auth.status`. It may land after the notice's
+    /// own read and carry no notice: one that a server taking no pasted
+    /// token calls for is then owed again, and read at once (the
+    /// `servers.status` read after it may fail).
+    pub(super) fn adopt_start_up_auth(&mut self, auth: AuthSnapshot, cx: &mut Context<Self>) {
+        let takes = self.server.as_ref().map(|s| s.takes_pasted_token);
+        if auth.notice.is_none() && takes == Some(false) {
+            self.notice_owed = true;
+        }
+        self.auth = Some(auth);
+        if self._notice.is_none() {
+            self.read_owed_notice(0, cx);
+        }
+    }
+
+    /// Reads `auth.status` for an owed notice, signed out. A failed read is
+    /// tried again after [`NOTICE_RETRY`], [`NOTICE_RETRIES`] times; after
+    /// that the notice stays owed for the next `servers.status` answer.
+    fn read_owed_notice(&mut self, failed: u32, cx: &mut Context<Self>) {
         let signed_in = self.auth.as_ref().is_some_and(|a| a.is_authenticated);
-        if self.notice_owed && !signed_in && self._notice.is_none() {
-            let call = self.rpc.call::<methods::AuthStatus>(&NoParams);
-            self._notice = Some(self.read(
-                call,
-                |s, auth, cx| {
-                    s._notice = None;
-                    if let Ok(auth) = auth {
+        if !self.notice_owed || signed_in {
+            return;
+        }
+        let call = self.rpc.call::<methods::AuthStatus>(&NoParams);
+        self._notice = Some(self.read(
+            call,
+            move |s, auth, cx| {
+                s._notice = None;
+                match auth {
+                    Ok(auth) => {
                         s.notice_owed = false;
                         s.auth = Some(auth);
                         cx.notify();
                     }
-                },
-                cx,
-            ));
-        }
+                    Err(e) if failed < NOTICE_RETRIES => {
+                        log::warn!("session: the sign-in notice: {e}");
+                        let timer = cx.background_executor().timer(NOTICE_RETRY);
+                        s._notice = Some(s.read(
+                            timer,
+                            move |s, _, cx| {
+                                s._notice = None;
+                                s.read_owed_notice(failed + 1, cx);
+                            },
+                            cx,
+                        ));
+                    }
+                    Err(e) => log::warn!("session: the sign-in notice: {e}"),
+                }
+            },
+            cx,
+        ));
     }
 }
 
@@ -116,7 +165,7 @@ mod tests {
     /// The notice's read never takes the place of the start-up's own: an
     /// answer saying no pasted token while the start-up's `auth.status` is
     /// still out leaves that read to apply (and the route to resolve), and a
-    /// notice read that fails stays owed until one applies.
+    /// notice read that fails is tried again until one applies.
     #[gpui_kit::test]
     fn the_notice_read_leaves_the_start_up_read_alone_and_stays_owed(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -127,10 +176,7 @@ mod tests {
         // The start-up's read (held), then a notice read that fails, then
         // the daemon's word with the notice.
         daemon.once::<methods::AuthStatus>(Ok(retired(None)));
-        daemon.once::<methods::AuthStatus>(Err(conduit_daemon::protocol::error(
-            conduit_daemon::protocol::codes::DISCONNECTED,
-            "lost",
-        )));
+        daemon.once::<methods::AuthStatus>(Err(lost()));
         daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
         daemon.returns::<methods::ServersStatus>(taking_token(false));
         let held = daemon.hold_one::<methods::AuthStatus>(0);
@@ -144,6 +190,8 @@ mod tests {
         cx.run_until_parked();
         held.release();
         cx.run_until_parked();
+        cx.executor().advance_clock(super::NOTICE_RETRY);
+        cx.run_until_parked();
 
         assert_ne!(
             store.read_with(cx, |s, cx| s.route(cx)),
@@ -156,6 +204,127 @@ mod tests {
             Some("pastedTokenRetired"),
             "the owed read came"
         );
+    }
+
+    fn lost() -> conduit_daemon::protocol::RpcError {
+        conduit_daemon::protocol::error(conduit_daemon::protocol::codes::DISCONNECTED, "lost")
+    }
+
+    fn notice(
+        store: &gpui_kit::Entity<super::SessionStore>,
+        cx: &TestAppContext,
+    ) -> Option<String> {
+        store.read_with(cx, |s, _| s.auth.as_ref().and_then(|a| a.notice.clone()))
+    }
+
+    /// With the connection intact and no later `servers.status` answer, a
+    /// failed notice read is tried again on its own, a bounded number of
+    /// times.
+    #[gpui_kit::test]
+    fn a_failed_notice_read_is_tried_again_a_few_times(cx: &mut TestAppContext) {
+        for comes_after in [Some(2), None] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
+            daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
+                Ok(json!({"needsOnboarding": false}))
+            });
+            daemon.once::<methods::AuthStatus>(Ok(retired(None)));
+            for _ in 0..comes_after.unwrap_or(super::NOTICE_RETRIES + 1) {
+                daemon.once::<methods::AuthStatus>(Err(lost()));
+            }
+            daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
+            daemon.returns::<methods::ServersStatus>(taking_token(false));
+            let store = session(cx, &daemon);
+            store.update(cx, |s, cx| {
+                s.on_connected(&handshake(Some(false)), request(), cx)
+            });
+            cx.run_until_parked();
+            for _ in 0..super::NOTICE_RETRIES + 2 {
+                cx.executor().advance_clock(super::NOTICE_RETRY);
+                cx.run_until_parked();
+            }
+
+            let reads = daemon.calls::<methods::AuthStatus>().len() as u32;
+            match comes_after {
+                Some(failed) => {
+                    assert_eq!(notice(&store, cx).as_deref(), Some("pastedTokenRetired"));
+                    assert_eq!(reads, 2 + failed);
+                }
+                None => {
+                    assert_eq!(notice(&store, cx), None);
+                    assert_eq!(reads, 2 + super::NOTICE_RETRIES, "bounded");
+                }
+            }
+        }
+    }
+
+    /// `servers.status` answers before the start-up's `auth.status` lands,
+    /// and the notice read lands first: the older start-up snapshot does
+    /// not leave the form without the notice, whether or not the
+    /// `servers.status` read after it answers.
+    #[gpui_kit::test]
+    fn a_start_up_read_landing_after_the_notice_does_not_drop_it(cx: &mut TestAppContext) {
+        for status_after in ["answers", "fails"] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
+            daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
+                Ok(json!({"needsOnboarding": false}))
+            });
+            daemon.once::<methods::AuthStatus>(Ok(retired(None)));
+            daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
+            daemon.once::<methods::ServersStatus>(Ok(taking_token(false)));
+            if status_after == "answers" {
+                daemon.returns::<methods::ServersStatus>(taking_token(false));
+            } else {
+                daemon.on::<methods::ServersStatus>(|_| Err(lost()));
+            }
+            let held = daemon.hold_one::<methods::AuthStatus>(0);
+            let store = session(cx, &daemon);
+            store.update(cx, |s, cx| {
+                s.on_connected(&handshake(Some(false)), request(), cx)
+            });
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.refresh_server(cx));
+            cx.run_until_parked();
+            assert_eq!(notice(&store, cx).as_deref(), Some("pastedTokenRetired"));
+
+            held.release();
+            cx.run_until_parked();
+            assert_eq!(
+                notice(&store, cx).as_deref(),
+                Some("pastedTokenRetired"),
+                "servers.status {status_after}"
+            );
+        }
+    }
+
+    /// A notice read still out when the server says it takes pasted tokens
+    /// again sets nothing when it lands.
+    #[gpui_kit::test]
+    fn a_server_taking_tokens_again_drops_the_notice_read_in_flight(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
+        daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
+            Ok(json!({"needsOnboarding": false}))
+        });
+        daemon.once::<methods::AuthStatus>(Ok(retired(None)));
+        daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
+        daemon.once::<methods::ServersStatus>(Ok(taking_token(false)));
+        daemon.returns::<methods::ServersStatus>(taking_token(true));
+        // The start-up's read answers; the notice read is held.
+        let held = daemon.hold_one::<methods::AuthStatus>(1);
+        let store = session(cx, &daemon);
+        store.update(cx, |s, cx| {
+            s.on_connected(&handshake(Some(false)), request(), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::AuthStatus>().len(), 2);
+        store.update(cx, |s, cx| s.refresh_server(cx));
+        cx.run_until_parked();
+
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(notice(&store, cx), None);
     }
 
     #[gpui_kit::test]

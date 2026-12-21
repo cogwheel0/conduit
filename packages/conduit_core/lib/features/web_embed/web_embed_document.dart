@@ -105,10 +105,20 @@ enum WebEmbedNetwork {
   blocked,
 }
 
-/// The address an embed's page is loaded at.
+/// The address an embed's page is loaded at, unless it frames an `http://`
+/// page ([webEmbedBaseUrl]).
 const String kWebEmbedBaseUrl = 'https://embed.conduit.local/';
 
-/// The page [source] is shown as, to load at [kWebEmbedBaseUrl]: a web page
+/// The address [source]'s page is loaded at: [kWebEmbedBaseUrl], or its
+/// `http://` twin when [source] resolves to an `http://` page, which a web
+/// view would block as mixed content in an `https://` page. Only the page's
+/// own scheme changes: its document, sandbox and policy do not.
+String webEmbedBaseUrl(String source) =>
+    resolveRemoteWebEmbedUri(source)?.scheme == 'http'
+    ? 'http://embed.conduit.local/'
+    : kWebEmbedBaseUrl;
+
+/// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
 /// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
 /// given [argsText] as `window.args`. Null for an address that names no
 /// page ([resolveRemoteWebEmbedUri]).
@@ -139,7 +149,7 @@ String? webEmbedPage(
 const String _blockedInlinePolicy =
     "default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
-    // No 'self': the page loads at [kWebEmbedBaseUrl], and its markup must
+    // No 'self': the page loads at [webEmbedBaseUrl], and its markup must
     // not be able to frame that origin either.
     "media-src data: blob:; frame-src about:; child-src about:; "
     "connect-src 'none'; form-action 'none'; base-uri 'none'";

@@ -689,6 +689,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     image: true,
     contentType: 'image/png',
   ),
+  'chatFileLibrary': const ChatFileDto(
+    name: 'Tide chart sketch',
+    libraryKind: 'canvas',
+  ),
   'chatUsage': const ChatUsageDto(
     generationPerSecond: 42.5,
     generationTokens: 85,

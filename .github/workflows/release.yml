@@ -86,11 +86,9 @@ jobs:
     needs: generate-release-notes
     permissions:
       contents: write
-    # Push: the relay's address is a repository variable, so this public
-    # repository names no deployment, and Firebase's app values are secrets.
-    # Built without them, the app has no FCM push; UnifiedPush still works.
+    # Push: Firebase's app values are secrets. Built without them, the app has
+    # no FCM push; UnifiedPush still works.
     env:
-      CONDUIT_PUSH_RELAY_URL: ${{ vars.CONDUIT_PUSH_RELAY_URL }}
       CONDUIT_FCM_PROJECT_ID: ${{ secrets.CONDUIT_FCM_PROJECT_ID }}
       CONDUIT_FCM_APP_ID: ${{ secrets.CONDUIT_FCM_APP_ID }}
       CONDUIT_FCM_API_KEY: ${{ secrets.CONDUIT_FCM_API_KEY }}
@@ -162,10 +160,10 @@ jobs:
         working-directory: android
       
       - name: Build APK
-        run: flutter build apk --split-per-abi --target-platform android-arm,android-arm64 --release --dart-define=CONDUIT_PUSH_RELAY_URL="$CONDUIT_PUSH_RELAY_URL"
+        run: flutter build apk --split-per-abi --target-platform android-arm,android-arm64 --release
 
       - name: Build appBundle
-        run: flutter build appbundle --target-platform android-arm,android-arm64 --release --dart-define=CONDUIT_PUSH_RELAY_URL="$CONDUIT_PUSH_RELAY_URL"
+        run: flutter build appbundle --target-platform android-arm,android-arm64 --release
 
       # The FOSS build (UnifiedPush only, no Google code) writes the same APK
       # names, so the Play APKs are set aside first.
@@ -278,9 +276,8 @@ jobs:
       - name: Build iOS App
         env:
           XCODE_XCCONFIG_FILE: ${{ github.workspace }}/ios/Flutter/ArmOnly.xcconfig
-          CONDUIT_PUSH_RELAY_URL: ${{ vars.CONDUIT_PUSH_RELAY_URL }}
         run: |
-          flutter build ios --release --no-codesign --dart-define=CONDUIT_PUSH_RELAY_URL="$CONDUIT_PUSH_RELAY_URL"
+          flutter build ios --release --no-codesign
 
       - name: Check the build holds no native screens
         run: dart run tool/check_ios_build_has_no_native_screens.dart build/ios/Release-iphoneos/Runner.app

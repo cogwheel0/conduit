@@ -12,7 +12,6 @@ import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/webview_origin.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -21,6 +20,9 @@ import '../../../shared/widgets/conduit_components.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import 'proxy_auth_result.dart';
+
+export 'proxy_auth_result.dart';
 
 /// Whether a proxy page is allowed to expose cookies or localStorage tokens.
 @visibleForTesting
@@ -49,54 +51,6 @@ Future<void> refreshProxyAuthWebView<Controller>({
     return;
   }
   await reload(controller);
-}
-
-/// Result of proxy authentication.
-class ProxyAuthResult {
-  /// Whether authentication was successful.
-  final bool success;
-
-  /// Proxy session cookies to be injected into API requests.
-  final Map<String, String>? cookies;
-
-  /// JWT token if user is already authenticated via trusted headers.
-  /// When oauth2-proxy uses trusted headers, OpenWebUI auto-authenticates
-  /// the user after proxy auth, so no separate sign-in is needed.
-  final String? jwtToken;
-
-  const ProxyAuthResult({required this.success, this.cookies, this.jwtToken});
-
-  /// Creates a failed result.
-  const ProxyAuthResult.failed()
-    : success = false,
-      cookies = null,
-      jwtToken = null;
-
-  /// Creates a successful result with captured cookies.
-  const ProxyAuthResult.success({this.cookies, this.jwtToken}) : success = true;
-
-  /// Whether the user is fully authenticated (has JWT token).
-  bool get isFullyAuthenticated => jwtToken != null && jwtToken!.isNotEmpty;
-}
-
-/// Configuration for the proxy authentication flow.
-class ProxyAuthConfig {
-  /// The server configuration to authenticate against.
-  final ServerConfig serverConfig;
-
-  /// Optional callback when proxy authentication completes successfully.
-  final VoidCallback? onAuthComplete;
-
-  /// Start from an empty browser session instead of reusing the proxy
-  /// session already in it. Adding another account needs this: the stored
-  /// session would sign straight back in as the current user.
-  final bool freshSession;
-
-  const ProxyAuthConfig({
-    required this.serverConfig,
-    this.onAuthComplete,
-    this.freshSession = false,
-  });
 }
 
 /// Returns whether the proxy auth page should complete and pop.
@@ -597,10 +551,13 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
   bool _sessionCleared = false;
+  bool _finished = false;
 
   @override
   void initState() {
     super.initState();
+    // A sign-in window still closing wipes nothing of this page's.
+    WebViewCookieHelper.claimSignInStore();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initializeWebView();
     });
@@ -613,7 +570,31 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     _historyUpdateQueue.reset();
     _gate?.dispose();
     _controller = null;
+    _finish(null);
     super.dispose();
+  }
+
+  /// Answers the host once, and ends every capture still running: popped,
+  /// the page answers nothing more while it animates away. Nothing is
+  /// answered while the tree is locked (a pop or a dispose).
+  void _finish(ProxyAuthResult? result) {
+    if (_finished) return;
+    _finished = true;
+    _invalidateCaptureQueue();
+    final onFinished = widget.config.onFinished;
+    if (onFinished == null) return;
+    if (result == null) {
+      scheduleMicrotask(() => onFinished(null));
+    } else {
+      onFinished(result);
+    }
+  }
+
+  void _leaveWith(ProxyAuthResult result) {
+    // Left already (Back): that was the answer.
+    if (_finished) return;
+    _finish(result);
+    context.pop(result);
   }
 
   bool _ownsCaptureDocument(ProxyAuthDocumentTicket document) =>
@@ -1157,9 +1138,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
           _cookiesCaptured = true;
           didComplete = true;
 
-          widget.config.onAuthComplete?.call();
-
-          context.pop(
+          _leaveWith(
             ProxyAuthResult.success(cookies: cookies, jwtToken: jwtToken),
           );
       }
@@ -1576,15 +1555,20 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return ConnectionWebAuthScaffold(
-      title: l10n.proxyAuthentication,
-      backLabel: l10n.back,
-      onBack: () => context.pop(),
-      onRefresh: _controller == null ? null : _refresh,
-      bottomChrome: _error == null && _shouldRenderWebView
-          ? _buildHelpBanner(l10n)
-          : null,
-      body: _buildBody(l10n),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _finish(null);
+      },
+      child: ConnectionWebAuthScaffold(
+        title: l10n.proxyAuthentication,
+        backLabel: l10n.back,
+        onBack: () => context.pop(),
+        onRefresh: _controller == null ? null : _refresh,
+        bottomChrome: _error == null && _shouldRenderWebView
+            ? _buildHelpBanner(l10n)
+            : null,
+        body: _buildBody(l10n),
+      ),
     );
   }
 
@@ -1771,7 +1755,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
             ConduitButton(
               text: l10n.back,
               icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
-              onPressed: () => context.pop(const ProxyAuthResult.failed()),
+              onPressed: () => _leaveWith(const ProxyAuthResult.failed()),
               isSecondary: true,
             ),
           ],

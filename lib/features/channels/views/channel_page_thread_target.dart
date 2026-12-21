@@ -1,13 +1,14 @@
 part of 'channel_page.dart';
 
 /// The thread sheet a page has open on a phone, from the moment it is asked
-/// for: its parent message, and the sheet's context once it is built (to
-/// close it).
+/// for: its channel and parent message, and the sheet's context once it is
+/// built (to close it).
 final _threadSheets = Expando<_ThreadSheet>();
 
 class _ThreadSheet {
-  _ThreadSheet(this.parentId);
+  _ThreadSheet(this.channelId, this.parentId);
 
+  final String channelId;
   final String parentId;
   BuildContext? sheet;
 }
@@ -51,7 +52,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
     if (open?.sheet case final sheet? when sheet.mounted) {
       _closeThreadSheet(sheet);
     }
-    final presented = _threadSheets[this] = _ThreadSheet(message.id);
+    final presented = _threadSheets[this] = _ThreadSheet(
+      widget.channelId,
+      message.id,
+    );
     unawaited(
       ThemedSheets.showCustom<void>(
         context: context,
@@ -59,8 +63,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
         useSafeArea: true,
         builder: (ctx) {
           // Replaced before it was first built: it can't be closed until now.
-          if (presented.sheet == null &&
-              !identical(_threadSheets[this], presented)) {
+          // Nor is a parent message shown under another channel.
+          if ((presented.sheet == null &&
+                  !identical(_threadSheets[this], presented)) ||
+              presented.channelId != widget.channelId) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               final route = ModalRoute.of(ctx);
               if (route != null && route.isActive) {
@@ -88,6 +94,26 @@ extension _ChannelThreadTarget on _ChannelPageState {
         }
       }),
     );
+  }
+
+  /// Leaving a channel or its owner: a thread read under way opens nothing,
+  /// and a thread sheet open or asked for closes.
+  void _forgetThreadTargets() {
+    _threadTargetGeneration += 1;
+    _dropThreadSheet();
+  }
+
+  /// Forgets the thread sheet open or asked for, and closes it once this
+  /// frame is built; one not built yet closes itself when it is.
+  void _dropThreadSheet() {
+    final open = _threadSheets[this];
+    if (open == null) return;
+    _threadSheets[this] = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (open.sheet case final sheet? when sheet.mounted) {
+        _closeThreadSheet(sheet);
+      }
+    });
   }
 
   /// Closes the thread sheet built at [sheet], with anything opened over it

@@ -4,12 +4,16 @@ import 'package:dio/dio.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
 
-/// The push relay this build uses, from `--dart-define=CONDUIT_PUSH_RELAY_URL`.
+/// The push relay this build uses: Conduit's own, unless
+/// `--dart-define=CONDUIT_PUSH_RELAY_URL` names another.
 ///
-/// Empty in a build without one: APNs and FCM are then unavailable, and only
+/// That relay holds only the official apps' APNs and FCM keys, so a build
+/// with its own bundle id or Firebase project names its own relay. An empty
+/// value builds without one: APNs and FCM are then unavailable, and only
 /// UnifiedPush works (on Android).
 const String kConduitPushRelayUrl = String.fromEnvironment(
   'CONDUIT_PUSH_RELAY_URL',
+  defaultValue: 'https://push.conduit.mobile',
 );
 
 /// `GET /v1/info`.

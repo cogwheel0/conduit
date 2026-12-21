@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
@@ -38,6 +39,7 @@ export 'optimized_storage_exceptions.dart';
 
 part 'optimized_storage_account_facts.dart';
 part 'optimized_storage_cache.dart';
+part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
 
 typedef OptimizedStorageDatabaseResolver =

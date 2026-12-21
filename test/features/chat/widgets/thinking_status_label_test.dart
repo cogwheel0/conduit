@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:conduit/features/chat/widgets/thinking_status_label.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -40,20 +41,12 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _harness(ThinkingStatusLabel(startedAt: DateTime.now())),
+      _harness(ThinkingStatusLabel(startedAt: clock.now())),
     );
     expect(find.text('Thinking…'), findsOneWidget);
     expect(_elapsedText(tester), isEmpty);
 
-    // The clock is wall time; widget-test time is fake, so move the start.
-    await tester.pumpWidget(
-      _harness(
-        ThinkingStatusLabel(
-          startedAt: DateTime.now().subtract(const Duration(seconds: 3)),
-        ),
-      ),
-    );
-    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
     expect(_elapsedText(tester), '3s');
     final elapsed = tester.widget<Text>(find.text('3s'));
     expect(
@@ -64,7 +57,7 @@ void main() {
 
   testWidgets('sweeps in discrete steps, then rests', (tester) async {
     await tester.pumpWidget(
-      _harness(ThinkingStatusLabel(startedAt: DateTime.now())),
+      _harness(ThinkingStatusLabel(startedAt: clock.now())),
     );
     expect(find.byType(ShaderMask), findsNothing);
 
@@ -80,7 +73,7 @@ void main() {
   testWidgets('stays still under Reduce Motion', (tester) async {
     await tester.pumpWidget(
       _harness(
-        ThinkingStatusLabel(startedAt: DateTime.now(), animate: false),
+        ThinkingStatusLabel(startedAt: clock.now(), animate: false),
         disableAnimations: true,
       ),
     );
@@ -93,7 +86,7 @@ void main() {
       _harness(
         TickerMode(
           enabled: false,
-          child: ThinkingStatusLabel(startedAt: DateTime.now()),
+          child: ThinkingStatusLabel(startedAt: clock.now()),
         ),
       ),
     );
@@ -106,7 +99,7 @@ void main() {
     await tester.pumpWidget(
       _harness(
         ThinkingStatusLabel(
-          startedAt: DateTime.now().subtract(const Duration(seconds: 5)),
+          startedAt: clock.now().subtract(const Duration(seconds: 5)),
         ),
       ),
     );

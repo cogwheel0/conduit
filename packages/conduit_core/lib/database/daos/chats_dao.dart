@@ -3627,8 +3627,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// still on its way) is left as it is, and a hold that changed since
   /// (newer text held while the server was asked) is neither ended nor read
   /// through. Each chat read counts as a read made now, so a list asked
-  /// before never brings its mark back ([localReadStateClock]).
-  Future<void> markAllRead(AllReadBoundary boundary) async {
+  /// before never brings its mark back ([localReadStateClock]). Returns
+  /// the ids of the chats it read, under their server ids once remapped.
+  Future<Set<String>> markAllRead(AllReadBoundary boundary) async {
+    final read = <String>{};
     await transaction(() async {
       for (final MapEntry(key: seenAs, value: seen) in boundary.chats.entries) {
         // A chat made here that reached the server meanwhile is read under
@@ -3647,6 +3649,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         // Not a press: a later bulk read pressed before this settled still
         // reads through its own date.
         _touchReadState(id, pressed: false);
+        read.add(id);
         // `IS` compares NULL as a value: the hold as it was seen.
         const same = 'held_unread = ?3 AND held_text_at IS ?4';
         await customUpdate(
@@ -3666,6 +3669,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       }
     });
     _readStateStored();
+    return read;
   }
 
   /// A change of chat [chatId] made by this device dated it [at], adding

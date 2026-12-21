@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 
@@ -148,7 +149,7 @@ class _ThinkingStatusLabelState extends State<ThinkingStatusLabel>
   }
 
   void _updateElapsed() {
-    final elapsed = DateTime.now().difference(widget.startedAt);
+    final elapsed = clock.now().difference(widget.startedAt);
     _elapsedSeconds.value = elapsed.isNegative ? 0 : elapsed.inSeconds;
   }
 

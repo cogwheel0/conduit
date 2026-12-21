@@ -106,6 +106,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'toolSummary': ToolSummary.fromJson,
       'toolSummaryDevice': ToolSummary.fromJson,
       'chatFile': ChatFileDto.fromJson,
+      'chatFileLibrary': ChatFileDto.fromJson,
       'chatUsage': ChatUsageDto.fromJson,
       'chatSource': ChatSourceDto.fromJson,
       'directConnectionSummary': DirectConnectionSummary.fromJson,

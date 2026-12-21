@@ -1999,12 +1999,11 @@ final class AdminService {
     return result;
   }
 
-  /// The id of the one person whose email is [email] (case-insensitive),
-  /// or null when the search's every page holds none. The server's search
-  /// also matches names and parts of emails, so it is followed page by
-  /// page, up to [_lookupPages]; past that, whether the person is there
-  /// can't be told, and it is said as not read
-  /// ([OpenWebUiAdminFailure.unreachable]), never as nobody.
+  /// The id of the one person, archived or not, whose email is [email]
+  /// (case-insensitive), or null when no page of the search holds one. The
+  /// search also matches names and parts of emails, so it is followed up to
+  /// [_lookupPages] pages; past that, whether the person is there is said
+  /// as not read ([OpenWebUiAdminFailure.unreachable]), never as nobody.
   Future<String?> _personByEmail(
     ApiService api,
     String email,
@@ -2016,6 +2015,7 @@ final class AdminService {
       final found = await api.getAdminUsers(
         query: email,
         page: page,
+        archived: null,
         authSnapshot: snapshot,
       );
       for (final u in found.users) {

@@ -19,6 +19,7 @@ mixin _AdminUsersApi on _ApiServiceBase {
     OpenWebUiUserSort? sort,
     bool descending = false,
     int page = 1,
+    bool? archived = false,
     required ApiAuthSnapshot authSnapshot,
   }) async {
     final params = openWebUiUserListQuery(
@@ -26,6 +27,7 @@ mixin _AdminUsersApi on _ApiServiceBase {
       sort: sort,
       descending: descending,
       page: page,
+      archived: archived,
     );
     final Response<dynamic> response;
     try {

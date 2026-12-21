@@ -417,6 +417,10 @@ class OpenWebUiSessionRenewer {
     return work;
   }
 
+  /// Completes once the renewal of [accountId] running now, past its holds,
+  /// is released or failed; null when none is.
+  Future<void>? runningFor(String accountId) => _runningFor[accountId];
+
   /// Holds the renewals of [accountIds] while a sign-out, a removal or a
   /// switch moves or ends their sessions: one running is waited for, up to
   /// [holdWaitLimit], and one asked for meanwhile waits until the returned

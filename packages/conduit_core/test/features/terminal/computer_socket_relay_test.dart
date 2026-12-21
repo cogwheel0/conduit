@@ -341,6 +341,18 @@ void main() {
     socket.add('{"type":"key","code":"auth"}');
     expect(await frames.moveNext(), isTrue);
     expect(frames.current, '{"type":"key","code":"auth"}');
+    // Only the top-level type counts, last one first; a large escaped
+    // message goes on whole.
+    socket.add('{"type":"auth","type":"key","data":{"type":"auth"}}');
+    expect(await frames.moveNext(), isTrue);
+    expect(
+      frames.current,
+      '{"type":"auth","type":"key","data":{"type":"auth"}}',
+    );
+    final large = '{"type":"key","text":"${r'\"auth\"' * 200000}"}';
+    socket.add(large);
+    expect(await frames.moveNext(), isTrue);
+    expect(frames.current, large);
     socket.add([1, 2, 3]);
     expect(await frames.moveNext(), isTrue);
     expect(frames.current, [1, 2, 3]);

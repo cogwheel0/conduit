@@ -16,6 +16,9 @@ is in [`relay/`](../../relay).
 > flutter build ipa --dart-define=CONDUIT_PUSH_RELAY_URL=https://push.example.com
 > ```
 >
+> Without the define, a build registers with Conduit's own relay, which can't
+> deliver to your build's tokens. An empty value builds without a relay.
+>
 > On Android you can skip the relay altogether: pick a UnifiedPush
 > distributor (ntfy and others) in Conduit's push settings, and your server
 > posts to it directly.

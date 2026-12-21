@@ -590,7 +590,7 @@ impl SessionStore {
                 s.error = None;
                 let mut failed = None;
                 match auth {
-                    Ok(a) => s.auth = Some(a),
+                    Ok(a) => s.adopt_start_up_auth(a, cx),
                     Err(e) => failed = Some(e),
                 }
                 match onboarding {

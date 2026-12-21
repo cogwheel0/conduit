@@ -13,12 +13,14 @@ enum ChatFileWay: Equatable {
   /// A picture with nothing to load it by (LibreChat keeps its own; a
   /// Hermes one is its name): the standard page draws what it can.
   case standardPage
-  /// Its name alone: a Hermes file, a LibreChat or Direct document. Flutter's
-  /// page draws these as a card with no tap.
+  /// Its name alone: a Hermes file, a LibreChat or Direct document, an Open
+  /// WebUI library item. Flutter's page draws these as a card with no tap.
   case nameOnly
 
   init(_ file: ChatFileDto) {
-    if file.image, file.dataUrl?.hasPrefix("data:") == true {
+    if file.libraryKind != nil {
+      self = .nameOnly
+    } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
       self = .inline
     } else if let id = file.id, !id.isEmpty {
       self = .server(id: id)
@@ -29,14 +31,27 @@ enum ChatFileWay: Equatable {
     }
   }
 
-  /// The words a file's chip says after its name.
+  /// The symbol a file's chip shows, and the words it says after its name.
   enum Kind: Equatable {
     case image, audio, document, file
+    /// An Open WebUI library item, by its `libraryKind`; one this page does
+    /// not know is `libraryItem`. These say nothing after their name.
+    case canvas, artifact, chat, collection, libraryItem
   }
 
-  /// From its type; from its name's extension only when the type says
-  /// nothing (none, or the generic `application/octet-stream`).
+  /// A library item's kind; else from its type, and from its name's
+  /// extension only when the type says nothing (none, or the generic
+  /// `application/octet-stream`).
   static func kind(_ file: ChatFileDto) -> Kind {
+    if let library = file.libraryKind {
+      switch library {
+      case "canvas": return .canvas
+      case "artifact": return .artifact
+      case "chat": return .chat
+      case "collection": return .collection
+      default: return .libraryItem
+      }
+    }
     if file.image { return .image }
     let type = file.contentType?.lowercased() ?? ""
     if !type.isEmpty, type != "application/octet-stream" {

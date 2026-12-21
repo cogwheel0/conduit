@@ -574,7 +574,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
               argsText: widget.argsText,
               fillAvailableHeight: widget.fillAvailableHeight,
             );
-      final baseUrl = WebUri(kWebEmbedBaseUrl);
+      final baseUrl = WebUri(webEmbedBaseUrl(widget.source));
       await controller.loadData(
         data: document,
         baseUrl: baseUrl,

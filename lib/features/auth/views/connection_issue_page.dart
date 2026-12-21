@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -166,14 +167,26 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
   /// Reopens the reverse-proxy sign-in for the current server and stores the
   /// fresh cookies in place, so an expired proxy session is renewed without
   /// signing out of Conduit (issues #690, #698).
-  Future<void> _reauthenticateProxy(
+  void _reauthenticateProxy(ServerConfig activeServer, AppLocalizations l10n) {
+    // Opened, not awaited: a router refresh leaves a push's future
+    // unanswered, and the renewal with it. The page answers here instead.
+    unawaited(
+      context.pushNamed<ProxyAuthResult>(
+        RouteNames.proxyAuth,
+        extra: ProxyAuthConfig(
+          serverConfig: activeServer,
+          onFinished: (result) =>
+              unawaited(_renewProxy(activeServer, l10n, result)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _renewProxy(
     ServerConfig activeServer,
     AppLocalizations l10n,
+    ProxyAuthResult? result,
   ) async {
-    final result = await context.pushNamed<ProxyAuthResult>(
-      RouteNames.proxyAuth,
-      extra: ProxyAuthConfig(serverConfig: activeServer),
-    );
     if (!mounted) return;
     final cookies = result?.cookies ?? const <String, String>{};
     if (result == null ||

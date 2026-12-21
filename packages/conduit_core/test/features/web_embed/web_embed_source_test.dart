@@ -56,7 +56,11 @@ void main() {
     const policy = 'http-equiv="Content-Security-Policy"';
 
     test('allowing the network, a page carries no policy', () {
-      for (final source in ['<p>Tide board</p>', 'https://example.com/cam']) {
+      for (final source in [
+        '<p>Tide board</p>',
+        'https://example.com/cam',
+        'http://example.com/cam',
+      ]) {
         final page = webEmbedPage(source, network: WebEmbedNetwork.allowed)!;
         check(because: source, page).not((it) => it.contains(policy));
         check(
@@ -86,6 +90,13 @@ void main() {
       check(page)
         ..contains('frame-src https://example.com:8443;')
         ..contains('src="https://example.com:8443/cam?view=pier"');
+      final plain = webEmbedPage(
+        'http://example.com:8443/cam?view=pier',
+        network: WebEmbedNetwork.blocked,
+      )!;
+      check(because: 'an http page differs only in its address', plain).equals(
+        page.replaceAll('https://example.com:8443', 'http://example.com:8443'),
+      );
     });
 
     test('inline HTML is given its arguments, unable to close the script', () {
@@ -105,6 +116,29 @@ void main() {
           because: source,
           webEmbedPage(source, network: WebEmbedNetwork.allowed),
         ).isNull();
+      }
+    });
+  });
+
+  group('webEmbedBaseUrl', () {
+    test('follows the scheme of the address the page frames', () {
+      const plain = 'http://embed.conduit.local/';
+      const secure = 'https://embed.conduit.local/';
+      for (final (source, expected) in [
+        ('http://tides.example/board', plain),
+        ('  http://192.0.2.7:8080/board \n', plain),
+        ('https://tides.example/board', secure),
+        ('//tides.example/board', secure),
+        ('<p>Tide board</p>', secure),
+        // Not an address (isRemoteWebEmbedSource): shown as markup.
+        ('HTTP://tides.example/board', secure),
+        // No page to show: refused, as by webEmbedPage.
+        ('http://', secure),
+        ('http:///board', secure),
+        ('javascript:alert(1)', secure),
+        ('', secure),
+      ]) {
+        check(because: source, webEmbedBaseUrl(source)).equals(expected);
       }
     });
   });

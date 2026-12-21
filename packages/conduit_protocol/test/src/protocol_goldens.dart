@@ -1404,6 +1404,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "contentType": "image/png"
 }''',
 
+  'chatFileLibrary': r'''
+{
+  "name": "Tide chart sketch",
+  "image": false,
+  "libraryKind": "canvas"
+}''',
+
   'chatUsage': r'''
 {
   "generationPerSecond": 42.5,

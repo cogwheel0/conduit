@@ -123,16 +123,16 @@ void main() {
             .html,
         contains("connect-src 'none'"),
       );
-      expect(
-        page(
-          const EmbedDto(
-            kind: EmbedKind.url,
-            source: 'https://example.com/cam',
-          ),
+      for (final scheme in ['https', 'http']) {
+        final document = page(
+          EmbedDto(kind: EmbedKind.url, source: '$scheme://example.com/cam'),
           network: WebEmbedNetwork.blocked,
-        ).html,
-        contains('frame-src https://example.com;'),
-      );
+        );
+        expect(document.html, contains('frame-src $scheme://example.com;'));
+        // The page loads at its address's scheme, or the web view would
+        // block an http frame as mixed content.
+        expect(document.baseUrl, '$scheme://embed.conduit.local/');
+      }
     });
 
     test('an embed with no page of its own is refused', () {
