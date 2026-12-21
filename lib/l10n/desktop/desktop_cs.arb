@@ -344,6 +344,8 @@
   "desktopSignInWithLdap": "Přihlásit se přes LDAP",
   "desktopSigningIn": "Přihlašování…",
   "desktopSsoFailed": "Jednotné přihlášení se nezdařilo. Zkuste to znovu.",
+  "desktopWebSignInNotFinished": "Přihlášení nebylo dokončeno. Zkuste to znovu.",
+  "desktopPastedTokenRetired": "Tento server už nepřijímá vložené tokeny. Zvolte jiný způsob přihlášení.",
   "desktopUseDifferentServer": "Vybrat jiný server",
   "desktopWrongCredentials": "E-mail nebo heslo nesouhlasí. Zkuste to znovu.",
   "desktopLdapNotEnabled": "Tento server nepovoluje přihlášení přes LDAP.",

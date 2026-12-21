@@ -4520,9 +4520,7 @@ class AuthStateManager extends _$AuthStateManager {
           await storage.deleteSavedCredentials();
           cleared = true;
         } else {
-          cleared = await storage.deleteSavedCredentialsIfMatches(
-            attemptedCredentials,
-          );
+          cleared = await _clearRefusedSignIn(storage, attemptedCredentials);
         }
         DebugLogger.auth(
           cleared ? 'Cleared invalid credentials after auth failure' : 'Skipped clearing credentials that changed during the auth attempt',

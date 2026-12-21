@@ -149,6 +149,12 @@ abstract final class ConduitMethods {
   /// window caught: the daemon checks it and trades its code for a session.
   static const String authCompleteWebSignIn = 'auth.completeWebSignIn';
 
+  /// Ends the sign-in `auth.beginWebSignIn` began, its window closed: a
+  /// callback after it is refused, and a code being exchanged signs nobody
+  /// in (the session the server issued for it is ended). `cancelled` is
+  /// false when that sign-in had already ended.
+  static const String authCancelWebSignIn = 'auth.cancelWebSignIn';
+
   /// Whether stored credentials exist, so the UI can show "signing in"
   /// instead of a login form while `auth.silentLogin` runs.
   static const String authHasSavedCredentials = 'auth.hasSavedCredentials';

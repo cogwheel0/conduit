@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-78c2cd57afa8",
+  "protocolVersion": "wire-cd3d66d6183a",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -166,6 +166,11 @@
       "name": "auth.completeWebSignIn",
       "params": "WebSignInCallback",
       "result": "AuthSnapshot"
+    },
+    {
+      "name": "auth.cancelWebSignIn",
+      "params": "WebSignInCancel",
+      "result": "CancelledResult"
     },
     {
       "name": "auth.hasSavedCredentials",

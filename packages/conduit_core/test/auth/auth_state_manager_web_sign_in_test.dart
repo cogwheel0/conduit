@@ -275,7 +275,11 @@ void main() {
       process.auth.completeOpenWebUiWebSignIn(first),
       OpenWebUiWebSignInFailure.unexpectedAnswer,
     );
-    process.auth.cancelOpenWebUiWebSignIn(callbackPrefix: older.callbackPrefix);
+    check(
+      process.auth.cancelOpenWebUiWebSignIn(
+        callbackPrefix: older.callbackPrefix,
+      ),
+    ).isFalse();
     check(exchanges()).isEmpty();
     check(process.current.token).isNull();
 
@@ -575,10 +579,11 @@ void main() {
   for (final signOut in [false, true]) {
     test('${signOut ? 'a sign-out' : 'another sign-in'} finishing while the '
         'code is being exchanged keeps what it left: the exchange that lands '
-        'after commits nothing', () async {
+        'after commits nothing, and its session is ended', () async {
       final process = await started();
       await process.auth.beginOpenWebUiWebSignIn();
-      final callback = server.approve(server.webSignIns.keys.single, email);
+      final request = server.webSignIns.keys.single;
+      final callback = server.approve(request, email);
       server
         ..holdExchanges = Completer<void>()
         ..exchangeAsked = Completer<void>();
@@ -596,13 +601,17 @@ void main() {
 
       check(await completing).isFalse();
       check(process.current.token).equals(left);
+      check(server.sessionLive(request)).isFalse();
+      if (!signOut) {
+        check(server.sessionLive(jwtClaims(left!)!['sid'] as String)).isTrue();
+      }
     });
   }
 
   for (final cancel in [true, false]) {
     test('${cancel ? 'its window closed' : 'another sign-in begun'} while '
         'the code is being exchanged: the exchange that lands after commits '
-        'nothing', () async {
+        'nothing, and the session it carries is ended', () async {
       final process = await started();
       final begun = await process.auth.beginOpenWebUiWebSignIn();
       final callback = server.approve(requestOf(begun.approvalUrl), email);
@@ -613,9 +622,11 @@ void main() {
       final completing = process.auth.completeOpenWebUiWebSignIn(callback);
       await server.exchangeAsked.future;
       if (cancel) {
-        process.auth.cancelOpenWebUiWebSignIn(
-          callbackPrefix: begun.callbackPrefix,
-        );
+        check(
+          process.auth.cancelOpenWebUiWebSignIn(
+            callbackPrefix: begun.callbackPrefix,
+          ),
+        ).isTrue();
       } else {
         await process.auth.beginOpenWebUiWebSignIn();
       }
@@ -624,8 +635,31 @@ void main() {
       await failsWith(completing, OpenWebUiWebSignInFailure.superseded);
       check(process.current.token).isNull();
       check((await device.secure.readAll())['auth_token_v2']).isNull();
+      check(server.sessionLive(requestOf(begun.approvalUrl))).isFalse();
     });
   }
+
+  test('another account taken into use while the issued session is being '
+      'checked: nothing is kept, and the session is ended', () async {
+    final process = await started();
+    final begun = await process.auth.beginOpenWebUiWebSignIn();
+    final request = requestOf(begun.approvalUrl);
+    final callback = server.approve(request, email);
+    server
+      ..holdUserChecks = Completer<void>()
+      ..userCheckAsked = Completer<void>();
+    final completing = process.auth
+        .completeOpenWebUiWebSignIn(callback)
+        .then((committed) => committed, onError: (Object _) => false);
+    await server.userCheckAsked.future;
+    final switching = process.auth.switchToAccount(other.id);
+    server.holdUserChecks!.complete();
+    server.holdUserChecks = null;
+    await switching;
+
+    check(await completing).isFalse();
+    check(server.sessionLive(request)).isFalse();
+  });
 
   test('a server that lets no app keep a session, or has no web sign-in '
       'for apps (0.14.1), says so before any window opens', () async {

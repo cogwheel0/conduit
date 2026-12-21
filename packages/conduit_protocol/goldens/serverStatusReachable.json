@@ -42,5 +42,6 @@
   "version": "0.11.3",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorArgs": {}
 }

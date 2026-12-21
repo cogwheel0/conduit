@@ -17,10 +17,10 @@ class ServerVersionCompat {
   /// Servers reporting a `/api/config` `version` strictly greater than this are
   /// shown a compatibility warning. Bump this (and re-verify against
   /// `openwebui-src/`) whenever a newer server release is validated.
-  static const String maxSupportedVersion = '0.14.1';
+  static const String maxSupportedVersion = '0.14.3';
 
   /// Parsed [maxSupportedVersion] components: `[major, minor, patch]`.
-  static const List<int> _maxSupported = [0, 14, 1];
+  static const List<int> _maxSupported = [0, 14, 3];
 
   /// Whether [rawVersion] is within the supported range (<= [maxSupportedVersion]).
   ///
@@ -94,6 +94,12 @@ class ServerVersionCompat {
   /// The first Open WebUI whose sign-in token names a session the app renews,
   /// and which refuses a token from before it.
   static const String nativeSessionsVersion = '0.14.2';
+
+  /// Whether a server that said [version] signs in with a pasted session
+  /// token: Open WebUI 0.14.2 and later take none from an app (one lasts 15
+  /// minutes, with nothing to renew). True while the version is unknown.
+  static bool takesPastedToken(String? version) =>
+      knownAtLeast(version, nativeSessionsVersion) != true;
 
   /// The first Open WebUI whose sign-in from an app opens a session that
   /// ends with its token, and whose session revocation drops every live

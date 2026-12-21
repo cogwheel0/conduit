@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-78c2cd57afa8";
+pub const PROTOCOL_VERSION: &str = "wire-cd3d66d6183a";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2394,6 +2394,14 @@ impl std::fmt::Debug for WebSignInCallback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("WebSignInCallback(<redacted>)")
     }
+}
+
+/// Params for `auth.cancelWebSignIn`: the sign-in `auth.beginWebSignIn`
+/// began, named by its `callbackPrefix`, which no other request shares.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSignInCancel {
+    pub callback_prefix: String,
 }
 
 /// Reply to `auth.hasSavedCredentials`.
@@ -15876,6 +15884,11 @@ pub struct ServerStatus {
     /// The newest server version this build is known to work with, so the
     /// warning can name it rather than saying "too new".
     pub max_supported_version: String,
+    /// Whether the server signs in with a pasted session token. Open WebUI
+    /// 0.14.2 and later take none from an app (one lasts 15 minutes, with
+    /// nothing to renew); true while the version is unknown.
+    #[serde(default = "default_server_status_takes_pasted_token")]
+    pub takes_pasted_token: bool,
     /// Set when `reachability` is not `reachable`; localized in the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
@@ -15891,6 +15904,10 @@ fn default_server_status_reachability() -> ServerReachability {
 }
 
 fn default_server_status_is_version_supported() -> bool {
+    true
+}
+
+fn default_server_status_takes_pasted_token() -> bool {
     true
 }
 
@@ -21154,6 +21171,21 @@ pub mod methods {
         const NAME: &'static str = "auth.completeWebSignIn";
         type Params = super::WebSignInCallback;
         type Result = super::AuthSnapshot;
+    }
+
+    /// Ends the sign-in `auth.beginWebSignIn` began, its window closed: a
+    /// callback after it is refused, and a code being exchanged signs nobody
+    /// in (the session the server issued for it is ended). `cancelled` is
+    /// false when that sign-in had already ended.
+    ///
+    /// `auth.cancelWebSignIn`: WebSignInCancel -> CancelledResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AuthCancelWebSignIn;
+
+    impl RpcMethod for AuthCancelWebSignIn {
+        const NAME: &'static str = "auth.cancelWebSignIn";
+        type Params = super::WebSignInCancel;
+        type Result = super::CancelledResult;
     }
 
     /// Whether stored credentials exist, so the UI can show "signing in"
@@ -27346,6 +27378,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AuthSnapshot"),
     },
     MethodSpec {
+        name: "auth.cancelWebSignIn",
+        params: Some("WebSignInCancel"),
+        result: Some("CancelledResult"),
+    },
+    MethodSpec {
         name: "auth.hasSavedCredentials",
         params: None,
         result: Some("SavedCredentialsResult"),
@@ -31602,6 +31639,7 @@ pub mod conformance {
         "WebSearchSettings",
         "WebSearchSettingsPatch",
         "WebSignInCallback",
+        "WebSignInCancel",
         "WebSignInStart",
         "WebSignInStarted",
         "WebhookCreate",
@@ -32470,6 +32508,7 @@ pub mod conformance {
             "WebSearchSettings" => roundtrip::<super::WebSearchSettings>(json),
             "WebSearchSettingsPatch" => roundtrip::<super::WebSearchSettingsPatch>(json),
             "WebSignInCallback" => roundtrip::<super::WebSignInCallback>(json),
+            "WebSignInCancel" => roundtrip::<super::WebSignInCancel>(json),
             "WebSignInStart" => roundtrip::<super::WebSignInStart>(json),
             "WebSignInStarted" => roundtrip::<super::WebSignInStarted>(json),
             "WebhookCreate" => roundtrip::<super::WebhookCreate>(json),

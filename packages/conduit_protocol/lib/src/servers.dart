@@ -138,6 +138,11 @@ abstract class ServerStatus with _$ServerStatus {
     /// warning can name it rather than saying "too new".
     required String maxSupportedVersion,
 
+    /// Whether the server signs in with a pasted session token. Open WebUI
+    /// 0.14.2 and later take none from an app (one lasts 15 minutes, with
+    /// nothing to renew); true while the version is unknown.
+    @Default(true) bool takesPastedToken,
+
     /// Set when [reachability] is not `reachable`; localized in the UI.
     String? errorCode,
 

@@ -20,6 +20,9 @@
 //!   and the flow times out. The store is discarded with the window.
 //! * Only http(s) navigations are allowed in the window.
 //!
+//! Open WebUI 0.14.2 and later keep that session to the browser: there the
+//! sign-in goes through the server's own page instead ([`web_sign_in`]).
+//!
 //! A Hermes Desktop Gateway's dashboard sign-in ([`run_hermes_dashboard`])
 //! runs in the same window, as the phone's `HermesDashboardAuthPage` runs
 //! its WebView: at the dashboard's `/login`, done once a page back on the
@@ -430,6 +433,7 @@ fn run_sign_in_window(
 
 #[cfg(target_os = "macos")]
 mod first_page;
+pub mod web_sign_in;
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -449,6 +453,7 @@ mod macos {
     pub(super) use super::first_page::{Page, Shown};
 
     mod tailscale_proxy;
+    pub(super) mod web_sign_in_window;
 
     struct SsoWindow {
         title: SharedString,

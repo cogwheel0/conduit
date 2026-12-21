@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -18,6 +20,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
     show witnessedRefusal;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
@@ -158,7 +161,37 @@ final class AuthService {
   /// as onboarding.
   Future<AuthSnapshot> status() async {
     await readSettled(_container, authStateManagerProvider.future);
-    return _snapshot();
+    final snapshot = await _snapshot();
+    if (snapshot.isAuthenticated || snapshot.notice != null) return snapshot;
+    return await _pastedTokenRetired()
+        ? snapshot.copyWith(notice: 'pastedTokenRetired')
+        : snapshot;
+  }
+
+  /// Whether the account in use last signed in with a pasted token, which
+  /// its server takes no more (Open WebUI 0.14.2 and later), so the sign-in
+  /// page says why it offers none. Its saved sign-in says so while it lasts;
+  /// once the core cleared a refused one, the fact the account keeps does.
+  /// Only a version the server already said counts (any client's
+  /// `/api/config` answer, or the config kept for it): an optional notice
+  /// never makes this wait on the server.
+  Future<bool> _pastedTokenRetired() async {
+    try {
+      final active = await readSettled(_container, activeServerProvider.future);
+      if (active == null) return false;
+      final storage = _container.read(optimizedStorageServiceProvider);
+      final saved = await storage.getSavedCredentials();
+      // The saved sign-in while it lasts; the account's own record once the
+      // core cleared a refused token.
+      final pastedToken = (saved?['serverId'] == active.id)
+          ? (saved?['authType'] == AuthTypes.token)
+          : await storage.lastSignedInWithPastedToken(active.id);
+      if (!pastedToken) return false;
+      final version = OpenWebUiServerVersions.versionOf(active.url);
+      return version != null && !ServerVersionCompat.takesPastedToken(version);
+    } on Object {
+      return false;
+    }
   }
 
   Future<AuthSnapshot> loginWithPassword(PasswordLogin params) => _signIn(
@@ -827,6 +860,23 @@ final class AuthService {
       throw _signInError(error);
     }
     return _snapshot();
+  }
+
+  /// `auth.cancelWebSignIn`: the window of the sign-in waiting for
+  /// [WebSignInCancel.callbackPrefix] closed. That sign-in only: another
+  /// window's, begun since, goes on.
+  CancelledResult cancelWebSignIn(WebSignInCancel params) {
+    if (params.callbackPrefix.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'auth.cancelWebSignIn needs the sign-in to end',
+      );
+    }
+    return CancelledResult(
+      cancelled: _manager.cancelOpenWebUiWebSignIn(
+        callbackPrefix: params.callbackPrefix,
+      ),
+    );
   }
 
   /// A web sign-in that did not finish, as a code: another account in charge

@@ -887,6 +887,14 @@
   "@desktopSsoFailed": {
     "description": "Error when single sign-on fails for a reason Conduit cannot name."
   },
+  "desktopWebSignInNotFinished": "The sign-in didn't finish. Try again.",
+  "@desktopWebSignInNotFinished": {
+    "description": "Sign-in error after a sign-in through an Open WebUI server's own page (0.14.2 or later) did not finish: the page was blocked or refused, the request ran out of time, or the server refused the code."
+  },
+  "desktopPastedTokenRetired": "This server no longer accepts pasted tokens. Choose another sign-in method.",
+  "@desktopPastedTokenRetired": {
+    "description": "Sign-in notice for an Open WebUI server (0.14.2 or later) when the account last signed in with a pasted token (JWT), which these servers no longer accept from an app. Shown where the Token method is no longer offered."
+  },
   "desktopUseDifferentServer": "Use a Different Server",
   "@desktopUseDifferentServer": {
     "description": "Button on the sign-in form that goes back to choose another server."

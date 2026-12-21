@@ -1,6 +1,8 @@
 //! Sign-in for the active Open WebUI account: email and password, LDAP, a
 //! session token (`auth.*`; the phone's Token, never an API key), or single
-//! sign-on in a browser window (`auth.completeExternal`). A password or LDAP
+//! sign-on in a browser window: through the server's own page on Open WebUI
+//! 0.14.2 and later (`auth.beginWebSignIn`), else by reading the session the
+//! window signed in (`auth.completeExternal`). A password or LDAP
 //! sign-in the server answers with a second step continues in
 //! [`TwoStepView`], in place of the form.
 //!
@@ -18,7 +20,8 @@ use conduit_components::views::kit::{Button, Segment, Segmented, icon_tile};
 use conduit_components::views::onboarding::{back_link, title_block};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    ApiKeyLogin, AuthPhase, AuthSnapshot, ExternalAuthCompletion, PasswordLogin, methods,
+    ApiKeyLogin, AuthPhase, AuthSnapshot, ErrorCode, ExternalAuthCompletion, PasswordLogin,
+    WebSignInCancel, WebSignInStart, WebSignInStarted, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -28,6 +31,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
@@ -50,6 +54,27 @@ pub enum Method {
 
 impl Method {
     pub const ALL: [Self; 3] = [Self::Password, Self::Ldap, Self::Token];
+
+    /// The methods a server offers: no Token where the server takes no
+    /// pasted token (`ServerStatus.takesPastedToken`, Open WebUI 0.14.2 and
+    /// later).
+    pub fn offered(takes_pasted_token: bool) -> &'static [Self] {
+        if takes_pasted_token {
+            &Self::ALL
+        } else {
+            &Self::ALL[..2]
+        }
+    }
+
+    /// `self`, when the server offers it, else the first method it does.
+    pub fn or_offered(self, takes_pasted_token: bool) -> Self {
+        let offered = Self::offered(takes_pasted_token);
+        if offered.contains(&self) {
+            self
+        } else {
+            offered[0]
+        }
+    }
 }
 
 pub struct SignInView {
@@ -174,6 +199,16 @@ impl SignInView {
                 }
                 Method::Token => forms::filled(&[&self.token], cx),
             }
+    }
+
+    /// Whether the active account's server signs in with a pasted token, as
+    /// `servers.status` last said for it; true until it has said.
+    fn takes_pasted_token(&self, cx: &App) -> bool {
+        let active = self.stores.accounts.read(cx).active().map(|a| a.id.clone());
+        match &self.stores.session.read(cx).server {
+            Some(s) if active.is_some() && s.active_server_id == active => s.takes_pasted_token,
+            _ => true,
+        }
     }
 
     /// The active account's server: its display name and address.
@@ -316,7 +351,9 @@ impl SignInView {
         forms::focus_invalid(&field, window, cx);
     }
 
-    /// Single sign-on in a browser window, then `auth.completeExternal`.
+    /// Single sign-on in a browser window. The daemon is asked for a sign-in
+    /// through the server's own page first ([`sso_path`]); a server without
+    /// one gets the window that reads its session.
     pub fn start_sso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -330,6 +367,110 @@ impl SignInView {
         self.busy = true;
         self.sso = true;
         cx.notify();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let scope = self.scope.clone();
+        // For the account this form is for: refused once another is in use.
+        let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
+            account: scope.0.clone(),
+            provider: None,
+        });
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let path = sso_path(begin.await);
+                let moved_on = this
+                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
+                    .unwrap_or(true);
+                if moved_on {
+                    // Nobody will show its page: the request ends now.
+                    if let SsoPath::ServerPage(started) = path {
+                        let _ = rpc
+                            .call::<methods::AuthCancelWebSignIn>(&WebSignInCancel {
+                                callback_prefix: started.callback_prefix,
+                            })
+                            .await;
+                    }
+                    return;
+                }
+                let _ = this.update_in(cx, |s, window, cx| match path {
+                    SsoPath::ServerPage(started) => {
+                        s.show_server_page(started, name, url, window, cx)
+                    }
+                    SsoPath::ReadsSession => s.read_session_window(name, url, window, cx),
+                    SsoPath::Refused(e) => {
+                        s.busy = false;
+                        s.sso = false;
+                        s.error = Some(web_sign_in_error(&e, &l10n));
+                        cx.notify();
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// The server's approval page in a window, then the daemon's answer to
+    /// its callback.
+    fn show_server_page(
+        &mut self,
+        started: WebSignInStarted,
+        name: String,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let scope = self.scope.clone();
+        let outcome = run_web_sign_in(started, url, l10n.desktop_sso_window_title(&name), rpc, cx);
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let outcome = outcome.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    if s.drop_if_moved_on(&scope, cx) {
+                        return;
+                    }
+                    match outcome {
+                        WebSignInOutcome::Completed(answer) => match *answer {
+                            Ok(snapshot) => s.finish(Ok(snapshot), window, cx),
+                            Err(e) => {
+                                s.busy = false;
+                                s.sso = false;
+                                s.error = Some(web_sign_in_error(&e, &l10n));
+                                cx.notify();
+                            }
+                        },
+                        WebSignInOutcome::Cancelled => {
+                            s.busy = false;
+                            s.sso = false;
+                            s.note = Some(l10n.desktop_sso_cancelled());
+                            cx.notify();
+                        }
+                        WebSignInOutcome::TimedOut | WebSignInOutcome::Failed(_) => {
+                            s.busy = false;
+                            s.sso = false;
+                            s.error = Some(l10n.desktop_web_sign_in_not_finished());
+                            cx.notify();
+                        }
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// The window that reads the session it signed in (Open WebUI before
+    /// 0.14.2, or a proxy letting the user through), then
+    /// `auth.completeExternal`.
+    fn read_session_window(
+        &mut self,
+        name: String,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
         let scope = self.scope.clone();
         let outcome = run_sso(&url, l10n.desktop_sso_window_title(&name), cx);
@@ -468,23 +609,30 @@ impl SignInView {
                 let _ = this.update(cx, |s, cx| f(s, window, cx));
             })
         };
+        // A server that takes no pasted token offers no Token; the form
+        // left on it moves to the first method there is.
+        let takes_token = self.takes_pasted_token(cx);
+        self.method = self.method.or_offered(takes_token);
+        let offered = Method::offered(takes_token);
         let methods = Segmented::new(
             "sign-in-method",
             l10n.desktop_sign_in_method(),
-            vec![
-                Segment::new(l10n.password()),
-                Segment::new(l10n.ldap()),
-                Segment::new(l10n.jwt()),
-            ],
-            Method::ALL
+            offered
                 .iter()
-                .position(|m| *m == self.method)
-                .unwrap_or(0),
+                .map(|m| match m {
+                    Method::Password => Segment::new(l10n.password()),
+                    Method::Ldap => Segment::new(l10n.ldap()),
+                    Method::Token => Segment::new(l10n.jwt()),
+                })
+                .collect(),
+            offered.iter().position(|m| *m == self.method).unwrap_or(0),
         )
         .on_select({
             let this = this.clone();
             Rc::new(move |i, _, cx| {
-                let _ = this.update(cx, |s, cx| s.set_method(Method::ALL[i], cx));
+                if let Some(&method) = offered.get(i) {
+                    let _ = this.update(cx, |s, cx| s.set_method(method, cx));
+                }
             })
         });
         let ldap = self.method == Method::Ldap;
@@ -658,13 +806,41 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Why a sign-in through the server's own page did not finish, from the
+/// daemon's refusal.
+fn web_sign_in_error(error: &RpcError, l10n: &crate::l10n::L10n) -> String {
+    match error.code {
+        ErrorCode::SignInFailed => l10n.desktop_web_sign_in_not_finished(),
+        _ => words::sign_in_rpc_error(error, l10n),
+    }
+}
+
 /// The daemon's word for why the last session ended (`AuthSnapshot.notice`),
 /// as the sign-in page says it; a code this build doesn't know shows nothing.
 fn session_notice(stores: &Stores, cx: &App) -> Option<String> {
     let notice = stores.session.read(cx).auth.as_ref()?.notice.clone()?;
     match notice.as_str() {
         "twoStepCodesNotShown" => Some(cx.l10n().desktop_two_step_codes_not_shown()),
+        // The account last signed in with a pasted token, which its server
+        // takes no more: why the form offers none.
+        "pastedTokenRetired" => Some(cx.l10n().desktop_pasted_token_retired()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod method_tests {
+    use super::Method;
+
+    #[test]
+    fn a_server_that_takes_no_pasted_token_offers_no_token() {
+        assert_eq!(Method::offered(true), &Method::ALL);
+        assert_eq!(Method::offered(false), &[Method::Password, Method::Ldap]);
+        // A form left on Token moves to the first method offered; any
+        // other stays.
+        assert_eq!(Method::Token.or_offered(false), Method::Password);
+        assert_eq!(Method::Ldap.or_offered(false), Method::Ldap);
+        assert_eq!(Method::Token.or_offered(true), Method::Token);
     }
 }
 

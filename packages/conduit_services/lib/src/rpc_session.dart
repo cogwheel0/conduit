@@ -482,6 +482,10 @@ class RpcSession {
       (p) => _requireAuth().completeWebSignIn(p),
     );
     _on(
+      ConduitMethodSpecs.authCancelWebSignIn,
+      (p) async => _requireAuth().cancelWebSignIn(p),
+    );
+    _on(
       ConduitMethodSpecs.authHasSavedCredentials,
       (_) async => SavedCredentialsResult(
         hasSavedCredentials: await _requireAuth().hasSavedCredentials(),

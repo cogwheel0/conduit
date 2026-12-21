@@ -1021,6 +1021,7 @@
   "webSearchSettings": "WebSearchSettings",
   "webSearchSettingsPatch": "WebSearchSettingsPatch",
   "webSignInCallback": "WebSignInCallback",
+  "webSignInCancel": "WebSignInCancel",
   "webSignInStart": "WebSignInStart",
   "webSignInStarted": "WebSignInStarted",
   "webhookCreate": "WebhookCreate",

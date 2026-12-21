@@ -191,6 +191,35 @@ void main() {
       check(edited.account('a')!.userId).equals('user-1');
     });
 
+    test('an account keeps its pasted-token fact across edits and a '
+        'write, and an account stored without it reads as without', () {
+      final registry = OpenWebUiRegistry.empty.mergeServerConfigs([
+        config('a'),
+        config('b'),
+      ]);
+      final noted = registry.withAccount(
+        registry.account('a')!.copyWith(lastSignedInWithPastedToken: true),
+      );
+
+      final edited = OpenWebUiRegistry.decode(
+        noted.mergeServerConfigs([
+          noted.project('a')!.copyWith(customHeaders: const {'X-New': 'v'}),
+          noted.project('b')!,
+        ]).encode(),
+      );
+
+      check(edited.account('a')!.lastSignedInWithPastedToken).isTrue();
+      check(edited.account('b')!.lastSignedInWithPastedToken).isFalse();
+      final stored = jsonDecode(registry.encode()) as Map<String, dynamic>;
+      check(jsonEncode(stored))
+          .not((it) => it.contains('lastSignedInWithPastedToken'));
+      check(
+        OpenWebUiRegistry.decode(jsonEncode(stored))
+            .account('a')!
+            .lastSignedInWithPastedToken,
+      ).isFalse();
+    });
+
     test('projects the selected endpoint and its own cookie', () {
       final registry = OpenWebUiRegistry(
         servers: [

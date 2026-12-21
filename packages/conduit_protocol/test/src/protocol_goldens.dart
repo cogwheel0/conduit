@@ -990,6 +990,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state"
 }''',
 
+  'webSignInCancel': r'''
+{
+  "callbackPrefix": "http://127.0.0.1:52817"
+}''',
+
   'modelSummary': r'''
 {
   "id": "gpt-4o",
@@ -8084,6 +8089,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "unknown",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorArgs": {}
 }''',
 
@@ -8132,6 +8138,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "version": "0.11.3",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorArgs": {}
 }''',
 
@@ -8179,6 +8186,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "unreachable",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
   "errorArgs": {}
 }''',
@@ -8228,6 +8236,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "version": "0.99.0",
   "isVersionSupported": false,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorArgs": {}
 }''',
 

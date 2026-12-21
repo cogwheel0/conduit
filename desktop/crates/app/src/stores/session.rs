@@ -54,6 +54,8 @@ use conduit_protocol::{
 use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use serde_json::Value;
 
+mod server_status;
+
 use super::accounts::AccountsStore;
 use super::rpc::Rpc;
 
@@ -231,6 +233,10 @@ pub struct SessionStore {
     backends_pending: u8,
     _refresh: Option<Task<()>>,
     _auth: Option<Task<()>>,
+    /// A signed-out account's pasted-token notice is owed: `auth.status` is
+    /// read again, in its own slot, until a read applies (`server_status`).
+    notice_owed: bool,
+    _notice: Option<Task<()>>,
     _backends: Vec<Task<()>>,
     _status: Option<Task<()>>,
     _resolve: Option<Task<()>>,
@@ -296,6 +302,8 @@ impl SessionStore {
             backends_pending: 0,
             _refresh: None,
             _auth: None,
+            notice_owed: false,
+            _notice: None,
             _backends: vec![],
             _status: None,
             _resolve: None,
@@ -497,6 +505,7 @@ impl SessionStore {
         self.generation += 1;
         self._refresh = None;
         self._auth = None;
+        self._notice = None;
         self._backends = vec![];
         self.backends_pending = 0;
         self._status = None;
@@ -660,24 +669,6 @@ impl SessionStore {
         self.server
             .as_ref()
             .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
-    }
-
-    /// Takes a `servers.status` answer. Out of reach: asked again after
-    /// [`SERVER_RECHECK`]. Back from that: [`SessionEvent::ServerBack`].
-    fn adopt_server(&mut self, status: ServerStatus, cx: &mut Context<Self>) {
-        let was_unreachable = self.server_unreachable_now();
-        let unreachable = status.reachability == ServerReachability::Unreachable;
-        let back = was_unreachable && status.reachability == ServerReachability::Reachable;
-        self.server = Some(status);
-        if unreachable {
-            self.recheck_server(cx);
-        } else {
-            self._recheck = None;
-        }
-        if back {
-            log::info!("session: the server answers again");
-            cx.emit(SessionEvent::ServerBack);
-        }
     }
 
     /// `direct.list` and `hermes.settings` may wait on a server: each lands
@@ -932,7 +923,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn session(cx: &mut TestAppContext, daemon: &FakeDaemon) -> Entity<SessionStore> {
+    pub(crate) fn session(cx: &mut TestAppContext, daemon: &FakeDaemon) -> Entity<SessionStore> {
         let rpc = daemon.rpc();
         let accounts = cx.new(|_| AccountsStore::new(rpc.clone()));
         cx.new(|cx| SessionStore::new(rpc, accounts, cx))
@@ -1062,7 +1053,7 @@ pub(crate) mod tests {
         list(vec![account("a", "Avery", true, true)])
     }
 
-    fn server(reachability: ServerReachability) -> ServerStatus {
+    pub(crate) fn server(reachability: ServerReachability) -> ServerStatus {
         serde_json::from_value(serde_json::json!({
             "activeServerId": "a", "reachability": reachability, "maxSupportedVersion": "0.13.2",
         }))

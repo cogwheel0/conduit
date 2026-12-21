@@ -222,6 +222,12 @@ abstract final class ConduitMethodSpecs {
         params: WebSignInCallback.fromJson,
         result: AuthSnapshot.fromJson,
       );
+  static const authCancelWebSignIn =
+      ConduitMethodSpec<WebSignInCancel, CancelledResult>(
+        ConduitMethods.authCancelWebSignIn,
+        params: WebSignInCancel.fromJson,
+        result: CancelledResult.fromJson,
+      );
   static const authHasSavedCredentials =
       ConduitMethodSpec<void, SavedCredentialsResult>(
         ConduitMethods.authHasSavedCredentials,
@@ -3052,6 +3058,7 @@ abstract final class ConduitMethodSpecs {
         authCompleteExternal,
         authBeginWebSignIn,
         authCompleteWebSignIn,
+        authCancelWebSignIn,
         authHasSavedCredentials,
         authSetReviewerMode,
         authTwoStepSetup,

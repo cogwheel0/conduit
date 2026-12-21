@@ -73,6 +73,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'webSignInStart': WebSignInStart.fromJson,
       'webSignInStarted': WebSignInStarted.fromJson,
       'webSignInCallback': WebSignInCallback.fromJson,
+      'webSignInCancel': WebSignInCancel.fromJson,
       'ollamaModelRef': OllamaModelRef.fromJson,
       'modelSummary': ModelSummary.fromJson,
       'modelList': ModelList.fromJson,
