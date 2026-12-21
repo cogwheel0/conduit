@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "LDAP でサインイン",
   "desktopSigningIn": "サインイン中…",
   "desktopSsoFailed": "シングルサインオンに失敗しました。もう一度お試しください。",
+  "desktopWebSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
   "desktopUseDifferentServer": "別のサーバーを使用",
   "desktopWrongCredentials": "メールアドレスまたはパスワードが一致しません。もう一度お試しください。",
   "desktopLdapNotEnabled": "このサーバーでは LDAP でのサインインが許可されていません。",

@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "Accedi con LDAP",
   "desktopSigningIn": "Accesso in corso…",
   "desktopSsoFailed": "L'accesso Single Sign-On non è riuscito. Riprova.",
+  "desktopWebSignInNotFinished": "L'accesso non è stato completato. Riprova.",
   "desktopUseDifferentServer": "Usa un server diverso",
   "desktopWrongCredentials": "L'e-mail o la password non corrispondono. Riprova.",
   "desktopLdapNotEnabled": "Questo server non consente l'accesso con LDAP.",

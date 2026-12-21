@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "Se connecter avec LDAP",
   "desktopSigningIn": "Connexion en cours…",
   "desktopSsoFailed": "L'authentification unique a échoué. Réessayez.",
+  "desktopWebSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
   "desktopUseDifferentServer": "Utiliser un autre serveur",
   "desktopWrongCredentials": "L'e-mail ou le mot de passe ne correspond pas. Réessayez.",
   "desktopLdapNotEnabled": "Ce serveur n'autorise pas la connexion LDAP.",

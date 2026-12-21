@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "Prihlásiť sa cez LDAP",
   "desktopSigningIn": "Prihlasuje sa…",
   "desktopSsoFailed": "Jednotné prihlásenie sa nepodarilo. Skúste to znova.",
+  "desktopWebSignInNotFinished": "Prihlásenie sa nedokončilo. Skúste to znova.",
   "desktopUseDifferentServer": "Použiť iný server",
   "desktopWrongCredentials": "E-mail alebo heslo nesúhlasí. Skúste to znova.",
   "desktopLdapNotEnabled": "Tento server nepovoľuje prihlásenie cez LDAP.",

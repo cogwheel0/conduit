@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "Zaloguj się przez LDAP",
   "desktopSigningIn": "Logowanie…",
   "desktopSsoFailed": "Logowanie jednokrotne nie powiodło się. Spróbuj ponownie.",
+  "desktopWebSignInNotFinished": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
   "desktopUseDifferentServer": "Użyj innego serwera",
   "desktopWrongCredentials": "E-mail lub hasło są nieprawidłowe. Spróbuj ponownie.",
   "desktopLdapNotEnabled": "Ten serwer nie pozwala logować się przez LDAP.",

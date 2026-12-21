@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "Войти через LDAP",
   "desktopSigningIn": "Вход…",
   "desktopSsoFailed": "Не удалось выполнить единый вход. Попробуйте ещё раз.",
+  "desktopWebSignInNotFinished": "Вход не завершён. Попробуйте ещё раз.",
   "desktopUseDifferentServer": "Выбрать другой сервер",
   "desktopWrongCredentials": "Email или пароль не подходят. Попробуйте ещё раз.",
   "desktopLdapNotEnabled": "Этот сервер не поддерживает вход через LDAP.",

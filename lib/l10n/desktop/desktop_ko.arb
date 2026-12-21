@@ -344,6 +344,7 @@
   "desktopSignInWithLdap": "LDAP으로 로그인",
   "desktopSigningIn": "로그인 중…",
   "desktopSsoFailed": "SSO 로그인에 실패했습니다. 다시 시도하세요.",
+  "desktopWebSignInNotFinished": "로그인이 완료되지 않았습니다. 다시 시도하세요.",
   "desktopUseDifferentServer": "다른 서버 사용",
   "desktopWrongCredentials": "이메일 또는 비밀번호가 일치하지 않습니다. 다시 시도하세요.",
   "desktopLdapNotEnabled": "이 서버는 LDAP 로그인을 허용하지 않습니다.",

@@ -175,6 +175,7 @@ pub fn sign_in_error(code: &str, l10n: &L10n) -> String {
     match code {
         "auth.invalidCredentials" => l10n.desktop_wrong_credentials(),
         "auth.sessionExpired" => l10n.desktop_sign_in_again_body(),
+        "auth.signInDisabled" => l10n.open_web_ui_app_sessions_disabled(),
         "auth.pendingApproval" => l10n.sign_in_account_pending_approval(),
         "auth.apiKeyNotSupported" => l10n.api_key_not_supported(),
         "auth.apiKeyNoLongerSupported" => l10n.api_key_no_longer_supported(),

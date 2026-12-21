@@ -1,6 +1,8 @@
 //! Sign-in for the active Open WebUI account: email and password, LDAP, a
 //! session token (`auth.*`; the phone's Token, never an API key), or single
-//! sign-on in a browser window (`auth.completeExternal`). A password or LDAP
+//! sign-on in a browser window: through the server's own page on Open WebUI
+//! 0.14.2 and later (`auth.beginWebSignIn`), else by reading the session the
+//! window signed in (`auth.completeExternal`). A password or LDAP
 //! sign-in the server answers with a second step continues in
 //! [`TwoStepView`], in place of the form.
 //!
@@ -18,7 +20,8 @@ use conduit_components::views::kit::{Button, Segment, Segmented, icon_tile};
 use conduit_components::views::onboarding::{back_link, title_block};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    ApiKeyLogin, AuthPhase, AuthSnapshot, ExternalAuthCompletion, PasswordLogin, methods,
+    ApiKeyLogin, AuthPhase, AuthSnapshot, ErrorCode, ExternalAuthCompletion, PasswordLogin,
+    WebSignInCancel, WebSignInStart, WebSignInStarted, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -28,6 +31,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
@@ -316,7 +320,9 @@ impl SignInView {
         forms::focus_invalid(&field, window, cx);
     }
 
-    /// Single sign-on in a browser window, then `auth.completeExternal`.
+    /// Single sign-on in a browser window. The daemon is asked for a sign-in
+    /// through the server's own page first ([`sso_path`]); a server without
+    /// one gets the window that reads its session.
     pub fn start_sso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -330,6 +336,110 @@ impl SignInView {
         self.busy = true;
         self.sso = true;
         cx.notify();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let scope = self.scope.clone();
+        // For the account this form is for: refused once another is in use.
+        let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
+            account: scope.0.clone(),
+            provider: None,
+        });
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let path = sso_path(begin.await);
+                let moved_on = this
+                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
+                    .unwrap_or(true);
+                if moved_on {
+                    // Nobody will show its page: the request ends now.
+                    if let SsoPath::ServerPage(started) = path {
+                        let _ = rpc
+                            .call::<methods::AuthCancelWebSignIn>(&WebSignInCancel {
+                                callback_prefix: started.callback_prefix,
+                            })
+                            .await;
+                    }
+                    return;
+                }
+                let _ = this.update_in(cx, |s, window, cx| match path {
+                    SsoPath::ServerPage(started) => {
+                        s.show_server_page(started, name, url, window, cx)
+                    }
+                    SsoPath::ReadsSession => s.read_session_window(name, url, window, cx),
+                    SsoPath::Refused(e) => {
+                        s.busy = false;
+                        s.sso = false;
+                        s.error = Some(web_sign_in_error(&e, &l10n));
+                        cx.notify();
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// The server's approval page in a window, then the daemon's answer to
+    /// its callback.
+    fn show_server_page(
+        &mut self,
+        started: WebSignInStarted,
+        name: String,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let scope = self.scope.clone();
+        let outcome = run_web_sign_in(started, url, l10n.desktop_sso_window_title(&name), rpc, cx);
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let outcome = outcome.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    if s.drop_if_moved_on(&scope, cx) {
+                        return;
+                    }
+                    match outcome {
+                        WebSignInOutcome::Completed(answer) => match *answer {
+                            Ok(snapshot) => s.finish(Ok(snapshot), window, cx),
+                            Err(e) => {
+                                s.busy = false;
+                                s.sso = false;
+                                s.error = Some(web_sign_in_error(&e, &l10n));
+                                cx.notify();
+                            }
+                        },
+                        WebSignInOutcome::Cancelled => {
+                            s.busy = false;
+                            s.sso = false;
+                            s.note = Some(l10n.desktop_sso_cancelled());
+                            cx.notify();
+                        }
+                        WebSignInOutcome::TimedOut | WebSignInOutcome::Failed(_) => {
+                            s.busy = false;
+                            s.sso = false;
+                            s.error = Some(l10n.desktop_web_sign_in_not_finished());
+                            cx.notify();
+                        }
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// The window that reads the session it signed in (Open WebUI before
+    /// 0.14.2, or a proxy letting the user through), then
+    /// `auth.completeExternal`.
+    fn read_session_window(
+        &mut self,
+        name: String,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
         let scope = self.scope.clone();
         let outcome = run_sso(&url, l10n.desktop_sso_window_title(&name), cx);
@@ -656,6 +766,15 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
                 .child(server_host.clone()),
         )
         .into_any_element()
+}
+
+/// Why a sign-in through the server's own page did not finish, from the
+/// daemon's refusal.
+fn web_sign_in_error(error: &RpcError, l10n: &crate::l10n::L10n) -> String {
+    match error.code {
+        ErrorCode::SignInFailed => l10n.desktop_web_sign_in_not_finished(),
+        _ => words::sign_in_rpc_error(error, l10n),
+    }
 }
 
 /// The daemon's word for why the last session ended (`AuthSnapshot.notice`),

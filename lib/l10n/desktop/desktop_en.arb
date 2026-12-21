@@ -887,6 +887,10 @@
   "@desktopSsoFailed": {
     "description": "Error when single sign-on fails for a reason Conduit cannot name."
   },
+  "desktopWebSignInNotFinished": "The sign-in didn't finish. Try again.",
+  "@desktopWebSignInNotFinished": {
+    "description": "Sign-in error after a sign-in through an Open WebUI server's own page (0.14.2 or later) did not finish: the page was blocked or refused, the request ran out of time, or the server refused the code."
+  },
   "desktopUseDifferentServer": "Use a Different Server",
   "@desktopUseDifferentServer": {
     "description": "Button on the sign-in form that goes back to choose another server."
