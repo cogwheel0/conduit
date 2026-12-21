@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -135,15 +136,70 @@ void main() {
     });
   }
 
-  test('another account\'s session a sign-out that cannot finish hands on '
-      'stays refused while its server\'s request runs past the sign-out\'s '
-      'limit, and not once that request fails', () {
+  for (final answers in [true, false]) {
+    test('another account\'s session a sign-out that cannot finish hands on '
+        'stays refused while its server\'s request runs past the sign-out\'s '
+        'limit, and not once that request '
+        '${answers ? 'fails' : 'runs past its own limit'}', () {
+      const account = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://a.example',
+      );
+      final server = FakeOpenWebUiSessions()
+        ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+      final tokenOfB = sessionToken(user: 'user-b', session: 'session-b');
+      onFakeTime(() async {
+        await device.storage.saveServerConfigs([account, serverB]);
+        await device.storage.setActiveServerId('a');
+        final process = await device.start(openWebUi: server);
+        await process.auth.login(
+          'a@example.test',
+          'invented-a',
+          rememberCredentials: true,
+        );
+        await device.secure.write(
+          key: 'auth_token_server_v1:b',
+          value: tokenOfB,
+        );
+        server
+          ..holdSignOuts = Completer<void>()
+          ..holdSignOutsTo = 'b.example'
+          ..failSignOutsTo = 'b.example';
+        device.webView.purgeSucceeds = false;
+        await process.auth.logout();
+        check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+            .isTrue();
+
+        await Future<void>.delayed(const Duration(seconds: 20));
+        check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+            .isTrue();
+
+        if (answers) {
+          server.holdSignOuts!.complete();
+          await Future<void>.delayed(Duration.zero);
+        } else {
+          // The answer never ends: the request is cut off at its total limit.
+          await Future<void>.delayed(const Duration(seconds: 80));
+        }
+        await pumpEventQueue();
+        check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+            .isFalse();
+      });
+    });
+  }
+
+  test('a renewal of the account\'s session answered after the sign-out '
+      'stopped waiting for it, its older token run out, ends the session '
+      'with its own token', () {
     const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
-    final server = FakeOpenWebUiSessions()
-      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
-    final tokenOfB = sessionToken(user: 'user-b', session: 'session-b');
+    late FakeOpenWebUiSessions server;
+    late String session;
     onFakeTime(() async {
-      await device.storage.saveServerConfigs([account, serverB]);
+      // Made on fake time: its completers' listeners run there.
+      server = FakeOpenWebUiSessions()
+        ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+      await device.storage.saveServerConfigs([account]);
       await device.storage.setActiveServerId('a');
       final process = await device.start(openWebUi: server);
       await process.auth.login(
@@ -151,28 +207,28 @@ void main() {
         'invented-a',
         rememberCredentials: true,
       );
-      await device.secure.write(
-        key: 'auth_token_server_v1:b',
-        value: tokenOfB,
-      );
+      final began = process.current.token!;
+      session = jwtClaims(began)!['sid'] as String;
       server
-        ..holdSignOuts = Completer<void>()
-        ..holdSignOutsTo = 'b.example'
-        ..failSignOutsTo = 'b.example';
-      device.webView.purgeSucceeds = false;
+        ..expireAccessTokens()
+        ..holdRefresh = Completer<void>();
+      final renewing = process.auth.renewOpenWebUiSession(began);
+      await server.refreshAsked.future;
+
+      // The sign-out waits for the renewal no longer than its limit, and
+      // ends the session with the token that ran out: refused.
       await process.auth.logout();
-      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
-          .isTrue();
+      check(
+        because: 'ended with the token that ran out: '
+            '${server.signOuts.map((it) => it.session)}',
+        server.sessionLive(session),
+      ).isTrue();
 
-      await Future<void>.delayed(const Duration(seconds: 20));
-      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
-          .isTrue();
-
-      server.holdSignOuts!.complete();
-      await Future<void>.delayed(Duration.zero);
+      server.holdRefresh!.complete();
+      await renewing;
       await pumpEventQueue();
-      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
-          .isFalse();
     });
+
+    check(server.sessionLive(session)).isFalse();
   });
 }

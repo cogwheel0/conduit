@@ -345,8 +345,9 @@ void main() {
       check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
     });
 
-    test('a session being ended is matched on its server\'s routes only with '
-        'the same client certificate', () async {
+    test('a session being ended is matched on its server\'s routes, by the '
+        'address as a session owner is told and only with the same client '
+        'certificate', () async {
       final ending = sessionToken(user: 'user-a', session: 'a-1');
       final tokenB = sessionToken(user: 'user-b', session: 'b-1');
       const withCertificate = ServerConfig(
@@ -364,19 +365,25 @@ void main() {
       final result = await signOutOfA(ending);
       check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
 
-      ServerConfig elsewhere({String? chain, String? key}) => ServerConfig(
+      ServerConfig elsewhere({
+        String? chain,
+        String? key,
+        String url = 'https://b.example',
+      }) => ServerConfig(
         id: 'unsaved',
         name: 'B',
-        url: 'https://b.example',
+        url: url,
         mtlsCertificateChainPem: chain,
         mtlsPrivateKeyPem: key,
       );
-      check(
-        storage.isOpenWebUiSessionBeingEnded(
-          elsewhere(chain: 'chain-one', key: 'key-one'),
-          tokenB,
-        ),
-      ).isTrue();
+      for (final url in ['https://b.example', 'https://B.example//']) {
+        check(
+          storage.isOpenWebUiSessionBeingEnded(
+            elsewhere(chain: 'chain-one', key: 'key-one', url: url),
+            tokenB,
+          ),
+        ).isTrue();
+      }
       check(
         storage.isOpenWebUiSessionBeingEnded(
           elsewhere(chain: 'chain-two', key: 'key-two'),
@@ -385,6 +392,68 @@ void main() {
       ).isFalse();
       check(storage.isOpenWebUiSessionBeingEnded(elsewhere(), tokenB))
           .isFalse();
+    });
+
+    test('more sessions handed on than the record keeps answered are all '
+        'still being ended while their requests run', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final others = [
+        for (var i = 0; i < 40; i++)
+          (
+            config: ServerConfig(
+              id: 'o$i',
+              name: 'O$i',
+              url: 'https://o$i.example',
+            ),
+            token: sessionToken(user: 'user-o$i', session: 'o-$i'),
+          ),
+      ];
+      await storage.saveServerConfigs([
+        chatA,
+        for (final other in others) other.config,
+      ]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      for (final other in others) {
+        await keychain.write(
+          key: 'auth_token_server_v1:${other.config.id}',
+          value: other.token,
+        );
+      }
+
+      final result = await signOutOfA(ending);
+
+      check(result.othersWiped).length.equals(40);
+      for (final other in others) {
+        check(
+          because: other.config.id,
+          storage.isOpenWebUiSessionBeingEnded(other.config, other.token),
+        ).isTrue();
+      }
+    });
+
+    test('a session handed on twice stays being ended until both of its '
+        'requests failed', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final tokenB = sessionToken(user: 'user-b', session: 'b-1');
+      const b = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      // B's vault is never deleted: the next failed sign-out hands it on
+      // again.
+      keychain.undeletable = 'auth_token_server_v1:b';
+      for (var i = 0; i < 2; i++) {
+        await storage.saveServerConfigs([chatA, b]);
+        await storage.setActiveServerId('a');
+        await storage.saveAuthToken(ending);
+        await keychain.write(key: 'auth_token_server_v1:b', value: tokenB);
+        final result = await signOutOfA(ending);
+        check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
+      }
+      keychain.undeletable = null;
+
+      storage.openWebUiSessionNotEnded(b, tokenB);
+      check(storage.isOpenWebUiSessionBeingEnded(b, tokenB)).isTrue();
+      storage.openWebUiSessionNotEnded(b, tokenB);
+      check(storage.isOpenWebUiSessionBeingEnded(b, tokenB)).isFalse();
     });
 
     for (final (failing, deleteFails, purged) in [

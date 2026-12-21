@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';

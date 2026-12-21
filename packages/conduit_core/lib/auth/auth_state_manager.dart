@@ -5101,6 +5101,7 @@ class AuthStateManager extends _$AuthStateManager {
     // The session this ends, held across every wait below (see
     // [_EndingSession]); with no client, the account's own from storage.
     final ending = _EndingSession(logoutToken);
+    _takeUpUnsavedRenewal(ending, logoutApi?.serverConfig.id);
     final wipedAccountId = _accountLeftByPlainLogout();
     var wipedConfig = logoutApi?.serverConfig;
     // Signing out of every account revokes every browser sign-in session

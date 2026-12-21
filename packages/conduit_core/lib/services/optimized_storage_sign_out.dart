@@ -15,33 +15,39 @@ typedef SignOutSessionResult = ({
 /// Storage's side of signing out of one Open WebUI session
 /// ([OptimizedStorageService.signOutSession]), kept apart from the rest of
 /// the service.
-/// A session a sign-out handed on to be ended at its server: the saved
-/// server it belongs to, known by its accounts and all its routes, and the
-/// session its token names.
-typedef _SessionBeingEnded = ({
-  Set<String> accounts,
-  Set<_Route> routes,
-  String session,
-});
+/// One hand-off of a session a sign-out passed on to be ended at its
+/// server: the saved server it belongs to, known by its accounts and all its
+/// routes, and the session its token names. Each hand-off is its own entry,
+/// settled by its own request alone.
+final class _SessionBeingEnded {
+  _SessionBeingEnded(this.accounts, this.routes, this.session);
 
-/// A route as a session's owner is told by: its address and its client
-/// identity ([OpenWebUiEndpoint.sameSessionOwner]).
-typedef _Route = ({
-  String address,
-  String? certificate,
-  String? key,
-  String? password,
-});
+  final Set<String> accounts;
+  final Set<_Route> routes;
+  final String session;
+
+  /// Its server answered: it stays ended, and only the cap drops it.
+  var answered = false;
+
+  bool isFor(ServerConfig server, String? session) =>
+      this.session == session && accounts.contains(server.id);
+}
+
+/// A route as a session's owner is told by ([OpenWebUiEndpoint.sameSessionOwner]):
+/// its address, and a digest of its client identity, never the key itself.
+typedef _Route = ({String address, String? identity});
 
 /// Sessions being ended, per storage, from the clear that deleted them
-/// until their server answered (they stay ended) or the request failed
-/// ([OpenWebUiSessionsBeingEnded.openWebUiSessionNotEnded]).
+/// until their server answered (they stay ended, up to [_answeredKept]) or
+/// the request failed ([OpenWebUiSessionsBeingEnded.openWebUiSessionNotEnded]).
 final _sessionsBeingEnded = Expando<List<_SessionBeingEnded>>(
   'openwebui-sessions-being-ended',
 );
 
-/// A route as it is compared: the scheme, host, port and path of [url], and
-/// the client identity it presents.
+/// How many answered hand-offs the record keeps; one whose request is still
+/// out is never dropped for room.
+const _answeredKept = 32;
+
 _Route? _routeOf(
   String url, {
   String? certificate,
@@ -50,14 +56,13 @@ _Route? _routeOf(
 }) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null || uri.host.isEmpty) return null;
-  final path = uri.path.endsWith('/')
-      ? uri.path.substring(0, uri.path.length - 1)
-      : uri.path;
   return (
-    address: '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path',
-    certificate: certificate,
-    key: key,
-    password: password,
+    address: openWebUiServerIdentityUrl(url),
+    identity: certificate == null && key == null && password == null
+        ? null
+        : sha256
+              .convert(utf8.encode(jsonEncode([certificate, key, password])))
+              .toString(),
   );
 }
 
@@ -536,26 +541,32 @@ extension _SignOutSession on OptimizedStorageService {
       if (session == null || session == token) continue;
       final serverId = registry.account(config.id)?.serverId;
       final server = serverId == null ? null : registry.server(serverId);
-      record.add((
-        accounts: {
-          config.id,
-          for (final account in registry.accounts)
-            if (serverId != null && account.serverId == serverId) account.id,
-        },
-        routes: {
-          ?_routeOfConfig(config),
-          for (final endpoint in server?.endpoints ?? const [])
-            ?_routeOf(
-              endpoint.url,
-              certificate: endpoint.mtlsCertificateChainPem,
-              key: endpoint.mtlsPrivateKeyPem,
-              password: endpoint.mtlsPrivateKeyPassword,
-            ),
-        },
-        session: session,
-      ));
+      record.add(
+        _SessionBeingEnded(
+          {
+            config.id,
+            for (final account in registry.accounts)
+              if (serverId != null && account.serverId == serverId) account.id,
+          },
+          {
+            ?_routeOfConfig(config),
+            for (final endpoint in server?.endpoints ?? const [])
+              ?_routeOf(
+                endpoint.url,
+                certificate: endpoint.mtlsCertificateChainPem,
+                key: endpoint.mtlsPrivateKeyPem,
+                password: endpoint.mtlsPrivateKeyPassword,
+              ),
+          },
+          session,
+        ),
+      );
     }
-    if (record.length > 32) record.removeRange(0, record.length - 32);
+    for (var over = record.length - _answeredKept; over > 0; over--) {
+      final oldest = record.indexWhere((it) => it.answered);
+      if (oldest < 0) break;
+      record.removeAt(oldest);
+    }
   }
 
   /// [vaultedSessions]' read, under both locks: each account's vaulted
@@ -732,13 +743,25 @@ extension OpenWebUiSessionsBeingEnded on OptimizedStorageService {
         false;
   }
 
-  /// [token]'s session, which [config]'s server did not end (its request
-  /// failed): still live there, it is no longer refused.
+  /// [token]'s session, which [config]'s server did not end (one request
+  /// for it failed): that hand-off goes, and once none is left the session,
+  /// still live there, is no longer refused.
   void openWebUiSessionNotEnded(ServerConfig config, String token) {
-    final session = openWebUiSessionKey(token);
-    _sessionsBeingEnded[this]?.removeWhere(
-      (it) => it.session == session && it.accounts.contains(config.id),
+    final record = _sessionsBeingEnded[this];
+    final at = record?.indexWhere(
+      (it) => !it.answered && it.isFor(config, openWebUiSessionKey(token)),
     );
+    if (at != null && at >= 0) record!.removeAt(at);
+  }
+
+  /// [token]'s session, which [config]'s server ended (one request for it
+  /// was answered): that hand-off stays, as ended.
+  void openWebUiSessionEnded(ServerConfig config, String token) {
+    final record = _sessionsBeingEnded[this];
+    final at = record?.indexWhere(
+      (it) => !it.answered && it.isFor(config, openWebUiSessionKey(token)),
+    );
+    if (at != null && at >= 0) record![at].answered = true;
   }
 }
 

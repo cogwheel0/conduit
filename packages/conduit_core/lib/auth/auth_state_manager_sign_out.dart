@@ -5,6 +5,15 @@ part of 'auth_state_manager.dart';
 /// whether the server answers or not.
 const _signOutServerLimit = Duration(seconds: 5);
 
+/// How long a request ending another account's session, which nobody waits
+/// on, may run in all. Past the client's own connect and receive timeouts
+/// (30 s each), one still open is having its answer read: Open WebUI ends
+/// the session before it answers. Cut off there, it counts as failed, and
+/// its session is no longer refused: the server already refuses its token
+/// if it ended it, and keeping it refused would refuse it for the process's
+/// life.
+const _handedOnSignOutLimit = Duration(seconds: 90);
+
 /// The session a sign-out or a wipe ends, held across its waits rather
 /// than a token read once: each decision after a wait reads its newest
 /// token then. A later token of it (Open WebUI 0.14.2 renews a session's
@@ -152,9 +161,7 @@ extension _SignOut on AuthStateManager {
     }
     // A renewal of the session this waited for was answered but not saved:
     // its token is the one the server still accepts, perhaps the only one.
-    final unsaved = _takeUnsavedRenewal(accountId ?? serverConfig?.id);
-    ending.observeLater(unsaved);
-    if (ending.newest == unsaved) _rememberRemotelyRevokedToken(unsaved);
+    _takeUpUnsavedRenewal(ending, accountId ?? serverConfig?.id);
     // As a sign-out always has: a sign-in begun meanwhile is given a moment
     // to commit (bounded), so the hold below yields to it instead of clearing
     // what it has staged.
@@ -441,17 +448,20 @@ extension _SignOut on AuthStateManager {
 
   /// Ends [sessions], other accounts' a sign-out's clear deleted, each on
   /// its own server. One whose request failed is still live there, and no
-  /// longer refused. Nobody waits on these, so each request is waited for
-  /// until it settles (the client's own timeouts bound it), not cut off at
-  /// [_signOutServerLimit]: one still running may yet end its session, and
-  /// a sign-in must not take it up meanwhile.
+  /// longer refused. Nobody waits on these, so each request runs up to
+  /// [_handedOnSignOutLimit], not [_signOutServerLimit]: one still running
+  /// may yet end its session, and a sign-in must not take it up meanwhile.
   Future<void> _endOtherSessions(
     OptimizedStorageService storage,
     List<({ServerConfig config, String token})> sessions,
   ) => Future.wait([
     for (final (:config, :token) in sessions)
       _endHandedOnSession(config, token).then((ended) {
-        if (!ended) storage.openWebUiSessionNotEnded(config, token);
+        if (ended) {
+          storage.openWebUiSessionEnded(config, token);
+        } else {
+          storage.openWebUiSessionNotEnded(config, token);
+        }
       }),
   ]);
 
@@ -464,7 +474,13 @@ extension _SignOut on AuthStateManager {
       );
       try {
         api.updateAuthToken(token);
-        await api.logout();
+        await api.logout().timeout(
+          _handedOnSignOutLimit,
+          onTimeout: () {
+            api.closeNow();
+            throw TimeoutException('sign-out', _handedOnSignOutLimit);
+          },
+        );
         return true;
       } finally {
         api.dispose();

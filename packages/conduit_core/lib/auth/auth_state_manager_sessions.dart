@@ -25,6 +25,14 @@ final _unsavedRenewals = Expando<Map<String, String>>(
   'openwebui-session-unsaved-renewals',
 );
 
+/// The session each account's last sign-out or wipe ended, by a token of
+/// it, once past taking up its unsaved renewal: a renewal of that session
+/// answered later (after the hold's limit) ends it at once, as nothing else
+/// will.
+final _sessionsSignedOut = Expando<Map<String, String>>(
+  'openwebui-sessions-signed-out',
+);
+
 /// The web sign-in waiting for its callback, at most one.
 final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in',
@@ -173,8 +181,17 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       return committed;
     } finally {
       final unsaved = _unsavedRenewals[this] ??= {};
+      final signedOut = _sessionsSignedOut[this] ??= {};
       if (committed) {
         unsaved.remove(accountId);
+      } else if (sameOpenWebUiSession(signedOut[accountId], renewal.token)) {
+        signedOut.remove(accountId);
+        unawaited(
+          _endSignedOutSessionAtServer(
+            config: api.serverConfig,
+            token: renewal.token,
+          ),
+        );
       } else {
         unsaved[accountId] = renewal.token;
       }
@@ -182,10 +199,20 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
   }
 
-  /// [accountId]'s renewal the server answered and this app did not save,
-  /// taken once: the newest token of its session, or null.
-  String? _takeUnsavedRenewal(String? accountId) =>
-      accountId == null ? null : _unsavedRenewals[this]?.remove(accountId);
+  /// Takes [accountId]'s renewal the server answered and this app did not
+  /// save into [ending], the session a sign-out or wipe of it ends, when it
+  /// is a later token of that session. A renewal of it answered from now on
+  /// ends it itself.
+  void _takeUpUnsavedRenewal(_EndingSession ending, String? accountId) {
+    if (accountId == null) return;
+    final unsaved = _unsavedRenewals[this]?.remove(accountId);
+    ending.observeLater(unsaved);
+    if (unsaved != null && ending.newest == unsaved) {
+      _rememberRemotelyRevokedToken(unsaved);
+    }
+    final ended = ending.newest;
+    if (ended != null) (_sessionsSignedOut[this] ??= {})[accountId] = ended;
+  }
 
   /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
   /// it waits on is followed by a check that nothing began meanwhile.
