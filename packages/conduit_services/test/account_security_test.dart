@@ -516,16 +516,17 @@ void main() {
           .deepEquals(made);
     });
 
-    test('while the session ends, a sign-in begun, or another account and '
-        'back, takes over: the codes never replace its step, and the call '
-        'says they may have been made', () async {
+    test('while the session ends, a sign-in begun (a web sign-in too), or '
+        'another account and back, takes over: the codes never replace its '
+        'step, and the call says they may have been made', () async {
       Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
         await container.read(activeServerProvider.future);
       }
 
-      for (final signIn in [true, false]) {
+      for (final kind in ['password', 'web', 'switch']) {
+        final signIn = kind == 'password';
         owui.answer('POST', path, 200, {'recovery_codes': made});
         manager
           ..signBackIn()
@@ -538,6 +539,12 @@ void main() {
             const PasswordLogin(username: 'robin', password: 'tide-tables'),
           );
           check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
+        } else if (kind == 'web') {
+          try {
+            await auth.beginWebSignIn(const WebSignInStart());
+          } on RpcError {
+            // Whether the server has one to give or not, it took over.
+          }
         } else {
           switchAccount();
           await container.read(activeServerProvider.future);
@@ -552,7 +559,7 @@ void main() {
         );
         final shown = await auth.status();
         check(
-          because: 'sign-in $signIn',
+          because: kind,
           shown.twoStep?.stage,
         ).equals(signIn ? TwoStepStage.verify : null);
         check(shown.twoStep?.recoveryCodes ?? const <String>[]).isEmpty();

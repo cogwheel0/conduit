@@ -71,6 +71,18 @@ void main() {
       expect(redactSecrets('GET /x?token=abc&page=2'), contains('page=2'));
     });
 
+    // A callback in JSON text: an escaped quote inside the value is part of
+    // it, and the JSON stays readable.
+    test('scrubs a callback\'s code and state in JSON whole', () {
+      final text = jsonEncode({
+        'last': 'http://127.0.0.1:50123/?code=c&state=made-up"tail',
+      });
+      final scrubbed = redactSecrets(text);
+      expect(scrubbed, isNot(contains('made-up')));
+      expect(scrubbed, isNot(contains('tail')));
+      expect(jsonDecode(scrubbed), isA<Map<String, dynamic>>());
+    });
+
     test('leaves ordinary text alone', () {
       const text = 'hasToken: true; 3 servers; basic auth enabled; tokens 12';
       expect(redactSecrets(text), text);

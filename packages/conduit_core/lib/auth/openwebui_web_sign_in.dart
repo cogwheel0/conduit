@@ -99,9 +99,10 @@ String? _webHost(String host) {
 
 bool _isLoopback(String host, List<int>? ipv4) {
   if (ipv4 != null) return _isLoopbackIpv4(ipv4);
-  // A host that ends in a number and is still no address: a web view
-  // refuses it, and nothing here loads it.
-  if (_endsInNumber(host)) return true;
+  // A name that ends in a number and is still no address: a web view
+  // refuses it, and nothing here loads it. (An IPv6 address may end in an
+  // IPv4 one, and is read below.)
+  if (!host.contains(':') && _endsInNumber(host)) return true;
   if (host.contains(':')) {
     final List<int> bytes;
     try {

@@ -259,6 +259,22 @@ void main() {
     check(server.liveSessionNames('user-a')).isEmpty();
   });
 
+  test('a sign-in begun for an account not in use is refused before the '
+      'server is asked, as its callback would be', () async {
+    final process = await started();
+    await failsWith(
+      process.auth.beginOpenWebUiWebSignIn(accountId: other.id),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(server.webSignIns).isEmpty();
+
+    final begun = await process.auth.beginOpenWebUiWebSignIn(
+      accountId: account.id,
+    );
+    final callback = server.approve(requestOf(begun.approvalUrl), email);
+    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
+  });
+
   test('another account in use when the callback comes: the sign-in is '
       'not for it, and the server is not asked', () async {
     final process = await started();
@@ -272,6 +288,33 @@ void main() {
     );
 
     check(exchanges()).isEmpty();
+  });
+
+  test('a page approved as someone other than the user the account was '
+      'proved to be signs nobody in; an account not yet proved takes its '
+      'first user', () async {
+    server.users['b@example.test'] = (
+      id: 'user-b',
+      password: 'invented-password-b',
+    );
+    final process = await started();
+    await device.storage.bindAccountUser(account.id, 'user-a');
+
+    var begun = await process.auth.beginOpenWebUiWebSignIn();
+    var callback = server.approve(
+      requestOf(begun.approvalUrl),
+      'b@example.test',
+    );
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(callback),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(process.current.token).isNull();
+    check((await device.secure.readAll())['auth_token_v2']).isNull();
+
+    begun = await process.auth.beginOpenWebUiWebSignIn();
+    callback = server.approve(requestOf(begun.approvalUrl), email);
+    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
   });
 
   test('a sign-in of another kind that finished while the window waited '
@@ -430,6 +473,34 @@ void main() {
 
       check(await completing).isFalse();
       check(process.current.token).equals(left);
+    });
+  }
+
+  for (final cancel in [true, false]) {
+    test('${cancel ? 'its window closed' : 'another sign-in begun'} while '
+        'the code is being exchanged: the exchange that lands after commits '
+        'nothing', () async {
+      final process = await started();
+      final begun = await process.auth.beginOpenWebUiWebSignIn();
+      final callback = server.approve(requestOf(begun.approvalUrl), email);
+      final held = Completer<void>();
+      server
+        ..holdExchanges = held
+        ..exchangeAsked = Completer<void>();
+      final completing = process.auth.completeOpenWebUiWebSignIn(callback);
+      await server.exchangeAsked.future;
+      if (cancel) {
+        process.auth.cancelOpenWebUiWebSignIn(
+          callbackPrefix: begun.callbackPrefix,
+        );
+      } else {
+        await process.auth.beginOpenWebUiWebSignIn();
+      }
+      held.complete();
+
+      await failsWith(completing, OpenWebUiWebSignInFailure.superseded);
+      check(process.current.token).isNull();
+      check((await device.secure.readAll())['auth_token_v2']).isNull();
     });
   }
 

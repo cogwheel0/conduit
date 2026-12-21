@@ -23,6 +23,13 @@ final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in',
 );
 
+/// The web sign-in whose callback came, while its code is exchanged and its
+/// session committed: no second callback finds it, but a cancel or a newer
+/// begin still ends it.
+final _completingWebSignIns = Expando<OpenWebUiWebSignInRequest>(
+  'openwebui-web-sign-in-completing',
+);
+
 /// [error], a refused web sign-in request or exchange, as its failure, or
 /// null for one a later try may answer (no answer, 5xx, 429).
 OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
@@ -304,7 +311,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     );
     // Waiting from now, before anything is awaited: a cancel, a newer
     // begin, or another operation ending it meanwhile is seen after each
-    // wait, and this one is never published over it.
+    // wait, and this one is never published over it. It ends the one it
+    // replaces, the one whose code is being exchanged included.
+    _webSignIns[this]?.ended = true;
+    _completingWebSignIns[this]?.ended = true;
     _webSignIns[this] = request;
     bool owned() => identical(_webSignIns[this], request) && !request.ended;
     void stillOwned() {
@@ -317,11 +327,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
-      final id = accountId ?? await storage.getEffectiveActiveServerId();
+      // Only the account in use signs in here, as its callback must be.
+      final active = await storage.getEffectiveActiveServerId();
+      final id = accountId ?? active;
       final configs = await storage.getServerConfigsStrict();
       stillOwned();
       final config = configs.where((c) => c.id == id).firstOrNull;
-      if (config == null) {
+      if (config == null || id != active) {
         throw const OpenWebUiWebSignInException(
           OpenWebUiWebSignInFailure.superseded,
         );
@@ -378,9 +390,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// [callbackPrefix] (any when null): a later callback is ignored. A window
   /// closed late never ends the sign-in begun after it.
   void cancelOpenWebUiWebSignIn({String? callbackPrefix}) {
-    final request = _webSignIns[this];
-    if (callbackPrefix == null || request?.callbackPrefix == callbackPrefix) {
-      _webSignIns[this] = null;
+    for (final slot in [_webSignIns, _completingWebSignIns]) {
+      final request = slot[this];
+      if (request != null &&
+          (callbackPrefix == null || request.callbackPrefix == callbackPrefix)) {
+        request.ended = true;
+        slot[this] = null;
+      }
     }
   }
 
@@ -409,6 +425,22 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       );
     }
     _webSignIns[this] = null;
+    _completingWebSignIns[this] = request;
+    try {
+      return await _completeClaimedWebSignIn(request, callbackUrl);
+    } finally {
+      if (identical(_completingWebSignIns[this], request)) {
+        _completingWebSignIns[this] = null;
+      }
+    }
+  }
+
+  Future<bool> _completeClaimedWebSignIn(
+    OpenWebUiWebSignInRequest request,
+    String callbackUrl,
+  ) async {
+    final sessionId = request.sessionId!;
+    final begunOn = request.server!;
     final code = request.codeFrom(callbackUrl);
     if (request.expired) {
       throw const OpenWebUiWebSignInException(
@@ -436,6 +468,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // the wipe begun meanwhile supersedes it, and the token it replaces is
     // kept from renewal until it finishes.
     final attemptRevision = _beginAuthAttempt(replacing: true);
+    // Superseded by another sign-in, or ended by a cancel or a newer begin.
+    bool stale() => _authAttemptSuperseded(attemptRevision) || request.ended;
     Never superseded() {
       _resolveAbortedAuthAttempt(attemptRevision);
       throw const OpenWebUiWebSignInException(
@@ -457,11 +491,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         validatedConfig: api.serverConfig,
         requireActive: true,
       );
-      if (stillBegunOn == null ||
-          clientOn == null ||
-          _authAttemptSuperseded(attemptRevision)) {
-        superseded();
-      }
+      if (stillBegunOn == null || clientOn == null || stale()) superseded();
       final Map<String, dynamic> answer;
       try {
         answer = await api.exchangeWebSignIn(
@@ -476,7 +506,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         if (failure == null) rethrow;
         throw OpenWebUiWebSignInException(failure);
       }
-      if (_authAttemptSuperseded(attemptRevision)) superseded();
+      if (stale()) superseded();
       final renewal = openWebUiRenewalFrom(answer);
       if (renewal == null) {
         _resolveAbortedAuthAttempt(attemptRevision);
@@ -486,22 +516,28 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
       final user = await _validateIssuedToken(api, renewal.token);
-      if (user.id != renewal.session.userId) superseded();
+      // Approved as someone other than the account was proved to be: not
+      // this account's sign-in, as a renewal of its session would refuse.
+      final provedUserId = (await storage.getOpenWebUiRegistryStrict())
+          .account(begunOn.id)
+          ?.userId;
+      if (user.id != renewal.session.userId ||
+          (provedUserId != null && user.id != provedUserId)) {
+        superseded();
+      }
       final ownership = await _captureLoginServerOwnership(
         storage,
         api,
         requireActive: true,
       );
-      if (_authAttemptSuperseded(attemptRevision)) {
-        _resolveAbortedAuthAttempt(attemptRevision);
-        return false;
-      }
+      if (stale()) superseded();
       final committed = await _commitValidatedExistingServerSession(
         storage: storage,
         ownership: ownership,
         token: renewal.token,
         user: user,
         attemptRevision: attemptRevision,
+        canCommit: () => !request.ended,
         rememberedCredentials: renewal.session.credentials(
           serverId: ownership.serverConfig.id,
           username: user.email,

@@ -783,7 +783,14 @@ final class AuthService {
   /// its state and PKCE verifier; the window gets the page to show and the
   /// callback to catch.
   Future<WebSignInStarted> beginWebSignIn(WebSignInStart params) async {
-    _settingsCodes = null;
+    // A sign-in the user began owns what comes next: a Settings change
+    // still out ends nothing, and its codes go. The core keeps any two-step
+    // challenge, which the snapshot still shows.
+    _owner++;
+    if (_settingsCodes != null) {
+      _settingsCodes = null;
+      _announce();
+    }
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: params.account,
