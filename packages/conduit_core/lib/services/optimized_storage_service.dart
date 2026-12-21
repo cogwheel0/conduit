@@ -37,6 +37,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 export 'optimized_storage_exceptions.dart';
 
 part 'optimized_storage_account_facts.dart';
+part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
 
 typedef OptimizedStorageDatabaseResolver =

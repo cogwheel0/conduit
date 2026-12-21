@@ -145,6 +145,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   @override
   void initState() {
     super.initState();
+    // A sign-in window still closing wipes nothing of this page's.
+    WebViewCookieHelper.claimSignInStore();
     // Defer initialization to after first frame to ensure context is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initializeWebView();
