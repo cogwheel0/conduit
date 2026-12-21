@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart'
+    show openWebUiAccountUserBindProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -30,9 +33,25 @@ void main() {
   late AuthService auth;
   late String account;
 
+  /// Each account whose signed-in user storage has bound.
+  final bound = StreamController<String>.broadcast();
+
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('pasted-token-notice');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        // The real binding, told to the test as each one finishes.
+        openWebUiAccountUserBindProvider.overrideWith(
+          (ref) => (accountId, userId) async {
+            await ref
+                .read(optimizedStorageServiceProvider)
+                .bindAccountUser(accountId, userId);
+            bound.add(accountId);
+          },
+        ),
+      ],
+    );
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'robin@example.com': (id: 'user-robin', name: 'Robin', password: 'pw'),
@@ -43,6 +62,7 @@ void main() {
   });
 
   tearDownAll(() async {
+    await bound.close();
     accounts.dispose();
     await owui.close();
     await runtime.dispose();
@@ -167,6 +187,10 @@ void main() {
     // deletes the saved sign-in.
     await auth.silentLogin();
     check(await savedSignIn()).isNull();
+    // The Mac's order: `auth.status` first, while the version on record is
+    // still 0.14.1, then `servers.status`, which hears 0.14.2; the Mac then
+    // reads `auth.status` again.
+    check((await auth.status()).notice).isNull();
     await serverChecked();
     final status = await auth.status();
     check(status.isAuthenticated).isFalse();
@@ -181,16 +205,17 @@ void main() {
     check((await auth.status()).notice).equals('pastedTokenRetired');
 
     // Signed in again another way: the fact goes with that sign-in.
+    final boundAgain = bound.stream.firstWhere((id) => id == tokenAccount);
     final signedIn = await auth.loginWithPassword(
       const PasswordLogin(username: 'robin@example.com', password: 'pw'),
     );
     check(signedIn.isAuthenticated).isTrue();
-    final storage = runtime.container.read(optimizedStorageServiceProvider);
-    for (var i = 0; i < 100; i++) {
-      if (!await storage.lastSignedInWithPastedToken(tokenAccount)) break;
-      await pumpEventQueue();
-    }
-    check(await storage.lastSignedInWithPastedToken(tokenAccount)).isFalse();
+    await boundAgain;
+    check(
+      await runtime.container
+          .read(optimizedStorageServiceProvider)
+          .lastSignedInWithPastedToken(tokenAccount),
+    ).isFalse();
   });
 
   test('a pasted token the server stops taking while signed in: the retry '
