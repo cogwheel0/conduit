@@ -60,6 +60,10 @@ void main() {
         '{"passphrase": "made up words here"}': 'up words here',
         r'{"secret": "made-\"up\"-value"}': 'up',
         "{'token': 'made-up single'}": 'single',
+        'caught http://127.0.0.1:50123/?code=made-up-code&state=s':
+            'made-up-code',
+        'caught http://127.0.0.1:50123?state=made-up-state&code=c':
+            'made-up-state',
       };
       cases.forEach((input, secret) {
         expect(redactSecrets(input), isNot(contains(secret)), reason: input);
@@ -67,9 +71,23 @@ void main() {
       expect(redactSecrets('GET /x?token=abc&page=2'), contains('page=2'));
     });
 
+    // A callback in JSON text: an escaped quote inside the value is part of
+    // it, and the JSON stays readable.
+    test('scrubs a callback\'s code and state in JSON whole', () {
+      final text = jsonEncode({
+        'last': 'http://127.0.0.1:50123/?code=c&state=made-up"tail',
+      });
+      final scrubbed = redactSecrets(text);
+      expect(scrubbed, isNot(contains('made-up')));
+      expect(scrubbed, isNot(contains('tail')));
+      expect(jsonDecode(scrubbed), isA<Map<String, dynamic>>());
+    });
+
     test('leaves ordinary text alone', () {
       const text = 'hasToken: true; 3 servers; basic auth enabled; tokens 12';
       expect(redactSecrets(text), text);
+      const error = '{"code":"auth.signInFailed","args":{"reason":"expired"}}';
+      expect(redactSecrets(error), error);
     });
 
     test('scrubs secrets known by value', () {

@@ -474,6 +474,14 @@ class RpcSession {
       (p) => _requireAuth().completeExternal(p),
     );
     _on(
+      ConduitMethodSpecs.authBeginWebSignIn,
+      (p) => _requireAuth().beginWebSignIn(p),
+    );
+    _on(
+      ConduitMethodSpecs.authCompleteWebSignIn,
+      (p) => _requireAuth().completeWebSignIn(p),
+    );
+    _on(
       ConduitMethodSpecs.authHasSavedCredentials,
       (_) async => SavedCredentialsResult(
         hasSavedCredentials: await _requireAuth().hasSavedCredentials(),

@@ -33,6 +33,7 @@ import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -43,7 +44,6 @@ import 'package:conduit_core/auth/auth_cache_manager.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
-
 import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -429,6 +429,7 @@ class AuthStateManager extends _$AuthStateManager {
   int _beginAuthAttempt({bool keepTwoStep = false, bool replacing = false}) {
     // Any newer attempt, a sign-out included, ends a pending second step.
     if (!keepTwoStep) _dropPendingTwoStep();
+    if (replacing) _endPendingWebSignIn();
     _authAttemptSafetyEpoch = _sessionSafetyEpoch;
     final revision = ++_authAttemptRevision;
     _replacingAttempt = replacing ? revision : null;
@@ -2376,17 +2377,6 @@ class AuthStateManager extends _$AuthStateManager {
     }
     await _sweepSessionRequests();
     ref.read(openWebUiAccountSummariesProvider.notifier).reload();
-  }
-
-  /// Starts an account boundary: auth tokenless and loading, the storage
-  /// barrier told, before anything durable changes.
-  int _enterAccountBoundary() {
-    final attemptRevision = _beginAuthAttempt();
-    _lastTransactionalSessionRevision = null;
-    _cacheManager.clearAuthCache();
-    _publishTokenlessAuthRejection(status: AuthStatus.loading, isLoading: true);
-    _accountStorageIsolation.beginAccountSwitch();
-    return attemptRevision;
   }
 
   /// The storage barrier for account changes. It follows this notifier, so

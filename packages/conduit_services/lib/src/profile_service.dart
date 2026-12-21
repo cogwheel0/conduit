@@ -591,7 +591,8 @@ final class ProfileService {
       switch (error.failure) {
         // A session that cannot manage two-step verification (one signed
         // in with an API key): nothing to show.
-        case OpenWebUiAccountSecurityFailure.refused:
+        case OpenWebUiAccountSecurityFailure.refused ||
+            OpenWebUiAccountSecurityFailure.signInTooOld:
           break;
         case OpenWebUiAccountSecurityFailure.sessionExpired:
           throw await _accountError(error.failure, api);
@@ -1175,6 +1176,8 @@ final class ProfileService {
           code: ConduitErrorCodes.unsupported,
           debugMessage: 'the server refused the request',
         );
+      case OpenWebUiAccountSecurityFailure.signInTooOld:
+        return const RpcError(code: ConduitErrorCodes.signInTooOld);
       case OpenWebUiAccountSecurityFailure.sessionExpired:
         try {
           await api.getCurrentUser();

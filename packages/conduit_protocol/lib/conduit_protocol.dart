@@ -66,6 +66,7 @@ export 'src/settings.dart';
 export 'src/settings_pages.dart';
 export 'src/shared_links.dart';
 export 'src/spec_types.dart';
+export 'src/event_specs.dart';
 export 'src/specs.dart';
 export 'src/turns.dart';
 export 'src/valves.dart';

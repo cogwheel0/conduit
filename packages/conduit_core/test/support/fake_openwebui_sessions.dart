@@ -10,6 +10,9 @@
 ///   other spend of an earlier one revokes the session.
 /// - Every request checks that the token's session is live and its time is
 ///   not up, on [clock].
+/// - A web sign-in (`/sessions/requests`, then the approval page, then
+///   `/sessions/exchange`): [approve] stands for the page, answering the
+///   callback the server sends the web view to.
 /// - [version] `0.14.1` signs in with a token that names no session, and
 ///   knows no session routes.
 library;
@@ -19,6 +22,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 final class FakeOpenWebUiSessions implements HttpClientAdapter {
@@ -91,6 +95,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   final signOuts =
       <({String host, String? bearer, String? session, String? cookie})>[];
 
+  /// The `Cookie` header each web sign-in request came with.
+  final webSignInCookies = <String?>[];
+
   /// While set, a password or LDAP sign-in waits for it; [signInAsked]
   /// completes when one does (replace it to wait for the next).
   Completer<void>? holdSignIns;
@@ -107,6 +114,25 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   var twoStepCode = '123456';
   final twoStepCodes = <String>[];
 
+  /// While set, `POST /sessions` wants a sign-in from the last few minutes
+  /// and has none (403 `reauthentication_required`).
+  var signInTooOld = false;
+
+  /// While set, a web sign-in request (`/sessions/requests`) waits for it;
+  /// [webSignInRequestAsked] completes when one does (replace it for the
+  /// next).
+  Completer<void>? holdWebSignInRequests;
+  var webSignInRequestAsked = Completer<void>();
+
+  /// While set, an exchange waits for it; [exchangeAsked] completes when one
+  /// does. [exchangeHosts]: the server each exchange was sent to.
+  Completer<void>? holdExchanges;
+  var exchangeAsked = Completer<void>();
+  final exchangeHosts = <String>[];
+
+  /// Web sign-in requests, by id, as `/sessions/requests` took them.
+  final webSignIns = <String, Map<String, dynamic>>{};
+
   var _expiredUpTo = 0;
 
   /// Every access token issued so far has run out of time, as 15 minutes
@@ -121,6 +147,27 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
     for (final s in _sessions.values)
       if (s.userId == userId && !s.revoked) s.name,
   ];
+
+  /// The approval page's answer when the user of [email] approves request
+  /// [requestId]: the callback the server sends the web view to
+  /// (`authorize`), with a code that lasts 60 seconds.
+  String approve(String requestId, String email) {
+    final request = webSignIns[requestId]!;
+    final userId = users[email]!.id;
+    final code = _token({
+      'typ': 'session_code',
+      'id': userId,
+      'sid': requestId,
+      'exp': _now() + 60,
+      'jti': 'code-${++_counter}',
+    });
+    request['user_id'] = userId;
+    request['code'] = code;
+    final callback = Uri.parse(request['redirect_uri'] as String);
+    return callback
+        .replace(queryParameters: {'code': code, 'state': request['state']})
+        .toString();
+  }
 
   bool sessionLive(String sessionId) =>
       _sessions[sessionId]?.revoked == false;
@@ -144,6 +191,16 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
     if (options.method == 'GET' && path == '/api/v1/auths/') {
       if (!userCheckAsked.isCompleted) userCheckAsked.complete();
       await holdUserChecks?.future;
+    }
+    if (path == '/api/v1/auths/sessions/requests') {
+      webSignInCookies.add(options.headers['Cookie'] as String?);
+      if (!webSignInRequestAsked.isCompleted) webSignInRequestAsked.complete();
+      await holdWebSignInRequests?.future;
+    }
+    if (path == '/api/v1/auths/sessions/exchange') {
+      exchangeHosts.add(options.uri.host);
+      if (!exchangeAsked.isCompleted) exchangeAsked.complete();
+      await holdExchanges?.future;
     }
     if (path == '/api/v1/auths/signin' || path == '/api/v1/auths/ldap') {
       signInCookies.add(options.headers['Cookie'] as String?);
@@ -212,8 +269,19 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
       case ('POST', '/api/v1/auths/sessions') when native:
         final userId = _authorized(bearer);
         if (userId == null) return _refused(bearer);
+        if (signInTooOld) return _detail(403, 'reauthentication_required');
         final session = _start(userId, body['name'] as String);
         return _json(_credentials(session));
+      case ('POST', '/api/v1/auths/sessions/requests') when native:
+        if (!bearerSessions) {
+          return _detail(403, 'Bearer sessions are disabled.');
+        }
+        return _webSignInRequest(body);
+      case ('POST', '/api/v1/auths/sessions/exchange') when native:
+        if (!bearerSessions) {
+          return _detail(403, 'Bearer sessions are disabled.');
+        }
+        return _exchange(body);
       case ('POST', '/api/v1/auths/sessions/refresh') when native:
         if (!refreshAsked.isCompleted) refreshAsked.complete();
         await holdRefresh?.future;
@@ -247,12 +315,75 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
                 'expires_in': 300,
               })
             : _detail(401, 'Invalid or already used code.');
+      case (_, final p)
+          when !native && p.startsWith('/api/v1/auths/sessions'):
+        return _detail(404, 'Not Found');
       default:
         // Any other route: answered for a live session, refused otherwise.
         return _authorized(bearer) == null
             ? _refused(bearer)
             : _json({'ok': true});
     }
+  }
+
+  ResponseBody _webSignInRequest(Map<String, dynamic> body) {
+    final redirect = Uri.tryParse('${body['redirect_uri']}');
+    final state = '${body['state']}';
+    final challenge = '${body['code_challenge']}';
+    final urlSafe = RegExp(r'^[A-Za-z0-9_-]+$');
+    if (redirect == null ||
+        redirect.scheme != 'http' ||
+        redirect.host != '127.0.0.1' ||
+        !redirect.hasPort ||
+        redirect.userInfo.isNotEmpty ||
+        redirect.hasQuery ||
+        redirect.hasFragment ||
+        state.length < 32 ||
+        state.length > 256 ||
+        !urlSafe.hasMatch(state) ||
+        challenge.length != 43 ||
+        !urlSafe.hasMatch(challenge)) {
+      return _detail(422, 'A loopback callback is required');
+    }
+    final id = 'request-${++_counter}';
+    webSignIns[id] = {
+      'name': body['name'],
+      'redirect_uri': body['redirect_uri'],
+      'state': state,
+      'code_challenge': challenge,
+      'expires_at': _now() + 600,
+    };
+    return _json({'session_id': id});
+  }
+
+  ResponseBody _exchange(Map<String, dynamic> body) {
+    final request = webSignIns[body['session_id']];
+    final code = body['code'] as String?;
+    final claims = _claims(code);
+    final verifier = '${body['code_verifier']}';
+    final challenge = base64Url
+        .encode(sha256.convert(ascii.encode(verifier)).bytes)
+        .replaceAll('=', '');
+    if (request == null ||
+        claims?['typ'] != 'session_code' ||
+        claims?['sid'] != body['session_id'] ||
+        (claims?['exp'] as int? ?? 0) <= _now() ||
+        request['consumed'] == true ||
+        (request['expires_at'] as int) <= _now() ||
+        request['code'] != code ||
+        request['redirect_uri'] != body['redirect_uri'] ||
+        request['code_challenge'] != challenge) {
+      return _detail(401, 'Invalid or expired login code.');
+    }
+    request['consumed'] = true;
+    final session = _Session(
+      id: body['session_id'] as String,
+      userId: request['user_id'] as String,
+      name: request['name'] as String,
+    );
+    session.refreshToken = _refreshToken(session);
+    _sessions[session.id] = session;
+    return _json(_credentials(session));
   }
 
   ResponseBody _refresh(RequestOptions options, Map<String, dynamic> body) {

@@ -326,6 +326,32 @@ void main() {
     });
   });
 
+  test('a web sign-in finishing keeps the token it replaces from renewal '
+      'while it checks its own, and signs in', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final kept = process.current.token!;
+      await process.auth.beginOpenWebUiWebSignIn();
+      final callback = server.approve(server.webSignIns.keys.single, email);
+      server
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      final signingIn = process.auth.completeOpenWebUiWebSignIn(callback);
+      await server.userCheckAsked.future;
+
+      final renewing = process.auth.renewOpenWebUiSession(kept);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(server.refreshes).isEmpty();
+
+      server.holdUserChecks!.complete();
+      check(await renewing).isNull();
+      check(await signingIn).isTrue();
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(sameOpenWebUiSession(process.current.token!, kept)).isFalse();
+      check(server.refreshes).isEmpty();
+    });
+  });
+
   test('signing out: a refusal meanwhile renews nothing, and sends no '
       'refresh after', () {
     onFakeTime(() async {

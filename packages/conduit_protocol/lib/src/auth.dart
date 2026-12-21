@@ -151,6 +151,54 @@ abstract class ExternalAuthCompletion with _$ExternalAuthCompletion {
       _$ExternalAuthCompletionFromJson(json);
 }
 
+/// Params for `auth.beginWebSignIn`: which account signs in, the one in
+/// use when absent, and the identity provider to sign in with at once,
+/// when the server offers several and the user chose one.
+@freezed
+abstract class WebSignInStart with _$WebSignInStart {
+  const factory WebSignInStart({String? account, String? provider}) =
+      _WebSignInStart;
+
+  factory WebSignInStart.fromJson(Map<String, dynamic> json) =>
+      _$WebSignInStartFromJson(json);
+}
+
+/// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
+/// window, and the address whose navigation the window catches and hands to
+/// `auth.completeWebSignIn` instead of loading it. The daemon keeps the
+/// request's secrets; the window never sees them.
+@freezed
+abstract class WebSignInStarted with _$WebSignInStarted {
+  const factory WebSignInStarted({
+    required String approvalUrl,
+
+    /// `http://127.0.0.1:<port>`: a navigation to it, with or without a
+    /// trailing slash, is the callback.
+    required String callbackPrefix,
+  }) = _WebSignInStarted;
+
+  factory WebSignInStarted.fromJson(Map<String, dynamic> json) =>
+      _$WebSignInStartedFromJson(json);
+}
+
+/// Params for `auth.completeWebSignIn`: the navigation the sign-in window
+/// caught, exactly as it was. Its code and state are secret: no description
+/// of it prints them.
+@freezed
+@redactedOutsideDart
+abstract class WebSignInCallback with _$WebSignInCallback {
+  const WebSignInCallback._();
+
+  const factory WebSignInCallback({required String callbackUrl}) =
+      _WebSignInCallback;
+
+  factory WebSignInCallback.fromJson(Map<String, dynamic> json) =>
+      _$WebSignInCallbackFromJson(json);
+
+  @override
+  String toString() => 'WebSignInCallback(<redacted>)';
+}
+
 /// Reply to `auth.hasSavedCredentials`.
 @freezed
 abstract class SavedCredentialsResult with _$SavedCredentialsResult {

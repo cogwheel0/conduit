@@ -179,7 +179,7 @@ String openWebUiSessionNameFor(String operatingSystem, {bool tablet = false}) =>
 
 /// The session [answer] (a `credentials()` answer of Open WebUI 0.14.2)
 /// carries, or null when it carries none.
-OpenWebUiRenewal? _renewalFrom(Map<String, dynamic> answer) {
+OpenWebUiRenewal? openWebUiRenewalFrom(Map<String, dynamic> answer) {
   final token = answer['token'];
   final refresh = answer['refresh_token'];
   final session = answer['session_id'];
@@ -215,7 +215,7 @@ Future<OpenWebUiRenewal?> openOpenWebUiNativeSession(
   bool endSignInSession = false,
 }) async {
   if (openWebUiSessionKey(signInToken) == signInToken) return null;
-  final opened = _renewalFrom(
+  final opened = openWebUiRenewalFrom(
     await api.createAuthSession(name: name, signInToken: signInToken),
   );
   if (opened == null) {
@@ -499,7 +499,7 @@ class OpenWebUiSessionRenewer {
       } catch (_) {}
       throw ended;
     }
-    final renewal = _renewalFrom(answer);
+    final renewal = openWebUiRenewalFrom(answer);
     if (renewal == null || renewal.session.userId != session.userId) {
       throw StateError('Open WebUI answered a refresh without the session');
     }

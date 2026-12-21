@@ -86,6 +86,10 @@ enum OpenWebUiAccountSecurityFailure {
   /// The session itself was refused (401): not a matter of permission.
   sessionExpired,
 
+  /// The server wants a sign-in from the last few minutes for this change
+  /// (403 `reauthentication_required`, Open WebUI 0.14.2 and later).
+  signInTooOld,
+
   /// A change whose outcome is not known ([OpenWebUiChangeOutcome.unknown]):
   /// read the state again; never retry by itself.
   outcomeUnknown,
@@ -108,8 +112,12 @@ class OpenWebUiAccountSecurityException implements Exception {
 OpenWebUiAccountSecurityFailure classifyOpenWebUiAccountSecurityError(
   int? statusCode, {
   required bool changes,
+  Object? detail,
 }) {
   if (statusCode == 401) return OpenWebUiAccountSecurityFailure.sessionExpired;
+  if (statusCode == 403 && detail == 'reauthentication_required') {
+    return OpenWebUiAccountSecurityFailure.signInTooOld;
+  }
   if (changes) {
     return switch (openWebUiChangeOutcome(statusCode)) {
       OpenWebUiChangeOutcome.refused => OpenWebUiAccountSecurityFailure.refused,

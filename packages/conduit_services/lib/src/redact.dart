@@ -59,6 +59,16 @@ _rules = <(RegExp, String Function(Match))>[
     ),
     (m) => '${m[1]}${m[2]}$_hidden',
   ),
+  // A sign-in callback's code and state, as query parameters: an error code
+  // elsewhere (`"code":"auth.…"`) stays readable. A JSON escape in the value
+  // (`\"`) is part of it, so the JSON around it stays whole.
+  (
+    RegExp(
+      r'''([?&](?:code|state)=)(?:\\[\s\S]|[^&#\s"'\\])+''',
+      caseSensitive: false,
+    ),
+    (m) => '${m[1]}$_hidden',
+  ),
   // `user:password@` in a URL.
   (
     RegExp(r'([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@', caseSensitive: false),

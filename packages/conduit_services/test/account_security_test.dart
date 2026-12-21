@@ -525,7 +525,8 @@ void main() {
         await container.read(activeServerProvider.future);
       }
 
-      for (final signIn in [true, false]) {
+      for (final kind in ['password', 'switch']) {
+        final signIn = kind == 'password';
         owui.answer('POST', path, 200, {'recovery_codes': made});
         manager
           ..signBackIn()
@@ -552,13 +553,41 @@ void main() {
         );
         final shown = await auth.status();
         check(
-          because: 'sign-in $signIn',
+          because: kind,
           shown.twoStep?.stage,
         ).equals(signIn ? TwoStepStage.verify : null);
         check(shown.twoStep?.recoveryCodes ?? const <String>[]).isEmpty();
         check(shown.notice).isNull();
         await auth.twoStepCancel();
       }
+    });
+
+    test('a web sign-in refused (an account not in use) takes nothing over: '
+        'the codes a Settings change made while it was asked are shown, and '
+        'codes already waiting stay', () async {
+      Future<void> refusedWebSignIn() => check(
+        auth.beginWebSignIn(const WebSignInStart(account: 'someone-else')),
+      ).throws<RpcError>();
+
+      owui.answer('POST', path, 200, {'recovery_codes': made});
+      manager
+        ..signBackIn()
+        ..loggingOut = Completer<void>()
+        ..holdLogout = Completer<void>();
+      final making = profile.regenerateTwoStep(asked());
+      await manager.loggingOut.future;
+      await refusedWebSignIn();
+      manager.holdLogout!.complete();
+      manager.holdLogout = null;
+      check((await making).ok).isTrue();
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
+
+      await refusedWebSignIn();
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
     });
 
     test('codes, or the notice, end in the same step another account comes '
@@ -613,6 +642,7 @@ void main() {
       check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
       await auth.twoStepCancel();
       check((await auth.status()).twoStep).isNull();
+
     });
 
     test('a new session for the account by any path (here a browser '
