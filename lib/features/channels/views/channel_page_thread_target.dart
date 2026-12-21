@@ -1,13 +1,14 @@
 part of 'channel_page.dart';
 
 /// The thread sheet a page has open on a phone, from the moment it is asked
-/// for: its parent message, and the sheet's context once it is built (to
-/// close it).
+/// for: its channel and parent message, and the sheet's context once it is
+/// built (to close it).
 final _threadSheets = Expando<_ThreadSheet>();
 
 class _ThreadSheet {
-  _ThreadSheet(this.parentId);
+  _ThreadSheet(this.channelId, this.parentId);
 
+  final String channelId;
   final String parentId;
   BuildContext? sheet;
 }
@@ -19,7 +20,9 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// channel. The router keeps a channel page up across those (its key is the
   /// route's path pattern), so they arrive here rather than in initState.
   /// A target taken away leaves a read still under way for it to open nothing.
+  /// Another channel closes the thread sheet of the one left.
   void _openNewThreadTarget(ChannelPage oldWidget) {
+    if (widget.channelId != oldWidget.channelId) _dropThreadSheet();
     final parentId = widget.openThreadId;
     if (parentId == null) {
       if (oldWidget.openThreadId != null) _threadTargetGeneration += 1;
@@ -51,7 +54,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
     if (open?.sheet case final sheet? when sheet.mounted) {
       _closeThreadSheet(sheet);
     }
-    final presented = _threadSheets[this] = _ThreadSheet(message.id);
+    final presented = _threadSheets[this] = _ThreadSheet(
+      widget.channelId,
+      message.id,
+    );
     unawaited(
       ThemedSheets.showCustom<void>(
         context: context,
@@ -59,8 +65,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
         useSafeArea: true,
         builder: (ctx) {
           // Replaced before it was first built: it can't be closed until now.
-          if (presented.sheet == null &&
-              !identical(_threadSheets[this], presented)) {
+          // Nor is a parent message shown under another channel.
+          if ((presented.sheet == null &&
+                  !identical(_threadSheets[this], presented)) ||
+              presented.channelId != widget.channelId) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               final route = ModalRoute.of(ctx);
               if (route != null && route.isActive) {
@@ -88,6 +96,19 @@ extension _ChannelThreadTarget on _ChannelPageState {
         }
       }),
     );
+  }
+
+  /// Forgets the thread sheet open or asked for, and closes it once this
+  /// frame is built; one not built yet closes itself when it is.
+  void _dropThreadSheet() {
+    final open = _threadSheets[this];
+    if (open == null) return;
+    _threadSheets[this] = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (open.sheet case final sheet? when sheet.mounted) {
+        _closeThreadSheet(sheet);
+      }
+    });
   }
 
   /// Closes the thread sheet built at [sheet], with anything opened over it

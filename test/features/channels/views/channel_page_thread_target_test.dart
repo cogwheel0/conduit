@@ -165,6 +165,41 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('on a phone, a thread sheet asked for or open in a channel '
+      'left never shows under the next one', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Iterable<ThreadPanel> sheets() => tester.widgetList<ThreadPanel>(
+      find.byType(ThreadPanel, skipOffstage: false),
+    );
+    api.messages = [
+      {..._message('root-1', 'channel-1'), 'reply_count': 1},
+    ];
+    await tester.pumpWidget(page('channel-1'));
+    await settle(tester);
+
+    // Asked for, and the channel changes before it is shown.
+    await tester.tap(find.text('1 reply'));
+    await tester.pumpWidget(page('channel-2'));
+    await settle(tester, frames: 20);
+    check(sheets()).isEmpty();
+
+    // Shown, and the channel changes under it.
+    await tester.pumpWidget(page('channel-1'));
+    await settle(tester);
+    await tester.tap(find.text('1 reply'));
+    await settle(tester, frames: 20);
+    check(sheets().map((p) => p.channelId)).deepEquals(['channel-1']);
+    await tester.pumpWidget(page('channel-2'));
+    await settle(tester, frames: 20);
+    check(sheets()).isEmpty();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
   testWidgets('a thread read that returns after the channel changed, or '
       'after its channel was opened without a thread, opens nothing', (
     tester,
