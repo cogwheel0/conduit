@@ -366,12 +366,12 @@ final class ChatListModelTests: XCTestCase {
         ],
         folders: [kites, shared]))
 
-    // While they come: the list's own chats, or a loading row without any.
+    // While they come: the list's own chats (a pinned one too), or a loading row without any.
     XCTAssertEqual(
       ids(model),
       [
-        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed", "folder:s",
-        "loading:s", "header:recent", "chat:stale",
+        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed", "chat:f/pin",
+        "folder:s", "loading:s", "header:recent", "chat:stale",
       ])
     XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["f", "s"])
 

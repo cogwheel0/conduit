@@ -12,12 +12,12 @@ fn with_folders_off_a_filed_chat_is_dated() {
 }
 
 #[test]
-fn pinned_wins_over_a_folder() {
+fn a_pinned_chat_is_also_in_its_folder() {
     let mut a = filed("a", "f1");
     a.pinned = true;
     let model = build_sidebar(&list(vec![a], vec![folder("f1", "W", None)]), &now());
     assert_eq!(model.pinned[0].id, "a");
-    assert!(model.folders[0].chats.is_empty());
+    assert_eq!(model.folders[0].chats[0].id, "a");
 }
 
 #[test]
@@ -241,9 +241,10 @@ fn an_open_empty_folder_says_so_once_its_contents_have_come() {
     );
 }
 
-/// A folder whose only chat is pinned or archived (both shown in their own
-/// sections) still holds a chat: it is not called empty. Its count, which
-/// counts what is listed under it, stays 0, so the two never disagree.
+/// A folder whose only chat is pinned (listed under Pinned and in it) or
+/// archived (shown in its own section) still holds a chat: it is not called
+/// empty. Its count counts what is listed under it: the pinned chat, not
+/// the archived one.
 #[test]
 fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
     let open = BTreeSet::from(["f".to_string()]);
@@ -265,7 +266,7 @@ fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
             "{} chat: {rows:?}",
             if only.pinned { "pinned" } else { "archived" }
         );
-        assert_eq!(sections.folders[0].total_chats(), 0);
+        assert_eq!(sections.folders[0].total_chats(), usize::from(only.pinned));
     }
 }
 
@@ -285,4 +286,28 @@ fn a_folder_whose_reply_holds_an_unlisted_archived_chat_is_not_called_empty() {
             .any(|r| matches!(r, SidebarItem::FolderEmpty { .. })),
         "{rows:?}"
     );
+}
+
+#[test]
+fn the_keyboard_and_reveal_skip_a_pinned_chats_row_in_its_folder() {
+    use crate::views::sidebar_keys::{KeyRow, ListKey, ListMove, index_of, navigate};
+    let mut a = filed("a", "f1");
+    a.pinned = true;
+    let row = |chat: &ChatSummary, depth| SidebarItem::Chat {
+        chat: chat.clone(),
+        depth,
+    };
+    let model = build_sidebar(
+        &list(vec![a.clone()], vec![folder("f1", "W", None)]),
+        &now(),
+    );
+    assert_eq!(
+        folder_path_to("a", &model.folders),
+        None,
+        "revealed under Pinned"
+    );
+    let rows = [row(&a, 0), row(&a, 1), row(&filed("b", "f1"), 1)];
+    assert_eq!(KeyRow::of(&rows[1]), None);
+    assert_eq!(index_of(&rows, &KeyRow::Chat("a".into())), Some(0));
+    assert_eq!(navigate(&rows, Some(0), ListKey::Down), ListMove::Cursor(2));
 }

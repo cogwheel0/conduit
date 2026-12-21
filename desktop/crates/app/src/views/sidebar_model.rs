@@ -2,13 +2,15 @@
 //! anything, plus the flat row list the virtualized sidebar renders and the
 //! relative times its rows show.
 //!
-//! Every chat lands in exactly one section, and none is dropped:
+//! Every chat lands in one section (a pinned one in a folder in two), and
+//! none is dropped:
 //!
 //! * Pinned wins over everything, archived included, as the core decides
 //!   (`sidebarChatSections`, held to its `sidebar_sections.json`): a chat
 //!   that is both pinned and archived sits under Pinned, as on the phone.
 //!   Otherwise an archived chat goes to Archived.
-//! * Pinned wins over a folder, as it does in Open WebUI.
+//! * A pinned chat in a folder is also in its folder, as Open WebUI lists
+//!   it from 0.14.1. That row is no keyboard stop (`sidebar_keys`).
 //! * A chat whose folder is unknown (deleted elsewhere, or not synced yet)
 //!   goes to the dated list rather than vanishing.
 //! * With folders off (`ChatList.foldersEnabled`) there is no folder tree,
@@ -181,17 +183,18 @@ pub fn build_sidebar<Tz: TimeZone>(list: &ChatList, now: &DateTime<Tz>) -> Sideb
     let mut filed: HashMap<&str, Vec<ChatSummary>> = HashMap::new();
     let mut dated: HashMap<DateBucket, Vec<ChatSummary>> = HashMap::new();
     for chat in &list.chats {
+        let folder = (!chat.archived)
+            .then_some(chat.folder_id.as_deref())
+            .flatten()
+            .filter(|id| by_id.contains_key(id));
+        if let Some(id) = folder {
+            filed.entry(id).or_default().push(chat.clone());
+        }
         if chat.pinned {
             pinned.push(chat.clone());
         } else if chat.archived {
             archived.push(chat.clone());
-        } else if let Some(id) = chat
-            .folder_id
-            .as_deref()
-            .filter(|id| by_id.contains_key(id))
-        {
-            filed.entry(id).or_default().push(chat.clone());
-        } else {
+        } else if folder.is_none() {
             dated
                 .entry(bucket_for(chat.updated_at_ms, now))
                 .or_default()
@@ -243,10 +246,10 @@ fn sort_by_name(level: &mut [FolderNode]) {
 }
 
 /// The folders, outermost first, that hold `chat_id`, or `None` when it is
-/// in none of them.
+/// in none of them or pinned (its row to reveal is under Pinned).
 pub fn folder_path_to(chat_id: &str, roots: &[FolderNode]) -> Option<Vec<String>> {
     for node in roots {
-        if node.chats.iter().any(|c| c.id == chat_id) {
+        if node.chats.iter().any(|c| c.id == chat_id && !c.pinned) {
             return Some(vec![node.folder.id.clone()]);
         }
         if let Some(inner) = folder_path_to(chat_id, &node.children) {

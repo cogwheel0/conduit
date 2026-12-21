@@ -111,8 +111,7 @@ pub enum HermesFilter {
     ScheduledRuns,
 }
 
-/// A choice of the Chats heading's menu: which chats the account's Chats
-/// section shows.
+/// A choice of the Chats heading's menu: which chats the account's Chats section shows.
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct ShowChats {
@@ -252,8 +251,7 @@ pub struct MoveSelected {
     pub folder_id: Option<String>,
 }
 
-/// The selected chats' context menu: archive them, or delete them (after
-/// asking).
+/// The selected chats' context menu: archive them, or delete them (after asking).
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct ActOnSelected {
@@ -1217,8 +1215,7 @@ impl SidebarView {
         }
     }
 
-    /// Go › a destination (⌘1…): its pane opened, the keyboard on its
-    /// row.
+    /// Go › a destination (⌘1…): its pane opened, the keyboard on its row.
     pub fn go_to_top(&mut self, row: TopRow, window: &mut Window, cx: &mut Context<Self>) {
         self.end_search(window, cx);
         // Each side leads with its own rows: the row's side shows first.
@@ -2087,8 +2084,7 @@ impl SidebarView {
 
     /// Opens the folders around `chat_id` and scrolls to it.
     fn reveal(&mut self, chat_id: String, cx: &mut Context<Self>) {
-        // The section holding it opens: Folders for a chat in a folder,
-        // else Chats.
+        // The section holding it opens: Folders for a chat in a folder, else Chats.
         let path = self
             .stores
             .chat_list
@@ -2186,8 +2182,7 @@ impl SidebarView {
                 self.group_heading(*group, *expanded, t, window, cx)
             }
             SidebarItem::Model(model) => self.model_row(model, t, cx),
-            // A rule between groups: drawn, not an item (VoiceOver passes
-            // it by).
+            // A rule between groups: drawn, not an item (VoiceOver passes it by).
             SidebarItem::Hairline => div()
                 .relative()
                 .h_full()
@@ -3964,6 +3959,11 @@ impl SidebarView {
     ) -> (ChatRow, RowState) {
         let l = cx.l10n();
         let id = chat.id.clone();
+        // A pinned chat's second row, in its folder, is hovered and drawn apart.
+        let key = match &chat.folder_id {
+            Some(folder) if depth > 0 && chat.pinned => format!("{folder}/{id}"),
+            _ => id.clone(),
+        };
         // Dated the one way (as Notes dates its notes); under a date heading
         // (an unfiled chat's section) a date needs only its day and month.
         let dated = if depth == 0 && !chat.pinned && !chat.archived {
@@ -3975,7 +3975,7 @@ impl SidebarView {
         // A paused reply waits on a card that shows in this chat only.
         let waits = self.stores.ui_requests.read(cx).waits_in_chat(&chat.id);
         let row = ChatRow {
-            id: id.clone().into(),
+            id: key.clone().into(),
             title: display_title(&chat.title, l),
             time: time.into(),
             time_spoken: spoken.into(),
@@ -3997,7 +3997,7 @@ impl SidebarView {
         };
         let state = RowState {
             selected: self.is_selection(&KeyRow::Chat(id.clone())),
-            hovered: self.hovered.as_deref() == Some(id.as_str()),
+            hovered: self.hovered.as_deref() == Some(key.as_str()),
             context: self.context_target.as_deref() == Some(id.as_str()),
             drop_target: false,
             // A read-only chat takes no bulk change either: no checkbox.
@@ -4060,7 +4060,7 @@ impl SidebarView {
         } else {
             vec![]
         };
-        let (hover_id, click_id, menu_id) = (id.clone(), id.clone(), id.clone());
+        let (hover_id, click_id, menu_id) = (row.id.to_string(), id.clone(), id.clone());
         let mut el = chat_row(&row, state, place, actions, field, t)
             .aria_level(depth + 1)
             .when(cursor && self.list_focused, |d| d.aria_active_descendant())

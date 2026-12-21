@@ -40,7 +40,9 @@ final class SidebarChatSections {
 
 /// Sorts [chats], in their listed order, into the sidebar's sections.
 ///
-/// A pinned chat goes to Pinned whatever else it is, archived included.
+/// A pinned chat goes to Pinned whatever else it is, archived included,
+/// and is also listed in its folder when it is filed in one of [folders]
+/// and not archived, as Open WebUI's sidebar lists it from 0.14.1.
 /// Otherwise an archived chat goes to Archived, a chat filed in one of
 /// [folders] goes to that folder, and the rest go to Recent: a chat whose
 /// folder is not in [folders] falls back there rather than disappear.
@@ -68,16 +70,20 @@ SidebarChatSections sidebarChatSections({
   final chatsByFolderId = <String, List<Conversation>>{};
   for (final chat in chats) {
     final folderId = chat.folderId;
+    final filed =
+        foldersEnabled &&
+        !chat.archived &&
+        folderId != null &&
+        folderId.isNotEmpty &&
+        foldersById.containsKey(folderId);
+    if (filed) {
+      chatsByFolderId.putIfAbsent(folderId, () => <Conversation>[]).add(chat);
+    }
     if (chat.pinned) {
       pinned.add(chat);
     } else if (chat.archived) {
       archived.add(chat);
-    } else if (foldersEnabled &&
-        folderId != null &&
-        folderId.isNotEmpty &&
-        foldersById.containsKey(folderId)) {
-      chatsByFolderId.putIfAbsent(folderId, () => <Conversation>[]).add(chat);
-    } else {
+    } else if (!filed) {
       recent.add(chat);
     }
   }

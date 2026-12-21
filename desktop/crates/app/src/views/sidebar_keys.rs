@@ -1,5 +1,4 @@
-//! The sidebar as a source list: where the arrow keys move, and what is
-//! selected.
+//! The sidebar as a source list: where the arrow keys move, and what is selected.
 //!
 //! With the list focused (Tab reaches it, as AppKit's lists), ↑/↓ move the
 //! selection itself through the chats, folders and every area's items, and
@@ -62,6 +61,7 @@ pub fn chats_section(section: &Section) -> bool {
 impl KeyRow {
     pub fn of(item: &SidebarItem) -> Option<Self> {
         match item {
+            SidebarItem::Chat { chat, depth } if *depth > 0 && chat.pinned => None,
             SidebarItem::Chat { chat, .. } => Some(Self::Chat(chat.id.clone())),
             SidebarItem::SearchHit(hit) => Some(Self::Chat(hit.chat_id.clone())),
             SidebarItem::Folder { folder, .. } => Some(Self::Folder(folder.id.clone())),
@@ -106,7 +106,7 @@ impl KeyRow {
     /// Whether `item` is this row (without building a row for it).
     pub fn is(&self, item: &SidebarItem) -> bool {
         match (self, item) {
-            (Self::Chat(id), SidebarItem::Chat { chat, .. }) => chat.id == *id,
+            (Self::Chat(_), SidebarItem::Chat { .. }) => Self::of(item).as_ref() == Some(self),
             (Self::Chat(id), SidebarItem::SearchHit(hit)) => hit.chat_id == *id,
             (Self::Folder(id), SidebarItem::Folder { folder, .. }) => folder.id == *id,
             (Self::LoadMore, SidebarItem::LoadMore) => true,
