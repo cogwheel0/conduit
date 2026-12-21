@@ -38,7 +38,7 @@ void main() {
           'none left out', () {
         final rule = webViewRuleDomains(routerWith(ready: ready, held: true));
         expect(rule.match, isEmpty);
-        expect(rule.androidProxied, ['*']);
+        expect(rule.androidProxied, isNull);
         expect(rule.excluded, isEmpty);
       });
 
@@ -375,29 +375,39 @@ void main() {
     });
 
     // #1864: a saved-server list that may hold a server set to Always is
-    // unread, so no host is known to go direct: a page whose own server is
-    // Direct only needs the rule too, and stays shut while it is not in
-    // force.
-    test('held back, every page needs the rule', () {
+    // unread, so no host is known to go direct: a page needs the rule,
+    // unless it is a draft set to Direct only, whose own host is left out
+    // of it, as its own requests go direct.
+    test('held back, a page needs the rule; a Direct only draft keeps its '
+        'own host direct', () {
       fakeAsync((time) {
-        final router = loading()
-          ..setServerOverrides(const [
-            (
-              url: 'https://direct.internal.lan',
-              routing: ServerTailscaleRouting.never,
-            ),
-          ], heldBack: true);
-        final gate = TailscaleWebViewGate(
-          'https://direct.internal.lan',
-          ServerTailscaleRouting.never,
-          router: router,
-          sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-        );
-        bool? ready;
-        unawaited(gate.ready().then((it) => ready = it));
-        time.flushMicrotasks();
-        expect(ready, isFalse);
-        gate.dispose();
+        final router = loading()..setServerOverrides(const [], heldBack: true);
+        final answers = <String, bool>{};
+        for (final (url, routing) in [
+          ('https://direct.internal.lan', ServerTailscaleRouting.never),
+          ('https://auto.internal.lan', ServerTailscaleRouting.auto),
+        ]) {
+          final gate = TailscaleWebViewGate(
+            url,
+            routing,
+            router: router,
+            sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+          );
+          gate.ready().then((it) => answers[url] = it);
+          time.flushMicrotasks();
+          if (routing == ServerTailscaleRouting.never) {
+            expect(webViewRuleDomains(router).excluded, [
+              'direct.internal.lan',
+            ]);
+          }
+          gate.dispose();
+          time.flushMicrotasks();
+        }
+        expect(answers, {
+          'https://direct.internal.lan': true,
+          'https://auto.internal.lan': false,
+        });
+        expect(webViewRuleDomains(router).excluded, isEmpty);
       });
     });
 

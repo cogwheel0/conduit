@@ -503,6 +503,42 @@ void main() {
       });
     });
 
+    // #1864: held back, a window's draft set to Direct only keeps its own
+    // host direct, as its requests are; it opens no other host, and none
+    // where a server set to Always is.
+    test('held back, a draft set to Direct only is the one host left out', () {
+      fakeAsync((time) {
+        start(time, mayHold: true);
+        final rules = <String, TailscaleWebViewProxyDto>{};
+        for (final (name, target, routing) in [
+          ('direct draft', 'https://direct.internal.lan/', 'never'),
+          ('automatic draft', 'https://auto.internal.lan/', 'auto'),
+          ('no routing', 'https://plain.internal.lan/', null),
+        ]) {
+          service
+              .webviewProxy(
+                TailscaleWebViewProxyRequest(
+                  targetUrl: target,
+                  routing: routing,
+                ),
+              )
+              .then((it) => rules[name] = it);
+        }
+        time.elapse(const Duration(seconds: 11));
+        check(rules['direct draft']).isNotNull()
+          ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
+          ..has(
+            (it) => it.excludedDomains,
+            'excludedDomains',
+          ).deepEquals(['direct.internal.lan']);
+        for (final name in ['automatic draft', 'no routing']) {
+          check(because: name, rules[name]).isNotNull()
+            ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
+            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+        }
+      });
+    });
+
     // #1864: a list that may hold a server set to Always, unread: no host
     // is known to go direct, so the rule names none (every host) and
     // leaves none out.

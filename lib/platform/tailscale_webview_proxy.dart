@@ -186,7 +186,6 @@ final class TailscaleWebViewGate {
 /// while the node is not ready, or sends through the node once it is, less
 /// what it leaves out. A domain names its host and the hosts under it.
 bool _ruleCovers(TailscaleRouter router, String host) {
-  if (router.webViewsHeldBack) return true;
   bool names(String domain) {
     final name = domain.startsWith('*.') ? domain.substring(1) : domain;
     return name.startsWith('.')
@@ -195,20 +194,27 @@ bool _ruleCovers(TailscaleRouter router, String host) {
   }
 
   final rule = webViewRuleDomains(router);
-  return rule.match.any(names) && !rule.excluded.any(names);
+  return (router.webViewsHeldBack || rule.match.any(names)) &&
+      !rule.excluded.any(names);
 }
 
 /// The domains the web view rule for [router] names: what goes through the
 /// node once it is ready, else what is refused, for iOS ([match], less
 /// [excluded]) and Android's reverse bypass ([androidProxied]). Held back
-/// ([TailscaleRouter.webViewsHeldBack]), no host is known to go direct:
-/// iOS matches every host when it names none, Android's `*` names every
-/// host, and none is left out (#1864).
+/// ([TailscaleRouter.webViewsHeldBack]), no host is known to go direct
+/// (#1864): the rule names every host (iOS matches every host when it
+/// names none; Android, with no list to reverse, proxies every host but
+/// those left out), less only a sign-in draft set to Direct only
+/// ([TailscaleRouter.heldBackDirectHosts]).
 @visibleForTesting
-({List<String> match, List<String> androidProxied, List<String> excluded})
+({List<String> match, List<String>? androidProxied, List<String> excluded})
 webViewRuleDomains(TailscaleRouter router) {
   if (router.webViewsHeldBack) {
-    return (match: const [], androidProxied: const ['*'], excluded: const []);
+    return (
+      match: const [],
+      androidProxied: null,
+      excluded: router.heldBackDirectHosts.toList(),
+    );
   }
   final ready = router.config.enabled && router.status.hasProxyReady;
   return ready
@@ -259,7 +265,6 @@ Future<bool> _syncWebViewProxy(
         androidProxiedDomains: rule.androidProxied,
         excludedDomains: rule.excluded,
         refusing: true,
-        everyHost: heldBack,
       );
     }
 
@@ -274,7 +279,6 @@ Future<bool> _syncWebViewProxy(
       matchDomains: rule.match,
       androidProxiedDomains: rule.androidProxied,
       excludedDomains: rule.excluded,
-      everyHost: heldBack,
     );
   } catch (error) {
     DebugLogger.warning(
@@ -305,18 +309,18 @@ Future<bool> _ownStoresFollow(bool Function() current) async =>
 /// ordinary network when the proxy cannot be reached. An Android web view
 /// without reverse bypass cannot proxy only some domains: while [refusing],
 /// it is left without a proxy rather than refuse every site, unless the
-/// rule is for [everyHost]. Answers whether the rule is in force: false
-/// when the web view cannot take it.
+/// rule is for every host ([androidProxiedDomains] null), which it proxies
+/// less [excludedDomains]. Answers whether the rule is in force: false when
+/// the web view cannot take it.
 Future<bool> _setProxy(
   ProxyController controller,
   bool Function() current, {
   required String proxyUrl,
   bool refusing = false,
-  bool everyHost = false,
   String? username,
   String? password,
   required List<String> matchDomains,
-  required List<String> androidProxiedDomains,
+  required List<String>? androidProxiedDomains,
   required List<String> excludedDomains,
 }) async {
   if (Platform.isIOS) {
@@ -346,17 +350,17 @@ Future<bool> _setProxy(
     WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
   );
   if (!current()) return false;
+  final everyHost = androidProxiedDomains == null;
   if (!supportsReverseBypass && refusing && !everyHost) {
     await controller.clearProxyOverride();
     return false;
   }
+  final reverse = supportsReverseBypass && !everyHost;
   await controller.setProxyOverride(
     settings: ProxySettings(
       proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
-      bypassRules: supportsReverseBypass
-          ? androidProxiedDomains
-          : excludedDomains,
-      reverseBypassEnabled: supportsReverseBypass,
+      bypassRules: reverse ? androidProxiedDomains : excludedDomains,
+      reverseBypassEnabled: reverse,
     ),
   );
   return true;

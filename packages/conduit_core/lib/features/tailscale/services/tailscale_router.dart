@@ -189,23 +189,44 @@ final class TailscaleRouter {
   /// they are saved, by the hold that keeps each ([holdDraft]).
   final Map<Object, String> _drafts = {};
 
+  /// The hosts of servers set to Direct only being signed in to before
+  /// they are saved, by their holds: left out only while every other host
+  /// is held back ([heldBackDirectHosts]).
+  final Map<Object, String> _directDrafts = {};
+
   /// Counts [url], a server not saved yet, as saved with [routing] in the
   /// web view rule until the returned function lets it go: a sign-in page
-  /// for it set to Always is refused, or goes through the node. Only Always
-  /// counts: the rule covers every web view, so a page's draft may add to
-  /// what it refuses or sends through the node, never take a host off it.
-  /// Requests are routed by what is saved, never by a draft. Holding tells
-  /// no change: what applies the rule asks for it again.
+  /// for it set to Always is refused, or goes through the node. The rule
+  /// covers every web view, so a page's draft may add to what it refuses or
+  /// sends through the node, and takes a host off it only while every host
+  /// is held back ([webViewsHeldBack]): a draft set to Direct only keeps its
+  /// own host direct then, as its own requests are. Requests are routed by
+  /// what is saved, never by a draft. Holding tells no change: what applies
+  /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
     final uri = _parseServerUri(url);
-    if (routing != ServerTailscaleRouting.always ||
-        uri == null ||
-        uri.host.isEmpty) {
-      return () {};
-    }
+    if (uri == null || uri.host.isEmpty) return () {};
+    final drafts = switch (routing) {
+      ServerTailscaleRouting.always => _drafts,
+      ServerTailscaleRouting.never => _directDrafts,
+      ServerTailscaleRouting.auto => null,
+    };
+    if (drafts == null) return () {};
     final hold = Object();
-    _drafts[hold] = tailscaleHostKey(uri.host);
-    return () => _drafts.remove(hold);
+    drafts[hold] = tailscaleHostKey(uri.host);
+    return () => drafts.remove(hold);
+  }
+
+  /// While [webViewsHeldBack], the hosts a web view rule leaves out: those
+  /// of drafts held as Direct only, unless a server set to Always is on the
+  /// host or under it (Always wins). Empty otherwise.
+  Set<String> get heldBackDirectHosts {
+    if (!_heldBack) return const {};
+    final always = alwaysHosts;
+    return {
+      for (final host in _directDrafts.values)
+        if (!always.any((it) => webViewDomainNames(host, it))) host,
+    };
   }
 
   /// Completes once no saved-server list is loading ([serversRead]), or
@@ -276,6 +297,7 @@ final class TailscaleRouter {
     _savedOrigins.clear();
     _saved = const [];
     _drafts.clear();
+    _directDrafts.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }

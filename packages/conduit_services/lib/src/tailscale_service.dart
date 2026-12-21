@@ -135,18 +135,6 @@ final class TailscaleService {
     final snapshot = _container.read(tailscaleControllerProvider);
     final status = snapshot.status;
     final config = snapshot.config;
-    if (router.webViewsHeldBack) {
-      // No match domain is every host, to the node or to a port nothing
-      // listens on, and nothing is left out (#1864).
-      final ready =
-          config.enabled && status.isConnected && status.proxyPort > 0;
-      return TailscaleWebViewProxyDto(
-        enabled: true,
-        port: ready ? status.proxyPort : kRefusingLoopbackPort,
-        username: ready ? status.proxyUsername ?? '' : '',
-        password: ready ? status.proxyPassword ?? '' : '',
-      );
-    }
     final targetUri = request.targetUrl != null
         ? Uri.tryParse(request.targetUrl!.trim())
         : null;
@@ -165,6 +153,20 @@ final class TailscaleService {
         always.any((host) => TailscaleRouter.webViewDomainNames(domain, host));
     final draftDirect =
         draft == ServerTailscaleRouting.never && !shields(draftHost!);
+    if (router.webViewsHeldBack) {
+      // No match domain is every host, to the node or to a port nothing
+      // listens on (#1864). Only a draft set to Direct only is left out,
+      // as its own requests go direct; Always wins on its host.
+      final ready =
+          config.enabled && status.isConnected && status.proxyPort > 0;
+      return TailscaleWebViewProxyDto(
+        enabled: true,
+        port: ready ? status.proxyPort : kRefusingLoopbackPort,
+        username: ready ? status.proxyUsername ?? '' : '',
+        password: ready ? status.proxyPassword ?? '' : '',
+        excludedDomains: [if (draftDirect) draftHost],
+      );
+    }
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary
