@@ -1264,7 +1264,9 @@ private struct FolderRead {
 /// (`chats_drawer.dart`, over `folderConversationSummariesProvider`): the
 /// folder's own answer (`chats.folder`, this device's rows in it and the
 /// server's) whenever it has any, in its order, whatever the list files
-/// elsewhere; until it answers, or when it answers none, the chats the list
+/// elsewhere, then the chats the list files in it that the answer does not
+/// hold yet (moved in since it was asked, as Flutter's local rows have
+/// them); until it answers, or when it answers none, the chats the list
 /// files in it. A chat the list holds is drawn as the list has it, whose
 /// marks (answering, unread) stay current.
 func folderChats(
@@ -1274,7 +1276,7 @@ func folderChats(
 ) -> [ChatSummary] {
   guard let answered, !answered.isEmpty else { return filed }
   var seen: Set<String> = []
-  return answered.compactMap { chat in
+  let shown = answered.compactMap { chat -> ChatSummary? in
     let shown = listed[chat.id] ?? chat
     // An archived chat is the Archived list's, by the core's section rule,
     // though this device's row may file it here until the next pull. The
@@ -1282,4 +1284,5 @@ func folderChats(
     guard !shown.archived, seen.insert(chat.id).inserted else { return nil }
     return shown
   }
+  return shown + filed.filter { seen.insert($0.id).inserted }
 }
