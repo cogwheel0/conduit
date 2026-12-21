@@ -571,39 +571,49 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           OpenWebUiWebSignInFailure.refused,
         );
       }
-      _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
-      final user = await _validateIssuedToken(api, renewal.token);
-      // Approved as another user than the account was proved to be: the
-      // user chose who to sign in as, and the account follows them, as a
-      // password sign-in's does (storage isolation keeps the data apart).
-      if (user.id != renewal.session.userId) superseded();
-      final ownership = await _captureLoginServerOwnership(
-        storage,
-        api,
-        requireActive: true,
-      );
-      if (stale()) await supersededAfterIssue(renewal);
-      final committed = await _commitValidatedExistingServerSession(
-        storage: storage,
-        ownership: ownership,
-        token: renewal.token,
-        user: user,
-        attemptRevision: attemptRevision,
-        canCommit: () => !request.ended,
-        rememberedCredentials: renewal.session.credentials(
-          serverId: ownership.serverConfig.id,
-          username: user.email,
-        ),
-      );
-      if (!committed) {
-        _resolveAbortedAuthAttempt(attemptRevision);
-        if (stale()) await _endUnwantedWebSignInSession(begunOn, renewal);
+      // From here the server holds a session for this sign-in. Whatever
+      // ends the attempt uncommitted once it is stale (a cancel, a newer
+      // begin, another sign-in, a sign-out or an account change, a throw
+      // included), that session is ended. A check that fails on its own
+      // leaves it to expire: on 0.14.3 ending it would drop every live
+      // connection of the user's, for a session nobody else asked to end.
+      var committed = false;
+      try {
+        _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
+        final user = await _validateIssuedToken(api, renewal.token);
+        // Approved as another user than the account was proved to be: the
+        // user chose who to sign in as, and the account follows them, as a
+        // password sign-in's does (storage isolation keeps the data apart).
+        if (user.id != renewal.session.userId) superseded();
+        final ownership = await _captureLoginServerOwnership(
+          storage,
+          api,
+          requireActive: true,
+        );
+        if (stale()) superseded();
+        committed = await _commitValidatedExistingServerSession(
+          storage: storage,
+          ownership: ownership,
+          token: renewal.token,
+          user: user,
+          attemptRevision: attemptRevision,
+          canCommit: () => !request.ended,
+          rememberedCredentials: renewal.session.credentials(
+            serverId: ownership.serverConfig.id,
+            username: user.email,
+          ),
+        );
+        if (!committed) _resolveAbortedAuthAttempt(attemptRevision);
+        DebugLogger.auth(
+          committed ? 'web-sign-in-finished' : 'web-sign-in-not-committed',
+          scope: 'auth/session',
+        );
+        return committed;
+      } finally {
+        if (!committed && stale()) {
+          await _endUnwantedWebSignInSession(begunOn, renewal);
+        }
       }
-      DebugLogger.auth(
-        committed ? 'web-sign-in-finished' : 'web-sign-in-not-committed',
-        scope: 'auth/session',
-      );
-      return committed;
     } finally {
       _endReplacing(attemptRevision);
     }

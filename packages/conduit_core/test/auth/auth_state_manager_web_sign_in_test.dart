@@ -617,6 +617,28 @@ void main() {
     });
   }
 
+  test('another account taken into use while the issued session is being '
+      'checked: nothing is kept, and the session is ended', () async {
+    final process = await started();
+    final begun = await process.auth.beginOpenWebUiWebSignIn();
+    final request = requestOf(begun.approvalUrl);
+    final callback = server.approve(request, email);
+    server
+      ..holdUserChecks = Completer<void>()
+      ..userCheckAsked = Completer<void>();
+    final completing = process.auth
+        .completeOpenWebUiWebSignIn(callback)
+        .then((committed) => committed, onError: (Object _) => false);
+    await server.userCheckAsked.future;
+    final switching = process.auth.switchToAccount(other.id);
+    server.holdUserChecks!.complete();
+    server.holdUserChecks = null;
+    await switching;
+
+    check(await completing).isFalse();
+    check(server.sessionLive(request)).isFalse();
+  });
+
   test('a server that lets no app keep a session, or has no web sign-in '
       'for apps (0.14.1), says so before any window opens', () async {
     final process = await started();
