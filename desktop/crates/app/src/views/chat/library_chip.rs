@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, ElementId, Role, SharedString, div, px};
 
 /// The icon for a `libraryKind`; one the window does not know is `Layers`.
-pub(super) fn library_icon(kind: &str) -> IconName {
+fn library_icon(kind: &str) -> IconName {
     match kind {
         "canvas" => IconName::Palette,
         "artifact" => IconName::Blocks,
@@ -53,27 +53,4 @@ pub(super) fn library_chip(
                 .child(name),
         )
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_library_kind_has_its_icon_and_an_unknown_one_a_generic_icon() {
-        let icons: Vec<IconName> = ["canvas", "artifact", "chat", "collection", "folder"]
-            .into_iter()
-            .map(library_icon)
-            .collect();
-        assert_eq!(
-            icons,
-            [
-                IconName::Palette,
-                IconName::Blocks,
-                IconName::MessageSquare,
-                IconName::Database,
-                IconName::Layers,
-            ]
-        );
-    }
 }

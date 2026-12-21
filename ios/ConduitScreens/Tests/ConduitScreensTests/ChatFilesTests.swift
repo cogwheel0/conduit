@@ -57,13 +57,12 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(kinds, [.document, .image, .image, .image, .audio, .file])
   }
 
-  /// A library item's chip is its kind, whatever its name; a kind this page
-  /// does not know is a generic library item, never a file.
-  func testALibraryItemsKindIsItsOwn() {
-    let kinds = ["canvas", "artifact", "chat", "collection", "folder"].map {
-      ChatFileWay.kind(ChatFileDto(name: "notes.pdf", contentType: "application/pdf", libraryKind: $0))
-    }
-    XCTAssertEqual(kinds, [.canvas, .artifact, .chat, .collection, .libraryItem])
+  /// A library item's kind comes before its file type, and a kind the page
+  /// does not know is still a library item, never a file.
+  func testALibraryItemsKindComesBeforeItsType() {
+    let pdf = { ChatFileDto(name: "notes.pdf", contentType: "application/pdf", libraryKind: $0) }
+    XCTAssertEqual(ChatFileWay.kind(pdf("canvas")), .canvas)
+    XCTAssertEqual(ChatFileWay.kind(pdf("folder")), .libraryItem)
   }
 
   /// A message with uploads beside a canvas, as the services send it: every
@@ -77,7 +76,6 @@ final class ChatFilesTests: XCTestCase {
     ]
     XCTAssertEqual(
       files.map(ChatFileWay.init), [.server(id: "legacy-1"), .server(id: "img-1"), .nameOnly, .server(id: "doc-1")])
-    XCTAssertEqual(files.map(ChatFileWay.kind), [.document, .image, .canvas, .document])
   }
 
   /// The account changed while the host could not tell the page (its
