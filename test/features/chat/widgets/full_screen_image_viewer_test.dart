@@ -209,6 +209,7 @@ void main() {
   group('on iOS', () {
     late _MockViewerApi viewerApi;
     late NativeImageViewerBridge originalBridge;
+    late bool presented;
 
     setUpAll(() {
       registerFallbackValue(
@@ -218,7 +219,10 @@ void main() {
 
     setUp(() {
       viewerApi = _MockViewerApi();
-      when(() => viewerApi.present(any())).thenAnswer((_) async {});
+      presented = false;
+      when(() => viewerApi.present(any())).thenAnswer((_) async {
+        presented = true;
+      });
       originalBridge = NativeImageViewerBridge.instance;
       NativeImageViewerBridge.instance = NativeImageViewerBridge.forTesting(
         viewerApi: viewerApi,
@@ -244,13 +248,14 @@ void main() {
       );
     }
 
-    /// Taps a thumbnail and lets the real file writes finish.
+    /// Taps a thumbnail and lets the real file writes run until a viewer
+    /// opens: Quick Look, or the Flutter one. The viewer's own time limit
+    /// is fake time here, which only [settle] moves.
     Future<void> tapAndPrepare(WidgetTester tester, Finder thumbnail) async {
       await tester.tap(thumbnail);
-      for (var i = 0; i < 40; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+      while (!presented &&
+          find.byType(FullScreenImageViewer).evaluate().isEmpty) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pump();
       }
       await settle(tester);
