@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Mit dem integrierten Tailscale erreicht Conduit Server in deinem Tailnet von selbst, ganz ohne VPN-App. Open WebUI 0.14.1 bis 0.14.3 werden unterstützt, und ab 0.14.2 bleibst du angemeldet. Benachrichtigungen sagen dir jetzt, wenn ein Chat auf dich wartet. Die Chatliste ist nach Datum gruppiert, und die Suchen und Tool-Aufrufe eines Modells werden zu einer Gruppe zusammengefasst.",
+      "bullets": [
+        {
+          "text": "Integriertes Tailscale: Schalte es unter „Einstellungen › Tailscale“ ein, und Conduit erreicht Server in deinem Tailnet ohne die Tailscale-App, sodass das VPN deines Telefons für etwas anderes frei bleibt. Melde dich über den Browser oder mit einem Auth-Schlüssel an oder nutze deinen eigenen Headscale-Server, und wähle beim Hinzufügen eines Servers ein Tailnet-Gerät aus. Ein Server, der auf „Immer“ steht, wird nur über Tailscale erreicht: Solange Tailscale nicht verbunden ist, sagt Conduit das und hält deine Nachrichten zurück, bis die Verbindung steht. Es bleibt aus, bis du es einschaltest, und die Log-Uploads von Tailscale bleiben außen vor.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 bis 0.14.3: Die App funktioniert ohne Kompatibilitätswarnung. Ab 0.14.2 bleibt eine Anmeldung per Passwort oder LDAP bestehen, statt nach 15 Minuten zu enden, und dein Passwort wird nicht mehr auf dem Gerät gespeichert. Anmeldungen per Single Sign-On, Trusted Header oder Anmelde-Proxy laufen über die eigene Seite des Servers. Ein Ordner, den jemand mit dir geteilt hat, erscheint nicht mehr als deiner, und seine Chats lassen sich exportieren. Der Tab „Terminal“ verbindet sich mit Open Terminal 0.19, die lauschenden Ports einer Maschine öffnen sich auf der Seite „Computer“, und dort funktionieren das Bild, die Ansicht „Browser“ und das Tabs-Menü wieder.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open-WebUI-Antworten: Grafiken und Diagramme aus dem Visualisierungstool des Servers werden wie im Web direkt in der Antwort gezeichnet. Wenn ein MCP-Server dich bittet, ein Formular auszufüllen, erscheint das Formular auf dem Telefon, statt abgebrochen zu werden, und es wartet auch über einen Verbindungsabbruch oder einen Neustart der App hinweg. Der Bericht eines Sub-Agenten oder das Ergebnis eines Hintergrundbefehls erscheint als dezente Zeile statt als deine eigene Nachricht, und der Bericht eines Sub-Agenten öffnet dessen Chat, schreibgeschützt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Benachrichtigungen: Wartet ein Chat 10 Sekunden auf deine Freigabe oder Antwort, löst er eine Meldung „Wartet auf dich“ aus, solange Conduit läuft, und Hermes schickt sie sogar, wenn Conduit geschlossen ist. Geplante Aufgaben in Open WebUI benachrichtigen dich, wenn sie fertig sind oder fehlschlagen. Kalendererinnerungen gelten für jedes angemeldete Konto, mit je einem eigenen Schalter, und öffnen den Termin. Eine Antwort oder Erwähnung in einem Kanal-Thread benachrichtigt dich und öffnet den Thread. Dafür braucht es die Funktion Conduit Push 1.5.1, die die Push-Einstellungen deinem Admin als Update anbieten. LibreChat-Antworten melden sich, solange Conduit läuft, und die Benachrichtigungen eines Chats verschwinden, sobald du ihn gelesen hast.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Eine Freigabe für einen Ordner oder eine Website zeigt, um welchen Ordner oder welche Website es geht, und sagt, was „Erlauben“ und „Immer erlauben“ dort bewirken. An einem Desktop Gateway erscheinen die Nachrichten, die du als Nächstes schickst, im Chat mit „Bearbeiten“ und „Löschen“, und „Umlenken“ richtet die laufende Antwort auf das aus, was du getippt hast. Das Menü „Mehr“ eines Chats bietet „Anheften“, „Archivieren“, „Als gelesen markieren“, „Umbenennen“ und „Löschen“. „Kontext & Nutzung“ zeigt den Kostenmultiplikator deines Tarifs, und die Einstellungen bieten den MCP-Katalog, den Hermes entfernt hat, nicht mehr an. Ein Sprachanruf schickt nicht mehr für jede gesprochene Antwort eine Benachrichtigung, sobald der Server das Plugin 1.2.0 hat, das die App installiert.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chats: Die Chatliste ist in „Heute“, „Gestern“, „Letzte 7 Tage“, „Letzte 30 Tage“ und danach in Monate gruppiert, und Denkprozess, Suchen und Tool-Aufrufe eines Modells werden wie im Web zu einer Gruppe zusammengefasst. Eine Nachricht, die du während einer Antwort tippst, kommt bei jedem Dienst in die Warteschlange, und nach einer fehlgeschlagenen Antwort wartet die Warteschlange, bis du sie abschickst. Während eine Antwort streamt, zeigen halb geschriebener Fettdruck, Code und Links keine rohen Zeichen mehr. Der Chat behält seine Position, wenn ein Bild lädt oder sich die Tastatur bewegt, und eine gesendete Nachricht gleitet in ihre Sprechblase.",
+          "icon": "polish"
+        },
+        {
+          "text": "Außerdem: Kanäle und die „Gruppenchats“ von Hermes zeigen zwischen zwei Tagen eine Datumszeile. Ein angetippter Folgevorschlag nimmt die Notizen und Seiten, die im Nachrichtenfeld warten, nicht mehr mit. Änderungen, die du machst, während eine Antwort streamt, bleiben erhalten. Conduit passt sein Layout an den Seitenstreifen, das Außendisplay und den Falz des iPhone Duo an. Ein Telefon, das auf Englisch (Taiwan), Englisch (Hongkong) oder Englisch (Macau) eingestellt ist, zeigt Englisch statt traditionellem Chinesisch. Wenn du dich von deinem letzten Open-WebUI-Konto abmeldest, kommst du zurück zum Chat mit deinem anderen Dienst statt auf eine Anmeldeseite.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

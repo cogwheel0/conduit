@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "Nieuw",
+      "intro": "Hoi! Met ingebouwde Tailscale bereikt Conduit zelf servers op je tailnet, zonder VPN-app. Open WebUI 0.14.1 tot en met 0.14.3 wordt ondersteund, en vanaf 0.14.2 blijf je aangemeld. Meldingen laten je nu weten wanneer een chat op je wacht. De chatlijst is gegroepeerd op datum, en de zoekopdrachten en toolaanroepen van een model worden samengevouwen tot één groep.",
+      "bullets": [
+        {
+          "text": "Ingebouwde Tailscale: zet het aan in Instellingen › Tailscale en Conduit bereikt servers op je tailnet zonder de Tailscale-app, zodat de VPN van je telefoon vrij blijft voor iets anders. Meld je aan via de browser of met een auth-sleutel, of gebruik je eigen Headscale-server, en kies een tailnet-apparaat als je een server toevoegt. Een server die op Altijd staat, wordt alleen via Tailscale bereikt: zolang Tailscale niet verbonden is, meldt Conduit dat en houdt het je berichten vast tot de verbinding er is. Het staat uit tot je het aanzet, en de loguploads van Tailscale blijven achterwege.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 tot en met 0.14.3: de app werkt zonder compatibiliteitswaarschuwing. Vanaf 0.14.2 blijft een aanmelding met wachtwoord of LDAP actief in plaats van na 15 minuten af te lopen, en wordt je wachtwoord niet meer op het apparaat bewaard. Aanmelden via single sign-on, een vertrouwde header of een aanmeldproxy gaat via de eigen pagina van de server. Een map die iemand met je heeft gedeeld, staat niet meer als de jouwe, en de chats erin kun je exporteren. Het tabblad Terminal maakt verbinding met Open Terminal 0.19, de luisterende poorten van een machine openen in de pagina Computer, en het beeld, de weergave Browser en het tabsmenu van Computer werken weer.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI-antwoorden: grafieken en diagrammen van de visualisatietool van de server worden in het antwoord getekend, net als op het web. Als een MCP-server je vraagt een formulier in te vullen, verschijnt het formulier op de telefoon in plaats van te worden geannuleerd, en het blijft wachten na een verbroken verbinding of een herstart van de app. Het verslag van een subagent of het resultaat van een opdracht op de achtergrond verschijnt als een rustige regel in plaats van als je eigen bericht, en het verslag van een subagent opent zijn chat, alleen-lezen.",
+          "icon": "direct"
+        },
+        {
+          "text": "Meldingen: wacht een chat 10 seconden op je goedkeuring of antwoord, dan krijg je een melding Wacht op jou terwijl Conduit draait, en Hermes stuurt die zelfs als Conduit gesloten is. Geplande taken in Open WebUI laten je weten wanneer ze klaar zijn of mislukken. Agendaherinneringen gelden voor elk aangemeld account, met een eigen schakelaar per account, en openen de afspraak. Een antwoord of vermelding in een kanaalthread stuurt je een melding en opent de thread. Hiervoor is de functie Conduit Push 1.5.1 nodig, die de pushinstellingen je beheerder als update aanbieden. LibreChat-antwoorden geven een melding terwijl Conduit draait, en de meldingen van een chat verdwijnen zodra je hem hebt gelezen.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: een toestemmingsvraag voor een map of site noemt die bij naam en zegt wat Toestaan en Altijd toestaan daar doen. Op een Desktop Gateway verschijnen de berichten die je daarna stuurt in de chat met Bewerken en Verwijderen, en Omleiden stuurt het lopende antwoord bij naar wat je hebt getypt. Het menu Meer van een chat biedt Vastpinnen, Archiveren, Markeren als gelezen, Hernoemen en Verwijderen. Context en gebruik toont de kostenvermenigvuldiger van je abonnement, en Instellingen biedt de MCP-catalogus die Hermes heeft verwijderd niet meer aan. Een spraakoproep stuurt niet langer een melding voor elk gesproken antwoord zodra de server plug-in 1.2.0 heeft, die de app installeert.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chats: de chatlijst is gegroepeerd in Vandaag, Gisteren, Afgelopen 7 dagen, Afgelopen 30 dagen en daarna per maand, en het denkwerk, de zoekopdrachten en de toolaanroepen van een model worden samengevouwen tot één groep, net als op het web. Een bericht dat je tijdens een antwoord typt, komt bij elke dienst in de wachtrij, en na een mislukt antwoord wacht de wachtrij tot jij hem verstuurt. Terwijl een antwoord streamt, tonen half geschreven vet, code en links geen ruwe tekens meer. De chat houdt zijn plek als een afbeelding laadt of het toetsenbord beweegt, en een verstuurd bericht glijdt in zijn tekstballon.",
+          "icon": "polish"
+        },
+        {
+          "text": "Verder: kanalen en de Groepschats van Hermes tonen een label tussen de dagen. Een getikte vervolgsuggestie neemt de notities en pagina's die in het berichtveld klaarstaan niet meer mee. Bewerkingen die je maakt terwijl een antwoord streamt, blijven bewaard. Conduit past de indeling aan op de zijstrook, het buitenscherm en de vouw van de iPhone Duo. Een telefoon die op Engels (Taiwan), Engels (Hongkong) of Engels (Macau) staat, toont Engels in plaats van traditioneel Chinees. Afmelden bij je laatste Open WebUI-account brengt je terug naar de chat met je andere dienst in plaats van naar een aanmeldpagina.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

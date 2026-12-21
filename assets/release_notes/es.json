@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "Novedades",
+      "intro": "¡Hola! Con Tailscale integrado, Conduit llega por sí solo a los servidores de tu tailnet, sin app de VPN. Open WebUI 0.14.1 a 0.14.3 son compatibles, y desde 0.14.2 mantienes la sesión iniciada. Las notificaciones ahora te avisan cuando un chat te está esperando. La lista de chats se agrupa por fecha, y las búsquedas y llamadas a herramientas de un modelo se pliegan en un solo grupo.",
+      "bullets": [
+        {
+          "text": "Tailscale integrado: actívalo en Ajustes › Tailscale y Conduit llega a los servidores de tu tailnet sin la app de Tailscale, así que la VPN de tu teléfono queda libre para otra cosa. Inicia sesión en el navegador o con una clave de autenticación, o usa tu propio servidor Headscale, y elige un dispositivo del tailnet al añadir un servidor. A un servidor configurado en Siempre solo se llega a través de Tailscale: mientras Tailscale no esté conectado, Conduit lo indica y retiene tus mensajes hasta que lo esté. Está desactivado hasta que lo actives, y los envíos de registros de Tailscale quedan fuera.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 a 0.14.3: la app funciona sin aviso de compatibilidad. Desde 0.14.2, una sesión iniciada con contraseña o LDAP se mantiene en lugar de terminar a los 15 minutos, y tu contraseña ya no se guarda en el dispositivo. El inicio de sesión único (SSO), por encabezado de confianza o mediante un proxy de inicio de sesión pasa por la propia página del servidor. Una carpeta que alguien compartió contigo ya no aparece como tuya, y sus chats se pueden exportar. La pestaña Terminal se conecta con Open Terminal 0.19, los puertos en escucha de una máquina se abren en la página Ordenador, y la imagen, la vista Navegador y el menú de pestañas de Ordenador vuelven a funcionar.",
+          "icon": "direct"
+        },
+        {
+          "text": "Respuestas de Open WebUI: los gráficos y diagramas de la herramienta de visualización del servidor se dibujan en la respuesta, como en la web. Cuando un servidor MCP te pide rellenar un formulario, el formulario aparece en el teléfono en lugar de cancelarse, y sigue esperando aunque se corte la conexión o se reinicie la app. El informe de un subagente o el resultado de un comando en segundo plano aparece como una fila discreta en lugar de como tu propio mensaje, y el informe de un subagente abre su chat en modo de solo lectura.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notificaciones: un chat que espera 10 segundos tu aprobación o tu respuesta lanza una alerta Esperándote mientras Conduit está en marcha, y Hermes la envía incluso con Conduit cerrado. Las tareas programadas de Open WebUI te avisan cuando terminan o fallan. Los recordatorios del calendario cubren todas las cuentas con sesión iniciada, con un interruptor para cada una, y abren el evento. Una respuesta o mención en un hilo de un canal te avisa y abre el hilo. Esto necesita la función Conduit Push 1.5.1, que los ajustes de push ofrecen a tu administrador como actualización. Las respuestas de LibreChat te avisan mientras Conduit está en marcha, y las notificaciones de un chat desaparecen en cuanto lo lees.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: una aprobación para una carpeta o un sitio indica cuál es y explica qué hacen ahí Permitir y Permitir siempre. En un Desktop Gateway, los mensajes que envías a continuación aparecen en el chat con Editar y Eliminar, y Redirigir lleva la respuesta en curso hacia lo que escribiste. El menú Más de un chat ofrece Anclar, Archivar, Marcar como leída, Renombrar y Eliminar. Contexto y uso muestra el multiplicador de coste de tu plan, y Ajustes ya no ofrece el catálogo MCP que Hermes eliminó. Una llamada de voz ya no envía una notificación por cada respuesta hablada una vez que el servidor tiene el plugin 1.2.0, que la app instala.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chats: la lista de chats se agrupa en Hoy, Ayer, Últimos 7 días, Últimos 30 días y luego por meses, y el razonamiento, las búsquedas y las llamadas a herramientas de un modelo se pliegan en un solo grupo, como en la web. Un mensaje escrito durante una respuesta se pone en cola con cualquier servicio, y tras una respuesta fallida la cola espera a que la envíes. Mientras se transmite una respuesta, la negrita, el código y los enlaces a medio escribir ya no muestran símbolos sin formato. El chat mantiene su posición cuando se carga una imagen o se mueve el teclado, y un mensaje enviado se desliza hasta su burbuja.",
+          "icon": "polish"
+        },
+        {
+          "text": "Además: los canales y los Chats de grupo de Hermes muestran una etiqueta entre un día y otro. Una sugerencia de seguimiento tocada ya no se lleva las notas y páginas que esperan en el cuadro de mensaje. Las ediciones hechas mientras se transmite una respuesta se conservan. Conduit se adapta a la franja lateral, la pantalla exterior y el pliegue del iPhone Duo. Un teléfono configurado en inglés (Taiwán), inglés (Hong Kong) o inglés (Macao) muestra inglés en lugar de chino tradicional. Cerrar sesión en tu última cuenta de Open WebUI te lleva de vuelta al chat con tu otro servicio en lugar de a una página de inicio de sesión.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

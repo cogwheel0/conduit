@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "Novinky",
+      "intro": "Ahoj! So vstavaným Tailscale sa Conduit sám dostane k serverom v tvojom tailnete, bez aplikácie VPN. Open WebUI 0.14.1 až 0.14.3 sú podporované a na 0.14.2 zostaneš prihlásený. Upozornenia ti teraz dajú vedieť, keď na teba chat čaká. Zoznam chatov je zoskupený podľa dátumu a vyhľadávania a volania nástrojov modelu sa zbalia do jednej skupiny.",
+      "bullets": [
+        {
+          "text": "Vstavaný Tailscale: zapni ho v Nastaveniach › Tailscale a Conduit sa dostane k serverom v tvojom tailnete bez aplikácie Tailscale, takže VPN v telefóne zostane voľná na niečo iné. Prihlás sa cez prehliadač alebo overovacím kľúčom, prípadne použi vlastný server Headscale, a pri pridávaní servera si vyber zariadenie z tailnetu. K serveru nastavenému na Vždy sa Conduit pripája iba cez Tailscale: kým Tailscale nie je pripojený, Conduit to oznámi a tvoje správy podrží až do pripojenia. Kým ho nezapneš, zostane vypnutý, a odosielanie logov do Tailscale je vynechané.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 až 0.14.3: aplikácia funguje bez upozornenia na kompatibilitu. Od verzie 0.14.2 zostane prihlásenie heslom alebo cez LDAP aktívne namiesto toho, aby po 15 minútach skončilo, a tvoje heslo sa už v zariadení neukladá. Jednotné prihlásenie, prihlásenie dôveryhodnou hlavičkou a cez prihlasovaciu proxy teraz prebiehajú na vlastnej stránke servera. Priečinok, ktorý s tebou niekto zdieľal, sa už nezobrazuje ako tvoj a jeho chaty sa dajú exportovať. Karta Terminál sa pripojí k Open Terminal 0.19, počúvajúce porty stroja sa otvoria na stránke Počítač a obraz Počítača, zobrazenie Prehliadač a ponuka kariet znova fungujú.",
+          "icon": "direct"
+        },
+        {
+          "text": "Odpovede Open WebUI: grafy a diagramy z vizualizačného nástroja servera sa vykreslia priamo v odpovedi, ako na webe. Keď ťa server MCP požiada o vyplnenie formulára, formulár sa ukáže v telefóne namiesto toho, aby sa zrušil, a vydrží čakať aj cez výpadok pripojenia alebo nové spustenie aplikácie. Hlásenie podagenta alebo výsledok príkazu na pozadí sa ukáže ako nenápadný riadok, nie ako tvoja vlastná správa, a hlásenie podagenta otvorí jeho chat, len na čítanie.",
+          "icon": "direct"
+        },
+        {
+          "text": "Upozornenia: chat, ktorý 10 sekúnd čaká na tvoje schválenie alebo odpoveď, vyvolá upozornenie Čaká na vás, kým Conduit beží, a Hermes ho pošle, aj keď je Conduit zatvorený. Naplánované úlohy Open WebUI ti dajú vedieť, keď skončia alebo zlyhajú. Pripomienky kalendára pokrývajú všetky prihlásené účty, každý s vlastným prepínačom, a otvoria udalosť. Odpoveď alebo zmienka vo vlákne kanála ti príde ako upozornenie a otvorí vlákno. Tieto upozornenia potrebujú Conduit Push vo verzii 1.5.1, ktorú nastavenia push ponúknu tvojmu správcovi ako aktualizáciu. Odpovede LibreChat ťa upozornia, kým Conduit beží, a upozornenia chatu zmiznú, keď ho prečítaš.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: schválenie prístupu k priečinku alebo stránke uvedie ich názov a vysvetlí, čo tam urobí Povoliť a Vždy povoliť. Na Desktop Gateway sa správy, ktoré pošleš ako ďalšie, ukážu v chate s Upraviť a Odstrániť a Presmerovať stočí bežiacu odpoveď k tomu, čo si napísal. V ponuke Viac pri chate nájdeš Pripnúť, Archivovať, Označiť ako prečítaný, Premenovať a Odstrániť. Kontext a využitie ukazuje cenový násobok v tvojom tarife a Nastavenia už neponúkajú katalóg MCP, ktorý Hermes odstránil. Hlasový hovor už nepošle upozornenie za každú vyslovenú odpoveď, keď má server plugin 1.2.0, ktorý aplikácia nainštaluje.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chaty: zoznam chatov je rozdelený na Dnes, Včera, Posledných 7 dní, Posledných 30 dní a ďalej po mesiacoch. Uvažovanie, vyhľadávania a volania nástrojov modelu sa zbalia do jednej skupiny, ako na webe. Správa napísaná počas odpovede sa pri každej službe zaradí do frontu a po neúspešnej odpovedi front počká, kým ju odošleš. Pri streamovaní odpovede už napoly napísané tučné písmo, kód a odkazy neukazujú holé značky. Chat si drží svoju pozíciu, keď sa načíta obrázok alebo pohne klávesnica, a odoslaná správa plynulo vkĺzne do svojej bubliny.",
+          "icon": "polish"
+        },
+        {
+          "text": "Ďalej: kanály a Skupinové chaty Hermes oddeľujú dni štítkom. Ťuknutý návrh nadväzujúcej otázky si už nevezme poznámky a strany čakajúce v poli správy. Úpravy urobené počas streamovania odpovede zostanú zachované. Conduit prispôsobí rozloženie bočnému pásu, vonkajšiemu displeju a ohybu zariadenia iPhone Duo. Telefón nastavený na angličtinu (Taiwan), angličtinu (Hongkong) alebo angličtinu (Macao) zobrazuje angličtinu namiesto tradičnej čínštiny. Odhlásenie z posledného účtu Open WebUI ťa vráti do chatu s tvojou ďalšou službou, nie na prihlasovaciu stránku.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }
