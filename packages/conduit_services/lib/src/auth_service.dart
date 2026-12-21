@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/auth/pasted_token_notice.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -180,13 +180,7 @@ final class AuthService {
       final active = await readSettled(_container, activeServerProvider.future);
       if (active == null) return false;
       final storage = _container.read(optimizedStorageServiceProvider);
-      final saved = await storage.getSavedCredentials();
-      // The saved sign-in while it lasts; the account's own record once the
-      // core cleared a refused token.
-      final pastedToken = (saved?['serverId'] == active.id)
-          ? (saved?['authType'] == AuthTypes.token)
-          : await storage.lastSignedInWithPastedToken(active.id);
-      if (!pastedToken) return false;
+      if (!await lastSignedInWithPastedToken(storage, active.id)) return false;
       final version = OpenWebUiServerVersions.versionOf(active.url);
       return version != null && !ServerVersionCompat.takesPastedToken(version);
     } on Object {

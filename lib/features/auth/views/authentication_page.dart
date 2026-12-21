@@ -23,7 +23,8 @@ import '../../profile/widgets/account_actions.dart'
     show abandonAddedAccount, confirmLeavingActiveAccount;
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/pasted_token_notice.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -249,6 +250,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     try {
       final server =
           _serverConfig ?? await ref.read(activeServerProvider.future);
+      if (!mounted) return;
       final api = ref.read(apiServiceProvider);
       if (server != null && api?.serverConfig.id == server.id) {
         (:config, reachable: reached) = await askSignInServer(api!);
@@ -323,6 +325,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   void _checkAuthStateError() {
     final authState = ref.read(authStateManagerProvider).asData?.value;
     _fieldTexts = _currentFieldTexts;
+    // The notice says why the start's refusal came: it stays.
+    if (_pastedTokenNotice) return;
     if (authState?.error != null && authState!.error!.isNotEmpty) {
       setState(() {
         _loginError = _formatLoginError(authState.error!);
@@ -345,34 +349,36 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (ref.read(accountAdditionOriginProvider) != null) return;
     final storage = ref.read(optimizedStorageServiceProvider);
     final savedCredentials = await storage.getSavedCredentials();
+    if (!mounted) return;
     final account = _signInAccountId;
-    // Signed in last with a pasted token, which this server takes no more:
-    // the saved sign-in says so while it lasts, and the account's own record
-    // once the core cleared a refused one.
-    final savedHere =
-        savedCredentials != null && savedCredentials['serverId'] == account;
-    final pastedToken = savedHere
-        ? savedCredentials['authType'] == AuthTypes.token
-        : account != null &&
-              _signInOptions.tokenRetired &&
-              await _lastSignedInWithPastedToken(account);
+    // Signed in last with a pasted token, which this server takes no more.
+    final pastedToken =
+        account != null &&
+        _signInOptions.tokenRetired &&
+        await _lastSignedInWithPastedToken(storage, account);
     if (!mounted) return;
     setState(() {
       if (savedCredentials != null) {
         _usernameController.text = savedCredentials['username'] ?? '';
       }
-      if (pastedToken && _signInOptions.tokenRetired) {
+      if (pastedToken) {
+        _pastedTokenNotice = true;
         _loginError = AppLocalizations.of(context)!.openWebUiPastedTokenRetired;
       }
     });
   }
 
+  /// Whether the pasted-token notice is shown, set from what the account
+  /// last signed in with.
+  bool _pastedTokenNotice = false;
+
   /// An optional notice: a read that fails shows none.
-  Future<bool> _lastSignedInWithPastedToken(String account) async {
+  Future<bool> _lastSignedInWithPastedToken(
+    OptimizedStorageService storage,
+    String account,
+  ) async {
     try {
-      return await ref
-          .read(optimizedStorageServiceProvider)
-          .lastSignedInWithPastedToken(account);
+      return await lastSignedInWithPastedToken(storage, account);
     } catch (error) {
       DebugLogger.warning(
         'pasted-token-fact-read-failed',
@@ -481,12 +487,11 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
           return;
       }
 
+      if (!mounted) return;
       if (!success) {
         final authState = ref.read(authStateManagerProvider);
         throw Exception(authState.error ?? l10n.loginFailed);
       }
-
-      if (!mounted) return;
 
       ConduitHaptics.success();
 

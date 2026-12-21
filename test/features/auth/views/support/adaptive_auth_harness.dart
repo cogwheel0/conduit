@@ -62,15 +62,16 @@ class AdaptiveAuthHarness {
     this.chosenBrowserSignIn,
     this.authState,
   }) {
-    when(() => _storage.getSavedCredentials()).thenAnswer(
-      (_) async => savedUsername == null
+    when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
+      await savedSignInHeld?.future;
+      return savedUsername == null
           ? null
           : {
               'username': savedUsername!,
               'serverId': server.id,
               'authType': ?savedAuthType,
-            },
-    );
+            };
+    });
     when(
       () => _storage.lastSignedInWithPastedToken(server.id),
     ).thenAnswer((_) async => lastSignedInWithPastedToken);
@@ -145,6 +146,9 @@ class AdaptiveAuthHarness {
 
   /// When set, the server's answer waits for it.
   Completer<void>? serverAnswerHeld;
+
+  /// When set, reading the saved sign-in waits for it.
+  Completer<void>? savedSignInHeld;
 
   /// What `/health` answers when `/api/config` gives nothing to read.
   HealthCheckResult serverHealth = HealthCheckResult.unreachable;
