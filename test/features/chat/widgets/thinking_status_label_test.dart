@@ -39,23 +39,26 @@ void main() {
   testWidgets('shows the elapsed time only after the first second', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _harness(ThinkingStatusLabel(startedAt: DateTime.now())),
-    );
+    // The label reads the wall clock, which widget-test time does not move,
+    // so the starts are set around it: one ahead of it is under a second
+    // however long the test takes.
+    final ahead = DateTime.now().add(const Duration(minutes: 1));
+    await tester.pumpWidget(_harness(ThinkingStatusLabel(startedAt: ahead)));
     expect(find.text('Thinking…'), findsOneWidget);
     expect(_elapsedText(tester), isEmpty);
 
-    // The clock is wall time; widget-test time is fake, so move the start.
+    final startedAt = DateTime.now().subtract(const Duration(seconds: 3));
     await tester.pumpWidget(
-      _harness(
-        ThinkingStatusLabel(
-          startedAt: DateTime.now().subtract(const Duration(seconds: 3)),
-        ),
-      ),
+      _harness(ThinkingStatusLabel(startedAt: startedAt)),
     );
     await tester.pump();
-    expect(_elapsedText(tester), '3s');
-    final elapsed = tester.widget<Text>(find.text('3s'));
+    final passed = DateTime.now().difference(startedAt).inSeconds;
+    final shown = _elapsedText(tester);
+    expect(<String>[
+      for (var seconds = 3; seconds <= passed; seconds++)
+        formatThinkingElapsed(l10n, seconds),
+    ], contains(shown));
+    final elapsed = tester.widget<Text>(find.text(shown));
     expect(
       elapsed.style?.fontFeatures,
       contains(const FontFeature.tabularFigures()),
