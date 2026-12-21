@@ -214,12 +214,14 @@ pub fn after_close(
 }
 
 /// Ends one sign-in request on the daemon (`auth.cancelWebSignIn`), at most
-/// once however many of the window's exits reach it.
+/// once however many of the window's exits reach it, and remembers whether
+/// the page's callback reached the daemon first.
 #[derive(Clone)]
 pub struct EndRequest {
     rpc: Rpc,
     callback_prefix: String,
     sent: Arc<AtomicBool>,
+    asked: Arc<AtomicBool>,
 }
 
 impl EndRequest {
@@ -228,7 +230,13 @@ impl EndRequest {
             rpc,
             callback_prefix,
             sent: Arc::default(),
+            asked: Arc::default(),
         }
+    }
+
+    /// The callback goes to the daemon: from here it may keep a session.
+    fn asking(&self) {
+        self.asked.store(true, Ordering::SeqCst);
     }
 
     /// Asks the daemon to end the request, the first time only. A daemon
@@ -286,6 +294,7 @@ where
         },
     };
     log::info!("web sign-in: the server's page answered; asking the daemon");
+    end.asking();
     let call = complete(callback_url).fuse();
     futures::pin_mut!(call);
     let ended = futures::select_biased! {
@@ -311,10 +320,12 @@ where
 /// kept sign-in: a failed or timed-out daemon call, a close, a timeout, a
 /// Tailscale rule that could not be read, or a window that never opened.
 ///
-/// A call to `auth.completeWebSignIn` that failed on this side (its
-/// deadline, a lost connection) says nothing of what the daemon did: it may
-/// have kept the session before the cancel reached it, which the cancel does
-/// not undo. Once the request is ended, `auth.status` says which.
+/// Once the callback reached the daemon, no exit of the window knows for
+/// sure what the daemon did: a failed or lost answer, a close or a timeout
+/// during the exchange, may each follow a session it kept before the cancel
+/// reached it, which the cancel does not undo. So for every such exit, once
+/// the request is ended, `auth.status` says which. Before the callback the
+/// daemon has no code to keep anything with, and nothing is asked.
 pub async fn finish(
     window: impl Future<Output = WebSignInOutcome>,
     end: &EndRequest,
@@ -324,8 +335,7 @@ pub async fn finish(
         return outcome;
     }
     end.send().await;
-    if let WebSignInOutcome::Completed(answer) = &outcome
-        && answer.is_err()
+    if end.asked.load(Ordering::SeqCst)
         && let Ok(now) = end.rpc.call::<methods::AuthStatus>(&NoParams).await
         && now.is_authenticated
     {
@@ -571,23 +581,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_failed_call_after_which_the_daemon_kept_the_session_reports_it_kept() {
-        let mut run = Run::start();
-        // The daemon committed while this side's call ran out of time.
-        run.daemon.returns::<methods::AuthStatus>(snapshot(true));
-        run.page_answers();
-        run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
-        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_ok()));
-        assert_eq!(run.cancels(), 1, "the request is ended first");
-        assert_eq!(run.daemon.calls::<methods::AuthStatus>().len(), 1);
+    /// Every way a window can end but a kept sign-in, driven on a fresh run.
+    /// `asked`: the page's callback reached the daemon first, so the daemon
+    /// may have kept the session whatever the window heard.
+    /// One exit: its name, whether the daemon was asked, and how to drive it.
+    type Exit = (&'static str, bool, fn(&mut Run));
 
-        // Not kept: the failure stands.
-        let mut run = Run::start();
-        run.daemon.returns::<methods::AuthStatus>(snapshot(false));
-        run.page_answers();
-        run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
-        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_err()));
+    fn every_exit() -> Vec<Exit> {
+        vec![
+            ("closed before the page answered", false, |run| run.closed()),
+            ("out of time before the page answered", false, |run| {
+                run.times_out()
+            }),
+            ("the daemon call failed", true, |run| {
+                run.page_answers();
+                run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
+            }),
+            ("the daemon answered signed out", true, |run| {
+                run.page_answers();
+                run.daemon_answers(Ok(snapshot(false)));
+            }),
+            ("closed during the exchange, the answer lost", true, |run| {
+                run.page_answers();
+                run.closed();
+                run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
+            }),
+            (
+                "out of time during the exchange, the answer lost",
+                true,
+                |run| {
+                    run.page_answers();
+                    run.times_out();
+                    run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_exit_after_the_daemon_was_asked_reports_a_session_it_kept() {
+        for (exit, asked, drive) in every_exit() {
+            for daemon_signed_in in [true, false] {
+                let mut run = Run::start();
+                run.daemon
+                    .returns::<methods::AuthStatus>(snapshot(daemon_signed_in));
+                drive(&mut run);
+                let reported_kept = matches!(
+                    &*run.outcome(),
+                    Some(WebSignInOutcome::Completed(a)) if a.as_ref().as_ref().is_ok_and(|s| s.is_authenticated)
+                );
+                assert_eq!(
+                    reported_kept,
+                    asked && daemon_signed_in,
+                    "{exit}, signed in: {daemon_signed_in}"
+                );
+                assert_eq!(run.cancels(), 1, "{exit}: the request ended once");
+                // Only a sign-in the daemon was asked for is looked up.
+                let looked = run.daemon.calls::<methods::AuthStatus>().len();
+                assert_eq!(looked, usize::from(asked), "{exit}");
+            }
+        }
+        // No window at all: never asked, never looked up.
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        daemon.returns::<methods::AuthStatus>(snapshot(true));
+        let end = EndRequest::new(daemon.rpc(), "http://127.0.0.1:50123".into());
+        let outcome = futures::executor::block_on(finish(
+            futures::future::ready(WebSignInOutcome::Failed("no rule".into())),
+            &end,
+        ));
+        assert!(matches!(outcome, WebSignInOutcome::Failed(_)));
+        assert!(daemon.calls::<methods::AuthStatus>().is_empty());
     }
 
     #[test]
