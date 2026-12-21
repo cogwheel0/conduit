@@ -627,10 +627,10 @@ final class _Renewals extends BrowserSignInService {
 
   final SignOutDevice _device;
 
-  final _held = <String, Future<void>>{};
+  final _held = <String, Set<Future<void>>>{};
 
-  // As the real service: a hold waits for the holds of the same accounts
-  // taken before it to be let go.
+  // As the real service: a hold waits for every hold of the same accounts
+  // taken before it to be let go, and each counts until it is.
   @override
   Future<void Function()> holdRenewalsOf(
     Iterable<String> accountIds, {
@@ -641,10 +641,10 @@ final class _Renewals extends BrowserSignInService {
       throw StateError('renewals could not be held');
     }
     final ids = accountIds.toSet();
-    final before = [for (final id in ids) ?_held[id]];
+    final before = [for (final id in ids) ...?_held[id]];
     final released = Completer<void>();
     for (final id in ids) {
-      _held[id] = released.future;
+      (_held[id] ??= {}).add(released.future);
     }
     final gate = _device._renewalGate;
     final of = _device._renewalGateOf;
@@ -657,9 +657,15 @@ final class _Renewals extends BrowserSignInService {
           ? gate.release.future
           : gate.release.future.timeout(waitLimit, onTimeout: () {}));
     }
-    await Future.wait(before);
+    final waiting = Future.wait(before);
+    await (waitLimit == null
+        ? waiting
+        : waiting.timeout(waitLimit, onTimeout: () => const []));
     return () {
       if (!released.isCompleted) released.complete();
+      for (final id in ids) {
+        _held[id]?.remove(released.future);
+      }
     };
   }
 }
