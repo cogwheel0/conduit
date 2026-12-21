@@ -20,9 +20,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// channel. The router keeps a channel page up across those (its key is the
   /// route's path pattern), so they arrive here rather than in initState.
   /// A target taken away leaves a read still under way for it to open nothing.
-  /// Another channel closes the thread sheet of the one left.
   void _openNewThreadTarget(ChannelPage oldWidget) {
-    if (widget.channelId != oldWidget.channelId) _dropThreadSheet();
     final parentId = widget.openThreadId;
     if (parentId == null) {
       if (oldWidget.openThreadId != null) _threadTargetGeneration += 1;
@@ -96,6 +94,13 @@ extension _ChannelThreadTarget on _ChannelPageState {
         }
       }),
     );
+  }
+
+  /// Leaving a channel or its owner: a thread read under way opens nothing,
+  /// and a thread sheet open or asked for closes.
+  void _forgetThreadTargets() {
+    _threadTargetGeneration += 1;
+    _dropThreadSheet();
   }
 
   /// Forgets the thread sheet open or asked for, and closes it once this

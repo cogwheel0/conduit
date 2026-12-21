@@ -165,8 +165,8 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('on a phone, a thread sheet asked for or open in a channel '
-      'left never shows under the next one', (tester) async {
+  testWidgets('on a phone, a thread sheet asked for or open in a channel, '
+      'session or account left never shows under the next one', (tester) async {
     tester.view
       ..physicalSize = const Size(400, 800)
       ..devicePixelRatio = 1;
@@ -195,6 +195,25 @@ void main() {
     await tester.pumpWidget(page('channel-2'));
     await settle(tester, frames: 20);
     check(sheets()).isEmpty();
+
+    // Shown, and the session or account changes under the same channel id.
+    for (final change in <void Function()>[
+      () => container.read(_authEpoch.notifier).rotate(),
+      () => container.read(_apiOwner.notifier).set(api = _ThreadApi()),
+    ]) {
+      api.messages = [
+        {..._message('root-1', 'channel-2'), 'reply_count': 1},
+      ];
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(page('channel-2'));
+      await settle(tester);
+      await tester.tap(find.text('1 reply'));
+      await settle(tester, frames: 20);
+      check(sheets().map((p) => p.channelId)).deepEquals(['channel-2']);
+      change();
+      await settle(tester, frames: 20);
+      check(sheets()).isEmpty();
+    }
 
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
