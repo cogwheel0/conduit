@@ -20,6 +20,34 @@ class PushSettingsStore {
   Future<void> setEnabled(bool value) =>
       PreferencesStore.put(PreferenceKeys.pushEnabled, value);
 
+  /// Whether Conduit updates its push function or plugin by itself. On
+  /// unless turned off, for new installs and upgrades alike.
+  bool get autoUpdatePlugins =>
+      PreferencesStore.getBool(PreferenceKeys.pushAutoUpdatePlugins) ?? true;
+
+  Future<void> setAutoUpdatePlugins(bool value) =>
+      PreferencesStore.put(PreferenceKeys.pushAutoUpdatePlugins, value);
+
+  /// Per scope, the plugin update that did not finish, as stored.
+  Map<String, Object?> pluginUpdateFailures() {
+    final raw = PreferencesStore.getString(
+      PreferenceKeys.pushPluginUpdateFailures,
+    );
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, Object?>.from(decoded) : const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<void> savePluginUpdateFailures(Map<String, Object?> failures) =>
+      PreferencesStore.put(
+        PreferenceKeys.pushPluginUpdateFailures,
+        jsonEncode(failures),
+      );
+
   /// This install's random id, created on first use.
   Future<String> deviceId() async {
     final existing = PreferencesStore.getString(PreferenceKeys.pushDeviceId);

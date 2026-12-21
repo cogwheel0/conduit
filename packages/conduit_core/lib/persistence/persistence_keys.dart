@@ -178,6 +178,15 @@ final class PreferenceKeys {
   /// Deleted subscriptions a server may still hold (`PushTombstone`), as JSON.
   static const String pushTombstones = 'push_tombstones_v1';
 
+  /// Whether Conduit updates its push function or plugin on servers by
+  /// itself; absent means yes.
+  static const String pushAutoUpdatePlugins = 'push_auto_update_plugins_v1';
+
+  /// Per scope, the plugin update that did not finish
+  /// (`PushPluginUpdateFailure`), as JSON.
+  static const String pushPluginUpdateFailures =
+      'push_plugin_update_failures_v1';
+
   /// When every target was last checked against its server, in epoch ms.
   static const String pushLastFullReconcile = 'push_last_full_reconcile_v1';
 

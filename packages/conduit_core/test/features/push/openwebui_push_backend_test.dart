@@ -131,7 +131,20 @@ void main() {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
       check(probe.updateAvailable).isTrue();
+      check(probe.pluginUpdatable).isTrue();
       check(probe.pluginVersion).equals('1.0.0');
+    });
+
+    test('a function without a version is offered to admins, but never '
+        'updated by the app itself', () async {
+      server.function = {
+        ..._function(),
+        'meta': {'description': 'x', 'manifest': <String, Object?>{}},
+      };
+      server.role = 'admin';
+      final probe = await backend.probe();
+      check(probe.updateAvailable).isTrue();
+      check(probe.pluginUpdatable).isFalse();
     });
 
     test('an older active function works for other users as is', () async {
@@ -139,6 +152,7 @@ void main() {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
       check(probe.updateAvailable).isFalse();
+      check(probe.pluginUpdatable).isFalse();
     });
 
     test('a current active function is ready', () async {

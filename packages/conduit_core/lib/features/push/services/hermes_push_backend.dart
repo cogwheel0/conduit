@@ -39,6 +39,10 @@ const String kConduitHermesPluginRepo = 'cogwheel0/conduit-hermes-push';
 const String kConduitHermesPluginRef =
     '9973c4eb0059aabc19e981e47df70b77e2125e7b';
 
+/// The plugin version at [kConduitHermesPluginRef]: what an older installed
+/// plugin is updated to. MAINTAINERS: change it with the ref, never apart.
+const String kConduitHermesPluginVersion = '1.2.0';
+
 /// Whether [ref] pins one mirror commit: exactly 40 lowercase hex
 /// characters.
 bool hermesPluginRefIsPinned(String ref) =>
@@ -402,6 +406,7 @@ final class HermesApiPushBackend extends HermesPushBackend {
       return PushProbe.ready(
         pluginVersion: json['version']?.toString(),
         serverVersion: await _hermesVersion(),
+        bundledVersion: kConduitHermesPluginVersion,
       );
     }
     if (status == 503) {
@@ -587,9 +592,14 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
       final hello = await _request('GET', _hello);
       final json = HermesPushBackend._json(hello.body);
       if (hello.ok && json['ok'] == true) {
+        final version = json['version']?.toString();
         return PushProbe.ready(
-          pluginVersion: json['version']?.toString(),
+          pluginVersion: version,
           serverVersion: await _hermesVersion(),
+          bundledVersion: kConduitHermesPluginVersion,
+          pluginUpdatable:
+              canInstallInOneTap &&
+              pushPluginOlder(version, kConduitHermesPluginVersion),
         );
       }
       if (hello.status == 401 || hello.status == 403) {
@@ -682,24 +692,60 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
         ),
       );
     }
+    // Best effort: the dashboard itself still has to restart to mount the
+    // plugin's routes, which the caller waits for.
+    await _restartGateway();
+  }
+
+  /// Moves an installed plugin to [kConduitHermesPluginRef], as
+  /// `hermes plugins install … --force --ref` does: Hermes clones that
+  /// commit from GitHub, keeps the plugin's state (its subscriptions and
+  /// watches live outside the plugin), scans it, and swaps it in; the
+  /// gateway is then restarted to load it. With `force`, Hermes accepts a
+  /// "caution" scan verdict; a "dangerous" one never installs. A refusal
+  /// (blocked scan, consent asked for) throws `update_refused`.
+  Future<void> updatePlugin() async {
+    if (!canInstallInOneTap) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'use_command'),
+      );
+    }
+    final response = await _request(
+      'POST',
+      '/api/dashboard/agent-plugins/install',
+      body: {
+        'identifier': kConduitHermesPluginRepo,
+        'ref': _pluginRef,
+        'enable': true,
+        'force': true,
+      },
+    );
+    final json = HermesPushBackend._json(response.body);
+    if (json['scan_blocked'] == true || json['consent_required'] == true) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'update_refused'),
+      );
+    }
+    _checkInstalled(response);
+    await _restartGateway();
+  }
+
+  Future<void> _restartGateway() async {
     bool running;
     try {
       running = await _client.gatewayRunning();
     } catch (_) {
       running = false;
     }
-    if (running) {
-      // Best effort: the dashboard itself still has to restart to mount the
-      // plugin's routes, which the caller waits for.
-      try {
-        await _request(
-          'POST',
-          '/api/gateway/restart',
-          query: {'profile': profile},
-        );
-      } on PushBackendException {
-        // The user restarts Hermes instead.
-      }
+    if (!running) return;
+    try {
+      await _request(
+        'POST',
+        '/api/gateway/restart',
+        query: {'profile': profile},
+      );
+    } on PushBackendException {
+      // The user restarts Hermes instead.
     }
   }
 

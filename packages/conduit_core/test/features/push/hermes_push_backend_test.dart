@@ -461,6 +461,55 @@ void main() {
       });
     });
 
+    test('an older plugin on its own profile may be updated by the app, '
+        'to the version its pin carries', () async {
+      final probe = await backend.probe();
+      check(probe.pluginVersion).equals('1.0.0');
+      check(probe.bundledVersion).equals(kConduitHermesPluginVersion);
+      check(probe.pluginUpdatable).isTrue();
+      check(probe.updateAvailable).isFalse();
+
+      final other = HermesDashboardPushBackend(
+        client: _Dashboard(),
+        profile: 'work',
+        pluginRef: _pin,
+      );
+      check((await other.probe()).pluginUpdatable).isFalse();
+    });
+
+    test('an update reinstalls the pinned commit with force, then restarts a '
+        'running gateway', () async {
+      dashboard.gatewayIsRunning = true;
+      await backend.updatePlugin();
+      check(dashboard.calls).deepEquals([
+        'POST /api/dashboard/agent-plugins/install',
+        'POST /api/gateway/restart?profile=default',
+      ]);
+      check(dashboard.bodies.first as Map).deepEquals({
+        'identifier': 'cogwheel0/conduit-hermes-push',
+        'ref': _pin,
+        'enable': true,
+        'force': true,
+      });
+    });
+
+    for (final refusal in [
+      '{"ok":false,"scan_blocked":true,"scan_verdict":"dangerous"}',
+      '{"ok":false,"consent_required":true}',
+    ]) {
+      test('an update Hermes refuses says so, and restarts nothing: '
+          '$refusal', () async {
+        dashboard
+          ..gatewayIsRunning = true
+          ..installResponse = HermesDashboardResponse(200, refusal);
+        final error = await _backendError(backend.updatePlugin());
+        check(error.failure.detail).equals('update_refused');
+        check(dashboard.calls).not(
+          (it) => it.contains('POST /api/gateway/restart?profile=default'),
+        );
+      });
+    }
+
     test('install enables a plugin that is already there', () async {
       dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'inactive'};
       await backend.install();

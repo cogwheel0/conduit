@@ -204,11 +204,14 @@ final class OpenWebUiPushBackend implements PushBackend {
           bundled != null &&
           (installedVersion == null ||
               comparePushVersions(installedVersion, bundled.version) < 0);
+      final admin = outdated && await _isAdmin();
       return PushProbe.ready(
-        updateAvailable: outdated && await _isAdmin(),
+        updateAvailable: admin,
         serverVersion: version,
         pluginVersion: installedVersion,
         bundledVersion: bundled?.version,
+        pluginUpdatable:
+            admin && pushPluginOlder(installedVersion, bundled.version),
       );
     } on DioException catch (error) {
       return _probeFailure(error);

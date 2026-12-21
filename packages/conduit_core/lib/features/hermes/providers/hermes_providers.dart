@@ -4499,6 +4499,9 @@ class HermesRunRegistry {
   /// Hermes turns this app ran, as they end without being stopped.
   Stream<HermesTurnCompletion> get completions => _completions.stream;
 
+  /// Whether a Hermes turn this app runs is still going, on any connection.
+  bool get hasActiveRuns => _runs.isNotEmpty;
+
   /// The runs stopped through [cancel], [cancelOwned] or [cancelAll], by
   /// their cancel token.
   final Expando<bool> _stopped = Expando<bool>('stopped-hermes-runs');
@@ -4516,13 +4519,8 @@ class HermesRunRegistry {
   void dispose() => _completions.close();
 
   /// Calls [callback] once no run is active: now, or when the last one ends.
-  void whenIdle(void Function() callback) {
-    if (_runs.isEmpty) {
-      callback();
-    } else {
-      _whenIdle.add(callback);
-    }
-  }
+  void whenIdle(void Function() callback) =>
+      _runs.isEmpty ? callback() : _whenIdle.add(callback);
 
   void _notifyIfIdle() {
     if (_runs.isNotEmpty || _whenIdle.isEmpty) return;

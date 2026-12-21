@@ -78,6 +78,7 @@ final class PushProbe {
     this.serverVersion,
     this.pluginVersion,
     this.bundledVersion,
+    this.pluginUpdatable = false,
   });
 
   const PushProbe.ready({
@@ -85,12 +86,14 @@ final class PushProbe {
     String? serverVersion,
     String? pluginVersion,
     String? bundledVersion,
+    bool pluginUpdatable = false,
   }) : this(
          PushProbeOutcome.ready,
          updateAvailable: updateAvailable,
          serverVersion: serverVersion,
          pluginVersion: pluginVersion,
          bundledVersion: bundledVersion,
+         pluginUpdatable: pluginUpdatable,
        );
 
   final PushProbeOutcome outcome;
@@ -104,6 +107,12 @@ final class PushProbe {
   final String? serverVersion;
   final String? pluginVersion;
   final String? bundledVersion;
+
+  /// This app may update the server's plugin to [bundledVersion] by itself:
+  /// it is the Conduit one, strictly older ([pushPluginOlder]), and this
+  /// account can replace it (an Open WebUI admin; a Hermes dashboard
+  /// connection to its own profile, with a pinned commit).
+  final bool pluginUpdatable;
 
   bool get isReady => outcome == PushProbeOutcome.ready;
 
@@ -189,4 +198,22 @@ abstract interface class PushBackend {
 
   /// Releases connections. The backend is not used afterwards.
   void close();
+}
+
+/// Whether plugin version [installed] is strictly older than [carried]:
+/// both plain dotted numbers (`1.5.1`). A missing, newer, equal or
+/// unparseable version is not.
+bool pushPluginOlder(String? installed, String? carried) {
+  final plain = RegExp(r'^\d+(\.\d+)*$');
+  if (installed == null || carried == null) return false;
+  final a = installed.trim(), b = carried.trim();
+  if (!plain.hasMatch(a) || !plain.hasMatch(b)) return false;
+  final x = [for (final part in a.split('.')) int.parse(part)];
+  final y = [for (final part in b.split('.')) int.parse(part)];
+  for (var i = 0; i < x.length || i < y.length; i++) {
+    final left = i < x.length ? x[i] : 0;
+    final right = i < y.length ? y[i] : 0;
+    if (left != right) return left < right;
+  }
+  return false;
 }

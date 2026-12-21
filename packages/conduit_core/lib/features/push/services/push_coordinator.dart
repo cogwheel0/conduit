@@ -18,6 +18,7 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
 import 'package:conduit_core/features/push/services/push_events.dart';
+import 'package:conduit_core/features/push/services/push_plugin_auto_update.dart';
 import 'package:conduit_core/features/push/services/hermes_watch_clients.dart';
 import 'package:conduit_core/features/push/services/push_relay_client.dart';
 import 'package:conduit_core/features/push/services/push_settings_store.dart';
@@ -1108,8 +1109,7 @@ class PushCoordinator extends _$PushCoordinator {
     }
     try {
       checkpoint();
-      var probe = await backend.probe();
-      checkpoint();
+      var probe = await probePushPlugin(ref, target, backend, checkpoint);
       if (!probe.isReady) {
         throw _Stop(probe.status, failure: probe.failure, probe: probe);
       }
