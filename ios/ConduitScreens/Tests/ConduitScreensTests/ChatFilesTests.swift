@@ -66,6 +66,20 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(kinds, [.canvas, .artifact, .chat, .collection, .libraryItem])
   }
 
+  /// A message with uploads beside a canvas, as the services send it: every
+  /// file keeps its own way and kind, and the canvas is its name.
+  func testUploadsBesideALibraryItemKeepTheirOwnWays() {
+    let files = [
+      ChatFileDto(id: "legacy-1", name: "old-brief.pdf"),
+      ChatFileDto(id: "img-1", name: "image", image: true, contentType: "image/png"),
+      ChatFileDto(name: "Tide chart sketch", libraryKind: "canvas"),
+      ChatFileDto(id: "doc-1", name: "ferry.pdf"),
+    ]
+    XCTAssertEqual(
+      files.map(ChatFileWay.init), [.server(id: "legacy-1"), .server(id: "img-1"), .nameOnly, .server(id: "doc-1")])
+    XCTAssertEqual(files.map(ChatFileWay.kind), [.document, .image, .canvas, .document])
+  }
+
   /// The account changed while the host could not tell the page (its
   /// session was down): the fetch for the old account is refused, and the
   /// next tap reads the account in use again.

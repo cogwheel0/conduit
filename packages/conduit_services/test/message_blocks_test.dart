@@ -927,6 +927,40 @@ void main() {
           ChatFileDto(name: 'Coastal field guide', libraryKind: 'collection'),
         ],
       );
+      // Beside uploads, each entry keeps its own way: a library item hides
+      // no file, and no file becomes a library item.
+      expect(
+        chatFileDtos(<Map<String, dynamic>>[
+          <String, dynamic>{'file_id': 'legacy-1', 'name': 'old-brief.pdf'},
+          <String, dynamic>{
+            'type': 'image',
+            'url': 'img-1',
+            'content_type': 'image/png',
+          },
+          <String, dynamic>{
+            'id': 'cv-1',
+            'type': 'canvas',
+            'name': 'Tide chart sketch',
+          },
+          <String, dynamic>{
+            'type': 'file',
+            'id': 'doc-1',
+            'url': 'doc-1',
+            'name': 'ferry.pdf',
+          },
+        ]),
+        const <ChatFileDto>[
+          ChatFileDto(id: 'legacy-1', name: 'old-brief.pdf'),
+          ChatFileDto(
+            id: 'img-1',
+            name: 'image',
+            image: true,
+            contentType: 'image/png',
+          ),
+          ChatFileDto(name: 'Tide chart sketch', libraryKind: 'canvas'),
+          ChatFileDto(id: 'doc-1', name: 'ferry.pdf'),
+        ],
+      );
     });
 
     test('a file keeps its name, under whichever key it was saved', () {

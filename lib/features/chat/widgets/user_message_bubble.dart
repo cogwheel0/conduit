@@ -57,7 +57,6 @@ class _UserFilePartitions {
   bool get hasRenderableFiles =>
       imageFiles.isNotEmpty ||
       noteFiles.isNotEmpty ||
-      libraryFiles.isNotEmpty ||
       localReferenceFiles.isNotEmpty ||
       nonImageFiles.isNotEmpty;
 }
@@ -152,13 +151,6 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         widgets.add(const SizedBox(height: Spacing.xs));
       }
       widgets.add(_buildUserNoteFiles(noteFiles));
-    }
-
-    if (partitions.libraryFiles.isNotEmpty) {
-      if (widgets.isNotEmpty) {
-        widgets.add(const SizedBox(height: Spacing.xs));
-      }
-      widgets.add(_buildLibraryAttachments(partitions.libraryFiles));
     }
 
     if (localReferenceFiles.isNotEmpty) {
@@ -937,11 +929,24 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       Radius.circular(AppBorderRadius.chatBubble),
     );
     final actions = _buildMessageActions(context);
-    final attachmentContent = hasFilesFromArray
+    final uploads = hasFilesFromArray
         ? _buildUserFileImages(filePartitions!)
         : hasImages
         ? _buildUserAttachmentImages()
         : null;
+    // Library items are beside the uploads, never instead of them: they
+    // take no part in choosing between the files and the attachment ids.
+    final libraryFiles = filePartitions?.libraryFiles ?? const [];
+    final attachmentContent = libraryFiles.isEmpty
+        ? uploads
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              ?uploads,
+              if (uploads != null) const SizedBox(height: Spacing.xs),
+              _buildLibraryAttachments(libraryFiles),
+            ],
+          );
 
     return Container(
       width: double.infinity,
