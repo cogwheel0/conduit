@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -272,6 +273,30 @@ void main() {
       final result = await signOutOfA(ending);
 
       check(given(result)).isEmpty();
+    });
+
+    test('with no account kept as in use, or one that is gone, the account '
+        'storage counts as in use gives its live session', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final live = sessionToken(user: 'user-b', session: 'b-1');
+      for (final kept in [null, 'gone']) {
+        await storage.saveServerConfigs([
+          chatA,
+          const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+        ]);
+        await storage.setActiveServerId('b');
+        await storage.saveAuthToken(live);
+        await keychain.write(key: 'auth_token_server_v1:a', value: ending);
+        if (kept == null) {
+          await PreferencesStore.remove(PreferenceKeys.activeServerId);
+        } else {
+          await PreferencesStore.put(PreferenceKeys.activeServerId, kept);
+        }
+
+        final result = await signOutOfA(ending);
+
+        check(given(result)).deepEquals([('b', 'https://b.example', live)]);
+      }
     });
 
     test('an account whose token cannot be read is left out, and the others '

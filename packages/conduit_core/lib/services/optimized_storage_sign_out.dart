@@ -39,9 +39,7 @@ extension _SignOutSession on OptimizedStorageService {
         othersWiped = await _appSessionsBesidesUnlocked(
           ending: ending,
           endingServer: serverId,
-          signedOut:
-              accountId ??
-              _rawStoredActiveServerId(bypassReadSuppression: true),
+          signedOut: accountId,
         );
       }
       await _clearAuthDataUnlocked(dropped);
@@ -426,7 +424,8 @@ extension _SignOutSession on OptimizedStorageService {
   /// session each account holds, its vault's and its live slot's (a stale
   /// vault copy can name an older session than the live one), the newest
   /// token of each. Left out: [ending], the session the sign-out ends
-  /// itself, on its own server ([endingServer], else [signedOut]'s).
+  /// itself, on its own server ([endingServer], else [signedOut]'s, else the
+  /// account in use's).
   ///
   /// Each token is its own account's, with that account's config: one
   /// account's token is never paired with another's server, and a session
@@ -445,9 +444,20 @@ extension _SignOutSession on OptimizedStorageService {
           () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
           scope: 'storage/optimized/registry',
         );
+        final selection = _endpointSelection();
+        final configs = registry.projectAll(selectedEndpoints: selection);
+        // The account in use as storage counts it: the one the preference
+        // names, else the one marked active, else the only one.
+        final activeId = _effectiveActiveServerId(
+          configs: configs,
+          rawActiveServerId: _rawStoredActiveServerId(
+            bypassReadSuppression: true,
+          ),
+        );
+        final ownId = signedOut ?? activeId;
         final server =
             endingServer ??
-            (signedOut == null ? null : registry.account(signedOut)?.serverId);
+            (ownId == null ? null : registry.account(ownId)?.serverId);
         final sessions = <({ServerConfig config, String token})>[];
         void add(ServerConfig config, String token) {
           if (openWebUiSessionKey(token) == token) return;
@@ -472,7 +482,6 @@ extension _SignOutSession on OptimizedStorageService {
         for (final session in await _vaultedSessionsUnlocked(read: registry)) {
           add(session.config, session.token);
         }
-        final activeId = _rawStoredActiveServerId(bypassReadSuppression: true);
         if (activeId != null) {
           String? live;
           try {
@@ -486,7 +495,6 @@ extension _SignOutSession on OptimizedStorageService {
               data: {'errorType': error.runtimeType.toString()},
             );
           }
-          final selection = _endpointSelection();
           final config = registry.project(
             activeId,
             selectedEndpoints: selection,
@@ -496,11 +504,7 @@ extension _SignOutSession on OptimizedStorageService {
           if (config != null &&
               live != null &&
               live.isNotEmpty &&
-              !_tokenOwnerConflicts(
-                live,
-                activeId,
-                registry.projectAll(selectedEndpoints: selection),
-              )) {
+              !_tokenOwnerConflicts(live, activeId, configs)) {
             add(config, live);
           }
         }
