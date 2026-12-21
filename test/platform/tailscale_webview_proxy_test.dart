@@ -9,6 +9,58 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('the domains a web view rule names', () {
+    TailscaleRouter routerWith({required bool ready, required bool held}) =>
+        TailscaleRouter()
+          ..updateState(
+            config: const TailscaleConfig(enabled: true),
+            status: ready
+                ? const TailscaleStatus(
+                    state: TailscaleConnectionState.connected,
+                    backendState: 'Running',
+                    proxyPort: 50000,
+                    proxyUsername: 'u',
+                    proxyPassword: 'p',
+                  )
+                : const TailscaleStatus(
+                    state: TailscaleConnectionState.needsLogin,
+                  ),
+          )
+          ..setServerOverrides(const [
+            (
+              url: 'https://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ], heldBack: held);
+
+    for (final ready in [true, false]) {
+      test('held back, node ${ready ? 'ready' : 'not ready'}: every host, '
+          'none left out', () {
+        final rule = webViewRuleDomains(routerWith(ready: ready, held: true));
+        expect(rule.match, isEmpty);
+        expect(rule.androidProxied, ['*']);
+        expect(rule.excluded, isEmpty);
+      });
+
+      test('not held back, node ${ready ? 'ready' : 'not ready'}: the '
+          "router's lists", () {
+        final router = routerWith(ready: ready, held: false);
+        final rule = webViewRuleDomains(router);
+        expect(
+          rule.match,
+          ready ? router.webViewMatchDomains() : router.webViewRefusedDomains(),
+        );
+        expect(
+          rule.androidProxied,
+          ready
+              ? router.webViewProxiedDomains()
+              : router.webViewRefusedProxiedDomains(),
+        );
+        expect(rule.excluded, router.webViewExcludedDomains());
+      });
+    }
+  });
+
   test('Android answers only a challenge from the name it gave the proxy', () {
     final router = TailscaleRouter()
       ..updateState(
@@ -319,6 +371,33 @@ void main() {
           router.webViewRefusedDomains(),
           isNot(contains('draft.internal.lan')),
         );
+      });
+    });
+
+    // #1864: a saved-server list that may hold a server set to Always is
+    // unread, so no host is known to go direct: a page whose own server is
+    // Direct only needs the rule too, and stays shut while it is not in
+    // force.
+    test('held back, every page needs the rule', () {
+      fakeAsync((time) {
+        final router = loading()
+          ..setServerOverrides(const [
+            (
+              url: 'https://direct.internal.lan',
+              routing: ServerTailscaleRouting.never,
+            ),
+          ], heldBack: true);
+        final gate = TailscaleWebViewGate(
+          'https://direct.internal.lan',
+          ServerTailscaleRouting.never,
+          router: router,
+          sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+        );
+        bool? ready;
+        unawaited(gate.ready().then((it) => ready = it));
+        time.flushMicrotasks();
+        expect(ready, isFalse);
+        gate.dispose();
       });
     });
 
