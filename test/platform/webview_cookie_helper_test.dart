@@ -169,6 +169,34 @@ void main() {
     expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
   });
 
+  test('a sign-in window\'s wipe tries both clears, and one failing leaves '
+      'a full clear owed by the next auth WebView', () async {
+    addTearDown(resetWebViewCookieHelperForTesting);
+    var dataCleared = 0;
+    expect(
+      await WebViewCookieHelper.wipeSignInStore(
+        clearCookiesForTesting: () async => false,
+        clearWebsiteDataForTesting: () async {
+          dataCleared++;
+          return true;
+        },
+      ),
+      isFalse,
+    );
+    expect(dataCleared, 1);
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
+
+    await resetWebViewCookieHelperForTesting();
+    expect(
+      await WebViewCookieHelper.wipeSignInStore(
+        clearCookiesForTesting: () async => true,
+        clearWebsiteDataForTesting: () async => true,
+      ),
+      isTrue,
+    );
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+  });
+
   test('only the newest full-clear completion releases its flag', () async {
     final firstEntered = Completer<void>();
     final releaseFirst = Completer<void>();

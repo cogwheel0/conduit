@@ -108,7 +108,12 @@ final class ServerSignIn {
                 (config?.oauthProviders.enabledProviders.length == 1 ||
                     trustedHeader))
         ? AuthMode.sso
-        : modes.firstWhere((mode) => mode != AuthMode.sso);
+        // SSO alone (0.14.2 and later take no pasted token) is first too. A
+        // device that can show none of the methods keeps the password form.
+        : modes.firstWhere(
+            (mode) => mode != AuthMode.sso,
+            orElse: () => modes.firstOrNull ?? AuthMode.credentials,
+          );
   }
 
   /// The server takes no pasted token (0.14.2 and later).

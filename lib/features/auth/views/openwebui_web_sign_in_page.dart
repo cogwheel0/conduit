@@ -53,6 +53,7 @@ class _OpenWebUiWebSignInPageState
   void initState() {
     super.initState();
     _manager = ref.read(authStateManagerProvider.notifier);
+    _tokenAtStart = ref.read(authStateManagerProvider).value?.token;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
     });
@@ -66,11 +67,14 @@ class _OpenWebUiWebSignInPageState
     super.dispose();
   }
 
-  /// Ends this page's request, if it still waits, and wipes the web view's
-  /// store: the server's browser session for it stays on the server only.
+  /// Ends this page's request, even while its code is being exchanged, and
+  /// wipes the web view's store: the server's browser session for it stays
+  /// on the server only. Not once it signed in: the router leaving this page
+  /// for the app is the sign-in done, and its request is gone already.
   void _endWaitingSignIn() {
     final started = _started;
-    if (started != null && !_finishing) {
+    final signedIn = _finishing && _signedInSinceStart;
+    if (started != null && !signedIn) {
       _manager.cancelOpenWebUiWebSignIn(callbackPrefix: started.callbackPrefix);
     }
     unawaited(_wipeStore());
@@ -104,6 +108,14 @@ class _OpenWebUiWebSignInPageState
         await gate.ready();
     if (!mounted || attempt != _attempt) return;
     if (!ready) return _fail(null);
+    // The sign-in proxy's session the account already holds, for the
+    // server's own address only: its page is not asked for a second time.
+    // Refused or expired, the proxy asks, as before.
+    await WebViewCookieHelper.setSessionCookies(
+      server.url,
+      webSignInProxyCookies(server),
+    );
+    if (!mounted || attempt != _attempt) return;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: server.id,
@@ -129,6 +141,8 @@ class _OpenWebUiWebSignInPageState
 
   void _fail(OpenWebUiWebSignInFailure? failure) {
     final l10n = AppLocalizations.of(context)!;
+    // Whatever the window held of the server goes now, not when it is left.
+    unawaited(_wipeStore());
     setState(() {
       _started = null;
       _loading = false;
@@ -207,9 +221,7 @@ class _OpenWebUiWebSignInPageState
     if (!signedIn) _fail(failure);
   }
 
-  static Future<bool> _wipeStore() async =>
-      await WebViewCookieHelper.clearCookies() &&
-      await WebViewCookieHelper.clearWebsiteData();
+  static Future<bool> _wipeStore() => WebViewCookieHelper.wipeSignInStore();
 
   String _userAgent() => Platform.isIOS
       ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
@@ -218,8 +230,21 @@ class _OpenWebUiWebSignInPageState
       : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
+  /// Whether auth now holds a session it did not hold when this page
+  /// opened: this page's sign-in, done.
+  String? _tokenAtStart;
+  bool _signedInSinceStart = false;
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(authStateManagerProvider, (_, next) {
+      final auth = next.value;
+      _signedInSinceStart =
+          auth != null &&
+          auth.isAuthenticated &&
+          auth.token != null &&
+          auth.token != _tokenAtStart;
+    });
     final l10n = AppLocalizations.of(context)!;
     return ConnectionWebAuthScaffold(
       title: l10n.sso,
@@ -273,7 +298,24 @@ class _OpenWebUiWebSignInPageState
                 'errorType': error.type.toString(),
               },
             );
-            if (mounted && !_finishing) setState(() => _loading = false);
+            if (!mounted || _finishing) return;
+            // A navigation this page cancelled itself is reported too.
+            if (error.type == WebResourceErrorType.CANCELLED ||
+                error.type ==
+                    WebResourceErrorType
+                        .FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE) {
+              setState(() => _loading = false);
+              return;
+            }
+            // The page itself did not load (the server or the provider is
+            // unreachable): the sign-in ends here, with Retry.
+            final started = _started;
+            if (started != null) {
+              _manager.cancelOpenWebUiWebSignIn(
+                callbackPrefix: started.callbackPrefix,
+              );
+            }
+            _fail(null);
           },
         ),
         if (_loading)

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -48,6 +51,60 @@ void main() {
       await harness.unmount(tester);
     });
   }
+
+  testWidgets('a Retry that reaches a server taking no pasted token says so '
+      'to an account last signed in with one', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final harness = AdaptiveAuthHarness(
+      server: server,
+      backendConfig: null,
+      savedUsername: 'jwt_user',
+      savedAuthType: AuthTypes.token,
+    );
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+
+    harness.serverSays = const BackendConfig(version: '0.14.3');
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'This server no longer accepts pasted tokens. Choose another '
+        'sign-in method.',
+      ),
+      findsOneWidget,
+    );
+    await harness.unmount(tester);
+  });
+
+  testWidgets('left while it still asks the server, it does nothing when '
+      'the answer comes', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final held = Completer<void>();
+    final harness = AdaptiveAuthHarness(
+      server: server,
+      backendConfig: null,
+      serverSays: const BackendConfig(version: '0.14.3'),
+    )..serverAnswerHeld = held;
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await tester.pump();
+
+    await harness.unmount(tester);
+    held.complete();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('opened without the server\'s config and unable to reach it, it '
       'offers no method and says so, with Retry', (tester) async {

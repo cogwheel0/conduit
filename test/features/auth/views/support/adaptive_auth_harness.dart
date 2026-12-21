@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -129,8 +131,11 @@ class AdaptiveAuthHarness {
   final String? savedAuthType;
 
   /// What the server's `/api/config` answers a page opened without it;
-  /// null when it cannot be reached.
-  final BackendConfig? serverSays;
+  /// null when it cannot be reached. A test may change it between asks.
+  BackendConfig? serverSays;
+
+  /// When set, the server's answer waits for it.
+  Completer<void>? serverAnswerHeld;
 
   /// The account another one is being added from, if one is.
   final String? addingAccountFrom;
@@ -312,7 +317,10 @@ class AdaptiveAuthHarness {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
     when(() => api.serverConfig).thenReturn(server);
-    when(api.verifyAndGetConfig).thenAnswer((_) async => serverSays);
+    when(api.verifyAndGetConfig).thenAnswer((_) async {
+      await serverAnswerHeld?.future;
+      return serverSays;
+    });
     return api;
   }
 

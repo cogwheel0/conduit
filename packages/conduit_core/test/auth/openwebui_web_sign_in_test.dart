@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -26,6 +27,50 @@ void main() {
         ).equals(c['expected'] as String);
       });
     }
+  });
+
+  group('the cookies a sign-in window starts with', () {
+    ServerConfig account(Map<String, String> headers) => ServerConfig(
+      id: 'a',
+      name: 'A',
+      url: 'https://chat.example',
+      customHeaders: headers,
+    );
+
+    test('the sign-in proxy\'s, from the account\'s Cookie header, whatever '
+        'its case', () {
+      check(
+        webSignInProxyCookies(
+          account({'cookie': 'proxy_session=made-up-1; _oauth2_proxy=v2'}),
+        ),
+      ).deepEquals({'proxy_session': 'made-up-1', '_oauth2_proxy': 'v2'});
+    });
+
+    test('never Open WebUI\'s own, a token or a session of the server\'s', () {
+      check(
+        webSignInProxyCookies(
+          account({
+            'Cookie':
+                'token=t; refresh_token=r; mfa_challenge=m; '
+                'oauth_session_id=o; oauth_id_token=i; device_cookie=d; '
+                'owui-session=s; oui-session=u; proxy_session=made-up-2',
+          }),
+        ),
+      ).deepEquals({'proxy_session': 'made-up-2'});
+    });
+
+    test('none from other headers, none ill-formed', () {
+      check(
+        webSignInProxyCookies(
+          account({
+            'Authorization': 'Bearer made-up',
+            'X-Forwarded-Email': 'a@example.test',
+            'Cookie': 'ok=1; bad name=2; quote="3"; space=a b; =4; tab=a\tb',
+          }),
+        ),
+      ).deepEquals({'ok': '1'});
+      check(webSignInProxyCookies(account(const {}))).isEmpty();
+    });
   });
 
   group('a sign-in request', () {

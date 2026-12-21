@@ -141,6 +141,24 @@ class WebViewCookieHelper {
     });
   }
 
+  /// Wipes the store a sign-in window used: its cookies and its website
+  /// data, both attempted whichever fails. One failing leaves a full clear
+  /// owed, which the next auth WebView makes before it loads anything
+  /// ([ensurePendingLogoutDataCleared]): what the window held never reaches
+  /// another flow.
+  static Future<bool> wipeSignInStore({
+    @visibleForTesting Future<bool> Function()? clearCookiesForTesting,
+    @visibleForTesting Future<bool> Function()? clearWebsiteDataForTesting,
+  }) async {
+    // No WebView here: no store to wipe, and nothing owed.
+    if (clearCookiesForTesting == null && !isWebViewSupported) return true;
+    final cookies = await (clearCookiesForTesting ?? clearCookies)();
+    final data = await (clearWebsiteDataForTesting ?? clearWebsiteData)();
+    final wiped = cookies && data;
+    if (!wiped) _claimFullClearRequirement();
+    return wiped;
+  }
+
   static int _claimFullClearRequirement() {
     _fullClearRequired = true;
     return ++_fullClearGeneration;
@@ -188,6 +206,53 @@ class WebViewCookieHelper {
         );
         return false;
       }
+    });
+  }
+
+  /// Sets [cookies] for [url]'s own host only (no `Domain`), at `/`, as
+  /// session cookies the page's scripts cannot read: a sign-in proxy's
+  /// session carried into a fresh sign-in window. Returns whether every one
+  /// was written. One refused leaves the window without it, and the proxy
+  /// asks for its sign-in, as before.
+  static Future<bool> setSessionCookies(
+    String url,
+    Map<String, String> cookies,
+  ) async {
+    if (cookies.isEmpty) return true;
+    final uri = Uri.tryParse(url);
+    if (!isWebViewSupported || uri == null || uri.host.isEmpty) return false;
+    final origin = WebUri(
+      Uri(
+        scheme: uri.scheme,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+        path: '/',
+      ).toString(),
+    );
+    return _serializeDataOperation(() async {
+      final manager = CookieManager.instance();
+      var all = true;
+      for (final MapEntry(:key, :value) in cookies.entries) {
+        try {
+          final written = await manager.setCookie(
+            url: origin,
+            name: key,
+            value: value,
+            path: '/',
+            isSecure: uri.scheme.toLowerCase() == 'https',
+            isHttpOnly: true,
+          );
+          all = all && written;
+        } catch (error) {
+          DebugLogger.warning(
+            'sign-in-cookie-set-failed',
+            scope: 'auth/webview',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+          all = false;
+        }
+      }
+      return all;
     });
   }
 

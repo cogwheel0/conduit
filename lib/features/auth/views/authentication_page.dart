@@ -219,6 +219,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         if (_backendConfig == null) await _learnServer();
+        if (!mounted) return;
         await _loadSavedCredentials();
       } finally {
         if (mounted) {
@@ -262,8 +263,14 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     });
   }
 
-  Widget _pendingMethods() =>
-      ServerSignInMethodsPending(failed: !_learning, onRetry: _learnServer);
+  Widget _pendingMethods() => ServerSignInMethodsPending(
+    failed: !_learning,
+    onRetry: () async {
+      await _learnServer();
+      // What the server says decides the pasted-token notice too.
+      if (mounted && _backendConfig != null) await _loadSavedCredentials();
+    },
+  );
 
   @override
   void didUpdateWidget(AuthenticationPage oldWidget) {
