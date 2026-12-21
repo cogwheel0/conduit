@@ -100,7 +100,7 @@ files:
   lib/shared/widgets/markdown/markdown_config.dart: 3522
   lib/shared/widgets/markdown/renderer/block_renderer.dart: 1815
   lib/shared/widgets/markdown/renderer/pdf_inline_view.dart: 1501
-  packages/conduit_core/lib/auth/auth_state_manager.dart: 5921
+  packages/conduit_core/lib/auth/auth_state_manager.dart: 5898
   packages/conduit_core/lib/database/daos/chats_dao.dart: 4147
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1996
   packages/conduit_core/lib/features/chat/providers/chat_direct_turns.dart: 2021
