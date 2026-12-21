@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -60,11 +61,29 @@ final class WebViewProxySync<T> {
 
   Future<void> _drain() async {
     try {
+      var retried = false;
       while (_hasNext) {
         final state = _next as T;
         _hasNext = false;
         _next = null;
-        _installed = await _apply(state);
+        // A platform call that never settles would hold every later rule,
+        // a sign-in page's server let go too. One left behind is tried once
+        // more, as nothing else may ask again.
+        var stalled = false;
+        _installed = await _apply(state).timeout(
+          kTailscaleNodeWait,
+          onTimeout: () {
+            stalled = true;
+            return false;
+          },
+        );
+        if (stalled && !_hasNext && !retried) {
+          retried = true;
+          _next = state;
+          _hasNext = true;
+        } else if (_hasNext) {
+          retried = false;
+        }
       }
     } finally {
       _running = false;
@@ -174,7 +193,7 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
       final refused = router.webViewRefusedDomains();
       if (refused.isEmpty) {
         await controller.clearProxyOverride();
-        return true;
+        return Platform.isIOS ? await _ownStoresFollow() : true;
       }
       return await _setProxy(
         controller,
@@ -208,6 +227,14 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
     return false;
   }
 }
+
+/// The rule above is set on iOS's default store. A web view with a store of
+/// its own (an incognito embed, the native embed sheet) takes it from there
+/// when its store is made, and again here (`WebViewStoreProxyBridge`).
+const _ownStores = MethodChannel('app.cogwheel.conduit/webview_store_proxy');
+
+Future<bool> _ownStoresFollow() async =>
+    await _ownStores.invokeMethod<bool>('follow') ?? false;
 
 /// The name Android's web views reach the loopback proxy by. Android tells
 /// a challenge's host and realm and nothing else, not its port nor whether
@@ -246,7 +273,7 @@ Future<bool> _setProxy(
         ],
       ),
     );
-    return true;
+    return _ownStoresFollow();
   }
   if (!Platform.isAndroid) return false;
   final supportsOverride = await WebViewFeature.isFeatureSupported(
