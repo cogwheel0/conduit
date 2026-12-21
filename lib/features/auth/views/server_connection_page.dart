@@ -64,6 +64,8 @@ import '../../profile/widgets/account_actions.dart'
         confirmChangingAddressInUse,
         confirmLeavingActiveAccount;
 
+part 'server_connection_proxy_sign_in.dart';
+
 /// What the account sheet hands the connection page to carry on from.
 ///
 /// With [authFlow], the sheet checked [config]'s server and the page goes
@@ -427,30 +429,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     }
   }
 
-  /// [draft] with the proxy cookie kept on the address being edited, the
-  /// active account's when it is on the server, else another account's.
-  /// Unchanged while adding an address, or once [draft] reaches somewhere
-  /// else ([keptAddressSessionHeaders]).
-  Future<ServerConfig> _withKeptAddressCookie(ServerConfig draft) async {
-    final serverId = widget.routesOfServerId;
-    if (serverId == null || widget.endpointId == null) return draft;
-    final storage = ref.read(optimizedStorageServiceProvider);
-    final registry = await storage.getOpenWebUiRegistryStrict();
-    // As storage counts it, as the check of the address does.
-    final activeId = await storage.getEffectiveActiveServerId();
-    return withKeptAddressCookie(
-      draft,
-      registry: registry,
-      serverId: serverId,
-      endpointId: widget.endpointId,
-      accountIds: addressCheckAccountIds(
-        registry,
-        serverId: serverId,
-        activeAccountId: activeId,
-      ),
-    );
-  }
-
   Future<void> _prefillFromSavedServer() async {
     final serverId = widget.serverId;
     if (serverId == null) return;
@@ -775,52 +753,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         });
       }
     }
-  }
-
-  /// Handles proxy authentication flow.
-  ///
-  /// Opens the proxy auth page in a WebView where the user authenticates
-  /// through the proxy (oauth2-proxy, Pangolin, etc.).
-  ///
-  /// After proxy auth completes, the cookies are captured and added to
-  /// the server config. Then the normal authentication flow proceeds.
-  void _handleProxyAuth(
-    ServerConfig tempConfig,
-    WorkerManager workerManager,
-    int sessionRevision,
-  ) {
-    if (!mounted) return;
-
-    // Addresses are edited signed in, and the router keeps a signed-in user
-    // off sign-in screens; the editor lets the proxy sign-in through while it
-    // waits on it.
-    final routeEditing = _editingRoutes
-        ? ref.read(proxySignInForRouteEditingProvider.notifier)
-        : null;
-    routeEditing?.begin();
-    // Opened, not awaited: a router refresh leaves a push's future
-    // unanswered, which left this page connecting after the proxy page went.
-    // The page answers here instead, once, however it is left.
-    unawaited(
-      context.pushNamed<ProxyAuthResult>(
-        RouteNames.proxyAuth,
-        extra: ProxyAuthConfig(
-          serverConfig: tempConfig,
-          freshSession: widget.addingAccount,
-          onFinished: (result) {
-            routeEditing?.end();
-            unawaited(
-              _continueAfterProxyAuth(
-                result,
-                tempConfig,
-                workerManager,
-                sessionRevision,
-              ),
-            );
-          },
-        ),
-      ),
-    );
   }
 
   Future<void> _continueAfterProxyAuth(

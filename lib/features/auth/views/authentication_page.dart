@@ -47,6 +47,8 @@ import '../widgets/server_sign_in_methods_pending.dart';
 
 export 'package:conduit_core/auth/server_sign_in.dart';
 
+part 'authentication_page_server.dart';
+
 class AuthenticationPage extends ConsumerStatefulWidget {
   final ServerConfig? serverConfig;
   final BackendConfig? backendConfig;
@@ -556,94 +558,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     return confirmLeavingActiveAccount(context, ref);
   }
 
-  Future<void> _saveServerConfig(ServerConfig config) async {
-    // Saved for an added account, the server is that addition's. Left while
-    // the save is slow -- Back is then only Back, with the account it was
-    // added from still active -- the addition ends, and so must the save:
-    // it would make the new account active, signed out, over chat.
-    final addition = ref.read(accountAdditionOriginProvider) == null
-        ? null
-        : ref.read(accountAdditionOriginProvider.notifier).stillInProgress();
-    _additionInProgress = addition;
-    await ref
-        .read(authStateManagerProvider.notifier)
-        .selectUnauthenticatedServerConfig(config, canCommit: addition);
-
-    final selectedServer = await ref.read(activeServerProvider.future);
-    if (!authenticationServerMatchesSelection(selectedServer, config)) {
-      throw StateError('The selected server changed before sign-in was ready.');
-    }
-    await _waitForApiService(config);
-
-    final backendConfig = _backendConfig;
-    if (backendConfig != null) {
-      // The config was already verified for this server before sign-in. Keep it
-      // associated with the newly active server so capability warnings and
-      // transport options do not wait for another fetch after authentication.
-      await ref.read(backendConfigProvider.future);
-      await ref
-          .read(backendConfigProvider.notifier)
-          .cacheForServer(backendConfig, config.id);
-    }
-
-    // Browser sign-in chosen for the server being added: saved on it now that
-    // the server is, whichever way this first sign-in goes, and before a
-    // browser opens so a cancel keeps it.
-    if (_browserConfigChosen && !_browserConfigPersisted) {
-      await ref
-          .read(authActionsProvider)
-          .saveBrowserSignInConfig(
-            accountId: config.id,
-            config: _chosenBrowserConfig,
-          );
-      _browserConfigPersisted = true;
-    }
-  }
-
-  /// Whether what this sign-in signs in to is still selected. Cancel, or
-  /// Back, while it is prepared ends the addition and makes the account it
-  /// began from active again; a sign-in then would save this user's session
-  /// under that account.
-  ///
-  /// Unreadable, it is not known to be: false, which each sign-in reports as
-  /// a failure, letting the user try again.
-  Future<bool> _signInTargetStillSelected() async {
-    final addition = _additionInProgress;
-    if (addition != null && !addition()) return false;
-    final config = _serverConfig;
-    if (config == null) return true;
-    try {
-      final selected = await ref.read(activeServerProvider.future);
-      return mounted && authenticationServerMatchesSelection(selected, config);
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'sign-in-selection-read-failed',
-        scope: 'auth/page',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-  }
-
   /// Cancel: drops the added account and returns to the account it was
   /// added from, or stays and says so when it could not be dropped.
   Future<void> _cancelAddition() async {
     if (!await abandonAddedAccount(context, ref) && mounted) {
       setState(() => _loginError = AppLocalizations.of(context)!.errorMessage);
     }
-  }
-
-  Future<void> _waitForApiService(ServerConfig selectedServer) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 2));
-    while (DateTime.now().isBefore(deadline)) {
-      final api = ref.read(apiServiceProvider);
-      if (authenticationApiMatchesSelection(api, selectedServer)) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    throw StateError('The selected server connection was not ready in time.');
   }
 
   String _formatLoginError(String error) {
