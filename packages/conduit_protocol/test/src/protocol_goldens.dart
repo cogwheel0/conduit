@@ -990,6 +990,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state"
 }''',
 
+  'webSignInCancel': r'''
+{
+  "callbackPrefix": "http://127.0.0.1:52817"
+}''',
+
   'modelSummary': r'''
 {
   "id": "gpt-4o",

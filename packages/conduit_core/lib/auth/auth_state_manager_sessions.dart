@@ -422,19 +422,23 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   }
 
   /// Ends the web sign-in waiting, if any, when it is the one waiting for
-  /// [callbackPrefix] (any when null): a later callback is ignored. A window
-  /// closed late never ends the sign-in begun after it.
-  void cancelOpenWebUiWebSignIn({String? callbackPrefix}) {
+  /// [callbackPrefix] (any when null): a later callback is ignored, and a
+  /// code being exchanged commits nothing. A window closed late never ends
+  /// the sign-in begun after it. True when a sign-in was ended.
+  bool cancelOpenWebUiWebSignIn({String? callbackPrefix}) {
     // Any: a begin still finding its account ends too.
     if (callbackPrefix == null) _endWebSignInsBegunSoFar();
+    var ended = false;
     for (final slot in [_webSignIns, _completingWebSignIns]) {
       final request = slot[this];
       if (request != null &&
           (callbackPrefix == null || request.callbackPrefix == callbackPrefix)) {
         request.ended = true;
         slot[this] = null;
+        ended = true;
       }
     }
+    return ended;
   }
 
   /// Finishes the web sign-in waiting with [callbackUrl], the navigation a
@@ -515,6 +519,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       );
     }
 
+    // The server issued a session for a sign-in nobody wants any more:
+    // nothing will renew or end it, so it is ended here, best effort.
+    Future<Never> supersededAfterIssue(OpenWebUiRenewal? issued) async {
+      if (issued != null) await _endUnwantedWebSignInSession(begunOn, issued);
+      superseded();
+    }
+
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
       // The code and verifier go only to the server the request was made
@@ -552,8 +563,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         if (failure == null) rethrow;
         throw OpenWebUiWebSignInException(failure);
       }
-      if (stale()) superseded();
       final renewal = openWebUiRenewalFrom(answer);
+      if (stale()) await supersededAfterIssue(renewal);
       if (renewal == null) {
         _resolveAbortedAuthAttempt(attemptRevision);
         throw const OpenWebUiWebSignInException(
@@ -571,7 +582,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         api,
         requireActive: true,
       );
-      if (stale()) superseded();
+      if (stale()) await supersededAfterIssue(renewal);
       final committed = await _commitValidatedExistingServerSession(
         storage: storage,
         ownership: ownership,
@@ -584,7 +595,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           username: user.email,
         ),
       );
-      if (!committed) _resolveAbortedAuthAttempt(attemptRevision);
+      if (!committed) {
+        _resolveAbortedAuthAttempt(attemptRevision);
+        if (stale()) await _endUnwantedWebSignInSession(begunOn, renewal);
+      }
       DebugLogger.auth(
         committed ? 'web-sign-in-finished' : 'web-sign-in-not-committed',
         scope: 'auth/session',
@@ -593,6 +607,25 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     } finally {
       _endReplacing(attemptRevision);
     }
+  }
+
+  /// Ends [issued], a session the server at [server] gave a web sign-in
+  /// that was cancelled or overtaken before it could be kept: on a client of
+  /// its own (the account's may be gone by now), with the session's own
+  /// token, briefly, and left to expire when the server does not answer.
+  Future<void> _endUnwantedWebSignInSession(
+    ServerConfig server,
+    OpenWebUiRenewal issued,
+  ) async {
+    final ended = await _revokeSession(
+      config: server,
+      token: issued.token,
+      remember: false,
+    );
+    DebugLogger.auth(
+      ended ? 'web-sign-in-session-ended' : 'web-sign-in-session-left',
+      scope: 'auth/session',
+    );
   }
 
   /// Starts an account boundary: auth tokenless and loading, the storage

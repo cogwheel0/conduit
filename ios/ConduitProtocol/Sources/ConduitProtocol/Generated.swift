@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-78c2cd57afa8"
+public let protocolVersion = "wire-9ea6fec9c031"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5349,6 +5349,32 @@ public struct WebSignInCallback: Codable, Equatable, Sendable, CustomStringConve
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.callbackUrl, forKey: .callbackUrl)
+  }
+}
+
+/// Params for `auth.cancelWebSignIn`: the sign-in `auth.beginWebSignIn`
+/// began, named by its [callbackPrefix], which no other request shares.
+public struct WebSignInCancel: Codable, Equatable, Sendable {
+  public var callbackPrefix: String
+
+  public init(
+    callbackPrefix: String
+  ) {
+    self.callbackPrefix = callbackPrefix
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case callbackPrefix
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.callbackPrefix = try container.decode(String.self, forKey: .callbackPrefix)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.callbackPrefix, forKey: .callbackPrefix)
   }
 }
 
@@ -49642,6 +49668,18 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AuthSnapshot
   }
 
+  /// Ends the sign-in `auth.beginWebSignIn` began, its window closed: a
+  /// callback after it is refused, and a code being exchanged signs nobody
+  /// in (the session the server issued for it is ended). `cancelled` is
+  /// false when that sign-in had already ended.
+  ///
+  /// `auth.cancelWebSignIn`: WebSignInCancel -> CancelledResult.
+  public enum AuthCancelWebSignIn: ConduitMethod {
+    public static let name = "auth.cancelWebSignIn"
+    public typealias Params = ConduitProtocol.WebSignInCancel
+    public typealias Result = ConduitProtocol.CancelledResult
+  }
+
   /// Whether stored credentials exist, so the UI can show "signing in"
   /// instead of a login form while `auth.silentLogin` runs.
   ///
@@ -54231,6 +54269,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "auth.completeExternal", params: "ExternalAuthCompletion", result: "AuthSnapshot"),
   MethodSpec(name: "auth.beginWebSignIn", params: "WebSignInStart", result: "WebSignInStarted"),
   MethodSpec(name: "auth.completeWebSignIn", params: "WebSignInCallback", result: "AuthSnapshot"),
+  MethodSpec(name: "auth.cancelWebSignIn", params: "WebSignInCancel", result: "CancelledResult"),
   MethodSpec(name: "auth.hasSavedCredentials", params: nil, result: "SavedCredentialsResult"),
   MethodSpec(name: "auth.setReviewerMode", params: "ReviewerMode", result: "AuthSnapshot"),
   MethodSpec(name: "auth.twoStep.setup", params: nil, result: "TwoStepSetup"),
@@ -56254,6 +56293,7 @@ public enum Conformance {
     "WebSearchSettings",
     "WebSearchSettingsPatch",
     "WebSignInCallback",
+    "WebSignInCancel",
     "WebSignInStart",
     "WebSignInStarted",
     "WebhookCreate",
@@ -57100,6 +57140,7 @@ public enum Conformance {
     case "WebSearchSettings": return try json.roundTrip(WebSearchSettings.self)
     case "WebSearchSettingsPatch": return try json.roundTrip(WebSearchSettingsPatch.self)
     case "WebSignInCallback": return try json.roundTrip(WebSignInCallback.self)
+    case "WebSignInCancel": return try json.roundTrip(WebSignInCancel.self)
     case "WebSignInStart": return try json.roundTrip(WebSignInStart.self)
     case "WebSignInStarted": return try json.roundTrip(WebSignInStarted.self)
     case "WebhookCreate": return try json.roundTrip(WebhookCreate.self)

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-78c2cd57afa8";
+pub const PROTOCOL_VERSION: &str = "wire-9ea6fec9c031";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2394,6 +2394,14 @@ impl std::fmt::Debug for WebSignInCallback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("WebSignInCallback(<redacted>)")
     }
+}
+
+/// Params for `auth.cancelWebSignIn`: the sign-in `auth.beginWebSignIn`
+/// began, named by its `callbackPrefix`, which no other request shares.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSignInCancel {
+    pub callback_prefix: String,
 }
 
 /// Reply to `auth.hasSavedCredentials`.
@@ -21156,6 +21164,21 @@ pub mod methods {
         type Result = super::AuthSnapshot;
     }
 
+    /// Ends the sign-in `auth.beginWebSignIn` began, its window closed: a
+    /// callback after it is refused, and a code being exchanged signs nobody
+    /// in (the session the server issued for it is ended). `cancelled` is
+    /// false when that sign-in had already ended.
+    ///
+    /// `auth.cancelWebSignIn`: WebSignInCancel -> CancelledResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AuthCancelWebSignIn;
+
+    impl RpcMethod for AuthCancelWebSignIn {
+        const NAME: &'static str = "auth.cancelWebSignIn";
+        type Params = super::WebSignInCancel;
+        type Result = super::CancelledResult;
+    }
+
     /// Whether stored credentials exist, so the UI can show "signing in"
     /// instead of a login form while `auth.silentLogin` runs.
     ///
@@ -27346,6 +27369,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AuthSnapshot"),
     },
     MethodSpec {
+        name: "auth.cancelWebSignIn",
+        params: Some("WebSignInCancel"),
+        result: Some("CancelledResult"),
+    },
+    MethodSpec {
         name: "auth.hasSavedCredentials",
         params: None,
         result: Some("SavedCredentialsResult"),
@@ -31602,6 +31630,7 @@ pub mod conformance {
         "WebSearchSettings",
         "WebSearchSettingsPatch",
         "WebSignInCallback",
+        "WebSignInCancel",
         "WebSignInStart",
         "WebSignInStarted",
         "WebhookCreate",
@@ -32470,6 +32499,7 @@ pub mod conformance {
             "WebSearchSettings" => roundtrip::<super::WebSearchSettings>(json),
             "WebSearchSettingsPatch" => roundtrip::<super::WebSearchSettingsPatch>(json),
             "WebSignInCallback" => roundtrip::<super::WebSignInCallback>(json),
+            "WebSignInCancel" => roundtrip::<super::WebSignInCancel>(json),
             "WebSignInStart" => roundtrip::<super::WebSignInStart>(json),
             "WebSignInStarted" => roundtrip::<super::WebSignInStarted>(json),
             "WebhookCreate" => roundtrip::<super::WebhookCreate>(json),

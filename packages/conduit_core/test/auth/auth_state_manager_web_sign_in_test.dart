@@ -253,7 +253,11 @@ void main() {
       process.auth.completeOpenWebUiWebSignIn(first),
       OpenWebUiWebSignInFailure.unexpectedAnswer,
     );
-    process.auth.cancelOpenWebUiWebSignIn(callbackPrefix: older.callbackPrefix);
+    check(
+      process.auth.cancelOpenWebUiWebSignIn(
+        callbackPrefix: older.callbackPrefix,
+      ),
+    ).isFalse();
     check(exchanges()).isEmpty();
     check(process.current.token).isNull();
 
@@ -553,10 +557,11 @@ void main() {
   for (final signOut in [false, true]) {
     test('${signOut ? 'a sign-out' : 'another sign-in'} finishing while the '
         'code is being exchanged keeps what it left: the exchange that lands '
-        'after commits nothing', () async {
+        'after commits nothing, and its session is ended', () async {
       final process = await started();
       await process.auth.beginOpenWebUiWebSignIn();
-      final callback = server.approve(server.webSignIns.keys.single, email);
+      final request = server.webSignIns.keys.single;
+      final callback = server.approve(request, email);
       server
         ..holdExchanges = Completer<void>()
         ..exchangeAsked = Completer<void>();
@@ -574,13 +579,17 @@ void main() {
 
       check(await completing).isFalse();
       check(process.current.token).equals(left);
+      check(server.sessionLive(request)).isFalse();
+      if (!signOut) {
+        check(server.sessionLive(jwtClaims(left!)!['sid'] as String)).isTrue();
+      }
     });
   }
 
   for (final cancel in [true, false]) {
     test('${cancel ? 'its window closed' : 'another sign-in begun'} while '
         'the code is being exchanged: the exchange that lands after commits '
-        'nothing', () async {
+        'nothing, and the session it carries is ended', () async {
       final process = await started();
       final begun = await process.auth.beginOpenWebUiWebSignIn();
       final callback = server.approve(requestOf(begun.approvalUrl), email);
@@ -591,9 +600,11 @@ void main() {
       final completing = process.auth.completeOpenWebUiWebSignIn(callback);
       await server.exchangeAsked.future;
       if (cancel) {
-        process.auth.cancelOpenWebUiWebSignIn(
-          callbackPrefix: begun.callbackPrefix,
-        );
+        check(
+          process.auth.cancelOpenWebUiWebSignIn(
+            callbackPrefix: begun.callbackPrefix,
+          ),
+        ).isTrue();
       } else {
         await process.auth.beginOpenWebUiWebSignIn();
       }
@@ -602,6 +613,7 @@ void main() {
       await failsWith(completing, OpenWebUiWebSignInFailure.superseded);
       check(process.current.token).isNull();
       check((await device.secure.readAll())['auth_token_v2']).isNull();
+      check(server.sessionLive(requestOf(begun.approvalUrl))).isFalse();
     });
   }
 

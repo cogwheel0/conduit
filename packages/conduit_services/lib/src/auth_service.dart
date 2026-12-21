@@ -829,6 +829,23 @@ final class AuthService {
     return _snapshot();
   }
 
+  /// `auth.cancelWebSignIn`: the window of the sign-in waiting for
+  /// [WebSignInCancel.callbackPrefix] closed. That sign-in only: another
+  /// window's, begun since, goes on.
+  CancelledResult cancelWebSignIn(WebSignInCancel params) {
+    if (params.callbackPrefix.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'auth.cancelWebSignIn needs the sign-in to end',
+      );
+    }
+    return CancelledResult(
+      cancelled: _manager.cancelOpenWebUiWebSignIn(
+        callbackPrefix: params.callbackPrefix,
+      ),
+    );
+  }
+
   /// A web sign-in that did not finish, as a code: another account in charge
   /// is `auth.sessionExpired`, as `auth.completeExternal` says it.
   static RpcError _webSignInError(OpenWebUiWebSignInFailure failure) =>

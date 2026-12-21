@@ -478,6 +478,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     callbackUrl:
         'http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state',
   ),
+  'webSignInCancel': const WebSignInCancel(
+    callbackPrefix: 'http://127.0.0.1:52817',
+  ),
   'modelSummary': const ModelSummary(
     id: 'gpt-4o',
     name: 'GPT-4o',

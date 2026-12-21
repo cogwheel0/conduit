@@ -199,6 +199,17 @@ abstract class WebSignInCallback with _$WebSignInCallback {
   String toString() => 'WebSignInCallback(<redacted>)';
 }
 
+/// Params for `auth.cancelWebSignIn`: the sign-in `auth.beginWebSignIn`
+/// began, named by its [callbackPrefix], which no other request shares.
+@freezed
+abstract class WebSignInCancel with _$WebSignInCancel {
+  const factory WebSignInCancel({required String callbackPrefix}) =
+      _WebSignInCancel;
+
+  factory WebSignInCancel.fromJson(Map<String, dynamic> json) =>
+      _$WebSignInCancelFromJson(json);
+}
+
 /// Reply to `auth.hasSavedCredentials`.
 @freezed
 abstract class SavedCredentialsResult with _$SavedCredentialsResult {
