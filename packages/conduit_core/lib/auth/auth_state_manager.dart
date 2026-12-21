@@ -5277,7 +5277,7 @@ class AuthStateManager extends _$AuthStateManager {
           _logAuthenticationFailure('wipe-session-read-failed', error);
         }
       }
-      _takeUpWipedRenewal(ending, logoutApi);
+      _takeUpWipedRenewal(ending, logoutApi, wipedAccountId);
       // Fence restoration durably before the remote request. The live client
       // keeps its credentials long enough to call the server logout endpoint,
       // but a process death from this point onward restarts signed out.

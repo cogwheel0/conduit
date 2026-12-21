@@ -191,11 +191,18 @@ void main() {
     });
   }
 
-  for (final way in ['a sign-out', 'the wipe of the app\'s data']) {
+  for (final (way, twice) in [
+    ('a sign-out', false),
+    ('the wipe of the app\'s data', false),
+    // The account signs in again and out again before that renewal answers.
+    ('a sign-out', true),
+    ('the wipe of the app\'s data', true),
+  ]) {
     final signOut = ways[way]!;
     test('a renewal of the account\'s session answered after $way stopped '
-        'waiting for it, its older token run out, ends the session with its '
-        'own token', () {
+        'waiting for it${twice ? ', and after a second one of a newer '
+                  'session' : ''}, its older token run out, ends the session '
+        'with its own token', () {
       const account = ServerConfig(
         id: 'a',
         name: 'A',
@@ -232,6 +239,22 @@ void main() {
               '${server.signOuts.map((it) => it.session)}',
           server.sessionLive(session),
         ).isTrue();
+        if (twice) {
+          await device.storage.saveServerConfigs([account]);
+          check(await process.auth.selectUnauthenticatedServerConfig(account))
+              .isTrue();
+          await process.container.read(activeServerProvider.future);
+          check(
+            await process.auth.login(
+              'a@example.test',
+              'invented-a',
+              rememberCredentials: true,
+            ),
+          ).isTrue();
+          check(jwtClaims(process.current.token!)!['sid'])
+              .not((it) => it.equals(session));
+          await signOut(process);
+        }
 
         server.holdRefresh!.complete();
         await renewing;
@@ -246,108 +269,139 @@ void main() {
   // session that the app does not save, the older access token run out.
   // Each row: when the renewal is answered, which step fails, and whether
   // the server still ends the session (only a failed end request leaves it).
-  for (final (kind, answered, fenceFails, endFails, clientToken, clear) in [
-    (
-      'answered before the wipe began',
-      _Answer.beforeWipe,
-      false,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered before the wipe began, the client keeping the older token',
-      _Answer.beforeWipeClientKept,
-      false,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered before the wipe began, the fence write failing',
-      _Answer.beforeWipe,
-      true,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered while the fence is written',
-      _Answer.atFence,
-      false,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered while the fence write fails',
-      _Answer.atFence,
-      true,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered while the session\'s end request is out',
-      _Answer.atEndRequest,
-      false,
-      false,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered after the wipe, its client holding no token',
-      _Answer.afterWipe,
-      false,
-      false,
-      false,
-      _Clear.clears,
-    ),
-    (
-      'answered before the wipe began, the end request failing',
-      _Answer.beforeWipe,
-      false,
-      true,
-      true,
-      _Clear.clears,
-    ),
-    (
-      'answered before the wipe began, the client keeping the older token, '
-          'the local clear throwing',
-      _Answer.beforeWipeClientKept,
-      false,
-      false,
-      true,
-      _Clear.throws,
-    ),
-    (
-      'answered before the wipe began, the client keeping the older token, '
-          'the local clear throwing while server details are kept',
-      _Answer.beforeWipeClientKept,
-      false,
-      false,
-      true,
-      _Clear.throwsKeepingServers,
-    ),
-    (
-      'answered before the wipe began, the fence write failing and the '
-          'local clear throwing',
-      _Answer.beforeWipe,
-      true,
-      false,
-      true,
-      _Clear.throws,
-    ),
-    (
-      'answered before the wipe began, the local clear throwing while '
-          'server details are kept',
-      _Answer.beforeWipe,
-      false,
-      false,
-      true,
-      _Clear.throwsKeepingServers,
-    ),
-  ]) {
+  for (final (
+        kind,
+        answered,
+        fenceFails,
+        endFails,
+        clientToken,
+        clear,
+        switches,
+      )
+      in [
+        (
+          'answered before the wipe began',
+          _Answer.beforeWipe,
+          false,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered before the wipe began, the client keeping the older token',
+          _Answer.beforeWipeClientKept,
+          false,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered before the wipe began, the fence write failing',
+          _Answer.beforeWipe,
+          true,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered while the fence is written',
+          _Answer.atFence,
+          false,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered while the fence write fails',
+          _Answer.atFence,
+          true,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered while the session\'s end request is out',
+          _Answer.atEndRequest,
+          false,
+          false,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered after the wipe, its client holding no token',
+          _Answer.afterWipe,
+          false,
+          false,
+          false,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered before the wipe began, the end request failing',
+          _Answer.beforeWipe,
+          false,
+          true,
+          true,
+          _Clear.clears,
+          false,
+        ),
+        (
+          'answered before the wipe began, the client keeping the older token, '
+              'the local clear throwing',
+          _Answer.beforeWipeClientKept,
+          false,
+          false,
+          true,
+          _Clear.throws,
+          false,
+        ),
+        (
+          'answered before the wipe began, the client keeping the older token, '
+              'the local clear throwing while server details are kept',
+          _Answer.beforeWipeClientKept,
+          false,
+          false,
+          true,
+          _Clear.throwsKeepingServers,
+          false,
+        ),
+        (
+          'answered before the wipe began, the fence write failing and the '
+              'local clear throwing',
+          _Answer.beforeWipe,
+          true,
+          false,
+          true,
+          _Clear.throws,
+          false,
+        ),
+        (
+          'answered before the wipe began, no client, another account taken '
+              'into use while the session is read from storage',
+          _Answer.beforeWipe,
+          false,
+          false,
+          true,
+          _Clear.clears,
+          true,
+        ),
+        (
+          'answered before the wipe began, the local clear throwing while '
+              'server details are kept',
+          _Answer.beforeWipe,
+          false,
+          false,
+          true,
+          _Clear.throwsKeepingServers,
+          false,
+        ),
+      ]) {
     test('the wipe of the app\'s data and a renewal it does not save: '
         '$kind', () {
       const account = ServerConfig(
@@ -378,7 +432,10 @@ void main() {
             return fenceFails ? false : null;
           },
         );
-        await device.storage.saveServerConfigs([account]);
+        await device.storage.saveServerConfigs([
+          account,
+          if (switches) serverB,
+        ]);
         await device.storage.setActiveServerId('a');
         final process = await device.start(openWebUi: server);
         await process.auth.login(
@@ -437,6 +494,16 @@ void main() {
         if (!clientToken) {
           process.container.read(apiServiceProvider)!.updateAuthToken(null);
         }
+        HeldGate? reading;
+        if (switches) {
+          // No client: the wipe reads the session from storage, and B is
+          // taken into use while it does.
+          await process.container
+              .read(reviewerModeProvider.notifier)
+              .setEnabled(true);
+          check(process.container.read(apiServiceProvider)).isNull();
+          reading = device.secure.gate('auth_token_v2');
+        }
         if (answered == _Answer.atEndRequest) {
           server
             ..holdSignOuts = Completer<void>()
@@ -462,6 +529,12 @@ void main() {
         }
 
         final wiping = wipe().then((_) {}, onError: (Object _) {});
+        if (reading != null) {
+          await reading.reached.future;
+          await PreferencesStore.put(PreferenceKeys.activeServerId, 'b');
+          process.container.invalidate(activeServerProvider);
+          reading.release.complete();
+        }
         switch (answered) {
           case _Answer.beforeWipe || _Answer.beforeWipeClientKept:
             break;

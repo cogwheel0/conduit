@@ -25,13 +25,16 @@ final _unsavedRenewals = Expando<Map<String, String>>(
   'openwebui-session-unsaved-renewals',
 );
 
-/// The session each account's last sign-out or wipe ended, by a token of
-/// it, once past taking up its unsaved renewal: a renewal of that session
-/// answered later (after the hold's limit) ends it at once, as nothing else
-/// will.
-final _sessionsSignedOut = Expando<Map<String, String>>(
+/// The sessions each account's sign-outs and wipes ended, by a token of
+/// each, once past taking up its unsaved renewal: a renewal of one answered
+/// later (after the hold's limit) ends it at once, as nothing else will.
+/// Each is kept only while a renewal of its account that was running then
+/// is still out, and at most [_signedOutKept] per account.
+final _sessionsSignedOut = Expando<Map<String, List<String>>>(
   'openwebui-sessions-signed-out',
 );
+
+const _signedOutKept = 4;
 
 /// The web sign-in waiting for its callback, at most one.
 final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
@@ -181,11 +184,16 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       return committed;
     } finally {
       final unsaved = _unsavedRenewals[this] ??= {};
-      final signedOut = _sessionsSignedOut[this] ??= {};
+      final signedOut = _sessionsSignedOut[this]?[accountId];
+      final ended =
+          signedOut?.indexWhere(
+            (token) => sameOpenWebUiSession(token, renewal.token),
+          ) ??
+          -1;
       if (committed) {
         unsaved.remove(accountId);
-      } else if (sameOpenWebUiSession(signedOut[accountId], renewal.token)) {
-        signedOut.remove(accountId);
+      } else if (ended >= 0) {
+        signedOut!.removeAt(ended);
         unawaited(
           _endSignedOutSessionAtServer(
             config: api.serverConfig,
@@ -211,7 +219,19 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _rememberRemotelyRevokedToken(unsaved);
     }
     final ended = ending.newest;
-    if (ended != null) (_sessionsSignedOut[this] ??= {})[accountId] = ended;
+    final Future<void>? running;
+    try {
+      running = _ref
+          .read(openWebUiSessionRenewerProvider)
+          .runningFor(accountId);
+    } catch (_) {
+      return;
+    }
+    if (ended == null || running == null) return;
+    final signedOut = (_sessionsSignedOut[this] ??= {})[accountId] ??= [];
+    signedOut.add(ended);
+    if (signedOut.length > _signedOutKept) signedOut.removeAt(0);
+    running.whenComplete(() => signedOut.remove(ended)).ignore();
   }
 
   /// The wipe's [_takeUpUnsavedRenewal]. The wipe's steps, in order:
@@ -228,11 +248,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// A renewal answered before 2 is taken up here; one answered after 2
   /// ends its session itself ([_sessionsSignedOut]). A refused or failed
   /// request in 4 or 6 leaves the session to expire: nothing is retried.
-  void _takeUpWipedRenewal(_EndingSession ending, ApiService? client) =>
-      _takeUpUnsavedRenewal(
-        ending,
-        client?.serverConfig.id ?? _accountLeftByPlainLogout(),
-      );
+  /// Its account is [client]'s, else [accountId], the one in use as the
+  /// wipe began: read then, never again after a wait.
+  void _takeUpWipedRenewal(
+    _EndingSession ending,
+    ApiService? client,
+    String? accountId,
+  ) => _takeUpUnsavedRenewal(ending, client?.serverConfig.id ?? accountId);
 
   /// Whether the wipe's [client] ends the session with [token], which it
   /// held as the wipe began: only while that is the session's newest token.
