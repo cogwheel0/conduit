@@ -143,6 +143,10 @@ final class SignOutDevice {
   /// and storage rolls it back.
   var commitFailsAfterShown = false;
 
+  /// Run once, right after the next capture of a server's ownership
+  /// returns, before its caller goes on: a change landing between two reads.
+  Future<void> Function()? afterNextOwnershipCapture;
+
   /// When set, the next hold of browser renewals fails.
   var renewalHoldFails = false;
 
@@ -546,6 +550,21 @@ final class _Storage extends OptimizedStorageService {
   });
 
   final SignOutDevice _device;
+
+  @override
+  Future<ServerSessionOwnershipSnapshot?> captureServerSessionOwnership({
+    required ServerConfig validatedConfig,
+    required bool requireActive,
+  }) async {
+    final snapshot = await super.captureServerSessionOwnership(
+      validatedConfig: validatedConfig,
+      requireActive: requireActive,
+    );
+    final after = _device.afterNextOwnershipCapture;
+    _device.afterNextOwnershipCapture = null;
+    await after?.call();
+    return snapshot;
+  }
 
   @override
   Future<bool> commitExistingServerSession({

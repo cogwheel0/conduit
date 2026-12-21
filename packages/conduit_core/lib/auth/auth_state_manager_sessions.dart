@@ -23,6 +23,12 @@ final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in',
 );
 
+/// How many web sign-ins have begun, and the last one a cancel, a sign-out,
+/// the wipe or an account change ended: a begin replaces what waits only
+/// when it is eligible and no newer begin or ending came meanwhile.
+final _webSignInTurns = Expando<int>('openwebui-web-sign-in-turns');
+final _webSignInsEndedUpTo = Expando<int>('openwebui-web-sign-ins-ended-up-to');
+
 /// The web sign-in whose callback came, while its code is exchanged and its
 /// session committed: no second callback finds it, but a cancel or a newer
 /// begin still ends it.
@@ -305,17 +311,24 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
         : 0;
+    // Never the callback address of a request this one may replace: an old
+    // window's late callback then reaches no newer request.
     final request = OpenWebUiWebSignInRequest.start(
       startedWithToken: _current.hasValidToken ? _current.token : null,
-      takenPorts: {proxyPort},
+      takenPorts: {
+        proxyPort,
+        for (final replaced in [
+          _webSignIns[this],
+          _completingWebSignIns[this],
+        ])
+          if (replaced != null) Uri.parse(replaced.callbackPrefix).port,
+      },
     );
-    // Waiting from now, before anything is awaited: a cancel, a newer
-    // begin, or another operation ending it meanwhile is seen after each
-    // wait, and this one is never published over it. It ends the one it
-    // replaces, the one whose code is being exchanged included.
-    _webSignIns[this]?.ended = true;
-    _completingWebSignIns[this]?.ended = true;
-    _webSignIns[this] = request;
+    // Its turn, taken before anything is awaited: a newer begin, a cancel,
+    // or another operation ending sign-ins meanwhile is seen once the
+    // account is known, and this one is never published over it.
+    final turn = request.turn = (_webSignInTurns[this] ?? 0) + 1;
+    _webSignInTurns[this] = turn;
     bool owned() => identical(_webSignIns[this], request) && !request.ended;
     void stillOwned() {
       if (!owned()) {
@@ -331,13 +344,27 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       final active = await storage.getEffectiveActiveServerId();
       final id = accountId ?? active;
       final configs = await storage.getServerConfigsStrict();
-      stillOwned();
       final config = configs.where((c) => c.id == id).firstOrNull;
+      // Refused before it touches anything: the sign-in already waiting,
+      // another window's, goes on.
       if (config == null || id != active) {
         throw const OpenWebUiWebSignInException(
           OpenWebUiWebSignInFailure.superseded,
         );
       }
+      // Eligible: it replaces what waits, the one whose code is being
+      // exchanged included, unless a newer begin did, or sign-ins were
+      // ended, meanwhile.
+      if (turn <= (_webSignInsEndedUpTo[this] ?? 0) ||
+          (_webSignIns[this]?.turn ?? 0) > turn ||
+          (_completingWebSignIns[this]?.turn ?? 0) > turn) {
+        throw const OpenWebUiWebSignInException(
+          OpenWebUiWebSignInFailure.expired,
+        );
+      }
+      _webSignIns[this]?.ended = true;
+      _completingWebSignIns[this]?.ended = true;
+      _webSignIns[this] = request;
       request.server = config;
       // The server's version first: what it says now, else what the app
       // kept for it. One from before 0.14.2 has no web sign-in to ask for.
@@ -390,6 +417,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// [callbackPrefix] (any when null): a later callback is ignored. A window
   /// closed late never ends the sign-in begun after it.
   void cancelOpenWebUiWebSignIn({String? callbackPrefix}) {
+    // Any: a begin still finding its account ends too.
+    if (callbackPrefix == null) _endWebSignInsBegunSoFar();
     for (final slot in [_webSignIns, _completingWebSignIns]) {
       final request = slot[this];
       if (request != null &&
@@ -491,7 +520,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         validatedConfig: api.serverConfig,
         requireActive: true,
       );
-      if (stillBegunOn == null || clientOn == null || stale()) superseded();
+      // One stored server for both reads: a change between them, even one
+      // that left each read looking right, sends nothing.
+      if (stillBegunOn == null ||
+          clientOn == null ||
+          stillBegunOn.revision != clientOn.revision ||
+          stillBegunOn.serverConfig != clientOn.serverConfig ||
+          stale()) {
+        superseded();
+      }
       final Map<String, dynamic> answer;
       try {
         answer = await api.exchangeWebSignIn(
@@ -564,7 +601,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
   /// Ends the web sign-in waiting, if any, for an operation that replaces
   /// or ends what it would sign in to: its callback is then refused.
-  void _endPendingWebSignIn() => _webSignIns[this]?.ended = true;
+  void _endPendingWebSignIn() {
+    _webSignIns[this]?.ended = true;
+    _endWebSignInsBegunSoFar();
+  }
+
+  void _endWebSignInsBegunSoFar() =>
+      _webSignInsEndedUpTo[this] = _webSignInTurns[this] ?? 0;
 
   /// The saved password of the account in use when the server refused
   /// [token], which names no session, because it now runs Open WebUI 0.14.2

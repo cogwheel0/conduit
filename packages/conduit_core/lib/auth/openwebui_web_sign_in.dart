@@ -274,6 +274,9 @@ final class OpenWebUiWebSignInRequest {
   /// Ended by another sign-in, a sign-out, the wipe or an account change.
   bool ended = false;
 
+  /// The order its begin started in, among this app's web sign-ins.
+  int turn = 0;
+
   String get codeChallenge => oidcS256Challenge(verifier);
 
   bool get expired => !clock.now().isBefore(expiresAt);

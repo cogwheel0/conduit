@@ -275,6 +275,36 @@ void main() {
     check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
   });
 
+  for (final exchanging in [false, true]) {
+    test('a begin refused for an account not in use ends nothing: the '
+        'sign-in ${exchanging ? 'whose code is being exchanged' : 'waiting'} '
+        'still signs in', () async {
+      final process = await started();
+      final begun = await process.auth.beginOpenWebUiWebSignIn();
+      final callback = server.approve(requestOf(begun.approvalUrl), email);
+      final held = Completer<void>();
+      Future<bool>? completing;
+      if (exchanging) {
+        server
+          ..holdExchanges = held
+          ..exchangeAsked = Completer<void>();
+        completing = process.auth.completeOpenWebUiWebSignIn(callback);
+        await server.exchangeAsked.future;
+      }
+
+      await failsWith(
+        process.auth.beginOpenWebUiWebSignIn(accountId: other.id),
+        OpenWebUiWebSignInFailure.superseded,
+      );
+
+      held.complete();
+      check(
+        await (completing ?? process.auth.completeOpenWebUiWebSignIn(callback)),
+      ).isTrue();
+      check(process.current.token).isNotNull();
+    });
+  }
+
   test('another account in use when the callback comes: the sign-in is '
       'not for it, and the server is not asked', () async {
     final process = await started();
@@ -452,6 +482,31 @@ void main() {
     ]);
     process.container.invalidate(serverConfigsProvider);
     await process.container.read(activeServerProvider.future);
+
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(callback),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(server.exchangeHosts).isEmpty();
+    check(process.current.token).isNull();
+  });
+
+  test('an address moved, back, and moved again between the two reads of '
+      'the stored server: the code and verifier go nowhere', () async {
+    const moved = ServerConfig(id: 'a', name: 'A', url: 'https://moved.example');
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(server.webSignIns.keys.single, email);
+    // The client follows the moved address; the stored one goes back.
+    await device.storage.saveServerConfigs([moved, other]);
+    process.container.invalidate(serverConfigsProvider);
+    await process.container.read(activeServerProvider.future);
+    check(process.container.read(apiServiceProvider)?.serverConfig.url)
+        .equals(moved.url);
+    await device.storage.saveServerConfigs([account, other]);
+    // Moved again once the first read found the address it was begun on.
+    device.afterNextOwnershipCapture = () =>
+        device.storage.saveServerConfigs([moved, other]);
 
     await failsWith(
       process.auth.completeOpenWebUiWebSignIn(callback),
