@@ -390,14 +390,19 @@ extension _SignOut on AuthStateManager {
     return !yielded && !signedInAgain;
   }
 
-  /// Holds the renewals of every saved account, [accountId] included.
+  /// Holds the renewals of every saved account: [accountId]'s (the one in
+  /// use when none is named) as any operation on an account holds them, and
+  /// the others', which only a sign-out that cannot finish clears, with
+  /// their browser renewals waited for no longer than a session's.
   Future<void Function()> _holdRenewalsForSignOut(
     OptimizedStorageService storage,
     String? accountId,
   ) async {
-    final ids = <String>{?accountId};
+    final own =
+        accountId ?? PreferencesStore.getString(PreferenceKeys.activeServerId);
+    final others = <String>{};
     try {
-      ids.addAll([
+      others.addAll([
         for (final account in (await storage.getOpenWebUiRegistryStrict())
             .accounts)
           account.id,
@@ -405,7 +410,16 @@ extension _SignOut on AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('sign-out-accounts-read-failed', error);
     }
-    return _holdBrowserRenewals(ids);
+    others.remove(own);
+    final releases = await Future.wait([
+      _holdBrowserRenewals([?own]),
+      _holdBrowserRenewals(others, bounded: true),
+    ]);
+    return () {
+      for (final release in releases) {
+        release();
+      }
+    };
   }
 
   /// The saved servers, for telling which server the account in use is on;

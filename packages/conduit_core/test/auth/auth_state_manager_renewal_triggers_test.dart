@@ -206,25 +206,79 @@ void main() {
     });
   }
 
-  test('a sign-out waits for a browser sign-in\'s renewals no longer than '
-      'for a session\'s, and finishes', () {
+  for (final own in [false, true]) {
+    test(own
+        ? 'a sign-out waits for a browser renewal of its own account until it '
+              'ends, past a session renewal\'s limit'
+        : 'a sign-out waits for a browser renewal of another account no '
+              'longer than for a session\'s, and finishes', () {
+      onFakeTime(() async {
+        final process = await signedIn();
+        const other = ServerConfig(
+          id: 'b',
+          name: 'B',
+          url: 'https://b.example',
+        );
+        server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+        check(
+          await process.auth.selectUnauthenticatedServerConfig(other),
+        ).isTrue();
+        await process.container.read(activeServerProvider.future);
+        check(
+          await process.auth.login(
+            'b@example.test',
+            'invented-b',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        check(await process.auth.switchToAccount(account.id)).isTrue();
+        final browserHold = device.holdNextRenewalHold(
+          of: own ? account.id : 'b',
+        );
+        var signedOut = false;
+        final signingOut = process.auth.logout().whenComplete(
+          () => signedOut = true,
+        );
+        await browserHold.reached.future;
+
+        await Future<void>.delayed(
+          OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+        );
+        check(signedOut).equals(!own);
+
+        browserHold.release.complete();
+        await signingOut;
+        check(process.current.status).equals(AuthStatus.unauthenticated);
+      });
+    });
+  }
+
+  test('a merge waits for a browser renewal of the account it folds away '
+      'until it ends, past a session renewal\'s limit: nothing moves before',
+      () {
     onFakeTime(() async {
-      final process = await signedIn();
-      final browserHold = device.holdNextRenewalHold();
-      var signedOut = false;
-      final signingOut = process.auth.logout().whenComplete(
-        () => signedOut = true,
-      );
+      await device.duplicateAccounts();
+      final process = await device.start();
+      final browserHold = device.holdNextRenewalHold(of: 'a-new');
+      var merged = false;
+      final merging = process.auth
+          .mergeActiveAccountInto(
+            'a',
+            expectedSourceAccountId: 'a-new',
+            expectedToken: tokenNew,
+          )
+          .whenComplete(() => merged = true);
       await browserHold.reached.future;
 
       await Future<void>.delayed(
         OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
       );
-      check(signedOut).isTrue();
-      check(process.current.status).equals(AuthStatus.unauthenticated);
+      check(merged).isFalse();
+      check(await device.storage.getActiveServerId()).equals('a-new');
 
       browserHold.release.complete();
-      await signingOut;
+      check(await merging).isTrue();
+      check(await device.storage.getActiveServerId()).equals('a');
     });
   });
 

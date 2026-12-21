@@ -103,6 +103,7 @@ final class SignOutDevice {
   final _processes = <ProviderContainer>[];
   late OptimizedStorageService storage = _newStorage();
   HeldGate? _renewalGate;
+  String? _renewalGateOf;
 
   /// [inMemory] keeps every box in memory, so the device runs on fake time:
   /// nothing it does then waits on a file.
@@ -161,7 +162,11 @@ final class SignOutDevice {
 
   /// The next hold of browser renewals waits until released: a renewal
   /// running when the sign-out began.
-  HeldGate holdNextRenewalHold() => _renewalGate = HeldGate();
+  /// With [of], the next hold that holds that account's renewals.
+  HeldGate holdNextRenewalHold({String? of}) {
+    _renewalGateOf = of;
+    return _renewalGate = HeldGate();
+  }
 
   Future<void> _signIn(ServerConfig server, String token) async {
     await storage.setActiveServerId(server.id);
@@ -639,8 +644,9 @@ final class _Renewals extends BrowserSignInService {
       _held[id] = released.future;
     }
     final gate = _device._renewalGate;
-    _device._renewalGate = null;
-    if (gate != null) {
+    final of = _device._renewalGateOf;
+    if (gate != null && (of == null || ids.contains(of))) {
+      _device._renewalGate = null;
       gate.reached.complete();
       await gate.release.future;
     }
