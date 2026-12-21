@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "Usunąć klucz API?",
   "desktopAccountApiKeyDeleteMessage": "Spowoduje to unieważnienie bieżącego klucza API.",
   "desktopAccountApiKeyCreated": "Utworzono klucz API.",
+  "desktopAccountApiKeySignInAgain": "Aby utworzyć klucz API, najpierw zaloguj się ponownie. Open WebUI pozwala na to tylko przez kilka minut po zalogowaniu.",
   "desktopAccountApiKeyDeleted": "Usunięto klucz API.",
   "desktopAccountApiKeyShownOnce": "Skopiuj ten klucz teraz. Nie zostanie pokazany ponownie.",
   "desktopAccountApiKeyHintNote": "Ten serwer pokazuje klucz API tylko podczas jego tworzenia. Aby uzyskać klucz, który można skopiować, utwórz nowy.",

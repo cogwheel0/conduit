@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "API-Schlüssel löschen?",
   "desktopAccountApiKeyDeleteMessage": "Dadurch wird der aktuelle API-Schlüssel widerrufen.",
   "desktopAccountApiKeyCreated": "API-Schlüssel erstellt.",
+  "desktopAccountApiKeySignInAgain": "Melde dich zuerst erneut an, um einen API-Schlüssel zu erstellen. Open WebUI erlaubt das nur innerhalb weniger Minuten nach der Anmeldung.",
   "desktopAccountApiKeyDeleted": "API-Schlüssel gelöscht.",
   "desktopAccountApiKeyShownOnce": "Kopiere diesen Schlüssel jetzt. Er wird nicht noch einmal angezeigt.",
   "desktopAccountApiKeyHintNote": "Dieser Server zeigt einen API-Schlüssel nur beim Erstellen an. Erstelle einen neuen, um einen Schlüssel zum Kopieren zu erhalten.",

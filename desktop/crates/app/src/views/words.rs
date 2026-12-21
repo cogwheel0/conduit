@@ -98,6 +98,17 @@ pub fn queued_always(offline: bool, not_in_build: bool, l10n: &L10n) -> (String,
     (title, tailscale_always_said(not_in_build, l10n))
 }
 
+/// A failed API key change (Create API Key, Delete): a sign-in too old
+/// for the server's rule (Open WebUI 0.14.2 and later make a key only
+/// within a few minutes of signing in) says to sign in again first.
+pub fn api_key_change_failed(error: &RpcError, l10n: &L10n) -> String {
+    if matches!(error.code, ErrorCode::SignInTooOld) {
+        l10n.desktop_account_api_key_sign_in_again()
+    } else {
+        l10n.desktop_action_failed()
+    }
+}
+
 /// The Always sentence: Tailscale isn't connected, or `not_in_build`.
 pub fn tailscale_always_said(not_in_build: bool, l10n: &L10n) -> String {
     if not_in_build {
@@ -531,5 +542,24 @@ mod tests {
             sign_in_error("auth.apiKeyNotSupported", &l10n),
             l10n.api_key_not_supported()
         );
+    }
+
+    /// #1916: Create API Key refused because the sign-in is too old (Open
+    /// WebUI 0.14.2 and later) says to sign in again; any other failure of
+    /// a key change stays the generic one.
+    #[test]
+    fn a_key_change_refused_for_an_old_sign_in_says_to_sign_in_again() {
+        let l10n = L10n::new("en");
+        assert_eq!(
+            api_key_change_failed(&error("auth.signInTooOld", "too old"), &l10n),
+            l10n.desktop_account_api_key_sign_in_again()
+        );
+        for code in ["auth.sessionExpired", "net.serverError", "unsupported"] {
+            assert_eq!(
+                api_key_change_failed(&error(code, "refused"), &l10n),
+                l10n.desktop_action_failed(),
+                "{code}"
+            );
+        }
     }
 }

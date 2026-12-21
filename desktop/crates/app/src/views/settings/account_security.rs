@@ -1194,7 +1194,7 @@ impl AccountSecurityPane {
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
-                            let text = cx.l10n().desktop_action_failed();
+                            let text = crate::views::words::api_key_change_failed(&e, cx.l10n());
                             s.toast(NoticeLevel::Error, text, cx);
                             s.read(Part::Key, cx);
                         }

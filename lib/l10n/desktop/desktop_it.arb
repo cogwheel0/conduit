@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "Eliminare la chiave API?",
   "desktopAccountApiKeyDeleteMessage": "La chiave API attuale verrà revocata.",
   "desktopAccountApiKeyCreated": "Chiave API creata.",
+  "desktopAccountApiKeySignInAgain": "Per creare una chiave API, accedi prima di nuovo. Open WebUI lo consente solo entro pochi minuti dall’accesso.",
   "desktopAccountApiKeyDeleted": "Chiave API eliminata.",
   "desktopAccountApiKeyShownOnce": "Copia subito questa chiave. Non verrà più mostrata.",
   "desktopAccountApiKeyHintNote": "Questo server mostra una chiave API solo quando viene creata. Per avere una chiave da copiare, creane una nuova.",

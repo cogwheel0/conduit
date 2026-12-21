@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "API-sleutel verwijderen?",
   "desktopAccountApiKeyDeleteMessage": "Hiermee wordt de huidige API-sleutel ingetrokken.",
   "desktopAccountApiKeyCreated": "API-sleutel gemaakt.",
+  "desktopAccountApiKeySignInAgain": "Log eerst opnieuw in om een API-sleutel te maken. Open WebUI staat dit alleen toe binnen een paar minuten na het inloggen.",
   "desktopAccountApiKeyDeleted": "API-sleutel verwijderd.",
   "desktopAccountApiKeyShownOnce": "Kopieer deze sleutel nu. Hij wordt niet opnieuw getoond.",
   "desktopAccountApiKeyHintNote": "Deze server toont een API-sleutel alleen bij het aanmaken. Maak een nieuwe sleutel om er een te krijgen die je kunt kopiëren.",

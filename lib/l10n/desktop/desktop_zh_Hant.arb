@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "刪除 API 金鑰？",
   "desktopAccountApiKeyDeleteMessage": "這會撤銷目前的 API 金鑰。",
   "desktopAccountApiKeyCreated": "已建立 API 金鑰。",
+  "desktopAccountApiKeySignInAgain": "若要建立 API 金鑰，請先重新登入。Open WebUI 只允許在登入後的幾分鐘內執行此操作。",
   "desktopAccountApiKeyDeleted": "已刪除 API 金鑰。",
   "desktopAccountApiKeyShownOnce": "請立即複製此金鑰，之後將不再顯示。",
   "desktopAccountApiKeyHintNote": "此伺服器僅在建立 API 金鑰時顯示它。如需可複製的金鑰，請建立新的金鑰。",

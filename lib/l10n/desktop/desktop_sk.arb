@@ -2252,6 +2252,7 @@
   "desktopAccountApiKeyDeleteTitle": "Odstrániť kľúč API?",
   "desktopAccountApiKeyDeleteMessage": "Tým sa aktuálny kľúč API zneplatní.",
   "desktopAccountApiKeyCreated": "Kľúč API bol vytvorený.",
+  "desktopAccountApiKeySignInAgain": "Ak chcete vytvoriť kľúč API, najprv sa znova prihláste. Open WebUI to povoľuje len niekoľko minút po prihlásení.",
   "desktopAccountApiKeyDeleted": "Kľúč API bol odstránený.",
   "desktopAccountApiKeyShownOnce": "Skopírujte si tento kľúč hneď. Znova sa už nezobrazí.",
   "desktopAccountApiKeyHintNote": "Tento server zobrazí kľúč API len pri jeho vytvorení. Ak potrebujete kľúč, ktorý sa dá skopírovať, vytvorte nový.",
