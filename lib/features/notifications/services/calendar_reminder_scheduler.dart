@@ -9,6 +9,7 @@ import '../../../core/utils/current_localizations.dart';
 import '../../../l10n/app_localizations.dart';
 import 'local_notification_service.dart';
 
+import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_accounts.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
@@ -92,7 +93,9 @@ List<CalendarReminderAccount>? _reminderAccounts(Ref ref) {
 
 /// The agenda of [accountId] between [start] and [end]: through the live
 /// client for the active account, and a client of its own for any other.
-Future<List<CalendarAgendaItem>> _agendaOf(
+/// Throws [CalendarSessionUnusable] when the account holds no session that
+/// can come back, and another error for a read that may pass later.
+Future<List<CalendarAgendaItem>> calendarAgendaOf(
   Ref ref,
   String accountId,
   DateTime start,
@@ -114,12 +117,22 @@ Future<List<CalendarAgendaItem>> _agendaOf(
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) return read(live);
   // The active account's token lives in the live client, never the vault, so
-  // without one (a token being renewed) nothing says its session is gone.
+  // without one only the auth state says whether its session can come back:
+  // a token being renewed is retried; one refused with no saved credentials
+  // to sign in again with, or credentials the server refused, is final.
   final active = accountId == ref.read(settledActiveAccountIdProvider);
   final api = await openWebUiClientForAccount(ref, accountId);
   if (api == null) {
-    if (active) throw StateError('No Open WebUI session');
-    throw const CalendarSessionUnusable();
+    if (!active) throw const CalendarSessionUnusable();
+    final gone = switch (ref.read(authStatusProvider)) {
+      AuthStatus.credentialError => true,
+      AuthStatus.tokenExpired =>
+        await ref.read(optimizedStorageServiceProvider).getSavedCredentials() ==
+            null,
+      _ => false,
+    };
+    if (gone) throw const CalendarSessionUnusable();
+    throw StateError('No Open WebUI session');
   }
   try {
     return await read(api);
@@ -148,7 +161,7 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     fetchAgenda: (scope, start, end) {
       final accountId = _accountIdOf(scope);
       if (accountId == null) throw StateError('Not an Open WebUI account');
-      return _agendaOf(ref, accountId, start, end);
+      return calendarAgendaOf(ref, accountId, start, end);
     },
     text: (reminder) =>
         calendarReminderText(reminder, currentAppLocalizations()),
@@ -204,6 +217,12 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     (_, _) => resync(),
   );
   ref.listen<bool?>(calendarAccessProvider, (_, _) => resync());
+  // The active account's session ended for good (calendarAgendaOf).
+  ref.listen<AuthStatus>(authStatusProvider, (_, next) {
+    if (next == AuthStatus.tokenExpired || next == AuthStatus.credentialError) {
+      resync();
+    }
+  });
   // A reply in the open chat finished, however it arrived (socket or the HTTP
   // completion recovery): the calendar tool may have added an event.
   ref.listen<bool>(isChatStreamingProvider, (previous, next) {
