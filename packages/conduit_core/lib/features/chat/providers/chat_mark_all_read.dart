@@ -10,6 +10,7 @@ part of 'chat_providers.dart';
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
 Future<void> markAllConversationsRead(dynamic ref) async {
+  final accountId = _readProvider(ref, settledActiveAccountIdProvider);
   if (_libreChatInCharge(ref)) {
     final db = _readProvider(ref, libreChatDatabaseProvider);
     if (db == null) throw StateError('No chat database for this account.');
@@ -20,8 +21,8 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   if (api == null) {
     final db = _readProvider(ref, directLocalDatabaseProvider);
     final boundary = await db.chatsDao.allReadBoundary();
-    await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, boundary.chats.keys, ChatStorageKind.directLocal);
+    final read = await db.chatsDao.markAllRead(boundary);
+    _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId);
     return;
   }
   // Held for the whole request, as for a mark of unread: a late answer
@@ -43,8 +44,8 @@ Future<void> markAllConversationsRead(dynamic ref) async {
       api,
       (client) => client.markAllConversationsRead(),
     );
-    await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, boundary.chats.keys, ChatStorageKind.openWebUi);
+    final read = await db.chatsDao.markAllRead(boundary);
+    _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId);
   } finally {
     await lease?.release();
   }
@@ -59,12 +60,14 @@ bool markAllConversationsReadRetryable(Object error) {
 }
 
 /// Once Mark All as Read is stored, the chats it read lose their delivered
-/// notifications. A LibreChat account's have none to lose.
+/// notifications, in the account it was asked for. A chat it skipped keeps
+/// them. A LibreChat account's have none to lose.
 void _clearAllRead(
   dynamic ref,
   Iterable<String> chatIds,
   ChatStorageKind storage,
+  String? accountId,
 ) => clearReadChatThreads(ref, [
   for (final id in chatIds)
     ChatStorageIdentity(rawId: id, storage: storage).scopedId,
-]);
+], openWebUiAccountId: accountId);

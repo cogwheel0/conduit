@@ -1120,7 +1120,10 @@ void main() {
       await (db.update(db.chats)..where((t) => t.id.equals('news'))).write(
         const ChatsCompanion(updatedAt: Value(600)),
       );
-      await db.chatsDao.markAllRead(boundary);
+      // What it read, and so what loses its notifications: not 'marked'.
+      check(
+        await db.chatsDao.markAllRead(boundary),
+      ).unorderedEquals({'dated', 'filed', 'news'});
 
       Future<int?> readAt(String id) async =>
           (await db.chatsDao.getChat(id))!.lastReadAt;
@@ -1204,7 +1207,7 @@ void main() {
         previous: 100,
       );
 
-      await db.chatsDao.markAllRead(boundary);
+      check(await db.chatsDao.markAllRead(boundary)).deepEquals({'srv-made'});
 
       check((await db.chatsDao.getChat('srv-made'))!.lastReadAt).equals(500);
       check((await db.chatsDao.getChat('srv-marked'))!.lastReadAt).equals(0);

@@ -1385,6 +1385,7 @@ Future<bool> markConversationRead(
   }
 
   final timestamp = readAt ?? DateTime.now();
+  final accountId = ref.read(settledActiveAccountIdProvider) as String?;
   Conversation? targetConversation;
   var resolvedSelectionId = scopedId;
   Future<void>? stored;
@@ -1455,7 +1456,13 @@ Future<bool> markConversationRead(
   }
   if (failure == null) {
     // Stored: what it covers no longer needs its notifications.
-    if (explicit) clearReadChatThreads(ref, [resolvedSelectionId]);
+    if (explicit) {
+      clearReadChatThreads(
+        ref,
+        [resolvedSelectionId],
+        openWebUiAccountId: accountId,
+      );
+    }
     if (explicit && onServer) {
       unawaited(_pullTextMarkedRead(ref, resolvedSelectionId, id));
     }
