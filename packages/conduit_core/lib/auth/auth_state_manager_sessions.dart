@@ -220,8 +220,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// 3. the fence write; when it fails, recovery runs 5 and 6;
   /// 4. [client] ends the session only when it holds its newest token
   ///    ([_wipeEndsWithClient]);
-  /// 5. the local clear;
-  /// 6. otherwise the session's newest token ends it (`tellServerOnce`).
+  /// 5. the local clear, which may throw or yield to a newer sign-in;
+  /// 6. otherwise the session's newest token ends it (`tellServerOnce`):
+  ///    after 5 and, for a 0.14.2 session, whatever 3 or 5 did (the
+  ///    wipe's `finally`). A token from before 0.14.2 is sent only after a
+  ///    clear that finished: such a server can reissue it to a newer sign-in.
   /// A renewal answered before 2 is taken up here; one answered after 2
   /// ends its session itself ([_sessionsSignedOut]). A refused or failed
   /// request in 4 or 6 leaves the session to expire: nothing is retried.

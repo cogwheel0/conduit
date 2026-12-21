@@ -246,14 +246,22 @@ void main() {
   // session that the app does not save, the older access token run out.
   // Each row: when the renewal is answered, which step fails, and whether
   // the server still ends the session (only a failed end request leaves it).
-  for (final (kind, answered, fenceFails, endFails, clientToken) in [
-    ('answered before the wipe began', _Answer.beforeWipe, false, false, true),
+  for (final (kind, answered, fenceFails, endFails, clientToken, clear) in [
+    (
+      'answered before the wipe began',
+      _Answer.beforeWipe,
+      false,
+      false,
+      true,
+      _Clear.clears,
+    ),
     (
       'answered before the wipe began, the client keeping the older token',
       _Answer.beforeWipeClientKept,
       false,
       false,
       true,
+      _Clear.clears,
     ),
     (
       'answered before the wipe began, the fence write failing',
@@ -261,6 +269,7 @@ void main() {
       true,
       false,
       true,
+      _Clear.clears,
     ),
     (
       'answered while the fence is written',
@@ -268,6 +277,7 @@ void main() {
       false,
       false,
       true,
+      _Clear.clears,
     ),
     (
       'answered while the fence write fails',
@@ -275,6 +285,7 @@ void main() {
       true,
       false,
       true,
+      _Clear.clears,
     ),
     (
       'answered while the session\'s end request is out',
@@ -282,6 +293,7 @@ void main() {
       false,
       false,
       true,
+      _Clear.clears,
     ),
     (
       'answered after the wipe, its client holding no token',
@@ -289,6 +301,7 @@ void main() {
       false,
       false,
       false,
+      _Clear.clears,
     ),
     (
       'answered before the wipe began, the end request failing',
@@ -296,6 +309,43 @@ void main() {
       false,
       true,
       true,
+      _Clear.clears,
+    ),
+    (
+      'answered before the wipe began, the client keeping the older token, '
+          'the local clear throwing',
+      _Answer.beforeWipeClientKept,
+      false,
+      false,
+      true,
+      _Clear.throws,
+    ),
+    (
+      'answered before the wipe began, the client keeping the older token, '
+          'the local clear throwing while server details are kept',
+      _Answer.beforeWipeClientKept,
+      false,
+      false,
+      true,
+      _Clear.throwsKeepingServers,
+    ),
+    (
+      'answered before the wipe began, the fence write failing and the '
+          'local clear throwing',
+      _Answer.beforeWipe,
+      true,
+      false,
+      true,
+      _Clear.throws,
+    ),
+    (
+      'answered before the wipe began, the local clear throwing while '
+          'server details are kept',
+      _Answer.beforeWipe,
+      false,
+      false,
+      true,
+      _Clear.throwsKeepingServers,
     ),
   ]) {
     test('the wipe of the app\'s data and a renewal it does not save: '
@@ -395,8 +445,23 @@ void main() {
         armed = answered == _Answer.atFence || fenceFails;
         if (!armed) fenceHeld.complete();
 
-        final wiping = ways['the wipe of the app\'s data']!(process)
-            .then((_) {}, onError: (Object _) {});
+        device.clearAllThrows = clear != _Clear.clears;
+        // As the sign-out flow runs it: every account's renewals held until
+        // the wipe is done.
+        Future<void> wipe() async {
+          final wiped = Completer<void>();
+          await process.auth.browserSignInSessionsForRevocation(
+            holdRenewalsUntil: wiped.future,
+          );
+          await process.auth
+              .logoutAndClearAppData(
+                keepServerDetails: clear == _Clear.throwsKeepingServers,
+                beforeClear: () async {},
+              )
+              .whenComplete(wiped.complete);
+        }
+
+        final wiping = wipe().then((_) {}, onError: (Object _) {});
         switch (answered) {
           case _Answer.beforeWipe || _Answer.beforeWipeClientKept:
             break;
@@ -451,3 +516,8 @@ enum _Answer {
   atEndRequest,
   afterWipe,
 }
+
+/// What the wipe's local clear does: it clears, or it clears and then
+/// throws (as storage does when it cannot restore the server details it was
+/// asked to keep), with the server details kept or not.
+enum _Clear { clears, throws, throwsKeepingServers }

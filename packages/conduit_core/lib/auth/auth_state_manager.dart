@@ -5293,9 +5293,8 @@ class AuthStateManager extends _$AuthStateManager {
         Error.throwWithStackTrace(error, stackTrace);
       }
 
-      // Call server logout if possible. A client holding no bearer sends
-      // nothing (its interceptor refuses the request): the saved token, if
-      // storage keeps one, is sent through `tellServerOnce` instead.
+      // The client ends the session only with its newest token; otherwise
+      // `tellServerOnce` does (the order: see `_takeUpWipedRenewal`).
       if (_wipeEndsWithClient(ending, logoutApi, logoutToken)) {
         try {
           // Once dispatched, the server may revoke the session even if the
@@ -5351,6 +5350,7 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
     } finally {
+      if (endedSession() != null) await tellServerOnce();
       if (tailscaleStoppedForWipe && !tailscaleWiped) {
         unawaited(
           ref
