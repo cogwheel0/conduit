@@ -719,6 +719,7 @@ class AuthStateManager extends _$AuthStateManager {
           return _publishCommittedAuthenticatedSession(
             attemptRevision: attemptRevision,
             candidateToken: token,
+            server: ownership.serverConfig,
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
@@ -2423,20 +2424,6 @@ class AuthStateManager extends _$AuthStateManager {
     ref.invalidate(apiServiceProvider);
   }
 
-  /// Whether [token] belongs to a session recently ended at its server: the
-  /// token itself, or a later one of its session (Open WebUI 0.14.2), which
-  /// a renewal or a late capture can bring back while a sign-out runs.
-  bool _endedSession(String token) =>
-      _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
-
-  void _rememberRemotelyRevokedToken(String? token) {
-    if (token == null || token.isEmpty) return;
-    _recentlyRevokedTokens
-      ..remove(token)
-      ..add(token);
-    if (_recentlyRevokedTokens.length > 8) _recentlyRevokedTokens.removeAt(0);
-  }
-
   /// The sessions vaulted for accounts other than the active one, so signing
   /// out of all accounts can end them on the server once the local wipe has
   /// committed (after it, the vault is gone).
@@ -2578,37 +2565,6 @@ class AuthStateManager extends _$AuthStateManager {
     unawaited(_revokeBrowserSessions(going));
   }
 
-  /// Holds renewals of [accountIds] ([BrowserSignInService.holdRenewalsOf]),
-  /// for an operation that reads their sessions to move or end them. A
-  /// manager whose service cannot be read holds nothing.
-  /// Holds the renewals of [accountIds], through the identity provider and
-  /// of Open WebUI 0.14.2 sessions alike.
-  Future<void Function()> _holdBrowserRenewals(
-    Iterable<String> accountIds,
-  ) async {
-    final ids = accountIds.toList();
-    void Function() releaseBrowser = () {};
-    try {
-      releaseBrowser = await ref
-          .read(browserSignInServiceProvider)
-          .holdRenewalsOf(ids);
-    } catch (error) {
-      _logAuthenticationFailure('browser-renewal-hold-failed', error);
-    }
-    try {
-      final releaseNative = await ref
-          .read(openWebUiSessionRenewerProvider)
-          .holdRenewalsOf(ids);
-      return () {
-        releaseBrowser();
-        releaseNative();
-      };
-    } catch (error) {
-      _logAuthenticationFailure('session-renewal-hold-failed', error);
-      return releaseBrowser;
-    }
-  }
-
   /// [accountId]'s browser sign-in session, for a sign-out to revoke; null
   /// when it has none or it cannot be read.
   Future<BrowserSessionRevocation?> _browserSessionForRevocation(
@@ -2659,24 +2615,28 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
-  Future<void> _revokeSession({
+  /// True once the server answered.
+  Future<bool> _revokeSession({
     required ServerConfig config,
     required String token,
+    bool remember = true,
   }) async {
-    _rememberRemotelyRevokedToken(token);
+    if (remember) _rememberRemotelyRevokedToken(token);
     try {
-      final api = ref.read(savedCredentialAuthApiFactoryProvider)(
+      final api = ref.read(signOutRequestApiFactoryProvider)(
         serverConfig: config,
         workerManager: ref.read(workerManagerProvider),
       );
       try {
         api.updateAuthToken(token);
         await api.logout().timeout(_signOutServerLimit);
+        return true;
       } finally {
         api.dispose();
       }
     } catch (error) {
       _logAuthenticationFailure('session-revoke-failed', error);
+      return false;
     }
   }
 
@@ -2873,29 +2833,6 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
-  /// Accepts a bearer the server just handed to an interactive sign-in.
-  ///
-  /// Older Open WebUI servers (no jti claim, `JWT_EXPIRES_IN=-1`) issue a
-  /// byte-identical token for every login of the same account. Without this
-  /// hook, `_recentlyRevokedTokens` would keep rejecting logout -> login until
-  /// the app restarts. A token freshly returned by the server during the
-  /// current interactive attempt is a live session, so its stale revocation
-  /// marker is dropped.
-  ///
-  /// The removal is skipped while any logout is still executing: that logout's
-  /// remote revocation may still land, and the revocation list must keep
-  /// rejecting a resurrection of the exact bearer it is signing out (including
-  /// stale async capture tasks completing mid-logout).
-  void _acceptFreshlyIssuedServerToken(String token, {required String source}) {
-    if (_activeLogoutOperations > 0) return;
-    if (_recentlyRevokedTokens.remove(token)) {
-      DebugLogger.auth(
-        'Server reissued a previously revoked bearer during $source sign-in; '
-        'accepting it as a fresh session',
-      );
-    }
-  }
-
   /// Commits a proxy/trusted-header session whose token and user were already
   /// validated with the cookie-scoped discovery client.
   ///
@@ -2943,7 +2880,7 @@ class AuthStateManager extends _$AuthStateManager {
     // applies. While a logout is still in flight, the marker keeps rejecting
     // resurrection of the bearer being revoked.
     _acceptFreshlyIssuedServerToken(tokenStr, source: 'proxy');
-    if (_endedSession(tokenStr)) {
+    if (_endedSession(tokenStr) || _beingEndedOn(serverConfig, tokenStr)) {
       throw Exception(
         'This sign-in session was already signed out. Please authenticate again.',
       );
@@ -3013,6 +2950,7 @@ class AuthStateManager extends _$AuthStateManager {
         token: tokenStr,
         user: user,
         canCommit: () => !superseded(),
+        publishedFor: serverConfig,
         commitPersistenceAndPublish: ({required token, required publish}) {
           return storage.commitServerConfigCandidateSession(
             candidate: serverConfig,
@@ -4359,6 +4297,7 @@ class AuthStateManager extends _$AuthStateManager {
       required FutureOr<void> Function() publish,
     })?
     commitPersistenceAndPublish,
+    ServerConfig? publishedFor,
   }) async {
     if (!_claimAuthCommit(
       operation: 'Silent login',
@@ -4403,6 +4342,7 @@ class AuthStateManager extends _$AuthStateManager {
       return _publishCommittedAuthenticatedSession(
         attemptRevision: commitRevision,
         candidateToken: token,
+        server: ownership?.serverConfig ?? publishedFor,
         publish: () {
           // A renewal of the session in use (a 0.14.2 token naming it) keeps
           // the client, which takes the token in place: a rebuild would end
@@ -5712,6 +5652,7 @@ class AuthStateManager extends _$AuthStateManager {
     required int attemptRevision,
     required String candidateToken,
     required void Function() publish,
+    ServerConfig? server,
     bool Function()? stillWanted,
   }) async {
     bool overtaken() =>
@@ -5782,7 +5723,8 @@ class AuthStateManager extends _$AuthStateManager {
       throw StateError('Authentication attempt was superseded before publish.');
     }
     try {
-      if (_endedSession(candidateToken)) {
+      if (_endedSession(candidateToken) ||
+          _beingEndedOn(server, candidateToken)) {
         throw StateError(
           'Authentication token was revoked before session publication.',
         );

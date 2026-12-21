@@ -88,6 +88,24 @@ void main() {
       check(adapter.requests).isEmpty();
     });
 
+    test('the caller\'s token, called off while it downloads, ends it',
+        () async {
+      final ended = Completer<void>();
+      final body = StreamController<Uint8List>(onCancel: ended.complete);
+      adapter.body = body.stream;
+      final callers = CancelToken();
+
+      final stream = await api.openChatLibraryExport(cancelToken: callers);
+      final failed = Completer<Object>();
+      final reading = stream.listen(null, onError: failed.complete);
+      body.add(Uint8List.fromList(utf8.encode('{"id":"a"')));
+      callers.cancel('left the page');
+
+      await ended.future;
+      check(await failed.future).isA<DioException>();
+      await reading.cancel();
+    });
+
     test('a snapshot of the current account is sent with its token', () async {
       api.updateAuthToken('session-b');
 
@@ -281,6 +299,9 @@ final class _Adapter implements HttpClientAdapter {
   int status = 200;
   String responseBody = '[]';
   List<List<int>>? chunks;
+
+  /// A body handed over as it is, when set.
+  Stream<Uint8List>? body;
   DioException? failure;
 
   @override
@@ -302,6 +323,9 @@ final class _Adapter implements HttpClientAdapter {
     final headers = {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     };
+    if (body case final stream?) {
+      return ResponseBody(stream, status, headers: headers);
+    }
     final pieces = chunks;
     if (pieces != null) {
       return ResponseBody(

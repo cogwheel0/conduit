@@ -5,9 +5,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -205,6 +207,124 @@ void main() {
       });
     });
   }
+
+  for (final own in [false, true]) {
+    test(own
+        ? 'a sign-out waits for a browser renewal of its own account until it '
+              'ends, past a session renewal\'s limit'
+        : 'a sign-out waits for a browser renewal of another account no '
+              'longer than for a session\'s, and finishes', () {
+      onFakeTime(() async {
+        final process = await signedIn();
+        const other = ServerConfig(
+          id: 'b',
+          name: 'B',
+          url: 'https://b.example',
+        );
+        server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+        check(
+          await process.auth.selectUnauthenticatedServerConfig(other),
+        ).isTrue();
+        await process.container.read(activeServerProvider.future);
+        check(
+          await process.auth.login(
+            'b@example.test',
+            'invented-b',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        check(await process.auth.switchToAccount(account.id)).isTrue();
+        final browserHold = device.holdNextRenewalHold(
+          of: own ? account.id : 'b',
+        );
+        var signedOut = false;
+        final signingOut = process.auth.logout().whenComplete(
+          () => signedOut = true,
+        );
+        await browserHold.reached.future;
+
+        await Future<void>.delayed(
+          OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+        );
+        check(signedOut).equals(!own);
+        if (!own) {
+          // Its hold is let go though the renewal it waited for never ended:
+          // a later hold of that account is not stuck behind it.
+          var heldAgain = false;
+          unawaited(
+            process.container
+                .read(browserSignInServiceProvider)
+                .holdRenewalsOf(['b'])
+                .then((release) {
+                  heldAgain = true;
+                  release();
+                }),
+          );
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(heldAgain).isTrue();
+        }
+
+        browserHold.release.complete();
+        await signingOut;
+        check(process.current.status).equals(AuthStatus.unauthenticated);
+      });
+    });
+  }
+
+  test('with no account kept as in use, a sign-out still waits for a '
+      'browser renewal of the account storage counts as in use until it ends',
+      () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      // Neither the preference nor the active server says which account:
+      // the sign-out names none.
+      await PreferencesStore.remove(PreferenceKeys.activeServerId);
+      process.container.invalidate(activeServerProvider);
+      final browserHold = device.holdNextRenewalHold(of: account.id);
+      var signedOut = false;
+      final signingOut = process.auth.logout().whenComplete(
+        () => signedOut = true,
+      );
+      await browserHold.reached.future;
+
+      await Future<void>.delayed(
+        OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+      );
+      check(signedOut).isFalse();
+
+      browserHold.release.complete();
+      await signingOut;
+    });
+  });
+
+  test('a merge waits for a browser renewal of the account it folds away '
+      'until it ends, past a session renewal\'s limit: nothing moves before',
+      () {
+    onFakeTime(() async {
+      await device.duplicateAccounts();
+      final process = await device.start();
+      final browserHold = device.holdNextRenewalHold(of: 'a-new');
+      var merged = false;
+      final merging = process.auth
+          .mergeActiveAccountInto(
+            'a',
+            expectedSourceAccountId: 'a-new',
+            expectedToken: tokenNew,
+          )
+          .whenComplete(() => merged = true);
+      await browserHold.reached.future;
+
+      await Future<void>.delayed(
+        OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+      );
+      check(merged).isFalse();
+      check(await device.storage.getActiveServerId()).equals('a-new');
+
+      browserHold.release.complete();
+      check(await merging).isTrue();
+      check(await device.storage.getActiveServerId()).equals('a');
+    });
+  });
 
   test('signing out: a refusal meanwhile renews nothing, and sends no '
       'refresh after', () {

@@ -398,24 +398,36 @@ class ApiAuthInterceptor extends Interceptor {
     _answerError(err, handler);
   }
 
-  /// The `detail` of [response]'s refusal. A streamed body is read whole, a
-  /// short error body, and put back as it came; one whose read fails is put
-  /// back as what was read, then that failure.
+  /// The `detail` of [response]'s refusal. A streamed body is read up to
+  /// [_refusalReadLimit] and put back as it came: one longer is no token
+  /// refusal, and its rest is left unread for its caller; one whose read
+  /// fails is put back as what was read, then that failure.
   static Future<Object?> _detailOfRefusal(Response<dynamic> response) async {
     final body = response.data;
     if (body is! ResponseBody) return _detailOf(body);
     final bytes = <int>[];
+    final source = StreamIterator(body.stream);
+    ResponseBody putBack(Stream<Uint8List> stream) => ResponseBody(
+      stream,
+      body.statusCode,
+      headers: body.headers,
+      statusMessage: body.statusMessage,
+    );
     try {
-      await for (final chunk in body.stream) {
+      while (await source.moveNext()) {
+        final chunk = source.current;
+        final room = _refusalReadLimit - bytes.length;
+        if (chunk.length > room) {
+          bytes.addAll(Uint8List.sublistView(chunk, 0, room));
+          response.data = putBack(
+            _readThenRest(bytes, Uint8List.sublistView(chunk, room), source),
+          );
+          return null;
+        }
         bytes.addAll(chunk);
       }
     } catch (error, stackTrace) {
-      response.data = ResponseBody(
-        _readThenFailed(bytes, error, stackTrace),
-        body.statusCode,
-        headers: body.headers,
-        statusMessage: body.statusMessage,
-      );
+      response.data = putBack(_readThenFailed(bytes, error, stackTrace));
       rethrow;
     }
     response.data = ResponseBody.fromBytes(
@@ -425,6 +437,26 @@ class ApiAuthInterceptor extends Interceptor {
       statusMessage: body.statusMessage,
     );
     return _detailOf(bytes);
+  }
+
+  /// Far more than any of [_tokenRefusals] as a JSON body: the server's or a
+  /// proxy's text decides no more of what the app holds than this.
+  static const _refusalReadLimit = 4096;
+
+  static Stream<Uint8List> _readThenRest(
+    List<int> read,
+    Uint8List unread,
+    StreamIterator<Uint8List> rest,
+  ) async* {
+    try {
+      yield Uint8List.fromList(read);
+      yield unread;
+      while (await rest.moveNext()) {
+        yield rest.current;
+      }
+    } finally {
+      await rest.cancel();
+    }
   }
 
   void _answerError(DioException err, ErrorInterceptorHandler handler) {

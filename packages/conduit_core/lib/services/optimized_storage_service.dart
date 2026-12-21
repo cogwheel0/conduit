@@ -155,11 +155,6 @@ typedef StoredBrowserSignInSession = ({
   BrowserSignInSession session,
 });
 
-/// What [OptimizedStorageService.signOutSession] did: whether the session
-/// it cleared was the one in use (the live slots), its token (for the server
-/// to end), and the first step that failed, if any did.
-typedef SignOutSessionResult = ({bool inUse, String? token, Object? error});
-
 /// One operation-scoped database reference for structured cache access.
 ///
 /// Production supplies a manager lifetime lease so a server switch cannot
@@ -3625,26 +3620,9 @@ class OptimizedStorageService {
     Set<String>? accountIds,
   }) {
     return _authStateLock.synchronized(
-      () => _serverConfigsLock.synchronized(() async {
-        final registry = await _retrySecureStorageRead(
-          _getRegistryStrictUnlocked,
-          scope: 'storage/optimized/registry',
-        );
-        final sessions = <({ServerConfig config, String token})>[];
-        for (final account in registry.accounts) {
-          if (accountIds != null && !accountIds.contains(account.id)) continue;
-          final config = registry.project(account.id);
-          if (config == null) continue;
-          final token = await _retrySecureStorageRead(
-            () => _secureCredentialStorage.getServerToken(account.id),
-            scope: 'storage/optimized/token-vault-read',
-          );
-          if (token != null && token.isNotEmpty) {
-            sessions.add((config: config, token: token));
-          }
-        }
-        return sessions;
-      }),
+      () => _serverConfigsLock.synchronized(
+        () => _vaultedSessionsUnlocked(accountIds: accountIds),
+      ),
     );
   }
 

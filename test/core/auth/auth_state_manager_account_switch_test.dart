@@ -1343,6 +1343,9 @@ void main() {
         savedCredentialAuthApiFactoryProvider.overrideWithValue(
           ({required serverConfig, required workerManager}) => api,
         ),
+        signOutRequestApiFactoryProvider.overrideWithValue(
+          ({required serverConfig, required workerManager}) => api,
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -1413,9 +1416,9 @@ final class _Storage extends Mock implements OptimizedStorageService {
         canClear: () => !newerSessionCommitted(),
       );
       await retireMarker();
-      return (inUse: cleared, token: token, error: null);
+      return (inUse: cleared, token: token, error: null, othersWiped: const <Never>[]);
     } catch (error) {
-      return (inUse: true, token: token, error: error);
+      return (inUse: true, token: token, error: error, othersWiped: const <Never>[]);
     }
   }
 

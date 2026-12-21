@@ -96,15 +96,14 @@ extension _SignOut on AuthStateManager {
     // Awaited in the hold, unless the sign-out yields first: its failure is
     // then the newer sign-in's to meet, never unhandled.
     webViewDataClear.ignore();
-    // Renewals of the account wait until it is cleared: a renewal running
-    // has rotated its refresh token, and the clear must take the rotated one
-    // for it to be revoked.
-    final renewalsHeld = accountId == null
-        ? null
-        : _holdBrowserRenewals([accountId]);
+    // Renewals wait until the clear is done: a renewal running has rotated
+    // its refresh token, and the clear must take the rotated one for it to
+    // be revoked. Every account's, as signing out of all accounts holds
+    // them: a sign-out that cannot finish clears every saved sign-in.
+    final renewalsHeld = _holdRenewalsForSignOut(storage, accountId);
     // Waited on below, after other waits: a hold that fails meanwhile is
     // handled there, not reported as unhandled.
-    renewalsHeld?.ignore();
+    renewalsHeld.ignore();
     // The session's server, read before anything else is awaited: a merge
     // meanwhile can remove the account, not where its session is held.
     String? serverId;
@@ -181,22 +180,29 @@ extension _SignOut on AuthStateManager {
       // Storage could not say what it cleared. Fail safe, as a sign-out
       // always has: the marker kept, so a refresh or the next start clears
       // every saved sign-in rather than restoring this one.
-      cleared = (inUse: true, token: null, error: error);
+      cleared = (
+        inUse: true,
+        token: null,
+        error: error,
+        othersWiped: const [],
+      );
       try {
         await fence.persist(true, publishState: false);
       } catch (persistError) {
         _logAuthenticationFailure('logout-fence-persist-failed', persistError);
       }
     } finally {
-      if (renewalsHeld != null) {
-        unawaited(
-          renewalsHeld.then(
-            (release) => release(),
-            onError: (Object _, StackTrace _) {},
-          ),
-        );
-      }
+      unawaited(
+        renewalsHeld.then(
+          (release) => release(),
+          onError: (Object _, StackTrace _) {},
+        ),
+      );
     }
+
+    // The other accounts' sessions a clear of every saved sign-in took,
+    // this one's and any repeat's below.
+    final othersWiped = [...cleared.othersWiped];
 
     // Only now is the server asked to end the session: once, never again.
     // The live client makes the call while it still holds the session it
@@ -272,6 +278,7 @@ extension _SignOut on AuthStateManager {
           markerFound: AuthStateManager._incompleteSignOutMarkerStored,
         );
         ending.observe(again.token);
+        othersWiped.addAll(again.othersWiped);
         revokedCopyError = again.error ?? revokedCopyError;
       } catch (error) {
         revokedCopyError = error;
@@ -285,6 +292,13 @@ extension _SignOut on AuthStateManager {
           revokedCopyError,
         );
       }
+    }
+
+    // Deleted with every saved sign-in, the other accounts' sessions are
+    // ended as signing out of all accounts ends them. Best effort. Storage
+    // keeps them as being ended, by their own server, from the clear on.
+    if (othersWiped.isNotEmpty) {
+      unawaited(_endOtherSessions(storage, othersWiped));
     }
 
     final complete = cleared.error == null && revokedCopyError == null;
@@ -373,6 +387,103 @@ extension _SignOut on AuthStateManager {
         ) &&
         PreferencesStore.getString(PreferenceKeys.activeServerId) == accountId;
     return !yielded && !signedInAgain;
+  }
+
+  /// Accepts a bearer the server just handed to an interactive sign-in.
+  ///
+  /// Older Open WebUI servers (no jti claim, `JWT_EXPIRES_IN=-1`) issue a
+  /// byte-identical token for every login of the same account. Without this
+  /// hook, `_recentlyRevokedTokens` would keep rejecting logout -> login until
+  /// the app restarts. A token freshly returned by the server during the
+  /// current interactive attempt is a live session, so its stale revocation
+  /// marker is dropped.
+  ///
+  /// The removal is skipped while any logout is still executing: that logout's
+  /// remote revocation may still land, and the revocation list must keep
+  /// rejecting a resurrection of the exact bearer it is signing out (including
+  /// stale async capture tasks completing mid-logout).
+  void _acceptFreshlyIssuedServerToken(String token, {required String source}) {
+    if (_activeLogoutOperations > 0) return;
+    if (_recentlyRevokedTokens.remove(token)) {
+      DebugLogger.auth(
+        'Server reissued a previously revoked bearer during $source sign-in; '
+        'accepting it as a fresh session',
+      );
+    }
+  }
+
+  /// Whether [token] belongs to a session recently ended at its server: the
+  /// token itself, or a later one of its session (Open WebUI 0.14.2), which
+  /// a renewal or a late capture can bring back while a sign-out runs.
+  bool _endedSession(String token) =>
+      _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
+
+  void _rememberRemotelyRevokedToken(String? token) {
+    if (token == null || token.isEmpty) return;
+    _recentlyRevokedTokens
+      ..remove(token)
+      ..add(token);
+    if (_recentlyRevokedTokens.length > 8) _recentlyRevokedTokens.removeAt(0);
+  }
+
+  /// Whether [token]'s session is one a sign-out handed on to be ended on
+  /// [server]'s saved server, and its server has not refused to end.
+  bool _beingEndedOn(ServerConfig? server, String token) =>
+      server != null &&
+      _ref
+          .read(optimizedStorageServiceProvider)
+          .isOpenWebUiSessionBeingEnded(server, token);
+
+  /// Ends [sessions], other accounts' a sign-out's clear deleted, each on
+  /// its own server. One whose server did not answer is still live there,
+  /// and no longer refused.
+  Future<void> _endOtherSessions(
+    OptimizedStorageService storage,
+    List<({ServerConfig config, String token})> sessions,
+  ) => Future.wait([
+    for (final (:config, :token) in sessions)
+      _revokeSession(config: config, token: token, remember: false).then((
+        ended,
+      ) {
+        if (!ended) storage.openWebUiSessionNotEnded(config, token);
+      }),
+  ]);
+
+  /// Holds the renewals of every saved account: [accountId]'s (the one in
+  /// use when none is named) as any operation on an account holds them, and
+  /// the others', which only a sign-out that cannot finish clears, with
+  /// their browser renewals waited for no longer than a session's.
+  Future<void Function()> _holdRenewalsForSignOut(
+    OptimizedStorageService storage,
+    String? accountId,
+  ) async {
+    var own = accountId;
+    try {
+      // The account in use as storage counts it, when none is named.
+      own ??= await storage.getEffectiveActiveServerId();
+    } catch (error) {
+      _logAuthenticationFailure('sign-out-accounts-read-failed', error);
+    }
+    final others = <String>{};
+    try {
+      others.addAll([
+        for (final account in (await storage.getOpenWebUiRegistryStrict())
+            .accounts)
+          account.id,
+      ]);
+    } catch (error) {
+      _logAuthenticationFailure('sign-out-accounts-read-failed', error);
+    }
+    others.remove(own);
+    final releases = await Future.wait([
+      if (own != null) _holdBrowserRenewals([own]),
+      if (others.isNotEmpty) _holdBrowserRenewals(others, bounded: true),
+    ]);
+    return () {
+      for (final release in releases) {
+        release();
+      }
+    };
   }
 
   /// The saved servers, for telling which server the account in use is on;

@@ -570,6 +570,160 @@ void main() {
         .has((e) => e.message, 'message')
         .equals('connection reset');
   });
+
+  for (final chunks in [66, 1]) {
+    test('a streamed refusal longer than a token refusal can be, in $chunks '
+        'chunks, is handed back as an ordinary refusal, unread past its first '
+        '4 KiB, and whole', () async {
+      final workerManager = WorkerManager(worker: const InlineWorkerPort());
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://server.example',
+        ),
+        workerManager: workerManager,
+        authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+      );
+      var renewals = 0;
+      api.setAuthCallbacks(
+        renewSession: (stale) async {
+          renewals++;
+          return null;
+        },
+      );
+      final adapter = _LongRefusalAdapter(chunks: chunks);
+      api.dio.httpClientAdapter = adapter;
+      addTearDown(() {
+        api.dispose();
+        workerManager.dispose();
+      });
+
+      final DioException failure;
+      try {
+        await api.dio.get<ResponseBody>(
+          '/api/v1/files/file-1/content',
+          options: Options(responseType: ResponseType.stream),
+        );
+        fail('a 401 was answered');
+      } on DioException catch (e) {
+        failure = e;
+      }
+      check(failure.response?.statusCode).equals(401);
+      check(renewals).equals(0);
+      if (chunks > 1) check(adapter.pulled).isLessThan(adapter.chunks);
+
+      final read = <List<int>>[];
+      final stream = (failure.response!.data as ResponseBody).stream;
+      await for (final chunk in stream) {
+        read.add(chunk);
+      }
+      // The bytes read to judge it come first, the rest of their chunk next.
+      check(read.first.length).equals(4096);
+      check(
+        utf8.decode([for (final chunk in read) ...chunk]),
+      ).equals(_LongRefusalAdapter.body);
+      check(adapter.pulled).equals(adapter.chunks);
+    });
+  }
+
+  group('a streamed refusal longer than a token refusal can be', () {
+    late WorkerManager workerManager;
+    late ApiService api;
+
+    ApiService client(_LongRefusalAdapter adapter) {
+      workerManager = WorkerManager(worker: const InlineWorkerPort());
+      api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://server.example',
+        ),
+        workerManager: workerManager,
+        authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
+      )..dio.httpClientAdapter = adapter;
+      addTearDown(() {
+        api.dispose();
+        workerManager.dispose();
+      });
+      return api;
+    }
+
+    test('for a file\'s content: its connection is closed, not left '
+        'waiting for a read', () async {
+      final adapter = _LongRefusalAdapter();
+      await check(client(adapter).getFileContent('file-1'))
+          .throws<DioException>();
+      await adapter.ended.future;
+      check(adapter.closed).isTrue();
+      check(adapter.pulled).isLessThan(adapter.chunks);
+    });
+
+    test('for the chat export: its connection is closed, not read on or '
+        'left waiting for a read, a caller\'s token left as it was', () async {
+      final adapter = _LongRefusalAdapter();
+      final callers = CancelToken();
+      await check(client(adapter).openChatLibraryExport(cancelToken: callers))
+          .throws<DioException>();
+      await adapter.ended.future;
+      check(adapter.closed).isTrue();
+      check(adapter.pulled).isLessThan(adapter.chunks);
+      check(callers.isCancelled).isFalse();
+    });
+  });
+}
+
+/// A 401 that opens as a token refusal and runs on far past one, a chunk a
+/// turn of the event loop as a network gives them, each counted as it is
+/// pulled. Dio reads ahead into its own stream until that stream's reader
+/// pauses it.
+final class _LongRefusalAdapter implements HttpClientAdapter {
+  _LongRefusalAdapter({this.chunks = 66});
+
+  final int chunks;
+  static final body =
+      '{"detail":"Invalid token","pad":"${'x' * 1024 * 64}"}';
+
+  var pulled = 0;
+
+  /// The body ended, read to its end or called off.
+  var closed = false;
+  final ended = Completer<void>();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final bytes = utf8.encode(body);
+    final size = (bytes.length / chunks).ceil();
+    Stream<Uint8List> stream() async* {
+      try {
+        for (var at = 0; at < bytes.length; at += size) {
+          await Future<void>(() {});
+          pulled++;
+          yield Uint8List.fromList(
+            bytes.sublist(at, (at + size).clamp(0, bytes.length)),
+          );
+        }
+      } finally {
+        closed = true;
+        if (!ended.isCompleted) ended.complete();
+      }
+    }
+
+    return ResponseBody(
+      stream(),
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// A 401 whose body breaks off after its first bytes.

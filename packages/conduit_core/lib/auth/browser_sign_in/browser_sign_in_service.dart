@@ -294,9 +294,15 @@ class BrowserSignInService {
   /// than spending the refresh token again.
   final Map<String, Future<BrowserSignInRenewal>> _renewals = {};
 
-  /// Holds on renewals, by account: each completes when the last hold taken
-  /// on the account ends ([holdRenewals]).
-  final Map<String, Future<void>> _holds = {};
+  /// Holds on renewals not yet let go, by account ([holdRenewals]): each
+  /// counts, however they overlap, a bounded one let go first included.
+  final Map<String, Set<Future<void>>> _holds = {};
+
+  /// Every hold of [accountId] now, ended; null when there is none.
+  Future<void>? _heldBy(String accountId) {
+    final held = _holds[accountId];
+    return held == null ? null : Future.wait(held);
+  }
 
   /// Rotations the identity provider made that could not be saved, by the
   /// refresh token each spent: the session that stores that one renews with
@@ -345,31 +351,41 @@ class BrowserSignInService {
   /// [holdRenewals], for a hold that outlives one call: holds renewals of
   /// [accountIds] from now until the function it completes with is called.
   /// The hold is taken at once; what it completes with only waits for the
-  /// renewals already running, and holds taken before it, to end.
-  Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
+  /// renewals already running, and holds taken before it, to end, or for
+  /// [waitLimit] when given: it can always be let go.
+  Future<void Function()> holdRenewalsOf(
+    Iterable<String> accountIds, {
+    Duration? waitLimit,
+  }) async {
     final ids = accountIds.toSet();
     final released = Completer<void>();
     // Taken before anything is awaited: a renewal asked for from here on
     // waits for this hold, and is not one this hold waits for.
     final before = <Future<void>>[
-      for (final id in ids) ?_holds[id],
+      for (final id in ids) ...?_holds[id],
       for (final id in ids)
         if (_renewals[id] case final running?)
           running.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     ];
     for (final id in ids) {
-      _holds[id] = released.future;
+      (_holds[id] ??= {}).add(released.future);
     }
     void release() {
       if (released.isCompleted) return;
       released.complete();
       for (final id in ids) {
-        if (identical(_holds[id], released.future)) _holds.remove(id);
+        final held = _holds[id];
+        if (held != null && held.remove(released.future) && held.isEmpty) {
+          _holds.remove(id);
+        }
       }
     }
 
     try {
-      await Future.wait(before);
+      final waiting = Future.wait(before);
+      await (waitLimit == null
+          ? waiting
+          : waiting.timeout(waitLimit, onTimeout: () => const []));
     } catch (_) {
       // A renewal's failure is its caller's to handle.
     }
@@ -530,7 +546,7 @@ class BrowserSignInService {
       accountId: accountId,
       api: api,
       storage: storage,
-      hold: _holds[accountId],
+      hold: _heldBy(accountId),
     );
     _renewals[accountId] = renewal;
     return renewal.whenComplete(() {
