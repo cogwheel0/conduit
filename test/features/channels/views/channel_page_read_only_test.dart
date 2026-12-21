@@ -148,15 +148,28 @@ void main() {
   });
 
   testWidgets('with neither the channel nor its list row, the composer '
-      'takes no input', (tester) async {
+      'takes no input and offers no attachment', (tester) async {
     await _pump(tester, channel: Completer<Map<String, dynamic>>().future);
     await tester.pump();
 
     expect(_notice, findsNothing);
-    expect(
-      tester.widget<ModernChatInput>(find.byType(ModernChatInput)).enabled,
-      isFalse,
-    );
+    final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
+    expect(input.enabled, isFalse);
+    expect(input.overflowButtonBuilder, isNull);
+  });
+
+  testWidgets('a channel that could not be read still takes posts', (
+    tester,
+  ) async {
+    final channel = Completer<Map<String, dynamic>>();
+    await _pump(tester, channel: channel.future);
+    channel.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+
+    expect(_notice, findsNothing);
+    final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
+    expect(input.enabled, isTrue);
+    expect(input.overflowButtonBuilder, isNotNull);
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

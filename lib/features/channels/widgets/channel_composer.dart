@@ -27,7 +27,9 @@ bool? channelAcceptsPostsHere(
 /// The open channel's composer, or the "Read-only" notice in its place on a
 /// direct message whose other members are all archived
 /// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
-/// has come, the composer takes no input.
+/// has come, the composer takes no input and offers no attachment, unless
+/// the channel could not be read ([lookupFailed]): only a member known to
+/// be archived takes posting away.
 class ChannelComposer extends ConsumerWidget {
   const ChannelComposer({
     super.key,
@@ -35,17 +37,20 @@ class ChannelComposer extends ConsumerWidget {
     required this.onSendMessage,
     required this.placeholder,
     required this.overflowButtonBuilder,
+    this.lookupFailed = false,
   });
 
   final String channelId;
   final void Function(String) onSendMessage;
   final String placeholder;
   final Widget Function(double size) overflowButtonBuilder;
+  final bool lookupFailed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepts = channelAcceptsPostsHere(ref.watch, channelId);
     if (accepts == false) return const _ReadOnlyNotice();
+    final enabled = accepts ?? lookupFailed;
     return RepaintBoundary(
       child: ProviderScope(
         overrides: [
@@ -63,9 +68,10 @@ class ChannelComposer extends ConsumerWidget {
         child: ModernChatInput(
           onSendMessage: onSendMessage,
           placeholder: placeholder,
-          overflowButtonBuilder: overflowButtonBuilder,
+          // The input's own button honours `enabled`; this one would not.
+          overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
           bottomPadding: 0,
-          enabled: accepts == true,
+          enabled: enabled,
         ),
       ),
     );

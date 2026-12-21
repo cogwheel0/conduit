@@ -103,6 +103,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
   int _channelLoadGeneration = 0;
+  bool _channelLookupFailed = false;
   int _threadTargetGeneration = 0;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
@@ -294,6 +295,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<void> _loadChannel() async {
     final channelId = widget.channelId;
     final generation = ++_channelLoadGeneration;
+    if (_channelLookupFailed) setState(() => _channelLookupFailed = false);
     ref.invalidate(channelMessagesProvider(channelId));
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -317,6 +319,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
+      if (mounted && generation == _channelLoadGeneration) {
+        setState(() => _channelLookupFailed = true);
+      }
     }
   }
 
@@ -569,6 +574,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     String? parentMessageId,
   }) async {
     if (attachments.isEmpty || _isSending) return;
+    // Posting may have been taken away while the picker was open.
+    if (channelAcceptsPostsHere(ref.read, channelId) == false) {
+      final l10n = AppLocalizations.of(context);
+      if (l10n != null) {
+        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+      }
+      return;
+    }
     final replyToId = parentMessageId == null ? _replyToMessage?.id : null;
 
     if (!_ownsChannelOperation(
@@ -1843,6 +1856,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,
                 overflowButtonBuilder: _buildAttachmentButton,
+                lookupFailed: _channelLookupFailed,
               ),
             ],
           ),
