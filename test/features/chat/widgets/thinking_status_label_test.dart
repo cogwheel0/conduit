@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:conduit/features/chat/widgets/thinking_status_label.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -39,26 +40,15 @@ void main() {
   testWidgets('shows the elapsed time only after the first second', (
     tester,
   ) async {
-    // The label reads the wall clock, which widget-test time does not move,
-    // so the starts are set around it: one ahead of it is under a second
-    // however long the test takes.
-    final ahead = DateTime.now().add(const Duration(minutes: 1));
-    await tester.pumpWidget(_harness(ThinkingStatusLabel(startedAt: ahead)));
+    await tester.pumpWidget(
+      _harness(ThinkingStatusLabel(startedAt: clock.now())),
+    );
     expect(find.text('Thinking…'), findsOneWidget);
     expect(_elapsedText(tester), isEmpty);
 
-    final startedAt = DateTime.now().subtract(const Duration(seconds: 3));
-    await tester.pumpWidget(
-      _harness(ThinkingStatusLabel(startedAt: startedAt)),
-    );
-    await tester.pump();
-    final passed = DateTime.now().difference(startedAt).inSeconds;
-    final shown = _elapsedText(tester);
-    expect(<String>[
-      for (var seconds = 3; seconds <= passed; seconds++)
-        formatThinkingElapsed(l10n, seconds),
-    ], contains(shown));
-    final elapsed = tester.widget<Text>(find.text(shown));
+    await tester.pump(const Duration(seconds: 3));
+    expect(_elapsedText(tester), '3s');
+    final elapsed = tester.widget<Text>(find.text('3s'));
     expect(
       elapsed.style?.fontFeatures,
       contains(const FontFeature.tabularFigures()),
@@ -67,7 +57,7 @@ void main() {
 
   testWidgets('sweeps in discrete steps, then rests', (tester) async {
     await tester.pumpWidget(
-      _harness(ThinkingStatusLabel(startedAt: DateTime.now())),
+      _harness(ThinkingStatusLabel(startedAt: clock.now())),
     );
     expect(find.byType(ShaderMask), findsNothing);
 
@@ -83,7 +73,7 @@ void main() {
   testWidgets('stays still under Reduce Motion', (tester) async {
     await tester.pumpWidget(
       _harness(
-        ThinkingStatusLabel(startedAt: DateTime.now(), animate: false),
+        ThinkingStatusLabel(startedAt: clock.now(), animate: false),
         disableAnimations: true,
       ),
     );
@@ -96,7 +86,7 @@ void main() {
       _harness(
         TickerMode(
           enabled: false,
-          child: ThinkingStatusLabel(startedAt: DateTime.now()),
+          child: ThinkingStatusLabel(startedAt: clock.now()),
         ),
       ),
     );
@@ -109,7 +99,7 @@ void main() {
     await tester.pumpWidget(
       _harness(
         ThinkingStatusLabel(
-          startedAt: DateTime.now().subtract(const Duration(seconds: 5)),
+          startedAt: clock.now().subtract(const Duration(seconds: 5)),
         ),
       ),
     );
