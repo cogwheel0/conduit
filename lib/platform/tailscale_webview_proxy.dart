@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,15 +37,24 @@ final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 final class WebViewProxySync<T> {
   WebViewProxySync(this._apply);
 
-  /// Applies a state; answers whether its rule is in force.
-  final Future<bool> Function(T state) _apply;
+  /// Applies a state; answers whether its rule is in force. It writes to
+  /// the platform only while `current` answers true.
+  final Future<bool> Function(T state, bool Function() current) _apply;
   T? _next;
   bool _hasNext = false;
   bool _running = false;
   bool _installed = false;
   Completer<bool>? _idle;
 
+  /// Counts requests. An apply may write only while no newer state has been
+  /// requested since its own: then it is the newest, however late it runs.
+  int _version = 0;
+
+  /// The version whose apply last finished; [_installed] is its answer.
+  int _answered = -1;
+
   void request(T state) {
+    _version++;
     _next = state;
     _hasNext = true;
     if (_running) return;
@@ -60,11 +70,41 @@ final class WebViewProxySync<T> {
 
   Future<void> _drain() async {
     try {
+      var retried = false;
       while (_hasNext) {
         final state = _next as T;
         _hasNext = false;
         _next = null;
-        _installed = await _apply(state);
+        // A platform call that never settles would hold every later rule,
+        // a sign-in page's server let go too: it is waited on no longer,
+        // and tried once more, as nothing else may ask again. Should it
+        // finish while still the newest, it says what is in force.
+        final version = _version;
+        final applying = _apply(state, () => _version == version);
+        unawaited(
+          applying.then((inForce) {
+            if (_version != version) return;
+            _installed = inForce;
+            _answered = version;
+          }, onError: (_) {}),
+        );
+        var stalled = false;
+        await applying.timeout(
+          kTailscaleNodeWait,
+          onTimeout: () {
+            stalled = true;
+            return false;
+          },
+        );
+        // Not in force until an apply of the newest state says it is.
+        if (_answered != _version) _installed = false;
+        if (stalled && !_hasNext && !retried) {
+          retried = true;
+          _next = state;
+          _hasNext = true;
+        } else if (_hasNext) {
+          retried = false;
+        }
       }
     } finally {
       _running = false;
@@ -160,8 +200,15 @@ bool _ruleCovers(TailscaleRouter router, String host) {
   return rule.any(names) && !router.webViewExcludedDomains().any(names);
 }
 
-/// Applies the rule for [router]; answers whether it is in force.
-Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
+/// Applies the rule for [router]; answers whether it is in force. Each
+/// platform write first asks [current]: a sync given up on (one call slow to
+/// settle) may resume after a newer state was asked for, and must not undo
+/// it. The platform takes these calls in the order they are made, so a write
+/// made while current lands before any newer sync's.
+Future<bool> _syncWebViewProxy(
+  TailscaleRouter router,
+  bool Function() current,
+) async {
   if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return false;
   try {
     final controller = ProxyController.instance();
@@ -173,11 +220,13 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
       // to a loopback port nothing listens on, so their pages fail to load.
       final refused = router.webViewRefusedDomains();
       if (refused.isEmpty) {
+        if (!current()) return false;
         await controller.clearProxyOverride();
-        return true;
+        return Platform.isIOS ? await _ownStoresFollow(current) : true;
       }
       return await _setProxy(
         controller,
+        current,
         proxyUrl:
             'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
             ':$kRefusingLoopbackPort',
@@ -190,6 +239,7 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
 
     return await _setProxy(
       controller,
+      current,
       proxyUrl:
           'http://${Platform.isAndroid ? androidProxyHost : '127.0.0.1'}'
           ':${status.proxyPort}',
@@ -209,6 +259,14 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
   }
 }
 
+/// The rule above is set on iOS's default store. A web view with a store of
+/// its own (an incognito embed, the native embed sheet) takes it from there
+/// when its store is made, and again here (`WebViewStoreProxyBridge`).
+const _ownStores = MethodChannel('app.cogwheel.conduit/webview_store_proxy');
+
+Future<bool> _ownStoresFollow(bool Function() current) async =>
+    current() && (await _ownStores.invokeMethod<bool>('follow') ?? false);
+
 /// The name Android's web views reach the loopback proxy by. Android tells
 /// a challenge's host and realm and nothing else, not its port nor whether
 /// a proxy asked, and any server on loopback can name the realm (the proxy
@@ -222,7 +280,8 @@ Future<bool> _syncWebViewProxy(TailscaleRouter router) async {
 /// it is left without a proxy rather than refuse every site. Answers whether
 /// the rule is in force: false when the web view cannot take it.
 Future<bool> _setProxy(
-  ProxyController controller, {
+  ProxyController controller,
+  bool Function() current, {
   required String proxyUrl,
   bool refusing = false,
   String? username,
@@ -232,6 +291,7 @@ Future<bool> _setProxy(
   required List<String> excludedDomains,
 }) async {
   if (Platform.isIOS) {
+    if (!current()) return false;
     await controller.setProxyOverride(
       settings: ProxySettings(
         proxyRules: <ProxyRule>[
@@ -246,7 +306,7 @@ Future<bool> _setProxy(
         ],
       ),
     );
-    return true;
+    return _ownStoresFollow(current);
   }
   if (!Platform.isAndroid) return false;
   final supportsOverride = await WebViewFeature.isFeatureSupported(
@@ -256,6 +316,7 @@ Future<bool> _setProxy(
   final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
     WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
   );
+  if (!current()) return false;
   if (!supportsReverseBypass && refusing) {
     await controller.clearProxyOverride();
     return false;

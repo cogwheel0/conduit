@@ -119,5 +119,12 @@ final class TranscriptEmbedsTests: XCTestCase {
     host.release(Methods.EmbedsDocument.self)
     let second = await otherAccount.value
     XCTAssertEqual(second, .ignored)
+
+    // With nothing asked, the open sheet hears of it too: its page was the
+    // earlier account's.
+    var heard = 0
+    embeds.onAccountsChanged = { heard += 1 }
+    host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
+    XCTAssertEqual(heard, 1)
   }
 }

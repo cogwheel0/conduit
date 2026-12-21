@@ -137,12 +137,14 @@ import UserNotifications
     bridgeHost = host
     ConduitBridgeRegistry.attachAll(to: host)
 
-    // Flutter-only bridges: two swizzle Flutter's text input view and one
-    // compensates for the Flutter engine's frame pacing, so none of them is
-    // part of the host-agnostic registry.
+    // Flutter-only bridges: two swizzle Flutter's text input view, one
+    // compensates for the Flutter engine's frame pacing and one carries
+    // flutter_inappwebview's proxy rule, so none of them is part of the
+    // host-agnostic registry.
     NativePasteBridge.shared.configure(messenger: messenger)
     NativeKeyboardAttachmentBridge.shared.configure(messenger: messenger)
     DisplayBoostBridge.shared.configure(messenger: messenger)
+    WebViewStoreProxyBridge.shared.configure(messenger: messenger)
   }
 }
 
