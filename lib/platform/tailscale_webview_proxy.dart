@@ -46,11 +46,15 @@ final class WebViewProxySync<T> {
   bool _installed = false;
   Completer<bool>? _idle;
 
-  /// Moves on when an apply is given up on and when the next starts: an
-  /// apply may write only while it holds the generation it began with.
-  int _generation = 0;
+  /// Counts requests. An apply may write only while no newer state has been
+  /// requested since its own: then it is the newest, however late it runs.
+  int _version = 0;
+
+  /// The version whose apply last finished; [_installed] is its answer.
+  int _answered = -1;
 
   void request(T state) {
+    _version++;
     _next = state;
     _hasNext = true;
     if (_running) return;
@@ -72,19 +76,28 @@ final class WebViewProxySync<T> {
         _hasNext = false;
         _next = null;
         // A platform call that never settles would hold every later rule,
-        // a sign-in page's server let go too. One left behind is tried once
-        // more, as nothing else may ask again; it may write no more.
+        // a sign-in page's server let go too: it is waited on no longer,
+        // and tried once more, as nothing else may ask again. Should it
+        // finish while still the newest, it says what is in force.
+        final version = _version;
+        final applying = _apply(state, () => _version == version);
+        unawaited(
+          applying.then((inForce) {
+            if (_version != version) return;
+            _installed = inForce;
+            _answered = version;
+          }, onError: (_) {}),
+        );
         var stalled = false;
-        final generation = ++_generation;
-        _installed = await _apply(state, () => _generation == generation)
-            .timeout(
-              kTailscaleNodeWait,
-              onTimeout: () {
-                stalled = true;
-                _generation++;
-                return false;
-              },
-            );
+        await applying.timeout(
+          kTailscaleNodeWait,
+          onTimeout: () {
+            stalled = true;
+            return false;
+          },
+        );
+        // Not in force until an apply of the newest state says it is.
+        if (_answered != _version) _installed = false;
         if (stalled && !_hasNext && !retried) {
           retried = true;
           _next = state;
@@ -188,10 +201,10 @@ bool _ruleCovers(TailscaleRouter router, String host) {
 }
 
 /// Applies the rule for [router]; answers whether it is in force. Each
-/// platform write first asks [current]: a sync given up on (one call never
-/// settled) may resume after a newer one wrote, and must not undo it. The
-/// platform takes these calls in the order they are made, so a write made
-/// while current lands before any newer sync's.
+/// platform write first asks [current]: a sync given up on (one call slow to
+/// settle) may resume after a newer state was asked for, and must not undo
+/// it. The platform takes these calls in the order they are made, so a write
+/// made while current lands before any newer sync's.
 Future<bool> _syncWebViewProxy(
   TailscaleRouter router,
   bool Function() current,

@@ -117,32 +117,59 @@ void main() {
     });
   });
 
-  test('an apply given up on that resumes later does not write: the platform '
-      'keeps the newer rule, and applied says it is in force', () {
-    fakeAsync((time) {
-      String? platform;
-      final featureCheck = Completer<void>();
-      final sync = WebViewProxySync<String>((state, current) async {
-        // As on Android: the rule is read, then the platform asked what it
-        // supports, then written.
-        if (state == 'proxy on') await featureCheck.future;
-        if (!current()) return false;
-        platform = state;
-        return true;
+  group('after slow, given-up and newer applies, the platform holds the '
+      'newest rule and applied says whether it is in force', () {
+    // Each platform call reads its rule, waits on the platform (as Android
+    // asks what it supports), then writes if it still may.
+    final cases = <String, void Function(_Platform, FakeAsync)>{
+      'slow but alone': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        p.settle(0);
+      },
+      'slow, then a newer one': (p, time) {
+        p.sync.request('on');
+        p.sync.request('off');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        p.settle(0);
+        p.settle(1);
+      },
+      'given up on, then resumes with nothing newer': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait);
+        p.settle(0);
+        p.settle(1);
+      },
+      'given up on, a newer one runs, then the old one resumes': (p, time) {
+        p.sync.request('on');
+        p.sync.request('off');
+        time.elapse(kTailscaleNodeWait);
+        p.settle(1);
+        p.settle(0);
+      },
+      'given up on twice, then both resume': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait * 2);
+        expect(p.calls, ['on', 'on'], reason: 'tried once more, not for ever');
+        p.settle(1);
+        p.settle(0);
+      },
+    };
+    for (final MapEntry(key: name, value: run) in cases.entries) {
+      test(name, () {
+        fakeAsync((time) {
+          final platform = _Platform(time);
+          run(platform, time);
+          time.flushMicrotasks();
+          final newest = platform.calls.last;
+          expect(platform.written, newest);
+          bool? inForce;
+          unawaited(platform.sync.applied.then((it) => inForce = it));
+          time.flushMicrotasks();
+          expect(inForce, isTrue);
+        });
       });
-
-      sync.request('proxy on');
-      sync.request('proxy off');
-      bool? inForce;
-      unawaited(sync.applied.then((it) => inForce = it));
-      time.elapse(kTailscaleNodeWait);
-      expect(platform, 'proxy off');
-      expect(inForce, isTrue);
-
-      featureCheck.complete();
-      time.flushMicrotasks();
-      expect(platform, 'proxy off');
-    });
+    }
   });
 
   group('a sign-in page gate', () {
@@ -337,4 +364,30 @@ void main() {
       });
     });
   });
+}
+
+/// A platform whose calls each wait until [settle]d.
+final class _Platform {
+  _Platform(this._time) {
+    sync = WebViewProxySync<String>((state, current) async {
+      final gate = Completer<void>();
+      calls.add(state);
+      gates.add(gate);
+      await gate.future;
+      if (!current()) return false;
+      written = state;
+      return true;
+    });
+  }
+
+  final FakeAsync _time;
+  late final WebViewProxySync<String> sync;
+  final calls = <String>[];
+  final gates = <Completer<void>>[];
+  String? written;
+
+  void settle(int call) {
+    gates[call].complete();
+    _time.flushMicrotasks();
+  }
 }
