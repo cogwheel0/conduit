@@ -345,6 +345,7 @@
   "desktopSigningIn": "Inloggen…",
   "desktopSsoFailed": "Eenmalige aanmelding is mislukt. Probeer het opnieuw.",
   "desktopWebSignInNotFinished": "Het inloggen is niet voltooid. Probeer het opnieuw.",
+  "desktopPastedTokenRetired": "Deze server accepteert geen geplakte tokens meer. Kies een andere inlogmethode.",
   "desktopUseDifferentServer": "Andere server gebruiken",
   "desktopWrongCredentials": "Het e-mailadres of wachtwoord klopt niet. Probeer het opnieuw.",
   "desktopLdapNotEnabled": "Deze server staat inloggen met LDAP niet toe.",

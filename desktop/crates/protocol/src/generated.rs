@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-9ea6fec9c031";
+pub const PROTOCOL_VERSION: &str = "wire-cd3d66d6183a";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -15884,6 +15884,11 @@ pub struct ServerStatus {
     /// The newest server version this build is known to work with, so the
     /// warning can name it rather than saying "too new".
     pub max_supported_version: String,
+    /// Whether the server signs in with a pasted session token. Open WebUI
+    /// 0.14.2 and later take none from an app (one lasts 15 minutes, with
+    /// nothing to renew); true while the version is unknown.
+    #[serde(default = "default_server_status_takes_pasted_token")]
+    pub takes_pasted_token: bool,
     /// Set when `reachability` is not `reachable`; localized in the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
@@ -15899,6 +15904,10 @@ fn default_server_status_reachability() -> ServerReachability {
 }
 
 fn default_server_status_is_version_supported() -> bool {
+    true
+}
+
+fn default_server_status_takes_pasted_token() -> bool {
     true
 }
 

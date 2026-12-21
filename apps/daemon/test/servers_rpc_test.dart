@@ -662,7 +662,46 @@ void main() {
       expect(result.maxSupportedVersion, isNotEmpty);
       expect(result.reachability, ServerReachability.unknown);
       expect(result.capabilities, Capabilities.none);
+      expect(result.takesPastedToken, isTrue);
     });
+
+    for (final (version, takes) in [
+      ('0.14.3', false),
+      ('0.14.2', false),
+      ('0.14.1', true),
+      ('nightly', true),
+    ]) {
+      test('a server that says $version '
+          '${takes ? 'takes' : 'takes no'} pasted token', () async {
+        final owui = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => owui.close(force: true));
+        owui.listen((request) {
+          if (request.uri.path == '/api/config') {
+            request.response
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'status': true,
+                  'version': version,
+                  'features': {},
+                }),
+              );
+          } else {
+            request.response.statusCode = HttpStatus.notFound;
+          }
+          request.response.close();
+        });
+        added(
+          await add(
+            ServerDraft(name: 'Lab', url: 'http://127.0.0.1:${owui.port}'),
+          ),
+        );
+
+        final result = await status();
+        expect(result.reachability, ServerReachability.reachable);
+        expect(result.takesPastedToken, takes);
+      });
+    }
 
     test('an unreachable server is an answer, not an error', () async {
       final nowhere = added(

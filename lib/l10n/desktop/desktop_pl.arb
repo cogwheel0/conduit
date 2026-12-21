@@ -345,6 +345,7 @@
   "desktopSigningIn": "Logowanie…",
   "desktopSsoFailed": "Logowanie jednokrotne nie powiodło się. Spróbuj ponownie.",
   "desktopWebSignInNotFinished": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
+  "desktopPastedTokenRetired": "Ten serwer nie przyjmuje już wklejonych tokenów. Wybierz inną metodę logowania.",
   "desktopUseDifferentServer": "Użyj innego serwera",
   "desktopWrongCredentials": "E-mail lub hasło są nieprawidłowe. Spróbuj ponownie.",
   "desktopLdapNotEnabled": "Ten serwer nie pozwala logować się przez LDAP.",

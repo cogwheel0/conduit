@@ -345,6 +345,7 @@
   "desktopSigningIn": "Accesso in corso…",
   "desktopSsoFailed": "L'accesso Single Sign-On non è riuscito. Riprova.",
   "desktopWebSignInNotFinished": "L'accesso non è stato completato. Riprova.",
+  "desktopPastedTokenRetired": "Questo server non accetta più token incollati. Scegli un altro metodo di accesso.",
   "desktopUseDifferentServer": "Usa un server diverso",
   "desktopWrongCredentials": "L'e-mail o la password non corrispondono. Riprova.",
   "desktopLdapNotEnabled": "Questo server non consente l'accesso con LDAP.",

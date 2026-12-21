@@ -345,6 +345,7 @@
   "desktopSigningIn": "Вход…",
   "desktopSsoFailed": "Не удалось выполнить единый вход. Попробуйте ещё раз.",
   "desktopWebSignInNotFinished": "Вход не завершён. Попробуйте ещё раз.",
+  "desktopPastedTokenRetired": "Этот сервер больше не принимает вставленные токены. Выберите другой способ входа.",
   "desktopUseDifferentServer": "Выбрать другой сервер",
   "desktopWrongCredentials": "Email или пароль не подходят. Попробуйте ещё раз.",
   "desktopLdapNotEnabled": "Этот сервер не поддерживает вход через LDAP.",

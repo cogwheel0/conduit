@@ -345,6 +345,7 @@
   "desktopSigningIn": "正在登录…",
   "desktopSsoFailed": "单点登录失败。请重试。",
   "desktopWebSignInNotFinished": "登录未完成。请重试。",
+  "desktopPastedTokenRetired": "此服务器不再接受粘贴的令牌。请选择其他登录方式。",
   "desktopUseDifferentServer": "使用其他服务器",
   "desktopWrongCredentials": "电子邮件或密码不匹配。请重试。",
   "desktopLdapNotEnabled": "此服务器不允许使用 LDAP 登录。",

@@ -49,6 +49,10 @@ abstract final class OpenWebUiServerVersions {
     return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}$port$path';
   }
 
+  /// The version known for the server at [serverUrl], as above, or null.
+  static String? versionOf(String serverUrl) =>
+      _byAddress[_key(serverUrl)]?.version;
+
   @visibleForTesting
   static void debugReset() => _byAddress.clear();
 }

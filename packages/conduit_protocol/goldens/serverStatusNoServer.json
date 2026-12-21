@@ -40,5 +40,6 @@
   "reachability": "unknown",
   "isVersionSupported": true,
   "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
   "errorArgs": {}
 }

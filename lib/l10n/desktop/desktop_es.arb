@@ -345,6 +345,7 @@
   "desktopSigningIn": "Iniciando sesión…",
   "desktopSsoFailed": "El inicio de sesión único no funcionó. Inténtalo de nuevo.",
   "desktopWebSignInNotFinished": "El inicio de sesión no se completó. Inténtalo de nuevo.",
+  "desktopPastedTokenRetired": "Este servidor ya no acepta tokens pegados. Elige otro método de inicio de sesión.",
   "desktopUseDifferentServer": "Usar otro servidor",
   "desktopWrongCredentials": "El correo o la contraseña no coinciden. Inténtalo de nuevo.",
   "desktopLdapNotEnabled": "Este servidor no permite iniciar sesión con LDAP.",

@@ -95,6 +95,12 @@ class ServerVersionCompat {
   /// and which refuses a token from before it.
   static const String nativeSessionsVersion = '0.14.2';
 
+  /// Whether a server that said [version] signs in with a pasted session
+  /// token: Open WebUI 0.14.2 and later take none from an app (one lasts 15
+  /// minutes, with nothing to renew). True while the version is unknown.
+  static bool takesPastedToken(String? version) =>
+      knownAtLeast(version, nativeSessionsVersion) != true;
+
   /// The first Open WebUI whose sign-in from an app opens a session that
   /// ends with its token, and whose session revocation drops every live
   /// connection of the user's.

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -18,6 +20,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
     show witnessedRefusal;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
@@ -158,7 +161,35 @@ final class AuthService {
   /// as onboarding.
   Future<AuthSnapshot> status() async {
     await readSettled(_container, authStateManagerProvider.future);
-    return _snapshot();
+    final snapshot = await _snapshot();
+    if (snapshot.isAuthenticated || snapshot.notice != null) return snapshot;
+    return await _pastedTokenRetired()
+        ? snapshot.copyWith(notice: 'pastedTokenRetired')
+        : snapshot;
+  }
+
+  /// Whether the account in use last signed in with a pasted token, which
+  /// its server takes no more (Open WebUI 0.14.2 and later): the sign-in
+  /// page says why it offers none. The version is what the server last
+  /// said, asked for only when nothing has been heard.
+  Future<bool> _pastedTokenRetired() async {
+    try {
+      final saved = await _container
+          .read(optimizedStorageServiceProvider)
+          .getSavedCredentials();
+      if (saved?['authType'] != AuthTypes.token) return false;
+      final active = await readSettled(_container, activeServerProvider.future);
+      if (active == null) return false;
+      var version = OpenWebUiServerVersions.versionOf(active.url);
+      if (version == null) {
+        final api = _container.read(apiServiceProvider);
+        if (api?.serverConfig.id != active.id) return false;
+        version = (await api!.verifyAndGetConfig())?.version;
+      }
+      return !ServerVersionCompat.takesPastedToken(version);
+    } on Object {
+      return false;
+    }
   }
 
   Future<AuthSnapshot> loginWithPassword(PasswordLogin params) => _signIn(

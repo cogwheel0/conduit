@@ -1,0 +1,88 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// The sign-in page's notice for an account last signed in with a pasted
+/// token, on a server that takes none any more (Open WebUI 0.14.2 and
+/// later): `auth.status` says it, and nothing else does.
+///
+/// One daemon for the file, and the tests run in order: `PreferencesStore`
+/// and Hive are process-wide.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late AccountsService accounts;
+  late AuthService auth;
+  late String account;
+
+  setUpAll(() async {
+    temporary = Directory.systemTemp.createTempSync('pasted-token-notice');
+    runtime = await startTestCore(temporary);
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'robin@example.com': (id: 'user-robin', name: 'Robin', password: 'pw'),
+      },
+    );
+    accounts = AccountsService(runtime.container, events: EventBus());
+    auth = AuthService(runtime.container);
+  });
+
+  tearDownAll(() async {
+    accounts.dispose();
+    await owui.close();
+    await runtime.dispose();
+    temporary.deleteSync(recursive: true);
+  });
+
+  // What the server said is kept by its address, which every case shares.
+  setUp(OpenWebUiServerVersions.debugReset);
+  tearDown(OpenWebUiServerVersions.debugReset);
+
+  /// A new account on the server as it says [version], signed out, last
+  /// signed in with [authType].
+  Future<void> addedAs(String version, String authType) async {
+    owui.version = version;
+    final added = await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Harbour $version $authType', url: owui.url),
+      ),
+    );
+    account = added.accounts.activeAccountId!;
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .saveCredentials(
+          serverId: account,
+          username: authType == AuthTypes.token ? 'jwt_user' : 'robin',
+          password: 'invented-saved-secret',
+          authType: authType,
+        );
+  }
+
+  for (final (version, authType, notice) in [
+    ('0.14.3', AuthTypes.token, 'pastedTokenRetired'),
+    ('0.14.2', AuthTypes.token, 'pastedTokenRetired'),
+    ('0.14.1', AuthTypes.token, null),
+    ('0.14.3', AuthTypes.credentials, null),
+  ]) {
+    test('an account on $version last signed in with $authType: '
+        '${notice ?? 'no notice'}', () async {
+      await addedAs(version, authType);
+      final status = await auth.status();
+      check(status.isAuthenticated).isFalse();
+      check(status.notice).equals(notice);
+    });
+  }
+}

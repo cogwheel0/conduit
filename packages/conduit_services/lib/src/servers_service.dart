@@ -872,6 +872,7 @@ final class ServersService {
       version: config.version,
       isVersionSupported: config.isVersionSupported,
       maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+      takesPastedToken: ServerVersionCompat.takesPastedToken(config.version),
     );
   }
 
