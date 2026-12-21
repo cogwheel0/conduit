@@ -65,13 +65,32 @@ class _OpenWebUiWebSignInPageState
   @override
   void dispose() {
     _leave();
+    // The web view is gone now: nothing it fetches lands in the store any
+    // more. What it wrote while the page animated away goes too, while this
+    // page still owns the store.
+    if (_ownsStore) unawaited(_wipeStore());
     _gate?.dispose();
     super.dispose();
   }
 
+  /// The web views' store belongs to the sign-in attempt that started last.
+  /// Its page wipes it when it is left and again once its web view is gone;
+  /// a page whose store a newer attempt has taken (which wiped it before it
+  /// loaded) wipes nothing, so the newer one keeps its own.
+  static Object? _storeOwner;
+  Object? _myStore;
+  bool get _ownsStore => _myStore != null && identical(_storeOwner, _myStore);
+
   /// Whether the page was left: from the moment it is popped, while it still
   /// animates away, not only once it is disposed.
   bool _left = false;
+
+  /// Whether [started] is still this page's sign-in: the page mounted, not
+  /// left (popped, even while it still animates away), and [started] the
+  /// request it shows. Every web view callback answers only then, so a late
+  /// one from a left page or an older web view touches nothing.
+  bool _isCurrent(({Uri approvalUrl, String callbackPrefix})? started) =>
+      mounted && !_left && started != null && identical(_started, started);
 
   /// Leaving ends the attempt at once: its request, the store (wiped once,
   /// so a page opened during this one's closing animation keeps its own),
@@ -93,11 +112,14 @@ class _OpenWebUiWebSignInPageState
     if (started != null && !signedIn) {
       _manager.cancelOpenWebUiWebSignIn(callbackPrefix: started.callbackPrefix);
     }
-    unawaited(_wipeStore());
+    if (_ownsStore) unawaited(_wipeStore());
   }
 
   Future<void> _start() async {
+    // Left (a Retry tapped while the page animates away): nothing starts.
+    if (!mounted || _left) return;
     final attempt = ++_attempt;
+    _storeOwner = _myStore = Object();
     final previous = _started;
     if (previous != null) {
       _manager.cancelOpenWebUiWebSignIn(
@@ -156,6 +178,8 @@ class _OpenWebUiWebSignInPageState
   }
 
   void _fail(OpenWebUiWebSignInFailure? failure) {
+    // Left: leaving wiped the store, and a page opened since may own it.
+    if (!mounted || _left) return;
     final l10n = AppLocalizations.of(context)!;
     // Whatever the window held of the server goes now, not when it is left.
     unawaited(_wipeStore());
@@ -170,12 +194,11 @@ class _OpenWebUiWebSignInPageState
   }
 
   Future<NavigationActionPolicy?> _onNavigation(
-    InAppWebViewController controller,
+    ({Uri approvalUrl, String callbackPrefix}) started,
     NavigationAction action,
   ) async {
-    final started = _started;
     final url = action.request.url?.toString() ?? '';
-    if (started == null || _left) return NavigationActionPolicy.CANCEL;
+    if (!_isCurrent(started)) return NavigationActionPolicy.CANCEL;
     switch (classifyWebSignInNavigation(
       url,
       callbackPrefix: started.callbackPrefix,
@@ -193,7 +216,7 @@ class _OpenWebUiWebSignInPageState
         // a script or a redirect taking the whole window) leaves the sign-in
         // nowhere to go: it ends, with Retry. A frame inside the page is
         // only stopped; images, scripts and requests are not navigations.
-        if (action.isForMainFrame && mounted) {
+        if (action.isForMainFrame) {
           _manager.cancelOpenWebUiWebSignIn(
             callbackPrefix: started.callbackPrefix,
           );
@@ -206,7 +229,7 @@ class _OpenWebUiWebSignInPageState
   }
 
   Future<void> _complete(String callbackUrl) async {
-    if (_finishing) return;
+    if (_finishing || _left) return;
     final attempt = _attempt;
     setState(() {
       _finishing = true;
@@ -298,7 +321,9 @@ class _OpenWebUiWebSignInPageState
             userAgent: _userAgent(),
           ),
           onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
-          shouldOverrideUrlLoading: _onNavigation,
+          // Each callback answers for this web view's own request only.
+          shouldOverrideUrlLoading: (_, action) =>
+              _onNavigation(started, action),
           onCreateWindow: (controller, action) async {
             // The server's re-confirmation with a provider opens a pop-up,
             // which this page does not show: the server's page says so.
@@ -309,10 +334,14 @@ class _OpenWebUiWebSignInPageState
             return false;
           },
           onLoadStart: (controller, url) {
-            if (mounted && !_loading) setState(() => _loading = true);
+            if (_isCurrent(started) && !_loading) {
+              setState(() => _loading = true);
+            }
           },
           onLoadStop: (controller, url) {
-            if (mounted && !_finishing) setState(() => _loading = false);
+            if (_isCurrent(started) && !_finishing) {
+              setState(() => _loading = false);
+            }
           },
           onReceivedError: (controller, request, error) {
             if (!(request.isForMainFrame ?? false)) return;
@@ -324,7 +353,7 @@ class _OpenWebUiWebSignInPageState
                 'errorType': error.type.toString(),
               },
             );
-            if (!mounted || _finishing) return;
+            if (!_isCurrent(started) || _finishing) return;
             // A navigation this page cancelled itself is reported too.
             if (error.type == WebResourceErrorType.CANCELLED ||
                 error.type ==
@@ -335,12 +364,9 @@ class _OpenWebUiWebSignInPageState
             }
             // The page itself did not load (the server or the provider is
             // unreachable): the sign-in ends here, with Retry.
-            final started = _started;
-            if (started != null) {
-              _manager.cancelOpenWebUiWebSignIn(
-                callbackPrefix: started.callbackPrefix,
-              );
-            }
+            _manager.cancelOpenWebUiWebSignIn(
+              callbackPrefix: started.callbackPrefix,
+            );
             _fail(null);
           },
         ),
