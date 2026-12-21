@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -241,43 +242,85 @@ void main() {
     });
   }
 
-  for (final (kind, setUpCase) in [
+  // The wipe's steps (see `_takeUpWipedRenewal`) against a renewal of its
+  // session that the app does not save, the older access token run out.
+  // Each row: when the renewal is answered, which step fails, and whether
+  // the server still ends the session (only a failed end request leaves it).
+  for (final (
+        kind,
+        answered,
+        fenceFails,
+        endFails,
+        clientToken,
+      ) in [
+    ('answered before the wipe began', _Answer.beforeWipe, false, false, true),
     (
-      'its client holding no token',
-      (SignOutProcess process, FakeOpenWebUiSessions server) async {
-        process.container.read(apiServiceProvider)!.updateAuthToken(null);
-        // Answered once the wipe has begun, past its wait for the renewal.
-        return () => unawaited(
-          Future<void>.delayed(
-            const Duration(seconds: 11),
-            server.holdRefresh!.complete,
-          ),
-        );
-      },
+      'answered before the wipe began, the fence write failing',
+      _Answer.beforeWipe,
+      true,
+      false,
+      true,
+    ),
+    ('answered while the fence is written', _Answer.atFence, false, false, true),
+    (
+      'answered while the fence write fails',
+      _Answer.atFence,
+      true,
+      false,
+      true,
     ),
     (
-      'answered before the wipe began, while another sign-in was tried',
-      (SignOutProcess process, FakeOpenWebUiSessions server) async {
-        final trying = process.auth.login('a@example.test', 'not-the-one');
-        server.holdRefresh!.complete();
-        await trying.then((_) {}, onError: (Object _) {});
-        await pumpEventQueue();
-        return () {};
-      },
+      'answered while the session\'s end request is out',
+      _Answer.atEndRequest,
+      false,
+      false,
+      true,
+    ),
+    (
+      'answered after the wipe, its client holding no token',
+      _Answer.afterWipe,
+      false,
+      false,
+      false,
+    ),
+    (
+      'answered before the wipe began, the end request failing',
+      _Answer.beforeWipe,
+      false,
+      true,
+      true,
     ),
   ]) {
-    test('the wipe of the app\'s data ends the session of a renewal it did '
-        'not save, the older token run out: $kind', () {
+    test('the wipe of the app\'s data and a renewal it does not save: '
+        '$kind', () {
       const account = ServerConfig(
         id: 'a',
         name: 'A',
         url: 'https://a.example',
       );
       late FakeOpenWebUiSessions server;
-      late String session;
+      late String began;
+      late Map<String, String> kept;
       onFakeTime(() async {
         server = FakeOpenWebUiSessions()
           ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+        final fenceReached = Completer<void>();
+        final fenceHeld = Completer<void>();
+        var armed = false;
+        PreferencesStore.debugOverride(
+          PreferencesStore.instance,
+          writeInterceptor: (_, key, value) async {
+            if (!armed ||
+                key != PreferenceKeys.incompleteLogoutFence ||
+                value != true) {
+              return null;
+            }
+            armed = false;
+            fenceReached.complete();
+            await fenceHeld.future;
+            return fenceFails ? false : null;
+          },
+        );
         await device.storage.saveServerConfigs([account]);
         await device.storage.setActiveServerId('a');
         final process = await device.start(openWebUi: server);
@@ -286,25 +329,84 @@ void main() {
           'invented-a',
           rememberCredentials: true,
         );
-        final began = process.current.token!;
-        session = jwtClaims(began)!['sid'] as String;
+        began = process.current.token!;
         server
           ..expireAccessTokens()
           ..holdRefresh = Completer<void>();
+        if (endFails) server.failSignOutsTo = 'a.example';
         final renewing = process.auth
             .renewOpenWebUiSession(began)
             .then((_) {}, onError: (Object _) {});
         await server.refreshAsked.future;
-        final answer = await setUpCase(process, server);
+        if (answered == _Answer.beforeWipe) {
+          // Not saved: another sign-in is being tried as it is answered.
+          final trying = process.auth.login('a@example.test', 'not-the-one');
+          server.holdRefresh!.complete();
+          await trying.then((_) {}, onError: (Object _) {});
+          await pumpEventQueue();
+        }
+        if (!clientToken) {
+          process.container.read(apiServiceProvider)!.updateAuthToken(null);
+        }
+        if (answered == _Answer.atEndRequest) {
+          server
+            ..holdSignOuts = Completer<void>()
+            ..holdSignOutsTo = 'a.example';
+        }
+        armed = answered == _Answer.atFence || fenceFails;
+        if (!armed) fenceHeld.complete();
 
-        final wiping = ways['the wipe of the app\'s data']!(process);
-        answer();
+        final wiping = ways['the wipe of the app\'s data']!(process).then(
+          (_) {},
+          onError: (Object _) {},
+        );
+        switch (answered) {
+          case _Answer.beforeWipe:
+            break;
+          case _Answer.atFence:
+            await fenceReached.future;
+            server.holdRefresh!.complete();
+            await pumpEventQueue();
+          case _Answer.atEndRequest:
+            await server.signOutAsked.future;
+            server.holdRefresh!.complete();
+            await pumpEventQueue();
+            server.holdSignOuts!.complete();
+          case _Answer.afterWipe:
+            // Past the wipe's 10 s wait for the renewal.
+            unawaited(
+              Future<void>.delayed(
+                const Duration(seconds: 11),
+                server.holdRefresh!.complete,
+              ),
+            );
+        }
+        if (!fenceHeld.isCompleted) fenceHeld.complete();
         await wiping;
         await renewing;
         await pumpEventQueue();
+        kept = await device.secure.readAll();
       });
 
-      check(server.sessionLive(session)).isFalse();
+      final session = jwtClaims(began)!['sid'] as String;
+      // Nothing of the session is left on the device.
+      check(
+        kept.values.where((value) => value.contains(began)),
+      ).isEmpty();
+      if (endFails) {
+        // A refused end is not retried: the request carried the renewal's
+        // token, the one the server still accepts.
+        check(server.sessionLive(session)).isTrue();
+        check(
+          server.signOuts.where((it) => it.session == session).map(
+            (it) => it.bearer == began,
+          ),
+        ).deepEquals([false]);
+      } else {
+        check(server.sessionLive(session)).isFalse();
+      }
     });
   }
 }
+
+enum _Answer { beforeWipe, atFence, atEndRequest, afterWipe }

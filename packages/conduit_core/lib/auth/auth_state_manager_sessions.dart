@@ -214,27 +214,34 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     if (ended != null) (_sessionsSignedOut[this] ??= {})[accountId] = ended;
   }
 
-  /// The wipe's [_takeUpUnsavedRenewal], once it knows the session it ends
-  /// (read from storage when [client] held none). A renewal it takes up is
-  /// ended here on [config] when [client] is to end the session with
-  /// [clientToken], the older token; else the wipe sends the newest itself.
-  Future<void> _endWipedRenewal(
+  /// The wipe's [_takeUpUnsavedRenewal]. The wipe's steps, in order:
+  /// 1. the session's token: [client]'s, else storage's;
+  /// 2. this take-up, in memory only, so nothing before it can fail;
+  /// 3. the fence write; when it fails, recovery runs 5 and 6;
+  /// 4. [client] ends the session only when it holds its newest token
+  ///    ([_wipeEndsWithClient]);
+  /// 5. the local clear;
+  /// 6. otherwise the session's newest token ends it (`tellServerOnce`).
+  /// A renewal answered before 2 is taken up here; one answered after 2
+  /// ends its session itself ([_sessionsSignedOut]). A refused or failed
+  /// request in 4 or 6 leaves the session to expire: nothing is retried.
+  void _takeUpWipedRenewal(_EndingSession ending, ApiService? client) =>
+      _takeUpUnsavedRenewal(
+        ending,
+        client?.serverConfig.id ?? _accountLeftByPlainLogout(),
+      );
+
+  /// Whether the wipe's [client] ends the session with [token], which it
+  /// held as the wipe began: only while that is the session's newest token.
+  bool _wipeEndsWithClient(
     _EndingSession ending,
     ApiService? client,
-    String? clientToken,
-    ServerConfig? config,
-  ) async {
-    final before = ending.newest;
-    _takeUpUnsavedRenewal(
-      ending,
-      client?.serverConfig.id ?? _accountLeftByPlainLogout(),
-    );
-    final taken = ending.newest;
-    if (taken == null || taken == before || config == null) return;
-    if (client != null && clientToken != null && clientToken.isNotEmpty) {
-      await _endSignedOutSessionAtServer(config: config, token: taken);
-    }
-  }
+    String? token,
+  ) =>
+      client != null &&
+      token != null &&
+      token.isNotEmpty &&
+      ending.newest == token;
 
   /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
   /// it waits on is followed by a check that nothing began meanwhile.
