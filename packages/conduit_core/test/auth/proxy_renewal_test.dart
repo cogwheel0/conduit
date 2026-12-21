@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -140,69 +142,223 @@ void main() {
     },
   );
 
+  // The renewed cookie belongs to the route the proxy sign-in renewed,
+  // whatever the app selects meanwhile; another route keeps its own.
+  for (final meanwhile in ['nothing', 'another route selected', 'removed']) {
+    test('a route renewed while $meanwhile', () async {
+      final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => proxied.close(force: true));
+      proxied.listen((request) async {
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'id': 'user-a',
+              'email': 'a@example.test',
+              'name': 'a',
+              'role': 'user',
+            }),
+          );
+        await request.response.close();
+      });
+      final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+      OpenWebUiServerVersions.heard(local.url, '0.14.3');
+      await device.twoAccounts(a: kept, aServer: local);
+      final storage = device.storage;
+      final serverId = (await storage.getOpenWebUiRegistryStrict())
+          .account('a')!
+          .serverId;
+      final lan = OpenWebUiEndpoint(id: 'lan', url: 'http://10.0.0.2:3000');
+      await storage.editServerEndpoints(
+        serverId,
+        (endpoints) => [...endpoints, lan],
+      );
+      final renewed = (await storage.getOpenWebUiRegistryStrict())
+          .server(serverId)!
+          .endpoints
+          .first;
+      check(
+        await storage.saveEndpointSessionHeaders(
+          accountId: 'a',
+          route: lan,
+          headers: const {'Cookie': 'proxy_session=lan'},
+          sessionRevision: storage.sessionRevocationRevision,
+        ),
+      ).isTrue();
+      final activeServer = (await storage.getServerConfigsStrict()).firstWhere(
+        (c) => c.id == 'a',
+      );
+      check(activeServer.url).equals(local.url);
+      final process = await device.start();
+      process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+      Future<void>? change;
+
+      await renewProxySessionInPlace(
+        process.container,
+        activeServer: activeServer,
+        capture: const ProxyAuthCapture(cookies: {'proxy_session': 'renewed'}),
+        stillWanted: () {
+          change = switch (meanwhile) {
+            'another route selected' => storage.selectEndpoint(
+              serverId,
+              lan.id,
+            ),
+            'removed' => storage.editServerEndpoints(
+              serverId,
+              (endpoints) => [
+                for (final e in endpoints)
+                  if (e.id != renewed.id) e,
+              ],
+            ),
+            _ => null,
+          };
+          return true;
+        },
+      );
+      await change;
+
+      final captured = (await storage.getOpenWebUiRegistryStrict())
+          .account('a')!
+          .capturedHeaders;
+      check(captured[lan.id])
+          .isNotNull()
+          .deepEquals({'Cookie': 'proxy_session=lan'});
+      if (meanwhile == 'removed') {
+        check(captured.containsKey(renewed.id)).isFalse();
+      } else {
+        check(captured[renewed.id])
+            .isNotNull()
+            .deepEquals({'Cookie': 'proxy_session=renewed'});
+      }
+    });
+  }
+
   // On 0.14.2 and later the access token runs out within minutes and its
-  // session renews it. A proxy sign-in that found it run out still saves the
-  // proxy's new cookie, and the session renews through it.
-  test('on 0.14.3, with the access token run out, the new proxy cookie is '
-      'saved and the account\'s session renews through it', () async {
+  // session renews it. A proxy that signs its user in to Open WebUI by a
+  // trusted header (`X-Forwarded-Email`) is how Open WebUI tells whose proxy
+  // session a request comes through: a token of another user is refused,
+  // "User mismatch. Please sign in again.".
+  group('on 0.14.3, behind a proxy that signs in by its header', () {
     const email = 'a@example.test';
-    final server = FakeOpenWebUiSessions(version: '0.14.3')
-      ..users[email] = (id: 'user-a', password: 'invented-password-a');
-    final proxy = await _CookieProxy.start(server);
-    addTearDown(proxy.close);
-    final account = ServerConfig(
-      id: 'a',
-      name: 'A',
-      url: proxy.url,
-      customHeaders: const {'Cookie': 'proxy_session=old'},
-    );
-    await device.storage.saveServerConfigs([account]);
-    await device.storage.setActiveServerId(account.id);
-    final process = await device.start(openWebUi: _Loopback());
-    check(
-      await process.auth.login(
-        email,
-        'invented-password-a',
-        rememberCredentials: true,
-      ),
-    ).isTrue();
-    final began = process.current.token!;
-    OpenWebUiServerVersions.heard(account.url, '0.14.3');
+    late FakeOpenWebUiSessions server;
+    late _CookieProxy proxy;
+    late SignOutProcess process;
+    late String began;
 
-    // The proxy's session ends, and so does the access token meanwhile.
-    proxy.accepts = 'proxy_session=renewed';
-    server.expireAccessTokens();
-    process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
-    check(process.current.status).equals(AuthStatus.error);
+    Future<List<String?>> storedCookies() async => [
+      for (final config in await device.storage.getServerConfigsStrict())
+        config.customHeaders['Cookie'],
+    ];
 
-    await renewProxySessionInPlace(
+    Future<void> renew(String cookie) async => renewProxySessionInPlace(
       process.container,
       activeServer: (await device.storage.getServerConfigsStrict()).single,
       capture: ProxyAuthCapture(
-        cookies: const {'proxy_session': 'renewed'},
+        cookies: {'proxy_session': cookie},
         token: captured,
       ),
     );
 
-    final after = await process.settled();
-    check(after.status).equals(AuthStatus.authenticated);
-    check(after.token).isNotNull().not((it) => it.equals(began));
-    check(sameOpenWebUiSession(after.token, began)).isTrue();
-    check((await device.storage.getServerConfigsStrict()).single.customHeaders)
-        .deepEquals({'Cookie': 'proxy_session=renewed'});
-    check(process.container.read(apiServiceProvider)?.authToken)
-        .equals(after.token);
+    setUp(() async {
+      server = FakeOpenWebUiSessions(version: '0.14.3')
+        ..users[email] = (id: 'user-a', password: 'invented-password-a')
+        ..users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      proxy = await _CookieProxy.start(server);
+      addTearDown(proxy.close);
+      final account = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: proxy.url,
+        customHeaders: const {'Cookie': 'proxy_session=old'},
+      );
+      await device.storage.saveServerConfigs([account]);
+      await device.storage.setActiveServerId(account.id);
+      process = await device.start(openWebUi: _Loopback());
+      check(
+        await process.auth.login(
+          email,
+          'invented-password-a',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      began = process.current.token!;
+      OpenWebUiServerVersions.heard(account.url, '0.14.3');
+
+      // The proxy's session ends; the user signs in at it again.
+      proxy.people
+        ..remove('proxy_session=old')
+        ..['proxy_session=renewed'] = email
+        ..['proxy_session=other'] = 'b@example.test';
+      process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+      check(process.current.status).equals(AuthStatus.error);
+    });
+
+    test('with the access token run out, the new proxy cookie is saved and '
+        'the account\'s session renews through it', () async {
+      server.expireAccessTokens();
+
+      await renew('renewed');
+
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.authenticated);
+      check(after.token).isNotNull().not((it) => it.equals(began));
+      check(sameOpenWebUiSession(after.token, began)).isTrue();
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+      check(process.container.read(apiServiceProvider)?.authToken)
+          .equals(after.token);
+    });
+
+    // Live, the token is refused through another person's proxy session at
+    // once: nothing is kept, and the account keeps its session.
+    test('with the access token live, another person\'s proxy session is '
+        'not kept', () async {
+      await check(renew('other')).throws<Object>();
+
+      check(await storedCookies()).deepEquals(['proxy_session=old']);
+      check(process.current.token).equals(began);
+      check((await device.secure.readAll()).values.contains(began)).isTrue();
+    });
+
+    // Run out, the token says nothing of whose proxy session it went
+    // through: the session renews through it first, and Open WebUI refuses
+    // the renewed token there ("User mismatch. Please sign in again."). The
+    // earlier cookie goes back, and the account signs in again, as the
+    // server asks; nothing of the other person's session stays on it.
+    test('with the access token run out, another person\'s proxy session '
+        'is not kept, and the account signs in again', () async {
+      server.expireAccessTokens();
+
+      await check(renew('other')).throws<Object>();
+
+      check(await storedCookies()).deepEquals(['proxy_session=old']);
+      check(process.current.status)
+          .not((it) => it.equals(AuthStatus.authenticated));
+      check(process.current.token).isNull();
+    });
+
+    test('a session the server ended keeps no new cookie', () async {
+      server
+        ..expireAccessTokens()
+        ..revoke(jwtClaims(began)!['sid'] as String);
+
+      await check(renew('renewed')).throws<Object>();
+
+      check(await storedCookies()).deepEquals(['proxy_session=old']);
+    });
   });
 }
 
-/// A sign-in proxy on loopback in front of [server]: a request without the
-/// cookie it [accepts] is sent to its sign-in page.
+/// A sign-in proxy on loopback in front of [server]. Each cookie it takes
+/// is one person's session ([people]), whose address it sends as a trusted
+/// header; a request without one is sent to its sign-in page. Open WebUI
+/// refuses a token of another user than that header names, word for word
+/// as 0.14.3 does.
 final class _CookieProxy {
   _CookieProxy._(this._http, this.server);
 
   final HttpServer _http;
   final FakeOpenWebUiSessions server;
-  String accepts = 'proxy_session=old';
+  final people = <String, String>{'proxy_session=old': 'a@example.test'};
 
   String get url => 'http://127.0.0.1:${_http.port}';
 
@@ -215,7 +371,12 @@ final class _CookieProxy {
 
   Future<void> _answer(HttpRequest request) async {
     final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
-    if (!cookie.split(';').map((c) => c.trim()).contains(accepts)) {
+    final person = cookie
+        .split(';')
+        .map((c) => people[c.trim()])
+        .nonNulls
+        .firstOrNull;
+    if (person == null) {
       request.response
         ..statusCode = HttpStatus.found
         ..headers.set(HttpHeaders.locationHeader, 'https://proxy.invalid/');
@@ -234,7 +395,7 @@ final class _CookieProxy {
       [],
       (all, part) => all..addAll(part),
     );
-    final answer = await server.fetch(
+    var answer = await server.fetch(
       RequestOptions(
         method: request.method,
         path: request.uri.toString(),
@@ -244,11 +405,23 @@ final class _CookieProxy {
       Stream.value(Uint8List.fromList(body)),
       null,
     );
-    request.response.statusCode = answer.statusCode;
-    answer.headers.forEach(
-      (name, values) => request.response.headers.set(name, values.join(',')),
+    var bytes = await answer.stream.fold<List<int>>(
+      [],
+      (all, part) => all..addAll(part),
     );
-    await request.response.addStream(answer.stream);
+    if (request.method == 'GET' &&
+        request.uri.path == '/api/v1/auths/' &&
+        answer.statusCode == 200 &&
+        (jsonDecode(utf8.decode(bytes)) as Map)['email'] != person) {
+      answer = ResponseBody.fromString('', 401);
+      bytes = utf8.encode(
+        jsonEncode({'detail': 'User mismatch. Please sign in again.'}),
+      );
+    }
+    request.response
+      ..statusCode = answer.statusCode
+      ..headers.contentType = ContentType.json
+      ..add(bytes);
     await request.response.close();
   }
 
