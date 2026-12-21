@@ -90,20 +90,19 @@ void main() {
 
     test('the caller\'s token, called off while it downloads, ends it',
         () async {
-      var ended = false;
-      final body = StreamController<Uint8List>(onCancel: () => ended = true);
+      final ended = Completer<void>();
+      final body = StreamController<Uint8List>(onCancel: ended.complete);
       adapter.body = body.stream;
       final callers = CancelToken();
 
       final stream = await api.openChatLibraryExport(cancelToken: callers);
-      Object? failed;
-      final reading = stream.listen(null, onError: (Object e) => failed = e);
+      final failed = Completer<Object>();
+      final reading = stream.listen(null, onError: failed.complete);
       body.add(Uint8List.fromList(utf8.encode('{"id":"a"')));
       callers.cancel('left the page');
-      await pumpEventQueue();
 
-      check(ended).isTrue();
-      check(failed).isA<DioException>();
+      await ended.future;
+      check(await failed.future).isA<DioException>();
       await reading.cancel();
     });
 
