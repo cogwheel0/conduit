@@ -21,6 +21,17 @@ mixin _ChatDataControlsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async {
+    // A token of its own, following [cancelToken], which may be shared: a
+    // refused export's connection is closed with it, and nothing else.
+    final request = CancelToken();
+    if (cancelToken?.cancelError case final cancelled?) {
+      request.cancel(cancelled.error);
+    }
+    cancelToken?.whenCancel
+        .then<void>((cancelled) {
+          if (!request.isCancelled) request.cancel(cancelled.error);
+        })
+        .ignore();
     final Response<ResponseBody> response;
     try {
       response = await _dio.get<ResponseBody>(
@@ -33,16 +44,11 @@ mixin _ChatDataControlsApi on _ApiServiceBase {
           ),
           authSnapshot,
         ),
-        cancelToken: cancelToken,
+        cancelToken: request,
       );
-    } on DioException catch (error) {
-      // A refusal's body may come back unread, and [cancelToken] may be
-      // shared: read to its end and let go, its connection not left waiting.
-      if (error.response?.data case final ResponseBody body) {
-        unawaited(
-          body.stream.drain<void>().then((_) {}, onError: (Object _) {}),
-        );
-      }
+    } on DioException {
+      // A refusal's body may come back unread, and nothing here reads it.
+      request.cancel('Chat export request failed.');
       rethrow;
     }
     final body = response.data;

@@ -571,53 +571,61 @@ void main() {
         .equals('connection reset');
   });
 
-  test('a streamed refusal longer than a token refusal can be is handed back '
-      'as an ordinary refusal, unread past its first bytes, and whole', () async {
-    final workerManager = WorkerManager(worker: const InlineWorkerPort());
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'server',
-        name: 'Server',
-        url: 'https://server.example',
-      ),
-      workerManager: workerManager,
-      authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
-    );
-    var renewals = 0;
-    api.setAuthCallbacks(
-      renewSession: (stale) async {
-        renewals++;
-        return null;
-      },
-    );
-    final adapter = _LongRefusalAdapter();
-    api.dio.httpClientAdapter = adapter;
-    addTearDown(() {
-      api.dispose();
-      workerManager.dispose();
-    });
-
-    final DioException failure;
-    try {
-      await api.dio.get<ResponseBody>(
-        '/api/v1/files/file-1/content',
-        options: Options(responseType: ResponseType.stream),
+  for (final chunks in [66, 1]) {
+    test('a streamed refusal longer than a token refusal can be, in $chunks '
+        'chunks, is handed back as an ordinary refusal, unread past its first '
+        '4 KiB, and whole', () async {
+      final workerManager = WorkerManager(worker: const InlineWorkerPort());
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'https://server.example',
+        ),
+        workerManager: workerManager,
+        authToken: sessionToken(user: 'user-1', session: 'session-a', exp: 1),
       );
-      fail('a 401 was answered');
-    } on DioException catch (e) {
-      failure = e;
-    }
-    check(failure.response?.statusCode).equals(401);
-    check(renewals).equals(0);
-    check(adapter.pulled).isLessThan(adapter.chunks);
+      var renewals = 0;
+      api.setAuthCallbacks(
+        renewSession: (stale) async {
+          renewals++;
+          return null;
+        },
+      );
+      final adapter = _LongRefusalAdapter(chunks: chunks);
+      api.dio.httpClientAdapter = adapter;
+      addTearDown(() {
+        api.dispose();
+        workerManager.dispose();
+      });
 
-    final read = <int>[];
-    await for (final chunk in (failure.response!.data as ResponseBody).stream) {
-      read.addAll(chunk);
-    }
-    check(utf8.decode(read)).equals(_LongRefusalAdapter.body);
-    check(adapter.pulled).equals(adapter.chunks);
-  });
+      final DioException failure;
+      try {
+        await api.dio.get<ResponseBody>(
+          '/api/v1/files/file-1/content',
+          options: Options(responseType: ResponseType.stream),
+        );
+        fail('a 401 was answered');
+      } on DioException catch (e) {
+        failure = e;
+      }
+      check(failure.response?.statusCode).equals(401);
+      check(renewals).equals(0);
+      if (chunks > 1) check(adapter.pulled).isLessThan(adapter.chunks);
+
+      final read = <List<int>>[];
+      final stream = (failure.response!.data as ResponseBody).stream;
+      await for (final chunk in stream) {
+        read.add(chunk);
+      }
+      // The bytes read to judge it come first, the rest of their chunk next.
+      check(read.first.length).equals(4096);
+      check(
+        utf8.decode([for (final chunk in read) ...chunk]),
+      ).equals(_LongRefusalAdapter.body);
+      check(adapter.pulled).equals(adapter.chunks);
+    });
+  }
 
   group('a streamed refusal longer than a token refusal can be', () {
     late WorkerManager workerManager;
@@ -641,44 +649,26 @@ void main() {
       return api;
     }
 
-    test('in one chunk: only its first 4 KiB are read to judge it, and the '
-        'rest of that chunk follows them, in order', () async {
-      final adapter = _LongRefusalAdapter(chunks: 1);
-      final DioException failure;
-      try {
-        await client(adapter).dio.get<ResponseBody>(
-          '/api/v1/files/file-1/content',
-          options: Options(responseType: ResponseType.stream),
-        );
-        fail('a 401 was answered');
-      } on DioException catch (e) {
-        failure = e;
-      }
-      final chunks = await (failure.response!.data as ResponseBody).stream
-          .toList();
-      check(chunks.first.length).equals(4096);
-      check(utf8.decode([for (final chunk in chunks) ...chunk]))
-          .equals(_LongRefusalAdapter.body);
-    });
-
     test('for a file\'s content: its connection is closed, not left '
         'waiting for a read', () async {
       final adapter = _LongRefusalAdapter();
       await check(client(adapter).getFileContent('file-1'))
           .throws<DioException>();
-      await pumpEventQueue();
+      await adapter.ended.future;
       check(adapter.closed).isTrue();
       check(adapter.pulled).isLessThan(adapter.chunks);
     });
 
-    test('for the chat export: it is read to its end and let go, not left '
-        'waiting for a read', () async {
+    test('for the chat export: its connection is closed, not read on or '
+        'left waiting for a read, a caller\'s token left as it was', () async {
       final adapter = _LongRefusalAdapter();
-      await check(client(adapter).openChatLibraryExport())
+      final callers = CancelToken();
+      await check(client(adapter).openChatLibraryExport(cancelToken: callers))
           .throws<DioException>();
-      await pumpEventQueue(times: 200);
+      await adapter.ended.future;
       check(adapter.closed).isTrue();
-      check(adapter.pulled).equals(adapter.chunks);
+      check(adapter.pulled).isLessThan(adapter.chunks);
+      check(callers.isCancelled).isFalse();
     });
   });
 }
@@ -698,6 +688,7 @@ final class _LongRefusalAdapter implements HttpClientAdapter {
 
   /// The body ended, read to its end or called off.
   var closed = false;
+  final ended = Completer<void>();
 
   @override
   Future<ResponseBody> fetch(
@@ -718,6 +709,7 @@ final class _LongRefusalAdapter implements HttpClientAdapter {
         }
       } finally {
         closed = true;
+        if (!ended.isCompleted) ended.complete();
       }
     }
 
