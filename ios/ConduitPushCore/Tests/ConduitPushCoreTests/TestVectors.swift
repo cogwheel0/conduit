@@ -90,10 +90,19 @@ func privateKey(_ text: String) throws -> P256.KeyAgreement.PrivateKey {
 /// Keychain stand-in, since `swift test` runs without entitlements.
 final class MemorySecretStorage: PushSecretStorage {
   var items: [String: Data] = [:]
+  /// Reads, or deletes, fail as a locked or broken Keychain's would.
+  var failsReads = false
+  var failsDeletes = false
 
-  func read(account: String) throws -> Data? { items[account] }
+  func read(account: String) throws -> Data? {
+    if failsReads { throw PushKeyStoreError.keychain(-25308) }
+    return items[account]
+  }
   func write(_ data: Data, account: String) throws { items[account] = data }
-  func delete(account: String) throws { items.removeValue(forKey: account) }
+  func delete(account: String) throws {
+    if failsDeletes { throw PushKeyStoreError.keychain(-25308) }
+    items.removeValue(forKey: account)
+  }
   func accounts() throws -> [String] { Array(items.keys) }
 }
 

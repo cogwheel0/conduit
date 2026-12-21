@@ -309,6 +309,29 @@ void main() {
       check(server.writes).length.equals(2);
     });
 
+    test('writes again when an older event list of this entry lands', () async {
+      // Another write that read this device's entry before it changed its
+      // events lands just after this one.
+      server.afterWrite = (body) {
+        final entries = jsonDecode(body['subscriptions'] as String) as List;
+        return {
+          ...body,
+          'subscriptions': jsonEncode([
+            for (final entry in entries) {...entry as Map, 'events': ['reply']},
+          ]),
+        };
+      };
+      await backend.subscribe(subscription());
+
+      check(server.writes).length.equals(2);
+      final stored =
+          (jsonDecode(server.valves!['subscriptions'] as String) as List).single
+              as Map;
+      check(
+        stored['events'] as List,
+      ).deepEquals(['reply', 'reply_failed', 'channel']);
+    });
+
     test('gives up when the entry never sticks', () async {
       server.dropWrites = 5;
       final error = await _backendError(backend.subscribe(subscription()));
@@ -450,6 +473,9 @@ final class _OpenWebUi implements HttpClientAdapter {
   bool authFailure = false;
   bool adminOnlyWrites = false;
   int dropWrites = 0;
+
+  /// What lands instead of the next write, once.
+  Map<String, dynamic> Function(Map<String, dynamic> body)? afterWrite;
   final requests = <RequestOptions>[];
   final bodies = <Object?>[];
   final writes = <Map<String, dynamic>>[];
@@ -528,8 +554,12 @@ final class _OpenWebUi implements HttpClientAdapter {
         }
         final body = Map<String, dynamic>.from(options.data as Map);
         writes.add(body);
+        final replace = afterWrite;
         if (dropWrites > 0) {
           dropWrites--;
+        } else if (replace != null) {
+          afterWrite = null;
+          valves = replace(body);
         } else {
           valves = body;
         }
