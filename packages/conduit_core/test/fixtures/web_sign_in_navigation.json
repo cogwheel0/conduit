@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what a web sign-in's window does with a navigation (the core's classifyWebSignInNavigation; Open WebUI 0.14.2 and later). callbackPrefix is the callback the sign-in waits for. callback: cancel the navigation and hand the URL to the core, which checks it. block: cancel it, and the sign-in goes on. allow: load it. Hosts are read as a web view reads them, so 127.1 and 2130706433 are 127.0.0.1. Every UI that shows the window runs these.",
+  "about": "Shared cases for what a web sign-in's window does with a navigation (the core's classifyWebSignInNavigation; Open WebUI 0.14.2 and later). callbackPrefix is the callback the sign-in waits for. callback: cancel the navigation and hand the URL to the core, which checks it. block: cancel it, and the sign-in goes on. allow: load it. Hosts are read as a web view reads them, so 127.1 and 2130706433 are 127.0.0.1. A case with a server is a sign-in for the server at that address: its own origin (scheme, host and port, exactly) loads even on loopback, and nothing else on loopback does. Every UI that shows the window runs these.",
   "callbackPrefix": "http://127.0.0.1:50123",
   "cases": [
     {"case": "the callback as the server sends it", "url": "http://127.0.0.1:50123?code=c&state=s", "expected": "callback"},
@@ -51,6 +51,20 @@
     {"case": "loopback with its full stops escaped", "url": "http://127%E3%80%820%E3%80%820%E3%80%821/", "expected": "block"},
     {"case": "localhost with an ideographic full stop", "url": "http://localhost。/", "expected": "block"},
     {"case": "loopback in fullwidth digits", "url": "http://１２７.0.0.1/", "expected": "block"},
-    {"case": "any host that is not ASCII", "url": "https://bücher.example/", "expected": "block"}
+    {"case": "any host that is not ASCII", "url": "https://bücher.example/", "expected": "block"},
+    {"case": "a server on 127.0.0.1: its approval page", "server": "http://127.0.0.1:8190", "url": "http://127.0.0.1:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on 127.0.0.1: its sign-in page after the provider", "server": "http://127.0.0.1:8190", "url": "http://127.0.0.1:8190/auth?oauth=1", "expected": "allow"},
+    {"case": "a server on 127.0.0.1: another port there", "server": "http://127.0.0.1:8190", "url": "http://127.0.0.1:8191/", "expected": "block"},
+    {"case": "a server on 127.0.0.1: the same port over https", "server": "http://127.0.0.1:8190", "url": "https://127.0.0.1:8190/", "expected": "block"},
+    {"case": "a server on 127.0.0.1: localhost is another origin", "server": "http://127.0.0.1:8190", "url": "http://localhost:8190/", "expected": "block"},
+    {"case": "a server on 127.0.0.1: the callback is still caught", "server": "http://127.0.0.1:8190", "url": "http://127.0.0.1:50123/?code=c&state=s", "expected": "callback"},
+    {"case": "a server on 127.0.0.1 under a path: its origin", "server": "http://127.0.0.1:8190/owui", "url": "http://127.0.0.1:8190/owui/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on localhost: its approval page", "server": "http://localhost:8190", "url": "http://LOCALHOST:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on localhost with no port: port 80 written out", "server": "http://localhost", "url": "http://localhost:80/auth", "expected": "allow"},
+    {"case": "a server on localhost: 127.0.0.1 is another origin", "server": "http://localhost:8190", "url": "http://127.0.0.1:8190/", "expected": "block"},
+    {"case": "a server on [::1]: its approval page", "server": "http://[::1]:8190", "url": "http://[::1]:8190/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on [::1]: another port there", "server": "http://[::1]:8190", "url": "http://[::1]:8191/", "expected": "block"},
+    {"case": "a server on a private address: its approval page", "server": "http://192.168.1.20:3000", "url": "http://192.168.1.20:3000/auth/sessions/abc", "expected": "allow"},
+    {"case": "a server on a private address: loopback still blocked", "server": "http://192.168.1.20:3000", "url": "http://127.0.0.1:3000/", "expected": "block"}
   ]
 }

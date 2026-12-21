@@ -38,12 +38,16 @@ enum WebSignInNavigation {
 }
 
 /// What a web view does with a navigation to [url] while a web sign-in
-/// waits for [callbackPrefix] (`http://127.0.0.1:<port>`). The same rule runs
-/// in every UI that shows the web view; its cases are in the core's
+/// waits for [callbackPrefix] (`http://127.0.0.1:<port>`), for the server at
+/// [serverUrls] (the address the sign-in was begun on). The server's own
+/// origin loads even when it is on this device; any other loopback address
+/// is a local service a page must not reach. The same rule runs in every UI
+/// that shows the web view; its cases are in the core's
 /// `test/fixtures/web_sign_in_navigation.json`.
 WebSignInNavigation classifyWebSignInNavigation(
   String url, {
   required String callbackPrefix,
+  required Iterable<String> serverUrls,
 }) {
   final Uri uri;
   final Uri callback;
@@ -72,6 +76,9 @@ WebSignInNavigation classifyWebSignInNavigation(
       ipv4.join('.') == callback.host) {
     return WebSignInNavigation.callback;
   }
+  if (serverUrls.any((server) => _sameOrigin(uri, host, server))) {
+    return WebSignInNavigation.allow;
+  }
   if (_isLoopback(host, ipv4)) return WebSignInNavigation.block;
   return WebSignInNavigation.allow;
 }
@@ -95,6 +102,21 @@ String? _webHost(String host) {
     decoded = decoded.substring(1, decoded.length - 1);
   }
   return decoded;
+}
+
+/// Whether [uri], whose host reads as [host], is exactly [serverUrl]'s
+/// origin: scheme, host and port (80 or 443 when not written).
+bool _sameOrigin(Uri uri, String host, String serverUrl) {
+  final Uri server;
+  try {
+    server = Uri.parse(serverUrl.trim());
+  } on FormatException {
+    return false;
+  }
+  return server.scheme.toLowerCase() == uri.scheme.toLowerCase() &&
+      server.hasAuthority &&
+      _webHost(server.host) == host &&
+      server.port == uri.port;
 }
 
 bool _isLoopback(String host, List<int>? ipv4) {
@@ -298,6 +320,7 @@ final class OpenWebUiWebSignInRequest {
     if (classifyWebSignInNavigation(
               callbackUrl,
               callbackPrefix: callbackPrefix,
+              serverUrls: const [],
             ) !=
             WebSignInNavigation.callback ||
         uri.userInfo.isNotEmpty ||

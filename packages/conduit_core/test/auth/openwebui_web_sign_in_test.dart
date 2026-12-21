@@ -21,6 +21,7 @@ void main() {
           classifyWebSignInNavigation(
             c['url'] as String,
             callbackPrefix: prefix,
+            serverUrls: [if (c['server'] case final String server) server],
           ).name,
         ).equals(c['expected'] as String);
       });

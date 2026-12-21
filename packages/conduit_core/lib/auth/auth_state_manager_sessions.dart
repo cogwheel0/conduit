@@ -311,25 +311,18 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
         : 0;
-    // Never the callback address of a request this one may replace: an old
-    // window's late callback then reaches no newer request.
-    final request = OpenWebUiWebSignInRequest.start(
-      startedWithToken: _current.hasValidToken ? _current.token : null,
-      takenPorts: {
-        proxyPort,
-        for (final replaced in [
-          _webSignIns[this],
-          _completingWebSignIns[this],
-        ])
-          if (replaced != null) Uri.parse(replaced.callbackPrefix).port,
-      },
-    );
+    final startedWithToken = _current.hasValidToken ? _current.token : null;
     // Its turn, taken before anything is awaited: a newer begin, a cancel,
     // or another operation ending sign-ins meanwhile is seen once the
     // account is known, and this one is never published over it.
-    final turn = request.turn = (_webSignInTurns[this] ?? 0) + 1;
+    final turn = (_webSignInTurns[this] ?? 0) + 1;
     _webSignInTurns[this] = turn;
-    bool owned() => identical(_webSignIns[this], request) && !request.ended;
+    // Made once the account is known: its callback port is never the
+    // server's own on this device, nor that of a request it replaces (an
+    // old window's late callback then reaches no newer request).
+    OpenWebUiWebSignInRequest? made;
+    OpenWebUiWebSignInRequest request() => made!;
+    bool owned() => identical(_webSignIns[this], made) && !request().ended;
     void stillOwned() {
       if (!owned()) {
         throw const OpenWebUiWebSignInException(
@@ -362,6 +355,19 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           OpenWebUiWebSignInFailure.expired,
         );
       }
+      final serverPort = Uri.tryParse(config.url)?.port;
+      final request = made = OpenWebUiWebSignInRequest.start(
+        startedWithToken: startedWithToken,
+        takenPorts: {
+          proxyPort,
+          ?serverPort,
+          for (final replaced in [
+            _webSignIns[this],
+            _completingWebSignIns[this],
+          ])
+            if (replaced != null) Uri.parse(replaced.callbackPrefix).port,
+        },
+      )..turn = turn;
       _webSignIns[this]?.ended = true;
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
@@ -408,7 +414,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         callbackPrefix: request.callbackPrefix,
       );
     } catch (_) {
-      if (identical(_webSignIns[this], request)) _webSignIns[this] = null;
+      if (made != null && identical(_webSignIns[this], made)) {
+        _webSignIns[this] = null;
+      }
       rethrow;
     }
   }
@@ -447,6 +455,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     if (classifyWebSignInNavigation(
           callbackUrl,
           callbackPrefix: request.callbackPrefix,
+          serverUrls: const [],
         ) !=
         WebSignInNavigation.callback) {
       throw const OpenWebUiWebSignInException(

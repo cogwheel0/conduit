@@ -121,6 +121,7 @@ void main() {
         classifyWebSignInNavigation(
           callback,
           callbackPrefix: started_.callbackPrefix,
+          serverUrls: [account.url],
         ),
       ).equals(WebSignInNavigation.callback);
       check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
@@ -148,6 +149,38 @@ void main() {
     });
   }
 
+  // A server on this device (a simulator's, or a local Open WebUI): its own
+  // approval page loads, nothing else on loopback does, and the callback is
+  // still caught.
+  for (final url in [
+    'http://127.0.0.1:8190',
+    'http://localhost:8190',
+    'http://[::1]:8190',
+  ]) {
+    test('a server at $url: the approval page its sign-in answers loads in '
+        'the window', () async {
+      final local = ServerConfig(id: 'a', name: 'A', url: url);
+      await device.storage.saveServerConfigs([local, other]);
+      await device.storage.setActiveServerId(local.id);
+      final process = await device.start(openWebUi: server);
+
+      final begun = await process.auth.beginOpenWebUiWebSignIn();
+      WebSignInNavigation classify(String to) => classifyWebSignInNavigation(
+        to,
+        callbackPrefix: begun.callbackPrefix,
+        serverUrls: [local.url],
+      );
+      check(classify(begun.approvalUrl.toString()))
+          .equals(WebSignInNavigation.allow);
+      final port = Uri.parse(url).port;
+      check(classify(url.replaceFirst('$port', '${port + 1}')))
+          .equals(WebSignInNavigation.block);
+      final callback = server.approve(requestOf(begun.approvalUrl), email);
+      check(classify(callback)).equals(WebSignInNavigation.callback);
+      check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
+    });
+  }
+
   test('a callback with another state ends the sign-in without asking the '
       'server; the right one after it finds nothing waiting', () async {
     final process = await started();
@@ -163,6 +196,7 @@ void main() {
       classifyWebSignInNavigation(
         forged.toString(),
         callbackPrefix: begun.callbackPrefix,
+        serverUrls: [account.url],
       ),
     ).equals(WebSignInNavigation.callback);
 
