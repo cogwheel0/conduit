@@ -116,22 +116,38 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
         ),
         authSnapshot: api.captureAuthSnapshot(),
       );
+  // What the auth state says belongs to the account in use, and to its
+  // session: one that changed while this read was out says nothing about
+  // [accountId], so the read is tried again rather than cancel anything.
+  final activeId = ref.read(settledActiveAccountIdProvider);
+  final session = ref.read(openWebUiAuthSessionEpochProvider);
+  void stillOwned() {
+    if (ref.read(settledActiveAccountIdProvider) != activeId ||
+        !identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+      throw StateError('The account in use changed during the read');
+    }
+  }
+
   final live = liveOpenWebUiClient(ref, accountId);
-  if (live != null) return read(live);
+  if (live != null) {
+    if (accountId == activeId) signInFollowUp?.settled();
+    return read(live);
+  }
   // The active account's token lives in the live client, never the vault, so
   // without one only the auth state says whether its session can come back:
   // a token being renewed is retried; one refused with no saved credentials
   // to sign in again with, or credentials the server refused, is final. A
   // saved sign-in that could not be read says neither, and is retried.
-  final active = accountId == ref.read(settledActiveAccountIdProvider);
   final api = await openWebUiClientForAccount(ref, accountId);
   if (api == null) {
-    if (!active) throw const CalendarSessionUnusable();
+    stillOwned();
+    if (accountId != activeId) throw const CalendarSessionUnusable();
     final gone = switch (ref.read(authStatusProvider)) {
       AuthStatus.credentialError => true,
       AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
       _ => false,
     };
+    stillOwned();
     if (gone) throw const CalendarSessionUnusable();
     throw StateError('No Open WebUI session');
   }
@@ -161,7 +177,10 @@ Future<bool> _signInGone(Ref ref, CalendarSignInFollowUp? followUp) async {
 /// at most once per entry of [delays], each later than the last. A sign-in
 /// found gone must still cancel the account's reminders, and nothing else
 /// may sync while the app stays in front (start, resume, a finished reply
-/// and a reconnect each do). A read that settles ends it.
+/// and a reconnect each do). A read that settles, a live session or another
+/// account ends it ([settled]); a failure once the last one has run ends it
+/// too, so the next failure, from a sync something else started, begins
+/// another. Never more than one sync is waiting.
 class CalendarSignInFollowUp {
   CalendarSignInFollowUp(
     this._sync, {
@@ -178,7 +197,11 @@ class CalendarSignInFollowUp {
   int _used = 0;
 
   void failed() {
-    if ((_timer?.isActive ?? false) || _used >= delays.length) return;
+    if (_timer?.isActive ?? false) return;
+    if (_used == delays.length) {
+      _used = 0;
+      return;
+    }
     _timer = Timer(delays[_used++], _sync);
   }
 
@@ -189,6 +212,24 @@ class CalendarSignInFollowUp {
   }
 
   void dispose() => _timer?.cancel();
+}
+
+/// Whether the account of [scope] can use the calendar, as reminders see it:
+/// another account's agenda read says so itself. The active account's is
+/// known from the server's config and permissions; while those are not, a
+/// session the auth state says ended lets the agenda read decide
+/// ([calendarAgendaOf]: it cancels one gone for good and retries one being
+/// renewed), where unknown access alone would keep the reminders unread.
+bool? calendarReminderAccess(Ref ref, String scope) {
+  if (_accountIdOf(scope) != ref.read(settledActiveAccountIdProvider)) {
+    return true;
+  }
+  final access = ref.read(calendarAccessProvider);
+  if (access != null) return access;
+  return switch (ref.read(authStatusProvider)) {
+    AuthStatus.tokenExpired || AuthStatus.credentialError => true,
+    _ => null,
+  };
 }
 
 String? _accountIdOf(String scope) =>
@@ -204,11 +245,7 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
     notifications: ref.read(localNotificationServiceProvider),
     enabled: () => _remindersEnabled(ref.read(appSettingsProvider)),
     accounts: () => _reminderAccounts(ref),
-    // Known for the active account; another's read says whether it can.
-    access: (scope) =>
-        _accountIdOf(scope) == ref.read(settledActiveAccountIdProvider)
-        ? ref.read(calendarAccessProvider)
-        : true,
+    access: (scope) => calendarReminderAccess(ref, scope),
     fetchAgenda: (scope, start, end) {
       final accountId = _accountIdOf(scope);
       if (accountId == null) throw StateError('Not an Open WebUI account');
@@ -270,7 +307,10 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   // An account signed in to, out of, added or removed; another one active;
   // or the calendar becoming available or going away.
   ref.listen(openWebUiAccountsProvider, (_, _) => resync());
-  ref.listen<String?>(settledActiveAccountIdProvider, (_, _) => resync());
+  ref.listen<String?>(settledActiveAccountIdProvider, (_, _) {
+    signInFollowUp.settled();
+    resync();
+  });
   ref.listen<String?>(
     currentUserProvider2.select((user) => user?.id),
     (_, _) => resync(),
