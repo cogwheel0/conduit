@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart' show AsyncValue;
 
@@ -47,6 +48,13 @@ String? renewedProxyRouteId(
       .id;
 }
 
+/// An answer from Open WebUI itself refusing a token (a JSON 401), not a
+/// proxy's page.
+bool _refusedByOpenWebUi(DioException error) {
+  final response = error.response;
+  return response?.statusCode == 401 && response?.data is Map;
+}
+
 /// A renewal whose captured session is not the renewed account's own user
 /// (someone else signed in at the proxy's window): nothing of it is saved.
 class ProxyRenewalWrongUser implements Exception {
@@ -65,6 +73,9 @@ class ProxyRenewalWrongUser implements Exception {
 /// the captured session is (or, with no token captured, who the kept one
 /// is), and it must be the user the account is signed in as. Another user
 /// throws [ProxyRenewalWrongUser], a refusal throws, and nothing is saved.
+/// One refusal does not: on 0.14.2 and later, Open WebUI refusing the kept
+/// session's run-out access token, which Retry renews once the cookies are
+/// saved.
 ///
 /// Then the fresh cookies replace the old ones in the server's saved headers
 /// -- the same server identity, so storage keeps the account's session --
@@ -93,9 +104,8 @@ Future<void> renewProxySessionInPlace(
   bool Function()? canCommit,
 }) async {
   bool mayCommit() => canCommit == null || canCommit();
-  final taken = OpenWebUiServerVersions.withSessions(activeServer.url)
-      ? ProxyAuthCapture(cookies: capture.cookies)
-      : capture;
+  final sessions = OpenWebUiServerVersions.withSessions(activeServer.url);
+  final taken = sessions ? ProxyAuthCapture(cookies: capture.cookies) : capture;
   final updatedServer = activeServer.copyWith(
     customHeaders: mergeCapturedProxyCookiesIntoHeaders(
       headers: activeServer.customHeaders,
@@ -115,13 +125,22 @@ Future<void> renewProxySessionInPlace(
     workerManager: ref.read(workerManagerProvider) as WorkerManager,
     authToken: token,
   );
-  final User user;
+  User? user;
   try {
     user = await api.getCurrentUser(suppressAuthFailureNotification: true);
+  } on DioException catch (error) {
+    // On 0.14.2 and later the access token runs out within minutes, and its
+    // session renews it through the account's own client, which still has
+    // the old cookies. Open WebUI refusing the token through the new ones
+    // shows they reach it: they are saved, and Retry below renews the
+    // session, or finds it ended.
+    if (!sessions || !_refusedByOpenWebUi(error)) rethrow;
   } finally {
     api.dispose();
   }
-  if (user.id != keptUser.id) throw const ProxyRenewalWrongUser();
+  if (user != null && user.id != keptUser.id) {
+    throw const ProxyRenewalWrongUser();
+  }
 
   final storage = ref.read(optimizedStorageServiceProvider);
   final configs = await storage.getServerConfigsStrict() as List<ServerConfig>;
@@ -150,7 +169,7 @@ Future<void> renewProxySessionInPlace(
     final committed = await actions.commitPrevalidatedProxySession(
       serverConfig: updatedServer,
       token: taken.token!,
-      user: user,
+      user: user!,
       mayBegin: canCommit,
     );
     if (!committed) return;
