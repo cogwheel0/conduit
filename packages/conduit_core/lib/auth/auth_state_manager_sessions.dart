@@ -214,6 +214,28 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     if (ended != null) (_sessionsSignedOut[this] ??= {})[accountId] = ended;
   }
 
+  /// The wipe's [_takeUpUnsavedRenewal], once it knows the session it ends
+  /// (read from storage when [client] held none). A renewal it takes up is
+  /// ended here on [config] when [client] is to end the session with
+  /// [clientToken], the older token; else the wipe sends the newest itself.
+  Future<void> _endWipedRenewal(
+    _EndingSession ending,
+    ApiService? client,
+    String? clientToken,
+    ServerConfig? config,
+  ) async {
+    final before = ending.newest;
+    _takeUpUnsavedRenewal(
+      ending,
+      client?.serverConfig.id ?? _accountLeftByPlainLogout(),
+    );
+    final taken = ending.newest;
+    if (taken == null || taken == before || config == null) return;
+    if (client != null && clientToken != null && clientToken.isNotEmpty) {
+      await _endSignedOutSessionAtServer(config: config, token: taken);
+    }
+  }
+
   /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
   /// it waits on is followed by a check that nothing began meanwhile.
   Future<void> _renewIfExpiring() async {

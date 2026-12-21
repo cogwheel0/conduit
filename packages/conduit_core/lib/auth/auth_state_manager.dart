@@ -5101,7 +5101,6 @@ class AuthStateManager extends _$AuthStateManager {
     // The session this ends, held across every wait below (see
     // [_EndingSession]); with no client, the account's own from storage.
     final ending = _EndingSession(logoutToken);
-    _takeUpUnsavedRenewal(ending, logoutApi?.serverConfig.id);
     final wipedAccountId = _accountLeftByPlainLogout();
     var wipedConfig = logoutApi?.serverConfig;
     // Signing out of every account revokes every browser sign-in session
@@ -5293,6 +5292,7 @@ class AuthStateManager extends _$AuthStateManager {
         Error.throwWithStackTrace(error, stackTrace);
       }
 
+      await _endWipedRenewal(ending, logoutApi, logoutToken, wipedConfig);
       // Call server logout if possible. A client holding no bearer sends
       // nothing (its interceptor refuses the request): the saved token, if
       // storage keeps one, is sent through `tellServerOnce` instead.

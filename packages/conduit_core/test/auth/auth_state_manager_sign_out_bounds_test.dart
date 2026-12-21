@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
@@ -227,6 +228,69 @@ void main() {
         ).isTrue();
 
         server.holdRefresh!.complete();
+        await renewing;
+        await pumpEventQueue();
+      });
+
+      check(server.sessionLive(session)).isFalse();
+    });
+  }
+
+  for (final (kind, setUpCase) in [
+    (
+      'its client holding no token',
+      (SignOutProcess process, FakeOpenWebUiSessions server) async {
+        process.container.read(apiServiceProvider)!.updateAuthToken(null);
+        // Answered once the wipe has begun, past its wait for the renewal.
+        return () => unawaited(
+          Future<void>.delayed(
+            const Duration(seconds: 11),
+            server.holdRefresh!.complete,
+          ),
+        );
+      },
+    ),
+    (
+      'answered before the wipe began, while another sign-in was tried',
+      (SignOutProcess process, FakeOpenWebUiSessions server) async {
+        final trying = process.auth.login('a@example.test', 'not-the-one');
+        server.holdRefresh!.complete();
+        await trying.then((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        return () {};
+      },
+    ),
+  ]) {
+    test('the wipe of the app\'s data ends the session of a renewal it did '
+        'not save, the older token run out: $kind', () {
+      const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+      late FakeOpenWebUiSessions server;
+      late String session;
+      onFakeTime(() async {
+        server = FakeOpenWebUiSessions()
+          ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+        await device.storage.saveServerConfigs([account]);
+        await device.storage.setActiveServerId('a');
+        final process = await device.start(openWebUi: server);
+        await process.auth.login(
+          'a@example.test',
+          'invented-a',
+          rememberCredentials: true,
+        );
+        final began = process.current.token!;
+        session = jwtClaims(began)!['sid'] as String;
+        server
+          ..expireAccessTokens()
+          ..holdRefresh = Completer<void>();
+        final renewing = process.auth
+            .renewOpenWebUiSession(began)
+            .then((_) {}, onError: (Object _) {});
+        await server.refreshAsked.future;
+        final answer = await setUpCase(process, server);
+
+        final wiping = ways['the wipe of the app\'s data']!(process);
+        answer();
+        await wiping;
         await renewing;
         await pumpEventQueue();
       });
