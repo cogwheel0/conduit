@@ -412,8 +412,8 @@ extension _SignOut on AuthStateManager {
     }
     others.remove(own);
     final releases = await Future.wait([
-      _holdBrowserRenewals([?own]),
-      _holdBrowserRenewals(others, bounded: true),
+      if (own != null) _holdBrowserRenewals([own]),
+      if (others.isNotEmpty) _holdBrowserRenewals(others, bounded: true),
     ]);
     return () {
       for (final release in releases) {
