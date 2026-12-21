@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:test/test.dart';
 
 import 'src/protocol_fixtures.dart';
@@ -36,5 +37,20 @@ void main() {
       expect(c.group(1), contains('@redactedOutsideDart'), reason: c.group(2));
     }
     expect(classes.map((c) => c.group(2)), hasLength(48));
+  });
+
+  // A web sign-in's callback carries a live code and its state.
+  test('a web sign-in callback prints neither its code nor its state, and '
+      'carries the marker', () {
+    const callback = WebSignInCallback(
+      callbackUrl:
+          'http://127.0.0.1:50123/?code=made-up-code&state=made-up-state',
+    );
+    expect('$callback', 'WebSignInCallback(<redacted>)');
+    final source = File('lib/src/auth.dart').readAsStringSync();
+    expect(
+      source,
+      contains('@redactedOutsideDart\nabstract class WebSignInCallback '),
+    );
   });
 }

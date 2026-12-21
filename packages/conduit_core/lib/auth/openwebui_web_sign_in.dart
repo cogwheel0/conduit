@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
+import 'package:conduit_core/models/server_config.dart';
 
 /// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
 /// trusted header or a sign-in proxy, which no password form can do.
@@ -77,14 +78,19 @@ WebSignInNavigation classifyWebSignInNavigation(
 
 /// [host] as a web view reads it before loading: percent-decoded, lower
 /// case, without a final dot, and an IPv6 address without its brackets.
-/// Null when it cannot be read.
+/// Null when it cannot be read, or is not ASCII: a web view maps such a
+/// host (`127。0。0。1`, fullwidth digits) before reading it as an address,
+/// and hands a real international name on in its `xn--` form.
 String? _webHost(String host) {
   String decoded;
   try {
     decoded = Uri.decodeComponent(host).toLowerCase();
   } on ArgumentError {
     return null;
+  } on FormatException {
+    return null;
   }
+  if (decoded.codeUnits.any((unit) => unit > 0x7f)) return null;
   if (decoded.startsWith('[') && decoded.endsWith(']')) {
     decoded = decoded.substring(1, decoded.length - 1);
   }
@@ -218,7 +224,6 @@ final class OpenWebUiWebSignInException implements Exception {
 /// stored or logged: its verifier is what makes the code worth anything.
 final class OpenWebUiWebSignInRequest {
   OpenWebUiWebSignInRequest._({
-    required this.accountId,
     required this.callbackPrefix,
     required this.state,
     required this.verifier,
@@ -226,11 +231,10 @@ final class OpenWebUiWebSignInRequest {
     required this.expiresAt,
   });
 
-  /// A request for [accountId] with a fresh port, state and verifier.
-  /// [takenPorts] are never used for the callback (the live Tailscale
-  /// proxy's). [startedWithToken] is the auth state's token as it begins.
+  /// A request with a fresh port, state and verifier. [takenPorts] are
+  /// never used for the callback (the live Tailscale proxy's).
+  /// [startedWithToken] is the auth state's token as it begins.
   factory OpenWebUiWebSignInRequest.start({
-    required String accountId,
     required String? startedWithToken,
     Set<int> takenPorts = const {},
     Random? random,
@@ -242,7 +246,6 @@ final class OpenWebUiWebSignInRequest {
     } while (takenPorts.contains(port));
     final pkce = OidcPkce.generate(random: source);
     return OpenWebUiWebSignInRequest._(
-      accountId: accountId,
       callbackPrefix: 'http://127.0.0.1:$port',
       state: oidcRandomToken(random: source),
       verifier: pkce.verifier,
@@ -250,8 +253,6 @@ final class OpenWebUiWebSignInRequest {
       expiresAt: clock.now().add(openWebUiWebSignInLifetime),
     );
   }
-
-  final String accountId;
 
   /// The callback the server sends the code to, and the redirect URI the
   /// exchange repeats: `http://127.0.0.1:<port>`, no path.
@@ -264,6 +265,13 @@ final class OpenWebUiWebSignInRequest {
 
   /// The server's request id, once it made one.
   String? sessionId;
+
+  /// The account's server as the request was made to it: its code and
+  /// verifier go to that account on that server only.
+  ServerConfig? server;
+
+  /// Ended by another sign-in, a sign-out, the wipe or an account change.
+  bool ended = false;
 
   String get codeChallenge => oidcS256Challenge(verifier);
 
@@ -294,7 +302,14 @@ final class OpenWebUiWebSignInRequest {
         uri.host != callback.host) {
       throw unexpected;
     }
-    final parameters = uri.queryParametersAll;
+    final Map<String, List<String>> parameters;
+    try {
+      parameters = uri.queryParametersAll;
+    } on FormatException {
+      throw unexpected;
+    } on ArgumentError {
+      throw unexpected;
+    }
     final codes = parameters['code'];
     final states = parameters['state'];
     if (parameters.length != 2 ||

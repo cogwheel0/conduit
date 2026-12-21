@@ -295,128 +295,198 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     String? accountId,
     String? provider,
   }) async {
-    _webSignIns[this] = null;
-    final storage = _ref.read(optimizedStorageServiceProvider);
-    final id =
-        accountId ?? PreferencesStore.getString(PreferenceKeys.activeServerId);
-    final configs = await storage.getServerConfigsStrict();
-    final config = configs.where((c) => c.id == id).firstOrNull;
-    if (id == null || config == null) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.superseded,
-      );
-    }
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
         : 0;
     final request = OpenWebUiWebSignInRequest.start(
-      accountId: id,
       startedWithToken: _current.hasValidToken ? _current.token : null,
       takenPorts: {proxyPort},
     );
-    // The server's version first: what it says now, else what the app kept
-    // for it. One from before 0.14.2 has no web sign-in to ask for.
-    await _noteKeptServerVersion(config);
-    final api = _ref.read(savedCredentialAuthApiFactoryProvider)(
-      serverConfig: config,
-      workerManager: _ref.read(workerManagerProvider),
-    );
-    try {
-      await api.verifyAndGetConfig();
-      if (OpenWebUiServerVersions.beforeSessions(config.url)) {
+    // Waiting from now, before anything is awaited: a cancel, a newer
+    // begin, or another operation ending it meanwhile is seen after each
+    // wait, and this one is never published over it.
+    _webSignIns[this] = request;
+    bool owned() => identical(_webSignIns[this], request) && !request.ended;
+    void stillOwned() {
+      if (!owned()) {
         throw const OpenWebUiWebSignInException(
-          OpenWebUiWebSignInFailure.unsupported,
+          OpenWebUiWebSignInFailure.expired,
         );
       }
-      request.sessionId = await api.requestWebSignIn(
-        name: _ref.read(openWebUiSessionNameProvider),
-        redirectUri: request.callbackPrefix,
-        state: request.state,
-        codeChallenge: request.codeChallenge,
-      );
-    } catch (error) {
-      final failure = _webSignInFailureFrom(error);
-      if (failure == null) rethrow;
-      throw OpenWebUiWebSignInException(failure);
-    } finally {
-      api.dispose();
     }
-    _webSignIns[this] = request;
-    DebugLogger.auth('web-sign-in-started', scope: 'auth/session');
-    return (
-      approvalUrl: openWebUiApprovalUrl(
-        config.url,
-        request.sessionId!,
-        provider: provider,
-      ),
-      callbackPrefix: request.callbackPrefix,
-    );
-  }
 
-  /// Ends the web sign-in waiting, if any: a later callback is ignored.
-  void cancelOpenWebUiWebSignIn() => _webSignIns[this] = null;
-
-  /// Finishes the web sign-in waiting with [callbackUrl], the navigation a
-  /// web view caught: the code it carries is exchanged for a session this
-  /// app renews, which signs the account in. Once only: the request ends
-  /// here whatever the outcome. Throws [OpenWebUiWebSignInException].
-  Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) async {
-    final request = _webSignIns[this];
-    _webSignIns[this] = null;
-    final sessionId = request?.sessionId;
-    if (request == null || sessionId == null || request.expired) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.expired,
-      );
-    }
-    final code = request.codeFrom(callbackUrl);
-    // Another account in use, or another sign-in finished meanwhile: this
-    // one is no longer what was asked for.
-    final now = _current.hasValidToken ? _current.token : null;
-    if (PreferencesStore.getString(PreferenceKeys.activeServerId) !=
-            request.accountId ||
-        (now != null && !sameOpenWebUiSession(now, request.startedWithToken))) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.superseded,
-      );
-    }
-    final api = _ref.read(apiServiceProvider);
-    if (api == null || api.serverConfig.id != request.accountId) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.superseded,
-      );
-    }
-    final Map<String, dynamic> answer;
     try {
-      answer = await api.exchangeWebSignIn(
-        sessionId: sessionId,
-        code: code,
-        codeVerifier: request.verifier,
-        redirectUri: request.callbackPrefix,
-      );
-    } catch (error) {
-      final failure = _webSignInFailureFrom(error);
-      if (failure == null) rethrow;
-      throw OpenWebUiWebSignInException(failure);
-    }
-    final renewal = openWebUiRenewalFrom(answer);
-    if (renewal == null) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.refused,
-      );
-    }
-    final attemptRevision = _beginAuthAttempt(replacing: true);
-    // The token it replaces is kept from renewal until it finishes.
-    try {
-      _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
       final storage = _ref.read(optimizedStorageServiceProvider);
-      final user = await _validateIssuedToken(api, renewal.token);
-      if (user.id != renewal.session.userId) {
-        _resolveAbortedAuthAttempt(attemptRevision);
+      final id = accountId ?? await storage.getEffectiveActiveServerId();
+      final configs = await storage.getServerConfigsStrict();
+      stillOwned();
+      final config = configs.where((c) => c.id == id).firstOrNull;
+      if (config == null) {
         throw const OpenWebUiWebSignInException(
           OpenWebUiWebSignInFailure.superseded,
         );
       }
+      request.server = config;
+      // The server's version first: what it says now, else what the app
+      // kept for it. One from before 0.14.2 has no web sign-in to ask for.
+      await _noteKeptServerVersion(config);
+      stillOwned();
+      final api = _ref.read(savedCredentialAuthApiFactoryProvider)(
+        serverConfig: config,
+        workerManager: _ref.read(workerManagerProvider),
+      );
+      try {
+        await api.verifyAndGetConfig();
+        stillOwned();
+        if (OpenWebUiServerVersions.beforeSessions(config.url)) {
+          throw const OpenWebUiWebSignInException(
+            OpenWebUiWebSignInFailure.unsupported,
+          );
+        }
+        final sessionId = await api.requestWebSignIn(
+          name: _ref.read(openWebUiSessionNameProvider),
+          redirectUri: request.callbackPrefix,
+          state: request.state,
+          codeChallenge: request.codeChallenge,
+        );
+        stillOwned();
+        request.sessionId = sessionId;
+      } catch (error) {
+        if (error is OpenWebUiWebSignInException) rethrow;
+        final failure = _webSignInFailureFrom(error);
+        if (failure == null) rethrow;
+        throw OpenWebUiWebSignInException(failure);
+      } finally {
+        api.dispose();
+      }
+      DebugLogger.auth('web-sign-in-started', scope: 'auth/session');
+      return (
+        approvalUrl: openWebUiApprovalUrl(
+          config.url,
+          request.sessionId!,
+          provider: provider,
+        ),
+        callbackPrefix: request.callbackPrefix,
+      );
+    } catch (_) {
+      if (identical(_webSignIns[this], request)) _webSignIns[this] = null;
+      rethrow;
+    }
+  }
+
+  /// Ends the web sign-in waiting, if any, when it is the one waiting for
+  /// [callbackPrefix] (any when null): a later callback is ignored. A window
+  /// closed late never ends the sign-in begun after it.
+  void cancelOpenWebUiWebSignIn({String? callbackPrefix}) {
+    final request = _webSignIns[this];
+    if (callbackPrefix == null || request?.callbackPrefix == callbackPrefix) {
+      _webSignIns[this] = null;
+    }
+  }
+
+  /// Finishes the web sign-in waiting with [callbackUrl], the navigation a
+  /// web view caught: the code it carries is exchanged for a session this
+  /// app renews, which signs the account in. Once only: the request ends
+  /// here whatever the outcome, but a callback to another address (an
+  /// older window's) leaves it waiting. Throws
+  /// [OpenWebUiWebSignInException].
+  Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) async {
+    final request = _webSignIns[this];
+    final sessionId = request?.sessionId;
+    final begunOn = request?.server;
+    if (request == null || sessionId == null || begunOn == null) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.expired,
+      );
+    }
+    if (classifyWebSignInNavigation(
+          callbackUrl,
+          callbackPrefix: request.callbackPrefix,
+        ) !=
+        WebSignInNavigation.callback) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.unexpectedAnswer,
+      );
+    }
+    _webSignIns[this] = null;
+    final code = request.codeFrom(callbackUrl);
+    if (request.expired) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.expired,
+      );
+    }
+    if (request.ended) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.superseded,
+      );
+    }
+    // Another account in use, or another sign-in finished meanwhile: this
+    // one is no longer what was asked for. Storage says which account is in
+    // use, below.
+    final now = _current.hasValidToken ? _current.token : null;
+    final api = _ref.read(apiServiceProvider);
+    if ((now != null && !sameOpenWebUiSession(now, request.startedWithToken)) ||
+        api == null ||
+        api.serverConfig.id != begunOn.id) {
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.superseded,
+      );
+    }
+    // Owned from here, before anything is awaited: a sign-in, a sign-out or
+    // the wipe begun meanwhile supersedes it, and the token it replaces is
+    // kept from renewal until it finishes.
+    final attemptRevision = _beginAuthAttempt(replacing: true);
+    Never superseded() {
+      _resolveAbortedAuthAttempt(attemptRevision);
+      throw const OpenWebUiWebSignInException(
+        OpenWebUiWebSignInFailure.superseded,
+      );
+    }
+
+    try {
+      final storage = _ref.read(optimizedStorageServiceProvider);
+      // The code and verifier go only to the server the request was made
+      // to: the account, still the one in use, must still be stored with
+      // the server it was begun against, and the client the one it is
+      // reached through.
+      final stillBegunOn = await storage.captureServerSessionOwnership(
+        validatedConfig: begunOn,
+        requireActive: true,
+      );
+      final clientOn = await storage.captureServerSessionOwnership(
+        validatedConfig: api.serverConfig,
+        requireActive: true,
+      );
+      if (stillBegunOn == null ||
+          clientOn == null ||
+          _authAttemptSuperseded(attemptRevision)) {
+        superseded();
+      }
+      final Map<String, dynamic> answer;
+      try {
+        answer = await api.exchangeWebSignIn(
+          sessionId: sessionId,
+          code: code,
+          codeVerifier: request.verifier,
+          redirectUri: request.callbackPrefix,
+        );
+      } catch (error) {
+        _resolveAbortedAuthAttempt(attemptRevision);
+        final failure = _webSignInFailureFrom(error);
+        if (failure == null) rethrow;
+        throw OpenWebUiWebSignInException(failure);
+      }
+      if (_authAttemptSuperseded(attemptRevision)) superseded();
+      final renewal = openWebUiRenewalFrom(answer);
+      if (renewal == null) {
+        _resolveAbortedAuthAttempt(attemptRevision);
+        throw const OpenWebUiWebSignInException(
+          OpenWebUiWebSignInFailure.refused,
+        );
+      }
+      _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
+      final user = await _validateIssuedToken(api, renewal.token);
+      if (user.id != renewal.session.userId) superseded();
       final ownership = await _captureLoginServerOwnership(
         storage,
         api,
@@ -447,6 +517,23 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _endReplacing(attemptRevision);
     }
   }
+
+  /// Starts an account boundary: auth tokenless and loading, the storage
+  /// barrier told, before anything durable changes. A web sign-in waiting
+  /// ends with it.
+  int _enterAccountBoundary() {
+    final attemptRevision = _beginAuthAttempt();
+    _endPendingWebSignIn();
+    _lastTransactionalSessionRevision = null;
+    _cacheManager.clearAuthCache();
+    _publishTokenlessAuthRejection(status: AuthStatus.loading, isLoading: true);
+    _accountStorageIsolation.beginAccountSwitch();
+    return attemptRevision;
+  }
+
+  /// Ends the web sign-in waiting, if any, for an operation that replaces
+  /// or ends what it would sign in to: its callback is then refused.
+  void _endPendingWebSignIn() => _webSignIns[this]?.ended = true;
 
   /// The saved password of the account in use when the server refused
   /// [token], which names no session, because it now runs Open WebUI 0.14.2

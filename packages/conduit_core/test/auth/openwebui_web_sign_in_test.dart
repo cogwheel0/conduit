@@ -30,7 +30,6 @@ void main() {
   group('a sign-in request', () {
     OpenWebUiWebSignInRequest start({Set<int> taken = const {}, int? seed}) =>
         OpenWebUiWebSignInRequest.start(
-          accountId: 'a',
           startedWithToken: null,
           takenPorts: taken,
           random: seed == null ? null : Random(seed),
@@ -90,10 +89,7 @@ void main() {
   });
 
   group('the code a callback carries', () {
-    final request = OpenWebUiWebSignInRequest.start(
-      accountId: 'a',
-      startedWithToken: null,
-    );
+    final request = OpenWebUiWebSignInRequest.start(startedWithToken: null);
     final prefix = request.callbackPrefix;
     final state = request.state;
     final cases = <(String, String, String?)>[
@@ -134,6 +130,16 @@ void main() {
       (
         'an error from the server',
         '$prefix/?error=access_denied&state=$state',
+        null,
+      ),
+      (
+        'a code whose escapes are no UTF-8',
+        '$prefix/?code=%FF&state=$state',
+        null,
+      ),
+      (
+        'a parameter name that is no UTF-8',
+        '$prefix/?code=c1&state=$state&%E0%A4=x',
         null,
       ),
     ];

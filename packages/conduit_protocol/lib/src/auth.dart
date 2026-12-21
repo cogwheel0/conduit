@@ -182,14 +182,21 @@ abstract class WebSignInStarted with _$WebSignInStarted {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Never logged.
+/// caught, exactly as it was. Its code and state are secret: no description
+/// of it prints them.
 @freezed
+@redactedOutsideDart
 abstract class WebSignInCallback with _$WebSignInCallback {
+  const WebSignInCallback._();
+
   const factory WebSignInCallback({required String callbackUrl}) =
       _WebSignInCallback;
 
   factory WebSignInCallback.fromJson(Map<String, dynamic> json) =>
       _$WebSignInCallbackFromJson(json);
+
+  @override
+  String toString() => 'WebSignInCallback(<redacted>)';
 }
 
 /// Reply to `auth.hasSavedCredentials`.

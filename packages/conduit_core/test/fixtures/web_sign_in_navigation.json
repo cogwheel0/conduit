@@ -40,6 +40,13 @@
     {"case": "a server on plain http", "url": "http://chat.example:8080/auth", "expected": "allow"},
     {"case": "a server on a private address", "url": "http://192.168.1.20:3000/auth", "expected": "allow"},
     {"case": "a name that only starts like loopback", "url": "https://127.0.0.1.example/", "expected": "allow"},
-    {"case": "a name that only contains localhost", "url": "https://localhost.example/", "expected": "allow"}
+    {"case": "a name that only contains localhost", "url": "https://localhost.example/", "expected": "allow"},
+    {"case": "an international name as a web view hands it on", "url": "https://xn--bcher-kva.example/", "expected": "allow"},
+    {"case": "a host whose escapes are no UTF-8", "url": "http://%FF%FE.example/", "expected": "block"},
+    {"case": "loopback written with ideographic full stops", "url": "http://127。0。0。1:50124/", "expected": "block"},
+    {"case": "loopback with its full stops escaped", "url": "http://127%E3%80%820%E3%80%820%E3%80%821/", "expected": "block"},
+    {"case": "localhost with an ideographic full stop", "url": "http://localhost。/", "expected": "block"},
+    {"case": "loopback in fullwidth digits", "url": "http://１２７.0.0.1/", "expected": "block"},
+    {"case": "any host that is not ASCII", "url": "https://bücher.example/", "expected": "block"}
   ]
 }

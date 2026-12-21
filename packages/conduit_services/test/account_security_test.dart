@@ -564,7 +564,7 @@ void main() {
     test('codes, or the notice, end in the same step another account comes '
         'into use and never come back, whether or not anything was read '
         'there; a Continue in that gap finds no step; Continue, or a sign-in '
-        'beginning, ends them too', () async {
+        'beginning (a web sign-in too), ends them too', () async {
       Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
@@ -612,6 +612,15 @@ void main() {
       );
       check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
       await auth.twoStepCancel();
+      check((await auth.status()).twoStep).isNull();
+
+      await generate({'recovery_codes': made});
+      check((await auth.status()).twoStep?.stage).isNotNull();
+      try {
+        await auth.beginWebSignIn(const WebSignInStart());
+      } on RpcError {
+        // Whether the server has one to give or not: the codes are gone.
+      }
       check((await auth.status()).twoStep).isNull();
     });
 

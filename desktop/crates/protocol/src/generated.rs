@@ -2382,11 +2382,18 @@ pub struct WebSignInStarted {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Never logged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// caught, exactly as it was. Its code and state are secret: no description
+/// of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInCallback {
     pub callback_url: String,
+}
+
+impl std::fmt::Debug for WebSignInCallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebSignInCallback(<redacted>)")
+    }
 }
 
 /// Reply to `auth.hasSavedCredentials`.

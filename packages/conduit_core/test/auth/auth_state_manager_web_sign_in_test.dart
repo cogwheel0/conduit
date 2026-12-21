@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -55,6 +56,8 @@ void main() {
 
   Iterable<String> exchanges() =>
       server.requests.where((r) => r == 'POST /api/v1/auths/sessions/exchange');
+
+  String requestOf(Uri approvalUrl) => approvalUrl.pathSegments.last;
 
   Future<void> failsWith(
     Future<Object?> attempt,
@@ -198,7 +201,8 @@ void main() {
   });
 
   test('a sign-in cancelled, or begun again, takes no callback of the one '
-      'before', () async {
+      'before; the older window\'s callback, or its close, ends nothing of '
+      'the newer one', () async {
     final process = await started();
     await process.auth.beginOpenWebUiWebSignIn();
     final cancelled = server.approve(server.webSignIns.keys.single, email);
@@ -208,16 +212,33 @@ void main() {
       OpenWebUiWebSignInFailure.expired,
     );
 
-    await process.auth.beginOpenWebUiWebSignIn();
-    final first = server.approve(server.webSignIns.keys.last, email);
-    await process.auth.beginOpenWebUiWebSignIn();
+    final older = await process.auth.beginOpenWebUiWebSignIn();
+    final first = server.approve(requestOf(older.approvalUrl), email);
+    final newer = await process.auth.beginOpenWebUiWebSignIn();
     await failsWith(
       process.auth.completeOpenWebUiWebSignIn(first),
       OpenWebUiWebSignInFailure.unexpectedAnswer,
     );
-
+    process.auth.cancelOpenWebUiWebSignIn(callbackPrefix: older.callbackPrefix);
     check(exchanges()).isEmpty();
     check(process.current.token).isNull();
+
+    final second = server.approve(requestOf(newer.approvalUrl), email);
+    check(await process.auth.completeOpenWebUiWebSignIn(second)).isTrue();
+    check(exchanges()).length.equals(1);
+  });
+
+  test('an account in use because it is the only one stored, with no '
+      'choice saved, signs in', () async {
+    await device.storage.saveServerConfigs([account]);
+    final process = await device.start(openWebUi: server);
+    await PreferencesStore.remove(PreferenceKeys.activeServerId);
+    check(await device.storage.getEffectiveActiveServerId()).equals(account.id);
+
+    final begun = await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(requestOf(begun.approvalUrl), email);
+    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
+    check(process.current.token).isNotNull();
   });
 
   test('a code the server refuses (spent, or not this request\'s) signs '
@@ -269,6 +290,148 @@ void main() {
     check(exchanges()).isEmpty();
     check(process.current.token).equals(signedIn);
   });
+
+  test('another account taken into use and left again while the window '
+      'waited: the sign-in ended with the switch, and the server is not '
+      'asked', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(server.webSignIns.keys.single, email);
+    await process.auth.switchToAccount(other.id);
+    await process.auth.switchToAccount(account.id);
+
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(callback),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(exchanges()).isEmpty();
+    check(process.current.token).isNull();
+  });
+
+  test('the app checking its sign-in while the window waits (on resume) '
+      'ends nothing: the callback still signs in', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(server.webSignIns.keys.single, email);
+    await process.auth.refresh();
+
+    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
+    check(exchanges()).length.equals(1);
+  });
+
+  test('a sign-in cancelled while its request is being made does not come '
+      'back when the server answers', () async {
+    final process = await started();
+    server
+      ..holdWebSignInRequests = Completer<void>()
+      ..webSignInRequestAsked = Completer<void>();
+    final beginning = process.auth.beginOpenWebUiWebSignIn();
+    await server.webSignInRequestAsked.future;
+    process.auth.cancelOpenWebUiWebSignIn();
+    server.holdWebSignInRequests!.complete();
+
+    await failsWith(beginning, OpenWebUiWebSignInFailure.expired);
+    final callback = server.approve(server.webSignIns.keys.single, email);
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(callback),
+      OpenWebUiWebSignInFailure.expired,
+    );
+    check(exchanges()).isEmpty();
+  });
+
+  test('a slower sign-in begun first does not replace the one begun after '
+      'it', () async {
+    final process = await started();
+    final held = Completer<void>();
+    server
+      ..holdWebSignInRequests = held
+      ..webSignInRequestAsked = Completer<void>();
+    final first = process.auth.beginOpenWebUiWebSignIn();
+    await server.webSignInRequestAsked.future;
+    server.holdWebSignInRequests = null;
+    final second = await process.auth.beginOpenWebUiWebSignIn();
+    held.complete();
+
+    await failsWith(first, OpenWebUiWebSignInFailure.expired);
+    final callback = server.approve(requestOf(second.approvalUrl), email);
+    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
+    check(exchanges()).length.equals(1);
+  });
+
+  for (final wipe in [false, true]) {
+    test(
+      '${wipe ? 'wiping the app\'s data' : 'signing out'} while the '
+      'window waits ends the sign-in: its callback signs nobody back in',
+      () async {
+        final process = await started();
+        check(await process.auth.login(email, 'invented-password-a')).isTrue();
+        await process.auth.beginOpenWebUiWebSignIn();
+        final callback = server.approve(server.webSignIns.keys.single, email);
+        if (wipe) {
+          await process.auth.logoutAndClearAppData(
+            keepServerDetails: true,
+            beforeClear: () async {},
+          );
+        } else {
+          await process.auth.logout();
+        }
+
+        await failsWith(
+          process.auth.completeOpenWebUiWebSignIn(callback),
+          OpenWebUiWebSignInFailure.superseded,
+        );
+        check(exchanges()).isEmpty();
+        check(process.current.token).isNull();
+      },
+    );
+  }
+
+  test('an account whose address was changed while the window waited: the '
+      'code and verifier go nowhere, the new address included', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(server.webSignIns.keys.single, email);
+    await device.storage.saveServerConfigs([
+      const ServerConfig(id: 'a', name: 'A', url: 'https://moved.example'),
+      other,
+    ]);
+    process.container.invalidate(serverConfigsProvider);
+    await process.container.read(activeServerProvider.future);
+
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(callback),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(server.exchangeHosts).isEmpty();
+    check(process.current.token).isNull();
+  });
+
+  for (final signOut in [false, true]) {
+    test('${signOut ? 'a sign-out' : 'another sign-in'} finishing while the '
+        'code is being exchanged keeps what it left: the exchange that lands '
+        'after commits nothing', () async {
+      final process = await started();
+      await process.auth.beginOpenWebUiWebSignIn();
+      final callback = server.approve(server.webSignIns.keys.single, email);
+      server
+        ..holdExchanges = Completer<void>()
+        ..exchangeAsked = Completer<void>();
+      final completing = process.auth
+          .completeOpenWebUiWebSignIn(callback)
+          .then((committed) => committed, onError: (Object _) => false);
+      await server.exchangeAsked.future;
+      if (signOut) {
+        await process.auth.logout();
+      } else {
+        check(await process.auth.login(email, 'invented-password-a')).isTrue();
+      }
+      final left = process.current.token;
+      server.holdExchanges!.complete();
+
+      check(await completing).isFalse();
+      check(process.current.token).equals(left);
+    });
+  }
 
   test('a server that lets no app keep a session, or has no web sign-in '
       'for apps (0.14.1), says so before any window opens', () async {

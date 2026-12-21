@@ -402,6 +402,7 @@ void main() {
       ConduitErrorCodes.signInDisabled,
       const {'reason': 'openWebUiAppSessionsDisabled'},
     ),
+    (openWebUiSignInTooOldMessage, ConduitErrorCodes.signInTooOld, const {}),
   ]) {
     test('a credential error "$error" is told as $code', () async {
       manager.built = AuthState(

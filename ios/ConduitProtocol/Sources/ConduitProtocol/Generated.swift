@@ -5323,8 +5323,12 @@ public struct WebSignInStarted: Codable, Equatable, Sendable {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Never logged.
-public struct WebSignInCallback: Codable, Equatable, Sendable {
+/// caught, exactly as it was. Its code and state are secret: no description
+/// of it prints them.
+public struct WebSignInCallback: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "WebSignInCallback(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var callbackUrl: String
 
   public init(

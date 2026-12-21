@@ -118,6 +118,18 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// and has none (403 `reauthentication_required`).
   var signInTooOld = false;
 
+  /// While set, a web sign-in request (`/sessions/requests`) waits for it;
+  /// [webSignInRequestAsked] completes when one does (replace it for the
+  /// next).
+  Completer<void>? holdWebSignInRequests;
+  var webSignInRequestAsked = Completer<void>();
+
+  /// While set, an exchange waits for it; [exchangeAsked] completes when one
+  /// does. [exchangeHosts]: the server each exchange was sent to.
+  Completer<void>? holdExchanges;
+  var exchangeAsked = Completer<void>();
+  final exchangeHosts = <String>[];
+
   /// Web sign-in requests, by id, as `/sessions/requests` took them.
   final webSignIns = <String, Map<String, dynamic>>{};
 
@@ -182,6 +194,13 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
     }
     if (path == '/api/v1/auths/sessions/requests') {
       webSignInCookies.add(options.headers['Cookie'] as String?);
+      if (!webSignInRequestAsked.isCompleted) webSignInRequestAsked.complete();
+      await holdWebSignInRequests?.future;
+    }
+    if (path == '/api/v1/auths/sessions/exchange') {
+      exchangeHosts.add(options.uri.host);
+      if (!exchangeAsked.isCompleted) exchangeAsked.complete();
+      await holdExchanges?.future;
     }
     if (path == '/api/v1/auths/signin' || path == '/api/v1/auths/ldap') {
       signInCookies.add(options.headers['Cookie'] as String?);

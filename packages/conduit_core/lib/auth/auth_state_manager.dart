@@ -429,6 +429,7 @@ class AuthStateManager extends _$AuthStateManager {
   int _beginAuthAttempt({bool keepTwoStep = false, bool replacing = false}) {
     // Any newer attempt, a sign-out included, ends a pending second step.
     if (!keepTwoStep) _dropPendingTwoStep();
+    if (replacing) _endPendingWebSignIn();
     _authAttemptSafetyEpoch = _sessionSafetyEpoch;
     final revision = ++_authAttemptRevision;
     _replacingAttempt = replacing ? revision : null;
@@ -2376,17 +2377,6 @@ class AuthStateManager extends _$AuthStateManager {
     }
     await _sweepSessionRequests();
     ref.read(openWebUiAccountSummariesProvider.notifier).reload();
-  }
-
-  /// Starts an account boundary: auth tokenless and loading, the storage
-  /// barrier told, before anything durable changes.
-  int _enterAccountBoundary() {
-    final attemptRevision = _beginAuthAttempt();
-    _lastTransactionalSessionRevision = null;
-    _cacheManager.clearAuthCache();
-    _publishTokenlessAuthRejection(status: AuthStatus.loading, isLoading: true);
-    _accountStorageIsolation.beginAccountSwitch();
-    return attemptRevision;
   }
 
   /// The storage barrier for account changes. It follows this notifier, so

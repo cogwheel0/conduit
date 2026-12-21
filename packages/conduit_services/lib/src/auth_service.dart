@@ -783,6 +783,7 @@ final class AuthService {
   /// its state and PKCE verifier; the window gets the page to show and the
   /// callback to catch.
   Future<WebSignInStarted> beginWebSignIn(WebSignInStart params) async {
+    _settingsCodes = null;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: params.account,
@@ -999,7 +1000,8 @@ final class AuthService {
       final failure
           when failure == SignInFailure.browserSignInSessionExpired ||
               failure == SignInFailure.openWebUiSessionEnded ||
-              failure == SignInFailure.openWebUiAppSessionsDisabled =>
+              failure == SignInFailure.openWebUiAppSessionsDisabled ||
+              failure == SignInFailure.openWebUiSignInTooOld =>
         _signInFailureCode(failure),
       _ => ConduitErrorCodes.invalidCredentials,
     },
