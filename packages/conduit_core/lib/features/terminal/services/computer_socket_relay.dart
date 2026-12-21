@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/computer_models.dart';
+import 'computer_auth_frame.dart';
 
 /// Keeps sign-in proxy cookies out of the platform WebView's cookie store,
 /// and the account's token out of the viewer: a desktop socket's auth
@@ -286,21 +287,13 @@ final class ComputerSocketRelay {
 
   /// Whether Open WebUI could read [message] as an auth message: a text
   /// frame holding an object whose `type` is `auth` (binary frames never
-  /// are). One with neither an escape nor a literal `"auth"` cannot be;
-  /// any other is decoded, and one Dart's JSON refuses but Python's may
-  /// take (`NaN`) counts as auth, as the viewer never sends one.
-  static bool _isAuth(Object? message) {
-    if (message is! String ||
-        (!message.contains('"auth"') && !message.contains(r'\'))) {
-      return false;
-    }
-    try {
-      final decoded = jsonDecode(message);
-      return decoded is Map && decoded['type'] == 'auth';
-    } on FormatException {
-      return true;
-    }
-  }
+  /// are). One with neither an escape nor a literal `"auth"` cannot be; any
+  /// other is scanned, never decoded, and one Dart's JSON refuses but
+  /// Python's may take (`NaN`) counts as auth, as the viewer never sends one.
+  static bool _isAuth(Object? message) =>
+      message is String &&
+      (message.contains('"auth"') || message.contains(r'\')) &&
+      readsAsAuthFrame(message);
 
   /// Releases this viewer’s listener, sockets and pending native connections.
   ///

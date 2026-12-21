@@ -166,12 +166,14 @@ void main() {
         expect(patches('stored-2').last['unread'], isTrue);
         expect(marked.sessions.first.unread, isTrue);
 
+        // Moved to the archive, it goes where its time puts it there; with
+        // none (these rows carry none), last.
         final archived = await hermes.update(
           const HermesSessionUpdate(id: 'stored-3', archived: true),
         );
         expect(halves(archived), [
           ['stored-2', 'stored-1', 'stored-4'],
-          ['stored-3', 'stored-6'],
+          ['stored-6', 'stored-3'],
         ]);
 
         final hidden = await hermes.update(
@@ -179,13 +181,13 @@ void main() {
         );
         expect(halves(hidden), [
           ['stored-2', 'stored-1'],
-          ['stored-3', 'stored-6'],
+          ['stored-6', 'stored-3'],
         ]);
 
         final deleted = await hermes.delete('stored-1');
         expect(halves(deleted), [
           ['stored-2'],
-          ['stored-3', 'stored-6'],
+          ['stored-6', 'stored-3'],
         ]);
         expect(deleted.sessions.single.unread, isTrue);
 
@@ -451,6 +453,258 @@ void main() {
       );
 
       expect(ids(pinned.sessions), ['stored-1', 'stored-7']);
+    });
+
+    /// Ordering: a list read has its conversations, read while a session
+    /// was hidden (or while its hide was landing, the hide's own read still
+    /// out), when the session is shown again and the show's own read lists
+    /// it. The older read, answering last,
+    /// still lists it in the gateway's order, newest first, and so do the
+    /// lists a later change answers with when its read fails.
+    for (final hideLanding in [false, true]) {
+      test('a list read begun while a session was hidden'
+          '${hideLanding ? ' (its hide still landing)' : ''} keeps it listed, '
+          "in its place, once it is shown again and the show's own read is "
+          'done', () async {
+        const ferry = {
+          'id': 'stored-1',
+          'title': 'Ferry times',
+          'last_active': 1796450000,
+        };
+        const buoy = {
+          'id': 'stored-7',
+          'title': 'Buoy colours',
+          'last_active': 1796460000,
+        };
+        listing([buoy, ferry]);
+        final (_, hermes) = await listedOnce(phone: false);
+        var older = true;
+        gateway.rest['GET /api/sessions'] = (uri, _) => (
+          200,
+          {
+            'sessions': [
+              if (uri.queryParameters['archived'] != 'only') ...[
+                if (!older) buoy,
+                ferry,
+              ],
+            ],
+          },
+        );
+
+        /// [key]'s next request, held until released.
+        ({
+          bool Function(Object? body) matches,
+          Completer<void> arrived,
+          Completer<void> release,
+        })
+        held(String key) {
+          final hold = gateway.holds[key] = (
+            matches: (_) => true,
+            arrived: Completer<void>(),
+            release: Completer<void>(),
+          );
+          addTearDown(() {
+            if (!hold.release.isCompleted) hold.release.complete();
+          });
+          return hold;
+        }
+
+        final hideHeld = hideLanding
+            ? held('PATCH /api/sessions/stored-7')
+            : null;
+        final hiding = hermes.update(
+          const HermesSessionUpdate(id: 'stored-7', hidden: true),
+        );
+        if (hideHeld == null) {
+          await hiding;
+        } else {
+          await hideHeld.arrived.future;
+        }
+        final hold = held('GET /api/sessions?archived=only');
+        final reading = hermes.sessions();
+        await hold.arrived.future;
+        // A hide still landing: once it lands, its own read asks the
+        // archived page again for both reads, and that is out when the
+        // session is shown again.
+        final again = hideHeld == null
+            ? null
+            : held('GET /api/sessions?archived=only');
+        hideHeld?.release.complete();
+        await again?.arrived.future;
+        older = false;
+
+        final shown = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-7', hidden: false),
+        );
+        await hiding;
+        hold.release.complete();
+        again?.release.complete();
+        final listed = await reading;
+        listFails();
+        final renamed = await hermes.rename(
+          const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+        );
+
+        expect(ids(shown.sessions), ['stored-7', 'stored-1']);
+        expect(ids(listed.sessions), ['stored-7', 'stored-1']);
+        expect(ids(renamed.sessions), ['stored-7', 'stored-1']);
+      });
+    }
+
+    /// Ordering, as a table: a list read is out while chats are hidden,
+    /// shown again or moved between the lists, and reads after it fail, so
+    /// it is the last to answer. Its answer, and the lists each later change
+    /// falls back on, hold every chat in its list as the gateway has it now,
+    /// most recently active first.
+    group('the last read to answer and the fallback after it', () {
+      // Seconds; the chats shown again are `stored-7` (11:00) and
+      // `stored-8` (11:30).
+      const times = {
+        'stored-1': 1796443200, // 09:00
+        'stored-2': 1796446800, // 10:00
+        'stored-7': 1796450400, // 11:00
+        'stored-8': 1796452200, // 11:30
+        'stored-3': 1796454000, // 12:00
+        'stored-4': 1796457600, // 13:00
+      };
+      HermesSessionUpdate hide(String id) =>
+          HermesSessionUpdate(id: id, hidden: true);
+      HermesSessionUpdate show(String id) =>
+          HermesSessionUpdate(id: id, hidden: false);
+      HermesSessionUpdate move(String id, bool archived) =>
+          HermesSessionUpdate(id: id, archived: archived);
+      // Each: what is done before the read, while it is out, and after it
+      // answers; [inArchive] starts the shown chats in the archive.
+      final sequences =
+          <
+            (
+              String,
+              List<HermesSessionUpdate> Function(bool inArchive),
+              List<HermesSessionUpdate> Function(bool inArchive),
+              List<HermesSessionUpdate> Function(bool inArchive),
+            )
+          >[
+            (
+              'shown again',
+              (_) => [hide('stored-7')],
+              (_) => [show('stored-7')],
+              (_) => [],
+            ),
+            (
+              'shown again, then moved to the other list',
+              (_) => [hide('stored-7')],
+              (_) => [show('stored-7')],
+              (inArchive) => [move('stored-7', !inArchive)],
+            ),
+            (
+              'moved to the other list while hidden, then shown again',
+              (_) => [hide('stored-7')],
+              (inArchive) => [move('stored-7', !inArchive), show('stored-7')],
+              (_) => [],
+            ),
+            (
+              'two shown again, the newer first',
+              (_) => [hide('stored-7'), hide('stored-8')],
+              (_) => [show('stored-8'), show('stored-7')],
+              (_) => [],
+            ),
+          ];
+      for (final (name, before, during, after) in sequences) {
+        for (final inArchive in [false, true]) {
+          test('$name${inArchive ? ', from the archive' : ''}', () async {
+            // The gateway's state: each chat's flags.
+            final archived = {
+              'stored-1': false,
+              'stored-3': false,
+              'stored-2': true,
+              'stored-4': true,
+              'stored-7': inArchive,
+              'stored-8': inArchive,
+            };
+            final hidden = <String>{};
+            var conversationsFail = false;
+            Map<String, Object?> row(String id) => {
+              'id': id,
+              'title': 'Chat $id',
+              'last_active': times[id],
+              if (archived[id]!) 'archived': true,
+            };
+            gateway.rest['GET /api/sessions'] = (uri, _) {
+              final inArchived = uri.queryParameters['archived'] == 'only';
+              if (!inArchived && conversationsFail) {
+                return (503, {'detail': 'Gateway away'});
+              }
+              final ids = [
+                for (final id in times.keys)
+                  if (archived[id] == inArchived && !hidden.contains(id)) id,
+              ]..sort((a, b) => times[b]!.compareTo(times[a]!));
+              return (
+                200,
+                {
+                  'sessions': [for (final id in ids) row(id)],
+                },
+              );
+            };
+            for (final id in times.keys) {
+              gateway.rest['PATCH /api/sessions/$id'] = (_, body) {
+                final sent = body as Map;
+                if (sent['hidden'] case final bool h) {
+                  h ? hidden.add(id) : hidden.remove(id);
+                }
+                if (sent['archived'] case final bool a) archived[id] = a;
+                return (200, <String, Object?>{});
+              };
+              gateway.rest['GET /api/sessions/$id'] = (_, _) =>
+                  (200, {...row(id), if (hidden.contains(id)) 'hidden': true});
+            }
+            // Each list as the gateway has it now, newest first.
+            List<List<String>> now() => [
+              for (final inArchived in [false, true])
+                [
+                  for (final id in times.keys)
+                    if (archived[id] == inArchived && !hidden.contains(id)) id,
+                ]..sort((a, b) => times[b]!.compareTo(times[a]!)),
+            ];
+            List<List<String>> shown(HermesSessions answer) => [
+              ids(answer.sessions).toList(),
+              ids(answer.archived).toList(),
+            ];
+
+            final (_, hermes) = await listedOnce(phone: false);
+            for (final change in before(inArchive)) {
+              await hermes.update(change);
+            }
+            final hold = gateway.holds['GET /api/sessions?archived=only'] = (
+              matches: (_) => true,
+              arrived: Completer<void>(),
+              release: Completer<void>(),
+            );
+            addTearDown(() {
+              if (!hold.release.isCompleted) hold.release.complete();
+            });
+            final reading = hermes.sessions();
+            await hold.arrived.future;
+            conversationsFail = true;
+            // The first change's own read takes the held one along: it
+            // answers with the lists as that change left them.
+            List<List<String>>? read;
+            for (final change in during(inArchive)) {
+              final answer = await hermes.update(change);
+              read ??= now();
+              expect(shown(answer), now());
+            }
+            hold.release.complete();
+            expect(shown(await reading), read, reason: 'the read');
+            for (final change in after(inArchive)) {
+              expect(shown(await hermes.update(change)), now());
+            }
+            final renamed = await hermes.rename(
+              const HermesRename(id: 'stored-1', title: 'Chat renamed'),
+            );
+            expect(shown(renamed), now(), reason: 'the fallback');
+          });
+        }
+      }
     });
 
     /// Ordering: a pin is out when the same session is deleted. The pin's
