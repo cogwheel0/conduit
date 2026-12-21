@@ -179,6 +179,18 @@ void main() {
     await accounts.switchTo(AccountRef(accountId: tokenAccount));
     await serverChecked();
     check((await auth.status()).notice).equals('pastedTokenRetired');
+
+    // Signed in again another way: the fact goes with that sign-in.
+    final signedIn = await auth.loginWithPassword(
+      const PasswordLogin(username: 'robin@example.com', password: 'pw'),
+    );
+    check(signedIn.isAuthenticated).isTrue();
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    for (var i = 0; i < 100; i++) {
+      if (!await storage.lastSignedInWithPastedToken(tokenAccount)) break;
+      await pumpEventQueue();
+    }
+    check(await storage.lastSignedInWithPastedToken(tokenAccount)).isFalse();
   });
 
   test('a pasted token the server stops taking while signed in: the retry '
