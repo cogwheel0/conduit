@@ -205,23 +205,44 @@ final class CalendarWire implements HttpClientAdapter {
   /// when the connection drops once the agenda has loaded.
   bool failLookups = false;
 
-  /// Holds those reads until completed.
+  /// Holds those reads until completed; completed with an error, it fails
+  /// them.
   Completer<void>? holdLookups;
 
-  /// How many of those reads were answered, failed ones included.
+  /// How many of those reads were answered, failed ones included, and who
+  /// waits for a count.
   int lookupsAnswered = 0;
 
-  /// Pumps until at least [count] of those reads were answered: a milestone
-  /// of the wire, not of what the page shows.
-  Future<void> pumpUntilLookups(WidgetTester tester, int count) async {
-    for (var i = 0; i < 40 && lookupsAnswered < count; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(
-      lookupsAnswered,
-      greaterThanOrEqualTo(count),
-      reason: 'occurrence reads answered',
-    );
+  /// How many of those reads reached the wire.
+  int lookupsAsked = 0;
+  final _lookupWaiters = <({int count, Completer<void> done})>[];
+
+  /// Completes once [count] of those reads were answered.
+  Future<void> lookupAnswered(int count) {
+    if (lookupsAnswered >= count) return Future.value();
+    final done = Completer<void>();
+    _lookupWaiters.add((count: count, done: done));
+    return done.future;
+  }
+
+  /// Runs the frame that starts a lookup and the fake time its answer
+  /// takes, then checks that exactly [count] were answered.
+  Future<void> answerLookups(WidgetTester tester, int count) async {
+    var answered = false;
+    unawaited(lookupAnswered(count).then((_) => answered = true));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(answered, isTrue, reason: 'occurrence reads answered');
+    expect(lookupsAnswered, count);
+  }
+
+  void _answerLookup() {
+    lookupsAnswered++;
+    _lookupWaiters.removeWhere((waiter) {
+      if (waiter.count > lookupsAnswered) return false;
+      waiter.done.complete();
+      return true;
+    });
   }
 
   /// Holds reads of an event's own record until completed.
@@ -302,11 +323,16 @@ final class CalendarWire implements HttpClientAdapter {
         return _json({'detail': 'Unavailable'}, 500);
       }
       if (lookup) {
+        lookupsAsked++;
         try {
-          await holdLookups?.future;
+          try {
+            await holdLookups?.future;
+          } catch (_) {
+            return _json({'detail': 'Unavailable'}, 500);
+          }
           if (failLookups) return _json({'detail': 'Unavailable'}, 500);
         } finally {
-          lookupsAnswered++;
+          _answerLookup();
         }
       }
       final ids = options.uri.queryParameters['calendar_ids']?.split(',');

@@ -410,23 +410,20 @@ void main() {
       );
       expect(find.byKey(const Key('calendar-event-title')), findsNothing);
 
-      await session.wire.pumpUntilLookups(tester, 1);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('calendar-event-title')), findsNothing);
-
       final failed = session.wire.lookupsAnswered;
       session.wire.failLookups = false;
       session.container.read(online.notifier).set(true);
-      await session.wire.pumpUntilLookups(tester, failed + 1);
+      await session.wire.answerLookups(tester, failed + 1);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
     });
 
-    testWidgets('the connection coming back while a tapped alert\'s event '
-        'is read, a read that then fails is tried again', (tester) async {
+    testWidgets('the connection dropping and coming back while a tapped '
+        'alert\'s event is read, a read that then fails is tried again', (
+      tester,
+    ) async {
       final online = NotifierProvider<_Online, bool>(_Online.new);
-      final hold = Completer<void>();
       final session = await pumpCalendar(
         tester,
         openEvent: (
@@ -434,15 +431,28 @@ void main() {
           startAtNs: 1791320967123456789,
           accountId: calendarTestServer.id,
         ),
-        configureWire: (wire) => wire.holdLookups = hold,
+        configureWire: (wire) => wire.failLookups = true,
         overrides: [isOnlineProvider.overrideWith((ref) => ref.watch(online))],
       );
-
+      // The agenda is in and the first reads failed: nothing is out.
+      final failed = session.wire.lookupsAnswered;
+      final hold = Completer<void>();
+      session.wire
+        ..failLookups = false
+        ..holdLookups = hold;
       session.container.read(online.notifier).set(true);
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.wire.lookupsAsked, failed + 1, reason: 'held at the wire');
+
+      // While that read is out, the connection drops and comes back.
+      for (final value in [false, true]) {
+        session.container.read(online.notifier).set(value);
+        await tester.pump();
+      }
       session.wire.holdLookups = null;
       hold.completeError(StateError('the connection dropped'));
-      await session.wire.pumpUntilLookups(tester, 2);
+      await session.wire.answerLookups(tester, failed + 2);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
@@ -460,7 +470,7 @@ void main() {
         configureWire: (wire) => wire.failAgenda = true,
         overrides: [isOnlineProvider.overrideWithValue(true)],
       );
-      await session.wire.pumpUntilLookups(tester, 1);
+      await session.wire.answerLookups(tester, 1);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
