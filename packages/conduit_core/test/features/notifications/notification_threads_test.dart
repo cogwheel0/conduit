@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -7,6 +9,8 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show markAllConversationsRead;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
@@ -18,13 +22,17 @@ import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -340,9 +348,68 @@ void main() {
       check(await markConversationRead(container, id)).isTrue();
       check(port.cleared).isEmpty();
 
-      check(await markConversationRead(container, id, explicit: true)).isTrue();
+      // Another account settles while the read is stored: the clear stays
+      // in the account it was made for.
+      chats.storing = Completer<void>();
+      final marking = markConversationRead(container, id, explicit: true);
+      (container.read(settledActiveAccountIdProvider.notifier) as _Account)
+          .settle('acct-b');
+      chats.storing!.complete();
+      check(await marking).isTrue();
       check(port.cleared).deepEquals([
         {'owui:acct-a|chat:c7'},
+      ]);
+    });
+
+    test('Open WebUI Mark All as Read clears only the chats it read, in the '
+        'account it was asked for', () async {
+      final serverDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(serverDb.close);
+      final api = _Api();
+      final owui = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: serverDb),
+          apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'me',
+              username: 'me',
+              email: 'me@example.test',
+              role: 'user',
+            ),
+          ),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          deliveredNotificationsPortProvider.overrideWithValue(port),
+          settledActiveAccountIdProvider.overrideWith(_Account.new),
+        ],
+      );
+      addTearDown(owui.dispose);
+      for (final id in ['c1', 'c2']) {
+        await serverDb.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: 'Garden plans',
+          createdAt: 1,
+          updatedAt: 500,
+          lastReadAt: 100,
+        );
+      }
+
+      final all = markAllConversationsRead(owui);
+      await api.markAllArrived.future;
+      // While the server is asked: c2 is marked unread here, and another
+      // account settles.
+      await serverDb.chatsDao.markUnread('c2');
+      await serverDb.chatsDao.finishUnread('c2', refused: false, previous: 100);
+      (owui.read(settledActiveAccountIdProvider.notifier) as _Account).settle(
+        'acct-b',
+      );
+      api.markAllGate.complete();
+      await all;
+
+      check(port.cleared).deepEquals([
+        {'owui:acct-a|chat:c1'},
       ]);
     });
 
@@ -389,6 +456,9 @@ final class _Chats extends Conversations {
   /// Whether storing a read fails, as a full disk would.
   bool writeFails = false;
 
+  /// Holds a stored read until completed.
+  Completer<void>? storing;
+
   @override
   Future<List<Conversation>> build() async => [
     _chat('c7', updated: 10, read: 5),
@@ -401,7 +471,29 @@ final class _Chats extends Conversations {
     bool explicit = false,
   }) => writeFails
       ? Future.error(StateError('the disk is full'))
-      : Future.value();
+      : storing?.future ?? Future.value();
+}
+
+/// Holds Open WebUI's Mark All as Read at the server until released.
+final class _Api extends ApiService {
+  _Api()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'acct-a',
+          name: 'Harbour',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final markAllArrived = Completer<void>();
+  final markAllGate = Completer<void>();
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    markAllArrived.complete();
+    await markAllGate.future;
+  }
 }
 
 final class _Channels extends ChannelsList {
@@ -440,4 +532,6 @@ final class _Socket extends SocketService {
 final class _Account extends SettledActiveAccountId {
   @override
   String? build() => 'acct-a';
+
+  void settle(String accountId) => state = accountId;
 }
