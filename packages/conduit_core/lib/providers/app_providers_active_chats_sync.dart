@@ -122,7 +122,16 @@ class ActiveChatIds extends _$ActiveChatIds {
 @Riverpod(keepAlive: true)
 class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   @override
-  Set<String> build() => const <String>{};
+  Set<String> build() {
+    ref.onDispose(_answered.close);
+    return const <String>{};
+  }
+
+  final _answered = StreamController<String>.broadcast(sync: true);
+
+  /// Each chat an event says no longer waits, also when the set had already
+  /// left it out (a clear dropped it), which changes nothing to listen to.
+  Stream<String> get answered => _answered.stream;
 
   int _seq = 0;
   final Map<String, int> _changedAt = {};
@@ -139,7 +148,10 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   /// Records whether [chatId] waits for an approval.
   void set(String chatId, {required bool pending}) {
     _changedAt[chatId] = ++_seq;
-    if (state.contains(chatId) == pending) return;
+    if (state.contains(chatId) == pending) {
+      if (!pending && !_answered.isClosed) _answered.add(chatId);
+      return;
+    }
     state = pending ? {...state, chatId} : ({...state}..remove(chatId));
   }
 

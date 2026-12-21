@@ -261,6 +261,15 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   }
 
   ref.listen(pendingApprovalChatIdsProvider, (_, _) => follow());
+  // A chat a clear dropped and an event then says is answered: the list has
+  // nothing to change, so only the event ends its hold.
+  final answered = ref
+      .read(pendingApprovalChatIdsProvider.notifier)
+      .answered
+      .listen((chatId) {
+        if (held.remove(chatId)) follow();
+      });
+  ref.onDispose(answered.cancel);
   ref.listen(openWebUiWaitingFormsProvider, (_, _) => follow());
   ref.listen(openWebUiLivePromptProvider, (_, _) => follow());
   ref.listen(settledActiveAccountIdProvider, (_, _) => follow());

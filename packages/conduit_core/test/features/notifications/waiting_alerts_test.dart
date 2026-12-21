@@ -636,6 +636,24 @@ void main() {
       });
     });
 
+    // Open WebUI 0.13's `chat:active` with `pending_approval: false` after a
+    // clear: the list already left the chat out, so only the event says.
+    test('a prompt held across a clear ends when the server says only that '
+        'it is answered', () {
+      fakeAsync((async) {
+        final (:raised, :withdrawn) = alerting();
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-1', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        pending.setAll(const {});
+        check(withdrawn).isEmpty();
+
+        pending.set('chat-1', pending: false);
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
+    });
+
     for (final clearedFirst in [true, false]) {
       test('the account switched to takes its own first list as what already '
           'waited, the old list cleared ${clearedFirst ? 'before' : 'after'} '
