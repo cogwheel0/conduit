@@ -570,20 +570,30 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     _historyUpdateQueue.reset();
     _gate?.dispose();
     _controller = null;
-    if (!_finished) {
-      _finished = true;
-      // The tree is locked while it disposes this page.
-      final onFinished = widget.config.onFinished;
-      if (onFinished != null) scheduleMicrotask(() => onFinished(null));
-    }
+    _finish(null);
     super.dispose();
   }
 
-  void _leaveWith(ProxyAuthResult result) {
-    if (!_finished) {
-      _finished = true;
-      widget.config.onFinished?.call(result);
+  /// Answers the host once, and ends every capture still running: popped,
+  /// the page answers nothing more while it animates away. Nothing is
+  /// answered while the tree is locked (a pop or a dispose).
+  void _finish(ProxyAuthResult? result) {
+    if (_finished) return;
+    _finished = true;
+    _invalidateCaptureQueue();
+    final onFinished = widget.config.onFinished;
+    if (onFinished == null) return;
+    if (result == null) {
+      scheduleMicrotask(() => onFinished(null));
+    } else {
+      onFinished(result);
     }
+  }
+
+  void _leaveWith(ProxyAuthResult result) {
+    // Left already (Back): that was the answer.
+    if (_finished) return;
+    _finish(result);
     context.pop(result);
   }
 
@@ -1545,15 +1555,20 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return ConnectionWebAuthScaffold(
-      title: l10n.proxyAuthentication,
-      backLabel: l10n.back,
-      onBack: () => context.pop(),
-      onRefresh: _controller == null ? null : _refresh,
-      bottomChrome: _error == null && _shouldRenderWebView
-          ? _buildHelpBanner(l10n)
-          : null,
-      body: _buildBody(l10n),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _finish(null);
+      },
+      child: ConnectionWebAuthScaffold(
+        title: l10n.proxyAuthentication,
+        backLabel: l10n.back,
+        onBack: () => context.pop(),
+        onRefresh: _controller == null ? null : _refresh,
+        bottomChrome: _error == null && _shouldRenderWebView
+            ? _buildHelpBanner(l10n)
+            : null,
+        body: _buildBody(l10n),
+      ),
     );
   }
 

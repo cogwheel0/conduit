@@ -59,6 +59,12 @@ void main() {
       } else {
         router.pop();
       }
+      // While it animates away, it has answered already: a capture that
+      // lands now cannot answer a sign-in the user left.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(ProxyAuthPage), findsOneWidget);
+      check(answers).length.equals(1);
       await tester.pumpAndSettle();
 
       expect(find.text('home'), findsOneWidget);
