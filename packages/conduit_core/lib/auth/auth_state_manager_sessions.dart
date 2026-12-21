@@ -18,6 +18,13 @@ final _renewalTimers = Expando<({String token, Timer timer})>(
 /// network, before it tries again.
 const _renewalRetryDelay = Duration(seconds: 30);
 
+/// The access token of each account's last renewal the server answered but
+/// this app did not save (a sign-out had begun): the session's newest token,
+/// which a sign-out of it ends it with.
+final _unsavedRenewals = Expando<Map<String, String>>(
+  'openwebui-session-unsaved-renewals',
+);
+
 /// The web sign-in waiting for its callback, at most one.
 final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in',
@@ -121,6 +128,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         BrowserSignInFailure.proxySignInRequired,
       );
     }
+    var committed = false;
     try {
       _acceptFreshlyIssuedServerToken(
         renewal.token,
@@ -146,7 +154,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       if (user.id != session.userId) {
         throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
       }
-      final committed = await _commitSilentLoginResult(
+      committed = await _commitSilentLoginResult(
         storage: storage,
         ownership: ownership,
         token: renewal.token,
@@ -164,9 +172,20 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       return committed;
     } finally {
+      final unsaved = _unsavedRenewals[this] ??= {};
+      if (committed) {
+        unsaved.remove(accountId);
+      } else {
+        unsaved[accountId] = renewal.token;
+      }
       renewer.release(session.refreshToken);
     }
   }
+
+  /// [accountId]'s renewal the server answered and this app did not save,
+  /// taken once: the newest token of its session, or null.
+  String? _takeUnsavedRenewal(String? accountId) =>
+      accountId == null ? null : _unsavedRenewals[this]?.remove(accountId);
 
   /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
   /// it waits on is followed by a check that nothing began meanwhile.
