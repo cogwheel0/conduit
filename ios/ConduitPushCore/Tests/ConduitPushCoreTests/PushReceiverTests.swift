@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 
 @testable import ConduitPushCore
@@ -422,10 +423,52 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertTrue(receiver.publish(older) {})
     XCTAssertFalse(receiver.publish(newerPush) {})
 
-    let replacement = try keys.create(scope: vector.scope)
+    // The replacement's clock reads earlier than the one it replaces (a
+    // clock set back, or the same millisecond): only its id counts.
+    let replacement = try keys.create(scope: vector.scope, now: Date(timeIntervalSince1970: -1))
     try ledger.removeSubscription(sid: vector.sid, from: keys)
     XCTAssertTrue(receiver.publish(try push(to: replacement)) {})
     XCTAssertFalse(receiver.publish(older) {})
+  }
+
+  // A key whose deletion failed stays marked; the app's list of
+  // subscriptions leaves it out, so setup makes a new one instead of
+  // reusing it, and tries the deletion again.
+  func testASubscriptionWhoseDeletionFailedIsNotOfferedAgain() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+
+    storage.failsDeletes = false
+    let fresh = try keys.create(scope: vector.scope)
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [fresh.sid])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+  }
+
+  // iOS ends the extension soon after its time runs out: content waits only
+  // briefly for the lock, and goes withdrawn without it.
+  func testATimeoutHandsOverTheWithdrawnContentWhenTheLockIsBusy() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+
+    let lockPath = directory.appendingPathComponent("ledger.json.lock").path
+    let holder = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    XCTAssertGreaterThanOrEqual(holder, 0)
+    defer { close(holder) }
+    XCTAssertEqual(flock(holder, LOCK_EX), 0)
+
+    var handed: [String] = []
+    expiry.handOver(through: receiver, waitingAtMost: 0.05) { handed.append($0) }
+    XCTAssertEqual(handed, ["nothing"])
+
+    flock(holder, LOCK_UN)
+    expiry.handOver(through: receiver, waitingAtMost: 0.05) { handed.append($0) }
+    XCTAssertEqual(handed, ["nothing", "decrypted"])
   }
 
   // Whatever can't be read between the decryption and the hand-over, the

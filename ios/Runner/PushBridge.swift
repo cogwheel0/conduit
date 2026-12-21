@@ -204,7 +204,9 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   }
 
   func listSubscriptions() throws -> [PlatformPushSubscription] {
-    try keys.all().filter { !Self.isDebugSubscription($0.sid) }.map(Self.platformSubscription)
+    let all = try directory().map { try PushLedger(directory: $0).liveSubscriptions(from: keys) }
+      ?? keys.all()
+    return all.filter { !Self.isDebugSubscription($0.sid) }.map(Self.platformSubscription)
   }
 
   func setEndpoint(sid: String, endpoint: String, transport: PlatformPushTransport) throws {

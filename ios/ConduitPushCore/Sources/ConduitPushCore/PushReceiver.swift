@@ -210,9 +210,12 @@ public final class PushReceiver {
   /// already with iOS when that clearing starts. Anything that can't be read
   /// (the Keychain, the lock, the marks) leaves it unconfirmed. False when
   /// not handed over.
-  public func publish(_ delivery: PushDelivery, _ handOver: () -> Void) -> Bool {
+  /// With `waitingAtMost`, a lock not got by then leaves it unconfirmed.
+  public func publish(
+    _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
+  ) -> Bool {
     do {
-      return try ledger.whileRemovalsHeld { wasRemoved in
+      return try ledger.whileRemovalsHeld(waitingAtMost: wait) { wasRemoved in
         guard try keys.record(sid: delivery.sid) != nil, !wasRemoved(delivery.sid) else {
           return false
         }
@@ -271,7 +274,12 @@ public final class PushExpiryContent<Content> {
   /// Hands the content to `handOver` now. Decrypted content goes only
   /// through `receiver` ([PushReceiver.publish]); otherwise the withdrawn
   /// content does.
-  public func handOver(through receiver: PushReceiver?, _ handOver: (Content) -> Void) {
+  /// The lock is waited for at most `wait`: iOS ends the extension soon
+  /// after its time runs out.
+  public func handOver(
+    through receiver: PushReceiver?, waitingAtMost wait: TimeInterval = 0.5,
+    _ handOver: (Content) -> Void
+  ) {
     lock.lock()
     let (content, decrypted) = (self.content, self.decrypted)
     lock.unlock()
@@ -279,7 +287,7 @@ public final class PushExpiryContent<Content> {
       handOver(content)
       return
     }
-    if receiver?.publish(decrypted.delivery, { handOver(content) }) != true {
+    if receiver?.publish(decrypted.delivery, waitingAtMost: wait, { handOver(content) }) != true {
       handOver(decrypted.withdrawn)
     }
   }

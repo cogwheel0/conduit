@@ -74,14 +74,23 @@ final class PushLockedJSONFile<Value: Codable> {
   }
 
   /// Runs `body` holding the lock, without reading or writing the value.
-  func withLock<Result>(_ body: () throws -> Result) throws -> Result {
+  /// With `waitingAtMost`, throws `ETIMEDOUT` when the lock isn't got by then.
+  func withLock<Result>(
+    waitingAtMost wait: TimeInterval? = nil, _ body: () throws -> Result
+  ) throws -> Result {
     let directory = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lockPath = url.path + ".lock"
     let descriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     defer { close(descriptor) }
-    while flock(descriptor, LOCK_EX) != 0 {
+    let deadline = wait.map { Date().addingTimeInterval($0) }
+    while flock(descriptor, deadline == nil ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+      if errno == EWOULDBLOCK, let deadline {
+        guard Date() < deadline else { throw POSIXError(.ETIMEDOUT) }
+        usleep(5_000)
+        continue
+      }
       guard errno == EINTR else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
     defer { flock(descriptor, LOCK_UN) }

@@ -128,13 +128,35 @@ public final class PushLedger {
     }
   }
 
+  /// The subscriptions setup may use: every one in `keys` but those marked
+  /// removed, whose deletion is tried again here. A marked one is never
+  /// offered again, so it can't become the one in use while its pushes stay
+  /// unshown.
+  public func liveSubscriptions(from keys: PushKeyStore) throws -> [PushKeyRecord] {
+    let marked: Set<String>
+    do {
+      marked = try file.withLock {
+        var marks = try removed.readIfReadable()
+        for sid in marks.keys where (try? keys.delete(sid: sid)) != nil {
+          marks[sid] = nil
+        }
+        try removed.update { $0 = marks }
+        return Set(marks.keys)
+      }
+    } catch {
+      marked = Set(removed.read().keys)
+    }
+    return try keys.all().filter { !marked.contains($0.sid) }
+  }
+
   /// Runs `body` under the lock with whether subscription `sid` was marked
   /// removed. Throws when the lock can't be taken or the marks can't be
   /// read: nothing then says the subscription is still there.
   func whileRemovalsHeld<Result>(
+    waitingAtMost wait: TimeInterval? = nil,
     _ body: (_ wasRemoved: (_ sid: String) -> Bool) throws -> Result
   ) throws -> Result {
-    try file.withLock {
+    try file.withLock(waitingAtMost: wait) {
       let marks = try removed.readIfReadable()
       return try body { marks[$0] != nil }
     }
