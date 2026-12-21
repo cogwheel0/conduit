@@ -1,5 +1,5 @@
 {
-  "about":"Unspecified flags are false. An absent owner or viewer does not establish ownership. leave is membership eligibility, independent of which menu shows it.",
+  "about":"Unspecified flags are false. An absent owner or viewer does not establish ownership. leave is membership eligibility, independent of which menu shows it. A direct message whose other members are all archived takes no post, as Open WebUI refuses one from 0.14.1.",
   "actions":[
     {"channel":{},"expected":[]},
     {"channel":{"type":"group","user_id":"a"},"viewer":"a","expected":["ownerOrAdmin","edit","post","delete","leave"]},
@@ -8,7 +8,12 @@
     {"channel":{"type":"dm"},"viewer":"b","expected":["leave"]},
     {"channel":{"write_access":true},"viewer":"b","expected":["post"]},
     {"channel":{"user_id":"a"},"viewer":"b","admin":true,"expected":["ownerOrAdmin","edit","post","delete"]},
-    {"channel":{"type":"group","user_id":"a"},"viewer":"b","expected":["leave"]}
+    {"channel":{"type":"group","user_id":"a"},"viewer":"b","expected":["leave"]},
+    {"channel":{"type":"dm","user_id":"a","is_manager":true,"users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]},"viewer":"a","expected":["ownerOrAdmin","leave"]},
+    {"channel":{"type":"dm","write_access":true,"users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000},{"id":"c","name":"Cedar","archived_at":1700000001}]},"viewer":"a","admin":true,"expected":["ownerOrAdmin","leave"]},
+    {"channel":{"type":"dm","user_id":"a","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000},{"id":"c","name":"Cedar"}]},"viewer":"a","expected":["ownerOrAdmin","post","leave"]},
+    {"channel":{"type":"dm","user_id":"a","users":[{"id":"a","name":"Ash"}]},"viewer":"a","expected":["ownerOrAdmin","post","leave"]},
+    {"channel":{"type":"group","user_id":"a","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]},"viewer":"a","expected":["ownerOrAdmin","edit","post","delete","leave"]}
   ],
   "fields":[
     {"name":"  ","description":"topic","expected":null},

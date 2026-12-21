@@ -1,5 +1,3 @@
-import '../../chat/providers/composer_draft_provider.dart';
-
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io' show Platform;
@@ -41,7 +39,6 @@ import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/timeline_day_headers.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/services/file_attachment_service.dart';
-import '../../chat/widgets/modern_chat_input.dart';
 import '../../navigation/utils/chat_list_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 
@@ -54,6 +51,7 @@ import '../providers/channel_socket_handler.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
+import '../widgets/channel_composer.dart';
 import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
@@ -1838,27 +1836,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                     ],
                   ),
                 ),
-              RepaintBoundary(
-                child: ProviderScope(
-                  overrides: [
-                    composerDraftContextProvider.overrideWithValue(
-                      ephemeralComposerDraftContext(
-                        scope: 'channel',
-                        chatId: widget.channelId,
-                        session: (
-                          ref.watch(apiServiceProvider),
-                          ref.watch(openWebUiAuthSessionEpochProvider),
-                        ),
-                      ),
-                    ),
-                  ],
-                  child: ModernChatInput(
-                    onSendMessage: _sendMessage,
-                    placeholder: l10n.channelInputPlaceholder,
-                    overflowButtonBuilder: _buildAttachmentButton,
-                    bottomPadding: 0,
-                  ),
-                ),
+              ChannelComposer(
+                channelId: widget.channelId,
+                onSendMessage: _sendMessage,
+                placeholder: l10n.channelInputPlaceholder,
+                overflowButtonBuilder: _buildAttachmentButton,
               ),
             ],
           ),
