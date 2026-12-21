@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::*;
 
-/// Pinned: p / Treehouse (open): p, a.
+/// Pinned: p, q / Treehouse (open): p, a.
 fn two_rows(cx: &mut TestAppContext) -> (Stores, Entity<SidebarView>, &mut VisualTestContext) {
     use conduit_protocol::methods;
     let now = Local::now().timestamp_millis();
@@ -14,6 +14,7 @@ fn two_rows(cx: &mut TestAppContext) -> (Stores, Entity<SidebarView>, &mut Visua
             "chats": [
                 {"id": "p", "title": "Kite plans", "updatedAtMs": now, "pinned": true, "folderId": "f"},
                 {"id": "a", "title": "Rope knots", "updatedAtMs": now - 1, "folderId": "f"},
+                {"id": "q", "title": "Sail repair", "updatedAtMs": now - 2, "pinned": true},
             ],
             "folders": [{"id": "f", "name": "Treehouse", "expanded": true}],
         }))
@@ -84,4 +85,26 @@ fn a_pinned_chats_two_rows_claim_one_focus_and_one_field(cx: &mut TestAppContext
         .filter(|n| n["aria"]["role"] == "TextInput" && n["aria"]["label"] == "New title")
         .count();
     assert_eq!(fields, 1, "one rename field");
+}
+
+/// A plain click on a pinned chat's folder row, then a ⇧-click below it:
+/// the range starts at the folder row the chat was opened from, not at its
+/// Pinned row (which would take in q too).
+#[gpui_kit::test]
+fn a_range_from_a_chat_opened_on_its_folder_row_starts_there(cx: &mut TestAppContext) {
+    let (_, view, vcx) = two_rows(cx);
+    view.update(vcx, |s, cx| {
+        s.cursor = Some(KeyRow::PinnedInFolder("p".into()));
+        s.pick_chat("p", Pick::Only, cx);
+    });
+    vcx.run_until_parked();
+    view.update(vcx, |s, cx| {
+        s.cursor = Some(KeyRow::Chat("a".into()));
+        s.pick_chat("a", Pick::Range, cx);
+    });
+    let chosen = view.read_with(vcx, |s, _| s.selecting.clone());
+    assert_eq!(
+        chosen,
+        Some(BTreeSet::from(["a".to_string(), "p".to_string()]))
+    );
 }

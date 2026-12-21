@@ -4928,11 +4928,17 @@ impl SidebarView {
         let clicked = (self.cursor.as_ref())
             .filter(|c| c.chat_id() == Some(chat_id))
             .map_or_else(|| KeyRow::Chat(chat_id.to_string()), Clone::clone);
+        let open = self.stores.navigation.read(cx).selected_chat();
+        // With no range under way, one from the open chat starts at the row
+        // of it drawn selected (the folder row it was opened from, say).
+        let from_open =
+            (self.selected_row.clone()).filter(|r| r.chat_id().is_some() && r.chat_id() == open);
+        let anchor = self.anchor.clone().or(from_open);
         let picked = pick(
             &self.rows,
             self.selecting.as_ref().filter(|_| !self.checkboxes),
-            self.stores.navigation.read(cx).selected_chat(),
-            self.anchor.as_ref(),
+            open,
+            anchor.as_ref(),
             &clicked,
             how,
             &pickable,

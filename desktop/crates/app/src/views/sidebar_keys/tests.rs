@@ -1139,6 +1139,25 @@ fn a_pinned_chats_two_rows() {
             "Many { chats: {\"b\", \"p\"}, anchor: Chat(\"p\") }",
         ),
         (
+            "a range from the folder row the open chat was opened on stays below Pinned",
+            true,
+            Box::new(|r| {
+                format!(
+                    "{:?}",
+                    pick(
+                        r,
+                        None,
+                        Some("p"),
+                        Some(&copy),
+                        &clicked("a"),
+                        Pick::Range,
+                        &any
+                    )
+                )
+            }),
+            "Many { chats: {\"a\", \"p\"}, anchor: PinnedInFolder(\"p\") }",
+        ),
+        (
             "a starting row gone: its chat's row nearest the end",
             false,
             Box::new(|r| format!("{:?}", chat_range(r, &clicked("p"), &clicked("r"), &any))),
