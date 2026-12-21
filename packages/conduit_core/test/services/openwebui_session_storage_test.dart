@@ -153,15 +153,17 @@ void main() {
     const chatA = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
 
     Future<SignOutSessionResult> signOutOfA(
-      String token, {
+      String? token, {
       bool markerWritten = true,
+      bool purged = false,
+      bool named = true,
     }) => storage.signOutSession(
-      accountId: 'a',
+      accountId: named ? 'a' : null,
       token: token,
       newerSessionCommitted: () => false,
       markIncomplete: () async => markerWritten,
       retireMarker: () async => true,
-      webViewPurge: Future.value(false),
+      webViewPurge: Future.value(purged),
     );
 
     Iterable<(String, String, String)> given(SignOutSessionResult result) =>
@@ -299,21 +301,54 @@ void main() {
       }
     });
 
-    test('the account in use\'s other session, in its vault, is given though '
-        'the clear of its slots fails after deleting it', () async {
-      final ending = sessionToken(user: 'user-a', session: 'a-2');
+    for (final (failing, deleteFails, purged) in [
+      ('a delete of its slots', true, false),
+      ('the purge', false, false),
+      ('nothing', false, true),
+    ]) {
+      test('the account in use\'s other session, in its vault, is given with '
+          'its config as it was, its proxy cookie included, $failing '
+          'failing', () async {
+        final ending = sessionToken(user: 'user-a', session: 'a-2');
+        final stale = sessionToken(user: 'user-a', session: 'a-1');
+        await storage.saveServerConfigs([
+          const ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'https://a.example',
+            customHeaders: {'Cookie': 'proxy=a-own'},
+          ),
+        ]);
+        await storage.setActiveServerId('a');
+        await storage.saveAuthToken(ending);
+        await keychain.write(key: 'auth_token_server_v1:a', value: stale);
+        if (deleteFails) keychain.undeletable = 'auth_token_v2';
+
+        final result = await signOutOfA(ending, purged: purged);
+        keychain.undeletable = null;
+
+        check(result.error == null).equals(purged);
+        check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
+        check(result.othersWiped.single.config.customHeaders['Cookie'])
+            .equals('proxy=a-own');
+      });
+    }
+
+    test('a sign-out naming no account, with none kept as in use, keeps the '
+        'only account\'s other vaulted session for ending', () async {
+      final live = sessionToken(user: 'user-a', session: 'a-2');
       final stale = sessionToken(user: 'user-a', session: 'a-1');
-      await storage.saveServerConfigs([chatA]);
-      await storage.setActiveServerId('a');
-      await storage.saveAuthToken(ending);
-      await keychain.write(key: 'auth_token_server_v1:a', value: stale);
-      keychain.undeletable = 'auth_token_v2';
+      for (final purged in [false, true]) {
+        await storage.saveServerConfigs([chatA]);
+        await storage.setActiveServerId('a');
+        await storage.saveAuthToken(live);
+        await keychain.write(key: 'auth_token_server_v1:a', value: stale);
+        await PreferencesStore.remove(PreferenceKeys.activeServerId);
 
-      final result = await signOutOfA(ending);
-      keychain.undeletable = null;
+        final result = await signOutOfA(null, purged: purged, named: false);
 
-      check(result.error).isNotNull();
-      check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
+        check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
+      }
     });
 
     test('an account whose token cannot be read is left out, and the others '
