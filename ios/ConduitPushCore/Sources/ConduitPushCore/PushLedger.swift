@@ -134,7 +134,7 @@ public final class PushLedger {
   /// removed, whose deletion is tried again here. A marked one is never
   /// offered again, so it can't become the one in use while its pushes stay
   /// unshown. Without the lock, or without a list it can read or repair,
-  /// none is offered: setup then makes a new one.
+  /// none is offered.
   public func liveSubscriptions(from keys: PushKeyStore) throws -> [PushKeyRecord] {
     let marked: Set<String>
     do {
@@ -147,8 +147,7 @@ public final class PushLedger {
         return Set(marks.keys)
       }
     } catch {
-      guard let marks = try? removed.readIfReadable() else { return [] }
-      marked = Set(marks.keys)
+      return []
     }
     return try keys.all().filter { !marked.contains($0.sid) }
   }

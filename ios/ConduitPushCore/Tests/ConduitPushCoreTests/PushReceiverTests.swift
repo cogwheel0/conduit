@@ -488,6 +488,19 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertNil(try keys.record(sid: other.sid))
   }
 
+  // Without the lock the marks can't be trusted: none is offered.
+  func testNoSubscriptionIsOfferedWithoutTheLedgersLock() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let directory = try temporaryDirectory()
+    try FileManager.default.removeItem(at: directory)
+    try Data().write(to: directory)
+    let ledger = PushLedger(directory: directory)
+
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
+  }
+
   private func corruptRemovals() throws {
     try Data("not json".utf8).write(to: directory.appendingPathComponent("removed-subscriptions.json"))
   }
