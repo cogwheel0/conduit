@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,7 +29,21 @@ const _broken = 'data:image/png;name=broken;base64,!!!';
 
 class _MockViewerApi extends Mock implements NativeImageViewerHostApi {}
 
+/// Calls [onPush] for each route pushed over the first.
+class _PushObserver extends NavigatorObserver {
+  _PushObserver(this.onPush);
+
+  final void Function() onPush;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) onPush();
+  }
+}
+
 void main() {
+  NavigatorObserver? navigatorObserver;
+
   setUp(() {
     debugResetImageAttachmentCaches();
     final bytes = base64.decode(_pngBase64);
@@ -60,6 +75,7 @@ void main() {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          navigatorObservers: [?navigatorObserver],
           builder: safePadding == null
               ? null
               : (context, child) => MediaQuery(
@@ -209,7 +225,7 @@ void main() {
   group('on iOS', () {
     late _MockViewerApi viewerApi;
     late NativeImageViewerBridge originalBridge;
-    late bool presented;
+    late Completer<void> opened;
 
     setUpAll(() {
       registerFallbackValue(
@@ -219,26 +235,40 @@ void main() {
 
     setUp(() {
       viewerApi = _MockViewerApi();
-      presented = false;
-      when(() => viewerApi.present(any())).thenAnswer((_) async {
-        presented = true;
-      });
+      // Opened once Quick Look is presented or the Flutter viewer is pushed.
+      opened = Completer<void>();
+      void open() {
+        if (!opened.isCompleted) opened.complete();
+      }
+
+      when(() => viewerApi.present(any())).thenAnswer((_) async => open());
+      navigatorObserver = _PushObserver(open);
       originalBridge = NativeImageViewerBridge.instance;
       NativeImageViewerBridge.instance = NativeImageViewerBridge.forTesting(
         viewerApi: viewerApi,
         isIOS: true,
       );
     });
-    tearDown(() => NativeImageViewerBridge.instance = originalBridge);
+    tearDown(() {
+      NativeImageViewerBridge.instance = originalBridge;
+      navigatorObserver = null;
+    });
 
-    /// Serves a real temporary directory to path_provider.
-    void mockTemporaryDirectory(WidgetTester tester) {
+    /// Serves a real temporary directory to path_provider, or with
+    /// [unwritable] a file, where no directory can be made.
+    void mockTemporaryDirectory(
+      WidgetTester tester, {
+      bool unwritable = false,
+    }) {
       final temp = Directory.systemTemp.createTempSync('viewer_test');
       addTearDown(() => temp.deleteSync(recursive: true));
+      final served = unwritable
+          ? (File('${temp.path}/not-a-folder')..writeAsStringSync('')).path
+          : temp.path;
       const channel = MethodChannel('plugins.flutter.io/path_provider');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => temp.path,
+        (call) async => served,
       );
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -248,16 +278,17 @@ void main() {
       );
     }
 
-    /// Taps a thumbnail and lets the real file writes run until a viewer
-    /// opens: Quick Look, or the Flutter one. The viewer's own time limit
-    /// is fake time here, which only [settle] moves.
+    /// Taps a thumbnail and lets a viewer open: Quick Look, or the Flutter
+    /// one. The viewer's files are written at once ([_SyncDirectory]), so one
+    /// frame runs all of its work, and its time limit is the fake clock's.
     Future<void> tapAndPrepare(WidgetTester tester, Finder thumbnail) async {
-      await tester.tap(thumbnail);
-      while (!presented &&
-          find.byType(FullScreenImageViewer).evaluate().isEmpty) {
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump();
-      }
+      await IOOverrides.runZoned(
+        () => tester.tap(thumbnail),
+        createDirectory: _SyncDirectory.new,
+        createFile: _SyncFile.new,
+      );
+      await tester.pump();
+      expect(opened.isCompleted, isTrue, reason: 'no viewer opened');
       await settle(tester);
     }
 
@@ -297,7 +328,7 @@ void main() {
 
     testWidgets('falls back to the Flutter viewer when files cannot be '
         'written', (tester) async {
-      // No path_provider handler, so creating the session directory throws.
+      mockTemporaryDirectory(tester, unwritable: true);
       await pumpBubble(tester);
       await tapAndPrepare(tester, find.byType(EnhancedImageAttachment).at(1));
 
@@ -317,4 +348,82 @@ void main() {
       expect(find.text('1 of 2'), findsOneWidget);
     });
   });
+}
+
+/// [run] with the disk as it is, not as [tapAndPrepare] overrides it.
+T _onDisk<T>(T Function() run) =>
+    IOOverrides.runWithIOOverrides(run, _NoOverrides());
+
+final class _NoOverrides extends IOOverrides {}
+
+/// A directory whose calls the image viewer makes complete without waiting
+/// on the disk: a real one, used through its synchronous calls.
+class _SyncDirectory implements Directory {
+  _SyncDirectory(String path) : _real = _onDisk(() => Directory(path));
+
+  _SyncDirectory._(this._real);
+
+  final Directory _real;
+
+  @override
+  String get path => _real.path;
+
+  @override
+  Future<Directory> create({bool recursive = false}) async {
+    _onDisk(() => _real.createSync(recursive: recursive));
+    return this;
+  }
+
+  @override
+  Future<Directory> createTemp([String? prefix]) async =>
+      _SyncDirectory._(_onDisk(() => _real.createTempSync(prefix)));
+
+  @override
+  Future<bool> exists() async => _onDisk(_real.existsSync);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => Stream.fromIterable([
+    for (final entity in _onDisk(
+      () => _real.listSync(recursive: recursive, followLinks: followLinks),
+    ))
+      entity is Directory ? _SyncDirectory._(entity) : entity,
+  ]);
+
+  @override
+  Future<FileStat> stat() async => _onDisk(_real.statSync);
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    _onDisk(() => _real.deleteSync(recursive: recursive));
+    return this;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A file the image viewer writes at once ([_SyncDirectory]).
+class _SyncFile implements File {
+  _SyncFile(String path) : _real = _onDisk(() => File(path));
+
+  final File _real;
+
+  @override
+  String get path => _real.path;
+
+  @override
+  Future<File> writeAsBytes(
+    List<int> bytes, {
+    FileMode mode = FileMode.write,
+    bool flush = false,
+  }) async {
+    _onDisk(() => _real.writeAsBytesSync(bytes, mode: mode, flush: flush));
+    return this;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
