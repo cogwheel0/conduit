@@ -246,13 +246,7 @@ void main() {
   // session that the app does not save, the older access token run out.
   // Each row: when the renewal is answered, which step fails, and whether
   // the server still ends the session (only a failed end request leaves it).
-  for (final (
-        kind,
-        answered,
-        fenceFails,
-        endFails,
-        clientToken,
-      ) in [
+  for (final (kind, answered, fenceFails, endFails, clientToken) in [
     ('answered before the wipe began', _Answer.beforeWipe, false, false, true),
     (
       'answered before the wipe began, the client keeping the older token',
@@ -268,7 +262,13 @@ void main() {
       false,
       true,
     ),
-    ('answered while the fence is written', _Answer.atFence, false, false, true),
+    (
+      'answered while the fence is written',
+      _Answer.atFence,
+      false,
+      false,
+      true,
+    ),
     (
       'answered while the fence write fails',
       _Answer.atFence,
@@ -364,12 +364,14 @@ void main() {
             ..exchangeAsked = Completer<void>();
           final completing = process.auth
               .completeOpenWebUiWebSignIn(
-                callback.replace(
-                  queryParameters: {
-                    ...callback.queryParameters,
-                    'code': 'not-the-code',
-                  },
-                ).toString(),
+                callback
+                    .replace(
+                      queryParameters: {
+                        ...callback.queryParameters,
+                        'code': 'not-the-code',
+                      },
+                    )
+                    .toString(),
               )
               .then((_) {}, onError: (Object _) {});
           await server.exchangeAsked.future;
@@ -393,10 +395,8 @@ void main() {
         armed = answered == _Answer.atFence || fenceFails;
         if (!armed) fenceHeld.complete();
 
-        final wiping = ways['the wipe of the app\'s data']!(process).then(
-          (_) {},
-          onError: (Object _) {},
-        );
+        final wiping = ways['the wipe of the app\'s data']!(process)
+            .then((_) {}, onError: (Object _) {});
         switch (answered) {
           case _Answer.beforeWipe || _Answer.beforeWipeClientKept:
             break;
@@ -427,17 +427,15 @@ void main() {
 
       final session = jwtClaims(began)!['sid'] as String;
       // Nothing of the session is left on the device.
-      check(
-        kept.values.where((value) => value.contains(began)),
-      ).isEmpty();
+      check(kept.values.where((value) => value.contains(began))).isEmpty();
       if (endFails) {
         // A refused end is not retried: the request carried the renewal's
         // token, the one the server still accepts.
         check(server.sessionLive(session)).isTrue();
         check(
-          server.signOuts.where((it) => it.session == session).map(
-            (it) => it.bearer == began,
-          ),
+          server.signOuts
+              .where((it) => it.session == session)
+              .map((it) => it.bearer == began),
         ).deepEquals([false]);
       } else {
         check(server.sessionLive(session)).isFalse();
@@ -446,4 +444,10 @@ void main() {
   }
 }
 
-enum _Answer { beforeWipe, beforeWipeClientKept, atFence, atEndRequest, afterWipe }
+enum _Answer {
+  beforeWipe,
+  beforeWipeClientKept,
+  atFence,
+  atEndRequest,
+  afterWipe,
+}
