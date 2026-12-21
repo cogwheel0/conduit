@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart' show AsyncValue;
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -70,7 +71,9 @@ class ProxyRenewalWrongUser implements Exception {
 /// and the route resolver forgets the refusals of the session just
 /// replaced. A captured session is adopted as a first-time proxy sign-in
 /// is; otherwise the kept session is checked again and shown signed in only
-/// once the server takes it.
+/// once the server takes it. On a server that said Open WebUI 0.14.2 or
+/// later, a captured token is the window's own browser session, which this
+/// app cannot renew: only the cookies are taken.
 ///
 /// [stillWanted] is asked once everything that waits is done, before
 /// anything is written: a host whose page went away stops there.
@@ -90,17 +93,20 @@ Future<void> renewProxySessionInPlace(
   bool Function()? canCommit,
 }) async {
   bool mayCommit() => canCommit == null || canCommit();
+  final taken = OpenWebUiServerVersions.withSessions(activeServer.url)
+      ? ProxyAuthCapture(cookies: capture.cookies)
+      : capture;
   final updatedServer = activeServer.copyWith(
     customHeaders: mergeCapturedProxyCookiesIntoHeaders(
       headers: activeServer.customHeaders,
-      capturedCookies: capture.cookies,
+      capturedCookies: taken.cookies,
     ),
   );
   // Who the account is signed in as, read before anything is awaited.
   final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);
   final kept = state.value;
   final keptUser = kept?.user;
-  final token = capture.isFullyAuthenticated ? capture.token : kept?.token;
+  final token = taken.isFullyAuthenticated ? taken.token : kept?.token;
   if (keptUser == null || token == null || token.isEmpty) {
     throw StateError('no kept session to renew');
   }
@@ -134,7 +140,7 @@ Future<void> renewProxySessionInPlace(
 
   // Everything that waits is done. From here, each write is preceded by
   // [canCommit] with nothing awaited between them.
-  if (capture.isFullyAuthenticated) {
+  if (taken.isFullyAuthenticated) {
     // The proxy's web view completed Open WebUI SSO too: that session, its
     // user shown above to be the account's, is adopted as the first-time
     // connect flow adopts one, the renewed cookies saved with it in the
@@ -143,7 +149,7 @@ Future<void> renewProxySessionInPlace(
     final AuthActions actions = ref.read(authActionsProvider);
     final committed = await actions.commitPrevalidatedProxySession(
       serverConfig: updatedServer,
-      token: capture.token!,
+      token: taken.token!,
       user: user,
       mayBegin: canCommit,
     );
@@ -163,7 +169,7 @@ Future<void> renewProxySessionInPlace(
   ref
       .read(openWebUiRouteResolverProvider.notifier)
       .proxySessionRenewed(renewedRoute);
-  if (!capture.isFullyAuthenticated) {
+  if (!taken.isFullyAuthenticated) {
     await ref.read(activeServerProvider.future);
     // The kept session is asked about through the renewed cookies before it
     // shows signed in, as Retry asks: a refresh trusts it at once. Refused,
