@@ -50,6 +50,7 @@ class AdaptiveAuthHarness {
     this.authActions,
     this.savedUsername,
     this.savedAuthType,
+    this.lastSignedInWithPastedToken = false,
     this.serverSays,
     this.addingAccountFrom,
     this.abandonablePendingSignIn = false,
@@ -66,9 +67,13 @@ class AdaptiveAuthHarness {
           ? null
           : {
               'username': savedUsername!,
+              'serverId': server.id,
               'authType': ?savedAuthType,
             },
     );
+    when(
+      () => _storage.lastSignedInWithPastedToken(server.id),
+    ).thenAnswer((_) async => lastSignedInWithPastedToken);
     when(() => _storage.getAuthTokenStrict()).thenAnswer((_) async => '');
     when(() => _storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
@@ -129,6 +134,10 @@ class AdaptiveAuthHarness {
 
   /// How that saved sign-in was made (`AuthTypes`), when it says.
   final String? savedAuthType;
+
+  /// Whether the account keeps that its last sign-in was a pasted token
+  /// whose saved sign-in the core cleared after the server refused it.
+  final bool lastSignedInWithPastedToken;
 
   /// What the server's `/api/config` answers a page opened without it;
   /// null when it cannot be reached. A test may change it between asks.

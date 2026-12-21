@@ -9,6 +9,9 @@ import 'support/adaptive_auth_harness.dart';
 
 /// The sign-in page on a server that takes no pasted token any more.
 void main() {
+  const notice =
+      'This server no longer accepts pasted tokens. Choose another sign-in '
+      'method.';
   const server = ServerConfig(
     id: 'server-1',
     name: 'Open WebUI',
@@ -35,15 +38,36 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      const notice =
-          'This server no longer accepts pasted tokens. Choose another '
-          'sign-in method.';
       expect(find.text(notice), retired ? findsOneWidget : findsNothing);
       // Password and the token, or password alone, with no methods to pick.
       expect(
         find.byType(AdaptiveSegmentedControl),
         retired ? findsNothing : findsOneWidget,
       );
+
+      await harness.unmount(tester);
+    });
+  }
+
+  // A server that takes none refuses the saved token, and the core deletes
+  // that saved sign-in; the account keeps the fact.
+  for (final (version, retired) in [('0.14.3', true), ('0.14.1', false)]) {
+    testWidgets('an account whose refused pasted token was cleared, on '
+        '$version, ${retired ? 'is told the server takes none' : 'is told '
+              'nothing'}', (tester) async {
+      final harness = AdaptiveAuthHarness(
+        server: server,
+        backendConfig: BackendConfig(version: version),
+        lastSignedInWithPastedToken: true,
+      );
+      addTearDown(harness.dispose);
+
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(notice), retired ? findsOneWidget : findsNothing);
 
       await harness.unmount(tester);
     });

@@ -343,16 +343,41 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (ref.read(accountAdditionOriginProvider) != null) return;
     final storage = ref.read(optimizedStorageServiceProvider);
     final savedCredentials = await storage.getSavedCredentials();
-    if (mounted && savedCredentials != null) {
-      setState(() {
+    final account = _signInAccountId;
+    // Signed in last with a pasted token, which this server takes no more:
+    // the saved sign-in says so while it lasts, and the account's own record
+    // once the core cleared a refused one.
+    final savedHere =
+        savedCredentials != null && savedCredentials['serverId'] == account;
+    final pastedToken = savedHere
+        ? savedCredentials['authType'] == AuthTypes.token
+        : account != null &&
+              _signInOptions.tokenRetired &&
+              await _lastSignedInWithPastedToken(account);
+    if (!mounted) return;
+    setState(() {
+      if (savedCredentials != null) {
         _usernameController.text = savedCredentials['username'] ?? '';
-        // Signed in last with a pasted token, which this server takes no more.
-        if (savedCredentials['authType'] == AuthTypes.token &&
-            _signInOptions.tokenRetired) {
-          _loginError = AppLocalizations.of(context)!
-              .openWebUiPastedTokenRetired;
-        }
-      });
+      }
+      if (pastedToken && _signInOptions.tokenRetired) {
+        _loginError = AppLocalizations.of(context)!.openWebUiPastedTokenRetired;
+      }
+    });
+  }
+
+  /// An optional notice: a read that fails shows none.
+  Future<bool> _lastSignedInWithPastedToken(String account) async {
+    try {
+      return await ref
+          .read(optimizedStorageServiceProvider)
+          .lastSignedInWithPastedToken(account);
+    } catch (error) {
+      DebugLogger.warning(
+        'pasted-token-fact-read-failed',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
     }
   }
 
