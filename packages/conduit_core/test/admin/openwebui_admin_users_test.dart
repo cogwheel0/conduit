@@ -104,6 +104,15 @@ void main() {
       'page': 1,
       'archived': false,
     });
+    check(
+      openWebUiUserListQuery(
+        query: '',
+        sort: null,
+        descending: false,
+        page: 1,
+        archived: null,
+      ),
+    ).deepEquals({'order_by': 'created_at', 'direction': 'asc', 'page': 1});
     check(OpenWebUiAdminUserPage.lastPageFor(36)).equals(2);
     check(OpenWebUiAdminUserPage.lastPageFor(30)).equals(1);
     check(OpenWebUiAdminUserPage.lastPageFor(0)).equals(1);
