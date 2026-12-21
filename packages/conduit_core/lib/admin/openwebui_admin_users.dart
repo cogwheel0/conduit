@@ -36,7 +36,9 @@ enum OpenWebUiUserSort {
 ///
 /// The server orders nothing when a search comes without a column, so a
 /// search without one is sorted by name: each page is then a stable slice.
-/// Without a search, the web's first order (oldest first).
+/// Without a search, the web's first order (oldest first). Archived people
+/// are left out, as the web's list leaves them out until asked; a server
+/// before 0.14.1, which archives no one, ignores the filter.
 Map<String, Object> openWebUiUserListQuery({
   required String query,
   required OpenWebUiUserSort? sort,
@@ -52,6 +54,7 @@ Map<String, Object> openWebUiUserListQuery({
     'order_by': column.orderBy,
     'direction': sort == null ? 'asc' : (descending ? 'desc' : 'asc'),
     'page': page < 1 ? 1 : page,
+    'archived': false,
   };
 }
 

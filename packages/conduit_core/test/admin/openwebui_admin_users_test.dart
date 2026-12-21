@@ -76,7 +76,7 @@ void main() {
   });
 
   test('a search without a column is sorted by name, as the server orders '
-      'nothing then; without a search, oldest first', () {
+      'nothing then; without a search, oldest first; never the archived', () {
     Map<String, Object> q(String query, [OpenWebUiUserSort? sort, int p = 1]) =>
         openWebUiUserListQuery(
           query: query,
@@ -89,14 +89,20 @@ void main() {
       'order_by': 'name',
       'direction': 'asc',
       'page': 1,
+      'archived': false,
     });
-    check(q(''))
-        .deepEquals({'order_by': 'created_at', 'direction': 'asc', 'page': 1});
+    check(q('')).deepEquals({
+      'order_by': 'created_at',
+      'direction': 'asc',
+      'page': 1,
+      'archived': false,
+    });
     check(q('ju', OpenWebUiUserSort.lastActive, 0)).deepEquals({
       'query': 'ju',
       'order_by': 'last_active_at',
       'direction': 'desc',
       'page': 1,
+      'archived': false,
     });
     check(OpenWebUiAdminUserPage.lastPageFor(36)).equals(2);
     check(OpenWebUiAdminUserPage.lastPageFor(30)).equals(1);
@@ -134,9 +140,12 @@ void main() {
         page: 2,
         authSnapshot: api.captureAuthSnapshot(),
       );
-      check(
-        server.queries.single,
-      ).deepEquals({'order_by': 'created_at', 'direction': 'asc', 'page': '2'});
+      check(server.queries.single).deepEquals({
+        'order_by': 'created_at',
+        'direction': 'asc',
+        'page': '2',
+        'archived': 'false',
+      });
       check(page.total).equals(36);
       check(page.page).equals(2);
       check(page.lastPage).equals(2);
