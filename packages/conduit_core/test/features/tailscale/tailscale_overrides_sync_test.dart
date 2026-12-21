@@ -53,7 +53,10 @@ void main() {
   final always = Uri.parse('https://ai.internal.lan/api/models');
   final elsewhere = Uri.parse('https://pictures.example.org/tide.png');
 
-  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  setUp(() {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    SavedServersAlwaysMarker.debugReset();
+  });
   tearDown(PreferencesStore.debugReset);
 
   ({ProviderContainer container, TailscaleRouter router}) start(
@@ -734,6 +737,73 @@ void main() {
             _ => '',
           };
           check('${unnamed(router)}$alwaysRefused').equals(expected);
+        });
+      });
+    }
+
+    // The secure store says null for absent and unreadable alike: where the
+    // document last stored held an Always server, finding none is unread.
+    for (final marker in [true, null, false]) {
+      final name = switch (marker) {
+        true => 'yes',
+        false => 'no',
+        null => 'absent',
+      };
+      test('LibreChat\'s stored document not found, marker $name', () {
+        fakeAsync((time) {
+          _markers(marker, [SavedServerList.libreChat]);
+          final store = InMemorySecureKeyValueStore();
+          final router = TailscaleRouter()
+            ..updateState(
+              config: const TailscaleConfig(enabled: true),
+              status: const TailscaleStatus(
+                state: TailscaleConnectionState.needsLogin,
+              ),
+            );
+          final container = ProviderContainer(
+            overrides: [
+              tailscaleRouterProvider.overrideWithValue(router),
+              serverConfigsProvider.overrideWith(
+                (ref) async => const <ServerConfig>[],
+              ),
+              libreChatRegistryStoreProvider.overrideWithValue(
+                LibreChatRegistryStore(store),
+              ),
+              directConnectionProfilesProvider.overrideWith(_Profiles.new),
+              hermesConnectionsProvider.overrideWithValue(const []),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
+          time.elapse(Duration.zero);
+          check(unnamed(router)).equals(
+            marker == true ? 'waits, then refused starting' : 'goes, then goes',
+          );
+          if (marker != true) return;
+
+          // Readable again: the list is read again, and holds its server.
+          store.write(
+            key: LibreChatRegistryStore.key,
+            value: jsonEncode({
+              'version': 1,
+              'accounts': [
+                {
+                  'id': 'reef',
+                  'userId': 'u1',
+                  'server': {
+                    'baseUrl': 'https://ai.internal.lan',
+                    'tailscaleRouting': 'always',
+                  },
+                },
+              ],
+            }),
+          );
+          time.elapse(const Duration(seconds: 5));
+          check(unnamed(router)).equals('goes, then goes');
+          check(router.decide(always, waited: true))
+              .isA<TailscaleRefusedRoute>()
+              .has((it) => it.always, 'always')
+              .isTrue();
         });
       });
     }

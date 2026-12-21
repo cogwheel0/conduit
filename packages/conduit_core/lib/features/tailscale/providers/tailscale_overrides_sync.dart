@@ -119,8 +119,9 @@ final class _SavedListRetries {
   static const Duration first = Duration(seconds: 5);
   static const Duration longest = Duration(minutes: 5);
 
-  /// Whether [list], read as [saved], is unread (loading, failed, or read
-  /// only in part without its servers set to Always named) and its marker
+  /// Whether [list], read as [saved], is unread (loading, failed, read
+  /// only in part without its servers set to Always named, or found empty
+  /// while its marker says yes) and its marker
   /// says it may hold a server set to Always. A list read in part is not
   /// read again: its stored document reads the same until a write
   /// replaces it.
@@ -129,12 +130,18 @@ final class _SavedListRetries {
     final named =
         !SavedServersAlwaysMarker.wasReadInPart(saved.value) ||
         SavedServersAlwaysMarker.alwaysUrlsReadInPart(saved.value) != null;
-    if ((read && named) || !SavedServersAlwaysMarker.mayHoldAlways(list)) {
+    final foundNothing = SavedServersAlwaysMarker.foundNothingWhileMarked(list);
+    if ((read && named && !foundNothing) ||
+        !SavedServersAlwaysMarker.mayHoldAlways(list)) {
       _failures.remove(list);
       _timers.remove(list)?.cancel();
       return false;
     }
-    if (saved.hasError && !saved.isLoading) _readAgainLater(list);
+    // Failed, or found nothing where an Always server was stored: either
+    // may read again.
+    if ((saved.hasError && !saved.isLoading) || (read && foundNothing)) {
+      _readAgainLater(list);
+    }
     return true;
   }
 

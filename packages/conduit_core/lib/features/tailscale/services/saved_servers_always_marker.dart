@@ -48,6 +48,7 @@ final class SavedServersAlwaysMarker {
     _writesUnderWay.clear();
     _lastStored.clear();
     _mayRollBack.clear();
+    _foundNothing.clear();
   }
 
   /// The preference key of [list]'s marker.
@@ -62,6 +63,18 @@ final class SavedServersAlwaysMarker {
   /// Lists written here with a write that does not lower: theirs may be
   /// rolled back.
   static final Set<SavedServerList> _mayRollBack = {};
+
+  /// Lists whose last read here found no document, with no write since.
+  static final Map<SavedServerList, bool> _foundNothing = {};
+
+  /// Whether [list]'s last read found no document while its marker says
+  /// yes: the secure store says null for absent and unreadable alike, and
+  /// the document last stored held a server set to Always, so routing
+  /// counts the list as unread. An absent marker does not count: every
+  /// list never saved would be held.
+  static bool foundNothingWhileMarked(SavedServerList list) =>
+      _foundNothing[list] == true &&
+      PreferencesStore.getBool(keyOf(list)) == true;
   static final Map<SavedServerList, int> _writesUnderWay = {};
 
   static final StreamController<void> _changes =
@@ -161,6 +174,7 @@ final class SavedServersAlwaysMarker {
       }
       await write();
       _lastStored[list] = raw;
+      _foundNothing[list] = false;
     } finally {
       _writesUnderWay[list] = _writesUnderWay[list]! - 1;
     }
@@ -187,6 +201,7 @@ final class SavedServersAlwaysMarker {
     final quiet = (_writesUnderWay[list] ?? 0) == 0;
     final begun = _writesBegun[list] ?? 0;
     final raw = await read();
+    _foundNothing[list] = raw == null;
     final stored = _lastStored[list];
     final lowering =
         lowers &&

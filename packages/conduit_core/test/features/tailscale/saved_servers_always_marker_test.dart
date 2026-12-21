@@ -188,6 +188,50 @@ void main() {
     }
   });
 
+  // What a list's read leaves for routing: unread (held while its marker
+  // may hold an Always server) when it failed, or found nothing while its
+  // marker says yes. The secure store says null for absent and unreadable
+  // alike; an absent marker with nothing stored is an install that never
+  // saved one.
+  group('a list read, by what its store gives and its marker:', () {
+    const states = <String, (String, bool?, bool)>{
+      'a document': ('document', true, false),
+      'nothing, marker no': ('nothing', false, false),
+      'nothing, marker yes': ('nothing', true, true),
+      'nothing, marker absent': ('nothing', null, false),
+      'an unreadable store': ('throws', true, true),
+    };
+    for (final saved in _lists) {
+      for (final MapEntry(key: state, value: (gives, mayHold, unread))
+          in states.entries) {
+        test(
+          '${saved.list.name}, $state: ${unread ? 'unread' : 'read'}',
+          () async {
+            final key = SavedServersAlwaysMarker.keyOf(saved.list);
+            if (mayHold != null) await preferences.setBool(key, mayHold);
+            final store = switch (gives) {
+              'document' => InMemorySecureKeyValueStore({
+                saved.storedKey: saved.document(always: true),
+              }),
+              'throws' => _UnreadableStore(),
+              _ => InMemorySecureKeyValueStore(),
+            };
+            var failed = false;
+            try {
+              await saved.read(store);
+            } on StateError {
+              failed = true;
+            }
+            check(
+              failed ||
+                  SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list),
+            ).equals(unread);
+          },
+        );
+      }
+    }
+  });
+
   for (final saved in _lists) {
     final name = saved.list.name;
     final others = SavedServerList.values.where((it) => it != saved.list);
@@ -436,4 +480,11 @@ void main() {
       check(openWebUi()).equals(true);
     });
   });
+}
+
+/// A secure store that cannot be read, as a locked Keychain is.
+final class _UnreadableStore extends InMemorySecureKeyValueStore {
+  @override
+  Future<String?> read({required String key}) async =>
+      throw StateError('the store is locked');
 }
