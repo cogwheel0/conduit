@@ -146,6 +146,11 @@ pub struct EmbedView {
     _rule: Option<gpui_kit::Task<()>>,
     /// Keeps the open view's Tailscale rule current.
     _follow: Option<Subscription>,
+    /// The latest Tailscale rule lookup for the view shown: taken by each
+    /// lookup, and by each view shown or dropped, so an answer that comes
+    /// after a newer lookup, or after its view went, changes nothing.
+    #[cfg(target_os = "macos")]
+    rule_turn: u64,
     _store: Option<Subscription>,
 }
 
@@ -182,6 +187,8 @@ impl EmbedView {
             _page: None,
             _rule: None,
             _follow: None,
+            #[cfg(target_os = "macos")]
+            rule_turn: 0,
             _store: subscription,
         }
     }
@@ -200,6 +207,7 @@ impl EmbedView {
         #[cfg(target_os = "macos")]
         {
             self.guard = None;
+            self.rule_lookup();
         }
         self.view = None;
         self._rule = None;
@@ -413,6 +421,7 @@ impl EmbedView {
                         let _ = tx.unbounded_send(body);
                     });
                     let _ = view.webview().load_html(document);
+                    self.rule_lookup();
                     self.follow_rule(target.to_string(), cx);
                 }
                 #[cfg(not(target_os = "macos"))]
@@ -450,25 +459,19 @@ impl EmbedView {
         else {
             return;
         };
-        // Lookups answered out of order: only the newest one's answer counts.
-        let asked = Rc::new(std::cell::Cell::new(0u64));
-        self._follow = Some(cx.observe(&store, move |_, _, cx| {
+        self._follow = Some(cx.observe(&store, move |this, _, cx| {
             let Some(fetching) = tailscale_proxy::fetch(target.clone(), None, cx) else {
                 return;
             };
-            let ticket = asked.get() + 1;
-            asked.set(ticket);
-            let asked = asked.clone();
+            let ticket = this.rule_lookup();
             cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                     let Ok(next) = fetching.await else {
                         return;
                     };
-                    if asked.get() != ticket {
-                        return;
-                    }
                     let _ = this.update(cx, |s, _| {
-                        let Some(view) = &s.view else {
+                        let Some(view) = s.view.as_ref().filter(|_| s.rule_is_current(ticket))
+                        else {
                             return;
                         };
                         match &next {
@@ -484,6 +487,20 @@ impl EmbedView {
             )
             .detach();
         }));
+    }
+
+    /// Starts a rule lookup for the view shown (or marks a view shown or
+    /// dropped): the turn its answer must still hold.
+    #[cfg(target_os = "macos")]
+    fn rule_lookup(&mut self) -> u64 {
+        self.rule_turn += 1;
+        self.rule_turn
+    }
+
+    /// Whether the answer to lookup `turn` is for the view shown now.
+    #[cfg(target_os = "macos")]
+    fn rule_is_current(&self, turn: u64) -> bool {
+        self.rule_turn == turn
     }
 
     /// What the page sent.
@@ -860,7 +877,9 @@ mod tests {
     /// attached. A page by its address that the rule refuses (its server is
     /// set to Always, the node is not ready) is not loaded and says why; an
     /// embed whose rule could not be looked up loads nothing either, and an
-    /// app the daemon started for it is closed.
+    /// app the daemon started for it is closed. The Mac's only: elsewhere
+    /// embeds have no web view and ask for no rule.
+    #[cfg(target_os = "macos")]
     #[gpui_kit::test]
     fn an_embed_waits_for_its_tailscale_rule_and_a_refused_page_says_why(
         cx: &mut gpui_kit::TestAppContext,
@@ -937,6 +956,58 @@ mod tests {
                 assert!(v.view.is_none());
             });
             assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), closed);
+        }
+    }
+
+    /// #1934 review: a rule lookup for an open embed that is answered after
+    /// the embed closed and opened again, after another embed replaced it,
+    /// or after a newer lookup, is not applied to the view shown then.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn a_late_rule_answer_is_not_applied_to_another_view(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let page = |n: u8| -> EmbedDto {
+            serde_json::from_value(serde_json::json!({
+                "kind": "url",
+                "source": format!("https://board.tailnet-example.test/{n}"),
+            }))
+            .unwrap()
+        };
+        let weak = store.downgrade();
+        let first = page(1);
+        let (view, vcx) =
+            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), first, false, weak, cx));
+        for case in ["closed and opened again", "replaced", "a newer lookup"] {
+            view.update(vcx, |v, cx| {
+                // A view shown (`show_with` takes a turn for it).
+                v.rule_lookup();
+                let late = v.rule_lookup();
+                // The view goes; its replacement may not be shown yet when
+                // the late answer lands.
+                match case {
+                    "closed and opened again" => v.close(cx),
+                    "replaced" => {
+                        let other = page(2);
+                        v.set(&other, cx);
+                    }
+                    _ => {
+                        let newer = v.rule_lookup();
+                        assert!(v.rule_is_current(newer), "{case}");
+                    }
+                }
+                assert!(!v.rule_is_current(late), "{case}");
+            });
         }
     }
 
