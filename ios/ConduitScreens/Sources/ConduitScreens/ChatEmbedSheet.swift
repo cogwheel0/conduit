@@ -20,11 +20,18 @@ public final class EmbedDocuments {
   /// conversation.
   private let current: () -> (chatId: String?, conversation: Int)
   private let accounts: AccountChanges
+  private var watching: AnyObject?
+  /// Any account change (another account, a session gone), heard while the
+  /// sheet is up: the page it shows was the earlier account's.
+  var onAccountsChanged: (() -> Void)?
 
   public init(client: ScreenHostClient?, current: @escaping () -> (chatId: String?, conversation: Int)) {
     self.client = client
     self.current = current
     accounts = AccountChanges(client)
+    watching = client?.watch { [weak self] event in
+      if case .event(_, .success(.accountsChanged)) = event { self?.onAccountsChanged?() }
+    }
   }
 
   public func document(_ embed: EmbedDto) async -> Outcome {
@@ -65,7 +72,8 @@ struct EmbedLoad: Equatable {
     case notAnswered
     /// The web page's document answered an HTTP error.
     case status(Int)
-    /// The web page's document is not one a web view shows.
+    /// The web page's document is not one a web view shows, or there is
+    /// none (204, 205).
     case cannotShow
     /// The page around it failed, in the web view's words.
     case said(String)
@@ -127,7 +135,7 @@ struct EmbedLoad: Equatable {
     heard = true
     if status >= 400 {
       failed(.status(status))
-    } else if !canShow {
+    } else if !canShow || status == 204 || status == 205 {
       // Cancelled, as anything a web view cannot show is: nothing is saved.
       failed(.cannotShow)
     } else {
@@ -226,6 +234,9 @@ enum EmbedAddress {
     private let failure = UIStackView()
     private let message = PageItemCell.label(.body, .secondaryLabel)
     private let address = UITextView()
+    /// The whole address while it fits; at large text sizes it scrolls in
+    /// what the message and Retry leave.
+    private lazy var addressHeight = address.heightAnchor.constraint(equalToConstant: 0)
     private let retry = UIButton(configuration: .gray())
 
     private init(embed: EmbedDto, tool: Bool, documents: EmbedDocuments?, strings: ConduitStrings) {
@@ -254,9 +265,12 @@ enum EmbedAddress {
         spinner.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
         spinner.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
         failure.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+        failure.topAnchor.constraint(greaterThanOrEqualTo: view.layoutMarginsGuide.topAnchor),
+        failure.bottomAnchor.constraint(lessThanOrEqualTo: view.layoutMarginsGuide.bottomAnchor),
         failure.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
         failure.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
       ])
+      documents?.onAccountsChanged = { [weak self] in self?.presentingViewController?.dismiss(animated: false) }
       if embed.kind == .url {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -272,7 +286,10 @@ enum EmbedAddress {
       message.textAlignment = .center
       address.isEditable = false
       address.isSelectable = true
-      address.isScrollEnabled = false
+      address.isScrollEnabled = true
+      address.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+      // Below the message's and Retry's hold, so the address gives way first.
+      addressHeight.priority = .defaultHigh - 1
       address.dataDetectorTypes = []
       address.backgroundColor = .clear
       address.textAlignment = .center
@@ -291,6 +308,14 @@ enum EmbedAddress {
       failure.translatesAutoresizingMaskIntoConstraints = false
       failure.isHidden = true
       view.addSubview(failure)
+      NSLayoutConstraint.activate([address.widthAnchor.constraint(equalTo: failure.widthAnchor), addressHeight])
+    }
+
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      guard failure.bounds.width > 0 else { return }
+      let fits = address.sizeThatFits(CGSize(width: failure.bounds.width, height: .greatestFiniteMagnitude)).height
+      if addressHeight.constant != fits { addressHeight.constant = fits }
     }
 
     /// Done or a swipe closed the sheet: its web view, and the process
@@ -374,6 +399,7 @@ enum EmbedAddress {
       dropWebView()
       show()
       let configuration = WKWebViewConfiguration()
+      // The host gives a store of its own the web views' Tailscale rule.
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
       let web = WKWebView(frame: view.bounds, configuration: configuration)

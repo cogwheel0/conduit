@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Avec Tailscale intégré, Conduit atteint tout seul les serveurs de votre tailnet, sans app VPN. Open WebUI 0.14.1 à 0.14.3 sont pris en charge, et à partir de 0.14.2 vous restez connecté. Les notifications vous préviennent désormais quand un chat vous attend. La liste des chats est groupée par date, et les recherches et appels d'outils d'un modèle se replient en un seul groupe.",
+      "bullets": [
+        {
+          "text": "Tailscale intégré : activez-le dans Réglages › Tailscale et Conduit atteint les serveurs de votre tailnet sans l'app Tailscale, si bien que le VPN de votre téléphone reste libre pour autre chose. Connectez-vous via le navigateur ou avec une clé d'authentification, ou utilisez votre propre serveur Headscale, et choisissez un appareil du tailnet quand vous ajoutez un serveur. Un serveur réglé sur Toujours n'est joint que via Tailscale : tant que Tailscale n'est pas connecté, Conduit le signale et garde vos messages jusqu'à ce qu'il le soit. Il reste désactivé tant que vous ne l'activez pas, et les envois de journaux de Tailscale sont exclus.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 à 0.14.3 : l'app fonctionne sans avertissement de compatibilité. À partir de 0.14.2, une connexion par mot de passe ou LDAP reste active au lieu de prendre fin au bout de 15 minutes, et votre mot de passe n'est plus conservé sur l'appareil. Les connexions par authentification unique (SSO), par en-tête de confiance ou par proxy de connexion passent par la page du serveur lui-même. Un dossier qu'on a partagé avec vous ne s'affiche plus comme le vôtre, et ses chats peuvent être exportés. L'onglet Terminal se connecte à Open Terminal 0.19, les ports en écoute d'une machine s'ouvrent dans la page Ordinateur, et l'image, la vue Navigateur et le menu des onglets d'Ordinateur fonctionnent de nouveau.",
+          "icon": "direct"
+        },
+        {
+          "text": "Réponses Open WebUI : les graphiques et diagrammes de l'outil de visualisation du serveur sont dessinés dans la réponse, comme sur le web. Quand un serveur MCP vous demande de remplir un formulaire, celui-ci s'affiche sur le téléphone au lieu d'être annulé, et il continue d'attendre malgré une coupure de connexion ou une relance de l'app. Le rapport d'un sous-agent ou le résultat d'une commande en arrière-plan s'affiche comme une ligne discrète et non comme votre propre message, et le rapport d'un sous-agent ouvre son chat, en lecture seule.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notifications : un chat qui attend votre approbation ou votre réponse depuis 10 secondes déclenche une alerte En attente de vous pendant que Conduit tourne, et Hermes l'envoie même quand Conduit est fermé. Les tâches planifiées d'Open WebUI vous préviennent quand elles se terminent ou échouent. Les rappels de calendrier couvrent chaque compte connecté, avec un interrupteur pour chacun, et ouvrent l'événement. Une réponse ou une mention dans le fil d'un canal vous notifie et ouvre ce fil. Ces notifications nécessitent la fonction Conduit Push 1.5.1, que les réglages push proposent en mise à jour à votre admin. Les réponses LibreChat vous alertent pendant que Conduit tourne, et les notifications d'un chat disparaissent une fois que vous l'avez lu.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : une approbation pour un dossier ou un site le nomme et explique ce que font Autoriser et Toujours autoriser dans ce cas. Sur un Desktop Gateway, les messages que vous envoyez ensuite s'affichent dans le chat avec Modifier et Supprimer, et Réorienter redirige la réponse en cours vers ce que vous avez tapé. Dans un chat, le menu Plus propose Épingler, Archiver, Marquer comme lu, Renommer et Supprimer. Contexte et utilisation affiche le multiplicateur de coût de votre forfait, et les Réglages ne proposent plus le catalogue MCP que Hermes a supprimé. Un appel vocal n'envoie plus de notification pour chaque réponse prononcée une fois que le serveur a le plugin 1.2.0, que l'app installe.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chats : la liste des chats est groupée en Aujourd'hui, Hier, 7 derniers jours, 30 derniers jours, puis par mois, et le raisonnement, les recherches et les appels d'outils d'un modèle se replient en un seul groupe, comme sur le web. Un message tapé pendant une réponse est mis en file d'attente avec tous les services, et après une réponse en échec, la file attend que vous l'envoyiez. Pendant la diffusion d'une réponse, le gras, le code et les liens à moitié écrits n'affichent plus de symboles bruts. Le chat garde sa position quand une image se charge ou que le clavier bouge, et un message envoyé glisse dans sa bulle.",
+          "icon": "polish"
+        },
+        {
+          "text": "Et aussi : les canaux et les Chats de groupe Hermes affichent une étiquette entre les jours. Une suggestion de suivi touchée n'emporte plus les notes et les pages en attente dans la zone de message. Les modifications faites pendant la diffusion d'une réponse sont conservées. Conduit s'adapte à la bande latérale, à l'écran externe et à la pliure de l'iPhone Duo. Un téléphone réglé en anglais (Taïwan), anglais (Hong Kong) ou anglais (Macao) affiche l'anglais au lieu du chinois traditionnel. Se déconnecter de votre dernier compte Open WebUI vous ramène au chat avec votre autre service au lieu d'une page de connexion.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

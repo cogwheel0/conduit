@@ -110,6 +110,13 @@ final class EmbedPolicyTests: XCTestCase {
     missing.wrapperFinished()
     XCTAssertEqual(missing.shown, .failed(.status(404)))
 
+    // No content and reset content send no document to show.
+    for status in [204, 205] {
+      var empty = started()
+      empty.frameAnswered(url: "https://tides.example/harbour", status: status, canShow: true)
+      XCTAssertEqual(empty.shown, .failed(.cannotShow), "\(status)")
+    }
+
     var html = EmbedLoad(webPage: false)
     _ = html.documentArrived()
     html.wrapperFinished()

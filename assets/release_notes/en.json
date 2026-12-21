@@ -426,6 +426,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.5",
+      "title": "What's new",
+      "intro": "Hi! With inbuilt Tailscale, Conduit reaches servers on your tailnet by itself, with no VPN app. Open WebUI 0.14.1 to 0.14.3 are supported, and on 0.14.2 you stay signed in. Notifications now tell you when a chat is waiting for you. The chat list is grouped by date, and a model's searches and tool calls fold into one group.",
+      "bullets": [
+        {
+          "text": "Inbuilt Tailscale: turn it on in Settings › Tailscale and Conduit reaches servers on your tailnet without the Tailscale app, so your phone's VPN stays free for something else. Sign in through the browser or with an auth key, or use your own Headscale server, and pick a tailnet device when you add a server. A server set to Always is reached only through Tailscale: while Tailscale isn't connected, Conduit says so and holds your messages until it is. It stays off until you turn it on, and Tailscale's log uploads are left out.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI 0.14.1 to 0.14.3: the app works without a compatibility warning. On 0.14.2 and later, a password or LDAP sign-in stays signed in instead of ending after 15 minutes, and your password is no longer kept on the device. Single sign-on, trusted header and sign-in proxy sign-ins go through the server's own page. A folder someone shared with you no longer shows as yours, and its chats can be exported. The Terminal tab connects with Open Terminal 0.19, a machine's listening ports open in the Computer page, and the Computer's picture, Browser view and Tabs menu work again.",
+          "icon": "direct"
+        },
+        {
+          "text": "Open WebUI answers: charts and diagrams from the server's visualization tool are drawn in the answer, as on the web. When an MCP server asks you to fill in a form, the form shows on the phone instead of being cancelled, and it keeps waiting through a dropped connection or a relaunch. A sub-agent's report or a background command's result shows as a quiet row instead of as your own message, and a sub-agent's report opens its chat, read-only.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notifications: a chat that waits 10 seconds for your approval or answer raises a Waiting for You alert while Conduit runs, and Hermes sends it even when Conduit is closed. Open WebUI scheduled tasks notify you when they finish or fail. Calendar reminders cover every signed-in account, with a switch each, and open the event. A reply or mention in a channel thread notifies you and opens the thread. These need Conduit Push 1.5.1, which push settings offer your admin as an update. LibreChat replies alert you while Conduit runs, and a chat's notifications clear once you've read it.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: an approval for a folder or a site names it and says what Allow and Always Allow do there. On a Desktop Gateway, the messages you send next show in the chat with Edit and Delete, and Redirect turns the running reply toward what you typed. A chat's More menu offers Pin, Archive, Mark as Read, Rename and Delete. Context & Usage shows your plan's cost multiplier, and Settings no longer offers the MCP catalog Hermes removed. A voice call no longer sends a notification for each spoken reply once the server has plugin 1.2.0, which the app installs.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Chats: the chat list is grouped into Today, Yesterday, Previous 7 Days, Previous 30 Days and then months, and a model's thinking, searches and tool calls fold into one group, as on the web. A message typed during an answer is queued on every backend, and after a failed answer the queue waits for you to send it. While an answer streams, half-written bold, code and links no longer show raw symbols. The chat keeps its place when a picture loads or the keyboard moves, and a sent message glides into its bubble.",
+          "icon": "polish"
+        },
+        {
+          "text": "Also: channels and Hermes Group Chats show a label between days. A tapped follow-up no longer takes the notes and pages waiting in the message box. Edits made while an answer streams are kept. Conduit lays out for iPhone Duo's side strip, cover display and fold. A phone set to English (Taiwan), English (Hong Kong) or English (Macau) shows English instead of Traditional Chinese. Signing out of your last Open WebUI account takes you back to chat with your other backend instead of a sign-in page.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

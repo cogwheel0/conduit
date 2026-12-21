@@ -68,6 +68,7 @@
 		D2A0B2352F5E4D6C7B8A9012 /* NativeShareLinkedImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2342F5E4D6C7B8A9012 /* NativeShareLinkedImage.swift */; };
 		D2A0B2412F5E4D6C7B8A9012 /* PccBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2402F5E4D6C7B8A9012 /* PccBridge.swift */; };
 		D2A0B2512F5E4D6C7B8A9012 /* DisplayBoostBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2502F5E4D6C7B8A9012 /* DisplayBoostBridge.swift */; };
+		E7B3C4D5A1F2E3D4C5B6A7F9 /* WebViewStoreProxyBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B3C4D5A1F2E3D4C5B6A7F8 /* WebViewStoreProxyBridge.swift */; };
 		D2A0B4022F5E4D6C7B8A9012 /* RecordingActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B4012F5E4D6C7B8A9012 /* RecordingActivityBridge.swift */; };
 		D2A0B4042F5E4D6C7B8A9012 /* ConduitRecordingActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B4032F5E4D6C7B8A9012 /* ConduitRecordingActivity.swift */; };
 		DBC0D65B545D5CC5996C5879 /* PushBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACFF262BA737A4AE4CBFBFE /* PushBridge.swift */; };
@@ -205,6 +206,7 @@
 		D2A0B2342F5E4D6C7B8A9012 /* NativeShareLinkedImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../ShareExtension/NativeShareLinkedImage.swift; sourceTree = "<group>"; };
 		D2A0B2402F5E4D6C7B8A9012 /* PccBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PccBridge.swift; sourceTree = "<group>"; };
 		D2A0B2502F5E4D6C7B8A9012 /* DisplayBoostBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayBoostBridge.swift; sourceTree = "<group>"; };
+		E7B3C4D5A1F2E3D4C5B6A7F8 /* WebViewStoreProxyBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewStoreProxyBridge.swift; sourceTree = "<group>"; };
 		D2A0B3012F5E4D6C7B8A9012 /* ConduitWidget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ConduitWidget/ConduitWidget.xcconfig; sourceTree = "<group>"; };
 		D2A0B3022F5E4D6C7B8A9012 /* ShareExtension.debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShareExtension/ShareExtension.debug.xcconfig; sourceTree = "<group>"; };
 		D2A0B3032F5E4D6C7B8A9012 /* ShareExtension.release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShareExtension/ShareExtension.release.xcconfig; sourceTree = "<group>"; };
@@ -492,6 +494,7 @@
 				C7E3A1F72F6B4D5E8A9B0C11 /* NativeScreenBridge.swift */,
 				C7E3A1F92F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift */,
 				D2A0B2502F5E4D6C7B8A9012 /* DisplayBoostBridge.swift */,
+				E7B3C4D5A1F2E3D4C5B6A7F8 /* WebViewStoreProxyBridge.swift */,
 				D2A0B2052F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift */,
 				D2A0B2222F5E4D6C7B8A9012 /* ConduitCarPlayBridge.swift */,
 				D2A0B2232F5E4D6C7B8A9012 /* ConduitCarPlaySceneDelegate.swift */,
@@ -854,6 +857,7 @@
 				C7E3A1F82F6B4D5E8A9B0C11 /* NativeScreenBridge.swift in Sources */,
 				C7E3A1FA2F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift in Sources */,
 				D2A0B2512F5E4D6C7B8A9012 /* DisplayBoostBridge.swift in Sources */,
+				E7B3C4D5A1F2E3D4C5B6A7F9 /* WebViewStoreProxyBridge.swift in Sources */,
 				D2A0B1D42F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift in Sources */,
 				D2A0B1C42F5E4D6C7B8A9012 /* NativePasteBridge.swift in Sources */,
 				D2A0B2312F5E4D6C7B8A9012 /* NativeShareEnvelopeStore.swift in Sources */,

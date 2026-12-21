@@ -57,7 +57,7 @@ void main() {
     () async {
       final applied = <String>[];
       final gates = <String, Completer<bool>>{};
-      final sync = WebViewProxySync<String>((state) {
+      final sync = WebViewProxySync<String>((state, _) {
         applied.add(state);
         return (gates[state] = Completer<bool>()).future;
       });
@@ -85,6 +85,93 @@ void main() {
     },
   );
 
+  test('an apply that never settles is given up after the node wait: the '
+      'newer request runs, and one that stalls alone is tried once more', () {
+    fakeAsync((time) {
+      final applied = <String>[];
+      final sync = WebViewProxySync<String>((state, _) {
+        applied.add(state);
+        return state.startsWith('stuck')
+            ? Completer<bool>().future
+            : Future.value(true);
+      });
+
+      sync.request('stuck draft');
+      sync.request('draft let go');
+      bool? inForce;
+      unawaited(sync.applied.then((it) => inForce = it));
+      time.elapse(kTailscaleNodeWait);
+      expect(applied, ['stuck draft', 'draft let go']);
+      expect(inForce, isTrue);
+
+      applied.clear();
+      sync.request('stuck replacement');
+      inForce = null;
+      unawaited(sync.applied.then((it) => inForce = it));
+      time.elapse(kTailscaleNodeWait);
+      expect(applied, ['stuck replacement', 'stuck replacement']);
+      expect(inForce, isNull);
+      time.elapse(kTailscaleNodeWait);
+      expect(applied, hasLength(2), reason: 'tried once more, not for ever');
+      expect(inForce, isFalse);
+    });
+  });
+
+  group('after slow, given-up and newer applies, the platform holds the '
+      'newest rule and applied says whether it is in force', () {
+    // Each platform call reads its rule, waits on the platform (as Android
+    // asks what it supports), then writes if it still may.
+    final cases = <String, void Function(_Platform, FakeAsync)>{
+      'slow but alone': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        p.settle(0);
+      },
+      'slow, then a newer one': (p, time) {
+        p.sync.request('on');
+        p.sync.request('off');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        p.settle(0);
+        p.settle(1);
+      },
+      'given up on, then resumes with nothing newer': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait);
+        p.settle(0);
+        p.settle(1);
+      },
+      'given up on, a newer one runs, then the old one resumes': (p, time) {
+        p.sync.request('on');
+        p.sync.request('off');
+        time.elapse(kTailscaleNodeWait);
+        p.settle(1);
+        p.settle(0);
+      },
+      'given up on twice, then both resume': (p, time) {
+        p.sync.request('on');
+        time.elapse(kTailscaleNodeWait * 2);
+        expect(p.calls, ['on', 'on'], reason: 'tried once more, not for ever');
+        p.settle(1);
+        p.settle(0);
+      },
+    };
+    for (final MapEntry(key: name, value: run) in cases.entries) {
+      test(name, () {
+        fakeAsync((time) {
+          final platform = _Platform(time);
+          run(platform, time);
+          time.flushMicrotasks();
+          final newest = platform.calls.last;
+          expect(platform.written, newest);
+          bool? inForce;
+          unawaited(platform.sync.applied.then((it) => inForce = it));
+          time.flushMicrotasks();
+          expect(inForce, isTrue);
+        });
+      });
+    }
+  });
+
   group('a sign-in page gate', () {
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()
@@ -102,7 +189,7 @@ void main() {
         final router = loading();
         final rules = <List<String>>[];
         final applying = <Completer<bool>>[];
-        final sync = WebViewProxySync<TailscaleRouter>((router) {
+        final sync = WebViewProxySync<TailscaleRouter>((router, _) {
           rules.add(router.webViewRefusedDomains());
           return (applying..add(Completer<bool>())).last.future;
         });
@@ -151,7 +238,7 @@ void main() {
       fakeAsync((time) {
         final router = loading();
         var applied = 0;
-        final sync = WebViewProxySync<TailscaleRouter>((_) async {
+        final sync = WebViewProxySync<TailscaleRouter>((_, _) async {
           applied++;
           return true;
         });
@@ -185,7 +272,7 @@ void main() {
               routing: ServerTailscaleRouting.always,
             ),
           ]);
-        final sync = WebViewProxySync<TailscaleRouter>((_) async => false);
+        final sync = WebViewProxySync<TailscaleRouter>((_, _) async => false);
         final answers = <String, bool>{};
         for (final (url, routing) in [
           (draft, ServerTailscaleRouting.always),
@@ -218,7 +305,7 @@ void main() {
           draft,
           ServerTailscaleRouting.always,
           router: router,
-          sync: WebViewProxySync<TailscaleRouter>((_) async => inForce),
+          sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
         );
         final tries = <bool>[];
         retrying.ready().then(tries.add);
@@ -243,7 +330,7 @@ void main() {
           ServerTailscaleRouting.always,
           router: router,
           sync: WebViewProxySync<TailscaleRouter>(
-            (_) => Completer<bool>().future,
+            (_, _) => Completer<bool>().future,
           ),
         );
         bool? ready;
@@ -277,4 +364,30 @@ void main() {
       });
     });
   });
+}
+
+/// A platform whose calls each wait until [settle]d.
+final class _Platform {
+  _Platform(this._time) {
+    sync = WebViewProxySync<String>((state, current) async {
+      final gate = Completer<void>();
+      calls.add(state);
+      gates.add(gate);
+      await gate.future;
+      if (!current()) return false;
+      written = state;
+      return true;
+    });
+  }
+
+  final FakeAsync _time;
+  late final WebViewProxySync<String> sync;
+  final calls = <String>[];
+  final gates = <Completer<void>>[];
+  String? written;
+
+  void settle(int call) {
+    gates[call].complete();
+    _time.flushMicrotasks();
+  }
 }
