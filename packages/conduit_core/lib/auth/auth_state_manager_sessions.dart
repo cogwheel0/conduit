@@ -638,6 +638,28 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     );
   }
 
+  /// Deletes [attempted], the saved sign-in a silent login just found
+  /// refused, unless it changed meanwhile; true when it did. A pasted token's
+  /// account keeps the fact (never the token), for the sign-in page's notice
+  /// on a server that takes none (Open WebUI 0.14.2 and later).
+  Future<bool> _clearRefusedSignIn(
+    OptimizedStorageService storage,
+    Map<String, String> attempted,
+  ) async {
+    final cleared = await storage.deleteSavedCredentialsIfMatches(attempted);
+    final account = attempted['serverId'];
+    if (cleared &&
+        attempted['authType'] == AuthTypes.token &&
+        account != null) {
+      try {
+        await storage.notePastedTokenSignInCleared(account);
+      } catch (error) {
+        _logAuthenticationFailure('pasted-token-note-failed', error);
+      }
+    }
+    return cleared;
+  }
+
   /// Starts an account boundary: auth tokenless and loading, the storage
   /// barrier told, before anything durable changes. A web sign-in waiting
   /// ends with it.

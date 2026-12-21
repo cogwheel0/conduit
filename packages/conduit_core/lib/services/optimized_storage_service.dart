@@ -36,6 +36,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 
 export 'optimized_storage_exceptions.dart';
 
+part 'optimized_storage_account_facts.dart';
 part 'optimized_storage_sign_out.dart';
 
 typedef OptimizedStorageDatabaseResolver =
@@ -3496,57 +3497,18 @@ class OptimizedStorageService {
       );
 
   /// Records that [accountId] is [userId]'s account, once a sign-in to it
-  /// has been proved. Not an ownership change; see [_saveRegistryUnlocked].
-  /// The account is signed in again, so its last sign-in is this one: the
-  /// pasted-token fact ([notePastedTokenSignInCleared]) goes.
-  Future<void> bindAccountUser(String accountId, String userId) {
-    final normalized = userId.trim();
-    if (normalized.isEmpty) return Future<void>.value();
-    // Its read can run the migration too.
-    return _synchronizedServerConfigsRead(() async {
-      final registry = await _registryForWriteUnlocked();
-      final account = registry.account(accountId);
-      if (account == null ||
-          (account.userId == normalized &&
-              !account.lastSignedInWithPastedToken)) {
-        return;
-      }
-      await _saveRegistryUnlocked(
-        registry.withAccount(
-          account.copyWith(
-            userId: normalized,
-            lastSignedInWithPastedToken: false,
-          ),
-        ),
-        authorizeReads: !_serverConfigsReadSuppressed,
-        ownershipChanged: false,
-      );
-    });
-  }
+  /// has been proved; its pasted-token fact goes with it ([_AccountFacts]).
+  Future<void> bindAccountUser(String accountId, String userId) =>
+      _bindAccountUser(accountId, userId);
 
-  /// Records that [accountId]'s last sign-in was a pasted session token,
-  /// whose saved sign-in the core is clearing because the server refused
-  /// it. Not an ownership change; holds no credential.
+  /// Records that [accountId]'s last sign-in was a pasted token whose saved
+  /// sign-in the core is clearing after a refusal ([_AccountFacts]).
   Future<void> notePastedTokenSignInCleared(String accountId) =>
-      _synchronizedServerConfigsRead(() async {
-        final registry = await _registryForWriteUnlocked();
-        final account = registry.account(accountId);
-        if (account == null || account.lastSignedInWithPastedToken) return;
-        await _saveRegistryUnlocked(
-          registry.withAccount(
-            account.copyWith(lastSignedInWithPastedToken: true),
-          ),
-          authorizeReads: !_serverConfigsReadSuppressed,
-          ownershipChanged: false,
-        );
-      });
+      _notePastedTokenSignInCleared(accountId);
 
-  /// Whether [accountId]'s last sign-in was a pasted token the core cleared
-  /// after a refusal ([notePastedTokenSignInCleared]).
-  Future<bool> lastSignedInWithPastedToken(String accountId) async {
-    final registry = await getOpenWebUiRegistryStrict();
-    return registry.account(accountId)?.lastSignedInWithPastedToken ?? false;
-  }
+  /// Whether [notePastedTokenSignInCleared] holds for [accountId].
+  Future<bool> lastSignedInWithPastedToken(String accountId) =>
+      _lastSignedInWithPastedToken(accountId);
 
   /// [accountId]'s config and saved token, read in one hold of the auth
   /// lock: the live token when it is the account in use, otherwise its
