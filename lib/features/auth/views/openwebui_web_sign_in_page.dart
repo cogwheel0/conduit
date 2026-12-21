@@ -5,6 +5,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
@@ -48,11 +49,13 @@ class _OpenWebUiWebSignInPageState
 
   /// Read once: the page still ends its request while it is disposed.
   late final AuthStateManager _manager;
+  late final AuthActions _actions;
 
   @override
   void initState() {
     super.initState();
     _manager = ref.read(authStateManagerProvider.notifier);
+    _actions = ref.read(authActionsProvider);
     _tokenAtStart = ref.read(authStateManagerProvider).value?.token;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
@@ -199,7 +202,9 @@ class _OpenWebUiWebSignInPageState
     OpenWebUiWebSignInFailure? failure;
     var signedIn = false;
     try {
-      signedIn = await _manager.completeOpenWebUiWebSignIn(callbackUrl);
+      // Through the app's auth actions, as every sign-in: Open WebUI becomes
+      // the backend in use, so the router leaves this page.
+      signedIn = await _actions.completeOpenWebUiWebSignIn(callbackUrl);
     } on OpenWebUiWebSignInException catch (error) {
       failure = error.failure;
     } catch (error) {
@@ -209,6 +214,9 @@ class _OpenWebUiWebSignInPageState
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+    // Left meanwhile: leaving wiped the store, and a page opened since owns
+    // it now, its proxy cookie included.
+    if (!mounted || attempt != _attempt) return;
     // The web view's own session is not kept, whatever the outcome.
     await _wipeStore();
     if (!mounted || attempt != _attempt) return;

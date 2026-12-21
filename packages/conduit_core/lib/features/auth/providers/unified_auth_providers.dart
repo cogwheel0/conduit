@@ -117,6 +117,14 @@ class AuthActions {
     );
   }
 
+  /// Finishes the web sign-in waiting with the callback a window caught
+  /// ([AuthStateManager.completeOpenWebUiWebSignIn]), and makes Open WebUI
+  /// the backend in use, as every other sign-in here does.
+  Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) =>
+      _completeOpenWebUiAuth(
+        () => _auth.completeOpenWebUiWebSignIn(callbackUrl),
+      );
+
   /// Signs the active account in through the system browser with [config].
   /// See [AuthStateManager.loginWithBrowser]: false means it stopped with
   /// nothing to say; it throws [OpenWebUiTwoStepRequired] for a second step,
