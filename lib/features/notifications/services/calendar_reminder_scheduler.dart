@@ -119,7 +119,8 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   // The active account's token lives in the live client, never the vault, so
   // without one only the auth state says whether its session can come back:
   // a token being renewed is retried; one refused with no saved credentials
-  // to sign in again with, or credentials the server refused, is final.
+  // to sign in again with, or credentials the server refused, is final. A
+  // saved sign-in that could not be read says neither, and is retried.
   final active = accountId == ref.read(settledActiveAccountIdProvider);
   final api = await openWebUiClientForAccount(ref, accountId);
   if (api == null) {
@@ -127,7 +128,9 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     final gone = switch (ref.read(authStatusProvider)) {
       AuthStatus.credentialError => true,
       AuthStatus.tokenExpired =>
-        await ref.read(optimizedStorageServiceProvider).getSavedCredentials() ==
+        await ref
+                .read(optimizedStorageServiceProvider)
+                .getSavedCredentialsStrict() ==
             null,
       _ => false,
     };

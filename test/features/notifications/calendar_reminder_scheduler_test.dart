@@ -78,18 +78,33 @@ void main() {
   });
 
   group('calendarAgendaOf, for the active account with no live client', () {
-    Future<Object?> readFailure(
-      AuthStatus status, {
-      required bool savedCredentials,
-    }) async {
+    const signIn = {'username': 'sam@example.test', 'password': 'pw'};
+
+    /// Storage whose saved sign-in reads give [reads] in turn: a sign-in,
+    /// none, or a failed read. A failed read is absence to the lenient read,
+    /// as on the device, and an error to the strict one.
+    _Storage storageReading(List<Map<String, String>? Function()> reads) {
       final storage = _Storage();
       when(() => storage.vaultedSessions(accountIds: any(named: 'accountIds')))
           .thenAnswer((_) async => const []);
-      when(storage.getSavedCredentials).thenAnswer(
-        (_) async => savedCredentials
-            ? const {'username': 'sam@example.test', 'password': 'pw'}
-            : null,
-      );
+      var lenient = 0;
+      var strict = 0;
+      when(storage.getSavedCredentials).thenAnswer((_) async {
+        try {
+          return reads[lenient++]();
+        } catch (_) {
+          return null;
+        }
+      });
+      when(storage.getSavedCredentialsStrict)
+          .thenAnswer((_) async => reads[strict++]());
+      return storage;
+    }
+
+    Future<Object?> readFailure(
+      AuthStatus status,
+      OptimizedStorageService storage,
+    ) async {
       final read = FutureProvider(
         (ref) => calendarAgendaOf(ref, 'acct-a', _now, _now),
         retry: (_, _) => null,
@@ -111,22 +126,36 @@ void main() {
       }
     }
 
-    // Refused for good: its reminders are cancelled. May come back: kept,
-    // and read again.
-    for (final (status, saved, gone) in [
-      (AuthStatus.credentialError, false, true),
-      (AuthStatus.tokenExpired, false, true),
-      (AuthStatus.tokenExpired, true, false),
-      (AuthStatus.loading, true, false),
-      (AuthStatus.error, true, false),
+    Map<String, String>? saved() => signIn;
+    Map<String, String>? none() => null;
+    Map<String, String>? fails() => throw StateError('keychain locked');
+
+    // Refused for good: its reminders are cancelled. May come back, or not
+    // known (the saved sign-in could not be read): kept, and read again.
+    for (final (status, read, label, gone) in [
+      (AuthStatus.credentialError, none, 'none saved', true),
+      (AuthStatus.tokenExpired, none, 'none saved', true),
+      (AuthStatus.tokenExpired, saved, 'saved', false),
+      (AuthStatus.tokenExpired, fails, 'read failed', false),
+      (AuthStatus.loading, saved, 'saved', false),
+      (AuthStatus.error, saved, 'saved', false),
     ]) {
-      test('${status.name}${saved ? ', credentials saved' : ''}: '
+      test('${status.name}, sign-in $label: '
           '${gone ? 'unusable' : 'retried'}', () async {
-        final failure = await readFailure(status, savedCredentials: saved);
+        final failure = await readFailure(status, storageReading([read]));
         check(failure).isNotNull();
         check(calendarReadRefused(failure!)).equals(gone);
       });
     }
+
+    test('a sign-in read that fails and then succeeds keeps the reminders; '
+        'one then found gone cancels them', () async {
+      final storage = storageReading([fails, saved, none]);
+      for (final gone in [false, false, true]) {
+        final failure = await readFailure(AuthStatus.tokenExpired, storage);
+        check(calendarReadRefused(failure!)).equals(gone);
+      }
+    });
   });
 }
 
