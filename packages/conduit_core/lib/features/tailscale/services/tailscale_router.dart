@@ -78,6 +78,11 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
+  /// Whether a saved-server list that may hold a server set to Always is
+  /// unread: failed, or still loading. A request that names no routing is
+  /// then refused once it has waited ([decide]).
+  bool _heldBack = false;
+
   /// The saved-server lists still loading will not arrive (what read them
   /// is gone): requests stop waiting for them and follow the routes known.
   void stopWaitingForServers() {
@@ -155,11 +160,15 @@ final class TailscaleRouter {
   /// Each entry is `(baseUrl, routing)`. Only non-[ServerTailscaleRouting.auto]
   /// overrides change routes; an `auto` entry only marks its origin saved.
   /// [complete] is false while a saved-server list is still loading.
+  /// [heldBack] is true while one that may hold a server set to Always is
+  /// unread, loading or failed.
   void setServerOverrides(
     Iterable<({String url, ServerTailscaleRouting routing})> entries, {
     bool complete = true,
+    bool heldBack = false,
   }) {
     _overridesLoaded = complete;
+    _heldBack = heldBack;
     _saved = List.unmodifiable(entries);
     _rebuild();
   }
@@ -250,6 +259,7 @@ final class TailscaleRouter {
     _status = const TailscaleStatus();
     _configLoaded = false;
     _overridesLoaded = true;
+    _heldBack = false;
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
@@ -292,9 +302,11 @@ final class TailscaleRouter {
   /// A request that names no routing waits while a saved-server list is
   /// still loading, since a server in it may be set to Always, and decides
   /// again when the lists arrive. Once [waited] for, it follows the
-  /// overrides known so far: a list that never loads, or failed, holds
-  /// nothing back, so a server set to Always in it is not known here
-  /// (#1864).
+  /// overrides known so far, unless a list that may hold a server set to
+  /// Always is unread, never loaded or failed: then it is refused, since a
+  /// server set to Always in it is not known here (#1864). A refusal for an
+  /// unread list is pending until the request has waited, so a list that
+  /// loads meanwhile lets it go.
   ///
   /// [waited] defaults to whether the request is opening after its wait
   /// (the waiting client opens it so), so every rule it is asked through,
@@ -325,11 +337,16 @@ final class TailscaleRouter {
     // A request naming no routing waits for the saved servers wherever it
     // goes: one on this device or at the coordination server may be set to
     // Always too.
-    if (explicit == null && !_overridesLoaded && !hasWaited) {
-      return const TailscaleRefusedRoute(
-        TailscaleRefusalReason.starting,
-        pending: true,
-      );
+    if (explicit == null && (_heldBack || !_overridesLoaded)) {
+      if (!hasWaited) {
+        return const TailscaleRefusedRoute(
+          TailscaleRefusalReason.starting,
+          pending: true,
+        );
+      }
+      if (_heldBack) {
+        return const TailscaleRefusedRoute(TailscaleRefusalReason.starting);
+      }
     }
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own

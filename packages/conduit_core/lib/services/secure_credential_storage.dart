@@ -4,6 +4,7 @@ import 'package:conduit_core/conduit_core.dart';
 
 import 'dart:math';
 
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Secure credential storage with platform-specific options.
@@ -490,7 +491,9 @@ class SecureCredentialStorage {
     }
     for (final key in all.keys) {
       if (key.startsWith(_openWebUiSessionRequestPrefix) &&
-          !held.contains(key.substring(_openWebUiSessionRequestPrefix.length))) {
+          !held.contains(
+            key.substring(_openWebUiSessionRequestPrefix.length),
+          )) {
         await _secureStorage.delete(key: key);
       }
     }
@@ -587,12 +590,11 @@ class SecureCredentialStorage {
     r'^[A-Za-z0-9_-]{1,64}$',
   );
 
-  static String _legacyHermesSecretKey(HermesSecretKind kind) =>
-      switch (kind) {
-        HermesSecretKind.apiKey => _hermesApiKeyKey,
-        HermesSecretKind.sessionKey => _hermesSessionKeyKey,
-        HermesSecretKind.desktopCredentials => _hermesDesktopCredentialsKey,
-      };
+  static String _legacyHermesSecretKey(HermesSecretKind kind) => switch (kind) {
+    HermesSecretKind.apiKey => _hermesApiKeyKey,
+    HermesSecretKind.sessionKey => _hermesSessionKeyKey,
+    HermesSecretKind.desktopCredentials => _hermesDesktopCredentialsKey,
+  };
 
   static String _hermesSecretScope(HermesSecretKind kind) => switch (kind) {
     HermesSecretKind.apiKey => 'hermes/api-key',
@@ -774,9 +776,13 @@ class SecureCredentialStorage {
   /// their serialized representation must never be placed in preferences.
   Future<void> saveDirectConnectionProfiles(String profilesJson) async {
     try {
-      await _secureStorage.write(
-        key: _directConnectionProfilesKey,
-        value: profilesJson,
+      await SavedServersAlwaysMarker.storing(
+        SavedServerList.direct,
+        profilesJson,
+        () => _secureStorage.write(
+          key: _directConnectionProfilesKey,
+          value: profilesJson,
+        ),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -793,7 +799,10 @@ class SecureCredentialStorage {
   /// Storage failures are surfaced rather than being confused with no config.
   Future<String?> getDirectConnectionProfiles() async {
     try {
-      return await _secureStorage.read(key: _directConnectionProfilesKey);
+      return await SavedServersAlwaysMarker.reading(
+        SavedServerList.direct,
+        () => _secureStorage.read(key: _directConnectionProfilesKey),
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'read-failed',
@@ -807,7 +816,10 @@ class SecureCredentialStorage {
 
   Future<void> deleteDirectConnectionProfiles() async {
     try {
-      await _secureStorage.delete(key: _directConnectionProfilesKey);
+      await SavedServersAlwaysMarker.removing(
+        SavedServerList.direct,
+        () => _secureStorage.delete(key: _directConnectionProfilesKey),
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'delete-failed',
@@ -953,9 +965,13 @@ class SecureCredentialStorage {
   /// to preferences.
   Future<void> saveOpenWebUiRegistry(String registryJson) async {
     try {
-      await _secureStorage.write(
-        key: _openWebUiRegistryKey,
-        value: registryJson,
+      await SavedServersAlwaysMarker.storing(
+        SavedServerList.openWebUi,
+        registryJson,
+        () => _secureStorage.write(
+          key: _openWebUiRegistryKey,
+          value: registryJson,
+        ),
       );
     } catch (e) {
       DebugLogger.error(
@@ -971,7 +987,10 @@ class SecureCredentialStorage {
   /// evidence that no server is saved.
   Future<String?> getOpenWebUiRegistry() async {
     try {
-      return await _secureStorage.read(key: _openWebUiRegistryKey);
+      return await SavedServersAlwaysMarker.reading(
+        SavedServerList.openWebUi,
+        () => _secureStorage.read(key: _openWebUiRegistryKey),
+      );
     } catch (e) {
       DebugLogger.error(
         'read-registry-failed',
@@ -982,8 +1001,10 @@ class SecureCredentialStorage {
     }
   }
 
-  Future<void> deleteOpenWebUiRegistry() =>
-      _secureStorage.delete(key: _openWebUiRegistryKey);
+  Future<void> deleteOpenWebUiRegistry() => SavedServersAlwaysMarker.removing(
+    SavedServerList.openWebUi,
+    () => _secureStorage.delete(key: _openWebUiRegistryKey),
+  );
 
   /// Removes the one-server config list once the registry has replaced it.
   Future<void> deleteLegacyServerConfigs() =>

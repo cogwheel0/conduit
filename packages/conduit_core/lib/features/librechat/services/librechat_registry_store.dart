@@ -6,6 +6,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -23,7 +24,10 @@ final class LibreChatRegistryStore {
   Future<LibreChatRegistry> read() => _lock.synchronized(_read);
 
   Future<LibreChatRegistry> _read() async {
-    final raw = await _store.read(key: key);
+    final raw = await SavedServersAlwaysMarker.reading(
+      SavedServerList.libreChat,
+      () => _store.read(key: key),
+    );
     if (raw == null || raw.isEmpty) return const LibreChatRegistry();
     try {
       return LibreChatRegistry.fromJson(jsonDecode(raw));
@@ -39,7 +43,12 @@ final class LibreChatRegistryStore {
     LibreChatRegistry Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
     final next = change(await _read());
-    await _store.write(key: key, value: jsonEncode(next.toJson()));
+    final raw = jsonEncode(next.toJson());
+    await SavedServersAlwaysMarker.storing(
+      SavedServerList.libreChat,
+      raw,
+      () => _store.write(key: key, value: raw),
+    );
     return next;
   });
 
@@ -102,8 +111,12 @@ final class LibreChatRegistryStore {
   Future<void> deleteAll() => _lock.synchronized(() async {
     final all = await _store.readAll();
     for (final entry in all.keys) {
-      if (entry == key ||
-          entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
+      if (entry == key) {
+        await SavedServersAlwaysMarker.removing(
+          SavedServerList.libreChat,
+          () => _store.delete(key: entry),
+        );
+      } else if (entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
         await _store.delete(key: entry);
       }
     }
@@ -113,12 +126,7 @@ final class LibreChatRegistryStore {
 /// Session writes that [LibreChatRegistryStore.blockSessionWrites] can stop
 /// and wait for.
 final class _GatedSessionStore implements LibreChatSessionStore {
-  _GatedSessionStore(
-    this._inner,
-    this._owner,
-    this._accountId,
-    this._signOuts,
-  );
+  _GatedSessionStore(this._inner, this._owner, this._accountId, this._signOuts);
 
   final LibreChatSessionStore _inner;
   final LibreChatRegistryStore _owner;

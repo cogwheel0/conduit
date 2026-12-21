@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:riverpod/misc.dart' show ProviderOrFamily;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -8,6 +11,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatRegistryProvider;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show serverConfigsProvider;
 
@@ -53,16 +57,88 @@ final tailscaleServerOverridesSyncProvider =
       // A list still loading (a re-read included) may hold a server set
       // to Always that a request naming no routing must follow, so the
       // router holds such a request for it; see [TailscaleRouter.decide].
-      // A list that failed holds what it last read, or nothing: Riverpod's
-      // retries of a failed read, and the waits between them, count as
-      // failed, not loading.
+      // Riverpod's retries of a failed read, and the waits between them,
+      // count as failed, not loading. A list unread either way whose marker
+      // says it may hold such a server keeps holding it after the wait, and
+      // a failed one is read again ([_SavedListRetries]).
+      final lists = {
+        SavedServerList.openWebUi: openWebUiSaved,
+        SavedServerList.libreChat: libreChatSaved,
+        SavedServerList.direct: directSaved,
+      };
+      final retries = ref.watch(_savedListRetriesProvider);
+      var heldBack = false;
+      for (final MapEntry(key: list, value: saved) in lists.entries) {
+        if (retries.unreadMayHoldAlways(list, saved)) heldBack = true;
+      }
+      final markers = SavedServersAlwaysMarker.changes.listen(
+        (_) => ref.invalidateSelf(),
+      );
+      ref.onDispose(markers.cancel);
       router.setServerOverrides(
         entries,
-        complete: ![
-          openWebUiSaved,
-          libreChatSaved,
-          directSaved,
-        ].any((saved) => saved.isLoading && !saved.retrying),
+        complete: !lists.values.any(
+          (saved) => saved.isLoading && !saved.retrying,
+        ),
+        heldBack: heldBack,
       );
       return entries;
     });
+
+final _savedListRetriesProvider = Provider<_SavedListRetries>((ref) {
+  final retries = _SavedListRetries(ref);
+  ref.onDispose(retries.dispose);
+  return retries;
+});
+
+/// Reads a failed saved-server list again while its marker says it may hold
+/// a server set to Always: [first] after it fails, then twice as long each
+/// time it fails again, up to every [longest], for as long as it fails.
+/// Riverpod's own retries of a read, where it makes them, come first.
+final class _SavedListRetries {
+  _SavedListRetries(this._ref);
+
+  final Ref _ref;
+  final Map<SavedServerList, int> _failures = {};
+  final Map<SavedServerList, Timer> _timers = {};
+
+  static const Duration first = Duration(seconds: 5);
+  static const Duration longest = Duration(minutes: 5);
+
+  /// Whether [list], read as [saved], is unread (loading, or failed) and
+  /// its marker says it may hold a server set to Always.
+  bool unreadMayHoldAlways(SavedServerList list, AsyncValue<Object?> saved) {
+    if (saved.hasValue && !saved.isLoading && !saved.hasError) {
+      _failures.remove(list);
+      _timers.remove(list)?.cancel();
+      return false;
+    }
+    if (!SavedServersAlwaysMarker.mayHoldAlways(list)) return false;
+    if (saved.hasError && !saved.isLoading) _readAgainLater(list);
+    return true;
+  }
+
+  void _readAgainLater(SavedServerList list) {
+    if (_timers.containsKey(list)) return;
+    final failures = _failures[list] ?? 0;
+    final wait = first * (1 << (failures < 6 ? failures : 6));
+    _timers[list] = Timer(wait > longest ? longest : wait, () {
+      _timers.remove(list);
+      _failures[list] = failures + 1;
+      _ref.invalidate(_providerOf(list));
+    });
+  }
+
+  static ProviderOrFamily _providerOf(SavedServerList list) => switch (list) {
+    SavedServerList.openWebUi => serverConfigsProvider,
+    SavedServerList.libreChat => libreChatRegistryProvider,
+    SavedServerList.direct => directConnectionProfilesProvider,
+  };
+
+  void dispose() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+  }
+}
