@@ -189,46 +189,49 @@ void main() {
     });
   }
 
-  test('a renewal of the account\'s session answered after the sign-out '
-      'stopped waiting for it, its older token run out, ends the session '
-      'with its own token', () {
-    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
-    late FakeOpenWebUiSessions server;
-    late String session;
-    onFakeTime(() async {
-      // Made on fake time: its completers' listeners run there.
-      server = FakeOpenWebUiSessions()
-        ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
-      await device.storage.saveServerConfigs([account]);
-      await device.storage.setActiveServerId('a');
-      final process = await device.start(openWebUi: server);
-      await process.auth.login(
-        'a@example.test',
-        'invented-a',
-        rememberCredentials: true,
-      );
-      final began = process.current.token!;
-      session = jwtClaims(began)!['sid'] as String;
-      server
-        ..expireAccessTokens()
-        ..holdRefresh = Completer<void>();
-      final renewing = process.auth.renewOpenWebUiSession(began);
-      await server.refreshAsked.future;
+  for (final way in ['a sign-out', 'the wipe of the app\'s data']) {
+    final signOut = ways[way]!;
+    test('a renewal of the account\'s session answered after $way stopped '
+        'waiting for it, its older token run out, ends the session with its '
+        'own token', () {
+      const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+      late FakeOpenWebUiSessions server;
+      late String session;
+      onFakeTime(() async {
+        // Made on fake time: its completers' listeners run there.
+        server = FakeOpenWebUiSessions()
+          ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+        await device.storage.saveServerConfigs([account]);
+        await device.storage.setActiveServerId('a');
+        final process = await device.start(openWebUi: server);
+        await process.auth.login(
+          'a@example.test',
+          'invented-a',
+          rememberCredentials: true,
+        );
+        final began = process.current.token!;
+        session = jwtClaims(began)!['sid'] as String;
+        server
+          ..expireAccessTokens()
+          ..holdRefresh = Completer<void>();
+        final renewing = process.auth.renewOpenWebUiSession(began);
+        await server.refreshAsked.future;
 
-      // The sign-out waits for the renewal no longer than its limit, and
-      // ends the session with the token that ran out: refused.
-      await process.auth.logout();
-      check(
-        because: 'ended with the token that ran out: '
-            '${server.signOuts.map((it) => it.session)}',
-        server.sessionLive(session),
-      ).isTrue();
+        // The sign-out waits for the renewal no longer than its limit, and
+        // ends the session with the token that ran out: refused.
+        await signOut(process);
+        check(
+          because: 'ended with the token that ran out: '
+              '${server.signOuts.map((it) => it.session)}',
+          server.sessionLive(session),
+        ).isTrue();
 
-      server.holdRefresh!.complete();
-      await renewing;
-      await pumpEventQueue();
+        server.holdRefresh!.complete();
+        await renewing;
+        await pumpEventQueue();
+      });
+
+      check(server.sessionLive(session)).isFalse();
     });
-
-    check(server.sessionLive(session)).isFalse();
-  });
+  }
 }

@@ -33,8 +33,9 @@ final class _SessionBeingEnded {
       this.session == session && accounts.contains(server.id);
 }
 
-/// A route as a session's owner is told by ([OpenWebUiEndpoint.sameSessionOwner]):
-/// its address, and a digest of its client identity, never the key itself.
+/// A route as a session's owner is told by
+/// ([OpenWebUiEndpoint.sameSessionOwner]): its address, and a digest of its
+/// client identity, never the key itself.
 typedef _Route = ({String address, String? identity});
 
 /// Sessions being ended, per storage, from the clear that deleted them

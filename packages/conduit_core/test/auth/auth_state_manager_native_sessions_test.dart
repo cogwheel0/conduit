@@ -443,9 +443,8 @@ void main() {
       check((await savedSignIn())['password']).equals(renewed);
     });
 
-    for (final (expired, wipe) in [(false, false), (true, false), (true, true)]) {
-      test('a renewal running when ${wipe ? 'the wipe of the app\'s data' : 'the sign-out'} '
-          'begins is waited for and never '
+    for (final expired in [false, true]) {
+      test('a renewal running when the sign-out begins is waited for and never '
           'commits; the session ends at the server and nothing of it is kept'
           '${expired ? ', the token it renews run out' : ''}', () async {
         final process = await signedIn();
@@ -456,20 +455,7 @@ void main() {
         final renewing = process.auth.renewOpenWebUiSession(began);
         await server.refreshAsked.future;
 
-        final signingOut = wipe
-            ? () async {
-                final wiped = Completer<void>();
-                await process.auth.browserSignInSessionsForRevocation(
-                  holdRenewalsUntil: wiped.future,
-                );
-                await process.auth
-                    .logoutAndClearAppData(
-                      keepServerDetails: true,
-                      beforeClear: () async {},
-                    )
-                    .whenComplete(wiped.complete);
-              }()
-            : process.auth.logout();
+        final signingOut = process.auth.logout();
         server.holdRefresh!.complete();
         await renewing;
         await signingOut;
