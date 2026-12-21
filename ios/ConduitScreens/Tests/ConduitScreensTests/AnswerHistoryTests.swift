@@ -292,4 +292,21 @@ final class AnswerHistoryTests: XCTestCase {
     let libreChat = await refused(nil, openWebUi: false)
     XCTAssertEqual(libreChat, strings.libreChatCopyFailed, "LibreChat's copy")
   }
+
+  func testACallRefusedByAlwaysSaysSo() async {
+    let strings = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let actions = AnswerHistoryActions(client: host) { ("c1", 1) }
+    host.refuse(Methods.ChatsFork.self)
+    host.refuse(Methods.HermesHistoryBranch.self)
+    host.refuse(Methods.HermesHistoryUndo.self, reason: "notInBuild")
+    let outcomes = [
+      await actions.fork("a1", of: "c1", openWebUi: true), await actions.branch("a1", of: "c1"),
+      await actions.undo("c1"),
+    ]
+    XCTAssertEqual(
+      outcomes, [.failed(.refused(.notConnected)), .failed(.refused(.notConnected)), .failed(.refused(.notInBuild))])
+    XCTAssertEqual(
+      outcomes.map { AnswerHistoryActions.words($0, strings: strings) },
+      [strings.tailscaleAlwaysNotConnected, strings.tailscaleAlwaysNotConnected, strings.tailscaleAlwaysNotInBuild])
+  }
 }

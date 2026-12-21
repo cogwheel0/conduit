@@ -27,6 +27,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dar
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRouteRefused, refusingAlways;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -1126,14 +1128,20 @@ final class HermesCardsService {
         : request.value ?? answers[kHermesSingleClarifyQuestionId];
     HermesDecisionAnswerOutcome outcome;
     try {
-      outcome = await answerHermesDecision(
-        offer.container,
-        decision,
-        ownerConversationId: offer.owner,
-        value: value,
-        answers: decision.isForm ? answers : null,
-        isCurrent: current,
+      // The core tells a failed answer in its outcome: one refused for a
+      // gateway set to Always fails here instead, for the card to say why.
+      outcome = await refusingAlways(
+        () => answerHermesDecision(
+          offer.container,
+          decision,
+          ownerConversationId: offer.owner,
+          value: value,
+          answers: decision.isForm ? answers : null,
+          isCurrent: current,
+        ),
       );
+    } on TailscaleRouteRefused {
+      rethrow;
     } on Object catch (error) {
       DebugLogger.warning(
         'hermes-decision-answer-failed',

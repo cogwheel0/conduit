@@ -215,6 +215,9 @@ final class ValvesService {
     );
     try {
       await loaded.future.timeout(_loadWait);
+      // A read refused for a server set to Always fails here, for the sheet
+      // to say why, whichever call's read it was.
+      if (subscription.read().refusal case final refusal?) throw refusal;
       return await body(
         _container.read(provider.notifier),
         subscription.read(),

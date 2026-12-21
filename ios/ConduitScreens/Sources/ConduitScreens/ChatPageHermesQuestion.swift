@@ -183,7 +183,8 @@
     }
 
     func show(
-      _ question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, sent: Bool, strings: ConduitStrings
+      _ question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, refusal: AlwaysRefusal?, sent: Bool,
+      strings: ConduitStrings
     ) {
       if shown?.question.requestId != question.requestId {
         forget()
@@ -238,6 +239,7 @@
       let refused = question.libreChat?.refusal != nil && shown?.failed != true && question.libreChat?.failed != true
       problem.text = {
         if refused { return strings.validationMissingRequired }
+        if shown?.failed == true, let refusal { return refusal.words(strings) }
         if question.libreChat != nil { return strings.libreChatAnswerFailed }
         if case .clarify = question.kind { return strings.hermesClarifySendFailed }
         return strings.errorMessage

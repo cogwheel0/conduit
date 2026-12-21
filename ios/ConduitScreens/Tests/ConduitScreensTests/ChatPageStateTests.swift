@@ -327,6 +327,19 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(reason(.notFound), .notReady)
     XCTAssertEqual(reason(.serverError), .failed)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
+    XCTAssertEqual(
+      reason(.tailscaleNotConnected, ["routing": "always", "reason": "notInBuild"]), .always(.notInBuild))
+    XCTAssertEqual(reason(.tailscaleNotConnected, ["reason": "off"]), .failed, "not set to Always")
+  }
+
+  func testAnAlwaysRefusalIsSaidInItsOwnWords() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let words = TranscriptWords(english)
+    let reason = NotSent(RpcError(code: .tailscaleNotConnected, args: ["routing": "always", "reason": "off"]))
+    XCTAssertEqual(words.refusal(reason), english.tailscaleAlwaysNotConnected)
+    XCTAssertEqual(words.notSent(reason), "\(english.nativeChatPageNotSent) · \(english.tailscaleAlwaysNotConnected)")
+    XCTAssertEqual(words.editRefusal(reason), english.tailscaleAlwaysNotConnected)
+    XCTAssertTrue(SendRecovery.putsTextBack(reason, sameConversation: true), "the text stays, to send again")
   }
 
   func testATrayRefusalSaysWhatChanged() {
