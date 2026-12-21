@@ -91,6 +91,19 @@ class WebViewCookieHelper {
     return result;
   }
 
+  /// The auth web view that started last owns the store. A sign-in window
+  /// wipes the store once it is left and again once its web view is gone,
+  /// after its closing animation; an auth page started meanwhile owns it
+  /// then, and the older window wipes nothing.
+  static Object? _signInStoreOwner;
+
+  /// Makes the auth web view starting now the store's owner.
+  static Object claimSignInStore() => _signInStoreOwner = Object();
+
+  /// Whether [owner], from [claimSignInStore], still owns the store.
+  static bool ownsSignInStore(Object? owner) =>
+      owner != null && identical(_signInStoreOwner, owner);
+
   static Future<T> runSerializedDataOperation<T>(
     Future<T> Function() operation,
   ) => _serializeDataOperation(operation);

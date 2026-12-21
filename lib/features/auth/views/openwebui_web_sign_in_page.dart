@@ -73,13 +73,12 @@ class _OpenWebUiWebSignInPageState
     super.dispose();
   }
 
-  /// The web views' store belongs to the sign-in attempt that started last.
-  /// Its page wipes it when it is left and again once its web view is gone;
-  /// a page whose store a newer attempt has taken (which wiped it before it
-  /// loaded) wipes nothing, so the newer one keeps its own.
-  static Object? _storeOwner;
+  /// The web views' store belongs to the auth page that started last
+  /// ([WebViewCookieHelper.claimSignInStore]). This page wipes it when it is
+  /// left and again once its web view is gone; a page whose store a newer
+  /// one has taken wipes nothing, so the newer one keeps its own.
   Object? _myStore;
-  bool get _ownsStore => _myStore != null && identical(_storeOwner, _myStore);
+  bool get _ownsStore => WebViewCookieHelper.ownsSignInStore(_myStore);
 
   /// Whether the page was left: from the moment it is popped, while it still
   /// animates away, not only once it is disposed.
@@ -119,7 +118,7 @@ class _OpenWebUiWebSignInPageState
     // Left (a Retry tapped while the page animates away): nothing starts.
     if (!mounted || _left) return;
     final attempt = ++_attempt;
-    _storeOwner = _myStore = Object();
+    _myStore = WebViewCookieHelper.claimSignInStore();
     final previous = _started;
     if (previous != null) {
       _manager.cancelOpenWebUiWebSignIn(
