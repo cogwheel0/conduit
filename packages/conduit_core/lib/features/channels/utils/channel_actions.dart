@@ -56,6 +56,24 @@ bool dmWithOnlyArchivedMembers(Channel channel, {required String? userId}) {
   return others.isNotEmpty && others.every((u) => u['archived_at'] != null);
 }
 
+/// Whether [userId] may post in channel [channelId] as far as the phone can
+/// tell before it posts: not in a direct message whose other members are
+/// all archived. The open channel ([active]) answers when it is this one,
+/// else its row in the channel list ([listed]) while it loads; null when
+/// neither has come.
+bool? channelAcceptsPosts(
+  String channelId, {
+  Channel? active,
+  List<Channel>? listed,
+  required String? userId,
+}) {
+  final channel = active?.id == channelId
+      ? active
+      : listed?.where((c) => c.id == channelId).firstOrNull;
+  if (channel == null) return null;
+  return !dmWithOnlyArchivedMembers(channel, userId: userId);
+}
+
 /// An omitted description stays omitted. An explicit blank clears it.
 ({String name, String? description})? channelEditFields(
   String name,

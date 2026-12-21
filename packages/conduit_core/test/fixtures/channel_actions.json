@@ -15,6 +15,14 @@
     {"channel":{"type":"dm","user_id":"a","users":[{"id":"a","name":"Ash"}]},"viewer":"a","expected":["ownerOrAdmin","post","leave"]},
     {"channel":{"type":"group","user_id":"a","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]},"viewer":"a","expected":["ownerOrAdmin","edit","post","delete","leave"]}
   ],
+  "posting":[
+    {"name":"nothing known yet","channelId":"d","viewer":"a","expected":null},
+    {"name":"the open channel, a direct message with its other member archived","channelId":"d","viewer":"a","active":{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]},"expected":false},
+    {"name":"while it loads, its row in the channel list","channelId":"d","viewer":"a","listed":[{"id":"x","type":"dm"},{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]}],"expected":false},
+    {"name":"another open channel is not this one's answer","channelId":"d","viewer":"a","active":{"id":"x","type":"group"},"expected":null},
+    {"name":"the open channel is newer than its list row","channelId":"d","viewer":"a","active":{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch"}]},"listed":[{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]}],"expected":true},
+    {"name":"a channel with no archived peer","channelId":"g","viewer":"a","listed":[{"id":"g","type":"group"}],"expected":true}
+  ],
   "fields":[
     {"name":"  ","description":"topic","expected":null},
     {"name":" Fern ","description":"  green  ","expected":{"name":"Fern","description":"green"}},

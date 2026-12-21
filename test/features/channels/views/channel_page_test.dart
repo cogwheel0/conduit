@@ -660,9 +660,7 @@ void main() {
     );
     // Reaching the reply can leave it under the floating composer, wherever
     // the last step landed; the end of the thread clears it.
-    final position = tester
-        .state<ScrollableState>(threadScrollable)
-        .position;
+    final position = tester.state<ScrollableState>(threadScrollable).position;
     position.jumpTo(position.maxScrollExtent);
     await tester.pump();
 
@@ -1443,6 +1441,8 @@ class _Settings extends AppSettingsNotifier {
   AppSettings build() => const AppSettings();
 }
 
+const _initialChannel = {'id': 'channel-1', 'name': 'Initial channel'};
+
 Map<String, dynamic> _channelJson(String name) => {
   'id': 'channel-1',
   'name': name,
@@ -1591,7 +1591,7 @@ class _ChannelApi extends ApiService {
     this.channelName = 'Initial channel',
     this.messages = const [],
     this.threadMessages = const [],
-    this.channels = const [],
+    this.channels = const [_initialChannel],
     this.interactionResponse = const {'type': 'ack'},
     this.interactionError,
   }) : super(

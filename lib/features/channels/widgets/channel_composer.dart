@@ -6,14 +6,28 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../chat/providers/composer_draft_provider.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
+/// [channelAcceptsPosts] for channel [channelId], read with [read]
+/// (`ref.watch` in a build, `ref.read` in a callback).
+bool? channelAcceptsPostsHere(
+  T Function<T>(ProviderListenable<T>) read,
+  String channelId,
+) => channelAcceptsPosts(
+  channelId,
+  active: read(activeChannelProvider),
+  listed: read(channelsListProvider).value,
+  userId: read(currentUserProvider2)?.id,
+);
+
 /// The open channel's composer, or the "Read-only" notice in its place on a
 /// direct message whose other members are all archived
-/// ([dmWithOnlyArchivedMembers]).
+/// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
+/// has come, the composer takes no input.
 class ChannelComposer extends ConsumerWidget {
   const ChannelComposer({
     super.key,
@@ -30,13 +44,8 @@ class ChannelComposer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final channel = ref.watch(activeChannelProvider);
-    final user = ref.watch(currentUserProvider2);
-    if (channel != null &&
-        channel.id == channelId &&
-        dmWithOnlyArchivedMembers(channel, userId: user?.id)) {
-      return const _ReadOnlyNotice();
-    }
+    final accepts = channelAcceptsPostsHere(ref.watch, channelId);
+    if (accepts == false) return const _ReadOnlyNotice();
     return RepaintBoundary(
       child: ProviderScope(
         overrides: [
@@ -56,6 +65,7 @@ class ChannelComposer extends ConsumerWidget {
           placeholder: placeholder,
           overflowButtonBuilder: overflowButtonBuilder,
           bottomPadding: 0,
+          enabled: accepts == true,
         ),
       ),
     );

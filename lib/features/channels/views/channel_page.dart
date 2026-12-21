@@ -942,13 +942,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         label: l10n.channelMessageReact,
         onSelected: () async => _showEmojiPicker(message),
       ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.reply,
-        sfSymbol: 'arrowshape.turn.up.left',
-        materialIcon: Icons.reply_outlined,
-        label: l10n.channelMessageReply,
-        onSelected: () async => _setReplyTo(message),
-      ),
+      if (channelAcceptsPostsHere(ref.read, widget.channelId) != false)
+        ConduitContextMenuAction(
+          cupertinoIcon: CupertinoIcons.reply,
+          sfSymbol: 'arrowshape.turn.up.left',
+          materialIcon: Icons.reply_outlined,
+          label: l10n.channelMessageReply,
+          onSelected: () async => _setReplyTo(message),
+        ),
       if (message.parentId == null)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.bubble_left_bubble_right,
@@ -1805,7 +1806,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   );
                 },
               ),
-              if (_replyToMessage != null)
+              if (_replyToMessage != null &&
+                  channelAcceptsPostsHere(ref.watch, widget.channelId) != false)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: Spacing.md,
