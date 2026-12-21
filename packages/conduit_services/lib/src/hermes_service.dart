@@ -482,11 +482,12 @@ final class HermesService {
 
   /// What a list read must not undo, taken as it begins: each session's
   /// count of changes made here, the sessions shown again so far, and the
-  /// ones archived.
+  /// ones archived and hidden.
   ({
     Map<String, int> changes,
     Map<String, int> shownAgain,
     Set<String> archived,
+    Set<String> hidden,
   })
   _listBegins() => (
     changes: Map.of(_rowChanges),
@@ -494,6 +495,10 @@ final class HermesService {
     archived: {
       for (final MapEntry(:key, :value) in _known.entries)
         if (value.archived) key,
+    },
+    hidden: {
+      for (final MapEntry(:key, :value) in _known.entries)
+        if (value.hidden) key,
     },
   );
 
@@ -513,6 +518,7 @@ final class HermesService {
       Map<String, int> changes,
       Map<String, int> shownAgain,
       Set<String> archived,
+      Set<String> hidden,
     })
     began,
   ) {
@@ -559,6 +565,21 @@ final class HermesService {
       }
       _onPage.add(id);
       active.add(known);
+    }
+    // Nor one shown again since it began, whose own list read, done first,
+    // spent its show-again entry.
+    for (final id in began.hidden) {
+      final known = _known[id];
+      if (known == null ||
+          known.hidden ||
+          _onPage.contains(id) ||
+          _opened.contains(id) ||
+          _deleted.contains(id) ||
+          (_rowChanges[id] ?? 0) == (began.changes[id] ?? 0)) {
+        continue;
+      }
+      _onPage.add(id);
+      (known.archived ? archivedRows : active).add(known);
     }
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));

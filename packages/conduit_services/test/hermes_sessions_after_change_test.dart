@@ -453,6 +453,65 @@ void main() {
       expect(ids(pinned.sessions), ['stored-1', 'stored-7']);
     });
 
+    /// Ordering: a list read has its conversations, read while a session
+    /// was hidden, when the session is shown again and the show's own read
+    /// lists it. The older read, answering last, still lists it, and so do
+    /// the lists a later change answers with when its read fails.
+    test('a list read begun while a session was hidden keeps it listed once '
+        "it is shown again and the show's own read is done", () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-7', 'title': 'Buoy colours'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: true),
+      );
+      gateway.rest['GET /api/sessions/stored-7'] = (_, _) =>
+          (200, {'id': 'stored-7', 'title': 'Buoy colours', 'hidden': true});
+      expect(ids((await hermes.hidden()).sessions), ['stored-7']);
+      var older = true;
+      gateway.rest['GET /api/sessions'] = (uri, _) => (
+        200,
+        {
+          'sessions': [
+            if (uri.queryParameters['archived'] != 'only') ...[
+              {'id': 'stored-1', 'title': 'Ferry times'},
+              if (!older) {'id': 'stored-7', 'title': 'Buoy colours'},
+            ],
+          ],
+        },
+      );
+      final hold = gateway.holds['GET /api/sessions?archived=only'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      final reading = hermes.sessions();
+      await hold.arrived.future;
+      older = false;
+
+      final shown = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: false),
+      );
+      hold.release.complete();
+      final listed = await reading;
+      listFails();
+      final pinned = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', pinned: true),
+      );
+
+      expect(ids(shown.sessions), ['stored-1', 'stored-7']);
+      expect(ids(listed.sessions), unorderedEquals(['stored-1', 'stored-7']));
+      expect(ids(pinned.sessions), ['stored-1', 'stored-7']);
+    });
+
     /// Ordering: a pin is out when the same session is deleted. The pin's
     /// late answer, and the page read before the delete, never list the
     /// deleted session again.
