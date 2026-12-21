@@ -24,7 +24,8 @@ final class ChatFilesTests: XCTestCase {
 
   /// An Open WebUI file, image or not, is fetched; an inline picture is
   /// shown from the chat; a picture with nothing to load opens the standard
-  /// page; anything else with nothing to load is its name.
+  /// page; anything else with nothing to load is its name, as is an Open
+  /// WebUI library item whatever it carries.
   func testEachFileHasOneWay() {
     let ways = [
       ChatFileDto(id: "file-tides", name: "tide-table.pdf", contentType: "application/pdf"),
@@ -33,10 +34,13 @@ final class ChatFilesTests: XCTestCase {
       ChatFileDto(name: "gull.png", contentType: "image/png"),
       ChatFileDto(name: "harbour-notes.txt", contentType: "text/plain"),
       ChatFileDto(name: "ferry.pdf"),
+      ChatFileDto(name: "Tide chart sketch", libraryKind: "canvas"),
+      ChatFileDto(id: "kb-coast", name: "Coastal field guide", libraryKind: "collection"),
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
-      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly])
+      [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
+       .nameOnly, .nameOnly])
   }
 
   /// A chip says the kind the file's type gives; its name's extension only
@@ -51,6 +55,15 @@ final class ChatFilesTests: XCTestCase {
       ChatFileDto(name: "archive.zip", contentType: "application/zip"),
     ].map(ChatFileWay.kind)
     XCTAssertEqual(kinds, [.document, .image, .image, .image, .audio, .file])
+  }
+
+  /// A library item's chip is its kind, whatever its name; a kind this page
+  /// does not know is a generic library item, never a file.
+  func testALibraryItemsKindIsItsOwn() {
+    let kinds = ["canvas", "artifact", "chat", "collection", "folder"].map {
+      ChatFileWay.kind(ChatFileDto(name: "notes.pdf", contentType: "application/pdf", libraryKind: $0))
+    }
+    XCTAssertEqual(kinds, [.canvas, .artifact, .chat, .collection, .libraryItem])
   }
 
   /// The account changed while the host could not tell the page (its
