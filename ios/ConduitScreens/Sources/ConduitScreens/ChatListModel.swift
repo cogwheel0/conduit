@@ -1184,7 +1184,7 @@ public final class ChatListModel: ObservableObject {
         guard open else { return }
         openFolders.append(id)
         let inside = ancestors + [continues]
-        let chats = folderChats(filed: node.chats, answered: reads[id]?.answer, listed: listed)
+        let chats = folderChats(folderId: id, filed: node.chats, answered: reads[id]?.answer, listed: listed)
         let loading = chats.isEmpty && (reads[id]?.ask ?? 0) != 0
         let children = node.children.filter { !departingFolders.contains($0.folder.id) }
         for (index, child) in children.enumerated() {
@@ -1260,16 +1260,15 @@ private struct FolderRead {
   var failed = false
 }
 
-/// An open folder's chats, by the Flutter sidebar's rule
-/// (`chats_drawer.dart`, over `folderConversationSummariesProvider`): the
-/// folder's own answer (`chats.folder`, this device's rows in it and the
-/// server's) whenever it has any, in its order, whatever the list files
-/// elsewhere, then the chats the list files in it that the answer does not
-/// hold yet (moved in since it was asked, as Flutter's local rows have
-/// them); until it answers, or when it answers none, the chats the list
-/// files in it. A chat the list holds is drawn as the list has it, whose
-/// marks (answering, unread) stay current.
+/// An open folder's chats, by the core's `sidebarFolderRows` (held to its
+/// `sidebar_folder_rows.json`; change them together): the folder's own
+/// answer (`chats.folder`) whenever it has any, in its order, then the
+/// chats the list files in it that the answer does not hold yet; until it
+/// answers, or when it answers none, the chats the list files in it. A chat
+/// the list holds is drawn only where the list files it, never archived,
+/// and as the list has it, whose marks (answering, unread) stay current.
 func folderChats(
+  folderId: String,
   filed: [ChatSummary],
   answered: [ChatSummary]?,
   listed: [String: ChatSummary]
@@ -1278,10 +1277,9 @@ func folderChats(
   var seen: Set<String> = []
   let shown = answered.compactMap { chat -> ChatSummary? in
     let shown = listed[chat.id] ?? chat
-    // An archived chat is the Archived list's, by the core's section rule,
-    // though this device's row may file it here until the next pull. The
-    // list's word, where it holds the chat, is newer than this answer's.
-    guard !shown.archived, seen.insert(chat.id).inserted else { return nil }
+    // The list's word, where it holds the chat, is newer than this answer's.
+    let here = listed[chat.id] == nil || shown.folderId == folderId
+    guard !shown.archived, here, seen.insert(chat.id).inserted else { return nil }
     return shown
   }
   return shown + filed.filter { seen.insert($0.id).inserted }

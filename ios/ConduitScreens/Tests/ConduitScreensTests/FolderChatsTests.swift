@@ -3,29 +3,42 @@ import XCTest
 
 @testable import ConduitScreens
 
-/// An open folder's rows (`folderChats`): its last answer, and the chats
-/// the list files in it that the answer does not hold yet.
+/// Runs the core's shared cases for an open folder's rows
+/// (`packages/conduit_core/test/fixtures/sidebar_folder_rows.json`, the
+/// core's `sidebarFolderRows`) over `folderChats`. This sidebar has no
+/// folder id list, so it skips the cases that give one.
 final class FolderChatsTests: XCTestCase {
-  private func chat(_ id: String, pinned: Bool = false, archived: Bool = false) -> ChatSummary {
-    ChatSummary(
-      id: id, title: "Paper kites \(id)", updatedAtMs: 1, pinned: pinned, archived: archived,
-      folderId: "f")
+  static let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()  // ConduitScreensTests
+    .deletingLastPathComponent()  // Tests
+    .deletingLastPathComponent()  // ConduitScreens
+    .deletingLastPathComponent()  // ios
+    .deletingLastPathComponent()  // the repository
+    .appendingPathComponent("packages/conduit_core/test/fixtures/sidebar_folder_rows.json")
+
+  private static func chat(_ json: [String: Any]) throws -> ChatSummary {
+    let object = ["title": "", "updatedAtMs": 0].merging(json) { $1 }
+    return try JSONDecoder().decode(
+      ChatSummary.self, from: JSONSerialization.data(withJSONObject: object))
   }
 
-  func testTheFolderShowsItsAnswerAndTheChatsMovedInSince() {
-    let (a, b, p) = (chat("a"), chat("b"), chat("p", pinned: true))
-    let cases: [(String, [ChatSummary], [ChatSummary]?, [String])] = [
-      ("before it answers: the list's", [a, p], nil, ["a", "p"]),
-      ("an answer of none: the list's", [a, p], [], ["a", "p"]),
-      ("the answer, in its order", [a], [b, a], ["b", "a"]),
-      ("a pinned chat moved in since", [a, p], [b, a], ["b", "a", "p"]),
-      ("a chat moved in since", [a, b], [a], ["a", "b"]),
-      ("an archived chat the answer still holds", [a], [a, chat("z", archived: true)], ["a"]),
-    ]
-    for (name, filed, answered, want) in cases {
-      let listed = Dictionary(uniqueKeysWithValues: filed.map { ($0.id, $0) })
-      XCTAssertEqual(
-        folderChats(filed: filed, answered: answered, listed: listed).map(\.id), want, name)
+  func testTheSharedCases() throws {
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture))
+    let cases = try XCTUnwrap((file as? [String: Any])?["cases"] as? [[String: Any]])
+    var ran = 0
+    for testCase in cases where testCase["folderChatIds"] == nil {
+      let name = testCase["name"] as? String ?? "?"
+      let folderId = try XCTUnwrap(testCase["folderId"] as? String)
+      let listed = try (testCase["listed"] as? [[String: Any]] ?? []).map(Self.chat)
+      let answered = try (testCase["answered"] as? [[String: Any]])?.map(Self.chat)
+      let got = folderChats(
+        folderId: folderId,
+        filed: listed.filter { $0.folderId == folderId && !$0.archived },
+        answered: answered,
+        listed: Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+      XCTAssertEqual(got.map(\.id), testCase["expected"] as? [String], name)
+      ran += 1
     }
+    XCTAssertGreaterThan(ran, 4, "only \(ran) cases")
   }
 }
