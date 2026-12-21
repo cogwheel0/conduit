@@ -24,8 +24,12 @@ public struct ChatPageFacts: Equatable, Sendable {
   public var readOnly: Bool
   public var temporary: Bool
   public var hermes: Bool
-  /// An answer is streaming.
+  /// An answer is streaming: the message box's fallback before the core's
+  /// state comes, and the page's own idle checks.
   public var answering: Bool
+  /// One is being written, for the bar's "Responding": `answering` less an
+  /// answer waiting in the outbox (the core's `isChatRespondingProvider`).
+  public var responding: Bool
   /// The top bar's temporary switch or Save Chat, as Flutter's bar has it;
   /// `temporaryActionEnabled` false while the switch cannot change the
   /// chat any more (its first message is on its way), or a save runs.
@@ -156,7 +160,7 @@ public struct ChatPageFacts: Equatable, Sendable {
   public init(
     chatId: String? = nil, title: String? = nil, model: String = "", showsModel: Bool = true,
     readOnly: Bool = false, temporary: Bool = false, hermes: Bool = false,
-    answering: Bool = false, temporaryAction: TemporaryAction = .none,
+    answering: Bool = false, responding: Bool? = nil, temporaryAction: TemporaryAction = .none,
     temporaryActionEnabled: Bool = true, computer: Bool = false, showsNewChat: Bool = true,
     rightToLeft: Bool = false, languageTag: String? = nil,
     pageColor: UInt32 = 0xFFFF_FFFF, pageTextColor: UInt32 = 0xFF00_0000,
@@ -176,6 +180,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.temporary = temporary
     self.hermes = hermes
     self.answering = answering
+    self.responding = responding ?? answering
     self.temporaryAction = temporaryAction
     self.temporaryActionEnabled = temporaryActionEnabled
     self.computer = computer
@@ -259,7 +264,7 @@ public struct ChatPageContent: Equatable, Sendable {
       facts.temporary ? strings.temporaryChat : nil,
       facts.readOnly ? strings.readOnly : nil,
       facts.hermes ? strings.sidebarHermesTab : nil,
-      facts.answering ? strings.chatComparisonSlotResponding : nil,
+      facts.responding ? strings.chatComparisonSlotResponding : nil,
     ].compactMap { $0 }
     status = states.isEmpty ? nil : states.joined(separator: " · ")
     stepAside = strings.nativeChatPageStepAside

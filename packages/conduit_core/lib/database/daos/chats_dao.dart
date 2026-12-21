@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show withStoredTetherRecord;
@@ -3891,24 +3892,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// answer and, for a comparison, each sibling slot. A damaged comparison
   /// snapshot still yields the slots that can be read, so cancelling it never
   /// leaves those placeholders orphaned.
-  static Set<String> _requestCompletionAssistantIds(String rawPayload) {
-    final ids = <String>{};
-    try {
-      final decoded = jsonDecode(rawPayload);
-      if (decoded is! Map) return ids;
-      final primary = decoded['assistantMessageId'];
-      if (primary is String && primary.isNotEmpty) ids.add(primary);
-      final comparison = decoded.containsKey('comparison')
-          ? ComparisonGroupSnapshot.fromJson(decoded['comparison'])
-          : null;
-      if (comparison != null) {
-        for (final slot in comparison.slots) {
-          ids.add(slot.assistantMessageId);
-        }
-      }
-    } catch (_) {}
-    return ids;
-  }
+  static Set<String> _requestCompletionAssistantIds(String rawPayload) =>
+      requestCompletionAnswerIds(rawPayload);
 
   Future<void> _removeAssistantChildLink({
     required String chatId,

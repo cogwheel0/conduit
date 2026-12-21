@@ -118,7 +118,6 @@ import '../../../platform/android_assistant_handler.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
     show
         PlatformNativeChatPicker,
-        PlatformNativeChatReadAloud,
         PlatformNativeChatTemporaryAction,
         PlatformNativeChatWebPageRefusal;
 import '../../../platform/native_chat_page.dart';
@@ -193,10 +192,7 @@ import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
-    show
-        TtsPlaybackStatus,
-        readAloudTextOfMessages,
-        textToSpeechControllerProvider;
+    show readAloudTextOfMessages, textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
@@ -5384,6 +5380,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           (selectedModel != null && isHermesModel(selectedModel)) ||
           isNativeHermesConversation(activeConversation),
       answering: ref.watch(isChatStreamingProvider),
+      responding: ref.watch(isChatRespondingProvider),
       temporaryAction: switch (_nativeBar?.actions.temporary) {
         ChatBarTemporaryAction.toggle =>
           PlatformNativeChatTemporaryAction.toggle,
@@ -5410,14 +5407,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         appSettingsProvider.select((s) => s.inlineMessageActions),
       ),
       readAloudMessageId: speech.messageId,
-      readAloud: switch (speech.status) {
-        TtsPlaybackStatus.idle => PlatformNativeChatReadAloud.idle,
-        TtsPlaybackStatus.initializing ||
-        TtsPlaybackStatus.loading => PlatformNativeChatReadAloud.preparing,
-        TtsPlaybackStatus.speaking ||
-        TtsPlaybackStatus.paused => PlatformNativeChatReadAloud.speaking,
-        TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
-      },
+      readAloud: nativeReadAloudOf(speech.status),
       readAloudUsable: !speech.initialized || speech.available,
       pasteOwner: _pasteOwner(),
     );

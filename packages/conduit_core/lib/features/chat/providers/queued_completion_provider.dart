@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -124,6 +125,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.answerIds = const <String>{},
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
 
@@ -141,6 +143,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.answerIds = const <String>{},
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
 
@@ -179,6 +182,11 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
   /// offered.
   @override
   final bool parentGone;
+
+  /// Every answer the request asks for: [assistantMessageId] and, for a
+  /// comparison, each column's. Read from the op [seq] names, so it needs no
+  /// place in [==].
+  final Set<String> answerIds;
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
@@ -347,6 +355,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
         frozenReasoningEffort: shown.frozenReasoningEffort,
         frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
         parentGone: shown.parentGone,
+        answerIds: requestCompletionAnswerIds(op.payload),
       );
     }
     return Map<String, QueuedCompletionInfo>.unmodifiable(infos);

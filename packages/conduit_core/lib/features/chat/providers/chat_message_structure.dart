@@ -192,6 +192,41 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
   return false;
 }
 
+/// Whether a reply is being written in the open chat, as its "Responding"
+/// label says: [isChatStreamingProvider], less the answers of a request
+/// waiting in the outbox (shown queued), which write nothing until it goes.
+/// Stop, the message queue, the account guards and the outbox runner read
+/// [isChatStreamingProvider], where a queued answer still counts.
+final isChatRespondingProvider = Provider<bool>((ref) {
+  // With nothing streaming the outbox is not read (nor what it watches).
+  if (!ref.watch(isChatStreamingProvider)) return false;
+  final queued = ref.watch(
+    queuedCompletionInfoByMessageProvider.select(
+      (infos) => <String>{
+        for (final info in infos.value?.values ?? <QueuedCompletionInfo>[]) ...{
+          info.assistantMessageId,
+          ...info.answerIds,
+        },
+      },
+    ),
+  );
+  return ref.watch(
+    chatMessagesProvider.select(
+      (messages) => _answersStreamingBesides(messages, queued),
+    ),
+  );
+});
+
+/// [_messagesAreStreaming], leaving out the answers [skipped].
+bool _answersStreamingBesides(List<ChatMessage> messages, Set<String> skipped) {
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (message.role != 'assistant') return false;
+    if (message.isStreaming && !skipped.contains(message.id)) return true;
+  }
+  return false;
+}
+
 /// Whether chat is currently streaming a response.
 /// Used by router to avoid showing connection issues during active streaming.
 /// Uses select() to only rebuild when the streaming state actually changes,
