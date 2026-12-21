@@ -297,3 +297,68 @@ fn a_pinned_chat_is_revealed_without_opening_its_folder() {
     let model = build_sidebar(&list(vec![a], vec![folder("f1", "W", None)]), &now());
     assert_eq!(folder_path_to("a", &model.folders), None);
 }
+
+/// The core's shared cases for an open folder's rows
+/// (`sidebar_folder_rows.json`, the core's `sidebarFolderRows`): which
+/// chats the folder draws. The desktop orders a folder's chats as the list
+/// does, its read's other chats after them, so this compares sets.
+#[test]
+fn the_core_shared_folder_row_cases() {
+    use crate::shared_cases::{cases, same, strings_at, verdict};
+    use serde_json::json;
+
+    let summaries = |value: &serde_json::Value| -> Vec<ChatSummary> {
+        value
+            .as_array()
+            .map(|chats| {
+                chats
+                    .iter()
+                    .map(|c| {
+                        let mut c = c.clone();
+                        let o = c.as_object_mut().unwrap();
+                        o.entry("title").or_insert(json!(""));
+                        o.entry("updatedAtMs").or_insert(json!(0));
+                        serde_json::from_value(c).unwrap()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let results = cases("sidebar_folder_rows.json")
+        .iter()
+        .map(|case| {
+            let f = case.take(&[
+                "folderId",
+                "listed",
+                "answered",
+                "folderChatIds",
+                "search",
+                "expected",
+            ]);
+            let folder_id = f["folderId"].as_str().unwrap();
+            let list = list(summaries(&f["listed"]), vec![folder(folder_id, "F", None)]);
+            let mut contents = HashMap::new();
+            if !f["answered"].is_null() {
+                contents.insert(folder_id.to_string(), summaries(&f["answered"]));
+            }
+            let model = build_sidebar(&with_folder_contents(&list, &contents), &now());
+            let mut got: Vec<String> = model.folders[0]
+                .chats
+                .iter()
+                .map(|c| c.id.clone())
+                .collect();
+            got.sort();
+            let mut want = strings_at(f, "expected");
+            want.sort();
+            (case.name.clone(), same(got, want))
+        })
+        .collect();
+    verdict(
+        "sidebar_folder_rows.json",
+        results,
+        &[(
+            "before its read, a stand-in for each chat of its own list the list holds nowhere",
+            "the desktop's folders carry no id list (FolderSummary), so it draws no stand-ins",
+        )],
+    );
+}

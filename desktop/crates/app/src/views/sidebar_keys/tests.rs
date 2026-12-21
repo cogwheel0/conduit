@@ -237,7 +237,7 @@ fn command_click_adds_to_the_open_chat_and_takes_rows_back_out() {
         two,
         Picked::Many {
             chats: set(&["p1", "t1"]),
-            anchor: "p1".into()
+            anchor: clicked("p1")
         }
     );
     // A third, then that one out again.
@@ -245,7 +245,7 @@ fn command_click_adds_to_the_open_chat_and_takes_rows_back_out() {
         &r,
         Some(&set(&["p1", "t1"])),
         Some("t1"),
-        Some("p1"),
+        Some(&clicked("p1")),
         &clicked("g1"),
         Pick::Toggle,
         &any,
@@ -257,7 +257,7 @@ fn command_click_adds_to_the_open_chat_and_takes_rows_back_out() {
             &r,
             Some(&set(&["p1", "t1"])),
             Some("t1"),
-            Some("p1"),
+            Some(&clicked("p1")),
             &clicked("p1"),
             Pick::Toggle,
             &any
@@ -310,7 +310,7 @@ fn shift_click_takes_in_the_chats_between_in_list_order() {
         ),
         Picked::Many {
             chats: set(&["p1", "t1"]),
-            anchor: "t1".into()
+            anchor: clicked("t1")
         }
     );
     // From a folder's chat across the Chats heading, Pinned and Today.
@@ -326,7 +326,7 @@ fn shift_click_takes_in_the_chats_between_in_list_order() {
         ),
         Picked::Many {
             chats: set(&["g1", "p1", "t1", "t2"]),
-            anchor: "g1".into()
+            anchor: clicked("g1")
         }
     );
     // A range replaces what was picked; ⌘⇧ adds to it.
@@ -336,31 +336,31 @@ fn shift_click_takes_in_the_chats_between_in_list_order() {
             &r,
             Some(&picked),
             Some("t2"),
-            Some("g1"),
+            Some(&clicked("g1")),
             &clicked("t1"),
             Pick::Range,
             &any
         ),
         Picked::Many {
             chats: set(&["g1", "p1", "t1"]),
-            anchor: "g1".into()
+            anchor: clicked("g1")
         }
     );
     assert!(matches!(
-        pick(&r, Some(&picked), Some("t2"), Some("g1"), &clicked("t1"), Pick::AddRange, &any),
+        pick(&r, Some(&picked), Some("t2"), Some(&clicked("g1")), &clicked("t1"), Pick::AddRange, &any),
         Picked::Many { chats, .. } if chats == set(&["g1", "p1", "t1", "t2"])
     ));
     // Another user's chat is never picked, though the range runs over it.
     let not_g1 = |id: &str| id != "g1";
     assert_eq!(
-        chat_range(&r, "g1", &clicked("t2"), &not_g1),
+        chat_range(&r, &clicked("g1"), &clicked("t2"), &not_g1),
         vec!["p1".to_string(), "t1".into(), "t2".into()]
     );
     assert_eq!(
-        chat_range(&r, "gone", &clicked("t2"), &any),
+        chat_range(&r, &clicked("gone"), &clicked("t2"), &any),
         vec!["t2".to_string()]
     );
-    assert!(chat_range(&r, "p1", &clicked("gone"), &any).is_empty());
+    assert!(chat_range(&r, &clicked("p1"), &clicked("gone"), &any).is_empty());
 }
 
 #[test]
@@ -1084,7 +1084,7 @@ fn a_pinned_chats_two_rows() {
         (
             "⇧-click on the copy ends the range there",
             true,
-            Box::new(|r| format!("{:?}", chat_range(r, "r", &copy, &any))),
+            Box::new(|r| format!("{:?}", chat_range(r, &clicked("r"), &copy, &any))),
             "[\"p\", \"a\", \"r\"]",
         ),
         (
@@ -1096,16 +1096,54 @@ fn a_pinned_chats_two_rows() {
                     pick(r, None, Some("r"), None, &copy, Pick::Range, &any)
                 )
             }),
-            "Many { chats: {\"a\", \"p\", \"r\"}, anchor: \"r\" }",
+            "Many { chats: {\"a\", \"p\", \"r\"}, anchor: Chat(\"r\") }",
         ),
         (
             "from the copy as anchor, the nearer row of it starts the range",
             true,
-            Box::new(|r| format!("{:?}", chat_range(r, "p", &clicked("r"), &any))),
+            Box::new(|r| format!("{:?}", chat_range(r, &copy, &clicked("r"), &any))),
             "[\"p\", \"a\", \"r\"]",
         ),
     ];
-    for (name, pinned_open, got, want) in cases {
+    let more: Vec<(&str, bool, Box<dyn Fn(&[SidebarItem]) -> String>, &str)> = vec![
+        (
+            "a range keeps the row it started from, not the chat's nearer row",
+            true,
+            Box::new(|r| {
+                let from = clicked("p");
+                format!(
+                    "{:?}",
+                    pick(r, None, None, Some(&from), &clicked("a"), Pick::Range, &any)
+                )
+            }),
+            "Many { chats: {\"a\", \"b\", \"p\"}, anchor: Chat(\"p\") }",
+        ),
+        (
+            "a starting row gone: its chat's row nearest the end",
+            false,
+            Box::new(|r| format!("{:?}", chat_range(r, &clicked("p"), &clicked("r"), &any))),
+            "[\"p\", \"a\", \"r\"]",
+        ),
+        (
+            "a chat opened from its folder row stays on that row",
+            true,
+            Box::new(|r| format!("{:?}", chat_row_near(r, "p", Some(&copy)))),
+            "Some(PinnedInFolder(\"p\"))",
+        ),
+        (
+            "a chat opened from elsewhere stands on its first row",
+            true,
+            Box::new(|r| format!("{:?}", chat_row_near(r, "p", Some(&clicked("b"))))),
+            "Some(Chat(\"p\"))",
+        ),
+        (
+            "with Pinned closed, the cursor's Pinned row is gone: the folder row",
+            false,
+            Box::new(|r| format!("{:?}", chat_row_near(r, "p", Some(&clicked("p"))))),
+            "Some(PinnedInFolder(\"p\"))",
+        ),
+    ];
+    for (name, pinned_open, got, want) in cases.into_iter().chain(more) {
         assert_eq!(got(&two_rows(pinned_open)), want, "{name}");
     }
 }

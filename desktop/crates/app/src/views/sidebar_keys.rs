@@ -251,6 +251,16 @@ pub fn chat_home(rows: &[SidebarItem], id: &str) -> Option<KeyRow> {
         .and_then(KeyRow::of)
 }
 
+/// The row of chat `id` the selection stands on: the `cursor`'s when it is
+/// a listed row of that chat (the copy just clicked or stepped to), else
+/// its [`chat_home`].
+pub fn chat_row_near(rows: &[SidebarItem], id: &str, cursor: Option<&KeyRow>) -> Option<KeyRow> {
+    cursor
+        .filter(|c| c.chat_id() == Some(id) && index_of(rows, c).is_some())
+        .cloned()
+        .or_else(|| chat_home(rows, id))
+}
+
 /// The row Go › `area` (⌘1…) puts the keyboard on: the area's heading;
 /// for Chats with no Chats heading listed, its first chat outside the
 /// folders, else (every chat is in a folder) the Folders heading, the
@@ -577,23 +587,23 @@ impl Pick {
 pub enum Picked {
     /// One chat: it opens, and there is no multiple selection.
     Open(String),
-    /// Two chats or more; a range starts from `anchor` next time.
+    /// Two chats or more; a range starts from row `anchor` next time.
     Many {
         chats: BTreeSet<String>,
-        anchor: String,
+        anchor: KeyRow,
     },
     /// Nothing (the last chosen chat was ⌘-clicked away): the open chat
     /// stays open.
     Nothing,
 }
 
-/// Every chat from chat `from` to row `to` in list order, both ends
-/// included (`to` alone when `from` is not listed), less those `pickable`
-/// refuses. Of a chat with two rows, the one nearer `to` starts the range;
-/// a `to` not listed is its chat's [`chat_home`].
+/// Every chat from row `from` to row `to` in list order, both ends
+/// included (`to` alone when `from`'s chat is not listed), less those
+/// `pickable` refuses. A `from` no longer listed is its chat's row nearest
+/// `to`; a `to` not listed is its chat's [`chat_home`].
 pub fn chat_range(
     rows: &[SidebarItem],
-    from: &str,
+    from: &KeyRow,
     to: &KeyRow,
     pickable: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
@@ -601,9 +611,12 @@ pub fn chat_range(
     let Some(end) = index_of(rows, to).or_else(home) else {
         return vec![];
     };
-    let start = (0..rows.len())
-        .filter(|&ix| rows[ix].chat_id() == Some(from))
-        .min_by_key(|&ix| ix.abs_diff(end))
+    let start = index_of(rows, from)
+        .or_else(|| {
+            (0..rows.len())
+                .filter(|&ix| rows[ix].chat_id() == from.chat_id())
+                .min_by_key(|&ix| ix.abs_diff(end))
+        })
         .unwrap_or(end);
     let (lo, hi) = (start.min(end), start.max(end));
     rows[lo..=hi]
@@ -615,14 +628,14 @@ pub fn chat_range(
 
 /// The selection after `how` on row `clicked`. `selected` is the multiple
 /// selection there is (if any), `open` the open chat (what ⌘ and ⇧ start
-/// from when nothing else is selected), `anchor` where the last range
-/// started. `pickable` leaves out chats no bulk change can touch (another
+/// from when nothing else is selected), `anchor` the row the last range
+/// started from. `pickable` leaves out chats no bulk change can touch (another
 /// user's).
 pub fn pick(
     rows: &[SidebarItem],
     selected: Option<&BTreeSet<String>>,
     open: Option<&str>,
-    anchor: Option<&str>,
+    anchor: Option<&KeyRow>,
     clicked_row: &KeyRow,
     how: Pick,
     pickable: &dyn Fn(&str) -> bool,
@@ -646,14 +659,14 @@ pub fn pick(
             if !set.remove(clicked) && pickable(clicked) {
                 set.insert(clicked.to_string());
             }
-            (set, clicked.to_string())
+            (set, clicked_row.clone())
         }
         Pick::Range | Pick::AddRange => {
             let from = anchor
-                .filter(|a| listed(a))
-                .or(open.filter(|o| listed(o)))
-                .unwrap_or(clicked)
-                .to_string();
+                .filter(|a| a.chat_id().is_some_and(listed))
+                .cloned()
+                .or_else(|| open.filter(|o| listed(o)).map(|o| KeyRow::Chat(o.into())))
+                .unwrap_or_else(|| clicked_row.clone());
             let mut set: BTreeSet<String> = if how == Pick::AddRange {
                 base()
             } else {

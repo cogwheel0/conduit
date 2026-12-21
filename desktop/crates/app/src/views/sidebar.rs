@@ -89,8 +89,8 @@ use gpui_kit::{
 
 use super::dates;
 use super::sidebar_keys::{
-    KeyRow, ListKey, ListMove, Pick, Picked, chat_home, go_landing, index_of, initial_cursor,
-    navigate, navigate_all, pick, row_of_selection, selection_row,
+    KeyRow, ListKey, ListMove, Pick, Picked, chat_home, chat_row_near, go_landing, index_of,
+    initial_cursor, navigate, navigate_all, pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
@@ -784,8 +784,8 @@ pub struct SidebarView {
     /// The chosen chats show checkboxes ("Select Chats…"), rather than
     /// being drawn as selected rows (⌘- and ⇧-click).
     checkboxes: bool,
-    /// Where a ⇧-click or ⇧-arrow range starts (else the open chat).
-    anchor: Option<String>,
+    /// The row a ⇧-click or ⇧-arrow range starts from (else the open chat).
+    anchor: Option<KeyRow>,
     /// A chat to scroll to once the rows hold it.
     pending_reveal: Option<String>,
     /// The archived chats' window last asked of the daemon, for the chat
@@ -945,7 +945,14 @@ impl SidebarView {
                     this.show_history(history, cx);
                 }
                 let top = this.listed_top(cx);
-                this.cursor = row_of_selection(selection, &top, &|item| this.has_row(item, cx));
+                let next = row_of_selection(selection, &top, &|item| this.has_row(item, cx));
+                // A chat opened from one of its two rows keeps the cursor there.
+                this.cursor = match selection {
+                    Selection::Chat(id) => {
+                        chat_row_near(&this.rows, id, this.cursor.as_ref()).or(next)
+                    }
+                    _ => next,
+                };
                 // The Workspace and Terminal rows open what was open last.
                 match selection {
                     Selection::Area(AreaItem::Workspace(section)) => {
@@ -1644,7 +1651,8 @@ impl SidebarView {
             });
         }
         if let Some(id) = self.pending_reveal.clone()
-            && let Some(ix) = self.rows.iter().position(|r| r.chat_id() == Some(&id))
+            && let Some(ix) = chat_row_near(&self.rows, &id, self.cursor.as_ref())
+                .and_then(|row| index_of(&self.rows, &row))
         {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             self.pending_reveal = None;
@@ -2104,7 +2112,8 @@ impl SidebarView {
                 .chat_list
                 .update(cx, |c, cx| c.reveal_folders(&path, cx));
         }
-        match self.rows.iter().position(|r| r.chat_id() == Some(&chat_id)) {
+        let near = chat_row_near(&self.rows, &chat_id, self.cursor.as_ref());
+        match near.and_then(|row| index_of(&self.rows, &row)) {
             Some(ix) => self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
             None => self.pending_reveal = Some(chat_id),
         }
@@ -4321,10 +4330,10 @@ impl SidebarView {
         })
         .map(|row| {
             // A Bot Chat (a session no list shows) is its bot's row; a
-            // pinned chat with Pinned closed, its row in its folder.
+            // chat, the row of it the selection stands on.
             match &row {
-                KeyRow::Chat(id) if index_of(&self.rows, &row).is_none() => {
-                    chat_home(&self.rows, id).unwrap_or(row)
+                KeyRow::Chat(id) => {
+                    chat_row_near(&self.rows, id, self.cursor.as_ref()).unwrap_or(row)
                 }
                 KeyRow::Item(AreaItem::HermesSession(session))
                     if index_of(&self.rows, &row).is_none() =>
@@ -4616,11 +4625,7 @@ impl SidebarView {
         };
         // The range starts where the cursor stood, unless one is under way.
         if !self.has_multiple_selection() {
-            self.anchor = self
-                .cursor
-                .as_ref()
-                .and_then(|c| c.chat_id())
-                .map(String::from);
+            self.anchor = self.cursor.clone().filter(|c| c.chat_id().is_some());
         }
         // On to the next chat row, past folders and footers.
         let to = loop {
@@ -4927,7 +4932,7 @@ impl SidebarView {
             &self.rows,
             self.selecting.as_ref().filter(|_| !self.checkboxes),
             self.stores.navigation.read(cx).selected_chat(),
-            self.anchor.as_deref(),
+            self.anchor.as_ref(),
             &clicked,
             how,
             &pickable,

@@ -4,11 +4,8 @@ use serde_json::Value;
 
 use super::*;
 
-/// With the list focused on a pinned chat whose folder is open, only the
-/// row the cursor stands on is the spoken focus (two claims panic in a
-/// debug build), and renaming it draws one field, in its Pinned row.
-#[gpui_kit::test]
-fn a_pinned_chats_two_rows_claim_one_focus_and_one_field(cx: &mut TestAppContext) {
+/// Pinned: p / Treehouse (open): p, a.
+fn two_rows(cx: &mut TestAppContext) -> (Stores, Entity<SidebarView>, &mut VisualTestContext) {
     use conduit_protocol::methods;
     let now = Local::now().timestamp_millis();
     let daemon = FakeDaemon::new();
@@ -25,6 +22,36 @@ fn a_pinned_chats_two_rows_claim_one_focus_and_one_field(cx: &mut TestAppContext
     let (stores, view, vcx) = bench_on(daemon, cx);
     stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
     vcx.run_until_parked();
+    (stores, view, vcx)
+}
+
+/// A chat opened from its folder row keeps the cursor and the selection
+/// there (↓ goes on from it); opened from elsewhere, its Pinned row.
+#[gpui_kit::test]
+fn a_chat_opened_from_its_folder_row_stays_on_it(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = two_rows(cx);
+    let copy = KeyRow::PinnedInFolder("p".into());
+    for (from, want) in [
+        (copy.clone(), copy.clone()),
+        (KeyRow::Chat("a".into()), KeyRow::Chat("p".into())),
+    ] {
+        stores.navigation.update(vcx, |n, cx| n.open("a", cx));
+        vcx.run_until_parked();
+        view.update(vcx, |s, _| s.cursor = Some(from.clone()));
+        stores.navigation.update(vcx, |n, cx| n.open("p", cx));
+        vcx.run_until_parked();
+        let (cursor, selected) = view.read_with(vcx, |s, cx| (s.cursor.clone(), s.selection(cx)));
+        assert_eq!(cursor.as_ref(), Some(&want), "from {from:?}");
+        assert_eq!(selected.as_ref(), Some(&want), "from {from:?}");
+    }
+}
+
+/// With the list focused on a pinned chat whose folder is open, only the
+/// row the cursor stands on is the spoken focus (two claims panic in a
+/// debug build), and renaming it draws one field, in its Pinned row.
+#[gpui_kit::test]
+fn a_pinned_chats_two_rows_claim_one_focus_and_one_field(cx: &mut TestAppContext) {
+    let (_, view, vcx) = two_rows(cx);
     let rows = view.read_with(vcx, |s, _| {
         s.rows.iter().filter(|r| r.chat_id() == Some("p")).count()
     });
