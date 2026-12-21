@@ -712,7 +712,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       self.init(
         chatId: state.chatId, title: state.title, model: state.model,
         showsModel: state.showsModel, readOnly: state.readOnly, temporary: state.temporary,
-        hermes: state.hermes, answering: state.answering,
+        hermes: state.hermes, answering: state.answering, responding: state.responding,
         temporaryAction: ChatPageFacts.TemporaryAction(state.temporaryAction),
         temporaryActionEnabled: state.temporaryActionEnabled, computer: state.computer,
         showsNewChat: state.showsNewChat, rightToLeft: state.rightToLeft,

@@ -2,6 +2,8 @@ import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/models/personal_valves.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show TtsPlaybackStatus;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show kHermesFilesOnlyInHermesChatsMessage;
 import 'package:flutter/widgets.dart';
@@ -153,6 +155,7 @@ class NativeChatPageLink {
         temporary: facts.temporary,
         hermes: facts.hermes,
         answering: facts.answering,
+        responding: facts.responding,
         temporaryAction: facts.temporaryAction,
         temporaryActionEnabled: facts.temporaryActionEnabled,
         computer: facts.computer,
@@ -198,6 +201,17 @@ class NativeChatPageLink {
   }
 }
 
+/// How the app reads aloud, as the native page shows it.
+PlatformNativeChatReadAloud nativeReadAloudOf(TtsPlaybackStatus status) =>
+    switch (status) {
+      TtsPlaybackStatus.idle => PlatformNativeChatReadAloud.idle,
+      TtsPlaybackStatus.initializing ||
+      TtsPlaybackStatus.loading => PlatformNativeChatReadAloud.preparing,
+      TtsPlaybackStatus.speaking ||
+      TtsPlaybackStatus.paused => PlatformNativeChatReadAloud.speaking,
+      TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
+    };
+
 /// What Flutter's top bar works out that the native chat page shows.
 final class NativeChatFacts {
   const NativeChatFacts({
@@ -209,6 +223,7 @@ final class NativeChatFacts {
     required this.temporary,
     required this.hermes,
     required this.answering,
+    required this.responding,
     required this.temporaryAction,
     required this.temporaryActionEnabled,
     required this.computer,
@@ -234,7 +249,14 @@ final class NativeChatFacts {
   final bool readOnly;
   final bool temporary;
   final bool hermes;
+
+  /// An answer is streaming ([isChatStreamingProvider]): the page's message
+  /// box falls back on it before the core's state comes.
   final bool answering;
+
+  /// One is being written, for the bar's "Responding": [answering] less an
+  /// answer waiting in the outbox ([isChatRespondingProvider]).
+  final bool responding;
 
   /// The top bar's temporary switch or Save Chat, whether the switch can
   /// still change the chat, Computer, and New Chat, as Flutter's bar has
