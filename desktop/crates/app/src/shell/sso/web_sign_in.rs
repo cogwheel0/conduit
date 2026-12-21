@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{AuthSnapshot, ErrorCode, WebSignInCancel, WebSignInStarted, methods};
+use conduit_protocol::{
+    AuthSnapshot, ErrorCode, NoParams, WebSignInCancel, WebSignInStarted, methods,
+};
 use futures::stream::FusedStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{App, AsyncApp, Task};
@@ -308,13 +310,26 @@ where
 /// The window's `outcome`, once the request is ended for every exit but a
 /// kept sign-in: a failed or timed-out daemon call, a close, a timeout, a
 /// Tailscale rule that could not be read, or a window that never opened.
+///
+/// A call to `auth.completeWebSignIn` that failed on this side (its
+/// deadline, a lost connection) says nothing of what the daemon did: it may
+/// have kept the session before the cancel reached it, which the cancel does
+/// not undo. Once the request is ended, `auth.status` says which.
 pub async fn finish(
     window: impl Future<Output = WebSignInOutcome>,
     end: &EndRequest,
 ) -> WebSignInOutcome {
     let outcome = window.await;
-    if !kept(&outcome) {
-        end.send().await;
+    if kept(&outcome) {
+        return outcome;
+    }
+    end.send().await;
+    if let WebSignInOutcome::Completed(answer) = &outcome
+        && answer.is_err()
+        && let Ok(now) = end.rpc.call::<methods::AuthStatus>(&NoParams).await
+        && now.is_authenticated
+    {
+        return WebSignInOutcome::Completed(Box::new(Ok(now)));
     }
     outcome
 }
@@ -554,6 +569,25 @@ mod tests {
             assert_eq!(run.cancels(), 1, "{failure:?}");
             assert_eq!(run.closes.get(), 1, "{failure:?}");
         }
+    }
+
+    #[test]
+    fn a_failed_call_after_which_the_daemon_kept_the_session_reports_it_kept() {
+        let mut run = Run::start();
+        // The daemon committed while this side's call ran out of time.
+        run.daemon.returns::<methods::AuthStatus>(snapshot(true));
+        run.page_answers();
+        run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_ok()));
+        assert_eq!(run.cancels(), 1, "the request is ended first");
+        assert_eq!(run.daemon.calls::<methods::AuthStatus>().len(), 1);
+
+        // Not kept: the failure stands.
+        let mut run = Run::start();
+        run.daemon.returns::<methods::AuthStatus>(snapshot(false));
+        run.page_answers();
+        run.daemon_answers(Err(RpcError::new(ErrorCode::Timeout)));
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_err()));
     }
 
     #[test]
