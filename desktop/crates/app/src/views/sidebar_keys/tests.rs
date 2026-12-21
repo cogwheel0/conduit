@@ -1012,6 +1012,15 @@ fn two_rows(pinned_open: bool) -> Vec<SidebarItem> {
     r
 }
 
+/// A case of [`a_pinned_chats_two_rows`]: its name, whether Pinned is
+/// open, what it reads from the rows, and what that should be.
+type RowCase<'a> = (
+    &'static str,
+    bool,
+    Box<dyn Fn(&[SidebarItem]) -> String + 'a>,
+    &'static str,
+);
+
 /// A pinned chat in an open folder has two rows. Each is a row of its own
 /// for what stands on a row (the cursor, a range's end), and the chat has
 /// one place in ⌃Tab's order and one row standing for it.
@@ -1020,8 +1029,7 @@ fn a_pinned_chats_two_rows() {
     let any = |_: &str| true;
     let copy = KeyRow::PinnedInFolder("p".into());
     let ix = |r: &[SidebarItem], k: &KeyRow| index_of(r, k);
-    #[allow(clippy::type_complexity)]
-    let cases: Vec<(&str, bool, Box<dyn Fn(&[SidebarItem]) -> String>, &str)> = vec![
+    let cases: Vec<RowCase> = vec![
         (
             "↓ from the folder stands on its copy of the pinned chat",
             true,
@@ -1105,7 +1113,7 @@ fn a_pinned_chats_two_rows() {
             "[\"p\", \"a\", \"r\"]",
         ),
     ];
-    let more: Vec<(&str, bool, Box<dyn Fn(&[SidebarItem]) -> String>, &str)> = vec![
+    let more: Vec<RowCase> = vec![
         (
             "a range keeps the row it started from, not the chat's nearer row",
             true,
