@@ -290,32 +290,44 @@ void main() {
     check(exchanges()).isEmpty();
   });
 
-  test('a page approved as someone other than the user the account was '
-      'proved to be signs nobody in; an account not yet proved takes its '
-      'first user', () async {
-    server.users['b@example.test'] = (
-      id: 'user-b',
-      password: 'invented-password-b',
-    );
-    final process = await started();
-    await device.storage.bindAccountUser(account.id, 'user-a');
+  // The user chose who to sign in as: the account follows them, as after a
+  // password sign-in. The app's storage isolation then binds the account to
+  // them and keeps the earlier user's data apart, whichever sign-in it was.
+  for (final web in [true, false]) {
+    test('${web ? 'a page approved' : 'a password sign-in'} as someone other '
+        'than the user the account was proved to be signs them in', () async {
+      server.users['b@example.test'] = (
+        id: 'user-b',
+        password: 'invented-password-b',
+      );
+      final process = await started();
+      check(await process.auth.login(email, 'invented-password-a')).isTrue();
+      await device.storage.bindAccountUser(account.id, 'user-a');
+      final earlier = server.liveSessionNames('user-a');
 
-    var begun = await process.auth.beginOpenWebUiWebSignIn();
-    var callback = server.approve(
-      requestOf(begun.approvalUrl),
-      'b@example.test',
-    );
-    await failsWith(
-      process.auth.completeOpenWebUiWebSignIn(callback),
-      OpenWebUiWebSignInFailure.superseded,
-    );
-    check(process.current.token).isNull();
-    check((await device.secure.readAll())['auth_token_v2']).isNull();
+      if (web) {
+        final begun = await process.auth.beginOpenWebUiWebSignIn();
+        final callback = server.approve(
+          requestOf(begun.approvalUrl),
+          'b@example.test',
+        );
+        check(
+          await process.auth.completeOpenWebUiWebSignIn(callback),
+        ).isTrue();
+      } else {
+        check(
+          await process.auth.login('b@example.test', 'invented-password-b'),
+        ).isTrue();
+      }
 
-    begun = await process.auth.beginOpenWebUiWebSignIn();
-    callback = server.approve(requestOf(begun.approvalUrl), email);
-    check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
-  });
+      check(process.current.user?.id).equals('user-b');
+      check(jwtClaims(process.current.token!)?['id']).equals('user-b');
+      check((await device.storage.getLocalUser())?.id).equals('user-b');
+      // Replaced here; the server's copy of the earlier session is left as
+      // a password sign-in leaves it.
+      check(server.liveSessionNames('user-a')).deepEquals(earlier);
+    });
+  }
 
   test('a sign-in of another kind that finished while the window waited '
       'keeps its session; the callback is not asked for', () async {

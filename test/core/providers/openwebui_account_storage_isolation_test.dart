@@ -399,6 +399,7 @@ _harness({
   OpenWebUiAccountOwnerMarker? ownerMarker,
   Future<void>? firstMarkerWrite,
   OpenWebUiAccountCacheClear? accountCacheClear,
+  OpenWebUiAccountUserBind? bindAccountUser,
   OpenWebUiDatabasePurge? databasePurge,
   OpenWebUiPostCertificationSyncKickoff? postCertificationSyncKickoff,
   Override? apiOverride,
@@ -465,7 +466,9 @@ _harness({
         accountCacheClear ?? () async {},
       ),
       openWebUiCertifiedUserPersistProvider.overrideWithValue((_) async {}),
-      openWebUiAccountUserBindProvider.overrideWithValue((_, _) async {}),
+      openWebUiAccountUserBindProvider.overrideWithValue(
+        bindAccountUser ?? (_, _) async {},
+      ),
       openWebUiPostCertificationSyncKickoffProvider.overrideWithValue(
         postCertificationSyncKickoff ?? () {},
       ),
@@ -2100,8 +2103,15 @@ void main() {
       check(await openWebUiChatIds(harness.container)).isEmpty();
     });
 
-    test('another user on the account purges it before opening', () async {
-      final harness = await _harness();
+    // Whichever sign-in brought the other user (a password, a web sign-in
+    // or a proxy), the account is theirs from then on.
+    test('another user on the account purges it before opening, and binds '
+        'the account to them', () async {
+      final binds = <(String, String)>[];
+      final harness = await _harness(
+        bindAccountUser: (accountId, userId) async =>
+            binds.add((accountId, userId)),
+      );
       await _seedChat(harness.serverB, id: 'account-b-chat', title: 'B');
       harness.markerStore.markers[_serverTwo.id] = openWebUiAccountOwnerMarker(
         token: 'token-b',
@@ -2114,6 +2124,7 @@ void main() {
       await switchTo(harness, _serverTwo, _authenticated('token-a2', _userA));
 
       check(await openWebUiChatIds(harness.container)).isEmpty();
+      check(binds).contains((_serverTwo.id, _userA.id));
     });
 
     test('a session ending keeps the database for the same user', () async {

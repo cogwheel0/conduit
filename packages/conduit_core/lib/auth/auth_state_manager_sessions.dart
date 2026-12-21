@@ -516,15 +516,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
       final user = await _validateIssuedToken(api, renewal.token);
-      // Approved as someone other than the account was proved to be: not
-      // this account's sign-in, as a renewal of its session would refuse.
-      final provedUserId = (await storage.getOpenWebUiRegistryStrict())
-          .account(begunOn.id)
-          ?.userId;
-      if (user.id != renewal.session.userId ||
-          (provedUserId != null && user.id != provedUserId)) {
-        superseded();
-      }
+      // Approved as another user than the account was proved to be: the
+      // user chose who to sign in as, and the account follows them, as a
+      // password sign-in's does (storage isolation keeps the data apart).
+      if (user.id != renewal.session.userId) superseded();
       final ownership = await _captureLoginServerOwnership(
         storage,
         api,
