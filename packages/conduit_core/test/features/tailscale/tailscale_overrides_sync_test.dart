@@ -578,6 +578,26 @@ void main() {
       });
     }
 
+    test('held back, a request the node carries still goes through it', () {
+      fakeAsync((time) {
+        final router = boot(SavedServerList.direct, () => 'failed');
+        time.elapse(Duration.zero);
+        router.updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            backendState: 'Running',
+            proxyPort: 50000,
+            proxyUsername: 'u',
+            proxyPassword: 'p',
+          ),
+        );
+        check(router.decide(Uri.parse('http://100.64.1.20/'), waited: true))
+            .isA<TailscaleProxyRoute>();
+        check(unnamed(router)).equals('waits, then refused starting');
+      });
+    });
+
     test('a client naming no routing is refused, dialling nothing, while a '
         'list that may hold an Always server is still loading at the '
         'deadline', () {

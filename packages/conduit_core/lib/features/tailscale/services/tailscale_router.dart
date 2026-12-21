@@ -303,10 +303,10 @@ final class TailscaleRouter {
   /// still loading, since a server in it may be set to Always, and decides
   /// again when the lists arrive. Once [waited] for, it follows the
   /// overrides known so far, unless a list that may hold a server set to
-  /// Always is unread, never loaded or failed: then it is refused, since a
-  /// server set to Always in it is not known here (#1864). A refusal for an
-  /// unread list is pending until the request has waited, so a list that
-  /// loads meanwhile lets it go.
+  /// Always is unread, never loaded or failed: then one that would go
+  /// direct is refused, since a server set to Always in it is not known
+  /// here (#1864). That refusal is pending until the request has waited, so
+  /// a list that loads meanwhile lets it go.
   ///
   /// [waited] defaults to whether the request is opening after its wait
   /// (the waiting client opens it so), so every rule it is asked through,
@@ -337,29 +337,30 @@ final class TailscaleRouter {
     // A request naming no routing waits for the saved servers wherever it
     // goes: one on this device or at the coordination server may be set to
     // Always too.
-    if (explicit == null && (_heldBack || !_overridesLoaded)) {
-      if (!hasWaited) {
-        return const TailscaleRefusedRoute(
-          TailscaleRefusalReason.starting,
-          pending: true,
-        );
-      }
-      if (_heldBack) {
-        return const TailscaleRefusedRoute(TailscaleRefusalReason.starting);
-      }
+    if (explicit == null && !_overridesLoaded && !hasWaited) {
+      return const TailscaleRefusedRoute(
+        TailscaleRefusalReason.starting,
+        pending: true,
+      );
     }
+    // What would go direct could be a server set to Always in a list not
+    // read; what goes through the node already goes as Always would.
+    final direct = explicit == null && _heldBack
+        ? TailscaleRefusedRoute(
+            TailscaleRefusalReason.starting,
+            pending: !hasWaited,
+          )
+        : const TailscaleDirectRoute();
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
     // control traffic never comes through here; the Go library makes it.
     if ((isLoopbackHost(uri.host) || _isControlPlaneHost(host)) &&
         (explicit ?? _lookupServerOverride(uri)) !=
             ServerTailscaleRouting.always) {
-      return const TailscaleDirectRoute();
+      return direct;
     }
     final routing = explicit ?? _lookupServerOverride(uri);
-    if (routing == ServerTailscaleRouting.never) {
-      return const TailscaleDirectRoute();
-    }
+    if (routing == ServerTailscaleRouting.never) return direct;
 
     final bool needsNode;
     if (routing == ServerTailscaleRouting.always) {
@@ -384,7 +385,7 @@ final class TailscaleRouter {
           _config.enabled &&
           _status.state != TailscaleConnectionState.unavailable;
     }
-    if (!needsNode) return const TailscaleDirectRoute();
+    if (!needsNode) return direct;
 
     if (_config.enabled && _status.hasProxyReady) {
       return _proxyDecision();
