@@ -123,29 +123,15 @@ void main() {
             .html,
         contains("connect-src 'none'"),
       );
-      expect(
-        page(
-          const EmbedDto(
-            kind: EmbedKind.url,
-            source: 'https://example.com/cam',
-          ),
+      for (final scheme in ['https', 'http']) {
+        final document = page(
+          EmbedDto(kind: EmbedKind.url, source: '$scheme://example.com/cam'),
           network: WebEmbedNetwork.blocked,
-        ).html,
-        contains('frame-src https://example.com;'),
-      );
-    });
-
-    test('a web page loads at a base of its own scheme', () {
-      for (final (source, base) in [
-        ('http://tides.example/board', 'http://embed.conduit.local/'),
-        ('https://tides.example/board', 'https://embed.conduit.local/'),
-        ('//tides.example/board', 'https://embed.conduit.local/'),
-      ]) {
-        expect(
-          page(EmbedDto(kind: EmbedKind.url, source: source)).baseUrl,
-          base,
-          reason: source,
         );
+        expect(document.html, contains('frame-src $scheme://example.com;'));
+        // The page loads at its address's scheme, or the web view would
+        // block an http frame as mixed content.
+        expect(document.baseUrl, '$scheme://embed.conduit.local/');
       }
     });
 

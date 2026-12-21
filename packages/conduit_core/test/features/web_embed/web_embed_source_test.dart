@@ -56,7 +56,11 @@ void main() {
     const policy = 'http-equiv="Content-Security-Policy"';
 
     test('allowing the network, a page carries no policy', () {
-      for (final source in ['<p>Tide board</p>', 'https://example.com/cam']) {
+      for (final source in [
+        '<p>Tide board</p>',
+        'https://example.com/cam',
+        'http://example.com/cam',
+      ]) {
         final page = webEmbedPage(source, network: WebEmbedNetwork.allowed)!;
         check(because: source, page).not((it) => it.contains(policy));
         check(
@@ -86,6 +90,13 @@ void main() {
       check(page)
         ..contains('frame-src https://example.com:8443;')
         ..contains('src="https://example.com:8443/cam?view=pier"');
+      final plain = webEmbedPage(
+        'http://example.com:8443/cam?view=pier',
+        network: WebEmbedNetwork.blocked,
+      )!;
+      check(because: 'an http page differs only in its address', plain).equals(
+        page.replaceAll('https://example.com:8443', 'http://example.com:8443'),
+      );
     });
 
     test('inline HTML is given its arguments, unable to close the script', () {
@@ -105,25 +116,6 @@ void main() {
           because: source,
           webEmbedPage(source, network: WebEmbedNetwork.allowed),
         ).isNull();
-      }
-    });
-
-    test('an http page differs from the https one only in its address', () {
-      for (final network in WebEmbedNetwork.values) {
-        final secure = webEmbedPage(
-          'https://tides.example:8080/board',
-          network: network,
-        )!;
-        final plain = webEmbedPage(
-          'http://tides.example:8080/board',
-          network: network,
-        )!;
-        check(because: '$network', plain).equals(
-          secure.replaceAll(
-            'https://tides.example:8080',
-            'http://tides.example:8080',
-          ),
-        );
       }
     });
   });

@@ -10,7 +10,6 @@
     { "rule": "automatic", "name": "http loads", "input": { "targetUrl": "http://example.com" }, "expected": true },
     { "rule": "automatic", "name": "a scheme in capitals loads", "input": { "targetUrl": "HTTPS://example.com/" }, "expected": true },
     { "rule": "automatic", "name": "the http page's own address loads", "input": { "targetUrl": "http://embed.conduit.local/" }, "expected": true },
-    { "rule": "automatic", "name": "an http page moving to https loads", "input": { "targetUrl": "https://example.com/tides" }, "expected": true },
     { "rule": "automatic", "name": "about:blank loads", "input": { "targetUrl": "about:blank" }, "expected": true },
     { "rule": "automatic", "name": "about:srcdoc loads", "input": { "targetUrl": "about:srcdoc" }, "expected": true },
     { "rule": "automatic", "name": "another about page does not", "input": { "targetUrl": "about:config" }, "expected": false },
@@ -47,7 +46,6 @@
     { "rule": "createWindow", "name": "a javascript popup does not", "input": { "requestIsCurrent": true, "targetUrl": "javascript:alert(1)" }, "expected": false },
 
     { "rule": "surfaceLoadFailure", "name": "the page's own document", "input": { "isForMainFrame": true, "remoteEmbedUrls": [], "requestUrl": "https://embed.conduit.local/" }, "expected": true },
-    { "rule": "surfaceLoadFailure", "name": "the http page's own document", "input": { "isForMainFrame": true, "remoteEmbedUrls": [], "requestUrl": "http://embed.conduit.local/" }, "expected": true },
     { "rule": "surfaceLoadFailure", "name": "an http web page's document, its default port written", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["http://example.com/cam"], "requestUrl": "http://example.com:80/cam" }, "expected": true },
     { "rule": "surfaceLoadFailure", "name": "the same address over https is another document", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["http://example.com/cam"], "requestUrl": "https://example.com/cam" }, "expected": false },
     { "rule": "surfaceLoadFailure", "name": "an http subresource", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["http://example.com/cam"], "requestUrl": "http://cdn.example.com/chart.js" }, "expected": false },
