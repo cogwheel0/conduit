@@ -255,6 +255,13 @@ void main() {
       ) in [
     ('answered before the wipe began', _Answer.beforeWipe, false, false, true),
     (
+      'answered before the wipe began, the client keeping the older token',
+      _Answer.beforeWipeClientKept,
+      false,
+      false,
+      true,
+    ),
+    (
       'answered before the wipe began, the fence write failing',
       _Answer.beforeWipe,
       true,
@@ -345,6 +352,36 @@ void main() {
           await trying.then((_) {}, onError: (Object _) {});
           await pumpEventQueue();
         }
+        if (answered == _Answer.beforeWipeClientKept) {
+          // Not saved: a web sign-in's code is being exchanged as it is
+          // answered, and the server refuses that code.
+          await process.auth.beginOpenWebUiWebSignIn();
+          final callback = Uri.parse(
+            server.approve(server.webSignIns.keys.single, 'a@example.test'),
+          );
+          server
+            ..holdExchanges = Completer<void>()
+            ..exchangeAsked = Completer<void>();
+          final completing = process.auth
+              .completeOpenWebUiWebSignIn(
+                callback.replace(
+                  queryParameters: {
+                    ...callback.queryParameters,
+                    'code': 'not-the-code',
+                  },
+                ).toString(),
+              )
+              .then((_) {}, onError: (Object _) {});
+          await server.exchangeAsked.future;
+          server.holdRefresh!.complete();
+          await pumpEventQueue();
+          server.holdExchanges!.complete();
+          await completing;
+          check(
+            because: 'the client keeps the token the renewal replaced',
+            process.container.read(apiServiceProvider)?.authToken,
+          ).equals(began);
+        }
         if (!clientToken) {
           process.container.read(apiServiceProvider)!.updateAuthToken(null);
         }
@@ -361,7 +398,7 @@ void main() {
           onError: (Object _) {},
         );
         switch (answered) {
-          case _Answer.beforeWipe:
+          case _Answer.beforeWipe || _Answer.beforeWipeClientKept:
             break;
           case _Answer.atFence:
             await fenceReached.future;
@@ -409,4 +446,4 @@ void main() {
   }
 }
 
-enum _Answer { beforeWipe, atFence, atEndRequest, afterWipe }
+enum _Answer { beforeWipe, beforeWipeClientKept, atFence, atEndRequest, afterWipe }
