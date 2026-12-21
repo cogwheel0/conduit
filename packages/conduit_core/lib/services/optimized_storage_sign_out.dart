@@ -16,12 +16,21 @@ typedef SignOutSessionResult = ({
 /// ([OptimizedStorageService.signOutSession]), kept apart from the rest of
 /// the service.
 /// A session a sign-out handed on to be ended at its server: the saved
-/// server it belongs to, known by its accounts and the addresses of all its
-/// routes, and the session its token names.
+/// server it belongs to, known by its accounts and all its routes, and the
+/// session its token names.
 typedef _SessionBeingEnded = ({
   Set<String> accounts,
-  Set<String> routes,
+  Set<_Route> routes,
   String session,
+});
+
+/// A route as a session's owner is told by: its address and its client
+/// identity ([OpenWebUiEndpoint.sameSessionOwner]).
+typedef _Route = ({
+  String address,
+  String? certificate,
+  String? key,
+  String? password,
 });
 
 /// Sessions being ended, per storage, from the clear that deleted them
@@ -31,15 +40,33 @@ final _sessionsBeingEnded = Expando<List<_SessionBeingEnded>>(
   'openwebui-sessions-being-ended',
 );
 
-/// [url] as a route is compared: its scheme, host, port and path.
-String? _routeOf(String url) {
+/// A route as it is compared: the scheme, host, port and path of [url], and
+/// the client identity it presents.
+_Route? _routeOf(
+  String url, {
+  String? certificate,
+  String? key,
+  String? password,
+}) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null || uri.host.isEmpty) return null;
   final path = uri.path.endsWith('/')
       ? uri.path.substring(0, uri.path.length - 1)
       : uri.path;
-  return '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path';
+  return (
+    address: '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path',
+    certificate: certificate,
+    key: key,
+    password: password,
+  );
 }
+
+_Route? _routeOfConfig(ServerConfig config) => _routeOf(
+  config.url,
+  certificate: config.mtlsCertificateChainPem,
+  key: config.mtlsPrivateKeyPem,
+  password: config.mtlsPrivateKeyPassword,
+);
 
 extension _SignOutSession on OptimizedStorageService {
   Future<SignOutSessionResult> _signOutSessionLocked({
@@ -61,12 +88,15 @@ extension _SignOutSession on OptimizedStorageService {
     // deletes the token and scrubs the config's captured headers. Unread,
     // it is left out, as an unreadable account is.
     ({ServerConfig config, String token})? inUseVaulted;
+    // Its saved server, when the registry names one.
+    String? inUseServer;
     Future<void> keepInUseVault() async {
       if (inUseVaulted != null) return;
       try {
         await _serverConfigsLock.synchronized(() async {
-          final registry = await _getRegistryStrictUnlocked(
-            bypassReadSuppression: true,
+          final registry = await _retrySecureStorageRead<OpenWebUiRegistry>(
+            () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
+            scope: 'storage/optimized/sign-out',
           );
           final selection = _endpointSelection();
           final id = _effectiveActiveServerId(
@@ -77,9 +107,13 @@ extension _SignOutSession on OptimizedStorageService {
           );
           if (id == null) return;
           final config = registry.project(id, selectedEndpoints: selection);
-          final held = await _secureCredentialStorage.getServerToken(id);
+          final held = await _retrySecureStorageRead(
+            () => _secureCredentialStorage.getServerToken(id),
+            scope: 'storage/optimized/sign-out',
+          );
           if (config != null && held != null && held.isNotEmpty) {
             inUseVaulted = (config: config, token: held);
+            inUseServer = registry.account(id)?.serverId;
           }
         });
       } catch (_) {}
@@ -107,12 +141,21 @@ extension _SignOutSession on OptimizedStorageService {
     }
 
     // Ended too once the clear deleted it: the account in use's vaulted
-    // session, when it is another session than [ending].
-    Future<void> endInUseVaultedBeside(String? ending) async {
+    // session, when it is another session than [ending]. With [endingOf],
+    // [ending] is that account's, on [endingOn]: a session naming the same
+    // ids on another saved server is another (unknown, it is handed on).
+    Future<void> endInUseVaultedBeside(
+      String? ending, {
+      String? endingOf,
+      String? endingOn,
+    }) async {
       final kept = inUseVaulted;
       if (kept == null ||
           openWebUiSessionKey(kept.token) == kept.token ||
-          sameOpenWebUiSession(kept.token, ending)) {
+          (sameOpenWebUiSession(kept.token, ending) &&
+              (endingOf == null ||
+                  endingOf == kept.config.id ||
+                  (endingOn != null && inUseServer == endingOn)))) {
         return;
       }
       await handOn([kept]);
@@ -332,7 +375,13 @@ extension _SignOutSession on OptimizedStorageService {
               onBrowserSessionDropped: dropped.add,
             );
           } catch (_) {}
-          await endInUseVaultedBeside(ended);
+          // [ended] is [accountId]'s, perhaps on another server than the
+          // account in use's.
+          await endInUseVaultedBeside(
+            ended,
+            endingOf: accountId,
+            endingOn: server,
+          );
           if (accountId != null) {
             try {
               // Another token there came with a sign-in since: it stays.
@@ -494,9 +543,14 @@ extension _SignOutSession on OptimizedStorageService {
             if (serverId != null && account.serverId == serverId) account.id,
         },
         routes: {
-          ?_routeOf(config.url),
+          ?_routeOfConfig(config),
           for (final endpoint in server?.endpoints ?? const [])
-            ?_routeOf(endpoint.url),
+            ?_routeOf(
+              endpoint.url,
+              certificate: endpoint.mtlsCertificateChainPem,
+              key: endpoint.mtlsPrivateKeyPem,
+              password: endpoint.mtlsPrivateKeyPassword,
+            ),
         },
         session: session,
       ));
@@ -597,8 +651,13 @@ extension _SignOutSession on OptimizedStorageService {
             endingServer ??
             (ownId == null ? null : registry.account(ownId)?.serverId);
         final sessions = <({ServerConfig config, String token})>[];
-        void add(ServerConfig config, String token) {
+        void add(ServerConfig read, String token) {
           if (openWebUiSessionKey(token) == token) return;
+          // Read again after a clear has scrubbed its captured headers: the
+          // config captured before the clear is that account's.
+          final config = read.id == alsoHeld?.config.id
+              ? alsoHeld!.config
+              : read;
           if (server != null &&
               registry.account(config.id)?.serverId == server &&
               sameOpenWebUiSession(token, ending)) {
@@ -664,7 +723,7 @@ extension OpenWebUiSessionsBeingEnded on OptimizedStorageService {
   bool isOpenWebUiSessionBeingEnded(ServerConfig server, String token) {
     final session = openWebUiSessionKey(token);
     if (session == null || session == token) return false;
-    final route = _routeOf(server.url);
+    final route = _routeOfConfig(server);
     return _sessionsBeingEnded[this]?.any(
           (it) =>
               it.session == session &&

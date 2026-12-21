@@ -301,10 +301,97 @@ void main() {
       }
     });
 
+    for (final (url, given_) in [
+      ('https://b.example', true),
+      ('https://a.example', false),
+    ]) {
+      test('with the live slot unread, the account in use\'s vaulted session '
+          'naming the same ids as the one ended is given only on another '
+          'server ($url)', () async {
+        final ending = sessionToken(user: 'user-a', session: 'a-1');
+        final twin = sessionToken(user: 'user-a', session: 'a-1', exp: 2);
+        await storage.saveServerConfigs([
+          chatA,
+          ServerConfig(id: 'b', name: 'B', url: url),
+        ]);
+        await storage.setActiveServerId('b');
+        await keychain.write(key: 'auth_token_server_v1:a', value: ending);
+        await keychain.write(key: 'auth_token_server_v1:b', value: twin);
+        keychain.unreadable = 'auth_token_v2';
+
+        final result = await signOutOfA(ending);
+        keychain.unreadable = null;
+
+        check(result.error).isNotNull();
+        check(given(result)).deepEquals([if (given_) ('b', url, twin)]);
+      });
+    }
+
+    test('the account in use\'s other session is given when its vault read '
+        'fails once', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-2');
+      final stale = sessionToken(user: 'user-a', session: 'a-1');
+      await storage.saveServerConfigs([chatA]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      await keychain.write(key: 'auth_token_server_v1:a', value: stale);
+      // The sign-out's own search reads it first; the read that keeps it
+      // for ending is the second.
+      keychain.failRead('auth_token_server_v1:a', at: 2);
+
+      final result = await signOutOfA(ending, purged: true);
+
+      check(result.error).isNull();
+      check(given(result)).deepEquals([('a', 'https://a.example', stale)]);
+    });
+
+    test('a session being ended is matched on its server\'s routes only with '
+        'the same client certificate', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final tokenB = sessionToken(user: 'user-b', session: 'b-1');
+      const withCertificate = ServerConfig(
+        id: 'b',
+        name: 'B',
+        url: 'https://b.example',
+        mtlsCertificateChainPem: 'chain-one',
+        mtlsPrivateKeyPem: 'key-one',
+      );
+      await storage.saveServerConfigs([chatA, withCertificate]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      await keychain.write(key: 'auth_token_server_v1:b', value: tokenB);
+
+      final result = await signOutOfA(ending);
+      check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
+
+      ServerConfig elsewhere({String? chain, String? key}) => ServerConfig(
+        id: 'unsaved',
+        name: 'B',
+        url: 'https://b.example',
+        mtlsCertificateChainPem: chain,
+        mtlsPrivateKeyPem: key,
+      );
+      check(
+        storage.isOpenWebUiSessionBeingEnded(
+          elsewhere(chain: 'chain-one', key: 'key-one'),
+          tokenB,
+        ),
+      ).isTrue();
+      check(
+        storage.isOpenWebUiSessionBeingEnded(
+          elsewhere(chain: 'chain-two', key: 'key-two'),
+          tokenB,
+        ),
+      ).isFalse();
+      check(storage.isOpenWebUiSessionBeingEnded(elsewhere(), tokenB))
+          .isFalse();
+    });
+
     for (final (failing, deleteFails, purged) in [
-      ('a delete of its slots', true, false),
-      ('the purge', false, false),
-      ('nothing', false, true),
+      ('a delete of its slots', 'auth_token_v2', false),
+      ('a delete of its vault', 'auth_token_server_v1:a', false),
+      ('the purge', null, false),
+      ('nothing', null, true),
     ]) {
       test('the account in use\'s other session, in its vault, is given with '
           'its config as it was, its proxy cookie included, $failing '
@@ -322,7 +409,7 @@ void main() {
         await storage.setActiveServerId('a');
         await storage.saveAuthToken(ending);
         await keychain.write(key: 'auth_token_server_v1:a', value: stale);
-        if (deleteFails) keychain.undeletable = 'auth_token_v2';
+        keychain.undeletable = deleteFails;
 
         final result = await signOutOfA(ending, purged: purged);
         keychain.undeletable = null;
@@ -406,14 +493,26 @@ void main() {
 }
 
 /// The keychain, with one key read as failing while [unreadable] names it,
-/// and one whose delete fails while [undeletable] names it.
+/// one read of a key failing once ([failRead]), and one whose delete fails
+/// while [undeletable] names it.
 final class _Keychain extends InMemorySecureKeyValueStore {
   String? unreadable;
   String? undeletable;
+  ({String key, int at})? _failing;
+  var _reads = 0;
+
+  /// The [at]th read of [key] from now fails; the others do not.
+  void failRead(String key, {required int at}) {
+    _failing = (key: key, at: at);
+    _reads = 0;
+  }
 
   @override
   Future<String?> read({required String key}) {
     if (key == unreadable) throw StateError('keychain locked');
+    if (key == _failing?.key && ++_reads == _failing?.at) {
+      throw StateError('keychain busy');
+    }
     return super.read(key: key);
   }
 
