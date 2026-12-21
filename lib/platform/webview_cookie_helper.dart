@@ -102,10 +102,12 @@ class WebViewCookieHelper {
       _dataOperationTail ?? Future<void>.value();
 
   /// True when a logout full-data purge failed in this process, or its durable
-  /// incomplete-logout marker still requires recovery after a restart.
+  /// incomplete-logout marker still requires recovery after a restart, or a
+  /// sign-in window's wipe failed, in this run or before a restart.
   static bool get requiresSuccessfulFullClear =>
       _fullClearRequired ||
-      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
+      PreferencesStore.getBool(PreferenceKeys.webViewFullClearOwed) == true;
 
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
@@ -136,9 +138,67 @@ class WebViewCookieHelper {
       // requirement.
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
+        if (success) await _settleOwedFullClear();
       }
       return success;
     });
+  }
+
+  /// Wipes the store a sign-in window used: its cookies and its website
+  /// data, both attempted whichever fails, as one operation an auth WebView
+  /// opened meanwhile waits for. One failing leaves a full clear owed at
+  /// once, which the next auth WebView makes before it loads anything
+  /// ([ensurePendingLogoutDataCleared]), after a restart too: what the window
+  /// held never reaches another flow.
+  static Future<bool> wipeSignInStore({
+    @visibleForTesting Future<bool> Function()? clearCookiesForTesting,
+    @visibleForTesting Future<bool> Function()? clearWebsiteDataForTesting,
+  }) {
+    // No WebView here: no store to wipe, and nothing owed.
+    if (clearCookiesForTesting == null && !isWebViewSupported) {
+      return Future<bool>.value(true);
+    }
+    return _serializeDataOperation(() async {
+      final cookies = await (clearCookiesForTesting ?? _clearCookiesUnlocked)();
+      if (!cookies) await _oweFullClear();
+      final data =
+          await (clearWebsiteDataForTesting ?? _clearWebsiteDataUnlocked)();
+      if (cookies && !data) await _oweFullClear();
+      return cookies && data;
+    });
+  }
+
+  /// A failed sign-in window wipe's debt, kept on disk too, so a restart
+  /// before the next auth web view does not forget it. Not the
+  /// incomplete-logout fence: that one also keeps saved sign-ins from
+  /// coming back, which a web view's leftovers must not do.
+  static Future<void> _oweFullClear() async {
+    _claimFullClearRequirement();
+    try {
+      await PreferencesStore.put(PreferenceKeys.webViewFullClearOwed, true);
+    } catch (error) {
+      DebugLogger.warning(
+        'webview-full-clear-owed-write-failed',
+        scope: 'auth/webview',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  /// A full clear succeeded for the newest debt: what was owed on disk too.
+  static Future<void> _settleOwedFullClear() async {
+    if (PreferencesStore.getBool(PreferenceKeys.webViewFullClearOwed) != true) {
+      return;
+    }
+    try {
+      await PreferencesStore.put(PreferenceKeys.webViewFullClearOwed, false);
+    } catch (error) {
+      DebugLogger.warning(
+        'webview-full-clear-owed-write-failed',
+        scope: 'auth/webview',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   }
 
   static int _claimFullClearRequirement() {
@@ -154,6 +214,7 @@ class WebViewCookieHelper {
       final success = await clearAllData();
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
+        if (success) await _settleOwedFullClear();
       }
       return success;
     });
@@ -175,19 +236,68 @@ class WebViewCookieHelper {
   /// prior identity cannot survive in local/session storage or IndexedDB.
   static Future<bool> clearWebsiteData() async {
     if (!isWebViewSupported) return false;
+    return _serializeDataOperation(_clearWebsiteDataUnlocked);
+  }
+
+  static Future<bool> _clearWebsiteDataUnlocked() async {
+    try {
+      await _clearWebStorage();
+      DebugLogger.auth('WebView storage cleared', scope: 'auth/webview');
+      return true;
+    } catch (error) {
+      DebugLogger.warning(
+        'webview-storage-clear-failed',
+        scope: 'auth/webview',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
+  }
+
+  /// Sets [cookies] for [url]'s own host only (no `Domain`), at `/`, as
+  /// session cookies the page's scripts cannot read: a sign-in proxy's
+  /// session carried into a fresh sign-in window. Returns whether every one
+  /// was written. One refused leaves the window without it, and the proxy
+  /// asks for its sign-in, as before.
+  static Future<bool> setSessionCookies(
+    String url,
+    Map<String, String> cookies,
+  ) async {
+    if (cookies.isEmpty) return true;
+    final uri = Uri.tryParse(url);
+    if (!isWebViewSupported || uri == null || uri.host.isEmpty) return false;
+    final origin = WebUri(
+      Uri(
+        scheme: uri.scheme,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+        path: '/',
+      ).toString(),
+    );
     return _serializeDataOperation(() async {
-      try {
-        await _clearWebStorage();
-        DebugLogger.auth('WebView storage cleared', scope: 'auth/webview');
-        return true;
-      } catch (error) {
-        DebugLogger.warning(
-          'webview-storage-clear-failed',
-          scope: 'auth/webview',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-        return false;
+      final manager = CookieManager.instance();
+      var all = true;
+      for (final MapEntry(:key, :value) in cookies.entries) {
+        try {
+          final written = await manager.setCookie(
+            url: origin,
+            name: key,
+            value: value,
+            path: '/',
+            isSecure: uri.scheme.toLowerCase() == 'https',
+            isHttpOnly: true,
+          );
+          all = all && written;
+        } catch (error) {
+          DebugLogger.warning(
+            'sign-in-cookie-set-failed',
+            scope: 'auth/webview',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+          all = false;
+        }
       }
+      return all;
     });
   }
 

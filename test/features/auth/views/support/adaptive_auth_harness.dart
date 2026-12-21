@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -47,6 +49,8 @@ class AdaptiveAuthHarness {
     this.accountlessBackendUsable = false,
     this.authActions,
     this.savedUsername,
+    this.savedAuthType,
+    this.serverSays,
     this.addingAccountFrom,
     this.abandonablePendingSignIn = false,
     this.accountsController,
@@ -58,7 +62,12 @@ class AdaptiveAuthHarness {
     this.authState,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer(
-      (_) async => savedUsername == null ? null : {'username': savedUsername!},
+      (_) async => savedUsername == null
+          ? null
+          : {
+              'username': savedUsername!,
+              'authType': ?savedAuthType,
+            },
     );
     when(() => _storage.getAuthTokenStrict()).thenAnswer((_) async => '');
     when(() => _storage.getSavedCredentialsStrict())
@@ -117,6 +126,19 @@ class AdaptiveAuthHarness {
 
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
+
+  /// How that saved sign-in was made (`AuthTypes`), when it says.
+  final String? savedAuthType;
+
+  /// What the server's `/api/config` answers a page opened without it;
+  /// null when it cannot be reached. A test may change it between asks.
+  BackendConfig? serverSays;
+
+  /// When set, the server's answer waits for it.
+  Completer<void>? serverAnswerHeld;
+
+  /// What `/health` answers when `/api/config` gives nothing to read.
+  HealthCheckResult serverHealth = HealthCheckResult.unreachable;
 
   /// The account another one is being added from, if one is.
   final String? addingAccountFrom;
@@ -184,6 +206,12 @@ class AdaptiveAuthHarness {
                   ),
           ),
         ),
+        // A stand-in for the in-app SSO page: what matters is leaving it.
+        GoRoute(
+          path: Routes.ssoAuth,
+          name: RouteNames.ssoAuth,
+          builder: (_, _) => const Center(child: Text('SSO page')),
+        ),
         GoRoute(
           path: Routes.serverConnection,
           name: RouteNames.serverConnection,
@@ -228,6 +256,9 @@ class AdaptiveAuthHarness {
           // server.
           apiServiceProvider.overrideWithValue(_selectedServerApi()),
         ],
+        // A page opened without what the server offers asks it.
+        if (authActions == null && backendConfig == null)
+          apiServiceProvider.overrideWithValue(_selectedServerApi()),
         accountlessPrimaryBackendUsableProvider.overrideWithValue(
           accountlessBackendUsable,
         ),
@@ -289,6 +320,13 @@ class AdaptiveAuthHarness {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
     when(() => api.serverConfig).thenReturn(server);
+    when(api.verifyAndGetConfig).thenAnswer((_) async {
+      await serverAnswerHeld?.future;
+      return serverSays;
+    });
+    when(
+      api.checkHealthWithProxyDetection,
+    ).thenAnswer((_) async => serverHealth);
     return api;
   }
 

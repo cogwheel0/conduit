@@ -614,27 +614,6 @@ void main() {
     },
   );
 
-  testWidgets('sign-in keeps SSO available when backend config is absent', (
-    tester,
-  ) async {
-    debugIsWebViewSupportedOverride = true;
-    addTearDown(() => debugIsWebViewSupportedOverride = null);
-    final harness = AdaptiveAuthHarness(server: server, backendConfig: null);
-    addTearDown(harness.dispose);
-
-    await tester.pumpWidget(
-      harness.build(initialLocation: Routes.authentication),
-    );
-    await tester.pumpAndSettle();
-
-    final selector = tester.widget<AdaptiveSegmentedControl>(
-      find.byType(AdaptiveSegmentedControl),
-    );
-    check(selector.labels).deepEquals(['Password', 'SSO', 'Token']);
-
-    await harness.unmount(tester);
-  });
-
   for (final platform in <TargetPlatform>[
     TargetPlatform.iOS,
     TargetPlatform.android,

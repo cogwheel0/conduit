@@ -169,6 +169,102 @@ void main() {
     expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
   });
 
+  test('a sign-in window\'s wipe tries both clears, and one failing leaves '
+      'a full clear owed by the next auth WebView', () async {
+    addTearDown(resetWebViewCookieHelperForTesting);
+    var dataCleared = 0;
+    expect(
+      await WebViewCookieHelper.wipeSignInStore(
+        clearCookiesForTesting: () async => false,
+        clearWebsiteDataForTesting: () async {
+          dataCleared++;
+          return true;
+        },
+      ),
+      isFalse,
+    );
+    expect(dataCleared, 1);
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
+
+    await resetWebViewCookieHelperForTesting();
+    expect(
+      await WebViewCookieHelper.wipeSignInStore(
+        clearCookiesForTesting: () async => true,
+        clearWebsiteDataForTesting: () async => true,
+      ),
+      isTrue,
+    );
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+  });
+
+  test('an auth WebView opened while a sign-in window\'s wipe is still '
+      'running waits for all of it, and makes the full clear a failed '
+      'cookie clear owes', () async {
+    addTearDown(resetWebViewCookieHelperForTesting);
+    final dataClearing = Completer<void>();
+    final dataMayFinish = Completer<void>();
+    final events = <String>[];
+    final wiping = WebViewCookieHelper.wipeSignInStore(
+      clearCookiesForTesting: () async => false,
+      clearWebsiteDataForTesting: () async {
+        dataClearing.complete();
+        await dataMayFinish.future;
+        events.add('website data cleared');
+        return true;
+      },
+    );
+    await dataClearing.future;
+
+    // The next auth WebView asks for its boundary in the middle of the wipe.
+    final boundary = WebViewCookieHelper.ensurePendingLogoutDataCleared(
+      clearAllDataForTesting: () async {
+        events.add('purged');
+        return true;
+      },
+    );
+    dataMayFinish.complete();
+
+    expect(await wiping, isFalse);
+    expect(await boundary, isTrue);
+    // The purge waits for the whole wipe, not only for its cookie step.
+    expect(events, ['website data cleared', 'purged']);
+  });
+
+  test('a failed sign-in window wipe is still owed after a restart: the '
+      'first auth WebView purges before it loads, and only then is it '
+      'settled', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    addTearDown(() async {
+      await resetWebViewCookieHelperForTesting();
+      PreferencesStore.debugReset();
+    });
+
+    expect(
+      await WebViewCookieHelper.wipeSignInStore(
+        clearCookiesForTesting: () async => false,
+        clearWebsiteDataForTesting: () async => true,
+      ),
+      isFalse,
+    );
+    // A restart: the process forgets what it owed; the store does not.
+    await resetWebViewCookieHelperForTesting();
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
+
+    var purged = 0;
+    expect(
+      await WebViewCookieHelper.ensurePendingLogoutDataCleared(
+        clearAllDataForTesting: () async {
+          purged++;
+          return true;
+        },
+      ),
+      isTrue,
+    );
+    expect(purged, 1);
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+  });
+
   test('only the newest full-clear completion releases its flag', () async {
     final firstEntered = Completer<void>();
     final releaseFirst = Completer<void>();

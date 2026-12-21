@@ -16,6 +16,8 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -180,6 +182,26 @@ void main() {
       check(await process.auth.completeOpenWebUiWebSignIn(callback)).isTrue();
     });
   }
+
+  test('finished through the app\'s auth actions, it makes Open WebUI the '
+      'backend in use, as a password sign-in does (a LibreChat user adding '
+      'an account)', () async {
+    final process = await started();
+    await process.container
+        .read(preferredBackendProvider.notifier)
+        .set(PreferredBackend.libreChat);
+    final begun = await process.auth.beginOpenWebUiWebSignIn();
+    final callback = server.approve(requestOf(begun.approvalUrl), email);
+
+    check(
+      await process.container
+          .read(authActionsProvider)
+          .completeOpenWebUiWebSignIn(callback),
+    ).isTrue();
+    check(
+      process.container.read(preferredBackendProvider),
+    ).equals(PreferredBackend.owui);
+  });
 
   test('a callback with another state ends the sign-in without asking the '
       'server; the right one after it finds nothing waiting', () async {

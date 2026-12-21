@@ -1080,6 +1080,8 @@
   "moreSignInOptions": "Altre opzioni di accesso",
   "ldapNotEnabled": "L'autenticazione LDAP non è abilitata su questo server",
   "openWebUiAppSessionsDisabled": "Questo server non consente l’accesso dalle app. Un amministratore può attivarlo con ENABLE_BEARER_SESSIONS=true.",
+  "webSignInNotFinished": "L'accesso non è stato completato. Riprova.",
+  "openWebUiPastedTokenRetired": "Questo server non accetta più token incollati. Scegli un altro metodo di accesso.",
   "ssoPlatformNotSupported": "L'autenticazione SSO non è supportata su questa piattaforma. Usa invece le credenziali o l'autenticazione LDAP.",
   "continueWithProvider": "Continua con {provider}",
   "or": "o",
