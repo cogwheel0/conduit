@@ -143,8 +143,17 @@ void main() {
   );
 
   // The renewed cookie belongs to the route the proxy sign-in renewed,
-  // whatever the app selects meanwhile; another route keeps its own.
-  for (final meanwhile in ['nothing', 'another route selected', 'removed']) {
+  // whatever the app selects meanwhile; every other route keeps its own,
+  // one at the same address with other headers too. A route moved or
+  // removed meanwhile keeps nothing, and the renewal is not reported.
+  final keptToken = kept;
+  for (final (meanwhile, kept) in [
+    ('nothing', true),
+    ('another address selected', true),
+    ('the same address with other headers selected', true),
+    ('removed', false),
+    ('moved to another address', false),
+  ]) {
     test('a route renewed while $meanwhile', () async {
       final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => proxied.close(force: true));
@@ -163,51 +172,71 @@ void main() {
       });
       final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
       OpenWebUiServerVersions.heard(local.url, '0.14.3');
-      await device.twoAccounts(a: kept, aServer: local);
+      await device.twoAccounts(a: keptToken, aServer: local);
       final storage = device.storage;
       final serverId = (await storage.getOpenWebUiRegistryStrict())
           .account('a')!
           .serverId;
       final lan = OpenWebUiEndpoint(id: 'lan', url: 'http://10.0.0.2:3000');
+      final gate = OpenWebUiEndpoint(
+        id: 'gate',
+        url: local.url,
+        customHeaders: const {'X-Gate': 'b'},
+      );
       await storage.editServerEndpoints(
         serverId,
-        (endpoints) => [...endpoints, lan],
+        (endpoints) => [...endpoints, lan, gate],
       );
       final renewed = (await storage.getOpenWebUiRegistryStrict())
           .server(serverId)!
           .endpoints
           .first;
-      check(
-        await storage.saveEndpointSessionHeaders(
-          accountId: 'a',
-          route: lan,
-          headers: const {'Cookie': 'proxy_session=lan'},
-          sessionRevision: storage.sessionRevocationRevision,
-        ),
-      ).isTrue();
+      for (final (route, cookie) in [(lan, 'lan'), (gate, 'gate')]) {
+        check(
+          await storage.saveEndpointSessionHeaders(
+            accountId: 'a',
+            route: route,
+            headers: {'Cookie': 'proxy_session=$cookie'},
+            sessionRevision: storage.sessionRevocationRevision,
+          ),
+        ).isTrue();
+      }
       final activeServer = (await storage.getServerConfigsStrict()).firstWhere(
         (c) => c.id == 'a',
       );
       check(activeServer.url).equals(local.url);
+      check(activeServer.customHeaders.containsKey('X-Gate')).isFalse();
       final process = await device.start();
       process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
       Future<void>? change;
 
-      await renewProxySessionInPlace(
+      final reported = await renewProxySessionInPlace(
         process.container,
         activeServer: activeServer,
         capture: const ProxyAuthCapture(cookies: {'proxy_session': 'renewed'}),
         stillWanted: () {
           change = switch (meanwhile) {
-            'another route selected' => storage.selectEndpoint(
+            'another address selected' => storage.selectEndpoint(
               serverId,
               lan.id,
             ),
+            'the same address with other headers selected' =>
+              storage.selectEndpoint(serverId, gate.id),
             'removed' => storage.editServerEndpoints(
               serverId,
               (endpoints) => [
                 for (final e in endpoints)
                   if (e.id != renewed.id) e,
+              ],
+            ),
+            'moved to another address' => storage.editServerEndpoints(
+              serverId,
+              (endpoints) => [
+                for (final e in endpoints)
+                  if (e.id == renewed.id)
+                    OpenWebUiEndpoint(id: e.id, url: 'http://10.0.0.9:3000')
+                  else
+                    e,
               ],
             ),
             _ => null,
@@ -223,13 +252,19 @@ void main() {
       check(captured[lan.id])
           .isNotNull()
           .deepEquals({'Cookie': 'proxy_session=lan'});
-      if (meanwhile == 'removed') {
-        check(captured.containsKey(renewed.id)).isFalse();
-      } else {
+      check(captured[gate.id])
+          .isNotNull()
+          .deepEquals({'Cookie': 'proxy_session=gate'});
+      if (kept) {
         check(captured[renewed.id])
             .isNotNull()
             .deepEquals({'Cookie': 'proxy_session=renewed'});
+      } else {
+        check(captured[renewed.id]?['Cookie'])
+            .not((it) => it.equals('proxy_session=renewed'));
       }
+      // Reported renewed, and its route's refusals forgotten, only when kept.
+      check(reported).equals(kept);
     });
   }
 

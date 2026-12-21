@@ -145,8 +145,12 @@ class ProxyRenewalWrongUser implements Exception {
 /// newer sign-in) stops there, and nothing is written. Throws when a step
 /// fails; the host shows its own words for that.
 ///
+/// Returns whether it renewed: the cookies were kept on the route renewed
+/// (or the captured session adopted with them), and that route's refusals
+/// forgotten. False, nothing of it is kept or reported.
+///
 /// [ref] is a `Ref`, a `WidgetRef` or a `ProviderContainer`.
-Future<void> renewProxySessionInPlace(
+Future<bool> renewProxySessionInPlace(
   dynamic ref, {
   required ServerConfig activeServer,
   required ProxyAuthCapture capture,
@@ -206,7 +210,7 @@ Future<void> renewProxySessionInPlace(
     selection: storage.endpointSelection as Map<String, String>,
   );
   final route = _routeOf(registry, activeServer.id, renewedRoute);
-  if (stillWanted != null && !stillWanted()) return;
+  if (stillWanted != null && !stillWanted()) return false;
   final AuthStateManager authManager = ref.read(
     authStateManagerProvider.notifier,
   );
@@ -227,9 +231,9 @@ Future<void> renewProxySessionInPlace(
       user: user!,
       mayBegin: canCommit,
     );
-    if (!committed) return;
+    if (!committed) return false;
   } else {
-    if (!mayCommit()) return;
+    if (!mayCommit()) return false;
     // The renewed route's cookies alone, by its id, in the registry as it is
     // stored when the write runs: what was saved meanwhile, another route's
     // cookies and whichever route is selected, stays. A route moved or
@@ -247,7 +251,7 @@ Future<void> renewProxySessionInPlace(
       return kept;
     }
 
-    if (!await keep(updatedServer.customHeaders)) return;
+    if (!await keep(updatedServer.customHeaders)) return false;
     if (user == null) {
       // Kept for now, to renew through: the account's own session renews
       // through them, and its renewed token must then be the account's
@@ -292,9 +296,10 @@ Future<void> renewProxySessionInPlace(
         current == null ||
         current.status != AuthStatus.error ||
         !sameOpenWebUiSession(current.token, kept?.token)) {
-      return;
+      return true;
     }
     await authManager.retryConnectionIssue();
   }
   DebugLogger.auth('Proxy session renewed in place', scope: 'auth/connection');
+  return true;
 }
