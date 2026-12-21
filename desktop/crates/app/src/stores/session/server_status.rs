@@ -54,14 +54,17 @@ impl SessionStore {
 
     /// Takes the start-up's `auth.status`. It may land after the notice's
     /// own read and carry no notice: one that a server taking no pasted
-    /// token calls for is then owed again, read once `servers.status` has
-    /// answered.
-    pub(super) fn adopt_start_up_auth(&mut self, auth: AuthSnapshot) {
+    /// token calls for is then owed again, and read at once (the
+    /// `servers.status` read after it may fail).
+    pub(super) fn adopt_start_up_auth(&mut self, auth: AuthSnapshot, cx: &mut Context<Self>) {
         let takes = self.server.as_ref().map(|s| s.takes_pasted_token);
         if auth.notice.is_none() && takes == Some(false) {
             self.notice_owed = true;
         }
         self.auth = Some(auth);
+        if self._notice.is_none() {
+            self.read_owed_notice(0, cx);
+        }
     }
 
     /// Reads `auth.status` for an owed notice, signed out. A failed read is
@@ -257,30 +260,42 @@ mod tests {
 
     /// `servers.status` answers before the start-up's `auth.status` lands,
     /// and the notice read lands first: the older start-up snapshot does
-    /// not leave the form without the notice.
+    /// not leave the form without the notice, whether or not the
+    /// `servers.status` read after it answers.
     #[gpui_kit::test]
     fn a_start_up_read_landing_after_the_notice_does_not_drop_it(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
-        daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
-            Ok(json!({"needsOnboarding": false}))
-        });
-        daemon.once::<methods::AuthStatus>(Ok(retired(None)));
-        daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
-        daemon.returns::<methods::ServersStatus>(taking_token(false));
-        let held = daemon.hold_one::<methods::AuthStatus>(0);
-        let store = session(cx, &daemon);
-        store.update(cx, |s, cx| {
-            s.on_connected(&handshake(Some(false)), request(), cx)
-        });
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.refresh_server(cx));
-        cx.run_until_parked();
-        assert_eq!(notice(&store, cx).as_deref(), Some("pastedTokenRetired"));
+        for status_after in ["answers", "fails"] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, false)]));
+            daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
+                Ok(json!({"needsOnboarding": false}))
+            });
+            daemon.once::<methods::AuthStatus>(Ok(retired(None)));
+            daemon.returns::<methods::AuthStatus>(retired(Some("pastedTokenRetired")));
+            daemon.once::<methods::ServersStatus>(Ok(taking_token(false)));
+            if status_after == "answers" {
+                daemon.returns::<methods::ServersStatus>(taking_token(false));
+            } else {
+                daemon.on::<methods::ServersStatus>(|_| Err(lost()));
+            }
+            let held = daemon.hold_one::<methods::AuthStatus>(0);
+            let store = session(cx, &daemon);
+            store.update(cx, |s, cx| {
+                s.on_connected(&handshake(Some(false)), request(), cx)
+            });
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.refresh_server(cx));
+            cx.run_until_parked();
+            assert_eq!(notice(&store, cx).as_deref(), Some("pastedTokenRetired"));
 
-        held.release();
-        cx.run_until_parked();
-        assert_eq!(notice(&store, cx).as_deref(), Some("pastedTokenRetired"));
+            held.release();
+            cx.run_until_parked();
+            assert_eq!(
+                notice(&store, cx).as_deref(),
+                Some("pastedTokenRetired"),
+                "servers.status {status_after}"
+            );
+        }
     }
 
     /// A notice read still out when the server says it takes pasted tokens
