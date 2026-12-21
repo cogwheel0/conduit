@@ -54,6 +54,8 @@ use conduit_protocol::{
 use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use serde_json::Value;
 
+mod server_status;
+
 use super::accounts::AccountsStore;
 use super::rpc::Rpc;
 
@@ -662,24 +664,6 @@ impl SessionStore {
             .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
     }
 
-    /// Takes a `servers.status` answer. Out of reach: asked again after
-    /// [`SERVER_RECHECK`]. Back from that: [`SessionEvent::ServerBack`].
-    fn adopt_server(&mut self, status: ServerStatus, cx: &mut Context<Self>) {
-        let was_unreachable = self.server_unreachable_now();
-        let unreachable = status.reachability == ServerReachability::Unreachable;
-        let back = was_unreachable && status.reachability == ServerReachability::Reachable;
-        self.server = Some(status);
-        if unreachable {
-            self.recheck_server(cx);
-        } else {
-            self._recheck = None;
-        }
-        if back {
-            log::info!("session: the server answers again");
-            cx.emit(SessionEvent::ServerBack);
-        }
-    }
-
     /// `direct.list` and `hermes.settings` may wait on a server: each lands
     /// as soon as it answers, and neither holds back the other.
     fn read_backends(&mut self, cx: &mut Context<Self>) {
@@ -932,7 +916,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn session(cx: &mut TestAppContext, daemon: &FakeDaemon) -> Entity<SessionStore> {
+    pub(crate) fn session(cx: &mut TestAppContext, daemon: &FakeDaemon) -> Entity<SessionStore> {
         let rpc = daemon.rpc();
         let accounts = cx.new(|_| AccountsStore::new(rpc.clone()));
         cx.new(|cx| SessionStore::new(rpc, accounts, cx))
@@ -1062,7 +1046,7 @@ pub(crate) mod tests {
         list(vec![account("a", "Avery", true, true)])
     }
 
-    fn server(reachability: ServerReachability) -> ServerStatus {
+    pub(crate) fn server(reachability: ServerReachability) -> ServerStatus {
         serde_json::from_value(serde_json::json!({
             "activeServerId": "a", "reachability": reachability, "maxSupportedVersion": "0.13.2",
         }))
