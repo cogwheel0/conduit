@@ -41,6 +41,14 @@ final tailscaleServerOverridesSyncProvider =
             routing: account.server.tailscaleRouting,
           ));
         }
+        // Read in part: what it could not decode, named set to Always.
+        for (final url
+            in SavedServersAlwaysMarker.alwaysUrlsReadInPart(
+                  libreChatRegistry,
+                ) ??
+                const <String>[]) {
+          entries.add((url: url, routing: ServerTailscaleRouting.always));
+        }
       }
 
       final directSaved = ref.watch(directConnectionProfilesProvider);
@@ -112,13 +120,16 @@ final class _SavedListRetries {
   static const Duration longest = Duration(minutes: 5);
 
   /// Whether [list], read as [saved], is unread (loading, failed, or read
-  /// only in part) and its marker says it may hold a server set to Always.
-  /// A list read in part is not read again: its stored document reads the
-  /// same until a write replaces it.
+  /// only in part without its servers set to Always named) and its marker
+  /// says it may hold a server set to Always. A list read in part is not
+  /// read again: its stored document reads the same until a write
+  /// replaces it.
   bool unreadMayHoldAlways(SavedServerList list, AsyncValue<Object?> saved) {
     final read = saved.hasValue && !saved.isLoading && !saved.hasError;
-    if ((read && !SavedServersAlwaysMarker.wasReadInPart(saved.value)) ||
-        !SavedServersAlwaysMarker.mayHoldAlways(list)) {
+    final named =
+        !SavedServersAlwaysMarker.wasReadInPart(saved.value) ||
+        SavedServersAlwaysMarker.alwaysUrlsReadInPart(saved.value) != null;
+    if ((read && named) || !SavedServersAlwaysMarker.mayHoldAlways(list)) {
       _failures.remove(list);
       _timers.remove(list)?.cancel();
       return false;

@@ -1150,7 +1150,7 @@ void main() {
       'a listed Direct only host': Uri.parse('https://direct.harbor.test/'),
       'an unlisted host': Uri.parse('https://pictures.example.org/tide.png'),
       'an unlisted ts.net name': Uri.parse('https://photos.example.ts.net/'),
-      'a tailnet address': Uri.parse('http://100.64.1.20/'),
+      'an unlisted tailnet address': Uri.parse('http://100.64.7.7/'),
       'this device': Uri.parse('http://127.0.0.1:8080/'),
       'the coordination server': Uri.parse(
         'https://controlplane.tailscale.com/',

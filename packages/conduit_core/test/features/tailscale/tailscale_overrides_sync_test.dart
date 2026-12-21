@@ -644,6 +644,8 @@ void main() {
         '{"version":1,"accounts":[',
         'waits, then refused starting',
       ),
+      // What it drops, named set to Always, is refused as such; nothing
+      // else is held back.
       'drops an Always account': (
         jsonEncode({
           'version': 1,
@@ -656,6 +658,24 @@ void main() {
                 'tailscaleRouting': 'always',
               },
             },
+          ],
+        }),
+        'goes, then goes; Always refused',
+      ),
+      'is another version naming an Always server': (
+        jsonEncode({
+          'version': 2,
+          'servers': [
+            {'url': 'https://ai.internal.lan', 'tailscale_routing': 'always'},
+          ],
+        }),
+        'goes, then goes; Always refused',
+      ),
+      'sets Always with no address beside it': (
+        jsonEncode({
+          'version': 2,
+          'routes': [
+            {'tailscaleRouting': 'always'},
           ],
         }),
         'waits, then refused starting',
@@ -709,7 +729,11 @@ void main() {
           addTearDown(container.dispose);
           container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
           time.elapse(Duration.zero);
-          check(unnamed(router)).equals(expected);
+          final alwaysRefused = switch (router.decide(always, waited: true)) {
+            TailscaleRefusedRoute(always: true) => '; Always refused',
+            _ => '',
+          };
+          check('${unnamed(router)}$alwaysRefused').equals(expected);
         });
       });
     }

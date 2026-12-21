@@ -204,16 +204,57 @@ final class SavedServersAlwaysMarker {
     return raw;
   }
 
+  /// The addresses of the servers set to Always in the JSON document
+  /// [raw], read by key at any depth as [documentMayHoldAlways] reads them:
+  /// a `baseUrl` or `url` beside the routing. Null when one has none, or
+  /// the document does not parse: then they cannot all be named.
+  static List<String>? alwaysUrlsIn(String raw) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+    final urls = <String>[];
+    bool walk(Object? node) {
+      if (node is List) return node.every(walk);
+      if (node is! Map) return true;
+      final routing = node['tailscaleRouting'] ?? node['tailscale_routing'];
+      if (ServerTailscaleRouting.fromStorage(routing) ==
+          ServerTailscaleRouting.always) {
+        final url = node['baseUrl'] ?? node['url'];
+        if (url is! String || url.trim().isEmpty) return false;
+        urls.add(url);
+      }
+      return node.values.every(walk);
+    }
+
+    return walk(decoded) ? urls : null;
+  }
+
   static final Expando<bool> _readInPart = Expando<bool>('read in part');
+  static final Expando<List<String>> _alwaysUrls = Expando<List<String>>(
+    'Always servers of a list read in part',
+  );
 
   /// Marks [value], a new object, as what a read could take from a stored
   /// list it could not decode whole: an entry it dropped may have been a
-  /// server set to Always, so routing counts the list as unread while its
-  /// marker says it may hold one.
-  static T markReadInPart<T extends Object>(T value) {
+  /// server set to Always. With [alwaysUrls] (from [alwaysUrlsIn]) those
+  /// are named, and routing counts them set to Always; without, it counts
+  /// the list as unread while its marker says it may hold one.
+  static T markReadInPart<T extends Object>(
+    T value, {
+    List<String>? alwaysUrls,
+  }) {
     _readInPart[value] = true;
+    if (alwaysUrls != null) _alwaysUrls[value] = List.unmodifiable(alwaysUrls);
     return value;
   }
+
+  /// The servers set to Always named for [value], read in part; null when
+  /// it was not read in part or they could not be named.
+  static List<String>? alwaysUrlsReadInPart(Object? value) =>
+      wasReadInPart(value) ? _alwaysUrls[value!] : null;
 
   /// Whether [value] was marked by [markReadInPart].
   static bool wasReadInPart(Object? value) => switch (value) {

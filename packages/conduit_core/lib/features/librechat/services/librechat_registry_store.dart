@@ -52,6 +52,7 @@ final class LibreChatRegistryStore {
         accounts: registry.accounts,
         activeId: registry.activeId,
       ),
+      alwaysUrls: SavedServersAlwaysMarker.alwaysUrlsIn(raw),
     );
   }
 
