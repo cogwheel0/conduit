@@ -1080,6 +1080,8 @@
   "moreSignInOptions": "Plus d'options de connexion",
   "ldapNotEnabled": "L'authentification LDAP n'est pas activée sur ce serveur",
   "openWebUiAppSessionsDisabled": "Ce serveur n’autorise pas la connexion depuis des apps. Un administrateur peut l’activer avec ENABLE_BEARER_SESSIONS=true.",
+  "webSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
+  "openWebUiPastedTokenRetired": "Ce serveur n'accepte plus les jetons collés. Choisissez une autre méthode de connexion.",
   "ssoPlatformNotSupported": "L'authentification SSO n'est pas prise en charge sur cette plateforme. Veuillez utiliser les identifiants ou l'authentification LDAP à la place.",
   "continueWithProvider": "Continuer avec {provider}",
   "or": "ou",

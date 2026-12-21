@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -38,6 +39,7 @@ void main() {
       expect(choice.modes.map((mode) => mode.name), row['modes']);
       expect(choice.route.name, row['route']);
       expect(choice.initial.name, row['initial']);
+      expect(choice.tokenRetired, row['tokenRetired'] ?? false);
     });
   }
   for (final row in (rules['discovery'] as List).cast<Map<String, dynamic>>()) {
@@ -67,5 +69,22 @@ void main() {
         );
       },
     );
+  }
+
+  // The in-app SSO page: the server's own page on a server known to be
+  // 0.14.2 or later, and today's page on any other.
+  for (final (version, serverPage) in [
+    ('0.14.3', true),
+    ('0.14.2', true),
+    ('0.14.1', false),
+    (null, false),
+  ]) {
+    test('a server that said ${version ?? 'nothing'} signs in through '
+        '${serverPage ? 'its own page' : 'the page the app reads'}', () {
+      addTearDown(OpenWebUiServerVersions.debugReset);
+      const url = 'https://chat.example';
+      OpenWebUiServerVersions.heard(url, version);
+      expect(OpenWebUiServerVersions.withSessions(url), serverPage);
+    });
   }
 }

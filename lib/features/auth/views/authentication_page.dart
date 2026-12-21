@@ -23,6 +23,7 @@ import '../../profile/widgets/account_actions.dart'
     show abandonAddedAccount, confirmLeavingActiveAccount;
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -42,6 +43,7 @@ import '../utils/browser_sign_in_messages.dart';
 import '../widgets/browser_sign_in_section.dart';
 import '../widgets/browser_sign_in_settings_sheet.dart';
 import '../widgets/openwebui_two_step_form.dart';
+import '../widgets/server_sign_in_methods_pending.dart';
 
 export 'package:conduit_core/auth/server_sign_in.dart';
 
@@ -216,6 +218,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     // controller listeners cannot immediately clear the message.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
+        if (_backendConfig == null) await _learnServer();
         await _loadSavedCredentials();
       } finally {
         if (mounted) {
@@ -225,6 +228,42 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       }
     });
   }
+
+  /// Opened without what the server offers (restored at launch, or after a
+  /// sign-out or an account change): ask it, as the address step does. Its
+  /// version decides the methods, and a guess would offer sign-ins that
+  /// cannot work on Open WebUI 0.14.2 and later.
+  late bool _learning = _backendConfig == null;
+  Future<void> _learnServer() async {
+    setState(() => _learning = true);
+    BackendConfig? config;
+    try {
+      final server =
+          _serverConfig ?? await ref.read(activeServerProvider.future);
+      final api = ref.read(apiServiceProvider);
+      if (server != null && api?.serverConfig.id == server.id) {
+        config = await api!.verifyAndGetConfig();
+      }
+    } catch (error) {
+      DebugLogger.warning(
+        'sign-in-server-config-unknown',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _learning = false;
+      _backendConfig = config ?? _backendConfig;
+      if (config != null &&
+          (!_authModeChosen || !_availableAuthModes.contains(_authMode))) {
+        _authMode = _signInOptions.initial;
+      }
+    });
+  }
+
+  Widget _pendingMethods() =>
+      ServerSignInMethodsPending(failed: !_learning, onRetry: _learnServer);
 
   @override
   void didUpdateWidget(AuthenticationPage oldWidget) {
@@ -273,7 +312,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         _loginError = _formatLoginError(authState.error!);
         // Switch to token tab if the error is about API keys
         if (authState.error!.contains('apiKey')) {
-          _authMode = AuthMode.token;
+          if (_signInOptions.tokenRetired) {
+            _loginError = AppLocalizations.of(context)!
+                .openWebUiPastedTokenRetired;
+          } else {
+            _authMode = AuthMode.token;
+          }
         }
       });
     }
@@ -288,6 +332,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (mounted && savedCredentials != null) {
       setState(() {
         _usernameController.text = savedCredentials['username'] ?? '';
+        // Signed in last with a pasted token, which this server takes no more.
+        if (savedCredentials['authType'] == AuthTypes.token &&
+            _signInOptions.tokenRetired) {
+          _loginError = AppLocalizations.of(context)!
+              .openWebUiPastedTokenRetired;
+        }
       });
     }
   }
@@ -654,7 +704,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         title: l10n.signIn,
         largeTitle: true,
         backNavigation: backNavigation,
-        bottomAction: twoStep == null
+        bottomAction: twoStep == null && _backendConfig != null
             ? (cupertino ? _buildCupertinoSignInButton() : _buildSignInButton())
             : null,
         body: Form(
@@ -679,6 +729,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                         mayFinish: _signInTargetStillSelected,
                         formatSignInError: _formatLoginError,
                       )
+                    else if (_backendConfig == null)
+                      _pendingMethods()
                     else ...[
                       _buildAuthMethodSection(),
                       const SizedBox(height: Spacing.xl),
@@ -716,6 +768,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             mayFinish: _signInTargetStillSelected,
             formatSignInError: _formatLoginError,
           )
+        else if (_backendConfig == null)
+          _pendingMethods()
         else ...[
           if (methods.length > 1) ...[
             _buildAuthMethodSection(),
@@ -1503,8 +1557,15 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       return;
     }
 
-    await context.pushNamed(RouteNames.ssoAuth, extra: _serverConfig);
-    if (mounted) setState(() => _isSigningIn = false);
+    // Opened, not awaited: a router refresh leaves a push's future
+    // unanswered, which left this page signing in after the SSO page went.
+    unawaited(
+      context.pushNamed(
+        RouteNames.ssoAuth,
+        extra: _serverConfig ?? ref.read(activeServerProvider).value,
+      ),
+    );
+    setState(() => _isSigningIn = false);
   }
 
   Widget _buildSignInButton() {

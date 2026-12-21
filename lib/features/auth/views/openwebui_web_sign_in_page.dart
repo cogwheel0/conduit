@@ -1,0 +1,337 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
+import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../platform/tailscale_webview_proxy.dart';
+import '../../../platform/webview_cookie_helper.dart';
+import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/connection_components.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
+
+/// SSO, a trusted header or a sign-in proxy on Open WebUI 0.14.2 and later,
+/// through the server's own page: the core asks the server for a sign-in
+/// request, this page shows its approval page in a web view whose store is
+/// wiped before and after, and hands the navigation the core's rule calls
+/// the callback back to the core, which trades its code for a session the
+/// app renews. Nothing here reads a token, a cookie or the page's text.
+class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
+  const OpenWebUiWebSignInPage({super.key, required this.serverConfig});
+
+  /// The account signing in: saved and in use, as the SSO page's is.
+  final ServerConfig serverConfig;
+
+  @override
+  ConsumerState<OpenWebUiWebSignInPage> createState() =>
+      _OpenWebUiWebSignInPageState();
+}
+
+class _OpenWebUiWebSignInPageState
+    extends ConsumerState<OpenWebUiWebSignInPage> {
+  /// The sign-in the web view shows, once the server made its request.
+  ({Uri approvalUrl, String callbackPrefix})? _started;
+  String? _error;
+  bool _loading = true;
+  bool _finishing = false;
+  int _attempt = 0;
+  TailscaleWebViewGate? _gate;
+
+  /// Read once: the page still ends its request while it is disposed.
+  late final AuthStateManager _manager;
+
+  @override
+  void initState() {
+    super.initState();
+    _manager = ref.read(authStateManagerProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start());
+    });
+  }
+
+  @override
+  void dispose() {
+    _attempt++;
+    _endWaitingSignIn();
+    _gate?.dispose();
+    super.dispose();
+  }
+
+  /// Ends this page's request, if it still waits, and wipes the web view's
+  /// store: the server's browser session for it stays on the server only.
+  void _endWaitingSignIn() {
+    final started = _started;
+    if (started != null && !_finishing) {
+      _manager.cancelOpenWebUiWebSignIn(callbackPrefix: started.callbackPrefix);
+    }
+    unawaited(_wipeStore());
+  }
+
+  Future<void> _start() async {
+    final attempt = ++_attempt;
+    final previous = _started;
+    if (previous != null) {
+      _manager.cancelOpenWebUiWebSignIn(
+        callbackPrefix: previous.callbackPrefix,
+      );
+    }
+    setState(() {
+      _started = null;
+      _error = null;
+      _loading = true;
+      _finishing = false;
+    });
+    final server = widget.serverConfig;
+    final gate = _gate ??= TailscaleWebViewGate(
+      server.url,
+      server.tailscaleRouting,
+    );
+    // A fresh store: the sign-in is always the user's own, now. A page the
+    // Tailscale rule must cover never loads without it.
+    final ready =
+        isWebViewSupported &&
+        await WebViewCookieHelper.ensurePendingLogoutDataCleared() &&
+        await _wipeStore() &&
+        await gate.ready();
+    if (!mounted || attempt != _attempt) return;
+    if (!ready) return _fail(null);
+    try {
+      final started = await _manager.beginOpenWebUiWebSignIn(
+        accountId: server.id,
+      );
+      if (!mounted || attempt != _attempt) {
+        _manager.cancelOpenWebUiWebSignIn(
+          callbackPrefix: started.callbackPrefix,
+        );
+        return;
+      }
+      setState(() => _started = started);
+    } on OpenWebUiWebSignInException catch (error) {
+      if (mounted && attempt == _attempt) _fail(error.failure);
+    } catch (error) {
+      DebugLogger.error(
+        'web-sign-in-begin-failed',
+        scope: 'auth/web-sign-in',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      if (mounted && attempt == _attempt) _fail(null);
+    }
+  }
+
+  void _fail(OpenWebUiWebSignInFailure? failure) {
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _started = null;
+      _loading = false;
+      _finishing = false;
+      _error = failure == OpenWebUiWebSignInFailure.disabled
+          ? l10n.openWebUiAppSessionsDisabled
+          : l10n.webSignInNotFinished;
+    });
+  }
+
+  Future<NavigationActionPolicy?> _onNavigation(
+    InAppWebViewController controller,
+    NavigationAction action,
+  ) async {
+    final started = _started;
+    final url = action.request.url?.toString() ?? '';
+    if (started == null) return NavigationActionPolicy.CANCEL;
+    switch (classifyWebSignInNavigation(
+      url,
+      callbackPrefix: started.callbackPrefix,
+      serverUrls: [widget.serverConfig.url],
+    )) {
+      case WebSignInNavigation.callback:
+        unawaited(_complete(url));
+        return NavigationActionPolicy.CANCEL;
+      case WebSignInNavigation.block:
+        DebugLogger.auth(
+          'web-sign-in-navigation-blocked',
+          scope: 'auth/web-sign-in',
+        );
+        // The page itself going somewhere the rule refuses (a link, a form,
+        // a script or a redirect taking the whole window) leaves the sign-in
+        // nowhere to go: it ends, with Retry. A frame inside the page is
+        // only stopped; images, scripts and requests are not navigations.
+        if (action.isForMainFrame && mounted) {
+          _manager.cancelOpenWebUiWebSignIn(
+            callbackPrefix: started.callbackPrefix,
+          );
+          _fail(null);
+        }
+        return NavigationActionPolicy.CANCEL;
+      case WebSignInNavigation.allow:
+        return NavigationActionPolicy.ALLOW;
+    }
+  }
+
+  Future<void> _complete(String callbackUrl) async {
+    if (_finishing) return;
+    final attempt = _attempt;
+    setState(() {
+      _finishing = true;
+      _loading = true;
+    });
+    OpenWebUiWebSignInFailure? failure;
+    var signedIn = false;
+    try {
+      signedIn = await _manager.completeOpenWebUiWebSignIn(callbackUrl);
+    } on OpenWebUiWebSignInException catch (error) {
+      failure = error.failure;
+    } catch (error) {
+      DebugLogger.error(
+        'web-sign-in-complete-failed',
+        scope: 'auth/web-sign-in',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    // The web view's own session is not kept, whatever the outcome.
+    await _wipeStore();
+    if (!mounted || attempt != _attempt) return;
+    DebugLogger.auth(
+      signedIn ? 'web-sign-in-page-done' : 'web-sign-in-page-not-done',
+      scope: 'auth/web-sign-in',
+      data: {if (failure != null) 'failure': failure.name},
+    );
+    // Signed in: the router leaves this page.
+    if (!signedIn) _fail(failure);
+  }
+
+  static Future<bool> _wipeStore() async =>
+      await WebViewCookieHelper.clearCookies() &&
+      await WebViewCookieHelper.clearWebsiteData();
+
+  String _userAgent() => Platform.isIOS
+      ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+            'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+            'Mobile/15E148 Safari/604.1'
+      : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
+            '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return ConnectionWebAuthScaffold(
+      title: l10n.sso,
+      backLabel: l10n.back,
+      onBack: () => context.pop(),
+      body: _buildBody(l10n),
+    );
+  }
+
+  Widget _buildBody(AppLocalizations l10n) {
+    final error = _error;
+    if (error != null) return _buildError(l10n, error);
+    final started = _started;
+    if (started == null) return _buildProgress(l10n.ssoLoadingLogin);
+    return Stack(
+      children: [
+        InAppWebView(
+          key: ValueKey<String>(started.callbackPrefix),
+          initialUrlRequest: URLRequest(url: WebUri.uri(started.approvalUrl)),
+          initialSettings: InAppWebViewSettings(
+            javaScriptEnabled: true,
+            useShouldOverrideUrlLoading: true,
+            javaScriptCanOpenWindowsAutomatically: false,
+            supportMultipleWindows: false,
+            userAgent: _userAgent(),
+          ),
+          onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
+          shouldOverrideUrlLoading: _onNavigation,
+          onCreateWindow: (controller, action) async {
+            // The server's re-confirmation with a provider opens a pop-up,
+            // which this page does not show: the server's page says so.
+            DebugLogger.auth(
+              'web-sign-in-popup-not-opened',
+              scope: 'auth/web-sign-in',
+            );
+            return false;
+          },
+          onLoadStart: (controller, url) {
+            if (mounted && !_loading) setState(() => _loading = true);
+          },
+          onLoadStop: (controller, url) {
+            if (mounted && !_finishing) setState(() => _loading = false);
+          },
+          onReceivedError: (controller, request, error) {
+            if (!(request.isForMainFrame ?? false)) return;
+            DebugLogger.error(
+              'web-sign-in-page-error',
+              scope: 'auth/web-sign-in',
+              data: {
+                'origin': webViewOriginForLog(request.url.toString()),
+                'errorType': error.type.toString(),
+              },
+            );
+            if (mounted && !_finishing) setState(() => _loading = false);
+          },
+        ),
+        if (_loading)
+          Positioned.fill(
+            child: ColoredBox(
+              color: context.conduitTheme.surfaceBackground.withValues(
+                alpha: 0.8,
+              ),
+              child: _buildProgress(
+                _finishing ? l10n.ssoAuthenticating : l10n.ssoLoadingLogin,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildProgress(String label) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const AdaptiveProgressIndicator(),
+          const SizedBox(height: Spacing.lg),
+          Text(
+            label,
+            style: context.conduitTheme.bodyMedium?.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildError(AppLocalizations l10n, String message) {
+    return Padding(
+      padding: const EdgeInsets.all(Spacing.pagePadding),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              message,
+              style: context.conduitTheme.headingMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: Spacing.xl),
+            ConduitButton(text: l10n.retry, onPressed: _start),
+            const SizedBox(height: Spacing.md),
+            ConduitButton(
+              text: l10n.back,
+              onPressed: () => context.pop(),
+              isSecondary: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

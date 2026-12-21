@@ -70,7 +70,12 @@ bool authenticationApiMatchesSelection(
 enum SsoRoute { unavailable, webView, browserSetup, browser }
 
 /// Display order and initial choice differ. A configured browser wins,
-/// followed by a single usable SSO provider, password, LDAP, then token.
+/// followed by a single usable SSO provider (or a trusted header signed in
+/// through the server's page), password, LDAP, then token.
+///
+/// Open WebUI 0.14.2 and later take no pasted token: one lasts 15 minutes
+/// with nothing to renew, and the web UI gives none to copy. A trusted
+/// header signs in through the server's own page in the web view there.
 final class ServerSignIn {
   ServerSignIn({
     required BackendConfig? config,
@@ -78,7 +83,10 @@ final class ServerSignIn {
     required BrowserSignInAvailability browser,
     required bool browserConfigured,
   }) {
-    webViewSso = webViewSupported && (config?.hasSsoEnabled ?? true);
+    tokenRetired = config?.hasAppSessions ?? false;
+    final trustedHeader = tokenRetired && (config?.authTrustedHeader ?? false);
+    webViewSso =
+        webViewSupported && ((config?.hasSsoEnabled ?? true) || trustedHeader);
     route = browser.browserSupported && browserConfigured
         ? SsoRoute.browser
         : webViewSso
@@ -92,16 +100,19 @@ final class ServerSignIn {
       if (config?.enableLoginForm ?? true) AuthMode.credentials,
       if (route != SsoRoute.unavailable) AuthMode.sso,
       if (config?.enableLdap ?? false) AuthMode.ldap,
-      AuthMode.token,
+      if (!tokenRetired) AuthMode.token,
     ]);
     initial =
         route == SsoRoute.browser ||
             (route != SsoRoute.unavailable &&
-                config?.oauthProviders.enabledProviders.length == 1)
+                (config?.oauthProviders.enabledProviders.length == 1 ||
+                    trustedHeader))
         ? AuthMode.sso
         : modes.firstWhere((mode) => mode != AuthMode.sso);
   }
 
+  /// The server takes no pasted token (0.14.2 and later).
+  late final bool tokenRetired;
   late final bool webViewSso;
   late final SsoRoute route;
   late final List<AuthMode> modes;
