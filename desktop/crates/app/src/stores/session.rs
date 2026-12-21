@@ -233,6 +233,10 @@ pub struct SessionStore {
     backends_pending: u8,
     _refresh: Option<Task<()>>,
     _auth: Option<Task<()>>,
+    /// A signed-out account's pasted-token notice is owed: `auth.status` is
+    /// read again, in its own slot, until a read applies (`server_status`).
+    notice_owed: bool,
+    _notice: Option<Task<()>>,
     _backends: Vec<Task<()>>,
     _status: Option<Task<()>>,
     _resolve: Option<Task<()>>,
@@ -298,6 +302,8 @@ impl SessionStore {
             backends_pending: 0,
             _refresh: None,
             _auth: None,
+            notice_owed: false,
+            _notice: None,
             _backends: vec![],
             _status: None,
             _resolve: None,
@@ -499,6 +505,7 @@ impl SessionStore {
         self.generation += 1;
         self._refresh = None;
         self._auth = None;
+        self._notice = None;
         self._backends = vec![];
         self.backends_pending = 0;
         self._status = None;
