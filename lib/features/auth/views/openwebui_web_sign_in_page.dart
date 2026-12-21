@@ -40,7 +40,7 @@ class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
 class _OpenWebUiWebSignInPageState
     extends ConsumerState<OpenWebUiWebSignInPage> {
   /// The sign-in the web view shows, once the server made its request.
-  ({Uri approvalUrl, String callbackPrefix})? _started;
+  _ShownSignIn? _started;
   String? _error;
   bool _loading = true;
   bool _finishing = false;
@@ -89,7 +89,7 @@ class _OpenWebUiWebSignInPageState
   /// left (popped, even while it still animates away), and [started] the
   /// request it shows. Every web view callback answers only then, so a late
   /// one from a left page or an older web view touches nothing.
-  bool _isCurrent(({Uri approvalUrl, String callbackPrefix})? started) =>
+  bool _isCurrent(_ShownSignIn? started) =>
       mounted && !_left && started != null && identical(_started, started);
 
   /// Leaving ends the attempt at once: its request, the store (wiped once,
@@ -164,7 +164,7 @@ class _OpenWebUiWebSignInPageState
         );
         return;
       }
-      setState(() => _started = started);
+      setState(() => _started = _ShownSignIn(started));
     } on OpenWebUiWebSignInException catch (error) {
       if (mounted && attempt == _attempt) _fail(error.failure);
     } catch (error) {
@@ -194,7 +194,7 @@ class _OpenWebUiWebSignInPageState
   }
 
   Future<NavigationActionPolicy?> _onNavigation(
-    ({Uri approvalUrl, String callbackPrefix}) started,
+    _ShownSignIn started,
     NavigationAction action,
   ) async {
     final url = action.request.url?.toString() ?? '';
@@ -428,4 +428,16 @@ class _OpenWebUiWebSignInPageState
       ),
     );
   }
+}
+
+/// The sign-in a web view shows. A class, not the record the core answers
+/// with: its identity is what tells this page's own web view from an older
+/// one, and a record has none the language promises.
+final class _ShownSignIn {
+  _ShownSignIn(({Uri approvalUrl, String callbackPrefix}) started)
+    : approvalUrl = started.approvalUrl,
+      callbackPrefix = started.callbackPrefix;
+
+  final Uri approvalUrl;
+  final String callbackPrefix;
 }
