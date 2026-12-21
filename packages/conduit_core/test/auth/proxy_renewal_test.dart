@@ -87,6 +87,59 @@ void main() {
     );
   }
 
+  // The renewal is the renewed account's alone: a change saved meanwhile to
+  // another connection is not written over with the list it read before.
+  test(
+    'another connection edited while the renewal works keeps its edit',
+    () async {
+      final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => proxied.close(force: true));
+      proxied.listen((request) async {
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'id': 'user-a',
+              'email': 'a@example.test',
+              'name': 'a',
+              'role': 'user',
+            }),
+          );
+        await request.response.close();
+      });
+      final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+      OpenWebUiServerVersions.heard(local.url, '0.14.3');
+      await device.twoAccounts(a: kept, aServer: local);
+      final process = await device.start();
+      process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+      Future<ServerConfig?>? edit;
+
+      await renewProxySessionInPlace(
+        process.container,
+        activeServer: local,
+        capture: ProxyAuthCapture(
+          cookies: const {'proxy_session': 'renewed'},
+          token: captured,
+        ),
+        stillWanted: () {
+          // Saved by another window just before the renewal writes.
+          edit = device.storage.editServerConfig(
+            serverB.id,
+            (stored) => stored.copyWith(name: 'B, renamed'),
+          );
+          return true;
+        },
+      );
+      await edit;
+
+      final saved = await device.storage.getServerConfigsStrict();
+      check(saved.firstWhere((c) => c.id == serverB.id).name)
+          .equals('B, renamed');
+      check(saved.firstWhere((c) => c.id == local.id).customHeaders)
+          .deepEquals({'Cookie': 'proxy_session=renewed'});
+    },
+  );
+
   // On 0.14.2 and later the access token runs out within minutes and its
   // session renews it. A proxy sign-in that found it run out still saves the
   // proxy's new cookie, and the session renews through it.

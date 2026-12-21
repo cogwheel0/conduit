@@ -143,7 +143,6 @@ Future<void> renewProxySessionInPlace(
   }
 
   final storage = ref.read(optimizedStorageServiceProvider);
-  final configs = await storage.getServerConfigsStrict() as List<ServerConfig>;
   // Where the cookies are filed; the app can have moved to another route
   // while the sign-in was open.
   final renewedRoute = renewedProxyRouteId(
@@ -177,10 +176,20 @@ Future<void> renewProxySessionInPlace(
     if (!mayCommit()) return;
     // Same server identity: the storage layer keeps the account session
     // when only custom headers change.
-    await storage.saveServerConfigs([
-      for (final config in configs)
-        if (config.id == updatedServer.id) updatedServer else config,
-    ]);
+    // This connection's cookies alone, on the connection as stored when the
+    // write runs: what was saved meanwhile, to it or to another, stays. A
+    // connection the app has moved to another address since keeps its own.
+    await storage.editServerConfig(
+      updatedServer.id,
+      (ServerConfig stored) => stored.url != activeServer.url
+          ? stored
+          : stored.copyWith(
+              customHeaders: mergeCapturedProxyCookiesIntoHeaders(
+                headers: stored.customHeaders,
+                capturedCookies: taken.cookies,
+              ),
+            ),
+    );
     ref.invalidate(serverConfigsProvider);
     ref.invalidate(activeServerProvider);
   }
