@@ -41,6 +41,19 @@ pub struct FileRef {
     pub file_id: String,
 }
 
+/// A channel message's file as a message's files list draws it: a file the
+/// server holds, by its id.
+pub fn channel_file(f: &conduit_protocol::ChannelFileDto) -> conduit_protocol::ChatFileDto {
+    conduit_protocol::ChatFileDto {
+        id: Some(f.id.clone()),
+        name: f.name.clone(),
+        image: f.image,
+        content_type: f.content_type.clone(),
+        data_url: None,
+        library_kind: None,
+    }
+}
+
 /// The image format for a response, from its type, else its bytes.
 pub fn image_format(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
     let mime = content_type
