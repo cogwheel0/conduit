@@ -30,13 +30,18 @@ extension _SignOutSession on OptimizedStorageService {
     final dropped = <StoredBrowserSignInSession>[];
     var othersWiped = const <({ServerConfig config, String token})>[];
     final hasToken = token != null && token.isNotEmpty;
-    // Every saved sign-in cleared, the app sessions of other accounts read
-    // first: the device keeps no way to end them after this. This sign-out's
-    // own account is the one in use when none is named.
-    Future<void> wipe() async {
+    // Every saved sign-in cleared, the sessions it deletes read first: the
+    // device keeps no way to end them after this. All but [ending], which
+    // this sign-out ends itself. Its account is the one in use when none is
+    // named.
+    Future<void> wipe({required String? ending}) async {
       if (othersWiped.isEmpty) {
         othersWiped = await _appSessionsBesidesUnlocked(
-          accountId ?? _rawStoredActiveServerId(bypassReadSuppression: true),
+          ending: ending,
+          endingServer: serverId,
+          signedOut:
+              accountId ??
+              _rawStoredActiveServerId(bypassReadSuppression: true),
         );
       }
       await _clearAuthDataUnlocked(dropped);
@@ -62,7 +67,7 @@ extension _SignOutSession on OptimizedStorageService {
         }) async {
           final bearer = ended ?? token;
           try {
-            await wipe();
+            await wipe(ending: bearer);
           } catch (_) {
             // The marker leaves it to the crash recovery.
           }
@@ -165,7 +170,7 @@ extension _SignOutSession on OptimizedStorageService {
         if (unfinishedBefore) {
           final ended = await newestHeld();
           try {
-            await wipe();
+            await wipe(ending: ended);
           } catch (error) {
             return (
               inUse: true,
@@ -368,17 +373,22 @@ extension _SignOutSession on OptimizedStorageService {
 
   /// [vaultedSessions]' read, under both locks: each account's vaulted
   /// token with its own account's config, on the route its server is
-  /// reached through now.
+  /// reached through now. Reading every account, one whose token cannot be
+  /// read is left out, and the rest are read; a named one that cannot be
+  /// read fails the read.
   Future<List<({ServerConfig config, String token})>> _vaultedSessionsUnlocked({
     Set<String>? accountIds,
     bool bypassReadSuppression = false,
+    OpenWebUiRegistry? read,
   }) async {
-    final registry = await _retrySecureStorageRead(
-      () => _getRegistryStrictUnlocked(
-        bypassReadSuppression: bypassReadSuppression,
-      ),
-      scope: 'storage/optimized/registry',
-    );
+    final registry =
+        read ??
+        await _retrySecureStorageRead<OpenWebUiRegistry>(
+          () => _getRegistryStrictUnlocked(
+            bypassReadSuppression: bypassReadSuppression,
+          ),
+          scope: 'storage/optimized/registry',
+        );
     final selection = _endpointSelection();
     final sessions = <({ServerConfig config, String token})>[];
     for (final account in registry.accounts) {
@@ -388,10 +398,21 @@ extension _SignOutSession on OptimizedStorageService {
         selectedEndpoints: selection,
       );
       if (config == null) continue;
-      final token = await _retrySecureStorageRead(
-        () => _secureCredentialStorage.getServerToken(account.id),
-        scope: 'storage/optimized/token-vault-read',
-      );
+      final String? token;
+      try {
+        token = await _retrySecureStorageRead(
+          () => _secureCredentialStorage.getServerToken(account.id),
+          scope: 'storage/optimized/token-vault-read',
+        );
+      } catch (error) {
+        if (accountIds != null) rethrow;
+        DebugLogger.warning(
+          'vaulted-session-unread',
+          scope: 'storage/optimized',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+        continue;
+      }
       if (token != null && token.isNotEmpty) {
         sessions.add((config: config, token: token));
       }
@@ -399,48 +420,91 @@ extension _SignOutSession on OptimizedStorageService {
     return sessions;
   }
 
-  /// The app sessions (Open WebUI 0.14.2) of every account but [signedOut],
-  /// read as signing out of all accounts reads them ([vaultedSessions]),
-  /// with the account in use's live token where it is that session's
-  /// newer one. Each token is its own account's, with that account's
-  /// config: one account's token is never paired with another's server.
-  /// None when they cannot be read.
+  /// The app sessions (Open WebUI 0.14.2) a clear of every saved sign-in
+  /// deletes, read as signing out of all accounts reads them
+  /// ([vaultedSessions]), with the account in use's live token: every
+  /// session each account holds, its vault's and its live slot's (a stale
+  /// vault copy can name an older session than the live one), the newest
+  /// token of each. Left out: [ending], the session the sign-out ends
+  /// itself, on its own server ([endingServer], else [signedOut]'s).
+  ///
+  /// Each token is its own account's, with that account's config: one
+  /// account's token is never paired with another's server, and a session
+  /// is only ever matched within one server. An account whose token cannot
+  /// be read is left out, and so is a live token storage does not count as
+  /// the account in use's; none when the saved servers cannot be read.
   Future<List<({ServerConfig config, String token})>>
-  _appSessionsBesidesUnlocked(String? signedOut) async {
+  _appSessionsBesidesUnlocked({
+    required String? ending,
+    required String? endingServer,
+    required String? signedOut,
+  }) async {
     try {
       return await _serverConfigsLock.synchronized(() async {
+        final registry = await _retrySecureStorageRead<OpenWebUiRegistry>(
+          () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
+          scope: 'storage/optimized/registry',
+        );
+        final server =
+            endingServer ??
+            (signedOut == null ? null : registry.account(signedOut)?.serverId);
+        final sessions = <({ServerConfig config, String token})>[];
+        void add(ServerConfig config, String token) {
+          if (openWebUiSessionKey(token) == token) return;
+          if (server != null &&
+              registry.account(config.id)?.serverId == server &&
+              sameOpenWebUiSession(token, ending)) {
+            return;
+          }
+          for (var i = 0; i < sessions.length; i++) {
+            final (config: kept, token: held) = sessions[i];
+            if (kept.id == config.id && sameOpenWebUiSession(held, token)) {
+              sessions[i] = (
+                config: kept,
+                token: latestOfSession(held, token) ?? held,
+              );
+              return;
+            }
+          }
+          sessions.add((config: config, token: token));
+        }
+
+        for (final session in await _vaultedSessionsUnlocked(read: registry)) {
+          add(session.config, session.token);
+        }
         final activeId = _rawStoredActiveServerId(bypassReadSuppression: true);
-        final live = activeId == null
-            ? null
-            : await _getAuthTokenStrictUnlocked(bypassReadSuppression: true);
-        final byAccount = {
-          for (final session in await _vaultedSessionsUnlocked(
-            bypassReadSuppression: true,
-          ))
-            session.config.id: session,
-        };
-        if (activeId != null && live != null && live.isNotEmpty) {
-          final vaulted = byAccount[activeId];
-          final config =
-              vaulted?.config ??
-              (await _getRegistryStrictUnlocked(
-                bypassReadSuppression: true,
-              )).project(activeId, selectedEndpoints: _endpointSelection());
-          if (config != null) {
-            byAccount[activeId] = (
-              config: config,
-              token: vaulted == null
-                  ? live
-                  : latestOfSession(vaulted.token, live) ?? vaulted.token,
+        if (activeId != null) {
+          String? live;
+          try {
+            live = await _getAuthTokenStrictUnlocked(
+              bypassReadSuppression: true,
+            );
+          } catch (error) {
+            DebugLogger.warning(
+              'live-session-unread',
+              scope: 'storage/optimized',
+              data: {'errorType': error.runtimeType.toString()},
             );
           }
+          final selection = _endpointSelection();
+          final config = registry.project(
+            activeId,
+            selectedEndpoints: selection,
+          );
+          // The account in use's, as storage reads the live slot: not when
+          // its owner is another account.
+          if (config != null &&
+              live != null &&
+              live.isNotEmpty &&
+              !_tokenOwnerConflicts(
+                live,
+                activeId,
+                registry.projectAll(selectedEndpoints: selection),
+              )) {
+            add(config, live);
+          }
         }
-        return [
-          for (final MapEntry(key: id, value: session) in byAccount.entries)
-            if (id != signedOut &&
-                openWebUiSessionKey(session.token) != session.token)
-              session,
-        ];
+        return sessions;
       });
     } catch (_) {
       return const [];

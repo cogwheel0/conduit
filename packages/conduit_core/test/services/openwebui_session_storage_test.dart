@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -144,6 +145,159 @@ void main() {
       check(await storage.getAuthTokenStrict()).isNull();
       check(result.token).equals(renewed);
     }
+  });
+
+  group('a sign-out that cannot finish clears every saved sign-in, and '
+      'gives back the other sessions it deleted', () {
+    const chatA = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+
+    Future<SignOutSessionResult> signOutOfA(
+      String token, {
+      bool markerWritten = true,
+    }) => storage.signOutSession(
+      accountId: 'a',
+      token: token,
+      newerSessionCommitted: () => false,
+      markIncomplete: () async => markerWritten,
+      retireMarker: () async => true,
+      webViewPurge: Future.value(false),
+    );
+
+    Iterable<(String, String, String)> given(SignOutSessionResult result) =>
+        result.othersWiped.map((it) => (it.config.id, it.config.url, it.token));
+
+    test('an account holding two sessions, live and vaulted, gives both, '
+        'each with its own server', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final live = sessionToken(user: 'user-b', session: 'b-2');
+      final stale = sessionToken(user: 'user-b', session: 'b-1');
+      await storage.saveServerConfigs([
+        chatA,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+      ]);
+      await storage.setActiveServerId('b');
+      await storage.saveAuthToken(live);
+      await keychain.write(key: 'auth_token_server_v1:a', value: ending);
+      await keychain.write(key: 'auth_token_server_v1:b', value: stale);
+
+      final result = await signOutOfA(ending);
+
+      check(result.error).isNotNull();
+      check(given(result)).unorderedEquals([
+        ('b', 'https://b.example', live),
+        ('b', 'https://b.example', stale),
+      ]);
+    });
+
+    test('the signed-out account\'s other session is given, and the session '
+        'it ends is not, wherever it is held', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final other = sessionToken(user: 'user-a', session: 'a-2');
+      for (final markerWritten in [true, false]) {
+        await storage.saveServerConfigs([
+          chatA,
+          const ServerConfig(id: 'a2', name: 'A', url: 'https://a.example'),
+        ]);
+        await storage.setActiveServerId('a2');
+        await storage.saveAuthToken(ending);
+        await keychain.write(key: 'auth_token_server_v1:a', value: other);
+
+        final result = await signOutOfA(ending, markerWritten: markerWritten);
+
+        check(result.error).isNotNull();
+        check(given(result)).deepEquals([('a', 'https://a.example', other)]);
+      }
+    });
+
+    test('one session in an account\'s live slot and its vault is given '
+        'once, its newest token', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final older = sessionToken(user: 'user-b', session: 'b-1', exp: 1);
+      final renewed = sessionToken(user: 'user-b', session: 'b-1', exp: 2);
+      await storage.saveServerConfigs([
+        chatA,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+      ]);
+      await storage.setActiveServerId('b');
+      await storage.saveAuthToken(renewed);
+      await keychain.write(key: 'auth_token_server_v1:a', value: ending);
+      await keychain.write(key: 'auth_token_server_v1:b', value: older);
+
+      final result = await signOutOfA(ending);
+
+      check(given(result)).deepEquals([('b', 'https://b.example', renewed)]);
+    });
+
+    test('a session naming the same user and session as the one ended, on '
+        'another server, is given with its own server; a token from before '
+        '0.14.2 is not', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final twin = sessionToken(user: 'user-a', session: 'a-1', exp: 2);
+      await storage.saveServerConfigs([
+        chatA,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+        const ServerConfig(id: 'c', name: 'C', url: 'https://c.example'),
+      ]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      await keychain.write(key: 'auth_token_server_v1:b', value: twin);
+      await keychain.write(
+        key: 'auth_token_server_v1:c',
+        value: legacyToken(user: 'user-c'),
+      );
+
+      final result = await signOutOfA(ending);
+
+      check(given(result)).deepEquals([('b', 'https://b.example', twin)]);
+    });
+
+    test('a live token storage does not count as the account in use\'s is '
+        'not given', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final live = sessionToken(user: 'user-c', session: 'c-1');
+      await storage.saveServerConfigs([
+        chatA,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+        const ServerConfig(id: 'c', name: 'C', url: 'https://c.example'),
+      ]);
+      await storage.setActiveServerId('b');
+      await storage.saveAuthToken(live);
+      await keychain.write(key: 'auth_token_server_v1:a', value: ending);
+      // The live token is account C's, by its owner marker.
+      await const PreferencesOpenWebUiAccountOwnerMarkerStore().write(
+        'c',
+        openWebUiAccountOwnerMarker(token: live, userId: 'user-c')!,
+      );
+
+      final result = await signOutOfA(ending);
+
+      check(given(result)).isEmpty();
+    });
+
+    test('an account whose token cannot be read is left out, and the others '
+        'are given', () async {
+      final ending = sessionToken(user: 'user-a', session: 'a-1');
+      final tokenB = sessionToken(user: 'user-b', session: 'b-1');
+      await storage.saveServerConfigs([
+        chatA,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
+        const ServerConfig(id: 'c', name: 'C', url: 'https://c.example'),
+      ]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+      await keychain.write(key: 'auth_token_server_v1:b', value: tokenB);
+      await keychain.write(
+        key: 'auth_token_server_v1:c',
+        value: sessionToken(user: 'user-c', session: 'c-1'),
+      );
+      keychain.unreadable = 'auth_token_server_v1:c';
+
+      final result = await signOutOfA(ending);
+      keychain.unreadable = null;
+
+      check(result.error).isNotNull();
+      check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
+    });
   });
 
   test('a duplicate account merges when its token was renewed since the '
