@@ -89,8 +89,8 @@ use gpui_kit::{
 
 use super::dates;
 use super::sidebar_keys::{
-    KeyRow, ListKey, ListMove, Pick, Picked, go_landing, index_of, initial_cursor, navigate,
-    navigate_all, pick, row_of_selection, selection_row,
+    KeyRow, ListKey, ListMove, Pick, Picked, chat_home, go_landing, index_of, initial_cursor,
+    navigate, navigate_all, pick, row_of_selection, selection_row,
 };
 use super::sidebar_model::{
     AreaHint, AreaLists, AreaRow, ChatParts, ChatsShown, DateBucket, HermesGroup, Hint, History,
@@ -3959,11 +3959,7 @@ impl SidebarView {
     ) -> (ChatRow, RowState) {
         let l = cx.l10n();
         let id = chat.id.clone();
-        // A pinned chat's second row, in its folder, is hovered and drawn apart.
-        let key = match &chat.folder_id {
-            Some(folder) if depth > 0 && chat.pinned => format!("{folder}/{id}"),
-            _ => id.clone(),
-        };
+        let key = KeyRow::chat_row(chat, depth).hover_key();
         // Dated the one way (as Notes dates its notes); under a date heading
         // (an unfiled chat's section) a date needs only its day and month.
         let dated = if depth == 0 && !chat.pinned && !chat.archived {
@@ -3996,7 +3992,7 @@ impl SidebarView {
             pinned_spoken: Some(l.pinned().into()),
         };
         let state = RowState {
-            selected: self.is_selection(&KeyRow::Chat(id.clone())),
+            selected: self.is_selection(&KeyRow::chat_row(chat, depth)),
             hovered: self.hovered.as_deref() == Some(key.as_str()),
             context: self.context_target.as_deref() == Some(id.as_str()),
             drop_target: false,
@@ -4029,12 +4025,15 @@ impl SidebarView {
         // In Select Chats the checkbox says what the row says (title, date,
         // Pinned), so chats with one title stay apart.
         let spoken = conduit_components::views::sidebar::chat_row_label(&row, state);
-        let key_row = KeyRow::Chat(id.clone());
+        let key_row = KeyRow::chat_row(chat, depth);
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let hovered = state.hovered;
         let checked = state.checked;
         let in_selection = self.selecting.as_ref().is_some_and(|s| s.contains(&id));
-        let field = self.name_field_for(&NameTarget::Chat(id.clone()), t, cx);
+        // A chat with two rows is renamed in the one standing for it.
+        let field = self
+            .name_field_for(&NameTarget::Chat(id.clone()), t, cx)
+            .filter(|_| chat_home(&self.rows, &id).as_ref() == Some(&key_row));
         // Hovering shows "…" alone, in place of the date: the commands are
         // in its menu (the row's context menu), as Mail's and Notes' rows
         // keep them, so the title keeps its room.
@@ -4060,7 +4059,7 @@ impl SidebarView {
         } else {
             vec![]
         };
-        let (hover_id, click_id, menu_id) = (row.id.to_string(), id.clone(), id.clone());
+        let (hover_id, click_id, menu_id) = (row.id.to_string(), key_row.clone(), id.clone());
         let mut el = chat_row(&row, state, place, actions, field, t)
             .aria_level(depth + 1)
             .when(cursor && self.list_focused, |d| d.aria_active_descendant())
@@ -4140,7 +4139,7 @@ impl SidebarView {
             Some((text, _)) => format!("{title}, {spoken}, {text}"),
             None => format!("{title}, {spoken}"),
         };
-        let click_id = id.clone();
+        let click_id = key_row.clone();
         let key = selected && self.list_focused;
         let ink = on_selection(r.sidebar_text, t, key);
         let subtle = if selected {
@@ -4321,8 +4320,12 @@ impl SidebarView {
             self.has_row(item, cx)
         })
         .map(|row| {
-            // A Bot Chat (a session no list shows) is its bot's row.
+            // A Bot Chat (a session no list shows) is its bot's row; a
+            // pinned chat with Pinned closed, its row in its folder.
             match &row {
+                KeyRow::Chat(id) if index_of(&self.rows, &row).is_none() => {
+                    chat_home(&self.rows, id).unwrap_or(row)
+                }
                 KeyRow::Item(AreaItem::HermesSession(session))
                     if index_of(&self.rows, &row).is_none() =>
                 {
@@ -4634,7 +4637,7 @@ impl SidebarView {
             }
         };
         self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
-        self.cursor = Some(KeyRow::Chat(to.clone()));
+        self.cursor = KeyRow::of(&self.rows[at]);
         self.pick_chat(&to, Pick::Range, cx);
     }
 
@@ -4687,7 +4690,7 @@ impl SidebarView {
             }
             // Already shown in its pane.
             Some(KeyRow::Item(_)) => {}
-            Some(KeyRow::Chat(_)) | None => {
+            Some(KeyRow::Chat(_) | KeyRow::PinnedInFolder(_)) | None => {
                 window.dispatch_action(Box::new(FocusComposer), cx);
             }
         }
@@ -4862,11 +4865,14 @@ impl SidebarView {
 
     fn click(
         &mut self,
-        chat_id: &str,
+        row: &KeyRow,
         ev: &ClickEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(chat_id) = row.chat_id() else {
+            return;
+        };
         if self.is_renaming(Some(chat_id)) {
             return;
         }
@@ -4874,11 +4880,11 @@ impl SidebarView {
         // one of the chats chosen together.
         if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
             self.end_selection(cx);
-            self.cursor = Some(KeyRow::Chat(chat_id.to_string()));
+            self.cursor = Some(row.clone());
             self.open_hermes_item(AreaItem::HermesSession(session.to_string()), cx);
             return;
         }
-        self.cursor = Some(KeyRow::Chat(chat_id.to_string()));
+        self.cursor = Some(row.clone());
         // With checkboxes, any click ticks or unticks.
         if self.selecting.is_some() && self.checkboxes {
             if !self.is_read_only(chat_id, cx) {
@@ -4913,12 +4919,16 @@ impl SidebarView {
         let pickable = |id: &str| {
             !crate::stores::areas::is_hermes_chat(id) && store.find(id).is_none_or(|c| !c.read_only)
         };
+        // The row clicked or stepped to (the cursor's), else the chat's.
+        let clicked = (self.cursor.as_ref())
+            .filter(|c| c.chat_id() == Some(chat_id))
+            .map_or_else(|| KeyRow::Chat(chat_id.to_string()), Clone::clone);
         let picked = pick(
             &self.rows,
             self.selecting.as_ref().filter(|_| !self.checkboxes),
             self.stores.navigation.read(cx).selected_chat(),
             self.anchor.as_deref(),
-            chat_id,
+            &clicked,
             how,
             &pickable,
         );
@@ -6786,7 +6796,9 @@ impl Render for SidebarView {
                     return;
                 }
                 match this.cursor.clone() {
-                    Some(KeyRow::Chat(id)) => this.run(&id, ChatCommand::Delete, window, cx),
+                    Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
+                        this.run(&id, ChatCommand::Delete, window, cx)
+                    }
                     Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
                     _ => {}
                 }
@@ -6891,6 +6903,7 @@ impl Render for SidebarView {
 
 #[cfg(test)]
 mod selection_tests {
+    mod footer_ring;
     mod hermes_footer;
     mod more_menu_cases;
     mod select_names;
@@ -6900,49 +6913,6 @@ mod selection_tests {
     use super::*;
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
-
-    struct Footer {
-        key: bool,
-    }
-
-    impl Render for Footer {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let t = cx.conduit().clone();
-            div().size_full().child(footer_button(
-                "footer-under-test",
-                "Archived".into(),
-                Some(false),
-                Some("3".into()),
-                true,
-                self.key,
-                &t,
-            ))
-        }
-    }
-
-    /// A footer row ("Load more", "Archived") the arrows stand on rings
-    /// while the list has the keyboard, as every other row: the wash alone
-    /// no longer tells a key list from one without focus.
-    #[gpui_kit::test]
-    fn a_selected_footer_row_rings_in_a_key_list(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            cx.set_global(ConduitTheme::new(
-                "conduit",
-                false,
-                conduit_components::theme::DesignPrefs::default(),
-                gpui_kit::blue(),
-            ))
-        });
-        for key in [true, false] {
-            let (_, vcx) = cx.add_window_view(move |_, _| Footer { key });
-            vcx.run_until_parked();
-            assert_eq!(
-                vcx.debug_bounds("key-selection").is_some(),
-                key,
-                "key {key}"
-            );
-        }
-    }
 
     fn bench(cx: &mut TestAppContext) -> (Stores, Entity<SidebarView>, &mut VisualTestContext) {
         bench_on(FakeDaemon::new(), cx)
@@ -8049,7 +8019,8 @@ mod selection_tests {
         );
         assert!(view.read_with(vcx, |s, _| s.on_selection(&ChatCommand::Delete).is_some()));
         view.update_in(vcx, |s, window, cx| {
-            s.click("local:hermes_s2", &ClickEvent::default(), window, cx)
+            let row = KeyRow::Chat("local:hermes_s2".into());
+            s.click(&row, &ClickEvent::default(), window, cx)
         });
         vcx.run_until_parked();
         view.read_with(vcx, |s, _| {

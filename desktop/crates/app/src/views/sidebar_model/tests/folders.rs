@@ -288,26 +288,12 @@ fn a_folder_whose_reply_holds_an_unlisted_archived_chat_is_not_called_empty() {
     );
 }
 
+/// Revealing a pinned chat opens no folder: its row under Pinned stands
+/// for it (`sidebar_keys::chat_home`).
 #[test]
-fn the_keyboard_and_reveal_skip_a_pinned_chats_row_in_its_folder() {
-    use crate::views::sidebar_keys::{KeyRow, ListKey, ListMove, index_of, navigate};
+fn a_pinned_chat_is_revealed_without_opening_its_folder() {
     let mut a = filed("a", "f1");
     a.pinned = true;
-    let row = |chat: &ChatSummary, depth| SidebarItem::Chat {
-        chat: chat.clone(),
-        depth,
-    };
-    let model = build_sidebar(
-        &list(vec![a.clone()], vec![folder("f1", "W", None)]),
-        &now(),
-    );
-    assert_eq!(
-        folder_path_to("a", &model.folders),
-        None,
-        "revealed under Pinned"
-    );
-    let rows = [row(&a, 0), row(&a, 1), row(&filed("b", "f1"), 1)];
-    assert_eq!(KeyRow::of(&rows[1]), None);
-    assert_eq!(index_of(&rows, &KeyRow::Chat("a".into())), Some(0));
-    assert_eq!(navigate(&rows, Some(0), ListKey::Down), ListMove::Cursor(2));
+    let model = build_sidebar(&list(vec![a], vec![folder("f1", "W", None)]), &now());
+    assert_eq!(folder_path_to("a", &model.folders), None);
 }
