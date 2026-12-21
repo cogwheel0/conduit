@@ -45,6 +45,8 @@ import '../../navigation/widgets/sidebar_page_leading_button.dart';
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show composerTextInsertionProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -419,6 +421,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (l10n != null) {
         AdaptiveSnackBar.show(context, message: l10n.channelSendError);
       }
+      // The input cleared itself on Send: a refused post's text comes back.
+      ref
+          .read(composerTextInsertionProvider.notifier)
+          .insert(
+            targetId: channelComposerTargetId(channelId),
+            text: content,
+            onlyIntoEmpty: true,
+          );
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isSending = false);
@@ -955,7 +965,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         label: l10n.channelMessageReact,
         onSelected: () async => _showEmojiPicker(message),
       ),
-      if (channelAcceptsPostsHere(ref.read, widget.channelId) != false)
+      // As the composer decides: only while posting is allowed.
+      if (channelAcceptsPostsHere(ref.read, widget.channelId) ??
+          _channelLookupFailed)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.reply,
           sfSymbol: 'arrowshape.turn.up.left',
@@ -1819,44 +1831,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   );
                 },
               ),
-              if (_replyToMessage != null &&
-                  channelAcceptsPostsHere(ref.watch, widget.channelId) != false)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Spacing.md,
-                    vertical: Spacing.sm,
-                  ),
-                  color: theme.surfaceContainer,
-                  child: Row(
-                    children: [
-                      Icon(Icons.reply, size: 16, color: theme.textSecondary),
-                      const SizedBox(width: Spacing.sm),
-                      Expanded(
-                        child: Text(
-                          l10n.replyingToUser(_replyToMessage!.userName),
-                          style: AppTypography.bodySmallStyle.copyWith(
-                            color: theme.textSecondary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ConduitIconButton(
-                        icon: Icons.close,
-                        iconColor: theme.textSecondary,
-                        tooltip: MaterialLocalizations.of(context)
-                            .closeButtonTooltip,
-                        onPressed: _clearReplyTo,
-                        isCompact: true,
-                      ),
-                    ],
-                  ),
-                ),
               ChannelComposer(
                 channelId: widget.channelId,
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,
                 overflowButtonBuilder: _buildAttachmentButton,
                 lookupFailed: _channelLookupFailed,
+                replyTo: _replyToMessage,
+                onClearReply: _clearReplyTo,
               ),
             ],
           ),

@@ -66,6 +66,17 @@ class _Api extends ApiService {
   }) => channel;
 
   @override
+  Future<Map<String, dynamic>> postChannelMessage(
+    String channelId, {
+    required String content,
+    String? tempId,
+    String? replyToId,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) async => throw StateError('refused');
+
+  @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
     String channelId, {
     int skip = 0,
@@ -156,6 +167,9 @@ void main() {
     final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
     expect(input.enabled, isFalse);
     expect(input.overflowButtonBuilder, isNull);
+    // Nothing to reply from either.
+    await tester.pump();
+    expect(_messageActions(tester), isNot(contains('Reply')));
   });
 
   testWidgets('a channel that could not be read still takes posts', (
@@ -170,6 +184,21 @@ void main() {
     final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
     expect(input.enabled, isTrue);
     expect(input.overflowButtonBuilder, isNotNull);
+    expect(_messageActions(tester), contains('Reply'));
+
+    // A post the server refuses: its text comes back into the field.
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'Low tide at six');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(field).controller.text,
+      'Low tide at six',
+    );
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

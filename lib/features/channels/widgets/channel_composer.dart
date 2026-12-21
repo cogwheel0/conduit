@@ -3,12 +3,14 @@ import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/conduit_components.dart';
 import '../../chat/providers/composer_draft_provider.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
@@ -24,6 +26,9 @@ bool? channelAcceptsPostsHere(
   userId: read(currentUserProvider2)?.id,
 );
 
+/// Where a refused post's text is given back ([composerTextInsertionProvider]).
+String channelComposerTargetId(String channelId) => 'channel:$channelId';
+
 /// The open channel's composer, or the "Read-only" notice in its place on a
 /// direct message whose other members are all archived
 /// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
@@ -38,6 +43,8 @@ class ChannelComposer extends ConsumerWidget {
     required this.placeholder,
     required this.overflowButtonBuilder,
     this.lookupFailed = false,
+    this.replyTo,
+    this.onClearReply,
   });
 
   final String channelId;
@@ -46,12 +53,17 @@ class ChannelComposer extends ConsumerWidget {
   final Widget Function(double size) overflowButtonBuilder;
   final bool lookupFailed;
 
+  /// The message a post would reply to: its banner shows only while the
+  /// channel takes posts.
+  final ChannelMessage? replyTo;
+  final VoidCallback? onClearReply;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepts = channelAcceptsPostsHere(ref.watch, channelId);
     if (accepts == false) return const _ReadOnlyNotice();
     final enabled = accepts ?? lookupFailed;
-    return RepaintBoundary(
+    final input = RepaintBoundary(
       child: ProviderScope(
         overrides: [
           composerDraftContextProvider.overrideWithValue(
@@ -72,7 +84,58 @@ class ChannelComposer extends ConsumerWidget {
           overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
           bottomPadding: 0,
           enabled: enabled,
+          composerTextInsertionTargetId: channelComposerTargetId(channelId),
         ),
+      ),
+    );
+    final reply = replyTo;
+    if (reply == null || !enabled) return input;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ReplyBanner(reply, onClear: onClearReply),
+        input,
+      ],
+    );
+  }
+}
+
+class _ReplyBanner extends StatelessWidget {
+  const _ReplyBanner(this.message, {this.onClear});
+
+  final ChannelMessage message;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm,
+      ),
+      color: theme.surfaceContainer,
+      child: Row(
+        children: [
+          Icon(Icons.reply, size: 16, color: theme.textSecondary),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context)!.replyingToUser(message.userName),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ConduitIconButton(
+            icon: Icons.close,
+            iconColor: theme.textSecondary,
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: onClear,
+            isCompact: true,
+          ),
+        ],
       ),
     );
   }
