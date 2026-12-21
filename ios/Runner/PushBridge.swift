@@ -200,11 +200,7 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   }
 
   func createSubscription(scope: String) throws -> PlatformPushSubscription {
-    guard let directory = directory() else {
-      return Self.platformSubscription(try keys.create(scope: scope))
-    }
-    return Self.platformSubscription(
-      try PushLedger(directory: directory).createSubscription(scope: scope, in: keys))
+    Self.platformSubscription(try keys.create(scope: scope))
   }
 
   func listSubscriptions() throws -> [PlatformPushSubscription] {

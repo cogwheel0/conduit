@@ -363,25 +363,29 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertEqual(handed, ["generic", "decrypted", "nothing"])
   }
 
-  // The app marks a sign-out under the ledger's lock before it removes the
-  // key and clears the account's notifications; the extension hands content
-  // to iOS only under that lock, after checking the mark.
-  func testAPushIsNotPublishedOnceItsAccountIsMarkedSignedOut() throws {
+  // The app marks a subscription removed under the ledger's lock before it
+  // deletes its key and clears the account's notifications; the extension
+  // hands content to iOS only under that lock, after checking both.
+  func testAPushIsNotPublishedWhileItsRemovalIsMarked() throws {
     let vector = try TestVectors.cp1Case("owui_reply")
-    let record = try subscribe(vector)
+    try subscribe(vector)
     let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
-    try ledger.markRemoved(scope: vector.scope, createdAtMillis: record.createdAtMillis)
+    // The key could not be deleted: the mark still holds.
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
 
     var handed = false
     XCTAssertFalse(receiver.publish(delivered) { handed = true })
     XCTAssertFalse(handed)
   }
 
-  func testAnotherAccountsSignOutLeavesAPushShown() throws {
+  func testAnotherSubscriptionsRemovalLeavesAPushShown() throws {
     let vector = try TestVectors.cp1Case("owui_reply")
     try subscribe(vector)
     let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
-    try ledger.markRemoved(scope: vector.scope + "-other", createdAtMillis: Int64.max)
+    let other = try keys.create(scope: "owui:acct-other")
+    try ledger.removeSubscription(sid: other.sid, from: keys)
 
     var handed = false
     XCTAssertTrue(receiver.publish(delivered) { handed = true })
@@ -396,30 +400,85 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertFalse(receiver.publish(old) {})
 
     // Signed in again: a new subscription for the same account.
-    let fresh = try ledger.createSubscription(scope: vector.scope, in: keys)
-    let body = try TestWebPush.encrypt(
-      Data(#"{"v":1,"k":"reply","dk":"chat:c9:m9","t":"Back again"}"#.utf8), to: fresh)
-    let outcome = receiver.receive(
-      userInfo: ["cp": ["v": 1, "s": fresh.sid, "d": body.base64URLEncodedString()]])
+    let fresh = try keys.create(scope: vector.scope)
     var handed = false
-    XCTAssertTrue(receiver.publish(try delivery(outcome)) { handed = true })
+    XCTAssertTrue(receiver.publish(try push(to: fresh)) { handed = true })
     XCTAssertTrue(handed)
     XCTAssertFalse(receiver.publish(old) {})
   }
 
   // A subscription replaced by a newer one of the same account (a new
-  // endpoint, a setup again) is removed after the new one is made: its mark
-  // covers it, not the newer one.
-  func testRemovingAnOlderSubscriptionLeavesTheNewerOneShown() throws {
+  // endpoint, a setup again) is removed after the new one is made, and a
+  // newer spare is removed while an older one stays in use: only the one
+  // removed stops showing.
+  func testRemovingOneSubscriptionOfAnAccountLeavesItsOthersShown() throws {
     let vector = try TestVectors.cp1Case("owui_reply")
     try subscribe(vector)
-    let fresh = try ledger.createSubscription(scope: vector.scope, in: keys)
+    let older = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let newer = try keys.create(scope: vector.scope)
+    let newerPush = try push(to: newer)
+
+    try ledger.removeSubscription(sid: newer.sid, from: keys)
+    XCTAssertTrue(receiver.publish(older) {})
+    XCTAssertFalse(receiver.publish(newerPush) {})
+
+    let replacement = try keys.create(scope: vector.scope)
     try ledger.removeSubscription(sid: vector.sid, from: keys)
-    let body = try TestWebPush.encrypt(
-      Data(#"{"v":1,"k":"reply","dk":"chat:c9:m9","t":"Still here"}"#.utf8), to: fresh)
-    let outcome = receiver.receive(
-      userInfo: ["cp": ["v": 1, "s": fresh.sid, "d": body.base64URLEncodedString()]])
-    XCTAssertTrue(receiver.publish(try delivery(outcome)) {})
+    XCTAssertTrue(receiver.publish(try push(to: replacement)) {})
+    XCTAssertFalse(receiver.publish(older) {})
+  }
+
+  // Whatever can't be read between the decryption and the hand-over, the
+  // decrypted content is not shown: the subscription can't be confirmed.
+  func testDecryptedContentIsNotHandedOverWhenItsSubscriptionCannotBeConfirmed() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    let unconfirmable: [(String, (PushLedger, URL) throws -> Void)] = [
+      ("the Keychain can't be read", { _, _ in self.storage.failsReads = true }),
+      ("the removal marks can't be read", { _, directory in
+        try Data("not json".utf8).write(
+          to: directory.appendingPathComponent("removed-subscriptions.json"))
+      }),
+      ("the ledger's lock can't be taken", { _, directory in
+        try FileManager.default.removeItem(at: directory)
+        try Data().write(to: directory)
+      }),
+    ]
+    for (name, breakIt) in unconfirmable {
+      storage.failsReads = false
+      let directory = try temporaryDirectory()
+      let ledger = PushLedger(directory: directory)
+      let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+      try subscribe(vector)
+      let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+      try breakIt(ledger, directory)
+
+      var handed = false
+      XCTAssertFalse(receiver.publish(delivered) { handed = true }, name)
+      XCTAssertFalse(handed, name)
+      let expiry = PushExpiryContent("generic")
+      expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+      var expired: [String] = []
+      expiry.handOver(through: receiver) { expired.append($0) }
+      XCTAssertEqual(expired, ["nothing"], name)
+    }
+    storage.failsReads = false
+
+    // The timeout with no receiver to confirm it.
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+    var expired: [String] = []
+    expiry.handOver(through: nil) { expired.append($0) }
+    XCTAssertEqual(expired, ["nothing"])
+  }
+
+  /// A reply push to `record`, decrypted.
+  private func push(to record: PushKeyRecord) throws -> PushDelivery {
+    let plaintext = #"{"v":1,"k":"reply","dk":"chat:c9:\#(record.sid)","t":"Back again"}"#
+    let body = try TestWebPush.encrypt(Data(plaintext.utf8), to: record)
+    return try delivery(
+      receiver.receive(
+        userInfo: ["cp": ["v": 1, "s": record.sid, "d": body.base64URLEncodedString()]]))
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {

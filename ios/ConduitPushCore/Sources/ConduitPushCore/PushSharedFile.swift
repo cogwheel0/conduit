@@ -56,6 +56,13 @@ final class PushLockedJSONFile<Value: Codable> {
     return value
   }
 
+  /// The current value: empty when there is no file yet, and an error when
+  /// one is there but can't be read.
+  func readIfReadable() throws -> Value {
+    guard FileManager.default.fileExists(atPath: url.path) else { return emptyValue }
+    return try JSONDecoder().decode(Value.self, from: Data(contentsOf: url))
+  }
+
   /// Runs `body` on the current value under the lock and writes the result.
   func update<Result>(_ body: (inout Value) throws -> Result) throws -> Result {
     try withLock {

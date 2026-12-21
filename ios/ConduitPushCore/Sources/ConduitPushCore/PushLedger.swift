@@ -90,10 +90,9 @@ public final class PushLedger {
   }
 
   private let file: PushLockedJSONFile<[String: Entry]>
-  /// Per scope, the creation time (Unix milliseconds) of the newest
-  /// subscription the app removed: none of that scope's subscriptions made
-  /// until then may show a push any more. Changed and read only under
-  /// `file`'s lock, which is the barrier between the app's sign-out and the
+  /// The subscriptions (by sid) the app removed whose key is still there,
+  /// with when (Unix milliseconds). Changed and read only under `file`'s
+  /// lock, which is the barrier between the app's sign-out and the
   /// extension's hand-over.
   private let removed: PushLockedJSONFile<[String: Int64]>
   private let now: () -> Date
@@ -110,55 +109,34 @@ public final class PushLedger {
     self.now = now
   }
 
-  /// Makes a subscription for `scope`, as a sign-in or a setup does. Its
-  /// scope's removal mark goes: every subscription it covered is gone.
-  /// Without the lock it is made all the same: it is newer than the mark.
-  public func createSubscription(scope: String, in keys: PushKeyStore) throws -> PushKeyRecord {
-    do {
-      return try file.withLock {
-        try removed.update { $0[scope] = nil }
-        return try keys.create(scope: scope)
-      }
-    } catch {
-      return try keys.create(scope: scope)
-    }
-  }
-
   /// Removes subscription `sid`, as a sign-out or push turned off does.
   /// Marked first, under the lock the extension hands content over in: from
-  /// here no push of it is shown, even one already decrypted.
+  /// here no push of it is shown, even one already decrypted. The mark stays
+  /// only while the key does (its deletion failed); a removed key is enough.
   /// Without the lock the key still goes, unmarked.
   public func removeSubscription(sid: String, from keys: PushKeyStore) throws {
     do {
       try file.withLock {
-        if let record = try? keys.record(sid: sid) {
-          try markRemovedLocked(scope: record.scope, createdAtMillis: record.createdAtMillis)
-        }
+        try removed.update { $0[sid] = Int64((now().timeIntervalSince1970 * 1000).rounded()) }
         try keys.delete(sid: sid)
+        if let live = try? Set(keys.sids()) {
+          try? removed.update { marks in marks = marks.filter { live.contains($0.key) } }
+        }
       }
     } catch {
       try keys.delete(sid: sid)
     }
   }
 
-  func markRemoved(scope: String, createdAtMillis: Int64) throws {
-    try file.withLock { try markRemovedLocked(scope: scope, createdAtMillis: createdAtMillis) }
-  }
-
-  private func markRemovedLocked(scope: String, createdAtMillis: Int64) throws {
-    try removed.update { marks in
-      marks[scope] = max(marks[scope] ?? .min, createdAtMillis)
-    }
-  }
-
-  /// Runs `body` under the lock with whether a subscription of `scope` made
-  /// at `createdAtMillis` was removed.
+  /// Runs `body` under the lock with whether subscription `sid` was marked
+  /// removed. Throws when the lock can't be taken or the marks can't be
+  /// read: nothing then says the subscription is still there.
   func whileRemovalsHeld<Result>(
-    _ body: (_ wasRemoved: (_ scope: String, _ createdAtMillis: Int64) -> Bool) throws -> Result
+    _ body: (_ wasRemoved: (_ sid: String) -> Bool) throws -> Result
   ) throws -> Result {
     try file.withLock {
-      let marks = removed.read()
-      return try body { scope, createdAt in createdAt <= (marks[scope] ?? .min) }
+      let marks = try removed.readIfReadable()
+      return try body { marks[$0] != nil }
     }
   }
 

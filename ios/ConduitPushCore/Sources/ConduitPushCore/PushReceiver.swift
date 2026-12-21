@@ -202,30 +202,25 @@ public final class PushReceiver {
     }
   }
 
-  /// Hands `delivery`'s content to iOS through `handOver`, unless its
-  /// subscription was removed. Checked and handed over under the ledger's
-  /// lock, which the app's sign-out takes to mark the removal before it
+  /// Hands `delivery`'s content to iOS through `handOver`, only once its
+  /// subscription is confirmed: its key is there and the app has not marked
+  /// it removed. Checked and handed over under the ledger's lock, which the
+  /// app's sign-out takes to mark the removal and delete the key before it
   /// clears the account's notifications: content handed over here is
-  /// already with iOS when that clearing starts. False when not handed over.
+  /// already with iOS when that clearing starts. Anything that can't be read
+  /// (the Keychain, the lock, the marks) leaves it unconfirmed. False when
+  /// not handed over.
   public func publish(_ delivery: PushDelivery, _ handOver: () -> Void) -> Bool {
-    func check(_ wasRemoved: (String, Int64) -> Bool) -> Bool {
-      let record: PushKeyRecord?
-      do {
-        record = try keys.record(sid: delivery.sid)
-      } catch {
-        // Unreadable is not removed: the Keychain was just read.
+    do {
+      return try ledger.whileRemovalsHeld { wasRemoved in
+        guard try keys.record(sid: delivery.sid) != nil, !wasRemoved(delivery.sid) else {
+          return false
+        }
         handOver()
         return true
       }
-      guard let record, !wasRemoved(record.scope, record.createdAtMillis) else { return false }
-      handOver()
-      return true
-    }
-    do {
-      return try ledger.whileRemovalsHeld { check($0) }
     } catch {
-      // No lock to take: the Keychain alone says.
-      return check { _, _ in false }
+      return false
     }
   }
 
@@ -273,17 +268,18 @@ public final class PushExpiryContent<Content> {
     decrypted = (delivery, withdrawn)
   }
 
-  /// Hands the content to `handOver` now, through `receiver` when it was
-  /// decrypted ([PushReceiver.publish]).
+  /// Hands the content to `handOver` now. Decrypted content goes only
+  /// through `receiver` ([PushReceiver.publish]); otherwise the withdrawn
+  /// content does.
   public func handOver(through receiver: PushReceiver?, _ handOver: (Content) -> Void) {
     lock.lock()
     let (content, decrypted) = (self.content, self.decrypted)
     lock.unlock()
-    guard let decrypted, let receiver else {
+    guard let decrypted else {
       handOver(content)
       return
     }
-    if !receiver.publish(decrypted.delivery, { handOver(content) }) {
+    if receiver?.publish(decrypted.delivery, { handOver(content) }) != true {
       handOver(decrypted.withdrawn)
     }
   }
