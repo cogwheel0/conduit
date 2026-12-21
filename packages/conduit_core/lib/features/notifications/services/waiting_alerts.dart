@@ -180,11 +180,11 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   String? account;
   var waiting = <String>{};
   var listed = false;
-  // The approvals listed when the set was last seen, whether it was loaded
+  // The approvals listed when the set was last seen, how many clears it had
   // then, and those a clear for the same account dropped: still waiting,
   // until the next list says.
   var approvalsSeen = <String>{};
-  var wasLoaded = false;
+  var clearsSeen = 0;
   var held = <String>{};
   // Each opening of a chat's prompt is a prompt of its own.
   var openings = 0;
@@ -210,8 +210,8 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     final accountNow = ref.read(settledActiveAccountIdProvider);
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     final approvalsNow = ref.read(pendingApprovalChatIdsProvider);
-    final cleared = wasLoaded && !approvals.loaded;
-    wasLoaded = approvals.loaded;
+    final cleared = !approvals.loaded && approvals.clears != clearsSeen;
+    clearsSeen = approvals.clears;
     final before = approvalsSeen;
     approvalsSeen = approvalsNow;
     // A list still loaded as the account changes may be the last one's,
@@ -229,7 +229,9 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     // A clear for the same account (a new client or session) answers
     // nothing: what it dropped stays waiting, its alert too, until the next
     // list keeps or leaves it.
-    if (cleared) held = {...held, ...before};
+    if (cleared) held = {...held, ...before.difference(approvalsNow)};
+    // The server spoke of a held chat again: it decides from here.
+    held = held.difference(approvalsNow);
     final next = {...now(), if (!approvals.loaded) ...held};
     if (!listed && approvals.loaded) {
       listed = true;
@@ -259,6 +261,15 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   }
 
   ref.listen(pendingApprovalChatIdsProvider, (_, _) => follow());
+  // A chat a clear dropped and an event then says is answered: the list has
+  // nothing to change, so only the event ends its hold.
+  final answered = ref
+      .read(pendingApprovalChatIdsProvider.notifier)
+      .answered
+      .listen((chatId) {
+        if (held.remove(chatId)) follow();
+      });
+  ref.onDispose(answered.cancel);
   ref.listen(openWebUiWaitingFormsProvider, (_, _) => follow());
   ref.listen(openWebUiLivePromptProvider, (_, _) => follow());
   ref.listen(settledActiveAccountIdProvider, (_, _) => follow());

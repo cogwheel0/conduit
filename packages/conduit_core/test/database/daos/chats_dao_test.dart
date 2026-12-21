@@ -1204,7 +1204,7 @@ void main() {
         previous: 100,
       );
 
-      await db.chatsDao.markAllRead(boundary);
+      check(await db.chatsDao.markAllRead(boundary)).deepEquals({'srv-made'});
 
       check((await db.chatsDao.getChat('srv-made'))!.lastReadAt).equals(500);
       check((await db.chatsDao.getChat('srv-marked'))!.lastReadAt).equals(0);

@@ -23,7 +23,8 @@ import '../../profile/widgets/account_actions.dart'
     show abandonAddedAccount, confirmLeavingActiveAccount;
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/pasted_token_notice.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -46,6 +47,8 @@ import '../widgets/openwebui_two_step_form.dart';
 import '../widgets/server_sign_in_methods_pending.dart';
 
 export 'package:conduit_core/auth/server_sign_in.dart';
+
+part 'authentication_page_server.dart';
 
 class AuthenticationPage extends ConsumerStatefulWidget {
   final ServerConfig? serverConfig;
@@ -247,6 +250,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     try {
       final server =
           _serverConfig ?? await ref.read(activeServerProvider.future);
+      if (!mounted) return;
       final api = ref.read(apiServiceProvider);
       if (server != null && api?.serverConfig.id == server.id) {
         (:config, reachable: reached) = await askSignInServer(api!);
@@ -321,6 +325,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   void _checkAuthStateError() {
     final authState = ref.read(authStateManagerProvider).asData?.value;
     _fieldTexts = _currentFieldTexts;
+    // The notice says why the start's refusal came: it stays.
+    if (_pastedTokenNotice) return;
     if (authState?.error != null && authState!.error!.isNotEmpty) {
       setState(() {
         _loginError = _formatLoginError(authState.error!);
@@ -343,16 +349,43 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (ref.read(accountAdditionOriginProvider) != null) return;
     final storage = ref.read(optimizedStorageServiceProvider);
     final savedCredentials = await storage.getSavedCredentials();
-    if (mounted && savedCredentials != null) {
-      setState(() {
+    if (!mounted) return;
+    final account = _signInAccountId;
+    // Signed in last with a pasted token, which this server takes no more.
+    final pastedToken =
+        account != null &&
+        _signInOptions.tokenRetired &&
+        await _lastSignedInWithPastedToken(storage, account);
+    if (!mounted) return;
+    setState(() {
+      if (savedCredentials != null) {
         _usernameController.text = savedCredentials['username'] ?? '';
-        // Signed in last with a pasted token, which this server takes no more.
-        if (savedCredentials['authType'] == AuthTypes.token &&
-            _signInOptions.tokenRetired) {
-          _loginError = AppLocalizations.of(context)!
-              .openWebUiPastedTokenRetired;
-        }
-      });
+      }
+      if (pastedToken) {
+        _pastedTokenNotice = true;
+        _loginError = AppLocalizations.of(context)!.openWebUiPastedTokenRetired;
+      }
+    });
+  }
+
+  /// Whether the pasted-token notice is shown, set from what the account
+  /// last signed in with.
+  bool _pastedTokenNotice = false;
+
+  /// An optional notice: a read that fails shows none.
+  Future<bool> _lastSignedInWithPastedToken(
+    OptimizedStorageService storage,
+    String account,
+  ) async {
+    try {
+      return await lastSignedInWithPastedToken(storage, account);
+    } catch (error) {
+      DebugLogger.warning(
+        'pasted-token-fact-read-failed',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
     }
   }
 
@@ -454,12 +487,11 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
           return;
       }
 
+      if (!mounted) return;
       if (!success) {
         final authState = ref.read(authStateManagerProvider);
         throw Exception(authState.error ?? l10n.loginFailed);
       }
-
-      if (!mounted) return;
 
       ConduitHaptics.success();
 
@@ -531,94 +563,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     return confirmLeavingActiveAccount(context, ref);
   }
 
-  Future<void> _saveServerConfig(ServerConfig config) async {
-    // Saved for an added account, the server is that addition's. Left while
-    // the save is slow -- Back is then only Back, with the account it was
-    // added from still active -- the addition ends, and so must the save:
-    // it would make the new account active, signed out, over chat.
-    final addition = ref.read(accountAdditionOriginProvider) == null
-        ? null
-        : ref.read(accountAdditionOriginProvider.notifier).stillInProgress();
-    _additionInProgress = addition;
-    await ref
-        .read(authStateManagerProvider.notifier)
-        .selectUnauthenticatedServerConfig(config, canCommit: addition);
-
-    final selectedServer = await ref.read(activeServerProvider.future);
-    if (!authenticationServerMatchesSelection(selectedServer, config)) {
-      throw StateError('The selected server changed before sign-in was ready.');
-    }
-    await _waitForApiService(config);
-
-    final backendConfig = _backendConfig;
-    if (backendConfig != null) {
-      // The config was already verified for this server before sign-in. Keep it
-      // associated with the newly active server so capability warnings and
-      // transport options do not wait for another fetch after authentication.
-      await ref.read(backendConfigProvider.future);
-      await ref
-          .read(backendConfigProvider.notifier)
-          .cacheForServer(backendConfig, config.id);
-    }
-
-    // Browser sign-in chosen for the server being added: saved on it now that
-    // the server is, whichever way this first sign-in goes, and before a
-    // browser opens so a cancel keeps it.
-    if (_browserConfigChosen && !_browserConfigPersisted) {
-      await ref
-          .read(authActionsProvider)
-          .saveBrowserSignInConfig(
-            accountId: config.id,
-            config: _chosenBrowserConfig,
-          );
-      _browserConfigPersisted = true;
-    }
-  }
-
-  /// Whether what this sign-in signs in to is still selected. Cancel, or
-  /// Back, while it is prepared ends the addition and makes the account it
-  /// began from active again; a sign-in then would save this user's session
-  /// under that account.
-  ///
-  /// Unreadable, it is not known to be: false, which each sign-in reports as
-  /// a failure, letting the user try again.
-  Future<bool> _signInTargetStillSelected() async {
-    final addition = _additionInProgress;
-    if (addition != null && !addition()) return false;
-    final config = _serverConfig;
-    if (config == null) return true;
-    try {
-      final selected = await ref.read(activeServerProvider.future);
-      return mounted && authenticationServerMatchesSelection(selected, config);
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'sign-in-selection-read-failed',
-        scope: 'auth/page',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-  }
-
   /// Cancel: drops the added account and returns to the account it was
   /// added from, or stays and says so when it could not be dropped.
   Future<void> _cancelAddition() async {
     if (!await abandonAddedAccount(context, ref) && mounted) {
       setState(() => _loginError = AppLocalizations.of(context)!.errorMessage);
     }
-  }
-
-  Future<void> _waitForApiService(ServerConfig selectedServer) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 2));
-    while (DateTime.now().isBefore(deadline)) {
-      final api = ref.read(apiServiceProvider);
-      if (authenticationApiMatchesSelection(api, selectedServer)) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    throw StateError('The selected server connection was not ready in time.');
   }
 
   String _formatLoginError(String error) {

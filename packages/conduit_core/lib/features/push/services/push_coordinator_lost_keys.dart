@@ -1,0 +1,50 @@
+part of 'push_coordinator.dart';
+
+/// Each coordinator's lost keys it already set up again for, when it last
+/// did, and the setup waiting for that minute to end ([_noticeLostKeys]).
+final _lostSidsSeen = Expando<Set<String>>('push lost keys');
+final _lostKeysSetUpAt = Expando<DateTime>('push lost keys set up at');
+final _lostKeysSetUpLater = Expando<Timer>('push lost keys set up later');
+
+extension on PushCoordinator {
+  /// Sets every target up again when a subscription its record names is not
+  /// in [native], once per lost key: the platform deleted it outside a
+  /// removal (the iOS push ledger repairs an unreadable removal list by
+  /// deleting every key), and only the target being set up would make a new
+  /// one. A target being removed is left to its removal. At most once in
+  /// [PushTimings.resumeRetryInterval], since a platform that keeps listing
+  /// none (iOS without the ledger's lock) would set them up without end: a
+  /// loss noticed sooner waits for it, and counts as handled only then.
+  void _noticeLostKeys(List<PushSubscriptionKeys> native) {
+    final listed = {for (final keys in native) keys.sid};
+    final seen = _lostSidsSeen[this] ??= <String>{};
+    final lost = <String>{};
+    for (final target in _targets ?? const <PushTarget>[]) {
+      final sid = _record(target.scope).sid;
+      if (sid == null ||
+          listed.contains(sid) ||
+          seen.contains(sid) ||
+          _runner(target.scope).removal != null) {
+        continue;
+      }
+      lost.add(sid);
+    }
+    if (lost.isEmpty || _lostKeysSetUpLater[this] != null) return;
+    final last = _lostKeysSetUpAt[this];
+    final wait = last == null
+        ? Duration.zero
+        : _timings.resumeRetryInterval - _now().difference(last);
+    if (wait <= Duration.zero) return _setUpLostKeys(lost);
+    // A pass does nothing once the coordinator is disposed.
+    _lostKeysSetUpLater[this] = Timer(wait, () {
+      _lostKeysSetUpLater[this] = null;
+      _setUpLostKeys(lost);
+    });
+  }
+
+  void _setUpLostKeys(Set<String> lost) {
+    (_lostSidsSeen[this] ??= <String>{}).addAll(lost);
+    _lostKeysSetUpAt[this] = _now();
+    unawaited(_reconcileAll(full: false, everyTarget: true));
+  }
+}

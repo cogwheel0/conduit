@@ -46,14 +46,20 @@ void clearHermesSessionThread(
   _clear(ref, {notificationThreadOfHermesSession(connectionId, sessionId)});
 }
 
-/// Removes the delivered notifications of chats [chatIds] (scoped ids),
-/// once the user's own Mark as Read or Mark All as Read of them is stored.
-/// [ref] is a `Ref` or a `ProviderContainer`.
-void clearReadChatThreads(dynamic ref, Iterable<String> chatIds) {
-  final accountId = ref.read(settledActiveAccountIdProvider) as String?;
+/// Removes the delivered notifications of chats [chatIds] (scoped ids) of
+/// Open WebUI account [openWebUiAccountId], once the user's own Mark as
+/// Read or Mark All as Read of them is stored. The account is the one the
+/// read was made for, taken before it was stored: a switch meanwhile does
+/// not move the clear to another account. [ref] is a `Ref` or a
+/// `ProviderContainer`.
+void clearReadChatThreads(
+  dynamic ref,
+  Iterable<String> chatIds,
+  String? openWebUiAccountId,
+) {
   _clear(ref, {
     for (final id in chatIds)
-      ...notificationThreadsOfChat(id, openWebUiAccountId: accountId),
+      ...notificationThreadsOfChat(id, openWebUiAccountId: openWebUiAccountId),
   });
 }
 
@@ -74,7 +80,11 @@ final notificationThreadClearerProvider = Provider<void>((ref) {
   ) => next.values.toSet().difference(previous?.values.toSet() ?? const {});
 
   ref.listen<Map<String, String>>(shownChatsProvider, (previous, next) {
-    clearReadChatThreads(ref, cameToShow(previous, next));
+    clearReadChatThreads(
+      ref,
+      cameToShow(previous, next),
+      ref.read(settledActiveAccountIdProvider),
+    );
   }, fireImmediately: true);
 
   ref.listen<Map<String, String>>(shownHermesSessionsProvider, (

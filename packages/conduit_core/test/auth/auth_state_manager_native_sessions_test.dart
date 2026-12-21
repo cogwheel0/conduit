@@ -443,28 +443,32 @@ void main() {
       check((await savedSignIn())['password']).equals(renewed);
     });
 
-    test('a renewal running when the sign-out begins is waited for and never '
-        'commits; the session ends at the server and nothing of it is kept',
-        () async {
-      final process = await signedIn();
-      final began = await tokenEverywhere(process);
-      server.holdRefresh = Completer<void>();
-      final renewing = process.auth.renewOpenWebUiSession(began);
-      await server.refreshAsked.future;
+    for (final expired in [false, true]) {
+      test('a renewal running when the sign-out begins is waited for and never '
+          'commits; the session ends at the server and nothing of it is kept'
+          '${expired ? ', the token it renews run out' : ''}', () async {
+        final process = await signedIn();
+        final began = await tokenEverywhere(process);
+        // Only the rotation the sign-out would not save is still accepted.
+        if (expired) server.expireAccessTokens();
+        server.holdRefresh = Completer<void>();
+        final renewing = process.auth.renewOpenWebUiSession(began);
+        await server.refreshAsked.future;
 
-      final signingOut = process.auth.logout();
-      server.holdRefresh!.complete();
-      await renewing;
-      await signingOut;
+        final signingOut = process.auth.logout();
+        server.holdRefresh!.complete();
+        await renewing;
+        await signingOut;
 
-      check(server.sessionLive(sessionOf(began)!)).isFalse();
-      final kept = await stored();
-      check(kept['auth_token_v2']).isNull();
-      check(kept['user_credentials_v2']).isNull();
-      final after = await process.settled();
-      check(after.token).isNull();
-      check(after.status).equals(AuthStatus.unauthenticated);
-    });
+        check(server.sessionLive(sessionOf(began)!)).isFalse();
+        final kept = await stored();
+        check(kept['auth_token_v2']).isNull();
+        check(kept['user_credentials_v2']).isNull();
+        final after = await process.settled();
+        check(after.token).isNull();
+        check(after.status).equals(AuthStatus.unauthenticated);
+      });
+    }
 
     test('a sign-out that cannot finish clears every saved sign-in, and asks '
         'each other account\'s server to end the session it deleted, with '

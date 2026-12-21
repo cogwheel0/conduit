@@ -56,23 +56,47 @@ final class PushLockedJSONFile<Value: Codable> {
     return value
   }
 
+  /// The current value: empty when there is no file yet, and an error when
+  /// one is there but can't be read.
+  func readIfReadable() throws -> Value {
+    guard FileManager.default.fileExists(atPath: url.path) else { return emptyValue }
+    return try JSONDecoder().decode(Value.self, from: Data(contentsOf: url))
+  }
+
   /// Runs `body` on the current value under the lock and writes the result.
-  func update<Result>(_ body: (inout Value) throws -> Result) throws -> Result {
+  func update<Result>(
+    waitingAtMost wait: TimeInterval? = nil, _ body: (inout Value) throws -> Result
+  ) throws -> Result {
+    try withLock(waitingAtMost: wait) {
+      var value = read()
+      let result = try body(&value)
+      try write(value)
+      return result
+    }
+  }
+
+  /// Runs `body` holding the lock, without reading or writing the value.
+  /// With `waitingAtMost`, throws `ETIMEDOUT` when the lock isn't got by then.
+  func withLock<Result>(
+    waitingAtMost wait: TimeInterval? = nil, _ body: () throws -> Result
+  ) throws -> Result {
     let directory = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lockPath = url.path + ".lock"
     let descriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     defer { close(descriptor) }
-    while flock(descriptor, LOCK_EX) != 0 {
+    let deadline = wait.map { Date().addingTimeInterval($0) }
+    while flock(descriptor, deadline == nil ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+      if errno == EWOULDBLOCK, let deadline {
+        guard Date() < deadline else { throw POSIXError(.ETIMEDOUT) }
+        usleep(5_000)
+        continue
+      }
       guard errno == EINTR else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
     defer { flock(descriptor, LOCK_UN) }
-
-    var value = read()
-    let result = try body(&value)
-    try write(value)
-    return result
+    return try body()
   }
 
   /// Replaces the value under the lock.

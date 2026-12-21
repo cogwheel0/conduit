@@ -18,6 +18,24 @@ final _renewalTimers = Expando<({String token, Timer timer})>(
 /// network, before it tries again.
 const _renewalRetryDelay = Duration(seconds: 30);
 
+/// The access token of each account's last renewal the server answered but
+/// this app did not save (a sign-out had begun): the session's newest token,
+/// which a sign-out of it ends it with.
+final _unsavedRenewals = Expando<Map<String, String>>(
+  'openwebui-session-unsaved-renewals',
+);
+
+/// The sessions each account's sign-outs and wipes ended, by a token of
+/// each, once past taking up its unsaved renewal: a renewal of one answered
+/// later (after the hold's limit) ends it at once, as nothing else will.
+/// Each is kept only while a renewal of its account that was running then
+/// is still out, and at most [_signedOutKept] per account.
+final _sessionsSignedOut = Expando<Map<String, List<String>>>(
+  'openwebui-sessions-signed-out',
+);
+
+const _signedOutKept = 4;
+
 /// The web sign-in waiting for its callback, at most one.
 final _webSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in',
@@ -121,6 +139,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         BrowserSignInFailure.proxySignInRequired,
       );
     }
+    var committed = false;
     try {
       _acceptFreshlyIssuedServerToken(
         renewal.token,
@@ -146,7 +165,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       if (user.id != session.userId) {
         throw const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended);
       }
-      final committed = await _commitSilentLoginResult(
+      committed = await _commitSilentLoginResult(
         storage: storage,
         ownership: ownership,
         token: renewal.token,
@@ -164,9 +183,90 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       return committed;
     } finally {
+      final unsaved = _unsavedRenewals[this] ??= {};
+      final signedOut = _sessionsSignedOut[this]?[accountId];
+      final ended =
+          signedOut?.indexWhere(
+            (token) => sameOpenWebUiSession(token, renewal.token),
+          ) ??
+          -1;
+      if (committed) {
+        unsaved.remove(accountId);
+      } else if (ended >= 0) {
+        signedOut!.removeAt(ended);
+        unawaited(
+          _endSignedOutSessionAtServer(
+            config: api.serverConfig,
+            token: renewal.token,
+          ),
+        );
+      } else {
+        unsaved[accountId] = renewal.token;
+      }
       renewer.release(session.refreshToken);
     }
   }
+
+  /// Takes [accountId]'s renewal the server answered and this app did not
+  /// save into [ending], the session a sign-out or wipe of it ends, when it
+  /// is a later token of that session. A renewal of it answered from now on
+  /// ends it itself.
+  void _takeUpUnsavedRenewal(_EndingSession ending, String? accountId) {
+    if (accountId == null) return;
+    final unsaved = _unsavedRenewals[this]?.remove(accountId);
+    ending.observeLater(unsaved);
+    if (unsaved != null && ending.newest == unsaved) {
+      _rememberRemotelyRevokedToken(unsaved);
+    }
+    final ended = ending.newest;
+    final Future<void>? running;
+    try {
+      running = _ref
+          .read(openWebUiSessionRenewerProvider)
+          .runningFor(accountId);
+    } catch (_) {
+      return;
+    }
+    if (ended == null || running == null) return;
+    final signedOut = (_sessionsSignedOut[this] ??= {})[accountId] ??= [];
+    signedOut.add(ended);
+    if (signedOut.length > _signedOutKept) signedOut.removeAt(0);
+    running.whenComplete(() => signedOut.remove(ended)).ignore();
+  }
+
+  /// The wipe's [_takeUpUnsavedRenewal]. The wipe's steps, in order:
+  /// 1. the session's token: [client]'s, else storage's;
+  /// 2. this take-up, in memory only, so nothing before it can fail;
+  /// 3. the fence write; when it fails, recovery runs 5 and 6;
+  /// 4. [client] ends the session only when it holds its newest token
+  ///    ([_wipeEndsWithClient]);
+  /// 5. the local clear, which may throw or yield to a newer sign-in;
+  /// 6. otherwise the session's newest token ends it (`tellServerOnce`):
+  ///    after 5 and, for a 0.14.2 session, whatever 3 or 5 did (the
+  ///    wipe's `finally`). A token from before 0.14.2 is sent only after a
+  ///    clear that finished: such a server can reissue it to a newer sign-in.
+  /// A renewal answered before 2 is taken up here; one answered after 2
+  /// ends its session itself ([_sessionsSignedOut]). A refused or failed
+  /// request in 4 or 6 leaves the session to expire: nothing is retried.
+  /// Its account is [client]'s, else [accountId], the one in use as the
+  /// wipe began: read then, never again after a wait.
+  void _takeUpWipedRenewal(
+    _EndingSession ending,
+    ApiService? client,
+    String? accountId,
+  ) => _takeUpUnsavedRenewal(ending, client?.serverConfig.id ?? accountId);
+
+  /// Whether the wipe's [client] ends the session with [token], which it
+  /// held as the wipe began: only while that is the session's newest token.
+  bool _wipeEndsWithClient(
+    _EndingSession ending,
+    ApiService? client,
+    String? token,
+  ) =>
+      client != null &&
+      token != null &&
+      token.isNotEmpty &&
+      ending.newest == token;
 
   /// [AuthStateManager.renewBrowserSessionIfExpiring]'s work. Every read
   /// it waits on is followed by a check that nothing began meanwhile.

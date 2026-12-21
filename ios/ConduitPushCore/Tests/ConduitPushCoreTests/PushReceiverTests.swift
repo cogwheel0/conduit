@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 
 @testable import ConduitPushCore
@@ -345,6 +346,260 @@ final class PushReceiverTests: XCTestCase {
     // Signed out in the app while the extension held the content.
     try keys.delete(sid: vector.sid)
     XCTAssertFalse(receiver.isStillSubscribed(delivered))
+  }
+
+  func testContentLeftForATimeoutIsWithdrawnOnceItsSubscriptionIsGone() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    var handed: [String] = []
+    expiry.handOver(through: receiver) { handed.append($0) }
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+    expiry.handOver(through: receiver) { handed.append($0) }
+
+    // Signed out in the app before the extension's time ran out.
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    expiry.handOver(through: receiver) { handed.append($0) }
+    XCTAssertEqual(handed, ["generic", "decrypted", "nothing"])
+  }
+
+  // The app marks a subscription removed under the ledger's lock before it
+  // deletes its key and clears the account's notifications; the extension
+  // hands content to iOS only under that lock, after checking both.
+  func testAPushIsNotPublishedWhileItsRemovalIsMarked() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    // The key could not be deleted: the mark still holds.
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
+
+    var handed = false
+    XCTAssertFalse(receiver.publish(delivered) { handed = true })
+    XCTAssertFalse(handed)
+  }
+
+  func testAnotherSubscriptionsRemovalLeavesAPushShown() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let other = try keys.create(scope: "owui:acct-other")
+    try ledger.removeSubscription(sid: other.sid, from: keys)
+
+    var handed = false
+    XCTAssertTrue(receiver.publish(delivered) { handed = true })
+    XCTAssertTrue(handed)
+  }
+
+  func testASignInAfterASignOutShowsTheAccountsPushesAgain() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let old = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    XCTAssertFalse(receiver.publish(old) {})
+
+    // Signed in again: a new subscription for the same account.
+    let fresh = try keys.create(scope: vector.scope)
+    var handed = false
+    XCTAssertTrue(receiver.publish(try push(to: fresh)) { handed = true })
+    XCTAssertTrue(handed)
+    XCTAssertFalse(receiver.publish(old) {})
+  }
+
+  // A subscription replaced by a newer one of the same account (a new
+  // endpoint, a setup again) is removed after the new one is made, and a
+  // newer spare is removed while an older one stays in use: only the one
+  // removed stops showing.
+  func testRemovingOneSubscriptionOfAnAccountLeavesItsOthersShown() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let older = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let newer = try keys.create(scope: vector.scope)
+    let newerPush = try push(to: newer)
+
+    try ledger.removeSubscription(sid: newer.sid, from: keys)
+    XCTAssertTrue(receiver.publish(older) {})
+    XCTAssertFalse(receiver.publish(newerPush) {})
+
+    // The replacement's clock reads earlier than the one it replaces (a
+    // clock set back, or the same millisecond): only its id counts.
+    let replacement = try keys.create(scope: vector.scope, now: Date(timeIntervalSince1970: -1))
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    XCTAssertTrue(receiver.publish(try push(to: replacement)) {})
+    XCTAssertFalse(receiver.publish(older) {})
+  }
+
+  // A key whose deletion failed stays marked; the app's list of
+  // subscriptions leaves it out, so setup makes a new one instead of
+  // reusing it, and tries the deletion again.
+  func testASubscriptionWhoseDeletionFailedIsNotOfferedAgain() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+
+    storage.failsDeletes = false
+    let fresh = try keys.create(scope: vector.scope)
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [fresh.sid])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+  }
+
+  // A removal list that can't be read may hold any subscription now on the
+  // device: none of them is offered to setup, and the app deletes them and
+  // writes the list again, keeping a mark for each key it could not delete.
+  // Setup then makes new subscriptions, whose pushes show.
+  func testAnUnreadableRemovalListIsRepairedWithoutOfferingWhatItMayMark() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let old = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try corruptRemovals()
+
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+    let fresh = try keys.create(scope: vector.scope)
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [fresh.sid])
+    XCTAssertTrue(receiver.publish(try push(to: fresh)) {})
+    XCTAssertFalse(receiver.publish(old) {})
+  }
+
+  func testAnUnreadableRemovalListKeepsAMarkForAKeyThatCouldNotBeDeleted() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let marked = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsDeletes = true
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: vector.sid, from: keys))
+    let other = try keys.create(scope: "owui:acct-other")
+
+    // Corrupted, then another removal writes the list: it must not forget
+    // the mark of a key still there.
+    try corruptRemovals()
+    XCTAssertThrowsError(try ledger.removeSubscription(sid: other.sid, from: keys))
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
+    XCTAssertFalse(receiver.publish(marked) {})
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+
+    // Once the keys can go, they do, and the list forgets them.
+    storage.failsDeletes = false
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNil(try keys.record(sid: vector.sid))
+    XCTAssertNil(try keys.record(sid: other.sid))
+  }
+
+  // Without the lock the marks can't be trusted: none is offered.
+  func testNoSubscriptionIsOfferedWithoutTheLedgersLock() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let directory = try temporaryDirectory()
+    try FileManager.default.removeItem(at: directory)
+    try Data().write(to: directory)
+    let ledger = PushLedger(directory: directory)
+
+    XCTAssertEqual(try ledger.liveSubscriptions(from: keys).map(\.sid), [])
+    XCTAssertNotNil(try keys.record(sid: vector.sid))
+  }
+
+  // A push not handed over because its subscription couldn't be confirmed
+  // keeps nothing it claimed for itself: once storage reads again, the same
+  // push alerts, and a claim another delivery holds stays.
+  func testAPushThatCouldNotBeConfirmedGivesBackItsOwnClaim() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let first = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsReads = true
+    XCTAssertEqual(receiver.publication(first) {}, .unconfirmed)
+    storage.failsReads = false
+
+    let again = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(receiver.publication(again) {}, .handedOver)
+    let repeated = try repeated(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsReads = true
+    XCTAssertEqual(receiver.publication(repeated) {}, .unconfirmed)
+    storage.failsReads = false
+    XCTAssertNoThrow(try self.repeated(receiver.receive(userInfo: userInfo(vector))))
+  }
+
+  private func corruptRemovals() throws {
+    try Data("not json".utf8).write(to: directory.appendingPathComponent("removed-subscriptions.json"))
+  }
+
+  // iOS ends the extension soon after its time runs out: content waits only
+  // briefly for the lock, and goes withdrawn without it.
+  func testATimeoutHandsOverTheWithdrawnContentWhenTheLockIsBusy() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+
+    let lockPath = directory.appendingPathComponent("ledger.json.lock").path
+    let holder = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    XCTAssertGreaterThanOrEqual(holder, 0)
+    defer { close(holder) }
+    XCTAssertEqual(flock(holder, LOCK_EX), 0)
+
+    var handed: [String] = []
+    expiry.handOver(through: receiver, waitingAtMost: 0.05) { handed.append($0) }
+    XCTAssertEqual(handed, ["nothing"])
+
+    flock(holder, LOCK_UN)
+    expiry.handOver(through: receiver, waitingAtMost: 0.05) { handed.append($0) }
+    XCTAssertEqual(handed, ["nothing", "decrypted"])
+  }
+
+  // Whatever can't be read between the decryption and the hand-over, the
+  // decrypted content is not shown: the subscription can't be confirmed.
+  func testDecryptedContentIsNotHandedOverWhenItsSubscriptionCannotBeConfirmed() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    let unconfirmable: [(String, (PushLedger, URL) throws -> Void)] = [
+      ("the Keychain can't be read", { _, _ in self.storage.failsReads = true }),
+      ("the removal marks can't be read", { _, directory in
+        try Data("not json".utf8).write(
+          to: directory.appendingPathComponent("removed-subscriptions.json"))
+      }),
+      ("the ledger's lock can't be taken", { _, directory in
+        try FileManager.default.removeItem(at: directory)
+        try Data().write(to: directory)
+      }),
+    ]
+    for (name, breakIt) in unconfirmable {
+      storage.failsReads = false
+      let directory = try temporaryDirectory()
+      let ledger = PushLedger(directory: directory)
+      let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+      try subscribe(vector)
+      let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+      try breakIt(ledger, directory)
+
+      var handed = false
+      XCTAssertFalse(receiver.publish(delivered) { handed = true }, name)
+      XCTAssertFalse(handed, name)
+      let expiry = PushExpiryContent("generic")
+      expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+      var expired: [String] = []
+      expiry.handOver(through: receiver) { expired.append($0) }
+      XCTAssertEqual(expired, ["nothing"], name)
+    }
+    storage.failsReads = false
+
+    // The timeout with no receiver to confirm it.
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+    var expired: [String] = []
+    expiry.handOver(through: nil) { expired.append($0) }
+    XCTAssertEqual(expired, ["nothing"])
+  }
+
+  /// A reply push to `record`, decrypted.
+  private func push(to record: PushKeyRecord) throws -> PushDelivery {
+    let plaintext = #"{"v":1,"k":"reply","dk":"chat:c9:\#(record.sid)","t":"Back again"}"#
+    let body = try TestWebPush.encrypt(Data(plaintext.utf8), to: record)
+    return try delivery(
+      receiver.receive(
+        userInfo: ["cp": ["v": 1, "s": record.sid, "d": body.base64URLEncodedString()]]))
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {

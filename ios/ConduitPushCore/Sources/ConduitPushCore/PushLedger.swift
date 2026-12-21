@@ -90,6 +90,11 @@ public final class PushLedger {
   }
 
   private let file: PushLockedJSONFile<[String: Entry]>
+  /// The subscriptions (by sid) the app removed whose key is still there,
+  /// with when (Unix milliseconds). Changed and read only under `file`'s
+  /// lock, which is the barrier between the app's sign-out and the
+  /// extension's hand-over.
+  private let removed: PushLockedJSONFile<[String: Int64]>
   private let now: () -> Date
 
   public init(directory: URL, now: @escaping () -> Date = Date.init) {
@@ -97,7 +102,86 @@ public final class PushLedger {
       url: directory.appendingPathComponent("ledger.json"),
       emptyValue: [:]
     )
+    removed = PushLockedJSONFile(
+      url: directory.appendingPathComponent("removed-subscriptions.json"),
+      emptyValue: [:]
+    )
     self.now = now
+  }
+
+  /// Removes subscription `sid`, as a sign-out or push turned off does.
+  /// Marked first, under the lock the extension hands content over in: from
+  /// here no push of it is shown, even one already decrypted. The mark stays
+  /// only while the key does (its deletion failed); a removed key is enough.
+  /// Without the lock the key still goes, unmarked.
+  public func removeSubscription(sid: String, from keys: PushKeyStore) throws {
+    do {
+      try file.withLock {
+        var marks = try marksLocked(keys)
+        marks[sid] = nowMillis()
+        try removed.replace(with: marks)
+        try keys.delete(sid: sid)
+        if let live = try? Set(keys.sids()) {
+          try? removed.replace(with: marks.filter { live.contains($0.key) })
+        }
+      }
+    } catch {
+      try keys.delete(sid: sid)
+    }
+  }
+
+  /// The subscriptions setup may use: every one in `keys` but those marked
+  /// removed, whose deletion is tried again here. A marked one is never
+  /// offered again, so it can't become the one in use while its pushes stay
+  /// unshown. Without the lock, or without a list it can read or repair,
+  /// none is offered.
+  public func liveSubscriptions(from keys: PushKeyStore) throws -> [PushKeyRecord] {
+    let marked: Set<String>
+    do {
+      marked = try file.withLock {
+        var marks = try marksLocked(keys)
+        for sid in marks.keys where (try? keys.delete(sid: sid)) != nil {
+          marks[sid] = nil
+        }
+        try removed.replace(with: marks)
+        return Set(marks.keys)
+      }
+    } catch {
+      return []
+    }
+    return try keys.all().filter { !marked.contains($0.sid) }
+  }
+
+  /// The marks, under the lock. A list that is there but can't be read may
+  /// have marked any subscription on the device: each one is deleted, and
+  /// the list is written again with a mark for every key still there. Throws
+  /// when the keys can't be listed, leaving the list as it is.
+  private func marksLocked(_ keys: PushKeyStore) throws -> [String: Int64] {
+    if let marks = try? removed.readIfReadable() { return marks }
+    let stamp = nowMillis()
+    var marks: [String: Int64] = [:]
+    for sid in try keys.sids() where (try? keys.delete(sid: sid)) == nil {
+      marks[sid] = stamp
+    }
+    try removed.replace(with: marks)
+    return marks
+  }
+
+  private func nowMillis() -> Int64 {
+    Int64((now().timeIntervalSince1970 * 1000).rounded())
+  }
+
+  /// Runs `body` under the lock with whether subscription `sid` was marked
+  /// removed. Throws when the lock can't be taken or the marks can't be
+  /// read: nothing then says the subscription is still there.
+  func whileRemovalsHeld<Result>(
+    waitingAtMost wait: TimeInterval? = nil,
+    _ body: (_ wasRemoved: (_ sid: String) -> Bool) throws -> Result
+  ) throws -> Result {
+    try file.withLock(waitingAtMost: wait) {
+      let marks = try removed.readIfReadable()
+      return try body { marks[$0] != nil }
+    }
   }
 
   /// Claims `key` for a reminder the app schedules under
@@ -161,25 +245,49 @@ public final class PushLedger {
   /// Claims `key` for a push. A push may replace a notification the app
   /// posted itself, once.
   public func claimForPush(_ key: String) throws -> PushClaim {
+    try claimForPushStamped(key).claim
+  }
+
+  /// [claimForPush], with the time a new claim was made under, so the push
+  /// can give back that claim alone ([releasePushClaim]).
+  func claimForPushStamped(_ key: String) throws -> (claim: PushClaim, claimedAt: Double?) {
     try mutate { entries, timestamp in
       guard var existing = entries[key] else {
         entries[key] = Entry(claimedAt: timestamp, localNotificationId: nil)
-        return .claimed
+        return (.claimed, timestamp)
       }
-      guard let localId = existing.localNotificationId, !existing.pushDelivered else {
-        return .duplicate
-      }
-      // A reminder still to alert keeps the claim: one due within the lead
-      // alerts itself, and a take-over is recorded by `takeOver` once the
-      // push was handed to iOS.
-      if let alertsAt = existing.alertsAt, alertsAt > timestamp {
-        return alertsAt > timestamp + Self.takeOverLead
-          ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
-      }
-      // The id stays, so the app's second claim can find out its copy lost.
-      existing.pushDelivered = true
-      entries[key] = existing
-      return .replacesLocal(localId)
+      return (Self.claimExisting(&existing, key, &entries, timestamp), nil)
+    }
+  }
+
+  private static func claimExisting(
+    _ existing: inout Entry, _ key: String, _ entries: inout [String: Entry], _ timestamp: Double
+  ) -> PushClaim {
+    guard let localId = existing.localNotificationId, !existing.pushDelivered else {
+      return .duplicate
+    }
+    // A reminder still to alert keeps the claim: one due within the lead
+    // alerts itself, and a take-over is recorded by `takeOver` once the
+    // push was handed to iOS.
+    if let alertsAt = existing.alertsAt, alertsAt > timestamp {
+      return alertsAt > timestamp + takeOverLead
+        ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
+    }
+    // The id stays, so the app's second claim can find out its copy lost.
+    existing.pushDelivered = true
+    entries[key] = existing
+    return .replacesLocal(localId)
+  }
+
+  /// Gives back the claim a push made at `claimedAt` and never showed, so a
+  /// repeat of it alerts. A claim made at another time, or one the app
+  /// holds, stays.
+  func releasePushClaim(_ key: String, claimedAt: Double, waitingAtMost wait: TimeInterval?) throws {
+    try mutate(waitingAtMost: wait) { entries, _ in
+      guard let existing = entries[key], existing.localNotificationId == nil,
+        !existing.pushDelivered, existing.claimedAt == claimedAt
+      else { return }
+      entries[key] = nil
     }
   }
 
@@ -201,9 +309,9 @@ public final class PushLedger {
   }
 
   private func mutate<Result>(
-    _ body: (inout [String: Entry], Double) -> Result
+    waitingAtMost wait: TimeInterval? = nil, _ body: (inout [String: Entry], Double) -> Result
   ) throws -> Result {
-    try file.update { entries in
+    try file.update(waitingAtMost: wait) { entries in
       // Read under the lock: a reminder may alert while another process holds it.
       let timestamp = now().timeIntervalSince1970
       entries = entries.filter { $0.value.claimedAt >= timestamp - Self.retention(of: $0.key) }

@@ -24,6 +24,9 @@ final class HermesDashboardResponse {
   }
 }
 
+/// How long a dashboard answer's body may take to come in whole.
+const Duration kHermesDashboardBodyDeadline = Duration(seconds: 30);
+
 extension _HermesDesktopRawRest on HermesDesktopApiService {
   /// [method] [path] with the dashboard's own authentication, answering any
   /// status instead of throwing. Sign-in problems still throw, as they do for
@@ -109,21 +112,30 @@ extension _HermesDesktopRawRest on HermesDesktopApiService {
     );
   }
 
-  /// [body], up to [kMaxHermesDesktopFrameBytes]. Past that, [cancel] stops
-  /// the download.
+  /// [body], up to [kMaxHermesDesktopFrameBytes], read within
+  /// [kHermesDashboardBodyDeadline]: push setup reads it under its
+  /// connection's lock. Past either, [cancel] stops the download.
   Future<List<int>> _readDashboardBody(
     ResponseBody? body,
     CancelToken cancel,
   ) async {
     if (body == null) return const <int>[];
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in body.stream) {
-      if (bytes.length + chunk.length > kMaxHermesDesktopFrameBytes) {
-        cancel.cancel('The Hermes dashboard answer is too large.');
-        throw const HermesResponseTooLargeException();
+    final deadline = Timer(
+      kHermesDashboardBodyDeadline,
+      () => cancel.cancel('The Hermes dashboard answer took too long.'),
+    );
+    try {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in body.stream) {
+        if (bytes.length + chunk.length > kMaxHermesDesktopFrameBytes) {
+          cancel.cancel('The Hermes dashboard answer is too large.');
+          throw const HermesResponseTooLargeException();
+        }
+        bytes.add(chunk);
       }
-      bytes.add(chunk);
+      return bytes.takeBytes();
+    } finally {
+      deadline.cancel();
     }
-    return bytes.takeBytes();
   }
 }
