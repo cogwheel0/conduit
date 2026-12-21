@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-64c829384e44"
+public let protocolVersion = "wire-d6e1745e73cd"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -49243,6 +49243,11 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case signInTooOld
   /// `auth.pendingApproval`
   case pendingApproval
+  /// An administrator archived the account (Open WebUI 0.14.1 and later): it
+  /// cannot sign in until it is restored.
+  ///
+  /// `auth.accountArchived`
+  case accountArchived
   /// `auth.apiKeyNotSupported`
   case apiKeyNotSupported
   /// `auth.apiKeyNoLongerSupported`
@@ -49301,6 +49306,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "auth.signInDisabled": self = .signInDisabled
     case "auth.signInTooOld": self = .signInTooOld
     case "auth.pendingApproval": self = .pendingApproval
+    case "auth.accountArchived": self = .accountArchived
     case "auth.apiKeyNotSupported": self = .apiKeyNotSupported
     case "auth.apiKeyNoLongerSupported": self = .apiKeyNoLongerSupported
     case "auth.tokenTooShort": self = .tokenTooShort
@@ -49344,6 +49350,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .signInDisabled: return "auth.signInDisabled"
     case .signInTooOld: return "auth.signInTooOld"
     case .pendingApproval: return "auth.pendingApproval"
+    case .accountArchived: return "auth.accountArchived"
     case .apiKeyNotSupported: return "auth.apiKeyNotSupported"
     case .apiKeyNoLongerSupported: return "auth.apiKeyNoLongerSupported"
     case .tokenTooShort: return "auth.tokenTooShort"

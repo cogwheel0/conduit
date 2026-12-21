@@ -634,6 +634,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       SignInFailure.twoStepRequired => l10n.signInTwoStepVerificationRequired,
       SignInFailure.twoStepSessionRejected => l10n.twoStepExpired,
       SignInFailure.accountPendingApproval => l10n.signInAccountPendingApproval,
+      // Its own words come with the phone's change (docs/parity/flutter.md).
+      SignInFailure.accountArchived => l10n.invalidCredentials,
       SignInFailure.apiKeyNotSupported => l10n.apiKeyNotSupported,
       SignInFailure.apiKeyNoLongerSupported => l10n.apiKeyNoLongerSupported,
       SignInFailure.ldapNotEnabled => l10n.ldapNotEnabled,
