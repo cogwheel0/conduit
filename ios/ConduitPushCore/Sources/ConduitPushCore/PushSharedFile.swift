@@ -58,6 +58,16 @@ final class PushLockedJSONFile<Value: Codable> {
 
   /// Runs `body` on the current value under the lock and writes the result.
   func update<Result>(_ body: (inout Value) throws -> Result) throws -> Result {
+    try withLock {
+      var value = read()
+      let result = try body(&value)
+      try write(value)
+      return result
+    }
+  }
+
+  /// Runs `body` holding the lock, without reading or writing the value.
+  func withLock<Result>(_ body: () throws -> Result) throws -> Result {
     let directory = url.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lockPath = url.path + ".lock"
@@ -68,11 +78,7 @@ final class PushLockedJSONFile<Value: Codable> {
       guard errno == EINTR else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
     defer { flock(descriptor, LOCK_UN) }
-
-    var value = read()
-    let result = try body(&value)
-    try write(value)
-    return result
+    return try body()
   }
 
   /// Replaces the value under the lock.

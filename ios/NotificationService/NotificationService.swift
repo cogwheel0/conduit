@@ -65,9 +65,15 @@ final class NotificationService: UNNotificationServiceExtension {
     // Signed out in the app since the push was read: its content stays unshown.
     let signedOut = { (delivery: PushDelivery) -> Bool in
       guard !receiver.isStillSubscribed(delivery) else { return false }
-      Self.log.notice("Push's subscription is gone, drop: \(filtering, privacy: .public)")
-      self.finish(with: withdrawn)
+      self.withdraw(withdrawn, filtering: filtering)
       return true
+    }
+    // Hands `content` over under the ledger's lock, unless the app signed
+    // the account out (PushReceiver.publish).
+    let publish = { (delivery: PushDelivery, content: UNNotificationContent) in
+      if !receiver.publish(delivery, { self.finish(with: content) }) {
+        self.withdraw(withdrawn, filtering: filtering)
+      }
     }
     switch receiver.receive(userInfo: original.userInfo) {
     case .deliver(let delivery):
@@ -87,18 +93,18 @@ final class NotificationService: UNNotificationServiceExtension {
           receiver.recordTakeOver(delivery)
           run(steps.dropFirst())
         case .publish:
-          if signedOut(delivery) { return }
-          finish(with: shown)
+          publish(delivery, shown)
         }
       }
       run(delivery.publishSteps[...])
     case .duplicate(let delivery):
       if signedOut(delivery) { return }
       Self.log.notice("Push repeats one already shown, drop: \(filtering, privacy: .public)")
-      finish(
-        with: filtering
-          ? UNNotificationContent()
-          : Self.repeated(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+      if filtering {
+        finish(with: UNNotificationContent())
+      } else {
+        publish(delivery, Self.repeated(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+      }
     case .reject(let reason, let scope):
       let drop = reason.mayDrop && filtering
       Self.log.notice(
@@ -110,8 +116,12 @@ final class NotificationService: UNNotificationServiceExtension {
 
   override func serviceExtensionTimeWillExpire() {
     let (attempt, receiver) = lock.withLock { (bestAttempt, self.receiver) }
-    guard let attempt else { return }
-    finish(with: attempt.current { receiver?.isStillSubscribed($0) ?? true })
+    attempt?.handOver(through: receiver) { finish(with: $0) }
+  }
+
+  private func withdraw(_ withdrawn: UNNotificationContent, filtering: Bool) {
+    Self.log.notice("Push's subscription is gone, drop: \(filtering, privacy: .public)")
+    finish(with: withdrawn)
   }
 
   /// Removes the app's notification `localId`, pending or delivered: the

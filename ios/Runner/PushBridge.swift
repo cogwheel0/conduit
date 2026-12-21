@@ -200,7 +200,11 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
   }
 
   func createSubscription(scope: String) throws -> PlatformPushSubscription {
-    Self.platformSubscription(try keys.create(scope: scope))
+    guard let directory = directory() else {
+      return Self.platformSubscription(try keys.create(scope: scope))
+    }
+    return Self.platformSubscription(
+      try PushLedger(directory: directory).createSubscription(scope: scope, in: keys))
   }
 
   func listSubscriptions() throws -> [PlatformPushSubscription] {
@@ -211,8 +215,15 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     try keys.setEndpoint(sid: sid, endpoint: endpoint, transport: Self.transportName(transport))
   }
 
+  /// Marked removed before the key goes and before Dart clears the
+  /// account's notifications, so the extension shows none of its pushes
+  /// after (PushLedger.removeSubscription).
   func deleteSubscription(sid: String) throws {
-    try keys.delete(sid: sid)
+    if let directory = directory() {
+      try PushLedger(directory: directory).removeSubscription(sid: sid, from: keys)
+    } else {
+      try keys.delete(sid: sid)
+    }
     _ = try configStore()?.takeVerifiedNonces(sid: sid)
   }
 

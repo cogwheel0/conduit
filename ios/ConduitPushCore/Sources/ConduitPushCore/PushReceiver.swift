@@ -202,6 +202,33 @@ public final class PushReceiver {
     }
   }
 
+  /// Hands `delivery`'s content to iOS through `handOver`, unless its
+  /// subscription was removed. Checked and handed over under the ledger's
+  /// lock, which the app's sign-out takes to mark the removal before it
+  /// clears the account's notifications: content handed over here is
+  /// already with iOS when that clearing starts. False when not handed over.
+  public func publish(_ delivery: PushDelivery, _ handOver: () -> Void) -> Bool {
+    func check(_ wasRemoved: (String, Int64) -> Bool) -> Bool {
+      let record: PushKeyRecord?
+      do {
+        record = try keys.record(sid: delivery.sid)
+      } catch {
+        // Unreadable is not removed: the Keychain was just read.
+        handOver()
+        return true
+      }
+      guard let record, !wasRemoved(record.scope, record.createdAtMillis) else { return false }
+      handOver()
+      return true
+    }
+    do {
+      return try ledger.whileRemovalsHeld { check($0) }
+    } catch {
+      // No lock to take: the Keychain alone says.
+      return check { _, _ in false }
+    }
+  }
+
   /// Records `delivery`'s take-over of the app's pending reminder, once its
   /// content was handed to iOS: an extension stopped before that leaves the
   /// reminder owning its start.
@@ -246,12 +273,18 @@ public final class PushExpiryContent<Content> {
     decrypted = (delivery, withdrawn)
   }
 
-  /// What to hand to iOS now.
-  public func current(isStillSubscribed: (PushDelivery) -> Bool) -> Content {
+  /// Hands the content to `handOver` now, through `receiver` when it was
+  /// decrypted ([PushReceiver.publish]).
+  public func handOver(through receiver: PushReceiver?, _ handOver: (Content) -> Void) {
     lock.lock()
     let (content, decrypted) = (self.content, self.decrypted)
     lock.unlock()
-    guard let decrypted, !isStillSubscribed(decrypted.delivery) else { return content }
-    return decrypted.withdrawn
+    guard let decrypted, let receiver else {
+      handOver(content)
+      return
+    }
+    if !receiver.publish(decrypted.delivery, { handOver(content) }) {
+      handOver(decrypted.withdrawn)
+    }
   }
 }

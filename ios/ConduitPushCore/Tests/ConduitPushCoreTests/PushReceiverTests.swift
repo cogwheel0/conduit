@@ -352,13 +352,74 @@ final class PushReceiverTests: XCTestCase {
     try subscribe(vector)
     let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
     let expiry = PushExpiryContent("generic")
-    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "generic")
+    var handed: [String] = []
+    expiry.handOver(through: receiver) { handed.append($0) }
     expiry.set("decrypted", from: delivered, withdrawn: "nothing")
-    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "decrypted")
+    expiry.handOver(through: receiver) { handed.append($0) }
 
     // Signed out in the app before the extension's time ran out.
-    try keys.delete(sid: vector.sid)
-    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "nothing")
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    expiry.handOver(through: receiver) { handed.append($0) }
+    XCTAssertEqual(handed, ["generic", "decrypted", "nothing"])
+  }
+
+  // The app marks a sign-out under the ledger's lock before it removes the
+  // key and clears the account's notifications; the extension hands content
+  // to iOS only under that lock, after checking the mark.
+  func testAPushIsNotPublishedOnceItsAccountIsMarkedSignedOut() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    let record = try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try ledger.markRemoved(scope: vector.scope, createdAtMillis: record.createdAtMillis)
+
+    var handed = false
+    XCTAssertFalse(receiver.publish(delivered) { handed = true })
+    XCTAssertFalse(handed)
+  }
+
+  func testAnotherAccountsSignOutLeavesAPushShown() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try ledger.markRemoved(scope: vector.scope + "-other", createdAtMillis: Int64.max)
+
+    var handed = false
+    XCTAssertTrue(receiver.publish(delivered) { handed = true })
+    XCTAssertTrue(handed)
+  }
+
+  func testASignInAfterASignOutShowsTheAccountsPushesAgain() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let old = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    XCTAssertFalse(receiver.publish(old) {})
+
+    // Signed in again: a new subscription for the same account.
+    let fresh = try ledger.createSubscription(scope: vector.scope, in: keys)
+    let body = try TestWebPush.encrypt(
+      Data(#"{"v":1,"k":"reply","dk":"chat:c9:m9","t":"Back again"}"#.utf8), to: fresh)
+    let outcome = receiver.receive(
+      userInfo: ["cp": ["v": 1, "s": fresh.sid, "d": body.base64URLEncodedString()]])
+    var handed = false
+    XCTAssertTrue(receiver.publish(try delivery(outcome)) { handed = true })
+    XCTAssertTrue(handed)
+    XCTAssertFalse(receiver.publish(old) {})
+  }
+
+  // A subscription replaced by a newer one of the same account (a new
+  // endpoint, a setup again) is removed after the new one is made: its mark
+  // covers it, not the newer one.
+  func testRemovingAnOlderSubscriptionLeavesTheNewerOneShown() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let fresh = try ledger.createSubscription(scope: vector.scope, in: keys)
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    let body = try TestWebPush.encrypt(
+      Data(#"{"v":1,"k":"reply","dk":"chat:c9:m9","t":"Still here"}"#.utf8), to: fresh)
+    let outcome = receiver.receive(
+      userInfo: ["cp": ["v": 1, "s": fresh.sid, "d": body.base64URLEncodedString()]])
+    XCTAssertTrue(receiver.publish(try delivery(outcome)) {})
   }
 
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {
