@@ -11,7 +11,14 @@
     {"name":"multiple providers prefer password", "config":{"oauth":{"providers":{"google":"North","oidc":"South"}}}, "webView":true, "browser":true, "modes":["credentials","sso","token"], "route":"webView", "initial":"credentials"},
     {"name":"multiple providers without password", "config":{"enable_login_form":false,"enable_ldap":true,"oauth":{"providers":{"microsoft":"West","oidc":"East"}}}, "webView":true, "modes":["sso","ldap","token"], "route":"webView", "initial":"ldap"},
     {"name":"saved browser wins", "config":{}, "browser":true, "configured":true, "modes":["credentials","sso","token"], "route":"browser", "initial":"sso"},
-    {"name":"saved browser unavailable on host", "config":{}, "configured":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"}
+    {"name":"saved browser unavailable on host", "config":{}, "configured":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"Open WebUI 0.14.2 and later take no pasted token", "config":{"version":"0.14.2"}, "webView":true, "modes":["credentials"], "route":"unavailable", "initial":"credentials", "tokenRetired":true},
+    {"name":"Open WebUI 0.14.1 still takes a pasted token", "config":{"version":"0.14.1"}, "webView":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"a trusted header on 0.14.3 signs in through the server's page, first", "config":{"version":"0.14.3", "features":{"auth_trusted_header":true}}, "webView":true, "modes":["credentials","sso"], "route":"webView", "initial":"sso", "tokenRetired":true},
+    {"name":"a trusted header on 0.14.1 is as before", "config":{"version":"0.14.1", "features":{"auth_trusted_header":true}}, "webView":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"a trusted header on 0.14.3 with no web view", "config":{"version":"0.14.3", "features":{"auth_trusted_header":true}}, "modes":["credentials"], "route":"unavailable", "initial":"credentials", "tokenRetired":true},
+    {"name":"Open WebUI 0.14.2 and later, SSO only with two providers: SSO, first", "config":{"version":"0.14.3", "enable_login_form":false, "oauth":{"providers":{"oidc":"Rig SSO", "google":"Google"}}}, "webView":true, "modes":["sso"], "route":"webView", "initial":"sso", "tokenRetired":true},
+    {"name":"Open WebUI 0.14.2 and later, no method this device can show", "config":{"version":"0.14.3", "enable_login_form":false, "oauth":{"providers":{"oidc":"Rig SSO"}}}, "modes":[], "route":"unavailable", "initial":"credentials", "tokenRetired":true}
   ],
   "discovery": [
     {"health":"healthy","step":"verifyConfig"},

@@ -38,6 +38,15 @@ abstract final class OpenWebUiServerVersions {
       ) ==
       false;
 
+  /// Whether the server at [serverUrl] said 0.14.2 or later: its web
+  /// sign-ins go through its own page. False when it has said nothing.
+  static bool withSessions(String serverUrl) =>
+      ServerVersionCompat.knownAtLeast(
+        _byAddress[_key(serverUrl)]?.version,
+        ServerVersionCompat.nativeSessionsVersion,
+      ) ==
+      true;
+
   static String _key(String serverUrl) {
     final trimmed = serverUrl.trim();
     final uri = Uri.tryParse(trimmed);

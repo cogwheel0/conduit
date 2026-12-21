@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
+import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/server_config.dart';
 
 /// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
@@ -232,6 +233,40 @@ int? _ipv4Number(String part) {
   // Longer than any address holds: not one.
   if (!valid.hasMatch(digits) || digits.length > 12) return null;
   return int.parse(digits, radix: radix);
+}
+
+/// Every cookie Open WebUI itself sets in a browser (0.14.2 and 0.14.3:
+/// `utils/sessions.py`, `utils/auth.py`, `utils/oauth.py`, `routers/mfa.py`,
+/// and its session middleware): never carried into a sign-in window.
+const Set<String> openWebUiOwnCookieNames = {
+  'token',
+  'refresh_token',
+  'mfa_challenge',
+  'oauth_session_id',
+  'oauth_id_token',
+  'device_cookie',
+  'owui-session',
+  'oui-session',
+};
+
+/// The cookies a web sign-in's window starts with for [server]: those the
+/// account already sends it in its Cookie header (a sign-in proxy's
+/// session, captured when it was added), so the proxy's own page is not
+/// asked for again. Never Open WebUI's own ([openWebUiOwnCookieNames]), and
+/// only a well-formed name and value (RFC 6265 token and cookie-octets).
+/// The window sets them for [server]'s own address only, where the app's
+/// client already sends them.
+Map<String, String> webSignInProxyCookies(ServerConfig server) {
+  final name = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+  final value = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
+  return {
+    for (final MapEntry(key: n, value: v)
+        in cookiesFromHeaders(server.customHeaders).entries)
+      if (!openWebUiOwnCookieNames.contains(n) &&
+          name.hasMatch(n) &&
+          value.hasMatch(v))
+        n: v,
+  };
 }
 
 /// Why a web sign-in did not finish.

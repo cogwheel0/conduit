@@ -945,12 +945,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         return;
       }
 
-      // Check if user is already fully authenticated via trusted headers
-      // (e.g., oauth2-proxy with X-Forwarded-Email)
-      if (result.isFullyAuthenticated) {
+      // Signed in by a trusted header (oauth2-proxy with X-Forwarded-Email).
+      // From 0.14.2 the server's own page signs the app in, from sign-in.
+      if (result.isFullyAuthenticated && !backendConfig.hasAppSessions) {
         DebugLogger.log(
-          'User already authenticated via trusted headers, '
-          'skipping sign-in page',
+          'Signed in by a trusted header, skipping the sign-in page',
           scope: 'auth/connection',
         );
 

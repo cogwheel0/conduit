@@ -142,6 +142,7 @@ class BackendConfig {
     this.oauthProviders = const OAuthProviders(),
     this.enableLdap = false,
     this.enableLoginForm = true,
+    this.authTrustedHeader = false,
   });
 
   /// The Open WebUI server version string reported by `/api/config`
@@ -257,8 +258,21 @@ class BackendConfig {
   /// Whether the standard login form (email/password) is enabled.
   final bool enableLoginForm;
 
+  /// Whether a proxy in front of the server signs people in with a header
+  /// (`WEBUI_AUTH_TRUSTED_EMAIL_HEADER`).
+  final bool authTrustedHeader;
+
   /// Whether SSO (OAuth) login is available.
   bool get hasSsoEnabled => oauthProviders.hasAnyProvider;
+
+  /// Whether the server said 0.14.2 or later: an app keeps a session it
+  /// renews, and takes no pasted token. False when it said no version.
+  bool get hasAppSessions =>
+      ServerVersionCompat.knownAtLeast(
+        version,
+        ServerVersionCompat.nativeSessionsVersion,
+      ) ==
+      true;
 
   /// Whether the reported [version] is within the range this app supports.
   ///
@@ -300,6 +314,7 @@ class BackendConfig {
     OAuthProviders? oauthProviders,
     bool? enableLdap,
     bool? enableLoginForm,
+    bool? authTrustedHeader,
   }) {
     return BackendConfig(
       version: version ?? this.version,
@@ -340,6 +355,7 @@ class BackendConfig {
       oauthProviders: oauthProviders ?? this.oauthProviders,
       enableLdap: enableLdap ?? this.enableLdap,
       enableLoginForm: enableLoginForm ?? this.enableLoginForm,
+      authTrustedHeader: authTrustedHeader ?? this.authTrustedHeader,
     );
   }
 
@@ -397,6 +413,7 @@ class BackendConfig {
       'oauth': {'providers': oauthProviders.toJson()},
       'enable_ldap': enableLdap,
       'enable_login_form': enableLoginForm,
+      'auth_trusted_header': authTrustedHeader,
     };
   }
 
@@ -434,6 +451,7 @@ class BackendConfig {
     OAuthProviders oauthProviders = const OAuthProviders();
     bool enableLdap = false;
     bool enableLoginForm = true;
+    bool authTrustedHeader = false;
 
     final versionValue = json['version'];
     if (versionValue is String && versionValue.trim().isNotEmpty) {
@@ -574,6 +592,8 @@ class BackendConfig {
     if (ldapValue is bool) enableLdap = ldapValue;
     final loginFormValue = json['enable_login_form'];
     if (loginFormValue is bool) enableLoginForm = loginFormValue;
+    final trustedHeaderValue = json['auth_trusted_header'];
+    if (trustedHeaderValue is bool) authTrustedHeader = trustedHeaderValue;
 
     // Fallback to nested format for backwards compatibility
     final features = json['features'];
@@ -683,6 +703,8 @@ class BackendConfig {
       if (nestedLdap is bool) enableLdap = nestedLdap;
       final nestedLoginForm = features['enable_login_form'];
       if (nestedLoginForm is bool) enableLoginForm = nestedLoginForm;
+      final nestedTrustedHeader = features['auth_trusted_header'];
+      if (nestedTrustedHeader is bool) authTrustedHeader = nestedTrustedHeader;
     }
 
     if (nestedTtsEngine != null) {
@@ -726,6 +748,7 @@ class BackendConfig {
       oauthProviders: oauthProviders,
       enableLdap: enableLdap,
       enableLoginForm: enableLoginForm,
+      authTrustedHeader: authTrustedHeader,
     );
   }
 }

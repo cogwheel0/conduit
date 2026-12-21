@@ -1,0 +1,84 @@
+import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
+import 'package:conduit/features/auth/views/sso_auth_page.dart';
+import 'package:conduit/features/auth/views/sso_sign_in_route.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+/// The router builds a route again without its `extra` after a redirect;
+/// the SSO route keeps the page it opened with, and that page's sign-in.
+void main() {
+  const server = ServerConfig(
+    id: 'server-1',
+    name: 'Open WebUI',
+    url: 'https://open-webui.example',
+    isActive: true,
+  );
+
+  for (final (version, serverPage) in [('0.14.3', true), ('0.14.1', false)]) {
+    testWidgets('on $version the route keeps '
+        '${serverPage ? "the server's page" : 'the page that reads the token'}'
+        ' when built again without its server', (tester) async {
+      debugIsWebViewSupportedOverride = false;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      addTearDown(OpenWebUiServerVersions.debugReset);
+      OpenWebUiServerVersions.heard(server.url, version);
+      final extra = ValueNotifier<ServerConfig?>(server);
+      addTearDown(extra.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authStateManagerProvider.overrideWith(_SignedOut.new)],
+          // The app's own shell, as the router shows the route.
+          child: AdaptiveApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: GoRouter(
+              routes: [
+                GoRoute(
+                  path: '/',
+                  builder: (_, _) => ValueListenableBuilder<ServerConfig?>(
+                    valueListenable: extra,
+                    builder: (_, config, _) =>
+                        OpenWebUiSsoRoute(serverConfig: config),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final page = serverPage
+          ? find.byType(OpenWebUiWebSignInPage)
+          : find.byType(SsoAuthPage);
+      final state = tester.state(page);
+
+      extra.value = null;
+      await tester.pump();
+
+      expect(page, findsOneWidget);
+      expect(tester.state(page), same(state));
+      expect(
+        find.byType(serverPage ? SsoAuthPage : OpenWebUiWebSignInPage),
+        findsNothing,
+      );
+      if (!serverPage) {
+        expect(tester.widget<SsoAuthPage>(page).serverConfig, same(server));
+      }
+    });
+  }
+}
+
+class _SignedOut extends AuthStateManager {
+  @override
+  Future<AuthState> build() async =>
+      const AuthState(status: AuthStatus.unauthenticated);
+}
