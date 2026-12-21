@@ -56,6 +56,10 @@ class _OpenWebUiWebSignInPageState
   int _attempt = 0;
   TailscaleWebViewGate? _gate;
 
+  /// Whether this page's window is marked open
+  /// ([WebViewCookieHelper.openSignInWindow]).
+  bool _windowOpen = false;
+
   /// Read once: the page still ends its request while it is disposed.
   late final AuthStateManager _manager;
   late final AuthActions _actions;
@@ -73,6 +77,9 @@ class _OpenWebUiWebSignInPageState
 
   @override
   void dispose() {
+    // Its web view is gone: the wipes below may clear the store's mark.
+    if (_windowOpen) WebViewCookieHelper.closeSignInWindow();
+    _windowOpen = false;
     _leave();
     // The web view is gone now: nothing it fetches lands in the store any
     // more. What it wrote while the page animated away goes too, while this
@@ -154,24 +161,36 @@ class _OpenWebUiWebSignInPageState
         await gate.ready();
     if (!mounted || attempt != _attempt) return;
     if (!ready) return _fail(null);
-    // The sign-in proxy's session the account already holds, for the
-    // server's own address only: its page is not asked for a second time.
-    // Refused or expired, the proxy asks, as before.
-    await WebViewCookieHelper.setSessionCookies(
-      server.url,
-      webSignInProxyCookies(server),
-    );
-    if (!mounted || attempt != _attempt) return;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: server.id,
       );
-      if (!mounted || attempt != _attempt) {
-        _manager.cancelOpenWebUiWebSignIn(
-          callbackPrefix: started.callbackPrefix,
-        );
-        return;
+      void cancel() => _manager.cancelOpenWebUiWebSignIn(
+        callbackPrefix: started.callbackPrefix,
+      );
+      if (!mounted || attempt != _attempt) return cancel();
+      // Marked on disk before the window puts anything in the store, so an
+      // app that stops while it is open still purges it. Unmarked, it does
+      // not load.
+      if (!_windowOpen) {
+        final opened = await WebViewCookieHelper.openSignInWindow();
+        if (opened && !mounted) WebViewCookieHelper.closeSignInWindow();
+        _windowOpen = opened && mounted;
+        if (!opened) {
+          cancel();
+          if (mounted && attempt == _attempt) _fail(null);
+          return;
+        }
       }
+      if (!mounted || attempt != _attempt) return cancel();
+      // The sign-in proxy's session the account already holds, for the
+      // server's own address only: its page is not asked for a second time.
+      // Refused or expired, the proxy asks, as before.
+      await WebViewCookieHelper.setSessionCookies(
+        server.url,
+        webSignInProxyCookies(server),
+      );
+      if (!mounted || attempt != _attempt) return cancel();
       setState(() => _started = _ShownSignIn(started));
     } on OpenWebUiWebSignInException catch (error) {
       if (!mounted || attempt != _attempt) return;

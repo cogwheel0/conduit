@@ -63,10 +63,14 @@ final class PreferenceKeys {
   /// after a process death or incomplete secure-storage cleanup.
   static const String incompleteLogoutFence = 'incomplete_logout_fence_v1';
 
-  /// Set when a sign-in window's web view store could not be wiped: the
-  /// next auth web view, after a restart too, clears every web view's data
-  /// before it loads anything. Cleared when such a full clear succeeds.
-  static const String webViewFullClearOwed = 'webview_full_clear_owed_v1';
+  /// Set, with a checked write, before a sign-in window shows anything, and
+  /// when a sign-in window's wipe fails: the web views' store may hold what
+  /// such a window loaded. While it is set, the next auth web view, after a
+  /// restart too, clears every web view's data before it loads anything.
+  /// Cleared only by a wipe or full clear that worked once no sign-in window
+  /// is open. The key is the one the earlier "full clear owed" record used,
+  /// so an install with that record set purges once, as it owed.
+  static const String signInStoreInUse = 'webview_full_clear_owed_v1';
 
   /// Set when a user-requested full app-data clear failed part-way. Keeps
   /// surviving Direct profiles hidden and unusable across restarts until the

@@ -104,6 +104,41 @@ class WebViewCookieHelper {
   static bool ownsSignInStore(Object? owner) =>
       owner != null && identical(_signInStoreOwner, owner);
 
+  /// Sign-in windows open now ([openSignInWindow]); none, a clean-up that
+  /// worked clears the mark.
+  static int _openSignInWindows = 0;
+
+  /// Marks the store as holding a sign-in window's data before that window
+  /// shows anything, with a write the disk must confirm, in order with every
+  /// clean-up. False when it did not: the window must not load. Each true
+  /// is ended by one [closeSignInWindow], once the window's web view is gone.
+  static Future<bool> openSignInWindow() {
+    _openSignInWindows++;
+    return _serializeDataOperation(() async {
+      try {
+        await PreferencesStore.putChecked(
+          PreferenceKeys.signInStoreInUse,
+          true,
+        );
+        return true;
+      } catch (error) {
+        DebugLogger.warning(
+          'sign-in-store-mark-write-failed',
+          scope: 'auth/webview',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+        _openSignInWindows--;
+        return false;
+      }
+    });
+  }
+
+  /// The window [openSignInWindow] marked for is gone; its mark stays until
+  /// a clean-up after this one works.
+  static void closeSignInWindow() {
+    if (_openSignInWindows > 0) _openSignInWindows--;
+  }
+
   static Future<T> runSerializedDataOperation<T>(
     Future<T> Function() operation,
   ) => _serializeDataOperation(operation);
@@ -115,12 +150,13 @@ class WebViewCookieHelper {
       _dataOperationTail ?? Future<void>.value();
 
   /// True when a logout full-data purge failed in this process, or its durable
-  /// incomplete-logout marker still requires recovery after a restart, or a
-  /// sign-in window's wipe failed, in this run or before a restart.
+  /// incomplete-logout marker still requires recovery after a restart, or the
+  /// store may hold a sign-in window's data: one is open, one's wipe failed,
+  /// or the app stopped while one was open.
   static bool get requiresSuccessfulFullClear =>
       _fullClearRequired ||
       PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
-      PreferencesStore.getBool(PreferenceKeys.webViewFullClearOwed) == true;
+      PreferencesStore.getBool(PreferenceKeys.signInStoreInUse) == true;
 
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
@@ -151,7 +187,7 @@ class WebViewCookieHelper {
       // requirement.
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
-        if (success) await _settleOwedFullClear();
+        if (success) await _settleSignInStore();
       }
       return success;
     });
@@ -161,8 +197,9 @@ class WebViewCookieHelper {
   /// data, both attempted whichever fails, as one operation an auth WebView
   /// opened meanwhile waits for. One failing leaves a full clear owed at
   /// once, which the next auth WebView makes before it loads anything
-  /// ([ensurePendingLogoutDataCleared]), after a restart too: what the window
-  /// held never reaches another flow.
+  /// ([ensurePendingLogoutDataCleared]), after a restart too: the window's
+  /// mark ([openSignInWindow]) stays. Both working, the mark goes once no
+  /// sign-in window is open.
   static Future<bool> wipeSignInStore({
     @visibleForTesting Future<bool> Function()? clearCookiesForTesting,
     @visibleForTesting Future<bool> Function()? clearWebsiteDataForTesting,
@@ -177,37 +214,40 @@ class WebViewCookieHelper {
       final data =
           await (clearWebsiteDataForTesting ?? _clearWebsiteDataUnlocked)();
       if (cookies && !data) await _oweFullClear();
+      if (cookies && data) await _settleSignInStore();
       return cookies && data;
     });
   }
 
-  /// A failed sign-in window wipe's debt, kept on disk too, so a restart
-  /// before the next auth web view does not forget it. Not the
-  /// incomplete-logout fence: that one also keeps saved sign-ins from
-  /// coming back, which a web view's leftovers must not do.
+  /// A failed sign-in window wipe's debt. The window's mark already keeps it
+  /// on disk; setting the mark here too covers a wipe no window marked for.
+  /// Not the incomplete-logout fence: that one also keeps saved sign-ins
+  /// from coming back, which a web view's leftovers must not do.
   static Future<void> _oweFullClear() async {
     _claimFullClearRequirement();
     try {
-      await PreferencesStore.put(PreferenceKeys.webViewFullClearOwed, true);
+      await PreferencesStore.put(PreferenceKeys.signInStoreInUse, true);
     } catch (error) {
       DebugLogger.warning(
-        'webview-full-clear-owed-write-failed',
+        'sign-in-store-mark-write-failed',
         scope: 'auth/webview',
         data: {'errorType': error.runtimeType.toString()},
       );
     }
   }
 
-  /// A full clear succeeded for the newest debt: what was owed on disk too.
-  static Future<void> _settleOwedFullClear() async {
-    if (PreferencesStore.getBool(PreferenceKeys.webViewFullClearOwed) != true) {
+  /// A clean-up worked: the store holds no sign-in window's data, unless one
+  /// is open. A failed write leaves the mark, and one purge more.
+  static Future<void> _settleSignInStore() async {
+    if (_openSignInWindows > 0 ||
+        PreferencesStore.getBool(PreferenceKeys.signInStoreInUse) != true) {
       return;
     }
     try {
-      await PreferencesStore.put(PreferenceKeys.webViewFullClearOwed, false);
+      await PreferencesStore.put(PreferenceKeys.signInStoreInUse, false);
     } catch (error) {
       DebugLogger.warning(
-        'webview-full-clear-owed-write-failed',
+        'sign-in-store-mark-write-failed',
         scope: 'auth/webview',
         data: {'errorType': error.runtimeType.toString()},
       );
@@ -227,7 +267,7 @@ class WebViewCookieHelper {
       final success = await clearAllData();
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
-        if (success) await _settleOwedFullClear();
+        if (success) await _settleSignInStore();
       }
       return success;
     });
@@ -595,4 +635,5 @@ Future<void> resetWebViewCookieHelperForTesting() async {
   WebViewCookieHelper._dataOperationTail = null;
   WebViewCookieHelper._fullClearRequired = false;
   WebViewCookieHelper._fullClearGeneration = 0;
+  WebViewCookieHelper._openSignInWindows = 0;
 }
