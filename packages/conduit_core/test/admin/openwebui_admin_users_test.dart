@@ -179,6 +179,33 @@ void main() {
       }
     });
 
+    test('a person is archived only when the server says when: never on a '
+        'server before 0.14.1, which has no archiving', () async {
+      // 0.13.5's answer carries no `archived_at`.
+      server.answer('GET', '/api/v1/users/', 200, _fixture('users_page2'));
+      final older = await api.getAdminUsers(
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+      check(older.users).isNotEmpty();
+      check(older.users.where((u) => u.archived)).isEmpty();
+      // 0.14.1 and later: a time when archived, null when not.
+      Map<String, Object?> person(String id, Object? archivedAt) => {
+        ...(_fixture('users_page2')['users'] as List).first as Map,
+        'id': id,
+        'archived_at': archivedAt,
+      };
+      server.answer('GET', '/api/v1/users/', 200, {
+        'users': [person('u-a', 1796452900), person('u-b', null)],
+        'total': 2,
+      });
+      final newer = await api.getAdminUsers(
+        archived: null,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+      check(newer.users.map((u) => (u.id, u.archived)))
+          .deepEquals([('u-a', true), ('u-b', false)]);
+    });
+
     test('a person is read with their groups; an id the server does not '
         'know (its 400) is not found', () async {
       server.answer('GET', '/api/v1/users/u1', 200, {

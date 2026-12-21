@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "未发送",
   "desktopAdminImportSummary": "已添加：{added} · 未添加：{notAdded} · 未知：{notKnown}",
   "desktopAdminImportNoAccount": "没有人使用此电子邮件",
+  "desktopAdminImportArchived": "此人已被归档。",
   "desktopAdminImportNothingSent": "未发送任何内容",
   "desktopAdminDefaultsNotSent": "保存前无法读取默认权限，因此未发送任何内容。你的更改仍在。",
   "desktopAdminDefaultsMadeUnread": "更改已完成，但无法重新读取默认权限。此处显示的是已保存的内容。",

@@ -664,7 +664,30 @@ fn refusal_text(reason: Option<AdminRefusal>, l: &L10n) -> String {
         Some(AdminRefusal::InvalidEmail) => l.desktop_admin_invalid_email(),
         Some(AdminRefusal::Password) => l.desktop_admin_password_refused(),
         Some(AdminRefusal::NotFound) => l.desktop_admin_import_no_account(),
+        Some(AdminRefusal::Archived) => l.desktop_admin_import_archived(),
         Some(AdminRefusal::NotSent) => l.desktop_admin_import_nothing_sent(),
         _ => l.desktop_admin_change_refused(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{AdminImportKind, AdminRefusal};
+
+    use super::super::import::{ImportState, RowOutcome};
+    use super::row_state;
+    use crate::l10n::L10n;
+
+    /// #1856: a members row refused because its person is archived says
+    /// so, not the generic refusal (it has no Retry: it is not added).
+    #[test]
+    fn a_member_refused_as_archived_says_why() {
+        let l = L10n::new("en");
+        let import = ImportState::new("a".into(), AdminImportKind::Members, Some("g".into()));
+        let archived = RowOutcome::NotAdded(Some(AdminRefusal::Archived));
+        assert_eq!(
+            row_state(None, Some(archived), false, &import, &l),
+            "Not added: this person is archived."
+        );
     }
 }

@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-64c829384e44"
+public let protocolVersion = "wire-b3325a1c40ba"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1175,6 +1175,9 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
   /// Nothing was sent: the group couldn't be read before the change (an
   /// edit reads it first), so the server never saw it.
   case notSent
+  /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
+  /// person to a group, so a members import sends nothing for them.
+  case archived
   /// Any other refusal.
   case other
   /// A value this build does not know, from a newer core, kept as it came.
@@ -1191,6 +1194,7 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case "parentCycle": self = .parentCycle
     case "changedElsewhere": self = .changedElsewhere
     case "notSent": self = .notSent
+    case "archived": self = .archived
     case "other": self = .other
     default: self = .unknown(rawValue)
     }
@@ -1208,6 +1212,7 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case .parentCycle: return "parentCycle"
     case .changedElsewhere: return "changedElsewhere"
     case .notSent: return "notSent"
+    case .archived: return "archived"
     case .other: return "other"
     case .unknown(let raw): return raw
     }

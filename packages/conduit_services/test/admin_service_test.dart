@@ -2539,6 +2539,66 @@ void main() {
     check((await admin.importCheck(window: _w1, lineOf(p))).groupGone).isTrue();
   });
 
+  test('a members row whose person is archived is refused as archived with '
+      'nothing sent, and Check Again says the same; one already in the '
+      'group is made', () async {
+    Map<String, Object> found({required bool archived}) => {
+      'users': [
+        _person('u-linden', 'Linden Marsh', 'user')
+          ..['email'] = 'linden@example.test'
+          ..['archived_at'] = archived ? 1796452900 : null,
+      ],
+      'total': 1,
+    };
+    Map<String, Object?> holding(List<String> ids) => {
+      'id': 'g-night',
+      'user_ids': ids,
+    };
+    // Open WebUI 0.14.1 and later skip an archived id in a group add and
+    // answer made: nothing is sent for them.
+    final p = await oneMember();
+    owui.answer('GET', '/api/v1/users/', 200, found(archived: true));
+    final sent = posts();
+    final row = await admin.importRow(window: _w1, lineOf(p));
+    check(row.outcome).equals(AdminChangeOutcome.refused);
+    check(row.refusal).equals(AdminRefusal.archived);
+    check(row.retry).isFalse();
+    check(posts()).equals(sent);
+
+    // An add that went out unanswered, its person archived since: Check
+    // Again refuses it as archived instead of offering it again...
+    for (final (label, members, outcome, refusal) in [
+      (
+        'not in the group',
+        <String>[],
+        AdminChangeOutcome.refused,
+        AdminRefusal.archived,
+      ),
+      ('in the group', ['u-linden'], AdminChangeOutcome.made, null),
+    ]) {
+      final q = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 200, found(archived: false));
+      owui.lose('POST', '/api/v1/groups/id/g-night/users/add');
+      check((await admin.importRow(window: _w1, lineOf(q))).outcome)
+          .equals(AdminChangeOutcome.unknown);
+      owui.answer('GET', '/api/v1/users/', 200, found(archived: true));
+      owui.answer(
+        'GET',
+        '/api/v1/groups/id/g-night/export',
+        200,
+        holding(members),
+      );
+      final checked = await admin.importCheck(window: _w1, lineOf(q));
+      check(because: label, checked.outcome).equals(outcome);
+      check(because: label, checked.refusal).equals(refusal);
+      check(because: label, checked.retry).isFalse();
+      // ...and a send after it sends nothing.
+      final before = posts();
+      await admin.importRow(window: _w1, lineOf(q));
+      check(because: label, posts()).equals(before);
+    }
+  });
+
   test('on a server known to be older than 0.12 every group call is refused '
       'as unsupported with nothing sent; a non-admin is still told so', () async {
     groupsOffered = false;

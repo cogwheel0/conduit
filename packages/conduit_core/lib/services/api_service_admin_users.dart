@@ -54,6 +54,37 @@ mixin _AdminUsersApi on _ApiServiceBase {
     );
   }
 
+  /// The one person, archived or not, whose email is [email]
+  /// (case-insensitive), or null when no page of the search holds one. The
+  /// search also matches names and parts of emails, so it is followed up to
+  /// [_emailLookupPages] pages; past that, whether the person is there is
+  /// said as not read ([OpenWebUiAdminFailure.unreachable]), never as
+  /// nobody.
+  Future<OpenWebUiAdminUser?> getAdminUserByEmail(
+    String email, {
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final wanted = email.toLowerCase();
+    var seen = 0;
+    for (var page = 1; page <= _emailLookupPages; page++) {
+      final found = await getAdminUsers(
+        query: email,
+        page: page,
+        archived: null,
+        authSnapshot: authSnapshot,
+      );
+      for (final u in found.users) {
+        if (u.email.toLowerCase() == wanted) return u;
+      }
+      seen += found.users.length;
+      if (found.users.isEmpty || seen >= found.total) return null;
+    }
+    throw const OpenWebUiAdminException(OpenWebUiAdminFailure.unreachable);
+  }
+
+  /// Pages of a search [getAdminUserByEmail] follows (30 people each).
+  static const _emailLookupPages = 10;
+
   /// One person, with their groups. The server answers an unknown id with
   /// 400 (not 404): both are [OpenWebUiAdminFailure.notFound].
   Future<OpenWebUiAdminUserDetail> getAdminUser(

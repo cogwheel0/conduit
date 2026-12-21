@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "未傳送",
   "desktopAdminImportSummary": "已加入：{added} · 未加入：{notAdded} · 未知：{notKnown}",
   "desktopAdminImportNoAccount": "沒有人使用此電子郵件",
+  "desktopAdminImportArchived": "此人已封存。",
   "desktopAdminImportNothingSent": "未傳送任何內容",
   "desktopAdminDefaultsNotSent": "儲存前無法讀取預設權限，因此未傳送任何內容。你的變更仍在。",
   "desktopAdminDefaultsMadeUnread": "變更已完成，但無法重新讀取預設權限。此處顯示的是已儲存的內容。",

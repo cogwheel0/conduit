@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "Neodesláno",
   "desktopAdminImportSummary": "Přidáno: {added} · Nepřidáno: {notAdded} · Neznámé: {notKnown}",
   "desktopAdminImportNoAccount": "Tento e-mail nikdo nemá",
+  "desktopAdminImportArchived": "tato osoba je archivovaná.",
   "desktopAdminImportNothingSent": "Nic nebylo odesláno",
   "desktopAdminDefaultsNotSent": "Výchozí oprávnění se před uložením nepodařilo načíst, takže nic nebylo odesláno. Vaše změny tu stále jsou.",
   "desktopAdminDefaultsMadeUnread": "Změna byla provedena, ale výchozí oprávnění se nepodařilo znovu načíst. Zobrazuje se to, co bylo uloženo.",
