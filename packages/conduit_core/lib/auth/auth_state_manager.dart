@@ -2456,11 +2456,18 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Asks the server to end each of [sessions]. Best effort.
+  /// With [remember] false, they are not kept as ended here: only the
+  /// sessions an operation ends as its own are.
   Future<void> revokeSessions(
-    List<({ServerConfig config, String token})> sessions,
-  ) => Future.wait([
+    List<({ServerConfig config, String token})> sessions, {
+    bool remember = true,
+  }) => Future.wait([
     for (final session in sessions)
-      _revokeSession(config: session.config, token: session.token),
+      _revokeSession(
+        config: session.config,
+        token: session.token,
+        remember: remember,
+      ),
   ]);
 
   /// Every account's browser sign-in session, with the address its account
@@ -2578,37 +2585,6 @@ class AuthStateManager extends _$AuthStateManager {
     unawaited(_revokeBrowserSessions(going));
   }
 
-  /// Holds renewals of [accountIds] ([BrowserSignInService.holdRenewalsOf]),
-  /// for an operation that reads their sessions to move or end them. A
-  /// manager whose service cannot be read holds nothing.
-  /// Holds the renewals of [accountIds], through the identity provider and
-  /// of Open WebUI 0.14.2 sessions alike.
-  Future<void Function()> _holdBrowserRenewals(
-    Iterable<String> accountIds,
-  ) async {
-    final ids = accountIds.toList();
-    void Function() releaseBrowser = () {};
-    try {
-      releaseBrowser = await ref
-          .read(browserSignInServiceProvider)
-          .holdRenewalsOf(ids);
-    } catch (error) {
-      _logAuthenticationFailure('browser-renewal-hold-failed', error);
-    }
-    try {
-      final releaseNative = await ref
-          .read(openWebUiSessionRenewerProvider)
-          .holdRenewalsOf(ids);
-      return () {
-        releaseBrowser();
-        releaseNative();
-      };
-    } catch (error) {
-      _logAuthenticationFailure('session-renewal-hold-failed', error);
-      return releaseBrowser;
-    }
-  }
-
   /// [accountId]'s browser sign-in session, for a sign-out to revoke; null
   /// when it has none or it cannot be read.
   Future<BrowserSessionRevocation?> _browserSessionForRevocation(
@@ -2662,8 +2638,9 @@ class AuthStateManager extends _$AuthStateManager {
   Future<void> _revokeSession({
     required ServerConfig config,
     required String token,
+    bool remember = true,
   }) async {
-    _rememberRemotelyRevokedToken(token);
+    if (remember) _rememberRemotelyRevokedToken(token);
     try {
       final api = ref.read(signOutRequestApiFactoryProvider)(
         serverConfig: config,

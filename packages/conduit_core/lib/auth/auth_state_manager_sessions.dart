@@ -534,6 +534,59 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     };
   }
 
+  /// Holds the renewals of [accountIds], through the identity provider and
+  /// of Open WebUI 0.14.2 sessions alike, for an operation that reads their
+  /// sessions to move or end them. Both holds are taken at once, and the
+  /// wait for renewals already running is bounded for both
+  /// ([OpenWebUiSessionRenewer.holdWaitLimit]). A manager whose services
+  /// cannot be read holds nothing.
+  Future<void Function()> _holdBrowserRenewals(
+    Iterable<String> accountIds,
+  ) async {
+    final ids = accountIds.toList();
+    var released = false;
+    void Function()? releaseBrowser;
+    void Function() releaseNative = () {};
+    Future<void> browserHeld = Future<void>.value();
+    Future<void> nativeHeld = Future<void>.value();
+    try {
+      browserHeld = _ref
+          .read(browserSignInServiceProvider)
+          .holdRenewalsOf(ids)
+          .then<void>(
+            (release) => released ? release() : releaseBrowser = release,
+            onError: (Object error) =>
+                _logAuthenticationFailure('browser-renewal-hold-failed', error),
+          );
+    } catch (error) {
+      _logAuthenticationFailure('browser-renewal-hold-failed', error);
+    }
+    try {
+      nativeHeld = _ref
+          .read(openWebUiSessionRenewerProvider)
+          .holdRenewalsOf(ids)
+          .then<void>(
+            (release) => releaseNative = release,
+            onError: (Object error) =>
+                _logAuthenticationFailure('session-renewal-hold-failed', error),
+          );
+    } catch (error) {
+      _logAuthenticationFailure('session-renewal-hold-failed', error);
+    }
+    await Future.wait([
+      browserHeld.timeout(
+        OpenWebUiSessionRenewer.holdWaitLimit,
+        onTimeout: () {},
+      ),
+      nativeHeld,
+    ]);
+    return () {
+      released = true;
+      releaseBrowser?.call();
+      releaseNative();
+    };
+  }
+
   /// Ends the mark of [revision] ([AuthStateManager._replacingAttempt]) as
   /// the operation that began it finishes, unless another has replaced it.
   void _endReplacing(int revision) {

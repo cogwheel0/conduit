@@ -206,6 +206,28 @@ void main() {
     });
   }
 
+  test('a sign-out waits for a browser sign-in\'s renewals no longer than '
+      'for a session\'s, and finishes', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final browserHold = device.holdNextRenewalHold();
+      var signedOut = false;
+      final signingOut = process.auth.logout().whenComplete(
+        () => signedOut = true,
+      );
+      await browserHold.reached.future;
+
+      await Future<void>.delayed(
+        OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+      );
+      check(signedOut).isTrue();
+      check(process.current.status).equals(AuthStatus.unauthenticated);
+
+      browserHold.release.complete();
+      await signingOut;
+    });
+  });
+
   test('signing out: a refusal meanwhile renews nothing, and sends no '
       'refresh after', () {
     onFakeTime(() async {

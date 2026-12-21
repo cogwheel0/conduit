@@ -296,7 +296,11 @@ extension _SignOut on AuthStateManager {
 
     // Deleted with every saved sign-in, the other accounts' sessions are
     // ended as signing out of all accounts ends them. Best effort.
-    if (othersWiped.isNotEmpty) unawaited(revokeSessions(othersWiped));
+    // Not kept as ended here: they are other accounts' sessions, which no
+    // sign-in of this one's commits.
+    if (othersWiped.isNotEmpty) {
+      unawaited(revokeSessions(othersWiped, remember: false));
+    }
 
     final complete = cleared.error == null && revokedCopyError == null;
     if (cleared.error case final error?) {
