@@ -326,6 +326,7 @@ final class OpenWebUiAccount {
     this.userId,
     this.isActive = false,
     this.lastConnected,
+    this.lastSignedInWithPastedToken = false,
     Map<String, Map<String, String>> capturedHeaders =
         const <String, Map<String, String>>{},
   }) : capturedHeaders = Map<String, Map<String, String>>.unmodifiable({
@@ -348,6 +349,12 @@ final class OpenWebUiAccount {
   final bool isActive;
   final DateTime? lastConnected;
 
+  /// The account's last sign-in was a pasted session token, which the core
+  /// cleared after the server refused it: the sign-in page's notice on
+  /// Open WebUI 0.14.2 and later, which take none. A fact, never the token.
+  /// Cleared when the account next signs in.
+  final bool lastSignedInWithPastedToken;
+
   /// Session headers captured for this account, keyed by endpoint id: the
   /// reverse-proxy cookie today. Host-bound, so each route keeps its own.
   final Map<String, Map<String, String>> capturedHeaders;
@@ -357,6 +364,7 @@ final class OpenWebUiAccount {
     Object? userId = _unset,
     bool? isActive,
     Object? lastConnected = _unset,
+    bool? lastSignedInWithPastedToken,
     Map<String, Map<String, String>>? capturedHeaders,
   }) {
     return OpenWebUiAccount(
@@ -367,6 +375,8 @@ final class OpenWebUiAccount {
       lastConnected: identical(lastConnected, _unset)
           ? this.lastConnected
           : lastConnected as DateTime?,
+      lastSignedInWithPastedToken:
+          lastSignedInWithPastedToken ?? this.lastSignedInWithPastedToken,
       capturedHeaders: capturedHeaders ?? this.capturedHeaders,
     );
   }
@@ -378,6 +388,7 @@ final class OpenWebUiAccount {
     if (isActive) 'isActive': true,
     if (lastConnected != null)
       'lastConnected': lastConnected!.toIso8601String(),
+    if (lastSignedInWithPastedToken) 'lastSignedInWithPastedToken': true,
     if (capturedHeaders.isNotEmpty) 'capturedHeaders': capturedHeaders,
   };
 
@@ -398,6 +409,7 @@ final class OpenWebUiAccount {
       lastConnected: lastConnected == null
           ? null
           : DateTime.tryParse(lastConnected),
+      lastSignedInWithPastedToken: json['lastSignedInWithPastedToken'] == true,
       capturedHeaders: captured,
     );
   }
@@ -410,6 +422,7 @@ final class OpenWebUiAccount {
       other.userId == userId &&
       other.isActive == isActive &&
       other.lastConnected == lastConnected &&
+      other.lastSignedInWithPastedToken == lastSignedInWithPastedToken &&
       const DeepCollectionEquality().equals(
         other.capturedHeaders,
         capturedHeaders,
@@ -615,6 +628,8 @@ final class OpenWebUiRegistry {
           serverId: draft.id,
           userId: keepsServer ? existing.userId : null,
           isActive: config.isActive,
+          lastSignedInWithPastedToken:
+              keepsServer && existing.lastSignedInWithPastedToken,
           lastConnected: config.lastConnected,
           capturedHeaders: <String, Map<String, String>>{
             if (keepsServer)

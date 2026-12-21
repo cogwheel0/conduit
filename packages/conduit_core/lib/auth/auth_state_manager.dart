@@ -4527,6 +4527,18 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth(
           cleared ? 'Cleared invalid credentials after auth failure' : 'Skipped clearing credentials that changed during the auth attempt',
         );
+        // A refused pasted token: the account keeps the fact (never the
+        // token) for the sign-in page's notice on a server that takes none.
+        final tokenAccount = attemptedCredentials?['serverId'];
+        if (cleared &&
+            attemptedCredentials?['authType'] == AuthTypes.token &&
+            tokenAccount != null) {
+          try {
+            await storage.notePastedTokenSignInCleared(tokenAccount);
+          } catch (noteError) {
+            _logAuthenticationFailure('pasted-token-note-failed', noteError);
+          }
+        }
       } catch (deleteError) {
         _logAuthenticationFailure(
           'silent-login-credential-clear-failed',

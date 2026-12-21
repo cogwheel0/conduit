@@ -169,22 +169,24 @@ final class AuthService {
   }
 
   /// Whether the account in use last signed in with a pasted token, which
-  /// its server takes no more (Open WebUI 0.14.2 and later): the sign-in
-  /// page says why it offers none. Only a saved sign-in filed under that
-  /// account counts, and only a version the server already said (any
-  /// client's `/api/config` answer, or the config kept for it): an optional
-  /// notice never makes this wait on the server.
+  /// its server takes no more (Open WebUI 0.14.2 and later), so the sign-in
+  /// page says why it offers none. Its saved sign-in says so while it lasts;
+  /// once the core cleared a refused one, the fact the account keeps does.
+  /// Only a version the server already said counts (any client's
+  /// `/api/config` answer, or the config kept for it): an optional notice
+  /// never makes this wait on the server.
   Future<bool> _pastedTokenRetired() async {
     try {
       final active = await readSettled(_container, activeServerProvider.future);
       if (active == null) return false;
-      final saved = await _container
-          .read(optimizedStorageServiceProvider)
-          .getSavedCredentials();
-      if (saved?['authType'] != AuthTypes.token ||
-          saved?['serverId'] != active.id) {
-        return false;
-      }
+      final storage = _container.read(optimizedStorageServiceProvider);
+      final saved = await storage.getSavedCredentials();
+      // The saved sign-in while it lasts; the account's own record once the
+      // core cleared a refused token.
+      final pastedToken = (saved?['serverId'] == active.id)
+          ? (saved?['authType'] == AuthTypes.token)
+          : await storage.lastSignedInWithPastedToken(active.id);
+      if (!pastedToken) return false;
       final version = OpenWebUiServerVersions.versionOf(active.url);
       return version != null && !ServerVersionCompat.takesPastedToken(version);
     } on Object {

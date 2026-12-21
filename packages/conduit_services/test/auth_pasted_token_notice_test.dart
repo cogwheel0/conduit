@@ -1,9 +1,11 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -106,5 +108,89 @@ void main() {
     final asked = configReads();
     check((await auth.status()).notice).isNull();
     check(configReads()).equals(asked);
+  });
+
+  /// A token the server issues for Robin's password, as one copied from
+  /// Open WebUI on the web would be.
+  Future<String> issuedToken() async {
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(
+        Uri.parse('${owui.url}/api/v1/auths/signin'),
+      );
+      request.headers.contentType = ContentType.json;
+      request.write(
+        jsonEncode({'email': 'robin@example.com', 'password': 'pw'}),
+      );
+      final response = await request.close();
+      final body = jsonDecode(await utf8.decodeStream(response)) as Map;
+      return body['token'] as String;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> serverChecked() async {
+    final servers = ServersService(runtime.container);
+    await servers.status();
+    servers.dispose();
+  }
+
+  /// A new account on [owui] signed in with a pasted token while the server
+  /// says 0.14.1, which takes one; then the server upgraded to 0.14.2,
+  /// which takes no token from before it.
+  Future<String> signedInWithTokenThenUpgraded(String name) async {
+    owui.version = '0.14.1';
+    final added = await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: name, url: owui.url),
+      ),
+    );
+    final signedIn = await auth.loginWithApiKey(
+      ApiKeyLogin(apiKey: await issuedToken()),
+    );
+    check(signedIn.isAuthenticated).isTrue();
+    owui
+      ..version = '0.14.2'
+      ..revokeSessions();
+    return added.accounts.activeAccountId!;
+  }
+
+  Future<Map<String, String>?> savedSignIn() => runtime.container
+      .read(optimizedStorageServiceProvider)
+      .getSavedCredentials();
+
+  test('a saved pasted token the server refuses on 0.14.2 at start-up: the '
+      'core clears it, and the notice stays, for that account only', () async {
+    final tokenAccount = await signedInWithTokenThenUpgraded('Harbour start');
+    // The restore with the saved token is refused (401), and the core
+    // deletes the saved sign-in.
+    await auth.silentLogin();
+    check(await savedSignIn()).isNull();
+    await serverChecked();
+    final status = await auth.status();
+    check(status.isAuthenticated).isFalse();
+    check(status.notice).equals('pastedTokenRetired');
+
+    // Another account on the same server says nothing of the kind.
+    await addedAs('0.14.2', AuthTypes.credentials);
+    check((await auth.status()).notice).isNull();
+
+    await accounts.switchTo(AccountRef(accountId: tokenAccount));
+    await serverChecked();
+    check((await auth.status()).notice).equals('pastedTokenRetired');
+  });
+
+  test('a pasted token the server stops taking while signed in: the retry '
+      'after the refusal clears it, and the notice stays', () async {
+    await signedInWithTokenThenUpgraded('Harbour retry');
+    await runtime.container
+        .read(authStateManagerProvider.notifier)
+        .onTokenInvalidated();
+    check(await savedSignIn()).isNull();
+    await serverChecked();
+    final status = await auth.status();
+    check(status.isAuthenticated).isFalse();
+    check(status.notice).equals('pastedTokenRetired');
   });
 }
