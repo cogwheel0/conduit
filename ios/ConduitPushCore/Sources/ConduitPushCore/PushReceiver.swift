@@ -226,10 +226,8 @@ public final class PushReceiver {
   /// (the Keychain, the lock, the marks) leaves it unconfirmed.
   /// With `waitingAtMost`, a lock not got by then leaves it unconfirmed.
   ///
-  /// A push not handed over gives back the dedup claim it made afresh; one
-  /// left unconfirmed also gives back its take-over of the app's reminder,
-  /// which the extension puts back. A removed subscription's account was
-  /// signed out, so its reminder stays gone.
+  /// A push not handed over gives back the dedup claim it made afresh, with
+  /// one more try of the lock, never a second wait.
   public func publication(
     _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
   ) -> PushPublication {
@@ -248,12 +246,7 @@ public final class PushReceiver {
     guard result != .handedOver else { return result }
     let key = delivery.payload.appDedupKey(scope: delivery.scope)
     if let claimedAt = delivery.claimedAt {
-      try? ledger.releasePushClaim(key, claimedAt: claimedAt, waitingAtMost: wait)
-    }
-    if result == .unconfirmed, delivery.takesOverReminder,
-      let localId = delivery.replacesLocalNotificationId
-    {
-      try? ledger.undoTakeOver(key, localNotificationId: localId, waitingAtMost: wait)
+      try? ledger.releasePushClaim(key, claimedAt: claimedAt, waitingAtMost: wait.map { _ in 0 })
     }
     return result
   }

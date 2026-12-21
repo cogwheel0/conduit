@@ -291,18 +291,6 @@ public final class PushLedger {
     }
   }
 
-  /// Gives the app's pending reminder under `localNotificationId` its start
-  /// back after a take-over whose push was not shown.
-  func undoTakeOver(_ key: String, localNotificationId: String, waitingAtMost wait: TimeInterval?) throws {
-    try mutate(waitingAtMost: wait) { entries, _ in
-      guard var existing = entries[key], existing.pushDelivered,
-        existing.localNotificationId == localNotificationId, existing.alertsAt != nil
-      else { return }
-      existing.pushDelivered = false
-      entries[key] = existing
-    }
-  }
-
   /// Records that a push alerted for `key` in place of the app's pending
   /// reminder under `localNotificationId`, once it was handed to iOS.
   public func takeOver(_ key: String, localNotificationId: String) throws {
