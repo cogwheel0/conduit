@@ -767,13 +767,19 @@ void main() {
 
     // The secure store says null for absent and unreadable alike: where the
     // document last stored held an Always server, finding none is unread.
-    for (final marker in [true, null, false]) {
+    for (final (marker, gone) in [
+      (true, false),
+      (true, true),
+      (null, false),
+      (false, false),
+    ]) {
       final name = switch (marker) {
         true => 'yes',
         false => 'no',
         null => 'absent',
       };
-      test('LibreChat\'s stored document not found, marker $name', () {
+      test('LibreChat\'s stored document not found, marker $name'
+          '${gone ? ', still gone at the re-read' : ''}', () {
         fakeAsync((time) {
           _markers(marker, [SavedServerList.libreChat]);
           final store = InMemorySecureKeyValueStore();
@@ -804,6 +810,19 @@ void main() {
             marker == true ? 'waits, then refused starting' : 'goes, then goes',
           );
           if (marker != true) return;
+
+          // Still gone at the re-read: confirmed absent, the marker is
+          // lowered and nothing is held.
+          if (gone) {
+            time.elapse(const Duration(seconds: 5));
+            check(unnamed(router)).equals('goes, then goes');
+            check(
+              PreferencesStore.getBool(
+                SavedServersAlwaysMarker.keyOf(SavedServerList.libreChat),
+              ),
+            ).equals(false);
+            return;
+          }
 
           // Readable again: the list is read again, and holds its server.
           store.write(

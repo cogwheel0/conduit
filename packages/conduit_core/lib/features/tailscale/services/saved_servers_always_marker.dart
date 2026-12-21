@@ -48,7 +48,7 @@ final class SavedServersAlwaysMarker {
     _writesUnderWay.clear();
     _lastStored.clear();
     _mayRollBack.clear();
-    _foundNothing.clear();
+    _nothingFound.clear();
   }
 
   /// The preference key of [list]'s marker.
@@ -64,16 +64,19 @@ final class SavedServersAlwaysMarker {
   /// rolled back.
   static final Set<SavedServerList> _mayRollBack = {};
 
-  /// Lists whose last read here found no document, with no write since.
-  static final Map<SavedServerList, bool> _foundNothing = {};
+  /// How many reads of each list in a row found no document, with no write
+  /// since.
+  static final Map<SavedServerList, int> _nothingFound = {};
 
-  /// Whether [list]'s last read found no document while its marker says
-  /// yes: the secure store says null for absent and unreadable alike, and
-  /// the document last stored held a server set to Always, so routing
-  /// counts the list as unread. An absent marker does not count: every
-  /// list never saved would be held.
+  /// Whether [list]'s last read found no document, for the first time,
+  /// while its marker says yes: the secure store says null for absent and
+  /// unreadable alike, and the document last stored held a server set to
+  /// Always, so routing counts the list as unread and reads it again. A
+  /// second read that finds none confirms it is gone: it lowers the marker
+  /// ([reading]), and there is then nothing to hold. An absent marker does
+  /// not count: every list never saved would be held.
   static bool foundNothingWhileMarked(SavedServerList list) =>
-      _foundNothing[list] == true &&
+      _nothingFound[list] == 1 &&
       PreferencesStore.getBool(keyOf(list)) == true;
   static final Map<SavedServerList, int> _writesUnderWay = {};
 
@@ -175,7 +178,7 @@ final class SavedServersAlwaysMarker {
       }
       await write();
       _lastStored[list] = raw;
-      _foundNothing[list] = false;
+      _nothingFound[list] = 0;
     } finally {
       _writesUnderWay[list] = _writesUnderWay[list]! - 1;
     }
@@ -202,21 +205,28 @@ final class SavedServersAlwaysMarker {
     final quiet = (_writesUnderWay[list] ?? 0) == 0;
     final begun = _writesBegun[list] ?? 0;
     final raw = await read();
-    // A blank document is none either, though it may have held one.
-    _foundNothing[list] = raw == null || raw.trim().isEmpty;
+    // A blank document is none either.
+    final nothing = raw == null || raw.trim().isEmpty;
     final stored = _lastStored[list];
     final lowering =
         lowers &&
         (!_lastStored.containsKey(list) ||
             (stored == raw && !_mayRollBack.contains(list)));
-    if (raw != null && quiet && (lowering || documentMayHoldAlways(raw))) {
-      await _set(
-        list,
-        documentMayHoldAlways(raw),
-        stillOwns: () =>
-            (_writesBegun[list] ?? 0) == begun &&
-            (_writesUnderWay[list] ?? 0) == 0,
-      );
+    bool stillOwns() =>
+        (_writesBegun[list] ?? 0) == begun &&
+        (_writesUnderWay[list] ?? 0) == 0;
+    if (!nothing) {
+      _nothingFound[list] = 0;
+      if (quiet && (lowering || documentMayHoldAlways(raw))) {
+        await _set(list, documentMayHoldAlways(raw), stillOwns: stillOwns);
+      }
+    } else if (lowers) {
+      // A read that only raises (a list read after another found nothing)
+      // does not count again.
+      final times = _nothingFound[list] = (_nothingFound[list] ?? 0) + 1;
+      if (times >= 2 && quiet && lowering) {
+        await _set(list, false, stillOwns: stillOwns);
+      }
     }
     return raw;
   }

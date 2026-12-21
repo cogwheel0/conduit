@@ -186,6 +186,8 @@ final class TailscaleWebViewGate {
 /// while the node is not ready, or sends through the node once it is, less
 /// what it leaves out. A domain names its host and the hosts under it.
 bool _ruleCovers(TailscaleRouter router, String host) {
+  // Held back, a page with no rule in force could go on to any host.
+  if (router.webViewsHeldBack) return true;
   bool names(String domain) {
     final name = domain.startsWith('*.') ? domain.substring(1) : domain;
     return name.startsWith('.')
@@ -194,39 +196,49 @@ bool _ruleCovers(TailscaleRouter router, String host) {
   }
 
   final rule = webViewRuleDomains(router);
-  return (router.webViewsHeldBack || rule.match.any(names)) &&
-      !rule.excluded.any(names);
+  return rule.match.any(names) && !rule.excluded.any(names);
 }
 
 /// The domains the web view rule for [router] names: what goes through the
 /// node once it is ready, else what is refused, for iOS ([match], less
-/// [excluded]) and Android's reverse bypass ([androidProxied]). Held back
+/// [excluded]) and Android's reverse bypass ([androidProxied]), or, with
+/// no list to reverse, every host but [androidBypassed]. Held back
 /// ([TailscaleRouter.webViewsHeldBack]), no host is known to go direct
 /// (#1864): the rule names every host (iOS matches every host when it
-/// names none; Android, with no list to reverse, proxies every host but
-/// those left out), less only a sign-in draft set to Direct only
-/// ([TailscaleRouter.heldBackDirectHosts]).
+/// names none). Only Android leaves out a sign-in draft set to Direct only
+/// ([TailscaleRouter.heldBackDirectHosts]): its bypass rule names a bare
+/// host alone, while iOS's excluded domain names the hosts under it too,
+/// where a server set to Always in the unread list may be.
 @visibleForTesting
-({List<String> match, List<String>? androidProxied, List<String> excluded})
+({
+  List<String> match,
+  List<String>? androidProxied,
+  List<String> androidBypassed,
+  List<String> excluded,
+})
 webViewRuleDomains(TailscaleRouter router) {
   if (router.webViewsHeldBack) {
     return (
       match: const [],
       androidProxied: null,
-      excluded: router.heldBackDirectHosts.toList(),
+      androidBypassed: router.heldBackDirectHosts.toList(),
+      excluded: const [],
     );
   }
+  final excluded = router.webViewExcludedDomains();
   final ready = router.config.enabled && router.status.hasProxyReady;
   return ready
       ? (
           match: router.webViewMatchDomains(),
           androidProxied: router.webViewProxiedDomains(),
-          excluded: router.webViewExcludedDomains(),
+          androidBypassed: excluded,
+          excluded: excluded,
         )
       : (
           match: router.webViewRefusedDomains(),
           androidProxied: router.webViewRefusedProxiedDomains(),
-          excluded: router.webViewExcludedDomains(),
+          androidBypassed: excluded,
+          excluded: excluded,
         );
 }
 
@@ -263,6 +275,7 @@ Future<bool> _syncWebViewProxy(
             ':$kRefusingLoopbackPort',
         matchDomains: rule.match,
         androidProxiedDomains: rule.androidProxied,
+        androidBypassedDomains: rule.androidBypassed,
         excludedDomains: rule.excluded,
         refusing: true,
       );
@@ -278,6 +291,7 @@ Future<bool> _syncWebViewProxy(
       password: status.proxyPassword,
       matchDomains: rule.match,
       androidProxiedDomains: rule.androidProxied,
+      androidBypassedDomains: rule.androidBypassed,
       excludedDomains: rule.excluded,
     );
   } catch (error) {
@@ -310,7 +324,7 @@ Future<bool> _ownStoresFollow(bool Function() current) async =>
 /// without reverse bypass cannot proxy only some domains: while [refusing],
 /// it is left without a proxy rather than refuse every site, unless the
 /// rule is for every host ([androidProxiedDomains] null), which it proxies
-/// less [excludedDomains]. Answers whether the rule is in force: false when
+/// less [androidBypassedDomains]. Answers whether the rule is in force: false when
 /// the web view cannot take it.
 Future<bool> _setProxy(
   ProxyController controller,
@@ -321,6 +335,7 @@ Future<bool> _setProxy(
   String? password,
   required List<String> matchDomains,
   required List<String>? androidProxiedDomains,
+  required List<String> androidBypassedDomains,
   required List<String> excludedDomains,
 }) async {
   if (Platform.isIOS) {
@@ -359,7 +374,7 @@ Future<bool> _setProxy(
   await controller.setProxyOverride(
     settings: ProxySettings(
       proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
-      bypassRules: reverse ? androidProxiedDomains : excludedDomains,
+      bypassRules: reverse ? androidProxiedDomains : androidBypassedDomains,
       reverseBypassEnabled: reverse,
     ),
   );

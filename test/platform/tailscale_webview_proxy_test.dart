@@ -39,6 +39,7 @@ void main() {
         final rule = webViewRuleDomains(routerWith(ready: ready, held: true));
         expect(rule.match, isEmpty);
         expect(rule.androidProxied, isNull);
+        expect(rule.androidBypassed, isEmpty);
         expect(rule.excluded, isEmpty);
       });
 
@@ -375,11 +376,12 @@ void main() {
     });
 
     // #1864: a saved-server list that may hold a server set to Always is
-    // unread, so no host is known to go direct: a page needs the rule,
-    // unless it is a draft set to Direct only, whose own host is left out
-    // of it, as its own requests go direct.
-    test('held back, a page needs the rule; a Direct only draft keeps its '
-        'own host direct', () {
+    // unread, so no host is known to go direct: every page needs the rule,
+    // a draft set to Direct only included (with no rule in force, it could
+    // go on to any host). Only Android's rule leaves that draft's host out,
+    // as that host alone.
+    test('held back, every page needs the rule; only Android leaves a '
+        'Direct only draft\'s own host out', () {
       fakeAsync((time) {
         final router = loading()..setServerOverrides(const [], heldBack: true);
         final answers = <String, bool>{};
@@ -396,18 +398,18 @@ void main() {
           gate.ready().then((it) => answers[url] = it);
           time.flushMicrotasks();
           if (routing == ServerTailscaleRouting.never) {
-            expect(webViewRuleDomains(router).excluded, [
-              'direct.internal.lan',
-            ]);
+            final rule = webViewRuleDomains(router);
+            expect(rule.androidBypassed, ['direct.internal.lan']);
+            expect(rule.excluded, isEmpty);
           }
           gate.dispose();
           time.flushMicrotasks();
         }
         expect(answers, {
-          'https://direct.internal.lan': true,
+          'https://direct.internal.lan': false,
           'https://auto.internal.lan': false,
         });
-        expect(webViewRuleDomains(router).excluded, isEmpty);
+        expect(webViewRuleDomains(router).androidBypassed, isEmpty);
       });
     });
 

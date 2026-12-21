@@ -155,8 +155,9 @@ final class TailscaleService {
         draft == ServerTailscaleRouting.never && !shields(draftHost!);
     if (router.webViewsHeldBack) {
       // No match domain is every host, to the node or to a port nothing
-      // listens on (#1864). Only a draft set to Direct only is left out,
-      // as its own requests go direct; Always wins on its host.
+      // listens on (#1864). None is left out, a draft set to Direct only
+      // included: WebKit's excluded domain names the hosts under it too,
+      // where a server set to Always in the unread list may be.
       final ready =
           config.enabled && status.isConnected && status.proxyPort > 0;
       return TailscaleWebViewProxyDto(
@@ -164,7 +165,6 @@ final class TailscaleService {
         port: ready ? status.proxyPort : kRefusingLoopbackPort,
         username: ready ? status.proxyUsername ?? '' : '',
         password: ready ? status.proxyPassword ?? '' : '',
-        excludedDomains: [if (draftDirect) draftHost],
       );
     }
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {

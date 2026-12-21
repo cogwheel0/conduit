@@ -12,6 +12,11 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
+import 'package:conduit_core/services/optimized_storage_service.dart'
+    show OptimizedStorageRereads;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show serverConfigsProvider;
 
@@ -154,8 +159,30 @@ final class _SavedListRetries {
     _timers[list] = Timer(wait > longest ? longest : wait, () {
       _timers.remove(list);
       _failures[list] = failures + 1;
-      _ref.invalidate(_providerOf(list));
+      unawaited(_readAgain(list));
     });
+  }
+
+  /// Reads [list] again from its store: Open WebUI's storage would answer
+  /// from what its last read cached.
+  Future<void> _readAgain(SavedServerList list) async {
+    if (list == SavedServerList.openWebUi) {
+      try {
+        await _ref
+            .read(optimizedStorageServiceProvider)
+            .forgetCachedServerConfigs();
+      } catch (error) {
+        // Read again as it is: a cache that cannot be dropped holds no
+        // more back than before.
+        DebugLogger.warning(
+          'cache-not-dropped',
+          scope: 'tailscale/always-marker',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (_disposed) return;
+    }
+    _ref.invalidate(_providerOf(list));
   }
 
   static ProviderOrFamily _providerOf(SavedServerList list) => switch (list) {
@@ -164,7 +191,10 @@ final class _SavedListRetries {
     SavedServerList.direct => directConnectionProfilesProvider,
   };
 
+  bool _disposed = false;
+
   void dispose() {
+    _disposed = true;
     for (final timer in _timers.values) {
       timer.cancel();
     }

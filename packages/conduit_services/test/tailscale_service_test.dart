@@ -77,6 +77,11 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
 }
 
 void main() {
+  // The marker keeps what this process last read of each list: a file run
+  // before this one in the same isolate must not decide these tests.
+  setUp(SavedServersAlwaysMarker.debugReset);
+  tearDown(SavedServersAlwaysMarker.debugReset);
+
   test('TailscaleService handles configure, connect, disconnect, and emits changed events', () async {
     // No list may hold a server set to Always: none is held back.
     PreferencesStore.debugOverride(
@@ -503,10 +508,11 @@ void main() {
       });
     });
 
-    // #1864: held back, a window's draft set to Direct only keeps its own
-    // host direct, as its requests are; it opens no other host, and none
-    // where a server set to Always is.
-    test('held back, a draft set to Direct only is the one host left out', () {
+    // #1864: held back, the Mac's rule leaves no host out, a draft set to
+    // Direct only included: WebKit's excluded domain names the hosts under
+    // it too, where a server set to Always in the unread list may be.
+    test('held back, no host is left out, a draft set to Direct only '
+        'included', () {
       fakeAsync((time) {
         start(time, mayHold: true);
         final rules = <String, TailscaleWebViewProxyDto>{};
@@ -525,17 +531,12 @@ void main() {
               .then((it) => rules[name] = it);
         }
         time.elapse(const Duration(seconds: 11));
-        check(rules['direct draft']).isNotNull()
-          ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
-          ..has(
-            (it) => it.excludedDomains,
-            'excludedDomains',
-          ).deepEquals(['direct.internal.lan']);
-        for (final name in ['automatic draft', 'no routing']) {
+        for (final name in rules.keys) {
           check(because: name, rules[name]).isNotNull()
             ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
             ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
         }
+        check(rules).length.equals(3);
       });
     });
 

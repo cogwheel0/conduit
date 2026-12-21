@@ -215,41 +215,67 @@ void main() {
   // marker says yes. The secure store says null for absent and unreadable
   // alike; an absent marker with nothing stored is an install that never
   // saved one.
+  // What a list's reads leave for routing (held: counted unread while the
+  // marker may hold an Always server) and the marker after them. A read
+  // that threw keeps the hold; one that found nothing (null, or a blank
+  // document) holds while the marker says yes, until a second read finds
+  // nothing too: the list is gone, the marker is lowered, nothing is held.
   group('a list read, by what its store gives and its marker:', () {
-    const states = <String, (String, bool?, bool)>{
-      'a document': ('document', true, false),
-      'nothing, marker no': ('nothing', false, false),
-      'nothing, marker yes': ('nothing', true, true),
-      'nothing, marker absent': ('nothing', null, false),
-      'a blank document': ('blank', null, true),
-      'an unreadable store': ('throws', true, true),
+    // gives, how many reads, marker before -> held, marker after.
+    const rows = <(String, int, bool?), (bool, bool?)>{
+      ('document', 1, true): (false, true),
+      ('document', 1, false): (false, true),
+      ('document', 1, null): (false, true),
+      ('nothing', 1, true): (true, true),
+      ('nothing', 1, false): (false, false),
+      ('nothing', 1, null): (false, null),
+      ('nothing', 2, true): (false, false),
+      ('nothing', 2, false): (false, false),
+      ('nothing', 2, null): (false, false),
+      ('blank', 1, true): (true, true),
+      ('blank', 2, true): (false, false),
+      ('throws', 1, true): (true, true),
+      ('throws', 1, false): (false, false),
+      ('throws', 1, null): (true, null),
     };
     for (final saved in _lists) {
-      for (final MapEntry(key: state, value: (gives, mayHold, unread))
-          in states.entries) {
+      for (final MapEntry(
+            key: (gives, reads, before),
+            value: (held, after),
+          )
+          in rows.entries) {
+        final marker = switch (before) {
+          true => 'yes',
+          false => 'no',
+          null => 'absent',
+        };
         test(
-          '${saved.list.name}, $state: ${unread ? 'unread' : 'read'}',
+          '${saved.list.name}, $gives read $reads time(s), marker $marker: '
+          '${held ? 'held' : 'not held'}',
           () async {
             final key = SavedServersAlwaysMarker.keyOf(saved.list);
-            if (mayHold != null) await preferences.setBool(key, mayHold);
+            if (before != null) await preferences.setBool(key, before);
             final store = switch (gives) {
               'document' => InMemorySecureKeyValueStore({
                 saved.storedKey: saved.document(always: true),
               }),
               'throws' => _UnreadableStore(),
-            'blank' => InMemorySecureKeyValueStore({saved.storedKey: ''}),
+              'blank' => InMemorySecureKeyValueStore({saved.storedKey: ''}),
               _ => InMemorySecureKeyValueStore(),
             };
             var failed = false;
-            try {
-              await saved.read(store);
-            } on StateError {
-              failed = true;
+            for (var read = 0; read < reads; read++) {
+              try {
+                await saved.read(store);
+              } on StateError {
+                failed = true;
+              }
             }
             check(
-              failed ||
+              (failed && SavedServersAlwaysMarker.mayHoldAlways(saved.list)) ||
                   SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list),
-            ).equals(unread);
+            ).equals(held);
+            check(preferences.getBool(key)).equals(after);
           },
         );
       }
