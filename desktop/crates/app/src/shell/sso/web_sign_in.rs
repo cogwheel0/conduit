@@ -5,19 +5,28 @@
 //! and keeps its secrets. [`run_web_sign_in`] shows the server's approval
 //! page in a window with a non-persistent store, and catches the page's last
 //! navigation, to `http://127.0.0.1:<port>`, which nothing listens on: it
-//! goes to `auth.completeWebSignIn` instead of loading. Closing the window
-//! ends the request (`auth.cancelWebSignIn`), as running out of time does.
+//! goes to `auth.completeWebSignIn` instead of loading. Every way the window
+//! ends but a kept sign-in ends the request (`auth.cancelWebSignIn`, once):
+//! a close, running out of time, a failed daemon call, or no window at all
+//! ([`follow`], [`finish`]).
 //!
 //! WebKit asks about each navigation synchronously, so [`nav`] is the
 //! desktop's copy of the core's `classifyWebSignInNavigation`, held to the
 //! core's cases (`web_sign_in_navigation.json`).
 
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{AuthSnapshot, ErrorCode, WebSignInStarted};
-use gpui_kit::{App, Task};
+use conduit_protocol::{AuthSnapshot, ErrorCode, WebSignInCancel, WebSignInStarted, methods};
+use futures::stream::FusedStream;
+use futures::{FutureExt as _, StreamExt as _};
+use gpui_kit::{App, AsyncApp, Task};
 use url::{Host, Url};
+
+use crate::stores::rpc::Rpc;
 
 /// As long as the server keeps a sign-in request: the window closes then.
 pub const WEB_SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -202,30 +211,158 @@ pub fn after_close(
     }
 }
 
+/// Ends one sign-in request on the daemon (`auth.cancelWebSignIn`), at most
+/// once however many of the window's exits reach it.
+#[derive(Clone)]
+pub struct EndRequest {
+    rpc: Rpc,
+    callback_prefix: String,
+    sent: Arc<AtomicBool>,
+}
+
+impl EndRequest {
+    pub fn new(rpc: Rpc, callback_prefix: String) -> Self {
+        Self {
+            rpc,
+            callback_prefix,
+            sent: Arc::default(),
+        }
+    }
+
+    /// Asks the daemon to end the request, the first time only. A daemon
+    /// out of reach keeps it until its own 600 seconds run out.
+    pub async fn send(&self) {
+        if self.sent.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let call = self
+            .rpc
+            .call::<methods::AuthCancelWebSignIn>(&WebSignInCancel {
+                callback_prefix: self.callback_prefix.clone(),
+            });
+        if call.await.is_err() {
+            log::info!("web sign-in: the daemon did not take the cancel");
+        }
+    }
+}
+
+/// Whether `outcome` is a sign-in the daemon kept: the one exit that leaves
+/// the request alone.
+fn kept(outcome: &WebSignInOutcome) -> bool {
+    matches!(outcome, WebSignInOutcome::Completed(answer)
+        if answer.as_ref().as_ref().is_ok_and(|s| s.is_authenticated))
+}
+
+/// An open window's task: waits for the page's `callbacks`, the window
+/// `closed`, or the `timeout`, then hands the callback to `complete`. A
+/// close or a timeout while the code is being exchanged ends the request
+/// before the late answer is awaited, so it signs in only what the daemon
+/// kept already; a timeout closes the window first. Every exit closes it.
+pub async fn follow<F>(
+    mut callbacks: impl FusedStream<Item = String> + Unpin,
+    closed: impl Future<Output = ()>,
+    timeout: impl Future<Output = ()>,
+    complete: impl FnOnce(String) -> F,
+    end: &EndRequest,
+    mut close_window: impl FnMut(),
+) -> WebSignInOutcome
+where
+    F: Future<Output = Result<AuthSnapshot, RpcError>>,
+{
+    let closed = closed.fuse();
+    let timeout = timeout.fuse();
+    futures::pin_mut!(closed, timeout);
+    let callback_url = futures::select_biased! {
+        _ = closed => return WebSignInOutcome::Cancelled,
+        _ = timeout => {
+            close_window();
+            return WebSignInOutcome::TimedOut;
+        }
+        url = callbacks.next() => match url {
+            Some(url) => url,
+            None => return WebSignInOutcome::Cancelled,
+        },
+    };
+    log::info!("web sign-in: the server's page answered; asking the daemon");
+    let call = complete(callback_url).fuse();
+    futures::pin_mut!(call);
+    let ended = futures::select_biased! {
+        answer = call => Ok(answer),
+        _ = closed => Err(WebSignInOutcome::Cancelled),
+        _ = timeout => {
+            close_window();
+            Err(WebSignInOutcome::TimedOut)
+        }
+    };
+    let outcome = match ended {
+        Ok(answer) => WebSignInOutcome::Completed(Box::new(answer)),
+        Err(ended) => {
+            end.send().await;
+            after_close(call.await, ended)
+        }
+    };
+    close_window();
+    outcome
+}
+
+/// The window's `outcome`, once the request is ended for every exit but a
+/// kept sign-in: a failed or timed-out daemon call, a close, a timeout, a
+/// Tailscale rule that could not be read, or a window that never opened.
+pub async fn finish(
+    window: impl Future<Output = WebSignInOutcome>,
+    end: &EndRequest,
+) -> WebSignInOutcome {
+    let outcome = window.await;
+    if !kept(&outcome) {
+        end.send().await;
+    }
+    outcome
+}
+
 /// Opens the server's approval page from `started` for the server at
 /// `server_url`, and resolves once the daemon answered its callback, or the
-/// window closed or ran out of time (the request ended then).
+/// window closed or ran out of time. The request is ended on every exit but
+/// a kept sign-in ([`finish`]).
 pub fn run_web_sign_in(
     started: WebSignInStarted,
     server_url: String,
     title: String,
-    rpc: crate::stores::rpc::Rpc,
+    rpc: Rpc,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    if super::origin_of(&started.approval_url).is_none() {
-        return Task::ready(WebSignInOutcome::Failed(
+    let end = EndRequest::new(rpc.clone(), started.callback_prefix.clone());
+    let window = if super::origin_of(&started.approval_url).is_none() {
+        Task::ready(WebSignInOutcome::Failed(
             "not an http(s) approval page".into(),
-        ));
-    }
-    #[cfg(target_os = "macos")]
-    {
-        super::macos::web_sign_in_window::run(started, server_url, title, rpc, cx)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (server_url, title, rpc, cx);
-        Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
-    }
+        ))
+    } else {
+        open_window(started, server_url, title, rpc, end.clone(), cx)
+    };
+    cx.spawn(async move |_: &mut AsyncApp| finish(window, &end).await)
+}
+
+#[cfg(target_os = "macos")]
+fn open_window(
+    started: WebSignInStarted,
+    server_url: String,
+    title: String,
+    rpc: Rpc,
+    end: EndRequest,
+    cx: &mut App,
+) -> Task<WebSignInOutcome> {
+    super::macos::web_sign_in_window::run(started, server_url, title, rpc, end, cx)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_window(
+    _: WebSignInStarted,
+    _: String,
+    _: String,
+    _: Rpc,
+    _: EndRequest,
+    _: &mut App,
+) -> Task<WebSignInOutcome> {
+    Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
 }
 
 #[cfg(test)]
@@ -304,6 +441,183 @@ mod tests {
             "isLoading": false,
         }))
         .unwrap()
+    }
+
+    /// One window's run over [`follow`] and [`finish`], driven by hand: the
+    /// page's callback, the close, the timeout and the daemon's answer to
+    /// `auth.completeWebSignIn` are each sent when a case says.
+    struct Run {
+        pool: futures::executor::LocalPool,
+        daemon: crate::stores::rpc::fake::FakeDaemon,
+        callback: Option<futures::channel::mpsc::UnboundedSender<String>>,
+        close: Option<futures::channel::oneshot::Sender<()>>,
+        timeout: Option<futures::channel::oneshot::Sender<()>>,
+        answer: Option<futures::channel::oneshot::Sender<Result<AuthSnapshot, RpcError>>>,
+        closes: std::rc::Rc<std::cell::Cell<usize>>,
+        outcome: std::rc::Rc<std::cell::RefCell<Option<WebSignInOutcome>>>,
+    }
+
+    impl Run {
+        fn start() -> Self {
+            use futures::channel::{mpsc, oneshot};
+            use futures::task::LocalSpawnExt as _;
+            let pool = futures::executor::LocalPool::new();
+            let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+            let end = EndRequest::new(daemon.rpc(), "http://127.0.0.1:50123".into());
+            let (callback, callbacks) = mpsc::unbounded::<String>();
+            let (close, closed) = oneshot::channel::<()>();
+            let (timeout, timed_out) = oneshot::channel::<()>();
+            let (answer, answered) = oneshot::channel::<Result<AuthSnapshot, RpcError>>();
+            let closes = std::rc::Rc::new(std::cell::Cell::new(0));
+            let outcome: std::rc::Rc<std::cell::RefCell<Option<WebSignInOutcome>>> =
+                std::rc::Rc::default();
+            let (counted, written) = (closes.clone(), std::rc::Rc::clone(&outcome));
+            pool.spawner()
+                .spawn_local(async move {
+                    let window = follow(
+                        callbacks,
+                        closed.map(|_| ()),
+                        timed_out.map(|_| ()),
+                        |_| answered.map(|a| a.unwrap_or_else(|_| Err(RpcError::internal("gone")))),
+                        &end,
+                        || counted.set(counted.get() + 1),
+                    );
+                    let done = finish(window, &end).await;
+                    *written.borrow_mut() = Some(done);
+                })
+                .unwrap();
+            let mut run = Self {
+                pool,
+                daemon,
+                callback: Some(callback),
+                close: Some(close),
+                timeout: Some(timeout),
+                answer: Some(answer),
+                closes,
+                outcome,
+            };
+            run.settle();
+            run
+        }
+
+        fn settle(&mut self) {
+            self.pool.run_until_stalled();
+        }
+
+        fn page_answers(&mut self) {
+            let callback = self.callback.as_ref().unwrap();
+            callback
+                .unbounded_send("http://127.0.0.1:50123/?code=c&state=s".into())
+                .unwrap();
+            self.settle();
+        }
+
+        fn closed(&mut self) {
+            drop(self.close.take());
+            self.settle();
+        }
+
+        fn times_out(&mut self) {
+            let _ = self.timeout.take().unwrap().send(());
+            self.settle();
+        }
+
+        fn daemon_answers(&mut self, answer: Result<AuthSnapshot, RpcError>) {
+            let _ = self.answer.take().unwrap().send(answer);
+            self.settle();
+        }
+
+        fn cancels(&self) -> usize {
+            self.daemon.calls::<methods::AuthCancelWebSignIn>().len()
+        }
+
+        fn outcome(&self) -> std::cell::Ref<'_, Option<WebSignInOutcome>> {
+            self.outcome.borrow()
+        }
+    }
+
+    #[test]
+    fn a_failed_or_timed_out_daemon_call_ends_the_request() {
+        for failure in [
+            ErrorCode::Timeout,
+            ErrorCode::ConnectionFailed,
+            ErrorCode::SignInFailed,
+        ] {
+            let mut run = Run::start();
+            run.page_answers();
+            assert_eq!(run.cancels(), 0, "nothing ended while the daemon works");
+            run.daemon_answers(Err(RpcError::new(failure.clone())));
+            assert!(
+                matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_err()),
+                "{failure:?}"
+            );
+            assert_eq!(run.cancels(), 1, "{failure:?}");
+            assert_eq!(run.closes.get(), 1, "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn a_kept_sign_in_is_left_alone() {
+        let mut run = Run::start();
+        run.page_answers();
+        run.daemon_answers(Ok(snapshot(true)));
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_ok()));
+        assert_eq!(run.cancels(), 0);
+        assert_eq!(run.closes.get(), 1);
+    }
+
+    #[test]
+    fn a_window_closed_or_out_of_time_before_the_page_answers_ends_the_request_once() {
+        let mut run = Run::start();
+        run.closed();
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Cancelled)));
+        assert_eq!(run.cancels(), 1);
+
+        let mut run = Run::start();
+        run.times_out();
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::TimedOut)));
+        assert_eq!(run.cancels(), 1);
+        assert!(run.closes.get() >= 1, "the timed-out window closed");
+    }
+
+    #[test]
+    fn a_close_or_timeout_during_the_exchange_ends_the_request_before_the_late_answer() {
+        let mut run = Run::start();
+        run.page_answers();
+        run.closed();
+        assert_eq!(run.cancels(), 1, "ended while the daemon still works");
+        assert!(run.outcome().is_none(), "the late answer is still awaited");
+        run.daemon_answers(Err(RpcError::new(ErrorCode::SessionExpired)));
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Cancelled)));
+        assert_eq!(run.cancels(), 1, "once");
+
+        let mut run = Run::start();
+        run.page_answers();
+        run.times_out();
+        assert_eq!(run.closes.get(), 1, "the window closed at its deadline");
+        assert_eq!(run.cancels(), 1);
+        // The daemon had kept the session before the cancel reached it.
+        run.daemon_answers(Ok(snapshot(true)));
+        assert!(matches!(&*run.outcome(), Some(WebSignInOutcome::Completed(a)) if a.is_ok()));
+        assert_eq!(run.cancels(), 1, "once");
+    }
+
+    #[test]
+    fn no_window_at_all_ends_the_request() {
+        // A Tailscale rule that could not be read, or a window that did not
+        // open: the window's task answers Failed without running `follow`.
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let end = EndRequest::new(daemon.rpc(), "http://127.0.0.1:50123".into());
+        let outcome = futures::executor::block_on(finish(
+            futures::future::ready(WebSignInOutcome::Failed("no rule".into())),
+            &end,
+        ));
+        assert!(matches!(outcome, WebSignInOutcome::Failed(_)));
+        assert_eq!(daemon.calls::<methods::AuthCancelWebSignIn>().len(), 1);
+        assert_eq!(
+            daemon.calls::<methods::AuthCancelWebSignIn>()[0]["callbackPrefix"],
+            "http://127.0.0.1:50123"
+        );
     }
 
     #[test]

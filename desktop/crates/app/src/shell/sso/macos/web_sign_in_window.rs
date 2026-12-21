@@ -3,16 +3,16 @@
 
 use std::sync::{Arc, Mutex};
 
-use conduit_protocol::{WebSignInCallback, WebSignInCancel, WebSignInStarted, methods};
+use conduit_protocol::{WebSignInCallback, WebSignInStarted, methods};
+use futures::FutureExt as _;
 use futures::channel::{mpsc, oneshot};
-use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Entity, Task, WindowBounds, px, size};
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, tailscale_proxy};
 use crate::shell::sso::web_sign_in::{
-    Nav, WEB_SIGN_IN_TIMEOUT, WebSignInOutcome, after_close, nav,
+    EndRequest, Nav, WEB_SIGN_IN_TIMEOUT, WebSignInOutcome, follow, nav,
 };
 use crate::stores::rpc::Rpc;
 use conduit_components::window::open_window_clear_root;
@@ -22,13 +22,14 @@ pub fn run(
     server_url: String,
     title: String,
     rpc: Rpc,
+    end: EndRequest,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
     tailscale_proxy::with_current_rule(
         started.approval_url.clone(),
         None,
         cx,
-        move |rule, cx| run_with_proxy(started, server_url, title, rpc, rule, cx),
+        move |rule, cx| run_with_proxy(started, server_url, title, rpc, end, rule, cx),
         WebSignInOutcome::Failed,
     )
 }
@@ -38,10 +39,11 @@ fn run_with_proxy(
     server_url: String,
     title: String,
     rpc: Rpc,
+    end: EndRequest,
     tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    let (callbacks_tx, mut callbacks) = mpsc::unbounded::<String>();
+    let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
@@ -105,63 +107,22 @@ fn run_with_proxy(
     });
     let (handle, _): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
         Ok(opened) => opened,
-        Err(e) => {
-            // No window to show the page: the request ends now.
-            let cancel = rpc.call::<methods::AuthCancelWebSignIn>(&WebSignInCancel {
-                callback_prefix: prefix,
-            });
-            return cx.background_executor().spawn(async move {
-                let _ = cancel.await;
-                WebSignInOutcome::Failed(e.to_string())
-            });
-        }
+        // No window to show the page: `finish` ends the request.
+        Err(e) => return Task::ready(WebSignInOutcome::Failed(e.to_string())),
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let cancel = || {
-            rpc.call::<methods::AuthCancelWebSignIn>(&WebSignInCancel {
-                callback_prefix: prefix.clone(),
-            })
+        let timeout = cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT);
+        let complete = |callback_url| {
+            rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
         };
-        let mut closed = closed.fuse();
-        let mut timeout = cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT).fuse();
-        let callback_url = futures::select_biased! {
-            _ = closed => {
-                let _ = cancel().await;
-                return WebSignInOutcome::Cancelled;
-            }
-            _ = timeout => {
-                let _ = cancel().await;
-                close(handle, cx);
-                return WebSignInOutcome::TimedOut;
-            }
-            url = callbacks.next() => match url {
-                Some(url) => url,
-                None => {
-                    let _ = cancel().await;
-                    return WebSignInOutcome::Cancelled;
-                }
-            },
-        };
-        log::info!("web sign-in: the server's page answered; asking the daemon");
-        let call = rpc
-            .call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
-            .fuse();
-        futures::pin_mut!(call);
-        // Closed (or out of time) while the daemon exchanges the code: the
-        // request ends, and its answer signs in only what it kept already.
-        let ended = futures::select_biased! {
-            answer = call => Ok(answer),
-            _ = closed => Err(WebSignInOutcome::Cancelled),
-            _ = timeout => Err(WebSignInOutcome::TimedOut),
-        };
-        let outcome = match ended {
-            Ok(answer) => WebSignInOutcome::Completed(Box::new(answer)),
-            Err(ended) => {
-                let _ = cancel().await;
-                after_close(call.await, ended)
-            }
-        };
-        close(handle, cx);
-        outcome
+        follow(
+            callbacks,
+            closed.map(|_| ()),
+            timeout,
+            complete,
+            &end,
+            || close(handle, cx),
+        )
+        .await
     })
 }
