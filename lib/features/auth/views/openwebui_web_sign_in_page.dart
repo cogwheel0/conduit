@@ -64,10 +64,23 @@ class _OpenWebUiWebSignInPageState
 
   @override
   void dispose() {
-    _attempt++;
-    _endWaitingSignIn();
+    _leave();
     _gate?.dispose();
     super.dispose();
+  }
+
+  /// Whether the page was left: from the moment it is popped, while it still
+  /// animates away, not only once it is disposed.
+  bool _left = false;
+
+  /// Leaving ends the attempt at once: its request, the store (wiped once,
+  /// so a page opened during this one's closing animation keeps its own),
+  /// and any navigation still to come.
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    _attempt++;
+    _endWaitingSignIn();
   }
 
   /// Ends this page's request, even while its code is being exchanged, and
@@ -162,7 +175,7 @@ class _OpenWebUiWebSignInPageState
   ) async {
     final started = _started;
     final url = action.request.url?.toString() ?? '';
-    if (started == null) return NavigationActionPolicy.CANCEL;
+    if (started == null || _left) return NavigationActionPolicy.CANCEL;
     switch (classifyWebSignInNavigation(
       url,
       callbackPrefix: started.callbackPrefix,
@@ -254,11 +267,16 @@ class _OpenWebUiWebSignInPageState
           auth.token != _tokenAtStart;
     });
     final l10n = AppLocalizations.of(context)!;
-    return ConnectionWebAuthScaffold(
-      title: l10n.sso,
-      backLabel: l10n.back,
-      onBack: () => context.pop(),
-      body: _buildBody(l10n),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _leave();
+      },
+      child: ConnectionWebAuthScaffold(
+        title: l10n.sso,
+        backLabel: l10n.back,
+        onBack: () => context.pop(),
+        body: _buildBody(l10n),
+      ),
     );
   }
 

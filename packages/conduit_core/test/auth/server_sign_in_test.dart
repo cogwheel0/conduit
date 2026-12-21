@@ -8,6 +8,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 class _Browser extends NullBrowserAuthPort {
@@ -71,6 +72,37 @@ void main() {
     );
   }
 
+  // A sign-in page opened without the server's config asks it: the config,
+  // or whether the server is there at all when it gives none to read.
+  group('a sign-in page asking the server', () {
+    test('reads its config', () async {
+      final api = _Api();
+      const config = BackendConfig(version: '0.14.3');
+      when(api.verifyAndGetConfig).thenAnswer((_) async => config);
+      final answer = await askSignInServer(api);
+      expect(answer.config, same(config));
+      expect(answer.reachable, isTrue);
+      verifyNever(api.checkHealthWithProxyDetection);
+    });
+
+    for (final (health, reachable) in [
+      (HealthCheckResult.healthy, true),
+      (HealthCheckResult.proxyAuthRequired, true),
+      (HealthCheckResult.notOpenWebUI, true),
+      (HealthCheckResult.unreachable, false),
+    ]) {
+      test('gives no config it can read, and is ${health.name}: '
+          '${reachable ? 'there' : 'out of reach'}', () async {
+        final api = _Api();
+        when(api.verifyAndGetConfig).thenAnswer((_) async => null);
+        when(api.checkHealthWithProxyDetection).thenAnswer((_) async => health);
+        final answer = await askSignInServer(api);
+        expect(answer.config, isNull);
+        expect(answer.reachable, reachable);
+      });
+    }
+  });
+
   // The in-app SSO page: the server's own page on a server known to be
   // 0.14.2 or later, and today's page on any other.
   for (final (version, serverPage) in [
@@ -88,3 +120,5 @@ void main() {
     });
   }
 }
+
+class _Api extends Mock implements ApiService {}

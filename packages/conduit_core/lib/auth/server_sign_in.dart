@@ -124,6 +124,20 @@ final class ServerSignIn {
   late final AuthMode initial;
 }
 
+/// What a sign-in page opened without the server's config learns from it:
+/// the config (`/api/config`, which also records the version the server
+/// gives), or, when it gives none this app can read, whether the server is
+/// there at all (`/health`). Reached but unread, the page offers today's
+/// methods; out of reach, it says so.
+Future<({BackendConfig? config, bool reachable})> askSignInServer(
+  ApiService api,
+) async {
+  final config = await api.verifyAndGetConfig();
+  if (config != null) return (config: config, reachable: true);
+  final health = await api.checkHealthWithProxyDetection();
+  return (config: null, reachable: health != HealthCheckResult.unreachable);
+}
+
 enum ServerDiscoveryStep {
   verifyConfig,
   handOffProxy,

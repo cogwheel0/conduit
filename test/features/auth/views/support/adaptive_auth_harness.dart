@@ -137,6 +137,9 @@ class AdaptiveAuthHarness {
   /// When set, the server's answer waits for it.
   Completer<void>? serverAnswerHeld;
 
+  /// What `/health` answers when `/api/config` gives nothing to read.
+  HealthCheckResult serverHealth = HealthCheckResult.unreachable;
+
   /// The account another one is being added from, if one is.
   final String? addingAccountFrom;
 
@@ -321,6 +324,9 @@ class AdaptiveAuthHarness {
       await serverAnswerHeld?.future;
       return serverSays;
     });
+    when(
+      api.checkHealthWithProxyDetection,
+    ).thenAnswer((_) async => serverHealth);
     return api;
   }
 

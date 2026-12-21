@@ -197,6 +197,37 @@ void main() {
     expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
   });
 
+  test('an auth WebView opened while a sign-in window\'s wipe is still '
+      'running waits for all of it, and makes the full clear a failed '
+      'cookie clear owes', () async {
+    addTearDown(resetWebViewCookieHelperForTesting);
+    final dataClearing = Completer<void>();
+    final dataMayFinish = Completer<void>();
+    final wiping = WebViewCookieHelper.wipeSignInStore(
+      clearCookiesForTesting: () async => false,
+      clearWebsiteDataForTesting: () async {
+        dataClearing.complete();
+        await dataMayFinish.future;
+        return true;
+      },
+    );
+    await dataClearing.future;
+
+    // The next auth WebView asks for its boundary in the middle of the wipe.
+    var purged = 0;
+    final boundary = WebViewCookieHelper.ensurePendingLogoutDataCleared(
+      clearAllDataForTesting: () async {
+        purged++;
+        return true;
+      },
+    );
+    dataMayFinish.complete();
+
+    expect(await wiping, isFalse);
+    expect(await boundary, isTrue);
+    expect(purged, 1);
+  });
+
   test('only the newest full-clear completion releases its flag', () async {
     final firstEntered = Completer<void>();
     final releaseFirst = Completer<void>();

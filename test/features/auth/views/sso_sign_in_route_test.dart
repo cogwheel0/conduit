@@ -5,10 +5,12 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 /// The router builds a route again without its `extra` after a redirect;
 /// the SSO route keeps the page it opened with, and that page's sign-in.
@@ -34,13 +36,21 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [authStateManagerProvider.overrideWith(_SignedOut.new)],
-          child: MaterialApp(
+          // The app's own shell, as the router shows the route.
+          child: AdaptiveApp.router(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: ValueListenableBuilder<ServerConfig?>(
-              valueListenable: extra,
-              builder: (_, config, _) =>
-                  OpenWebUiSsoRoute(serverConfig: config),
+            routerConfig: GoRouter(
+              routes: [
+                GoRoute(
+                  path: '/',
+                  builder: (_, _) => ValueListenableBuilder<ServerConfig?>(
+                    valueListenable: extra,
+                    builder: (_, config, _) =>
+                        OpenWebUiSsoRoute(serverConfig: config),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

@@ -142,21 +142,27 @@ class WebViewCookieHelper {
   }
 
   /// Wipes the store a sign-in window used: its cookies and its website
-  /// data, both attempted whichever fails. One failing leaves a full clear
-  /// owed, which the next auth WebView makes before it loads anything
+  /// data, both attempted whichever fails, as one operation an auth WebView
+  /// opened meanwhile waits for. One failing leaves a full clear owed at
+  /// once, which the next auth WebView makes before it loads anything
   /// ([ensurePendingLogoutDataCleared]): what the window held never reaches
   /// another flow.
   static Future<bool> wipeSignInStore({
     @visibleForTesting Future<bool> Function()? clearCookiesForTesting,
     @visibleForTesting Future<bool> Function()? clearWebsiteDataForTesting,
-  }) async {
+  }) {
     // No WebView here: no store to wipe, and nothing owed.
-    if (clearCookiesForTesting == null && !isWebViewSupported) return true;
-    final cookies = await (clearCookiesForTesting ?? clearCookies)();
-    final data = await (clearWebsiteDataForTesting ?? clearWebsiteData)();
-    final wiped = cookies && data;
-    if (!wiped) _claimFullClearRequirement();
-    return wiped;
+    if (clearCookiesForTesting == null && !isWebViewSupported) {
+      return Future<bool>.value(true);
+    }
+    return _serializeDataOperation(() async {
+      final cookies = await (clearCookiesForTesting ?? _clearCookiesUnlocked)();
+      if (!cookies) _claimFullClearRequirement();
+      final data =
+          await (clearWebsiteDataForTesting ?? _clearWebsiteDataUnlocked)();
+      if (cookies && !data) _claimFullClearRequirement();
+      return cookies && data;
+    });
   }
 
   static int _claimFullClearRequirement() {
@@ -193,20 +199,22 @@ class WebViewCookieHelper {
   /// prior identity cannot survive in local/session storage or IndexedDB.
   static Future<bool> clearWebsiteData() async {
     if (!isWebViewSupported) return false;
-    return _serializeDataOperation(() async {
-      try {
-        await _clearWebStorage();
-        DebugLogger.auth('WebView storage cleared', scope: 'auth/webview');
-        return true;
-      } catch (error) {
-        DebugLogger.warning(
-          'webview-storage-clear-failed',
-          scope: 'auth/webview',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-        return false;
-      }
-    });
+    return _serializeDataOperation(_clearWebsiteDataUnlocked);
+  }
+
+  static Future<bool> _clearWebsiteDataUnlocked() async {
+    try {
+      await _clearWebStorage();
+      DebugLogger.auth('WebView storage cleared', scope: 'auth/webview');
+      return true;
+    } catch (error) {
+      DebugLogger.warning(
+        'webview-storage-clear-failed',
+        scope: 'auth/webview',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
   }
 
   /// Sets [cookies] for [url]'s own host only (no `Domain`), at `/`, as

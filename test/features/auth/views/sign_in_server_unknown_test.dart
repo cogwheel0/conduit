@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/adaptive_auth_harness.dart';
@@ -51,6 +52,28 @@ void main() {
       await harness.unmount(tester);
     });
   }
+
+  testWidgets('opened without the server\'s config, a server that is there '
+      'but gives none this app can read gets today\'s methods', (
+    tester,
+  ) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final harness = AdaptiveAuthHarness(server: server, backendConfig: null)
+      ..serverHealth = HealthCheckResult.healthy;
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await tester.pumpAndSettle();
+
+    final selector = tester.widget<AdaptiveSegmentedControl>(
+      find.byType(AdaptiveSegmentedControl),
+    );
+    check(selector.labels).deepEquals(['Password', 'SSO', 'Token']);
+    expect(find.text('Retry'), findsNothing);
+    await harness.unmount(tester);
+  });
 
   testWidgets('a Retry that reaches a server taking no pasted token says so '
       'to an account last signed in with one', (tester) async {

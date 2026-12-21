@@ -235,15 +235,21 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// version decides the methods, and a guess would offer sign-ins that
   /// cannot work on Open WebUI 0.14.2 and later.
   late bool _learning = _backendConfig == null;
+
+  /// The server answered, but with no config this app can read: today's
+  /// methods, as before the server's version decided them.
+  bool _reachedUnread = false;
+  bool get _methodsKnown => _backendConfig != null || _reachedUnread;
   Future<void> _learnServer() async {
     setState(() => _learning = true);
     BackendConfig? config;
+    var reached = false;
     try {
       final server =
           _serverConfig ?? await ref.read(activeServerProvider.future);
       final api = ref.read(apiServiceProvider);
       if (server != null && api?.serverConfig.id == server.id) {
-        config = await api!.verifyAndGetConfig();
+        (:config, reachable: reached) = await askSignInServer(api!);
       }
     } catch (error) {
       DebugLogger.warning(
@@ -255,6 +261,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (!mounted) return;
     setState(() {
       _learning = false;
+      _reachedUnread = config == null && reached;
       _backendConfig = config ?? _backendConfig;
       if (config != null &&
           (!_authModeChosen || !_availableAuthModes.contains(_authMode))) {
@@ -268,7 +275,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     onRetry: () async {
       await _learnServer();
       // What the server says decides the pasted-token notice too.
-      if (mounted && _backendConfig != null) await _loadSavedCredentials();
+      if (mounted && _methodsKnown) await _loadSavedCredentials();
     },
   );
 
@@ -711,7 +718,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         title: l10n.signIn,
         largeTitle: true,
         backNavigation: backNavigation,
-        bottomAction: twoStep == null && _backendConfig != null
+        bottomAction: twoStep == null && _methodsKnown
             ? (cupertino ? _buildCupertinoSignInButton() : _buildSignInButton())
             : null,
         body: Form(
@@ -736,7 +743,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                         mayFinish: _signInTargetStillSelected,
                         formatSignInError: _formatLoginError,
                       )
-                    else if (_backendConfig == null)
+                    else if (!_methodsKnown)
                       _pendingMethods()
                     else ...[
                       _buildAuthMethodSection(),
@@ -775,7 +782,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             mayFinish: _signInTargetStillSelected,
             formatSignInError: _formatLoginError,
           )
-        else if (_backendConfig == null)
+        else if (!_methodsKnown)
           _pendingMethods()
         else ...[
           if (methods.length > 1) ...[
