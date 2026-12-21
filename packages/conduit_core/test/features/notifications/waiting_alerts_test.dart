@@ -600,6 +600,8 @@ void main() {
         pending.set('chat-2', pending: true);
         async.elapse(WaitingAlerts.defaultGrace);
         check(raised).length.equals(2);
+        // An event that changes nothing comes in between.
+        pending.set('chat-gone', pending: false);
         pending.setAll(const {});
         async.elapse(const Duration(minutes: 1));
         check(withdrawn).isEmpty();

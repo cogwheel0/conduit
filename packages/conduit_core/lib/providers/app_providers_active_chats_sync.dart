@@ -132,6 +132,10 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   bool get loaded => _loaded;
   bool _loaded = false;
 
+  /// How many times the set was cleared ([setAll] without `since`).
+  int get clears => _clears;
+  int _clears = 0;
+
   /// Records whether [chatId] waits for an approval.
   void set(String chatId, {required bool pending}) {
     _changedAt[chatId] = ++_seq;
@@ -149,6 +153,7 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
     if (since == null) {
       _changedAt.clear();
       _loaded = false;
+      _clears++;
       state = chatIds;
       return;
     }
