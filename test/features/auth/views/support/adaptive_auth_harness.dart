@@ -16,6 +16,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit/features/auth/views/authentication_page.dart';
 import 'package:conduit/features/auth/views/backend_chooser_page.dart';
+import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/direct_connections/views/direct_connection_editor_page.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
@@ -229,7 +230,11 @@ class AdaptiveAuthHarness {
         GoRoute(
           path: Routes.proxyAuth,
           name: RouteNames.proxyAuth,
-          builder: (_, _) => const Center(child: Text('Proxy page')),
+          builder: (_, state) => ProxyPageStandIn(
+            config: state.extra is ProxyAuthConfig
+                ? state.extra as ProxyAuthConfig
+                : null,
+          ),
         ),
         GoRoute(
           path: Routes.serverConnection,
@@ -363,6 +368,47 @@ class AdaptiveAuthHarness {
     ErrorWidget.builder = _previousErrorWidgetBuilder;
     FlutterError.onError = _previousFlutterOnError;
   }
+}
+
+/// A stand-in for the sign-in proxy's page, answering through its config as
+/// the page does: Cancel answers nothing, Sign in the proxy's cookie. It
+/// keeps the config it opened with when the router builds it again without.
+class ProxyPageStandIn extends StatefulWidget {
+  const ProxyPageStandIn({super.key, this.config});
+
+  final ProxyAuthConfig? config;
+
+  @override
+  State<ProxyPageStandIn> createState() => _ProxyPageStandInState();
+}
+
+class _ProxyPageStandInState extends State<ProxyPageStandIn> {
+  ProxyAuthConfig? _config;
+
+  @override
+  void initState() {
+    super.initState();
+    _config = widget.config;
+  }
+
+  void _leave(ProxyAuthResult? result) {
+    _config?.onFinished?.call(result);
+    context.pop(result);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const Text('Proxy page'),
+      AdaptiveButton(label: 'Cancel', onPressed: () => _leave(null)),
+      AdaptiveButton(
+        label: 'Sign in',
+        onPressed: () => _leave(
+          const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
+        ),
+      ),
+    ],
+  );
 }
 
 /// A system browser that is there, and never asked: the sign-in actions are

@@ -1,13 +1,13 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// The proxy page tells its host how it was left, once, whichever way: a
 /// host cannot count on the push's future, which a router refresh leaves
@@ -44,8 +44,8 @@ void main() {
       addTearDown(router.dispose);
       await tester.pumpWidget(
         ProviderScope(
-          child: MaterialApp.router(
-            localizationsDelegates: conduitLocalizationsDelegates,
+          child: AdaptiveApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             routerConfig: router,
           ),
