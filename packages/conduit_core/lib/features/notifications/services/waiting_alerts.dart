@@ -230,6 +230,8 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     // nothing: what it dropped stays waiting, its alert too, until the next
     // list keeps or leaves it.
     if (cleared) held = {...held, ...before.difference(approvalsNow)};
+    // The server spoke of a held chat again: it decides from here.
+    held = held.difference(approvalsNow);
     final next = {...now(), if (!approvals.loaded) ...held};
     if (!listed && approvals.loaded) {
       listed = true;

@@ -618,6 +618,24 @@ void main() {
       });
     });
 
+    test('a prompt held across a clear ends when the server says again that '
+        'it waits and then that it is answered', () {
+      fakeAsync((async) {
+        final (:raised, :withdrawn) = alerting();
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-1', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        pending.setAll(const {});
+        check(withdrawn).isEmpty();
+
+        pending.set('chat-1', pending: true);
+        check(withdrawn).isEmpty();
+        pending.set('chat-1', pending: false);
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
+    });
+
     for (final clearedFirst in [true, false]) {
       test('the account switched to takes its own first list as what already '
           'waited, the old list cleared ${clearedFirst ? 'before' : 'after'} '
