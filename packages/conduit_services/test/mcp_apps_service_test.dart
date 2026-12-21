@@ -135,6 +135,20 @@ void main() {
       );
     });
 
+    test('a web page loads at a base of its own scheme', () {
+      for (final (source, base) in [
+        ('http://tides.example/board', 'http://embed.conduit.local/'),
+        ('https://tides.example/board', 'https://embed.conduit.local/'),
+        ('//tides.example/board', 'https://embed.conduit.local/'),
+      ]) {
+        expect(
+          page(EmbedDto(kind: EmbedKind.url, source: source)).baseUrl,
+          base,
+          reason: source,
+        );
+      }
+    });
+
     test('an embed with no page of its own is refused', () {
       for (final embed in <EmbedDto>[
         const EmbedDto(

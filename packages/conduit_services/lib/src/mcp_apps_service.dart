@@ -266,7 +266,7 @@ final class McpAppsService {
         debugMessage: 'a ${embed.kind.name} embed with no page to show',
       );
     }
-    return EmbedDocument(html: page, baseUrl: kWebEmbedBaseUrl);
+    return EmbedDocument(html: page, baseUrl: webEmbedBaseUrl(source));
   }
 
   /// `mcpApps.close`: the app hears it is going, then its host stops.

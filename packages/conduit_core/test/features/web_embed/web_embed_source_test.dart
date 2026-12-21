@@ -107,5 +107,47 @@ void main() {
         ).isNull();
       }
     });
+
+    test('an http page differs from the https one only in its address', () {
+      for (final network in WebEmbedNetwork.values) {
+        final secure = webEmbedPage(
+          'https://tides.example:8080/board',
+          network: network,
+        )!;
+        final plain = webEmbedPage(
+          'http://tides.example:8080/board',
+          network: network,
+        )!;
+        check(because: '$network', plain).equals(
+          secure.replaceAll(
+            'https://tides.example:8080',
+            'http://tides.example:8080',
+          ),
+        );
+      }
+    });
+  });
+
+  group('webEmbedBaseUrl', () {
+    test('follows the scheme of the address the page frames', () {
+      const plain = 'http://embed.conduit.local/';
+      const secure = 'https://embed.conduit.local/';
+      for (final (source, expected) in [
+        ('http://tides.example/board', plain),
+        ('  http://192.0.2.7:8080/board \n', plain),
+        ('https://tides.example/board', secure),
+        ('//tides.example/board', secure),
+        ('<p>Tide board</p>', secure),
+        // Not an address (isRemoteWebEmbedSource): shown as markup.
+        ('HTTP://tides.example/board', secure),
+        // No page to show: refused, as by webEmbedPage.
+        ('http://', secure),
+        ('http:///board', secure),
+        ('javascript:alert(1)', secure),
+        ('', secure),
+      ]) {
+        check(because: source, webEmbedBaseUrl(source)).equals(expected);
+      }
+    });
   });
 }
