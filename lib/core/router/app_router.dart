@@ -23,6 +23,7 @@ import '../../features/auth/views/backend_chooser_page.dart';
 import '../../features/auth/views/connect_signin_page.dart';
 import '../../features/auth/views/connection_issue_page.dart';
 import '../../features/auth/views/proxy_auth_page.dart';
+import '../../features/auth/views/proxy_auth_route.dart';
 import '../../features/auth/views/server_connection_page.dart';
 import '../../features/auth/views/sso_sign_in_route.dart';
 import '../../features/chat/views/chat_page.dart';
@@ -348,16 +349,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.proxyAuth,
       pageBuilder: (context, state) {
         final config = state.extra;
-        if (config is! ProxyAuthConfig) {
-          // Fallback - should not happen in normal flow
-          return _buildPlatformPage(
-            state: state,
-            child: const ServerConnectionPage(),
-          );
-        }
         return _buildPlatformPage(
           state: state,
-          child: ProxyAuthPage(config: config),
+          child: ProxyAuthRoute(
+            config: config is ProxyAuthConfig ? config : null,
+          ),
         );
       },
     ),
