@@ -283,20 +283,31 @@ final class HermesApiPushBackend extends HermesPushBackend {
   String? get installCommand =>
       hermesPluginInstallCommand(profile: hermesApiProfile(_root));
 
+  /// How long an op may take, its answer's body included: setup sends them
+  /// under its connection's lock.
+  static const Duration opDeadline = Duration(seconds: 30);
+
   Future<(int, Map<String, Object?>)> _post(Map<String, Object?> body) async {
+    // An answer too slow or past the size limit stops downloading.
+    final cancel = CancelToken();
     try {
-      final response = await _dio.post<ResponseBody>(
-        '$_root/api/platforms/conduit/events',
-        data: jsonEncode(body),
-        options: Options(contentType: Headers.jsonContentType),
-      );
-      return (
-        response.statusCode ?? 0,
-        HermesPushBackend._json(await _readBounded(response.data)),
-      );
+      return await () async {
+        final response = await _dio.post<ResponseBody>(
+          '$_root/api/platforms/conduit/events',
+          data: jsonEncode(body),
+          cancelToken: cancel,
+          options: Options(contentType: Headers.jsonContentType),
+        );
+        return (
+          response.statusCode ?? 0,
+          HermesPushBackend._json(await _readBounded(response.data)),
+        );
+      }().timeout(opDeadline);
     } on PushBackendException {
+      if (!cancel.isCancelled) cancel.cancel();
       rethrow;
     } on Exception {
+      if (!cancel.isCancelled) cancel.cancel();
       // Dio's errors, and the connection failing while the body comes in.
       throw const PushBackendException(
         PushFailure(PushFailureReason.serverUnreachable),

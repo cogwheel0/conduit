@@ -163,6 +163,18 @@ void main() {
       });
     });
 
+    test('an op answer that trickles in is given up and cancelled', () {
+      onFakeTime(() async {
+        gateway.opTrickles = true;
+        final probe = await backend.probe();
+        check(probe.outcome).equals(PushProbeOutcome.failed);
+        check(probe.failure?.reason)
+            .equals(PushFailureReason.serverUnreachable);
+        await pumpEventQueue();
+        check(gateway.opCancelled).isTrue();
+      });
+    });
+
     test('hello: 503 means the plugin is missing or not loaded', () async {
       gateway.status = 503;
       gateway.code = 'platform_unavailable';
@@ -546,6 +558,11 @@ final class _Gateway implements HttpClientAdapter {
   /// Whether `/health` sends its body a byte a second, without end.
   bool healthTrickles = false;
 
+  /// Whether an op's answer comes a byte a second, without end, and whether
+  /// its request was cancelled.
+  bool opTrickles = false;
+  bool opCancelled = false;
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -577,6 +594,17 @@ final class _Gateway implements HttpClientAdapter {
     }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
+    if (opTrickles) {
+      unawaited(cancelFuture?.then((_) => opCancelled = true));
+      Stream<Uint8List> trickle() async* {
+        while (!opCancelled) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          yield Uint8List.fromList(' '.codeUnits);
+        }
+      }
+
+      return ResponseBody(trickle(), 200);
+    }
     if (plainBody != null) return ResponseBody.fromString(plainBody!, status);
     if (status != 200) {
       return _json({
