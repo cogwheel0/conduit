@@ -962,7 +962,14 @@ class SecureCredentialStorage {
   /// Persists the saved Open WebUI servers and accounts. The document holds
   /// custom headers, captured proxy cookies and mTLS keys, so it never goes
   /// to preferences.
-  Future<void> saveOpenWebUiRegistry(String registryJson) async {
+  ///
+  /// [evenIfMarkerFails] stores it when the Always marker cannot be raised,
+  /// for a write that must never be refused: one that only puts back what
+  /// was stored or takes secrets away.
+  Future<void> saveOpenWebUiRegistry(
+    String registryJson, {
+    bool evenIfMarkerFails = false,
+  }) async {
     try {
       await SavedServersAlwaysMarker.storing(
         SavedServerList.openWebUi,
@@ -971,6 +978,7 @@ class SecureCredentialStorage {
           key: _openWebUiRegistryKey,
           value: registryJson,
         ),
+        evenIfMarkerFails: evenIfMarkerFails,
       );
     } catch (e) {
       DebugLogger.error(

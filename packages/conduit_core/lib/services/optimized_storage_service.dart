@@ -4518,7 +4518,10 @@ class OptimizedStorageService {
     if (checkRoutes) {
       _refuseTakenConnection(await _registryForWriteUnlocked(), registry);
     }
-    await _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode());
+    await _secureCredentialStorage.saveOpenWebUiRegistry(
+      registry.encode(),
+      evenIfMarkerFails: !checkRoutes,
+    );
     _registryLeftByWipe = null;
     _registryMigrationSettled = true;
     if (authorizeReads) _serverConfigsReadSuppressed = false;

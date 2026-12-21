@@ -88,7 +88,12 @@ final tailscaleServerOverridesSyncProvider =
 
 final _savedListRetriesProvider = Provider<_SavedListRetries>((ref) {
   final retries = _SavedListRetries(ref);
-  ref.onDispose(retries.dispose);
+  final router = ref.read(tailscaleRouterProvider);
+  ref.onDispose(() {
+    retries.dispose();
+    // The lists this reads go with it: nothing would let go of its hold.
+    router.stopWaitingForServers();
+  });
   return retries;
 });
 

@@ -80,12 +80,20 @@ final class SavedServersAlwaysMarker {
   };
 
   /// Stores [list]'s document [raw] with [store], keeping the marker at or
-  /// above it.
+  /// above it. A raise that fails stops the store, unless
+  /// [evenIfMarkerFails]: a write that must never be refused, which only
+  /// puts back what was stored or takes secrets away, goes on without it.
   static Future<void> storing(
     SavedServerList list,
     String raw,
-    Future<void> Function() store,
-  ) => _writing(list, store, holdsAlways: documentMayHoldAlways(raw));
+    Future<void> Function() store, {
+    bool evenIfMarkerFails = false,
+  }) => _writing(
+    list,
+    store,
+    holdsAlways: documentMayHoldAlways(raw),
+    evenIfMarkerFails: evenIfMarkerFails,
+  );
 
   /// Removes [list]'s document with [remove], then lowers the marker
   /// unless [lowers] is false: when another document may still stand for
@@ -101,17 +109,27 @@ final class SavedServersAlwaysMarker {
     Future<void> Function() write, {
     required bool holdsAlways,
     bool lowers = true,
+    bool evenIfMarkerFails = false,
   }) async {
     final begun = _writesBegun[list] = (_writesBegun[list] ?? 0) + 1;
     _writesUnderWay[list] = (_writesUnderWay[list] ?? 0) + 1;
     try {
       if (holdsAlways && PreferencesStore.isReady) {
-        await PreferencesStore.putChecked(
-          keyOf(list),
-          true,
-          bypassAppDataClearBarrier: true,
-        );
-        _changes.add(null);
+        try {
+          await PreferencesStore.putChecked(
+            keyOf(list),
+            true,
+            bypassAppDataClearBarrier: true,
+          );
+          _changes.add(null);
+        } catch (_) {
+          if (!evenIfMarkerFails) rethrow;
+          DebugLogger.warning(
+            'marker-raise-failed',
+            scope: 'tailscale/always-marker',
+            data: {'list': list.name},
+          );
+        }
       }
       await write();
     } finally {

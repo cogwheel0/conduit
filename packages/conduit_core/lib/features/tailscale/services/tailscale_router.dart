@@ -91,10 +91,12 @@ final class TailscaleRouter {
   bool get webViewsHeldBack => _heldBack;
 
   /// The saved-server lists still loading will not arrive (what read them
-  /// is gone): requests stop waiting for them and follow the routes known.
+  /// is gone): requests stop waiting for them and follow the routes known,
+  /// and what held them back for an unread list goes too.
   void stopWaitingForServers() {
-    if (_overridesLoaded) return;
+    if (_overridesLoaded && !_heldBack) return;
     _overridesLoaded = true;
+    _heldBack = false;
     _changes.add(null);
   }
 

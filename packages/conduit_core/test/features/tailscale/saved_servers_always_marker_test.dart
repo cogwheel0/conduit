@@ -13,13 +13,21 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:test/test.dart';
 
-/// A secure store whose next read or write can be held open.
+/// A secure store whose next read or write can be held open, and which
+/// says when one has begun.
 final class _HeldStore extends InMemorySecureKeyValueStore {
   Completer<void>? holdRead;
   Completer<void>? holdWrite;
+  Completer<void> readBegun = Completer<void>();
+  Completer<void> writeBegun = Completer<void>();
+
+  static void _begin(Completer<void> begun) {
+    if (!begun.isCompleted) begun.complete();
+  }
 
   @override
   Future<String?> read({required String key}) async {
+    _begin(readBegun);
     final value = await super.read(key: key);
     await holdRead?.future;
     return value;
@@ -27,6 +35,7 @@ final class _HeldStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<void> write({required String key, required String? value}) async {
+    _begin(writeBegun);
     await holdWrite?.future;
     await super.write(key: key, value: value);
   }
@@ -284,12 +293,16 @@ void main() {
           await staleRead;
           check(marker(saved.list)).equals(false);
 
-          store.holdRead = Completer<void>();
+          store
+            ..holdRead = Completer<void>()
+            ..readBegun = Completer<void>();
           final read = saved.read(store);
-          await Future<void>.delayed(Duration.zero);
-          store.holdWrite = Completer<void>();
+          await store.readBegun.future;
+          store
+            ..holdWrite = Completer<void>()
+            ..writeBegun = Completer<void>();
           final save = saved.save(store, always: true);
-          await Future<void>.delayed(Duration.zero);
+          await store.writeBegun.future;
           store.holdRead!.complete();
           await read;
           store.holdWrite!.complete();
@@ -302,13 +315,19 @@ void main() {
           'does not lower it', () async {
         final store = _HeldStore()..holdWrite = Completer<void>();
         final first = saved.save(store, always: false);
-        await Future<void>.delayed(Duration.zero);
-        final hold = store.holdWrite!;
-        store.holdWrite = null;
-        final second = saved.save(store, always: true);
-        await Future<void>.delayed(Duration.zero);
-        hold.complete();
-        await Future.wait([first, second]);
+        if (saved.serialised) {
+          // Its store writes one at a time: the later save waits.
+          store.holdWrite!.complete();
+          await first;
+          await saved.save(store, always: true);
+        } else {
+          await store.writeBegun.future;
+          final hold = store.holdWrite!;
+          store.holdWrite = null;
+          await saved.save(store, always: true);
+          hold.complete();
+          await first;
+        }
         check(marker(saved.list)).equals(true);
       });
 
@@ -320,7 +339,7 @@ void main() {
           () async {
             final store = _HeldStore()..holdWrite = Completer<void>();
             final earlier = saved.save(store, always: true);
-            await Future<void>.delayed(Duration.zero);
+            await store.writeBegun.future;
             final hold = store.holdWrite!;
             store.holdWrite = null;
             await (later == 'a removal'

@@ -603,6 +603,22 @@ void main() {
       });
     });
 
+    test('a hold goes with the container that read the lists: nothing '
+        'else would let go of it', () {
+      fakeAsync((time) {
+        late ProviderContainer container;
+        final router = boot(
+          SavedServerList.openWebUi,
+          () => 'failed',
+          onContainer: (it) => container = it,
+        );
+        time.elapse(Duration.zero);
+        check(unnamed(router)).equals('waits, then refused starting');
+        container.dispose();
+        check(unnamed(router)).equals('goes, then goes');
+      });
+    });
+
     test('a failed list whose marker drops to no is not read again', () {
       fakeAsync((time) {
         var reads = 0;
