@@ -410,15 +410,60 @@ void main() {
       );
       expect(find.byKey(const Key('calendar-event-title')), findsNothing);
 
+      await session.wire.pumpUntilLookups(tester, 1);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('calendar-event-title')), findsNothing);
+
+      final failed = session.wire.lookupsAnswered;
       session.wire.failLookups = false;
       session.container.read(online.notifier).set(true);
-      final title = find.byKey(const Key('calendar-event-title'));
-      for (var i = 0; i < 40 && title.evaluate().isEmpty; i++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await session.wire.pumpUntilLookups(tester, failed + 1);
       await tester.pumpAndSettle();
 
-      expect(title, findsOneWidget);
+      expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
+    });
+
+    testWidgets('the connection coming back while a tapped alert\'s event '
+        'is read, a read that then fails is tried again', (tester) async {
+      final online = NotifierProvider<_Online, bool>(_Online.new);
+      final hold = Completer<void>();
+      final session = await pumpCalendar(
+        tester,
+        openEvent: (
+          eventId: 'ev-mine',
+          startAtNs: 1791320967123456789,
+          accountId: calendarTestServer.id,
+        ),
+        configureWire: (wire) => wire.holdLookups = hold,
+        overrides: [isOnlineProvider.overrideWith((ref) => ref.watch(online))],
+      );
+
+      session.container.read(online.notifier).set(true);
+      await tester.pump();
+      session.wire.holdLookups = null;
+      hold.completeError(StateError('the connection dropped'));
+      await session.wire.pumpUntilLookups(tester, 2);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
+    });
+
+    testWidgets('a tapped alert\'s event is read when the agenda could not '
+        'be', (tester) async {
+      final session = await pumpCalendar(
+        tester,
+        openEvent: (
+          eventId: 'ev-mine',
+          startAtNs: 1791320967123456789,
+          accountId: calendarTestServer.id,
+        ),
+        configureWire: (wire) => wire.failAgenda = true,
+        overrides: [isOnlineProvider.overrideWithValue(true)],
+      );
+      await session.wire.pumpUntilLookups(tester, 1);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
     });
 
     testWidgets('a tapped alert\'s event read after another page covered it '

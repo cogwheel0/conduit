@@ -197,7 +197,8 @@ final class CalendarWire implements HttpClientAdapter {
   /// Holds agenda reads until completed, as on a slow connection.
   Completer<void>? holdAgenda;
 
-  /// Fails every agenda read, as when the server cannot be reached.
+  /// Fails every agenda read (not a tapped alert's lookup), as when the
+  /// server cannot be reached.
   bool failAgenda = false;
 
   /// Fails the one-minute reads that find a tapped alert's occurrence, as
@@ -206,6 +207,22 @@ final class CalendarWire implements HttpClientAdapter {
 
   /// Holds those reads until completed.
   Completer<void>? holdLookups;
+
+  /// How many of those reads were answered, failed ones included.
+  int lookupsAnswered = 0;
+
+  /// Pumps until at least [count] of those reads were answered: a milestone
+  /// of the wire, not of what the page shows.
+  Future<void> pumpUntilLookups(WidgetTester tester, int count) async {
+    for (var i = 0; i < 40 && lookupsAnswered < count; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(
+      lookupsAnswered,
+      greaterThanOrEqualTo(count),
+      reason: 'occurrence reads answered',
+    );
+  }
 
   /// Holds reads of an event's own record until completed.
   Completer<void>? holdEventReads;
@@ -276,13 +293,21 @@ final class CalendarWire implements HttpClientAdapter {
     }
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
-      if (failAgenda) return _json({'detail': 'Unavailable'}, 500);
       final query = options.uri.queryParameters;
-      if (DateTime.parse(query['end']!)
+      final lookup =
+          DateTime.parse(query['end']!)
               .difference(DateTime.parse(query['start']!)) <=
-          const Duration(minutes: 1)) {
-        await holdLookups?.future;
-        if (failLookups) return _json({'detail': 'Unavailable'}, 500);
+          const Duration(minutes: 1);
+      if (failAgenda && !lookup) {
+        return _json({'detail': 'Unavailable'}, 500);
+      }
+      if (lookup) {
+        try {
+          await holdLookups?.future;
+          if (failLookups) return _json({'detail': 'Unavailable'}, 500);
+        } finally {
+          lookupsAnswered++;
+        }
       }
       final ids = options.uri.queryParameters['calendar_ids']?.split(',');
       final listed = [
