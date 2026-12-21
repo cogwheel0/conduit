@@ -1,0 +1,59 @@
+part of 'optimized_storage_service.dart';
+
+/// A route's captured session headers, replaced only by whoever last saw
+/// them: a proxy renewal's every write is one of these.
+extension RouteSessionHeaderSwap on OptimizedStorageService {
+  /// Replaces the session headers [accountId] captured on [route] with
+  /// those of [headers], and returns true, only while every one of these
+  /// still holds when the write runs, under storage's locks:
+  /// - they are [expected] (both read as their session headers only; none
+  ///   stored reads as none);
+  /// - the route stored under [route]'s id reaches the origin and client
+  ///   identity [route] does;
+  /// - no sign-out has revoked cookies since [sessionRevision] was read.
+  ///
+  /// Otherwise it writes nothing: a newer sign-in, an edit or a sign-out
+  /// owns that route's cookies now.
+  Future<bool> replaceEndpointSessionHeaders({
+    required String accountId,
+    required OpenWebUiEndpoint route,
+    required Map<String, String> expected,
+    required Map<String, String> headers,
+    required int sessionRevision,
+  }) {
+    Map<String, String> session(Map<String, String>? all) => {
+      for (final entry in (all ?? const <String, String>{}).entries)
+        if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+    };
+    return _authStateLock.synchronized(
+      () => _serverConfigsLock.synchronized(() async {
+        if (sessionRevision != _sessionRevocationRevision) return false;
+        final registry = await _registryForWriteUnlocked();
+        final account = registry.account(accountId);
+        final stored = account == null
+            ? null
+            : registry.server(account.serverId)?.endpoint(route.id);
+        if (account == null ||
+            stored == null ||
+            !stored.sameSessionOwner(route) ||
+            !const MapEquality<String, String>().equals(
+              session(account.capturedHeaders[route.id]),
+              session(expected),
+            )) {
+          return false;
+        }
+        await _saveRegistryUnlocked(
+          registry.withAccount(
+            account.copyWith(
+              capturedHeaders: {
+                ...account.capturedHeaders,
+                route.id: session(headers),
+              },
+            ),
+          ),
+        );
+        return true;
+      }),
+    );
+  }
+}

@@ -15,6 +15,7 @@ import 'package:conduit_core/providers/openwebui_route_resolver.dart'
     show openWebUiRouteResolverProvider;
 import 'package:conduit_core/services/api_service.dart'
     show ApiService, HealthCheckResult;
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -65,6 +66,13 @@ bool _refusedByOpenWebUi(DioException error) {
   final response = error.response;
   return response?.statusCode == 401 && response?.data is Map;
 }
+
+/// The session headers of [headers] alone: what a route's captured cookies
+/// are compared and saved as.
+Map<String, String> _sessionHeaders(Map<String, String> headers) => {
+  for (final entry in headers.entries)
+    if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+};
 
 /// The route [routeId] of [accountId]'s server in [registry], if saved.
 OpenWebUiEndpoint? _routeOf(
@@ -174,10 +182,12 @@ Future<bool> renewProxySessionInPlace(
   if (keptUser == null || token == null || token.isEmpty) {
     throw StateError('no kept session to renew');
   }
-  final storage = ref.read(optimizedStorageServiceProvider);
+  final OptimizedStorageService storage = ref.read(
+    optimizedStorageServiceProvider,
+  );
   // Read before anything is awaited: a sign-out from here on revokes what
   // this renewal would keep.
-  final sessionRevision = storage.sessionRevocationRevision as int;
+  final sessionRevision = storage.sessionRevocationRevision;
   final api = ApiService(
     serverConfig: updatedServer,
     workerManager: ref.read(workerManagerProvider) as WorkerManager,
@@ -201,29 +211,56 @@ Future<bool> renewProxySessionInPlace(
   }
 
   // Where the cookies are filed: the route the sign-in renewed, though the
-  // app may have moved to another while it was open.
-  final registry =
-      await storage.getOpenWebUiRegistryStrict() as OpenWebUiRegistry;
+  // app may have moved to another while it was open. Only that route as it
+  // was, reaching [activeServer]'s origin and client identity: one moved or
+  // removed already, whatever route the lookup falls back to, is not it.
+  final registry = await storage.getOpenWebUiRegistryStrict();
   final renewedRoute = renewedProxyRouteId(
     registry,
     activeServer,
-    selection: storage.endpointSelection as Map<String, String>,
+    selection: storage.endpointSelection,
   );
   final route = _routeOf(registry, activeServer.id, renewedRoute);
+  if (route == null || !route.carries(activeServer)) return false;
   if (stillWanted != null && !stillWanted()) return false;
   final AuthStateManager authManager = ref.read(
     authStateManagerProvider.notifier,
   );
   authManager.resetRetryCounter();
 
+  // Every write of this route's cookies is a compare-and-set against what
+  // this renewal last read or wrote there: [before] (the cookies it began
+  // with) for the install, [installed] for confirming and for the rollback.
+  // Each also needs the route still at that id with that origin and client
+  // identity, and no sign-out since [sessionRevision]. Anything else changed
+  // means the cookies are not this renewal's any more: it writes nothing
+  // and reports nothing renewed.
+  final before = _sessionHeaders(activeServer.customHeaders);
+  final installed = _sessionHeaders(updatedServer.customHeaders);
+  Future<bool> swap(Map<String, String> from, Map<String, String> to) async {
+    final swapped = await storage.replaceEndpointSessionHeaders(
+      accountId: activeServer.id,
+      route: route,
+      expected: from,
+      headers: to,
+      sessionRevision: sessionRevision,
+    );
+    ref.invalidate(serverConfigsProvider);
+    ref.invalidate(activeServerProvider);
+    return swapped;
+  }
+
   // Everything that waits is done. From here, each write is preceded by
   // [canCommit] with nothing awaited between them.
+  if (!mayCommit()) return false;
+  if (!await swap(before, installed)) return false;
   if (taken.isFullyAuthenticated) {
-    // The proxy's web view completed Open WebUI SSO too: that session, its
-    // user shown above to be the account's, is adopted as the first-time
-    // connect flow adopts one, the renewed cookies saved with it in the
-    // commit's own transaction. [canCommit] is asked as the commit begins,
-    // before its first write.
+    // The proxy's web view completed Open WebUI SSO too (before 0.14.2):
+    // that session, its user shown above to be the account's, is adopted as
+    // the first-time connect flow adopts one. Its commit writes the same
+    // cookies again in its own transaction, guarded there by the route
+    // carrying them and by newer sign-ins; [canCommit] is asked as it
+    // begins.
     final AuthActions actions = ref.read(authActionsProvider);
     final committed = await actions.commitPrevalidatedProxySession(
       serverConfig: updatedServer,
@@ -231,52 +268,36 @@ Future<bool> renewProxySessionInPlace(
       user: user!,
       mayBegin: canCommit,
     );
-    if (!committed) return false;
-  } else {
-    if (!mayCommit()) return false;
-    // The renewed route's cookies alone, by its id, in the registry as it is
-    // stored when the write runs: what was saved meanwhile, another route's
-    // cookies and whichever route is selected, stays. A route moved or
-    // removed since, or a sign-out since, keeps nothing.
-    Future<bool> keep(Map<String, String> headers) async {
-      if (route == null) return false;
-      final kept = await storage.saveEndpointSessionHeaders(
-        accountId: activeServer.id,
-        route: route,
-        headers: headers,
-        sessionRevision: sessionRevision,
-      ) as bool;
-      ref.invalidate(serverConfigsProvider);
-      ref.invalidate(activeServerProvider);
-      return kept;
+    if (!committed) {
+      await swap(installed, before);
+      return false;
     }
-
-    if (!await keep(updatedServer.customHeaders)) return false;
-    if (user == null) {
-      // Kept for now, to renew through: the account's own session renews
-      // through them, and its renewed token must then be the account's
-      // user through them as well (behind a proxy that signs in by its
-      // header, Open WebUI refuses another person's). Either failing, the
-      // earlier cookies go back: a proxy session not shown to be the
-      // account's never stays on it.
-      Object? failure;
-      String? renewed;
-      var confirmed = false;
-      try {
-        renewed = await authManager.renewOpenWebUiSession(kept!.token!);
-        confirmed =
-            renewed != null &&
-            await _isUser(ref, updatedServer, renewed, keptUser.id);
-      } catch (error) {
-        failure = error;
-      }
-      if (!confirmed) {
-        await keep(activeServer.customHeaders);
-        if (failure != null) throw failure;
-        if (renewed == null) throw StateError('the session did not renew');
-        throw const ProxyRenewalWrongUser();
-      }
+  } else if (user == null) {
+    // Installed for now, to renew through: the account's own session renews
+    // through them, and its renewed token must then be the account's user
+    // through them as well (behind a proxy that signs in by its header,
+    // Open WebUI refuses another person's). Either failing, the earlier
+    // cookies go back: a proxy session not shown to be the account's never
+    // stays on it.
+    Object? failure;
+    String? renewed;
+    var confirmed = false;
+    try {
+      renewed = await authManager.renewOpenWebUiSession(kept!.token!);
+      confirmed =
+          renewed != null &&
+          await _isUser(ref, updatedServer, renewed, keptUser.id);
+    } catch (error) {
+      failure = error;
     }
+    if (!confirmed) {
+      await swap(installed, before);
+      if (failure != null) throw failure;
+      if (renewed == null) throw StateError('the session did not renew');
+      throw const ProxyRenewalWrongUser();
+    }
+    // Shown to be the account's: still this renewal's to report?
+    if (!await swap(installed, installed)) return false;
   }
   // Its refusals were of the session just replaced.
   ref

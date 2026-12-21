@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -144,15 +145,13 @@ void main() {
 
   // The renewed cookie belongs to the route the proxy sign-in renewed,
   // whatever the app selects meanwhile; every other route keeps its own,
-  // one at the same address with other headers too. A route moved or
-  // removed meanwhile keeps nothing, and the renewal is not reported.
+  // one at the same address with other headers too. (A route moved or
+  // removed meanwhile is a row of the interleavings below.)
   final keptToken = kept;
   for (final (meanwhile, kept) in [
     ('nothing', true),
     ('another address selected', true),
     ('the same address with other headers selected', true),
-    ('removed', false),
-    ('moved to another address', false),
   ]) {
     test('a route renewed while $meanwhile', () async {
       final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -222,23 +221,6 @@ void main() {
             ),
             'the same address with other headers selected' =>
               storage.selectEndpoint(serverId, gate.id),
-            'removed' => storage.editServerEndpoints(
-              serverId,
-              (endpoints) => [
-                for (final e in endpoints)
-                  if (e.id != renewed.id) e,
-              ],
-            ),
-            'moved to another address' => storage.editServerEndpoints(
-              serverId,
-              (endpoints) => [
-                for (final e in endpoints)
-                  if (e.id == renewed.id)
-                    OpenWebUiEndpoint(id: e.id, url: 'http://10.0.0.9:3000')
-                  else
-                    e,
-              ],
-            ),
             _ => null,
           };
           return true;
@@ -371,6 +353,118 @@ void main() {
       check(process.current.token).isNull();
     });
 
+    // Every write a renewal makes to its route (the install, the confirming
+    // write, the rollback) is a compare-and-set against what it last read or
+    // wrote there. Here, at each moment of a renewal, something else writes
+    // the same route first: a newer sign-in, an edit moving the route to
+    // another origin, one replacing it by another route at its place, or a
+    // sign-out. In every row the renewal is not reported renewed, nothing it
+    // holds is written over the other's, and no proxy cookie of this origin
+    // reaches another.
+    for (final moment in [
+      'before its route is read',
+      'before its install',
+      'between its install and its confirming write',
+      'between its install and its rollback',
+    ]) {
+      for (final other in [
+        'a newer sign-in',
+        'a move',
+        'a replacement',
+        'a sign-out',
+      ]) {
+        test('$other $moment', () async {
+          final storage = device.storage;
+          final registry = await storage.getOpenWebUiRegistryStrict();
+          final serverId = registry.account('a')!.serverId;
+          final route = registry.server(serverId)!.endpoints.single;
+          const elsewhere = 'http://127.0.0.1:1';
+          proxy.people['proxy_session=newer'] = email;
+          Future<void>? signOut;
+          Future<void> interfere() async {
+            switch (other) {
+              case 'a newer sign-in':
+                await storage.saveEndpointSessionHeaders(
+                  accountId: 'a',
+                  route: route,
+                  headers: const {'Cookie': 'proxy_session=newer'},
+                  sessionRevision: storage.sessionRevocationRevision,
+                );
+              case 'a move':
+                await storage.editServerEndpoints(
+                  serverId,
+                  (_) => [OpenWebUiEndpoint(id: route.id, url: elsewhere)],
+                );
+              case 'a replacement':
+                await storage.editServerEndpoints(
+                  serverId,
+                  (_) => [OpenWebUiEndpoint(id: 'r2', url: elsewhere)],
+                );
+              case 'a sign-out':
+                // It waits for a renewal under way; not awaited here.
+                signOut = process.auth.logout();
+            }
+          }
+
+          final runOut = moment.startsWith('between');
+          final cookie = moment.endsWith('rollback') ? 'other' : 'renewed';
+          if (runOut) server.expireAccessTokens();
+          bool Function()? stillWanted;
+          switch (moment) {
+            case 'before its route is read':
+              proxy.hooks['GET /api/v1/auths/'] = interfere;
+            case 'before its install':
+              stillWanted = () {
+                unawaited(interfere());
+                return true;
+              };
+            default:
+              proxy.hooks['POST /api/v1/auths/sessions/refresh'] = interfere;
+          }
+
+          Object? outcome;
+          try {
+            outcome = await renewProxySessionInPlace(
+              process.container,
+              activeServer: (await storage.getServerConfigsStrict()).single,
+              capture: ProxyAuthCapture(cookies: {'proxy_session': cookie}),
+              stillWanted: stillWanted,
+            );
+          } catch (error) {
+            outcome = error;
+          }
+          await signOut?.catchError((Object _) {});
+          await process.settled();
+
+          // A sign-out's own timing decides whether the renewal finished
+          // first; where its cookies end up is checked below either way.
+          if (other != 'a sign-out') {
+            check(outcome).not((it) => it.equals(true));
+          }
+          final after = await storage.getOpenWebUiRegistryStrict();
+          final account = after.account('a');
+          final routes = account == null
+              ? const <OpenWebUiEndpoint>[]
+              : after.server(account.serverId)!.endpoints;
+          for (final saved in routes) {
+            final kept = account!.capturedHeaders[saved.id]?['Cookie'];
+            if (saved.url != proxy.url) {
+              check(because: '${saved.id} at another origin', kept).isNull();
+            } else if (other == 'a newer sign-in') {
+              check(kept).equals('proxy_session=newer');
+            } else {
+              check(kept).not((it) => it.equals('proxy_session=$cookie'));
+            }
+          }
+          if (other == 'a sign-out') {
+            check(
+              account?.capturedHeaders.values.any((h) => h.isNotEmpty) ?? false,
+            ).isFalse();
+          }
+        });
+      }
+    }
+
     test('a session the server ended keeps no new cookie', () async {
       server
         ..expireAccessTokens()
@@ -395,6 +489,10 @@ final class _CookieProxy {
   final FakeOpenWebUiSessions server;
   final people = <String, String>{'proxy_session=old': 'a@example.test'};
 
+  /// Run, and waited for, when the next request for that path arrives,
+  /// before it is answered: something else happening at that moment.
+  final hooks = <String, Future<void> Function()>{};
+
   String get url => 'http://127.0.0.1:${_http.port}';
 
   static Future<_CookieProxy> start(FakeOpenWebUiSessions server) async {
@@ -418,6 +516,7 @@ final class _CookieProxy {
       await request.response.close();
       return;
     }
+    await hooks.remove('${request.method} ${request.uri.path}')?.call();
     final headers = <String, dynamic>{};
     request.headers.forEach((name, values) => headers[name] = values.join(','));
     if (headers['authorization'] case final String auth) {
