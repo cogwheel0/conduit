@@ -276,7 +276,10 @@ void main() {
       () {
     onFakeTime(() async {
       final process = await signedIn();
+      // Neither the preference nor the active server says which account:
+      // the sign-out names none.
       await PreferencesStore.remove(PreferenceKeys.activeServerId);
+      process.container.invalidate(activeServerProvider);
       final browserHold = device.holdNextRenewalHold(of: account.id);
       var signedOut = false;
       final signingOut = process.auth.logout().whenComplete(
