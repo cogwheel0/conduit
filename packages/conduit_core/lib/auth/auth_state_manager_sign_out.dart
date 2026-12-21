@@ -435,19 +435,40 @@ extension _SignOut on AuthStateManager {
           .isOpenWebUiSessionBeingEnded(server, token);
 
   /// Ends [sessions], other accounts' a sign-out's clear deleted, each on
-  /// its own server. One whose server did not answer is still live there,
-  /// and no longer refused.
+  /// its own server. One whose request failed is still live there, and no
+  /// longer refused. Nobody waits on these, so each request is waited for
+  /// until it settles (the client's own timeouts bound it), not cut off at
+  /// [_signOutServerLimit]: one still running may yet end its session, and
+  /// a sign-in must not take it up meanwhile.
   Future<void> _endOtherSessions(
     OptimizedStorageService storage,
     List<({ServerConfig config, String token})> sessions,
   ) => Future.wait([
     for (final (:config, :token) in sessions)
-      _revokeSession(config: config, token: token, remember: false).then((
-        ended,
-      ) {
+      _endHandedOnSession(config, token).then((ended) {
         if (!ended) storage.openWebUiSessionNotEnded(config, token);
       }),
   ]);
+
+  /// True once [config]'s server answered the sign-out of [token].
+  Future<bool> _endHandedOnSession(ServerConfig config, String token) async {
+    try {
+      final api = _ref.read(signOutRequestApiFactoryProvider)(
+        serverConfig: config,
+        workerManager: _ref.read(workerManagerProvider),
+      );
+      try {
+        api.updateAuthToken(token);
+        await api.logout();
+        return true;
+      } finally {
+        api.dispose();
+      }
+    } catch (error) {
+      _logAuthenticationFailure('session-revoke-failed', error);
+      return false;
+    }
+  }
 
   /// Holds the renewals of every saved account: [accountId]'s (the one in
   /// use when none is named) as any operation on an account holds them, and

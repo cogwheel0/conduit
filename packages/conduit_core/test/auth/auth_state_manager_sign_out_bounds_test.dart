@@ -5,11 +5,13 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
 import '../support/openwebui_session_tokens.dart';
+import '../support/on_fake_time.dart';
 import '../support/sign_out_device.dart';
 
 /// A sign-out, an account's removal and the wipe of the app's data finish
@@ -132,4 +134,45 @@ void main() {
       check(stored['user_credentials_v2']).isNull();
     });
   }
+
+  test('another account\'s session a sign-out that cannot finish hands on '
+      'stays refused while its server\'s request runs past the sign-out\'s '
+      'limit, and not once that request fails', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions()
+      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+    final tokenOfB = sessionToken(user: 'user-b', session: 'session-b');
+    onFakeTime(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start(openWebUi: server);
+      await process.auth.login(
+        'a@example.test',
+        'invented-a',
+        rememberCredentials: true,
+      );
+      await device.secure.write(
+        key: 'auth_token_server_v1:b',
+        value: tokenOfB,
+      );
+      server
+        ..holdSignOuts = Completer<void>()
+        ..holdSignOutsTo = 'b.example'
+        ..failSignOutsTo = 'b.example';
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+          .isTrue();
+
+      await Future<void>.delayed(const Duration(seconds: 20));
+      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+          .isTrue();
+
+      server.holdSignOuts!.complete();
+      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+      check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
+          .isFalse();
+    });
+  });
 }
