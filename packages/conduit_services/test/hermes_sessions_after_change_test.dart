@@ -549,6 +549,52 @@ void main() {
       });
     }
 
+    /// Ordering: as above, but the show's own read fails, so the older read
+    /// is the last to answer. The lists a later change falls back on keep
+    /// the order it answered with, newest first.
+    test('a session the last read to answer brought back keeps its place in '
+        'the lists a later change falls back on', () async {
+      const ferry = {
+        'id': 'stored-1',
+        'title': 'Ferry times',
+        'last_active': 1796450000,
+      };
+      const buoy = {
+        'id': 'stored-7',
+        'title': 'Buoy colours',
+        'last_active': 1796460000,
+      };
+      listing([buoy, ferry]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listing([ferry]);
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: true),
+      );
+      final hold = gateway.holds['GET /api/sessions?archived=only'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      final reading = hermes.sessions();
+      await hold.arrived.future;
+      listFails();
+
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: false),
+      );
+      hold.release.complete();
+      final listed = await reading;
+      final renamed = await hermes.rename(
+        const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+      );
+
+      expect(ids(listed.sessions), ['stored-7', 'stored-1']);
+      expect(ids(renamed.sessions), ['stored-7', 'stored-1']);
+    });
+
     /// Ordering: a pin is out when the same session is deleted. The pin's
     /// late answer, and the page read before the delete, never list the
     /// deleted session again.

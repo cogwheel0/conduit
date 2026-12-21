@@ -132,6 +132,7 @@ extension HermesServiceSessionChanges on HermesService {
         (inArchived ? archivedRows : active).add(session);
       }
     }
+    final page = _onPage.toList();
     // Neither page holds one brought back from the archive in between (the
     // conversations were read before, the archived after), nor one shown
     // again since the read began, whose own read may have come first.
@@ -152,13 +153,17 @@ extension HermesServiceSessionChanges on HermesService {
         continue;
       }
       _onPage.add(id);
-      // In its place: the gateway lists the most recent first.
+      // In its place, the gateway listing the most recent first; in the
+      // page too, before the row after it, for the lists [_lastListed] makes.
       final rows = known.archived ? archivedRows : active;
-      rows.insert(
-        _placeOf(rows.map((r) => r.updatedAt), known.updatedAt),
-        known,
-      );
+      final at = _placeOf(rows.map((r) => r.updatedAt), known.updatedAt);
+      rows.insert(at, known);
+      final next = at + 1 < rows.length ? page.indexOf(rows[at + 1].id) : -1;
+      page.insert(next < 0 ? page.length : next, id);
     }
+    _onPage
+      ..clear()
+      ..addAll(page);
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));
     return _view(active, archivedRows, archivedFailed: archivedFailed);
