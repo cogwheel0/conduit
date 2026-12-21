@@ -639,10 +639,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     final childFolders = node.children;
     final isExpanded =
         ref.watch(expandedFoldersProvider)[folder.id] ?? folder.isExpanded;
-    final fallbackConversations = node.chats;
-    final placeholderConversations = fallbackConversations.isNotEmpty
-        ? fallbackConversations
-        : _placeholderConversationsForFolder(folder);
+    // The listed chats, then a stand-in for each of the folder's others.
+    final listedIds = {for (final chat in node.chats) chat.id};
+    final placeholderConversations = [
+      ...node.chats,
+      for (final id in folder.conversationIds)
+        if (!listedIds.contains(id)) _placeholderConversation(id, folder.id),
+    ];
     final folderConversationsAsync = !fetchFromServerForFolders || !isExpanded
         ? null
         : ref.watch(folderConversationSummariesProvider(folder.id));
@@ -1263,15 +1266,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
-  List<Conversation> _placeholderConversationsForFolder(Folder folder) {
-    return folder.conversationIds
-        .map(
-          (conversationId) =>
-              _placeholderConversation(conversationId, folder.id),
-        )
-        .toList(growable: false);
-  }
-
   Conversation _placeholderConversation(
     String conversationId,
     String folderId,
@@ -1616,9 +1610,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     final deleteFolderError = l10n.failedToDeleteFolder;
     try {
-      await ref
-          .read(foldersProvider.notifier)
-          .deleteFolder(folder.id);
+      await ref.read(foldersProvider.notifier).deleteFolder(folder.id);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
