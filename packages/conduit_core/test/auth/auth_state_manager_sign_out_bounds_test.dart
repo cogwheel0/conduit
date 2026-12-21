@@ -195,7 +195,11 @@ void main() {
     test('a renewal of the account\'s session answered after $way stopped '
         'waiting for it, its older token run out, ends the session with its '
         'own token', () {
-      const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+      const account = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://a.example',
+      );
       late FakeOpenWebUiSessions server;
       late String session;
       onFakeTime(() async {
@@ -222,7 +226,8 @@ void main() {
         // ends the session with the token that ran out: refused.
         await signOut(process);
         check(
-          because: 'ended with the token that ran out: '
+          because:
+              'ended with the token that ran out: '
               '${server.signOuts.map((it) => it.session)}',
           server.sessionLive(session),
         ).isTrue();
@@ -263,7 +268,11 @@ void main() {
   ]) {
     test('the wipe of the app\'s data ends the session of a renewal it did '
         'not save, the older token run out: $kind', () {
-      const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+      const account = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://a.example',
+      );
       late FakeOpenWebUiSessions server;
       late String session;
       onFakeTime(() async {
