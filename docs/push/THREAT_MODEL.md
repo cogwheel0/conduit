@@ -40,10 +40,15 @@ end one, it still notifies while an earlier turn's watch lasts (at most six
 hours). A chat that notifies without a watch (a desktop-mode chat on a
 dashboard without a session authority) notifies during a call too. The watch is
 what makes a session notify, not proof that Conduit started it: whoever holds a
-Hermes profile's API server key, or is signed in to its dashboard, can watch any
-of that profile's sessions, and its replies then reach the devices subscribed to
-that profile. That key already reads every one of those sessions in full, and
-a watch reaches no other profile's sessions or devices. The server encrypts each
+Hermes profile's API server key can watch any of that profile's sessions, and
+its replies then reach the devices subscribed to that profile. That key already
+reads every one of those sessions in full, and it reaches no other profile's
+sessions or devices. A sign-in to the Hermes dashboard is the install's owner:
+it can list, subscribe, remove, watch and test devices on any profile of that
+install, as Hermes's own dashboard can for their config and skills. Hermes
+Desktop's local sign-in is held to its one profile by Hermes (as of commit
+`48e11bb`, December 2026). People who must not reach each other's devices need
+separate Hermes installs. The server encrypts each
 notification, so it chooses what goes in it: a title and a preview of at most
 200 characters. A notification that a chat is waiting for you carries only the
 chat's title; the prompt itself never leaves your server. One that a scheduled

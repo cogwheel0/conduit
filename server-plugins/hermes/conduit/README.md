@@ -146,10 +146,20 @@ session needs no watch, so an `unwatch` doesn't quiet it. Older versions of the
 plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 The watch is what makes a session notify, not proof that Conduit started it.
-Whoever holds this profile's API server key, or is signed in to its dashboard,
-can watch any of this profile's sessions; that session's replies (with their
-preview) and waiting prompts (title only) then reach the devices subscribed to
-this profile. The same key already reads every session of the profile in full
-over the API server, and a watch never reaches another profile's sessions or
-devices: each profile keeps its own watches and subscriptions, and its turns
-read only its own.
+Whoever holds this profile's API server key can watch any of this profile's
+sessions; that session's replies (with their preview) and waiting prompts
+(title only) then reach the devices subscribed to this profile. The same key
+already reads every session of the profile in full over the API server, and it
+reaches only its own profile: each profile keeps its own watches and
+subscriptions, and its turns read only its own.
+
+A dashboard sign-in reaches every profile. Hermes has one owner per install,
+and everyone who signs in to its dashboard acts as that owner, so the
+dashboard route takes `?profile=<name>` and runs any request (`list`,
+`subscribe`, `unsubscribe`, `watch`, `unwatch`, `test`) on that profile, as
+Hermes's own dashboard manages any profile's config and skills. Conduit uses
+this to reach a named profile in desktop mode. Hermes Desktop's local sign-in
+is the exception: in Hermes as of commit `48e11bb` (December 2026), it is
+issued for one profile, and Hermes refuses a request from it that names
+another profile before the plugin runs. People who must not reach each other's
+devices need separate Hermes installs, not just separate profiles.
