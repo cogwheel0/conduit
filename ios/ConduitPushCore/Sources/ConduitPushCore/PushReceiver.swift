@@ -215,3 +215,43 @@ public final class PushReceiver {
     configStore.load()
   }
 }
+
+/// What the extension hands to iOS if its time runs out before it publishes.
+/// Content decrypted from a push goes only while the push's subscription is
+/// still on the device, as at the publish step: a sign-out in the app may
+/// have removed it since the push was read.
+public final class PushExpiryContent<Content> {
+  private let lock = NSLock()
+  private var content: Content
+  private var decrypted: (delivery: PushDelivery, withdrawn: Content)?
+
+  public init(_ content: Content) {
+    self.content = content
+  }
+
+  /// Content that shows nothing decrypted.
+  public func set(_ content: Content) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.content = content
+    decrypted = nil
+  }
+
+  /// `content` decrypted from `delivery`, and what to show instead once its
+  /// subscription is gone.
+  public func set(_ content: Content, from delivery: PushDelivery, withdrawn: Content) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.content = content
+    decrypted = (delivery, withdrawn)
+  }
+
+  /// What to hand to iOS now.
+  public func current(isStillSubscribed: (PushDelivery) -> Bool) -> Content {
+    lock.lock()
+    let (content, decrypted) = (self.content, self.decrypted)
+    lock.unlock()
+    guard let decrypted, !isStillSubscribed(decrypted.delivery) else { return content }
+    return decrypted.withdrawn
+  }
+}

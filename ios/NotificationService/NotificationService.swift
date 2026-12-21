@@ -29,16 +29,18 @@ final class NotificationService: UNNotificationServiceExtension {
 
   private let lock = NSLock()
   private var contentHandler: ((UNNotificationContent) -> Void)?
-  private var bestAttempt: UNNotificationContent?
+  private var receiver: PushReceiver?
+  private var bestAttempt: PushExpiryContent<UNNotificationContent>?
 
   override func didReceive(
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
     let original = request.content
+    let bestAttempt = PushExpiryContent(Self.passive(original, config: .default))
     lock.withLock {
       self.contentHandler = contentHandler
-      bestAttempt = Self.passive(original, config: .default)
+      self.bestAttempt = bestAttempt
     }
 
     guard let appGroup = PushSharedContainer.appGroupIdentifier(),
@@ -54,23 +56,26 @@ final class NotificationService: UNNotificationServiceExtension {
       configStore: PushConfigStore(directory: directory),
       ledger: PushLedger(directory: directory)
     )
+    lock.withLock { self.receiver = receiver }
     let config = receiver.currentConfig()
-    lock.withLock { bestAttempt = Self.passive(original, config: config) }
+    bestAttempt.set(Self.passive(original, config: config))
 
     let filtering = PushSharedContainer.isFilteringEnabled()
+    let withdrawn = filtering ? UNNotificationContent() : Self.passive(original, config: config)
     // Signed out in the app since the push was read: its content stays unshown.
     let signedOut = { (delivery: PushDelivery) -> Bool in
       guard !receiver.isStillSubscribed(delivery) else { return false }
       Self.log.notice("Push's subscription is gone, drop: \(filtering, privacy: .public)")
-      self.finish(with: filtering ? UNNotificationContent() : Self.passive(original, config: config))
+      self.finish(with: withdrawn)
       return true
     }
     switch receiver.receive(userInfo: original.userInfo) {
     case .deliver(let delivery):
       if signedOut(delivery) { return }
+      let shown = Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup))
       // From here the push alerts with its content, also if time runs out
       // while the steps below run: what they undo or record holds then too.
-      lock.withLock { bestAttempt = Self.decrypted(original, delivery: delivery, tapKey: nil) }
+      bestAttempt.set(shown, from: delivery, withdrawn: withdrawn)
       // iOS may end the extension once it has the content, so whatever the
       // push undoes or records comes first (PushPublishStep).
       func run(_ steps: ArraySlice<PushPublishStep>) {
@@ -83,7 +88,7 @@ final class NotificationService: UNNotificationServiceExtension {
           run(steps.dropFirst())
         case .publish:
           if signedOut(delivery) { return }
-          finish(with: Self.decrypted(original, delivery: delivery, tapKey: Self.tapKey(appGroup)))
+          finish(with: shown)
         }
       }
       run(delivery.publishSteps[...])
@@ -104,8 +109,9 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   override func serviceExtensionTimeWillExpire() {
-    let attempt = lock.withLock { bestAttempt }
-    if let attempt { finish(with: attempt) }
+    let (attempt, receiver) = lock.withLock { (bestAttempt, self.receiver) }
+    guard let attempt else { return }
+    finish(with: attempt.current { receiver?.isStillSubscribed($0) ?? true })
   }
 
   /// Removes the app's notification `localId`, pending or delivered: the

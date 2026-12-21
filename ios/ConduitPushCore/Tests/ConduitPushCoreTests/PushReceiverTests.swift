@@ -347,6 +347,20 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertFalse(receiver.isStillSubscribed(delivered))
   }
 
+  func testContentLeftForATimeoutIsWithdrawnOnceItsSubscriptionIsGone() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let delivered = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    let expiry = PushExpiryContent("generic")
+    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "generic")
+    expiry.set("decrypted", from: delivered, withdrawn: "nothing")
+    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "decrypted")
+
+    // Signed out in the app before the extension's time ran out.
+    try keys.delete(sid: vector.sid)
+    XCTAssertEqual(expiry.current(isStillSubscribed: receiver.isStillSubscribed), "nothing")
+  }
+
   func testAClaimWithoutALocalNotificationIsADuplicate() throws {
     let vector = try TestVectors.cp1Case("owui_reply")
     try subscribe(vector)
