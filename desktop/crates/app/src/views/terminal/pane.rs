@@ -1139,9 +1139,8 @@ mod tests {
         stores.accounts.update(cx, |a, cx| {
             a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
         });
-        let (pane, vcx) = cx.add_window_view(move |window, cx| {
-            TerminalPane::new(stores, "box".into(), window, cx)
-        });
+        let (pane, vcx) = cx
+            .add_window_view(move |window, cx| TerminalPane::new(stores, "box".into(), window, cx));
         vcx.run_until_parked();
 
         pane.update(vcx, |p, cx| p.attach(cx));

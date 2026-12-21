@@ -207,7 +207,10 @@ mod tests {
         conduit_daemon::protocol::error(conduit_daemon::protocol::codes::DISCONNECTED, "lost")
     }
 
-    fn notice(store: &gpui_kit::Entity<super::SessionStore>, cx: &TestAppContext) -> Option<String> {
+    fn notice(
+        store: &gpui_kit::Entity<super::SessionStore>,
+        cx: &TestAppContext,
+    ) -> Option<String> {
         store.read_with(cx, |s, _| s.auth.as_ref().and_then(|a| a.notice.clone()))
     }
 

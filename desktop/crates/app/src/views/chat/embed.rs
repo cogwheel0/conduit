@@ -391,10 +391,8 @@ impl EmbedView {
                 .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
         {
             self.stop_app(cx);
-            self.state = State::Failed(crate::views::words::tailscale_always_said(
-                false,
-                cx.l10n(),
-            ));
+            self.state =
+                State::Failed(crate::views::words::tailscale_always_said(false, cx.l10n()));
             cx.notify();
             return;
         }
@@ -926,9 +924,8 @@ mod tests {
             let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
             let embed: EmbedDto = serde_json::from_value(embed).unwrap();
             let weak = store.downgrade();
-            let (view, vcx) = cx.add_window_view(move |_, cx| {
-                EmbedView::new("e0.0".into(), embed, true, weak, cx)
-            });
+            let (view, vcx) = cx
+                .add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
             view.update_in(vcx, |v, window, cx| v.open(window, cx));
             vcx.run_until_parked();
 
