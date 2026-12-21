@@ -433,6 +433,14 @@ final class TailscaleRouter {
         _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
       return decision;
     }
+    // Held back, a host off the node could be a server set to Always in a
+    // list not read, as [decide] refuses what would go direct.
+    if (_heldBack) {
+      return TailscaleRefusedRoute(
+        TailscaleRefusalReason.starting,
+        pending: Zone.current[_waitedZoneKey] != true,
+      );
+    }
     return const TailscaleDirectRoute();
   }
 

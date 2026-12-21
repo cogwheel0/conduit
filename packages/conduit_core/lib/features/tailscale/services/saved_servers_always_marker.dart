@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:meta/meta.dart';
 
 /// The saved-server lists a server set to Always can be in.
 enum SavedServerList { openWebUi, libreChat, direct }
@@ -22,23 +23,45 @@ enum SavedServerList { openWebUi, libreChat, direct }
 ///   every time, with a write that must reach disk, through the sign-out
 ///   wipe's hold on preference writes; the document is not stored if that
 ///   fails. A write storing one without, or a removal, lowers it after,
-///   unless another write of that list began meanwhile.
+///   unless another write of that list began meanwhile or is still storing,
+///   or the list's writes may be rolled back (Open WebUI's): a rollback
+///   puts back a document whose raise may fail.
 /// * A read that returned a document sets it from that document, unless a
 ///   write of that list was under way or began during the read: it may have
-///   read the document from before it. A read that found nothing changes
-///   nothing, since the secure store says null for absent and unreadable
-///   alike. A document that does not parse may hold one.
+///   read the document from before it. It only raises it when the document
+///   is not the one last stored here, as when a write does not read back,
+///   and, for a list whose writes may be rolled back, once any write of it
+///   was made here: a rollback may follow a read too.
+///   A read that found nothing changes nothing, since the secure store
+///   says null for absent and unreadable alike. A document that does not
+///   parse may hold one.
 ///
 /// A release that does not keep it (a rollback) leaves it stale until the
 /// list is next read or written here.
 final class SavedServersAlwaysMarker {
   SavedServersAlwaysMarker._();
 
+  /// Forgets what this run wrote, for tests that share an isolate.
+  @visibleForTesting
+  static void debugReset() {
+    _writesBegun.clear();
+    _writesUnderWay.clear();
+    _lastStored.clear();
+    _mayRollBack.clear();
+  }
+
   /// The preference key of [list]'s marker.
   static String keyOf(SavedServerList list) =>
       'tailscale_list_may_hold_always_${list.name}_v1';
 
   static final Map<SavedServerList, int> _writesBegun = {};
+
+  /// The document each list's last write here stored; null for a removal.
+  static final Map<SavedServerList, String?> _lastStored = {};
+
+  /// Lists written here with a write that does not lower: theirs may be
+  /// rolled back.
+  static final Set<SavedServerList> _mayRollBack = {};
   static final Map<SavedServerList, int> _writesUnderWay = {};
 
   static final StreamController<void> _changes =
@@ -88,11 +111,14 @@ final class SavedServersAlwaysMarker {
     String raw,
     Future<void> Function() store, {
     bool evenIfMarkerFails = false,
+    bool lowers = true,
   }) => _writing(
     list,
     store,
+    raw: raw,
     holdsAlways: documentMayHoldAlways(raw),
     evenIfMarkerFails: evenIfMarkerFails,
+    lowers: lowers,
   );
 
   /// Removes [list]'s document with [remove], then lowers the marker
@@ -102,15 +128,17 @@ final class SavedServersAlwaysMarker {
     SavedServerList list,
     Future<void> Function() remove, {
     bool lowers = true,
-  }) => _writing(list, remove, holdsAlways: false, lowers: lowers);
+  }) => _writing(list, remove, raw: null, holdsAlways: false, lowers: lowers);
 
   static Future<void> _writing(
     SavedServerList list,
     Future<void> Function() write, {
+    required String? raw,
     required bool holdsAlways,
     bool lowers = true,
     bool evenIfMarkerFails = false,
   }) async {
+    if (!lowers) _mayRollBack.add(list);
     final begun = _writesBegun[list] = (_writesBegun[list] ?? 0) + 1;
     _writesUnderWay[list] = (_writesUnderWay[list] ?? 0) + 1;
     try {
@@ -132,6 +160,7 @@ final class SavedServersAlwaysMarker {
         }
       }
       await write();
+      _lastStored[list] = raw;
     } finally {
       _writesUnderWay[list] = _writesUnderWay[list]! - 1;
     }
@@ -158,7 +187,12 @@ final class SavedServersAlwaysMarker {
     final quiet = (_writesUnderWay[list] ?? 0) == 0;
     final begun = _writesBegun[list] ?? 0;
     final raw = await read();
-    if (raw != null && quiet && (lowers || documentMayHoldAlways(raw))) {
+    final stored = _lastStored[list];
+    final lowering =
+        lowers &&
+        (!_lastStored.containsKey(list) ||
+            (stored == raw && !_mayRollBack.contains(list)));
+    if (raw != null && quiet && (lowering || documentMayHoldAlways(raw))) {
       await _set(
         list,
         documentMayHoldAlways(raw),

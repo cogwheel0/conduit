@@ -51,7 +51,7 @@ typedef _List = ({
   String storedKey,
   String Function({required bool always}) document,
   bool serialised,
-  bool removalLowers,
+  bool writesLower,
 });
 
 String _directDocument({required bool always}) => jsonEncode({
@@ -108,9 +108,9 @@ final List<_List> _lists = [
     storedKey: 'openwebui_registry_v1',
     document: _openWebUiDocument,
     serialised: false,
-    // Only a migration rolling back its unverified write removes it, and
-    // the list it came from stays.
-    removalLowers: false,
+    // Its writes may be rolled back, and only a migration rolling back its
+    // unverified write removes it, the list it came from staying.
+    writesLower: false,
   ),
   (
     list: SavedServerList.libreChat,
@@ -135,7 +135,7 @@ final List<_List> _lists = [
     storedKey: LibreChatRegistryStore.key,
     document: _libreChatDocument,
     serialised: true,
-    removalLowers: true,
+    writesLower: true,
   ),
   (
     list: SavedServerList.direct,
@@ -150,7 +150,7 @@ final List<_List> _lists = [
     storedKey: 'direct_connection_profiles_v1',
     document: _directDocument,
     serialised: false,
-    removalLowers: true,
+    writesLower: true,
   ),
 ];
 
@@ -162,8 +162,12 @@ void main() {
   setUp(() {
     preferences = InMemoryKeyValueStore();
     PreferencesStore.debugOverride(preferences);
+    SavedServersAlwaysMarker.debugReset();
   });
-  tearDown(PreferencesStore.debugReset);
+  tearDown(() {
+    PreferencesStore.debugReset();
+    SavedServersAlwaysMarker.debugReset();
+  });
 
   test('a document holds a server set to Always by any routing key in it, '
       'and one that does not parse may', () {
@@ -193,18 +197,19 @@ void main() {
         check(SavedServersAlwaysMarker.mayHoldAlways(saved.list)).isTrue();
       });
 
-      test('saving an Always server raises it, saving without lowers it, '
-          'removing ${saved.removalLowers ? 'lowers' : 'keeps'} it, and no '
-          'other list is touched', () async {
+      test('saving an Always server raises it, saving without and removing '
+          '${saved.writesLower ? 'lower' : 'keep'} it, and no other list is '
+          'touched', () async {
         final store = InMemorySecureKeyValueStore();
         await saved.save(store, always: true);
         check(marker(saved.list)).equals(true);
         await saved.save(store, always: false);
-        check(marker(saved.list)).equals(false);
-        check(SavedServersAlwaysMarker.mayHoldAlways(saved.list)).isFalse();
+        check(marker(saved.list)).equals(!saved.writesLower);
+        check(SavedServersAlwaysMarker.mayHoldAlways(saved.list))
+            .equals(!saved.writesLower);
         await saved.save(store, always: true);
         await saved.remove(store);
-        check(marker(saved.list)).equals(!saved.removalLowers);
+        check(marker(saved.list)).equals(!saved.writesLower);
         for (final other in others) {
           check(because: other.name, marker(other)).isNull();
         }
@@ -251,8 +256,10 @@ void main() {
       test('a read sets it from the stored document: up after a rollback '
           'stored an Always server, down when it holds none', () async {
         final store = InMemorySecureKeyValueStore();
-        await saved.save(store, always: false);
-        check(marker(saved.list)).equals(false);
+        await preferences.setBool(
+          SavedServersAlwaysMarker.keyOf(saved.list),
+          false,
+        );
         // What a release that keeps no marker stores.
         await store.write(
           key: saved.storedKey,
@@ -287,11 +294,11 @@ void main() {
           store.holdRead = Completer<void>();
           final staleRead = saved.read(store);
           await saved.save(store, always: false);
-          check(marker(saved.list)).equals(false);
+          check(marker(saved.list)).equals(!saved.writesLower);
           store.holdRead!.complete();
           store.holdRead = null;
           await staleRead;
-          check(marker(saved.list)).equals(false);
+          check(marker(saved.list)).equals(!saved.writesLower);
 
           store
             ..holdRead = Completer<void>()
@@ -330,6 +337,33 @@ void main() {
         }
         check(marker(saved.list)).equals(true);
       });
+
+      test('a read returning a document other than the one last stored '
+          'here (a write that does not read back) never lowers it', () async {
+        final store = InMemorySecureKeyValueStore();
+        await saved.save(store, always: true);
+        await store.write(
+          key: saved.storedKey,
+          value: saved.document(always: false),
+        );
+        await saved.read(store);
+        check(marker(saved.list)).equals(true);
+      });
+
+      test(
+        'a read of the document last stored here '
+        '${saved.writesLower ? 'lowers it' : 'never lowers it: a rollback may follow'}',
+        () async {
+          final store = InMemorySecureKeyValueStore();
+          await saved.save(store, always: false);
+          await preferences.setBool(
+            SavedServersAlwaysMarker.keyOf(saved.list),
+            true,
+          );
+          await saved.read(store);
+          check(marker(saved.list)).equals(!saved.writesLower);
+        },
+      );
 
       for (final later in ['a save without one', 'a removal']) {
         test(

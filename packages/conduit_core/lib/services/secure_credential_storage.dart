@@ -979,6 +979,8 @@ class SecureCredentialStorage {
           value: registryJson,
         ),
         evenIfMarkerFails: evenIfMarkerFails,
+        // Its writes may be rolled back: only a read lowers it.
+        lowers: false,
       );
     } catch (e) {
       DebugLogger.error(

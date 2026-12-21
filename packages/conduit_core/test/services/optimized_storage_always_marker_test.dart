@@ -21,6 +21,7 @@ void main() {
 
   setUp(() async {
     markerWritesFail = false;
+    SavedServersAlwaysMarker.debugReset();
     PreferencesStore.debugOverride(
       InMemoryKeyValueStore(),
       writeInterceptor: (_, key, _) async =>
