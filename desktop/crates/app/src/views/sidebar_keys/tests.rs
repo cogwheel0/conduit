@@ -1158,6 +1158,17 @@ fn a_pinned_chats_two_rows() {
             "Many { chats: {\"a\", \"p\"}, anchor: PinnedInFolder(\"p\") }",
         ),
         (
+            "with Pinned closed, a range from the open chat keeps its folder row",
+            false,
+            Box::new(|r| {
+                format!(
+                    "{:?}",
+                    pick(r, None, Some("p"), None, &clicked("r"), Pick::Range, &any)
+                )
+            }),
+            "Many { chats: {\"a\", \"p\", \"r\"}, anchor: PinnedInFolder(\"p\") }",
+        ),
+        (
             "a starting row gone: its chat's row nearest the end",
             false,
             Box::new(|r| format!("{:?}", chat_range(r, &clicked("p"), &clicked("r"), &any))),

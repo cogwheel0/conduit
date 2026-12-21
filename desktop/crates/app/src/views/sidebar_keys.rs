@@ -665,7 +665,7 @@ pub fn pick(
             let from = anchor
                 .filter(|a| a.chat_id().is_some_and(listed))
                 .cloned()
-                .or_else(|| open.filter(|o| listed(o)).map(|o| KeyRow::Chat(o.into())))
+                .or_else(|| open.and_then(|o| chat_home(rows, o)))
                 .unwrap_or_else(|| clicked_row.clone());
             let mut set: BTreeSet<String> = if how == Pick::AddRange {
                 base()
