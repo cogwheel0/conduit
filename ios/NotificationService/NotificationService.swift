@@ -31,6 +31,9 @@ final class NotificationService: UNNotificationServiceExtension {
   private var contentHandler: ((UNNotificationContent) -> Void)?
   private var receiver: PushReceiver?
   private var bestAttempt: PushExpiryContent<UNNotificationContent>?
+  /// The app's pending reminder a take-over removed, to put back if the
+  /// push can't be confirmed.
+  private var removedReminder: UNNotificationRequest?
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -69,9 +72,15 @@ final class NotificationService: UNNotificationServiceExtension {
       return true
     }
     // Hands `content` over under the ledger's lock, unless the app signed
-    // the account out (PushReceiver.publish).
+    // the account out or it can't be confirmed (PushReceiver.publication).
     let publish = { (delivery: PushDelivery, content: UNNotificationContent) in
-      if !receiver.publish(delivery, { self.finish(with: content) }) {
+      switch receiver.publication(delivery, { self.finish(with: content) }) {
+      case .handedOver:
+        break
+      case .subscriptionRemoved:
+        self.withdraw(withdrawn, filtering: filtering)
+      case .unconfirmed:
+        self.restoreReminder()
         self.withdraw(withdrawn, filtering: filtering)
       }
     }
@@ -88,7 +97,10 @@ final class NotificationService: UNNotificationServiceExtension {
         guard let step = steps.first else { return }
         switch step {
         case .removeLocal(let localId):
-          Self.removeLocal(localId) { run(steps.dropFirst()) }
+          Self.removeLocal(localId) { pending in
+            if delivery.takesOverReminder { self.lock.withLock { self.removedReminder = pending } }
+            run(steps.dropFirst())
+          }
         case .recordTakeOver:
           receiver.recordTakeOver(delivery)
           run(steps.dropFirst())
@@ -116,7 +128,20 @@ final class NotificationService: UNNotificationServiceExtension {
 
   override func serviceExtensionTimeWillExpire() {
     let (attempt, receiver) = lock.withLock { (bestAttempt, self.receiver) }
-    attempt?.handOver(through: receiver) { finish(with: $0) }
+    if attempt?.handOver(through: receiver, { finish(with: $0) }) == .unconfirmed {
+      restoreReminder()
+    }
+  }
+
+  /// Puts back the app's pending reminder a take-over removed, for a push
+  /// that could not be confirmed: the reminder keeps its start
+  /// (PushReceiver.publication gave the take-over back).
+  private func restoreReminder() {
+    let request = lock.withLock { () -> UNNotificationRequest? in
+      defer { removedReminder = nil }
+      return removedReminder
+    }
+    if let request { UNUserNotificationCenter.current().add(request) }
   }
 
   private func withdraw(_ withdrawn: UNNotificationContent, filtering: Bool) {
@@ -128,16 +153,21 @@ final class NotificationService: UNNotificationServiceExtension {
   /// app's copy a push replaces, or its reminder a push alerts in place of.
   /// Removal runs on another thread with no completion, so the pending list
   /// is read after it, and the request removed again if still listed,
-  /// before `next`.
-  private static func removeLocal(_ localId: String, then next: @escaping () -> Void) {
+  /// before `next`, which gets the pending request removed, if there was one.
+  private static func removeLocal(
+    _ localId: String, then next: @escaping (UNNotificationRequest?) -> Void
+  ) {
     let center = UNUserNotificationCenter.current()
-    center.removePendingNotificationRequests(withIdentifiers: [localId])
-    center.removeDeliveredNotifications(withIdentifiers: [localId])
-    center.getPendingNotificationRequests { requests in
-      if requests.contains(where: { $0.identifier == localId }) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [localId])
+    center.getPendingNotificationRequests { before in
+      let pending = before.first { $0.identifier == localId }
+      center.removePendingNotificationRequests(withIdentifiers: [localId])
+      center.removeDeliveredNotifications(withIdentifiers: [localId])
+      center.getPendingNotificationRequests { requests in
+        if requests.contains(where: { $0.identifier == localId }) {
+          UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [localId])
+        }
+        next(pending)
       }
-      next()
     }
   }
 

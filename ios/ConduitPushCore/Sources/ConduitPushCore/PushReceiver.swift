@@ -53,6 +53,19 @@ public struct PushDelivery: Equatable {
   /// It alerts in place of the app's reminder, still pending, that it takes
   /// back: shown as the reminder would be, never left to the app to decide.
   public var takesOverReminder: Bool = false
+  /// When this push claimed its dedup key afresh, so a push not shown gives
+  /// that claim back ([PushReceiver.publication]).
+  public var claimedAt: Double?
+}
+
+/// How a delivery's publication went.
+public enum PushPublication: Equatable {
+  case handedOver
+  /// Its subscription is gone or marked removed: the account was signed out.
+  case subscriptionRemoved
+  /// Its subscription could not be confirmed (the Keychain, the ledger's
+  /// lock or its removal list could not be read).
+  case unconfirmed
 }
 
 /// What the extension does with a delivery, in order, ending with handing it
@@ -156,7 +169,8 @@ public final class PushReceiver {
       config: config
     )
     // An unreadable ledger is not a duplicate: show the push.
-    let claim = (try? ledger.claimForPush(payload.appDedupKey(scope: record.scope))) ?? .claimed
+    let stamped = try? ledger.claimForPushStamped(payload.appDedupKey(scope: record.scope))
+    let claim = stamped?.claim ?? .claimed
     var replacedId: String?
     switch claim {
     case .claimed:
@@ -187,6 +201,7 @@ public final class PushReceiver {
       replacesLocalNotificationId: replacedId
     )
     if case .takesOverPending = claim { delivery.takesOverReminder = true }
+    delivery.claimedAt = stamped?.claimedAt
     return claim == .duplicate ? .duplicate(delivery) : .deliver(delivery)
   }
 
@@ -208,23 +223,46 @@ public final class PushReceiver {
   /// app's sign-out takes to mark the removal and delete the key before it
   /// clears the account's notifications: content handed over here is
   /// already with iOS when that clearing starts. Anything that can't be read
-  /// (the Keychain, the lock, the marks) leaves it unconfirmed. False when
-  /// not handed over.
+  /// (the Keychain, the lock, the marks) leaves it unconfirmed.
   /// With `waitingAtMost`, a lock not got by then leaves it unconfirmed.
+  ///
+  /// A push not handed over gives back the dedup claim it made afresh; one
+  /// left unconfirmed also gives back its take-over of the app's reminder,
+  /// which the extension puts back. A removed subscription's account was
+  /// signed out, so its reminder stays gone.
+  public func publication(
+    _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
+  ) -> PushPublication {
+    let result: PushPublication
+    do {
+      result = try ledger.whileRemovalsHeld(waitingAtMost: wait) { wasRemoved in
+        guard try keys.record(sid: delivery.sid) != nil, !wasRemoved(delivery.sid) else {
+          return .subscriptionRemoved
+        }
+        handOver()
+        return .handedOver
+      }
+    } catch {
+      result = .unconfirmed
+    }
+    guard result != .handedOver else { return result }
+    let key = delivery.payload.appDedupKey(scope: delivery.scope)
+    if let claimedAt = delivery.claimedAt {
+      try? ledger.releasePushClaim(key, claimedAt: claimedAt, waitingAtMost: wait)
+    }
+    if result == .unconfirmed, delivery.takesOverReminder,
+      let localId = delivery.replacesLocalNotificationId
+    {
+      try? ledger.undoTakeOver(key, localNotificationId: localId, waitingAtMost: wait)
+    }
+    return result
+  }
+
+  /// Whether [publication] handed `delivery` over.
   public func publish(
     _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
   ) -> Bool {
-    do {
-      return try ledger.whileRemovalsHeld(waitingAtMost: wait) { wasRemoved in
-        guard try keys.record(sid: delivery.sid) != nil, !wasRemoved(delivery.sid) else {
-          return false
-        }
-        handOver()
-        return true
-      }
-    } catch {
-      return false
-    }
+    publication(delivery, waitingAtMost: wait, handOver) == .handedOver
   }
 
   /// Records `delivery`'s take-over of the app's pending reminder, once its
@@ -275,20 +313,24 @@ public final class PushExpiryContent<Content> {
   /// through `receiver` ([PushReceiver.publish]); otherwise the withdrawn
   /// content does.
   /// The lock is waited for at most `wait`: iOS ends the extension soon
-  /// after its time runs out.
+  /// after its time runs out. Answers how decrypted content went, or nil
+  /// when there was none.
+  @discardableResult
   public func handOver(
     through receiver: PushReceiver?, waitingAtMost wait: TimeInterval = 0.5,
     _ handOver: (Content) -> Void
-  ) {
+  ) -> PushPublication? {
     lock.lock()
     let (content, decrypted) = (self.content, self.decrypted)
     lock.unlock()
     guard let decrypted else {
       handOver(content)
-      return
+      return nil
     }
-    if receiver?.publish(decrypted.delivery, waitingAtMost: wait, { handOver(content) }) != true {
-      handOver(decrypted.withdrawn)
-    }
+    let result =
+      receiver?.publication(decrypted.delivery, waitingAtMost: wait, { handOver(content) })
+      ?? .unconfirmed
+    if result != .handedOver { handOver(decrypted.withdrawn) }
+    return result
   }
 }

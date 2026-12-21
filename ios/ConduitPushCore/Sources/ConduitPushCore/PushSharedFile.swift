@@ -64,8 +64,10 @@ final class PushLockedJSONFile<Value: Codable> {
   }
 
   /// Runs `body` on the current value under the lock and writes the result.
-  func update<Result>(_ body: (inout Value) throws -> Result) throws -> Result {
-    try withLock {
+  func update<Result>(
+    waitingAtMost wait: TimeInterval? = nil, _ body: (inout Value) throws -> Result
+  ) throws -> Result {
+    try withLock(waitingAtMost: wait) {
       var value = read()
       let result = try body(&value)
       try write(value)

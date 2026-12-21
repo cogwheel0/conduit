@@ -245,25 +245,61 @@ public final class PushLedger {
   /// Claims `key` for a push. A push may replace a notification the app
   /// posted itself, once.
   public func claimForPush(_ key: String) throws -> PushClaim {
+    try claimForPushStamped(key).claim
+  }
+
+  /// [claimForPush], with the time a new claim was made under, so the push
+  /// can give back that claim alone ([releasePushClaim]).
+  func claimForPushStamped(_ key: String) throws -> (claim: PushClaim, claimedAt: Double?) {
     try mutate { entries, timestamp in
       guard var existing = entries[key] else {
         entries[key] = Entry(claimedAt: timestamp, localNotificationId: nil)
-        return .claimed
+        return (.claimed, timestamp)
       }
-      guard let localId = existing.localNotificationId, !existing.pushDelivered else {
-        return .duplicate
-      }
-      // A reminder still to alert keeps the claim: one due within the lead
-      // alerts itself, and a take-over is recorded by `takeOver` once the
-      // push was handed to iOS.
-      if let alertsAt = existing.alertsAt, alertsAt > timestamp {
-        return alertsAt > timestamp + Self.takeOverLead
-          ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
-      }
-      // The id stays, so the app's second claim can find out its copy lost.
-      existing.pushDelivered = true
+      return (Self.claimExisting(&existing, key, &entries, timestamp), nil)
+    }
+  }
+
+  private static func claimExisting(
+    _ existing: inout Entry, _ key: String, _ entries: inout [String: Entry], _ timestamp: Double
+  ) -> PushClaim {
+    guard let localId = existing.localNotificationId, !existing.pushDelivered else {
+      return .duplicate
+    }
+    // A reminder still to alert keeps the claim: one due within the lead
+    // alerts itself, and a take-over is recorded by `takeOver` once the
+    // push was handed to iOS.
+    if let alertsAt = existing.alertsAt, alertsAt > timestamp {
+      return alertsAt > timestamp + takeOverLead
+        ? .takesOverPending(localId) : .reminderAlertsSoon(localId)
+    }
+    // The id stays, so the app's second claim can find out its copy lost.
+    existing.pushDelivered = true
+    entries[key] = existing
+    return .replacesLocal(localId)
+  }
+
+  /// Gives back the claim a push made at `claimedAt` and never showed, so a
+  /// repeat of it alerts. A claim made at another time, or one the app
+  /// holds, stays.
+  func releasePushClaim(_ key: String, claimedAt: Double, waitingAtMost wait: TimeInterval?) throws {
+    try mutate(waitingAtMost: wait) { entries, _ in
+      guard let existing = entries[key], existing.localNotificationId == nil,
+        !existing.pushDelivered, existing.claimedAt == claimedAt
+      else { return }
+      entries[key] = nil
+    }
+  }
+
+  /// Gives the app's pending reminder under `localNotificationId` its start
+  /// back after a take-over whose push was not shown.
+  func undoTakeOver(_ key: String, localNotificationId: String, waitingAtMost wait: TimeInterval?) throws {
+    try mutate(waitingAtMost: wait) { entries, _ in
+      guard var existing = entries[key], existing.pushDelivered,
+        existing.localNotificationId == localNotificationId, existing.alertsAt != nil
+      else { return }
+      existing.pushDelivered = false
       entries[key] = existing
-      return .replacesLocal(localId)
     }
   }
 
@@ -285,9 +321,9 @@ public final class PushLedger {
   }
 
   private func mutate<Result>(
-    _ body: (inout [String: Entry], Double) -> Result
+    waitingAtMost wait: TimeInterval? = nil, _ body: (inout [String: Entry], Double) -> Result
   ) throws -> Result {
-    try file.update { entries in
+    try file.update(waitingAtMost: wait) { entries in
       // Read under the lock: a reminder may alert while another process holds it.
       let timestamp = now().timeIntervalSince1970
       entries = entries.filter { $0.value.claimedAt >= timestamp - Self.retention(of: $0.key) }

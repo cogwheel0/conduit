@@ -501,6 +501,52 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertNotNil(try keys.record(sid: vector.sid))
   }
 
+  // A push not handed over because its subscription couldn't be confirmed
+  // keeps nothing it claimed for itself: once storage reads again, the same
+  // push alerts, and a claim another delivery holds stays.
+  func testAPushThatCouldNotBeConfirmedGivesBackItsOwnClaim() throws {
+    let vector = try TestVectors.cp1Case("owui_reply")
+    try subscribe(vector)
+    let first = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsReads = true
+    XCTAssertEqual(receiver.publication(first) {}, .unconfirmed)
+    storage.failsReads = false
+
+    let again = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertEqual(receiver.publication(again) {}, .handedOver)
+    let repeated = try repeated(receiver.receive(userInfo: userInfo(vector)))
+    storage.failsReads = true
+    XCTAssertEqual(receiver.publication(repeated) {}, .unconfirmed)
+    storage.failsReads = false
+    XCTAssertNoThrow(try self.repeated(receiver.receive(userInfo: userInfo(vector))))
+  }
+
+  // A calendar push that took over the app's pending reminder and then
+  // can't be confirmed gives the take-over back, so the reminder the
+  // extension restores keeps its start; a signed-out account's does not.
+  func testATakeOverThatCouldNotBeConfirmedIsGivenBack() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
+    let key = vector.app_dedup_key
+    let alertsAt = Date().addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: alertsAt))
+    let takesOver = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    XCTAssertTrue(takesOver.takesOverReminder)
+    receiver.recordTakeOver(takesOver)
+
+    storage.failsReads = true
+    XCTAssertEqual(receiver.publication(takesOver) {}, .unconfirmed)
+    storage.failsReads = false
+    XCTAssertEqual(ledger.entries()[key]?.pushDelivered, false)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: alertsAt))
+
+    let again = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    receiver.recordTakeOver(again)
+    try ledger.removeSubscription(sid: vector.sid, from: keys)
+    XCTAssertEqual(receiver.publication(again) {}, .subscriptionRemoved)
+    XCTAssertEqual(ledger.entries()[key]?.pushDelivered, true)
+  }
+
   private func corruptRemovals() throws {
     try Data("not json".utf8).write(to: directory.appendingPathComponent("removed-subscriptions.json"))
   }
