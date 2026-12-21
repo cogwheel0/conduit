@@ -9,6 +9,7 @@ import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -269,6 +270,29 @@ void main() {
       });
     });
   }
+
+  test('with no account kept as in use, a sign-out still waits for a '
+      'browser renewal of the account storage counts as in use until it ends',
+      () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await PreferencesStore.remove(PreferenceKeys.activeServerId);
+      final browserHold = device.holdNextRenewalHold(of: account.id);
+      var signedOut = false;
+      final signingOut = process.auth.logout().whenComplete(
+        () => signedOut = true,
+      );
+      await browserHold.reached.future;
+
+      await Future<void>.delayed(
+        OpenWebUiSessionRenewer.holdWaitLimit + const Duration(seconds: 1),
+      );
+      check(signedOut).isFalse();
+
+      browserHold.release.complete();
+      await signingOut;
+    });
+  });
 
   test('a merge waits for a browser renewal of the account it folds away '
       'until it ends, past a session renewal\'s limit: nothing moves before',

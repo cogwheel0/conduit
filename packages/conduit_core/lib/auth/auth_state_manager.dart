@@ -688,6 +688,9 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     bool invalidateServerProviders = false,
   }) async {
+    if (_endedOnItsServer(ownership.serverConfig, token)) {
+      throw StateError('Authentication token was revoked on its server.');
+    }
     final retained = _retainedSessionToken(token);
     rememberedCredentials = _rememberingRetained(
       rememberedCredentials,
@@ -2640,7 +2643,9 @@ class AuthStateManager extends _$AuthStateManager {
     required String token,
     bool remember = true,
   }) async {
-    if (remember) _rememberRemotelyRevokedToken(token);
+    remember
+        ? _rememberRemotelyRevokedToken(token)
+        : _rememberEndedOnItsServer(config, token);
     try {
       final api = ref.read(signOutRequestApiFactoryProvider)(
         serverConfig: config,
@@ -2847,29 +2852,6 @@ class AuthStateManager extends _$AuthStateManager {
         stackTrace: stackTrace,
       );
       return false;
-    }
-  }
-
-  /// Accepts a bearer the server just handed to an interactive sign-in.
-  ///
-  /// Older Open WebUI servers (no jti claim, `JWT_EXPIRES_IN=-1`) issue a
-  /// byte-identical token for every login of the same account. Without this
-  /// hook, `_recentlyRevokedTokens` would keep rejecting logout -> login until
-  /// the app restarts. A token freshly returned by the server during the
-  /// current interactive attempt is a live session, so its stale revocation
-  /// marker is dropped.
-  ///
-  /// The removal is skipped while any logout is still executing: that logout's
-  /// remote revocation may still land, and the revocation list must keep
-  /// rejecting a resurrection of the exact bearer it is signing out (including
-  /// stale async capture tasks completing mid-logout).
-  void _acceptFreshlyIssuedServerToken(String token, {required String source}) {
-    if (_activeLogoutOperations > 0) return;
-    if (_recentlyRevokedTokens.remove(token)) {
-      DebugLogger.auth(
-        'Server reissued a previously revoked bearer during $source sign-in; '
-        'accepting it as a fresh session',
-      );
     }
   }
 

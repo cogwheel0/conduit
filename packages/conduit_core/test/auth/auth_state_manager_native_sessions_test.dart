@@ -525,6 +525,54 @@ void main() {
       ).deepEquals({('b.example', tokenB), ('c.example', tokenC)});
     });
 
+    test('a session a sign-out that cannot finish is still ending for '
+        'another account is refused to a token sign-in on its own server, '
+        'and a token naming the same ids on another server is not', () async {
+      const b = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      const c = ServerConfig(id: 'c', name: 'C', url: 'https://c.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      final process = await signedIn();
+      check(await process.auth.selectUnauthenticatedServerConfig(b)).isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final tokenB = process.current.token!;
+      check(await process.auth.switchToAccount(account.id)).isTrue();
+      await process.settled();
+
+      // A's sign-out cannot finish; B's session is asked to end, and its
+      // server has not answered yet.
+      server
+        ..holdSignOuts = Completer<void>()
+        ..holdSignOutsTo = 'b.example';
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      await pumpEventQueue();
+      device.webView.purgeSucceeds = true;
+
+      Future<bool> tokenSignIn(ServerConfig to, String token) async {
+        check(await process.auth.selectUnauthenticatedServerConfig(to))
+            .isTrue();
+        await process.container.read(activeServerProvider.future);
+        try {
+          return await process.auth.loginWithApiKey(token);
+        } catch (_) {
+          return false;
+        }
+      }
+
+      check(await tokenSignIn(b, tokenB)).isFalse();
+      final twin = sessionToken(user: 'user-b', session: sessionOf(tokenB)!);
+      check(await tokenSignIn(c, twin)).isTrue();
+
+      server.holdSignOuts!.complete();
+    });
+
     test('a sign-out that cannot finish while another account\'s renewal '
         'is under way ends that account\'s session as renewed', () async {
       const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');

@@ -48,6 +48,24 @@ final class _EndingSession {
   bool renewedIn(int revision) => _renewedAt.contains(revision);
 }
 
+/// Other accounts' sessions a sign-out that could not finish ended, each by
+/// its own server: a sign-in committing one of them again there is refused.
+/// Another server whose tokens name the same ids is not.
+final _endedOnTheirServers = Expando<List<String>>('ended-on-their-servers');
+
+/// [token]'s session on the server at [url]; null for a token that names
+/// no session.
+String? _sessionOnServer(String url, String token) {
+  final session = openWebUiSessionKey(token);
+  final uri = Uri.tryParse(url.trim());
+  if (session == null || session == token || uri == null) return null;
+  final path = uri.path.endsWith('/')
+      ? uri.path.substring(0, uri.path.length - 1)
+      : uri.path;
+  return '${uri.scheme}://${uri.host.toLowerCase()}:${uri.port}$path\u0000'
+      '$session';
+}
+
 extension _SignOut on AuthStateManager {
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
@@ -390,6 +408,44 @@ extension _SignOut on AuthStateManager {
     return !yielded && !signedInAgain;
   }
 
+  /// Accepts a bearer the server just handed to an interactive sign-in.
+  ///
+  /// Older Open WebUI servers (no jti claim, `JWT_EXPIRES_IN=-1`) issue a
+  /// byte-identical token for every login of the same account. Without this
+  /// hook, `_recentlyRevokedTokens` would keep rejecting logout -> login until
+  /// the app restarts. A token freshly returned by the server during the
+  /// current interactive attempt is a live session, so its stale revocation
+  /// marker is dropped.
+  ///
+  /// The removal is skipped while any logout is still executing: that logout's
+  /// remote revocation may still land, and the revocation list must keep
+  /// rejecting a resurrection of the exact bearer it is signing out (including
+  /// stale async capture tasks completing mid-logout).
+  void _acceptFreshlyIssuedServerToken(String token, {required String source}) {
+    if (_activeLogoutOperations > 0) return;
+    if (_recentlyRevokedTokens.remove(token)) {
+      DebugLogger.auth(
+        'Server reissued a previously revoked bearer during $source sign-in; '
+        'accepting it as a fresh session',
+      );
+    }
+  }
+
+  void _rememberEndedOnItsServer(ServerConfig config, String token) {
+    final key = _sessionOnServer(config.url, token);
+    if (key == null) return;
+    final ended = _endedOnTheirServers[this] ??= <String>[];
+    ended
+      ..remove(key)
+      ..add(key);
+    if (ended.length > 32) ended.removeAt(0);
+  }
+
+  bool _endedOnItsServer(ServerConfig config, String token) {
+    final key = _sessionOnServer(config.url, token);
+    return key != null && (_endedOnTheirServers[this]?.contains(key) ?? false);
+  }
+
   /// Holds the renewals of every saved account: [accountId]'s (the one in
   /// use when none is named) as any operation on an account holds them, and
   /// the others', which only a sign-out that cannot finish clears, with
@@ -398,8 +454,13 @@ extension _SignOut on AuthStateManager {
     OptimizedStorageService storage,
     String? accountId,
   ) async {
-    final own =
-        accountId ?? PreferencesStore.getString(PreferenceKeys.activeServerId);
+    var own = accountId;
+    try {
+      // The account in use as storage counts it, when none is named.
+      own ??= await storage.getEffectiveActiveServerId();
+    } catch (error) {
+      _logAuthenticationFailure('sign-out-accounts-read-failed', error);
+    }
     final others = <String>{};
     try {
       others.addAll([
