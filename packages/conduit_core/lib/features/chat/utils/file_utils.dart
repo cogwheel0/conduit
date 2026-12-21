@@ -138,3 +138,34 @@ List<dynamic> chatFilesWithShown(
       if (!shownIds.contains(file['id'])) file,
   ];
 }
+
+/// The kinds of Open WebUI library item the web client attaches to a
+/// message by reference: the item lives on the server, not in a file.
+enum LibraryAttachmentKind { canvas, artifact, chat, collection }
+
+/// A library item on a message: its kind and the name the server gave it.
+typedef LibraryAttachment = ({LibraryAttachmentKind kind, String name});
+
+/// Whether [file] is a library item (by its `type`), named or not. Such an
+/// entry's `id` is the item's, never a file's, so it is never loaded.
+bool isLibraryAttachment(Object? file) =>
+    file is Map && _libraryKinds.containsKey(file['type']);
+
+/// [file] as a library item, or null when it is not one or has no name.
+/// The name is the server's text, shown as plain text only.
+LibraryAttachment? libraryAttachmentOf(Object? file) {
+  if (file is! Map) return null;
+  final kind = _libraryKinds[file['type']];
+  if (kind == null) return null;
+  for (final key in const ['name', 'title']) {
+    final value = file[key];
+    if (value is String && value.trim().isNotEmpty) {
+      return (kind: kind, name: value.trim());
+    }
+  }
+  return null;
+}
+
+final Map<Object?, LibraryAttachmentKind> _libraryKinds = {
+  for (final kind in LibraryAttachmentKind.values) kind.name: kind,
+};

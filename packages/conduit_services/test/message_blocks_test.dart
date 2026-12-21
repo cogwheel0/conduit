@@ -902,6 +902,33 @@ void main() {
       expect(file?.id, 'file-9');
     });
 
+    // A canvas, an artifact, a chat or a knowledge base attached on the
+    // web is the item's name and kind: its id is the item's, never a file's
+    // to fetch. One with no name is not drawn, and still never fetched.
+    test('a library item is its name and kind, with nothing to load', () {
+      expect(
+        chatFileDtos(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'cv-1',
+            'type': 'canvas',
+            'name': 'Tide chart sketch',
+            'status': 'processed',
+          },
+          <String, dynamic>{
+            'type': 'collection',
+            'id': 'kb-1',
+            'name': 'Coastal field guide',
+            'description': 'Birds and shells',
+          },
+          <String, dynamic>{'type': 'artifact', 'id': 'ar-1'},
+        ]),
+        const <ChatFileDto>[
+          ChatFileDto(name: 'Tide chart sketch', libraryKind: 'canvas'),
+          ChatFileDto(name: 'Coastal field guide', libraryKind: 'collection'),
+        ],
+      );
+    });
+
     test('a file keeps its name, under whichever key it was saved', () {
       // As Conduit saved a reply's video before, and as tools name one.
       final file = chatFileDto(<String, dynamic>{

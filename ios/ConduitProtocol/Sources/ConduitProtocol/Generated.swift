@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-cd3d66d6183a"
+public let protocolVersion = "wire-64c829384e44"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14055,19 +14055,25 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
   public var image: Bool
   public var contentType: String?
   public var dataUrl: String?
+  /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
+  /// `collection`, the core's `LibraryAttachmentKind`) rather than a
+  /// file: its [name] alone, with no [id] and nothing to open.
+  public var libraryKind: String?
 
   public init(
     id: String? = nil,
     name: String,
     image: Bool = false,
     contentType: String? = nil,
-    dataUrl: String? = nil
+    dataUrl: String? = nil,
+    libraryKind: String? = nil
   ) {
     self.id = id
     self.name = name
     self.image = image
     self.contentType = contentType
     self.dataUrl = dataUrl
+    self.libraryKind = libraryKind
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14076,6 +14082,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     case image
     case contentType
     case dataUrl
+    case libraryKind
   }
 
   public init(from decoder: Decoder) throws {
@@ -14085,6 +14092,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.image = try container.decodeIfPresent(Bool.self, forKey: .image) ?? false
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType)
     self.dataUrl = try container.decodeIfPresent(String.self, forKey: .dataUrl)
+    self.libraryKind = try container.decodeIfPresent(String.self, forKey: .libraryKind)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14094,6 +14102,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     try container.encode(self.image, forKey: .image)
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
     try container.encodeIfPresent(self.dataUrl, forKey: .dataUrl)
+    try container.encodeIfPresent(self.libraryKind, forKey: .libraryKind)
   }
 }
 
