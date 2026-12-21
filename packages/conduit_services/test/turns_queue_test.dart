@@ -116,6 +116,8 @@ void main() {
     late final void Function() untap;
     untap = events.tap((_, _, _) {
       if (done.isCompleted || !ok()) return;
+      // The check can publish an event itself, whose tap completed [done].
+      if (done.isCompleted) return;
       done.complete();
       scheduleMicrotask(untap);
     });

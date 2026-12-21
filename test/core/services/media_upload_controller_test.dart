@@ -2968,22 +2968,20 @@ void main() {
           await sourceDirectory.delete(recursive: true);
         }
       });
-      final before = Directory.systemTemp
-          .listSync()
-          .whereType<Directory>()
-          .where((entry) => p.basename(entry.path).startsWith('conduit_img_'))
-          .map((entry) => entry.path)
-          .toSet();
+      // A temp directory of its own: other test processes make conversion
+      // folders in the machine's.
+      final temp = await Directory.systemTemp.createTemp(
+        'conduit_conversion_cleanup_temp_',
+      );
+      addTearDown(() => temp.delete(recursive: true));
 
-      expect(await convertImageForUpload(source.path), isNull);
-      final after = Directory.systemTemp
-          .listSync()
-          .whereType<Directory>()
-          .where((entry) => p.basename(entry.path).startsWith('conduit_img_'))
-          .map((entry) => entry.path)
-          .toSet();
+      final converted = await IOOverrides.runZoned(
+        () => convertImageForUpload(source.path),
+        getSystemTempDirectory: () => temp,
+      );
 
-      expect(after.difference(before), isEmpty);
+      expect(converted, isNull);
+      expect(temp.listSync(), isEmpty);
     },
   );
 
