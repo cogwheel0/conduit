@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -23,6 +25,63 @@ void main() {
   });
 
   tearDown(() => db.close());
+
+  test('an answer this device streamed no text of is not the one the server '
+      'has yet to write', () async {
+    Map<String, Object?> answer(List<Object?>? output) => {
+      'id': 'a1',
+      'role': 'assistant',
+      'content': '',
+      'output': ?output,
+    };
+    const thought = [
+      {'type': 'reasoning', 'id': 'r1'},
+    ];
+    server.seedChat(
+      id: 'chat-heron',
+      blob: {
+        'title': 'Herons',
+        'history': {
+          'currentId': 'a1',
+          'messages': {'a1': answer(null)},
+        },
+      },
+      createdAt: 1,
+      updatedAt: 20,
+    );
+    // Renamed here since, so the pull leaves the rows as they are.
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'chat-heron',
+            title: 'Grey herons',
+            createdAt: 1,
+            updatedAt: 20,
+            serverUpdatedAt: const Value(20),
+            bodySynced: const Value(true),
+            dirty: const Value(true),
+          ),
+        );
+    await db
+        .into(db.messages)
+        .insert(
+          MessagesCompanion.insert(
+            id: 'a1',
+            chatId: 'chat-heron',
+            role: 'assistant',
+            content: '',
+            createdAt: 1,
+            orderIndex: 0,
+            payload: jsonEncode(answer(thought)),
+          ),
+        );
+
+    final chat = await pull.pullChat('chat-heron');
+    check((await db.messagesDao.getMessage('chat-heron', 'a1'))!.payload)
+        .contains('reasoning');
+    check(tookMessage(chat!, 'a1')).isFalse();
+  });
 
   // What an answer lands from: only what a read stored.
   for (final (name, synced, serverAt, answer, taken) in [

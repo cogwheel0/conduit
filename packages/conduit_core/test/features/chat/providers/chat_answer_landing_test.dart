@@ -184,15 +184,37 @@ class _Engine extends SyncEngine {
   @override
   Future<Conversation?> pullChatNow(String chatId) => server.read(chatId);
 
+  /// Every drain asked for so far.
+  Future<void> _drained = Future<void>.value();
+
   @override
-  Future<void> drainOutbox() => drainer().drain();
+  Future<void> drainOutbox() async {
+    final drain = drainer().drain();
+    _drained = Future.wait([_drained, drain]);
+    await drain;
+  }
 
   Timer? _wake;
+
+  /// The drain the last wait ends in, or null when nothing waits.
+  Future<void>? _next;
+
+  /// Ends once nothing waits for a later drain; throws what a drain threw.
+  Future<void> idle() async {
+    await _drained;
+    while (_next != null) {
+      await _next;
+    }
+  }
 
   /// Drains again after [wait], as the app's engine does.
   void wakeIn(Duration? wait) {
     _wake?.cancel();
-    if (wait != null) _wake = Timer(wait, () => unawaited(drainOutbox()));
+    _next = null;
+    if (wait == null) return;
+    final woken = Completer<void>();
+    _next = woken.future;
+    _wake = Timer(wait, () => woken.complete(drainOutbox()));
   }
 }
 
@@ -338,11 +360,10 @@ class _Landing {
 
   Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
 
-  /// On fake time: drift's own streams do not end there.
+  /// The outbox has come back to its requests until it was done with them.
   Future<void> emptied() async {
-    while ((await ops()).isNotEmpty) {
-      await _seconds(1);
-    }
+    await engine!.idle();
+    check([for (final op in await ops()) op.lastError]).isEmpty();
   }
 
   /// Has the outbox collect the accepted answers [ids], and says how long it
@@ -923,6 +944,18 @@ void main() {
       check((await l.ops()).map((op) => op.chatId)).deepEquals([_chatId]);
     },
   );
+
+  // An answer that long is read on a worker.
+  for (final compared in [false, true]) {
+    landing('a long answer is taken${compared ? ' in a comparison' : ''}', (
+      l,
+    ) async {
+      final long = 'Grey. ' * (kLocalConversationWorkerPayloadThreshold ~/ 5);
+      l.server.answers = {'a1': (text: long, done: true)};
+      await l.collect(['a1'], compared);
+      check(await l.text('a1')).equals(long);
+    });
+  }
 
   landing(
     'a finished answer in a chat kept as a plain list is taken when first '

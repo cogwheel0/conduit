@@ -6,6 +6,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart'
+    show decodeJsonMap;
 import 'package:conduit_core/models/chat_comparison.dart'
     show kMessageHeldByServerMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
@@ -318,7 +320,7 @@ void noteTaken(
   Map<String, dynamic>? response,
   List<MessageRow> stored = const [],
 ]) {
-  final words = {for (final row in stored) row.id: row.content};
+  final rows = {for (final row in stored) row.id: row};
   final Map<Object?, Object?> given = switch (response?['chat']) {
     {'history': {'messages': final Map messages}} => messages,
     {'messages': final List list} => {
@@ -328,13 +330,31 @@ void noteTaken(
   };
   _taken[chat] = {
     for (final MapEntry(key: id, value: message) in given.entries)
-      if (id is String &&
-          (words[id] == null ||
-              message is! Map ||
-              message['content'] is! String ||
-              message['content'] == words[id]))
-        id,
+      if (id is String && _saysTheSame(rows[id], message)) id,
   };
+}
+
+/// Whether [row] says what the server's [message] does: its text, or where
+/// there is none, the rest that makes an answer of it.
+bool _saysTheSame(MessageRow? row, Object? message) {
+  if (row == null || message is! Map) return true;
+  final content = message['content'];
+  if (content is! String) return true;
+  if (content.isNotEmpty || row.content.isNotEmpty) {
+    return content == row.content;
+  }
+  final payload = decodeJsonMap(row.payload);
+  return const [
+    'output',
+    'files',
+    'embeds',
+    'sources',
+    'code_executions',
+    'followUps',
+  ].every(
+    (part) =>
+        const DeepCollectionEquality().equals(payload[part], message[part]),
+  );
 }
 
 /// Watermark-delta pull (CDT-RFC-001 §7.1 + Q-03 archived sub-loop).

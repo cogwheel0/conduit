@@ -148,9 +148,8 @@ Future<({ChatMessage answer, bool? done})?> _storedAnswer(
       : await assembleConversationGuarded(
           row == null ? chat : chat.copyWith(currentMessageId: Value(answerId)),
           [?row],
-          offload: (envelope) => ref
-              .read(workerManagerProvider)
-              .schedule(
+          offload: (envelope) =>
+              (ref.read(workerManagerProvider) as WorkerManager).schedule(
                 parseFullConversationModelWorker,
                 envelope,
                 debugLabel: 'landing.storedAnswer',
