@@ -229,6 +229,8 @@ final class HermesService {
         desktopCredentials: _desktopCredentials(edit),
       );
       await _config.setEnabled(edit.enabled);
+    } on HermesPlainHttpConsentRequired {
+      throw _plainHttpConsent;
     } on ArgumentError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -238,6 +240,15 @@ final class HermesService {
     _announce();
     return settings();
   }
+
+  /// Credentials would travel unencrypted to an address the user has not
+  /// agreed to: the window asks, as the connection editor does, and gives
+  /// the consent through `hermes.connections.*`.
+  static const RpcError _plainHttpConsent = RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{'reason': 'plainHttpConsent'},
+    debugMessage: 'credentials would travel unencrypted',
+  );
 
   /// Onboarding's Hermes choice, through the core's own commit, as the
   /// phone's "Finish setup" makes it: the connection saved, Hermes turned
@@ -270,6 +281,7 @@ final class HermesService {
       sessionKeyChanged: edit.sessionKey != null,
       desktopCredentialsChanged: edit.legacyToken != null,
     );
+    if (!draft.config.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       await _container
           .read(hermesConnectionGatewayProvider)
@@ -316,6 +328,12 @@ final class HermesService {
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) {
       return const HermesTestResult(reason: 'invalid');
     }
+    // A gateway is only asked for its public status, which carries its
+    // access headers and nothing else.
+    final sendsCredentials =
+        draft.mode != HermesBackendMode.desktopGateway ||
+        draft.accessHeaders.isNotEmpty;
+    if (sendsCredentials && !draft.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       if (draft.mode == HermesBackendMode.desktopGateway) {
         final service = HermesDesktopApiService(config: draft);

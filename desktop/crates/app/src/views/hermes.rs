@@ -2,21 +2,28 @@
 //! a desktop gateway, `hermes.signIn` (native PKCE: the daemon asks the
 //! window to open the gateway's page with `shell.openUrl`) and
 //! `hermes.signOut`. Onboarding and Settings › Hermes share it.
+//!
+//! A plain-HTTP address off this device is refused until the user agreed to
+//! send its credentials unencrypted; the consent then goes through the
+//! connection editor's own requests (`hermes.connections.*`).
 
 use std::rc::Rc;
 
 use conduit_components::views::kit::{Button, Segment, Segmented, Switch, grouped, setting_row};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    HermesSettings, HermesSettingsEdit, HermesSignInRequest, HermesTestResult, NoParams, methods,
+    HermesConnectionEdit, HermesSettings, HermesSettingsEdit, HermesSignInRequest,
+    HermesTestResult, NoParams, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, AsyncWindowContext, ClickEvent, Context, Entity, Role, WeakEntity, Window, div, px,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, Entity, Role, WeakEntity, Window, div,
+    px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::views::forms::{
     self, field, form_buttons, form_error, form_group, form_note, form_row, normalize_url,
@@ -32,6 +39,42 @@ pub enum HermesNote {
     Tested(HermesTestResult),
     Saved,
     SignInStarted,
+}
+
+/// The daemon refused to send credentials unencrypted without the user's
+/// consent.
+pub(crate) fn is_plain_http(e: &RpcError) -> bool {
+    e.args.get("reason").map(String::as_str) == Some("plainHttpConsent")
+}
+
+/// The question that asks for it.
+pub(crate) fn plain_http_question(l: &L10n) -> SheetSpec {
+    SheetSpec::new(
+        l.direct_mcp_insecure_credentials_title(),
+        l.hermes_insecure_credentials_message(),
+        l.direct_mcp_insecure_credentials_confirm(),
+        l.cancel(),
+    )
+}
+
+/// `edit` as the connection editor sends it once the user agreed, for the
+/// connection in use (`id`; none is the first one).
+fn agreed(edit: &HermesSettingsEdit, id: Option<String>) -> HermesConnectionEdit {
+    HermesConnectionEdit {
+        id,
+        name: None,
+        base_url: edit.base_url.clone(),
+        mode: edit.mode.clone(),
+        desktop_auth_kind: edit.desktop_auth_kind.clone(),
+        desktop_profile: edit.desktop_profile.clone(),
+        api_key: edit.api_key.clone(),
+        legacy_token: edit.legacy_token.clone(),
+        allow_self_signed_certificates: edit.allow_self_signed_certificates,
+        tailscale_routing: edit.tailscale_routing.clone(),
+        allow_plain_http: true,
+        access_headers: None,
+        memory_key: edit.session_key.clone(),
+    }
 }
 
 pub struct HermesView {
@@ -231,13 +274,75 @@ impl HermesView {
             .read(cx)
             .rpc()
             .call::<methods::HermesTest>(&edit);
-        self.run(window, cx, call, |s, r, l10n, window, cx| match r {
-            Ok(r) => s.note = Some(HermesNote::Tested(r)),
-            Err(e) => {
-                s.error = Some(words::connect_error(&e, l10n));
-                s.focus_invalid(Some(&e), window, cx);
+        self.run(window, cx, call, move |s, r, l10n, window, cx| match r {
+            Err(e) if is_plain_http(&e) => {
+                s.ask_plain_http(window, cx, |s, w, cx| s.test_agreed(edit, w, cx))
             }
+            r => s.tested(r, l10n, window, cx),
         });
+    }
+
+    fn tested(
+        &mut self,
+        result: Result<HermesTestResult, RpcError>,
+        l10n: &L10n,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(r) => self.note = Some(HermesNote::Tested(r)),
+            Err(e) => {
+                self.error = Some(words::connect_error(&e, l10n));
+                self.focus_invalid(Some(&e), window, cx);
+            }
+        }
+    }
+
+    /// The test the user agreed to send unencrypted: this one alone, as it
+    /// was asked about. Connect asks for itself.
+    fn test_agreed(
+        &mut self,
+        edit: HermesSettingsEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = async move {
+            let list = rpc
+                .call::<methods::HermesConnectionsList>(&NoParams)
+                .await?;
+            let r = rpc
+                .call::<methods::HermesConnectionsTest>(&agreed(&edit, list.active_id))
+                .await?;
+            Ok(HermesTestResult {
+                ok: r.ok,
+                reason: r.reason,
+            })
+        };
+        self.run(window, cx, call, |s, r, l10n, window, cx| {
+            s.tested(r, l10n, window, cx)
+        });
+    }
+
+    /// Asks before credentials go unencrypted; `then` goes on when the user
+    /// agreed. A cancel leaves the form as it is.
+    fn ask_plain_http(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let ask = present_sheet(window, plain_http_question(cx.l10n()), cx);
+        let handle = window.window_handle();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if !ask.await {
+                return;
+            }
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |s, cx| then(s, window, cx));
+            });
+        })
+        .detach();
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -251,15 +356,58 @@ impl HermesView {
             .read(cx)
             .rpc()
             .call::<methods::HermesSaveSettings>(&edit);
-        self.run(window, cx, call, |s, r, l10n, window, cx| match r {
+        self.run(window, cx, call, move |s, r, l10n, window, cx| match r {
+            Err(e) if is_plain_http(&e) => {
+                s.ask_plain_http(window, cx, |s, w, cx| s.save_agreed(edit, w, cx))
+            }
+            r => s.saved(r, l10n, window, cx),
+        });
+    }
+
+    fn saved(
+        &mut self,
+        result: Result<HermesSettings, RpcError>,
+        l10n: &L10n,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
             Ok(saved) => {
-                s.saved = Some(saved);
-                s.note = Some(HermesNote::Saved);
+                self.saved = Some(saved);
+                self.note = Some(HermesNote::Saved);
+            }
+            // The editor's save takes no API server without its key.
+            Err(e) if e.args.get("reason").map(String::as_str) == Some("keyRequired") => {
+                self.error = Some(l10n.desktop_hermes_test_key_required());
+                forms::focus_invalid(&self.api_key.clone(), window, cx);
             }
             Err(e) => {
-                s.error = Some(words::connect_error(&e, l10n));
-                s.focus_invalid(Some(&e), window, cx);
+                self.error = Some(words::connect_error(&e, l10n));
+                self.focus_invalid(Some(&e), window, cx);
             }
+        }
+    }
+
+    /// The form the user agreed to send unencrypted, as it was asked about:
+    /// saved with the consent, then the same save again, which the daemon
+    /// takes now. One task: saving can end the first run, and this view.
+    fn save_agreed(
+        &mut self,
+        edit: HermesSettingsEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = async move {
+            let list = rpc
+                .call::<methods::HermesConnectionsList>(&NoParams)
+                .await?;
+            rpc.call::<methods::HermesConnectionsSave>(&agreed(&edit, list.active_id))
+                .await?;
+            rpc.call::<methods::HermesSaveSettings>(&edit).await
+        };
+        self.run(window, cx, call, |s, r, l10n, window, cx| {
+            s.saved(r, l10n, window, cx)
         });
     }
 
@@ -354,6 +502,7 @@ impl Render for HermesView {
             HermesNote::Tested(r) => (
                 match r.reason.as_deref() {
                     Some("unauthorized") => l10n.desktop_hermes_test_unauthorized(),
+                    Some("keyRequired") => l10n.desktop_hermes_test_key_required(),
                     _ => l10n.desktop_hermes_test_unreachable(),
                 },
                 false,
@@ -610,5 +759,132 @@ mod tests {
         view.read_with(vcx, |v, _| {
             assert_eq!(v.error.as_deref(), Some(words.as_str()))
         });
+    }
+
+    /// The first-run form at a plain address, the daemon refusing it until
+    /// the consent went through the editor's requests; `answer` answers the
+    /// question.
+    fn first_run<'a>(
+        mode: &'static str,
+        answer: bool,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        FakeDaemon,
+        gpui_kit::Entity<HermesView>,
+        &'a mut gpui_kit::VisualTestContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesSettings>(HermesSettings::default());
+        let refusal = || -> conduit_daemon::RpcError {
+            serde_json::from_value(
+                json!({"code": "rpc.invalidParams", "args": {"reason": "plainHttpConsent"}}),
+            )
+            .unwrap()
+        };
+        daemon.once::<methods::HermesSaveSettings>(Err(refusal()));
+        daemon.on::<methods::HermesSaveSettings>(|_| Ok(json!({"enabled": true})));
+        daemon.once::<methods::HermesTest>(Err(refusal()));
+        daemon.on::<methods::HermesConnectionsList>(|_| Ok(json!({"activeId": "a"})));
+        daemon.on::<methods::HermesConnectionsSave>(|_| Ok(json!({"activeId": "a"})));
+        daemon.on::<methods::HermesConnectionsTest>(|_| Ok(json!({"ok": true})));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(answer)));
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| HermesView::new(stores, true, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.mode = mode;
+            v.base_url.update(cx, |i, cx| {
+                i.set_value("http://greenhouse.invalid:9120", window, cx)
+            });
+            v.api_key
+                .update(cx, |i, cx| i.set_value("an-invented-key", window, cx));
+        });
+        (daemon, view, vcx)
+    }
+
+    /// Connect over plain HTTP asks, then saves with the consent (to the
+    /// connection in use, as first run edits that one) and finishes.
+    #[gpui_kit::test]
+    fn connect_over_plain_http_asks_and_goes_on(cx: &mut TestAppContext) {
+        let (daemon, view, vcx) = first_run("desktop", true, cx);
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        vcx.run_until_parked();
+        let agreed = daemon.calls::<methods::HermesConnectionsSave>();
+        assert_eq!(agreed.len(), 1);
+        assert_eq!(agreed[0]["allowPlainHttp"], json!(true));
+        assert_eq!(
+            agreed[0]["baseUrl"],
+            json!("http://greenhouse.invalid:9120")
+        );
+        assert_eq!(agreed[0]["id"], json!("a"));
+        let saves = daemon.calls::<methods::HermesSaveSettings>();
+        assert_eq!(saves.len(), 2, "the first run was not finished");
+        assert_eq!(saves[1]["onboarding"], json!(true));
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error, None);
+            assert!(!v.busy);
+        });
+    }
+
+    /// An API server without its key, refused once the user agreed, asks for
+    /// the key rather than blaming the address.
+    #[gpui_kit::test]
+    fn a_missing_key_is_asked_for_after_the_consent(cx: &mut TestAppContext) {
+        let (daemon, view, vcx) = first_run("responses", true, cx);
+        daemon.once::<methods::HermesConnectionsSave>(Err(serde_json::from_value(
+            json!({"code": "rpc.invalidParams", "args": {"reason": "keyRequired"}}),
+        )
+        .unwrap()));
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSaveSettings>().len(), 1);
+        let words = vcx.update(|_, cx| cx.l10n().desktop_hermes_test_key_required());
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error.as_deref(), Some(words.as_str()))
+        });
+    }
+
+    /// Cancel sends and saves nothing, for Connect and for Test.
+    #[gpui_kit::test]
+    fn cancelling_the_consent_sends_and_saves_nothing(cx: &mut TestAppContext) {
+        let (daemon, view, vcx) = first_run("responses", false, cx);
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.test(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSaveSettings>().len(), 1);
+        assert_eq!(daemon.calls::<methods::HermesTest>().len(), 1);
+        assert!(daemon.calls::<methods::HermesConnectionsSave>().is_empty());
+        assert!(daemon.calls::<methods::HermesConnectionsTest>().is_empty());
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error, None, "a cancel reads as a failure");
+            assert!(!v.busy);
+        });
+    }
+
+    /// Agreeing to a Test sends that test alone: Connect asks for itself.
+    #[gpui_kit::test]
+    fn a_test_over_plain_http_agrees_to_nothing_else(cx: &mut TestAppContext) {
+        let (daemon, view, vcx) = first_run("responses", true, cx);
+        view.update_in(vcx, |v, window, cx| v.test(window, cx));
+        vcx.run_until_parked();
+        let tests = daemon.calls::<methods::HermesConnectionsTest>();
+        assert_eq!(tests.len(), 1);
+        assert_eq!(tests[0]["allowPlainHttp"], json!(true));
+        assert_eq!(tests[0]["apiKey"], json!("an-invented-key"));
+        assert!(daemon.calls::<methods::HermesConnectionsSave>().is_empty());
+        view.read_with(vcx, |v, _| {
+            assert!(matches!(&v.note, Some(super::HermesNote::Tested(r)) if r.ok))
+        });
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::HermesConnectionsSave>().is_empty());
     }
 }
