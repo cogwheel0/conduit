@@ -28,7 +28,7 @@
 //!
 //! | State | Set by | Freed by | Blocks |
 //! |---|---|---|---|
-//! | `key_busy` | a key read, a key change, the pane's own read | that call's own end (a change: its read-back) | the key's buttons |
+//! | `key_busy` | a key read, a key change, the pane's own read | that call's own end (a change: its read-back, or a refusal for an old sign-in) | the key's buttons |
 //! | `two_step_busy` | the row's Try Again | its own answer or failure | that Try Again |
 //! | `regen_busy` | Generate Recovery Codes | its own answer or failure | Generate, Manage/Cancel, the recovery toggle, Sign In Again |
 //! | `sign_in_busy` | Sign In Again | its own answer or failure | Sign In Again, Generate |
@@ -38,7 +38,8 @@
 //! `regen_note` goes when the code is edited, the toggle is used, Manage is
 //! closed or Generate is asked again; `sign_in_first` stays through edits,
 //! until Sign In Again, Cancel, or the pane forgets; `key_sign_in_first`
-//! until a key change's next answer, Sign In Again, or the pane forgets.
+//! until a key change's next answer, Sign In Again, or the pane forgets, and
+//! `key_sign_in_failed` with it or when Sign In Again is asked again.
 
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::settings_row;
@@ -118,6 +119,8 @@ pub struct AccountSecurityPane {
     /// (`auth.signInTooOld`): the key's line with Sign In Again, in this
     /// window (Settings draws no toasts).
     pub key_sign_in_first: bool,
+    /// The last Sign In Again failed: told beside the key's line.
+    key_sign_in_failed: bool,
     /// A Generate the server made (or may have made) whose codes went to no
     /// sign-in, as another account or a newer sign-in took over meanwhile:
     /// the codes may have been replaced. Set only by this pane, when the
@@ -323,6 +326,7 @@ impl AccountSecurityPane {
             regen_note: None,
             sign_in_first: false,
             key_sign_in_first: false,
+            key_sign_in_failed: false,
             codes_lost: false,
             replacing: false,
             replace_out: false,
@@ -386,6 +390,7 @@ impl AccountSecurityPane {
         self.regen_note = None;
         self.sign_in_first = false;
         self.key_sign_in_first = false;
+        self.key_sign_in_failed = false;
         self.codes_lost = false;
         cx.notify();
     }
@@ -855,6 +860,7 @@ impl AccountSecurityPane {
             .call::<methods::ProfileSignInAgain>(&AccountChangeRef { account_id });
         let asked = self.key_asked(cx);
         self.sign_in_busy = true;
+        self.key_sign_in_failed = false;
         cx.notify();
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
@@ -872,7 +878,11 @@ impl AccountSecurityPane {
                         Err(e) if e.code.as_str() == "auth.sessionExpired" => {}
                         Err(e) => {
                             log::warn!("profile.signInAgain: {}", e.code.as_str());
-                            s.regen_note = Some(RegenNote::Failed);
+                            // Told beside each line that offers it.
+                            s.key_sign_in_failed = s.key_sign_in_first;
+                            if s.sign_in_first {
+                                s.regen_note = Some(RegenNote::Failed);
+                            }
                         }
                     }
                     cx.notify();
@@ -1179,6 +1189,7 @@ impl AccountSecurityPane {
                     }
                     s.key_change_out = false;
                     s.key_sign_in_first = false;
+                    s.key_sign_in_failed = false;
                     match result {
                         Ok(made) => {
                             let text = if made.is_some() {
@@ -1204,8 +1215,10 @@ impl AccountSecurityPane {
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
                         Err(e) if e.code.as_str() == "auth.signInTooOld" => {
+                            // Nothing changed, so nothing is read back: a
+                            // read that failed would hide this.
                             s.key_sign_in_first = true;
-                            s.read(Part::Key, cx);
+                            s.key_busy = false;
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
@@ -1697,6 +1710,14 @@ impl AccountSecurityPane {
             let sso = l10n.desktop_account_api_key_sign_in_again_sso();
             settings_row(None, text, Some(sso.into()), again, cx).into_any_element()
         });
+        let sign_in_failed = self.key_sign_in_failed.then(|| {
+            div()
+                .debug_selector(|| "key-sign-in-failed".into())
+                .px(px(12.))
+                .py(px(10.))
+                .child(forms::form_note(l10n.desktop_action_failed(), false, cx))
+                .into_any_element()
+        });
         Some(
             settings_section(
                 l10n.api_key(),
@@ -1704,6 +1725,7 @@ impl AccountSecurityPane {
                 std::iter::once(row)
                     .chain(note)
                     .chain(sign_in_first)
+                    .chain(sign_in_failed)
                     .collect(),
                 cx,
             )
