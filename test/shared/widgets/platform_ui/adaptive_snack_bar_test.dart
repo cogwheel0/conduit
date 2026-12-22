@@ -40,4 +40,24 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('an Android notice with an action leaves by itself', (
+    tester,
+  ) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+    );
+    AdaptiveSnackBar.show(
+      tester.element(find.byType(SizedBox).first),
+      message: 'Draft not saved',
+      action: 'Retry',
+    );
+    await tester.pumpAndSettle();
+    check(find.text('Draft not saved').evaluate()).isNotEmpty();
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    check(find.text('Draft not saved').evaluate()).isEmpty();
+  });
 }

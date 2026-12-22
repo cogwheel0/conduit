@@ -1,7 +1,7 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatDatabaseProvider;
+    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
@@ -89,7 +90,13 @@ ComposerDraftContext resolveComposerDraftContext(
   required String? pendingFolderId,
   required bool temporaryEnabled,
 }) {
-  final account = read(activeServerProvider).value?.id ?? 'local';
+  // Two LibreChat accounts share the rest of the owner: without its own id,
+  // one's unsent text would stay in the other's composer.
+  final libreChat =
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  final account = libreChat
+      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
+      : read(activeServerProvider).value?.id ?? 'local';
   final userId = read(currentUserProvider2)?.id ?? '';
   final hermes = active != null
       ? isNativeHermesConversation(active)
@@ -139,6 +146,10 @@ ComposerDraftContext resolveComposerDraftContext(
       } else if (active.userId == null || active.userId == userId) {
         database = read(appDatabaseProvider);
       }
+    } else if (libreChat && !hermes) {
+      // The account's, whatever model is picked, or none yet (offline after
+      // a restart, none may be listed).
+      database = read(libreChatDatabaseProvider);
     } else {
       database = read(appDatabaseProvider);
       if (database == null &&
