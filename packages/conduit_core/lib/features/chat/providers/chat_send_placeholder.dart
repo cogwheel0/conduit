@@ -160,6 +160,20 @@ final class ChatSendPlaceholderHandle {
     return _owns(ref, active);
   }
 
+  /// Whether the chat open now is the one this send went into, whichever
+  /// account is signed in since: false for a new chat's send that has made
+  /// no chat yet, whatever is open. A send names its chat here before it
+  /// opens it.
+  bool wentIntoOpenChat(dynamic ref) {
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    _followOpenWebUiRemap(
+      ref.read(activeConversationInPlaceRemapProvider),
+      active,
+    );
+    return active != null &&
+        chatMutationOwnerScopeForConversation(active) == _ownerConversationId;
+  }
+
   bool _owns(dynamic ref, Conversation? conversation) {
     if (_usesOpenWebUiContext &&
         (!identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) ||

@@ -1117,6 +1117,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return false;
   }
 
+  /// Whether the app has opened another chat than the one [pending] was
+  /// sent in. A new chat's send may have made its chat without [_stillOpen]
+  /// having seen its answer there: the send itself says which chat it made.
+  bool _appOpenedAnother(_ChatSession session, _PendingTurn pending) =>
+      session.requestedChatId != null
+      ? !_stillOpen(session)
+      : _appChatId() != null &&
+            !(pending.handle?.wentIntoOpenChat(_container) ?? false);
+
   void _onAppChat(Conversation? previous, Conversation? next) {
     final session = _appChat;
     if (session != null && _stillOpen(session)) {
@@ -3738,11 +3747,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
         }
         if (!pending.started.isCompleted) {
-          // The app's chat: one the app has left meanwhile refused the
-          // words (the core's own check), as a send the app's chat no
-          // longer takes.
+          // The app's chat: one the app has left meanwhile takes the words
+          // no longer, whatever refused them. Any other failure is told as
+          // itself.
           pending.started.completeError(
-            session.root && session.requestedChatId != _appChatId()
+            session.root && _appOpenedAnother(session, pending)
                 ? const RpcError(
                     code: ConduitErrorCodes.conflict,
                     args: <String, String>{'reason': 'closed'},
