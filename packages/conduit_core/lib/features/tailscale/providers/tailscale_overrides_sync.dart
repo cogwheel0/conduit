@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show ProviderOrFamily;
+import 'package:riverpod/misc.dart' show ProviderListenable, ProviderOrFamily;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -12,6 +13,10 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart'
@@ -27,45 +32,10 @@ import 'package:conduit_core/providers/app_providers.dart'
 final tailscaleServerOverridesSyncProvider =
     Provider<List<({String url, ServerTailscaleRouting routing})>>((ref) {
       final router = ref.watch(tailscaleRouterProvider);
-      final entries = <({String url, ServerTailscaleRouting routing})>[];
-
       final openWebUiSaved = ref.watch(serverConfigsProvider);
-      final openWebUi = openWebUiSaved.value ?? const [];
-      // Every saved server, Automatic ones too: a saved origin keeps its
-      // own setting beside a server set to Always on its host.
-      for (final server in openWebUi) {
-        entries.add((url: server.url, routing: server.tailscaleRouting));
-      }
-
       final libreChatSaved = ref.watch(libreChatRegistryProvider);
-      final libreChatRegistry = libreChatSaved.value;
-      if (libreChatRegistry != null) {
-        for (final account in libreChatRegistry.accounts) {
-          entries.add((
-            url: account.server.baseUrl,
-            routing: account.server.tailscaleRouting,
-          ));
-        }
-        // Read in part: what it could not decode, named set to Always.
-        for (final url
-            in SavedServersAlwaysMarker.alwaysUrlsReadInPart(
-                  libreChatRegistry,
-                ) ??
-                const <String>[]) {
-          entries.add((url: url, routing: ServerTailscaleRouting.always));
-        }
-      }
-
       final directSaved = ref.watch(directConnectionProfilesProvider);
-      final direct = directSaved.value ?? const [];
-      for (final profile in direct) {
-        entries.add((url: profile.baseUrl, routing: profile.tailscaleRouting));
-      }
-
-      final hermes = ref.watch(hermesConnectionsProvider);
-      for (final conn in hermes) {
-        entries.add((url: conn.baseUrl, routing: conn.tailscaleRouting));
-      }
+      final entries = _savedRoutes(ref.watch);
 
       // A list still loading (a re-read included) may hold a server set
       // to Always that a request naming no routing must follow, so the
@@ -98,6 +68,76 @@ final tailscaleServerOverridesSyncProvider =
       );
       return entries;
     });
+
+typedef _Read = T Function<T>(ProviderListenable<T> provider);
+
+/// Every saved server's route, Automatic ones too: a saved origin keeps its
+/// own setting beside a server set to Always on its host. [leaveOut] says
+/// which Open WebUI account's to leave out.
+List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
+  _Read read, {
+  bool Function(ServerConfig account)? leaveOut,
+}) {
+  final libreChat = read(libreChatRegistryProvider).value;
+  return [
+    for (final account
+        in read(serverConfigsProvider).value ?? const <ServerConfig>[])
+      if (!(leaveOut?.call(account) ?? false))
+        (url: account.url, routing: account.tailscaleRouting),
+    if (libreChat != null) ...[
+      for (final account in libreChat.accounts)
+        (
+          url: account.server.baseUrl,
+          routing: account.server.tailscaleRouting,
+        ),
+      // Read in part: what it could not decode, named set to Always.
+      for (final url
+          in SavedServersAlwaysMarker.alwaysUrlsReadInPart(libreChat) ??
+              const <String>[])
+        (url: url, routing: ServerTailscaleRouting.always),
+    ],
+    for (final profile
+        in read(directConnectionProfilesProvider).value ??
+            const <DirectConnectionProfile>[])
+      (url: profile.baseUrl, routing: profile.tailscaleRouting),
+    for (final connection in read(hermesConnectionsProvider))
+      (url: connection.baseUrl, routing: connection.tailscaleRouting),
+  ];
+}
+
+/// The router that checks an address about to be saved as Automatic on the
+/// Open WebUI server [serverId], at [url], in place of its address
+/// [endpointId] or as a new one: the app's own, with that address counted as
+/// saved and every other connection as saved now
+/// ([TailscaleRouter.withSaved]). For its check alone; nothing else is routed
+/// by it. [registry] holds the server's addresses, those not in use too.
+TailscaleRouter routerOnceAutomatic(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required OpenWebUiRegistry registry,
+  required String serverId,
+  required String? endpointId,
+  required String url,
+}) {
+  final edited = endpointId == null
+      ? null
+      : registry.server(serverId)?.endpoint(endpointId);
+  final accounts = {
+    for (final account in registry.accountsOn(serverId)) account.id,
+  };
+  return read(tailscaleRouterProvider).withSaved([
+    ..._savedRoutes(
+      read,
+      leaveOut: (account) =>
+          accounts.contains(account.id) && account.url == edited?.url,
+    ),
+    // The addresses not in use, which the list above does not name.
+    for (final server in registry.servers)
+      for (final other in server.endpoints)
+        if (server.id != serverId || other.id != endpointId)
+          (url: other.url, routing: other.tailscaleRouting),
+    (url: url, routing: ServerTailscaleRouting.auto),
+  ]);
+}
 
 final _savedListRetriesProvider = Provider<_SavedListRetries>((ref) {
   final retries = _SavedListRetries(ref);

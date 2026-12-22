@@ -1,9 +1,7 @@
 import 'dart:convert';
-import 'dart:io'
-    show HandshakeException, HttpClient, HttpException, SocketException;
+import 'dart:io' show HandshakeException, HttpException, SocketException;
 
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -13,26 +11,25 @@ import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways, whenAlwaysRefused;
 import '../features/tailscale/services/tailscale_router.dart'
-    show applyTailscaleProxyToHttpClient;
+    show TailscaleRouter;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
-import '../network/conduit_user_agent.dart';
 import '../providers/app_providers.dart';
 import '../providers/openwebui_route_resolver.dart'
     show
         OpenWebUiRouteStatus,
-        logoutFenceSuppressesCookies,
         openWebUiRouteResolverProvider,
         reloadAfterRoutesEdited;
 import '../services/api_service.dart';
 import '../services/optimized_storage_service.dart' show ServerConnectionTaken;
-import '../services/worker_manager.dart';
 import '../utils/debug_logger.dart';
 import '../utils/sensitive_value_utils.dart';
 import '../utils/unicode_prefix.dart';
+import 'address_check_client.dart';
 import 'openwebui_address_check.dart';
 import 'server_address_problem.dart';
 
+export 'address_check_client.dart';
 export 'server_address_problem.dart';
 
 /// Checking and saving an address of an Open WebUI server, and keeping a
@@ -50,23 +47,6 @@ const int maxConnectionErrorCharacters = 640;
 const int _maxConnectionSecretCharacters = 8 * 1024;
 const int _maxConnectionSecretPatterns = 32;
 const int _maxConnectionSecretTotalCharacters = 32 * 1024;
-
-/// Builds the deliberately credential-free client options used to discover
-/// whether a scheme-less address redirects from HTTP to HTTPS.
-///
-/// This request is the only request sent before the user-selected scheme is
-/// known. Custom headers can contain bearer tokens, cookies, or reverse-proxy
-/// credentials, so they must not be exposed to the initial plaintext origin.
-BaseOptions buildSchemeLessPlaintextHealthProbeOptions(String baseUrl) {
-  return BaseOptions(
-    baseUrl: baseUrl,
-    connectTimeout: const Duration(seconds: 2),
-    receiveTimeout: const Duration(seconds: 2),
-    followRedirects: false,
-    validateStatus: (status) => true,
-    headers: ConduitUserAgent.mergeHeaders(),
-  );
-}
 
 /// Whether a failed connection to a server configured with a client
 /// certificate failed in the TLS handshake itself, which is a certificate
@@ -301,25 +281,6 @@ ServerAddressFailure classifyServerConnectionError(
   }
   return clean;
 }
-
-/// A client for checking an address typed into an editor, through
-/// [container]'s providers.
-///
-/// An address being edited is checked with the proxy cookie the server's
-/// accounts keep there. An incomplete logout keeps that cookie off every
-/// other client, and a check can outlast the editor into one.
-ApiService buildAddressCheckApi(
-  ProviderContainer container,
-  ServerConfig config, {
-  String? authToken,
-}) => ApiService(
-  serverConfig: config,
-  workerManager: container.read(workerManagerProvider),
-  authToken: authToken,
-  shouldSuppressCookieCustomHeader: logoutFenceSuppressesCookies(
-    container.read,
-  ),
-);
 
 /// Checks that [address] reaches the saved server [serverId]
 /// ([checkOpenWebUiAddress]) with its accounts' sessions: the live one of
@@ -793,72 +754,28 @@ String formatServerAddressInput(String input) {
   return url;
 }
 
+/// [input] as the address to check: [formatServerAddressInput], then what its
+/// server redirects it to when no scheme was typed
+/// ([upgradeSchemeLessServerUrl]).
+Future<String> resolveServerAddressInput(
+  String input, {
+  required ServerTailscaleRouting routing,
+  required TailscaleRouter Function()? Function(String url) routerAt,
+}) async {
+  final url = formatServerAddressInput(input);
+  return hasExplicitHttpScheme(input)
+      ? url
+      : upgradeSchemeLessServerUrl(
+          url,
+          routing: routing,
+          routerFor: routerAt(url),
+        );
+}
+
 /// Whether [input] names its scheme itself.
 bool hasExplicitHttpScheme(String input) {
   final normalized = input.trim().toLowerCase();
   return normalized.startsWith('http://') || normalized.startsWith('https://');
-}
-
-/// [url], typed without a scheme and so tried over http first, as the https
-/// address its server redirects to on the same host; else [url] itself. The
-/// probe carries no custom header, which may hold credentials.
-Future<String> upgradeSchemeLessServerUrl(
-  String url, {
-  ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
-}) async {
-  final original = Uri.parse(url);
-  if (original.scheme != 'http') return url;
-  final dio = Dio(buildSchemeLessPlaintextHealthProbeOptions(url));
-  // The address is not saved yet, so its route is not among the router's.
-  if (routing != ServerTailscaleRouting.auto) {
-    dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        applyTailscaleProxyToHttpClient(client, explicitOverride: routing);
-        return client;
-      },
-    );
-  }
-  try {
-    final response = await dio.get('/health');
-    return _sameHostHttpsRedirect(
-          original,
-          statusCode: response.statusCode,
-          location: response.headers.value('location'),
-        ) ??
-        url;
-  } catch (error) {
-    DebugLogger.log(
-      'Scheme-less HTTPS canonicalization skipped: ${error.runtimeType}',
-      scope: 'auth/connection',
-    );
-    return url;
-  } finally {
-    dio.close(force: true);
-  }
-}
-
-String? _sameHostHttpsRedirect(
-  Uri original, {
-  required int? statusCode,
-  required String? location,
-}) {
-  if (location == null || location.isEmpty) return null;
-  if (!const {301, 302, 303, 307, 308}.contains(statusCode)) return null;
-  final redirect = original.resolve(location);
-  if (redirect.scheme != 'https' ||
-      redirect.host.toLowerCase() != original.host.toLowerCase()) {
-    return null;
-  }
-  final path = original.path == '/'
-      ? ''
-      : original.path.replaceFirst(RegExp(r'/+$'), '');
-  return Uri(
-    scheme: 'https',
-    host: redirect.host,
-    port: redirect.hasPort && redirect.port != 443 ? redirect.port : null,
-    path: path,
-  ).toString();
 }
 
 /// The host of [url], as a server is named until it names itself.
@@ -1116,13 +1033,17 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   var sensitive = <String>[...draft.headers.values];
   ApiService? api;
   try {
-    var url = formatServerAddressInput(draft.url);
-    if (!hasExplicitHttpScheme(draft.url)) {
-      url = await upgradeSchemeLessServerUrl(
-        url,
-        routing: draft.tailscaleRouting,
-      );
-    }
+    final routerAt = await addressCheckRouters(
+      container,
+      serverId: serverId,
+      endpointId: endpointId,
+      routing: draft.tailscaleRouting,
+    );
+    final url = await resolveServerAddressInput(
+      draft.url,
+      routing: draft.tailscaleRouting,
+      routerAt: routerAt,
+    );
     final config = ServerConfig(
       id: const Uuid().v4(),
       name: serverNameFromUrl(url),
@@ -1151,7 +1072,11 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       ),
     );
     sensitive = [...sensitive, ...checkConfig.customHeaders.values];
-    final check = api = buildAddressCheckApi(container, checkConfig);
+    final check = api = buildAddressCheckApi(
+      container,
+      checkConfig,
+      routerFor: routerAt(url),
+    );
     switch (await check.checkHealthWithProxyDetection(
       throwOnConnectionError: true,
     )) {
@@ -1288,6 +1213,12 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     endpointId: endpointId,
     accountIds: accountIds,
   );
+  final routerAt = await addressCheckRouters(
+    container,
+    serverId: serverId,
+    endpointId: endpointId,
+    routing: verified.tailscaleRouting,
+  );
   final (:found, :activeAccountId) = await checkSavedServerAddress(
     container,
     registry: registry,
@@ -1303,6 +1234,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         container,
         keptCookie([accountId]),
         authToken: token,
+        routerFor: routerAt(verified.url),
       );
       try {
         final user = await probe.getCurrentUser(

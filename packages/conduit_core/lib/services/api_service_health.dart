@@ -1,5 +1,14 @@
 part of 'api_service.dart';
 
+/// Gives [dio] the TLS settings and the route of [api]'s server.
+void _configureServerDio(_ApiServiceBase api, Dio dio, {String? userAgent}) =>
+    ServerTlsHttpClientFactory.configureDio(
+      dio,
+      api.serverConfig,
+      userAgent: userAgent,
+      routerFor: api.routerFor,
+    );
+
 mixin _HealthApi on _ApiServiceBase {
   /// Warms the service-wide Dio pool so the first real request (often a chat
   /// completion) does not pay DNS/TCP/TLS handshake latency. [checkHealth]
@@ -43,11 +52,7 @@ mixin _HealthApi on _ApiServiceBase {
         headers: _publicHealthHeaders(includeServerHeaders: true),
       ),
     );
-    ServerTlsHttpClientFactory.configureDio(
-      healthDio,
-      serverConfig,
-      userAgent: ConduitUserAgent.value,
-    );
+    _configureServerDio(this, healthDio, userAgent: ConduitUserAgent.value);
     final deadlineTimer = Timer(_publicHealthRequestTimeout, () {
       if (!cancelToken.isCancelled) {
         cancelToken.cancel('Public health-check deadline expired');
@@ -135,7 +140,7 @@ mixin _HealthApi on _ApiServiceBase {
     );
     Response<dynamic>? response;
     try {
-      ServerTlsHttpClientFactory.configureDio(tempDio, serverConfig);
+      _configureServerDio(this, tempDio);
 
       response = await tempDio.get<dynamic>(
         '/health',

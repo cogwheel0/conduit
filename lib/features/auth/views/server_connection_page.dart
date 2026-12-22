@@ -594,12 +594,19 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
-      final rawUrl = _urlController.text.trim();
-      String url = _validateAndFormatUrl(rawUrl);
-      if (!_hasExplicitHttpScheme(rawUrl)) {
-        url = await _canonicalizeSchemeLessServerUrl(url);
-        if (!mounted) return;
-      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      final routerAt = await addressCheckRouters(
+        container,
+        serverId: widget.routesOfServerId,
+        endpointId: widget.endpointId,
+        routing: _tailscaleRouting,
+      );
+      final url = await resolveServerAddressInput(
+        _urlController.text.trim(),
+        routing: _tailscaleRouting,
+        routerAt: routerAt,
+      );
+      if (!mounted) return;
 
       final tempConfig = ServerConfig(
         id: const Uuid().v4(),
@@ -622,11 +629,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final checkConfig = await _withKeptAddressCookie(tempConfig);
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
-
       final workerManager = ref.read(workerManagerProvider);
       final api = buildAddressCheckApi(
-        ProviderScope.containerOf(context, listen: false),
+        container,
         checkConfig,
+        routerFor: routerAt(url),
       );
       connectionApi = api;
 
@@ -1064,13 +1071,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       }
     }
   }
-
-  String _validateAndFormatUrl(String input) => formatServerAddressInput(input);
-
-  bool _hasExplicitHttpScheme(String input) => hasExplicitHttpScheme(input);
-
-  Future<String> _canonicalizeSchemeLessServerUrl(String url) =>
-      upgradeSchemeLessServerUrl(url, routing: _tailscaleRouting);
 
   /// The saved server's own name while the form still reaches it: saving an
   /// added account's connection renames the server it joins after it, for

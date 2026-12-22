@@ -41,14 +41,18 @@ class ServerTlsHttpClientFactory {
   static bool requiresCustomHttpClient(ServerConfig serverConfig) =>
       !_kIsWeb && serverConfig.needsCustomTlsClient;
 
-  /// Configures Dio to use the server's TLS settings for all requests.
+  /// Configures Dio to use the server's TLS settings for all requests, each
+  /// routed by [routerFor] when given ([applyTailscaleProxyToHttpClient]).
   static void configureDio(
     Dio dio,
     ServerConfig serverConfig, {
     String? userAgent,
+    TailscaleRouter Function()? routerFor,
   }) {
     if (_kIsWeb ||
-        (!requiresCustomHttpClient(serverConfig) && userAgent == null)) {
+        (!requiresCustomHttpClient(serverConfig) &&
+            userAgent == null &&
+            routerFor == null)) {
       return;
     }
 
@@ -61,6 +65,13 @@ class ServerTlsHttpClientFactory {
       final client = requiresCustomHttpClient(serverConfig)
           ? createHttpClient(serverConfig)
           : HttpClient();
+      if (routerFor != null) {
+        applyTailscaleProxyToHttpClient(
+          client,
+          routerFor: routerFor,
+          explicitOverride: serverConfig.tailscaleRouting,
+        );
+      }
       if (userAgent != null) {
         client.userAgent = userAgent;
       }
