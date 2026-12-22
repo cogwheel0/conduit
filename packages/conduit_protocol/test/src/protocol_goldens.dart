@@ -4536,7 +4536,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Morning brief",
   "prompt": "Summarise the news",
   "schedule": "0 8 * * *",
-  "scheduleText": "Every day at 8:00 AM",
   "cadence": {
     "kind": "daily",
     "hour": 8,
@@ -12100,7 +12099,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
-  "error": "Sign in to start a voice call.",
   "noticeCount": 0,
   "refusal": "signInRequired"
 }''',

@@ -472,7 +472,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
           if (!eligibility.canStart) {
             _setError(
-              eligibility.errorMessage!,
+              eligibility.refusal!.name,
               ChatVoiceModeError.message,
               eligibility.refusal,
             );

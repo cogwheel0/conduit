@@ -21,6 +21,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import '../push/push_test_support.dart';
 
@@ -360,6 +361,9 @@ Future<_Rig> _pump(
 }
 
 void main() {
+  // The app's localizations load this.
+  setUpAll(initializeDateFormatting);
+
   group('stop', () {
     testWidgets('holds Stopping… until the run is cancelled', (tester) async {
       final jobs = _Jobs([_job(status: 'running')]);

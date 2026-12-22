@@ -5,6 +5,8 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit/features/hermes/widgets/hermes_jobs_sheet.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +54,7 @@ void main() {
           ),
         ],
         child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
           home: Scaffold(body: SizedBox(height: 640, child: HermesJobsSheet())),
         ),
       ),
@@ -67,6 +70,31 @@ void main() {
     await tester.pumpAndSettle();
 
     check(controller.toggleCalls).deepEquals([('job-1', false)]);
+  });
+
+  testWidgets('jobs sheet says a schedule in the language of the app', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hermesJobsProvider.overrideWith(_PendingJobsController.new),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => const HermesCapabilities(),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('de'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: conduitLocalizationsDelegates,
+          home: Scaffold(body: SizedBox(height: 640, child: HermesJobsSheet())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Täglich um 09:00'), findsOneWidget);
+    expect(find.text('Nächste Ausführung nicht gemeldet'), findsOneWidget);
   });
 
   testWidgets('jobs sheet failure logs never include a raw job id', (
@@ -97,6 +125,7 @@ void main() {
             ),
           ],
           child: const MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
             home: Scaffold(
               body: SizedBox(height: 640, child: HermesJobsSheet()),
             ),

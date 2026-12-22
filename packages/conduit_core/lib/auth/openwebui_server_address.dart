@@ -769,6 +769,16 @@ Future<String> resolveServerAddressInput(
   );
 }
 
+/// What is wrong with [input] as a server address, or null.
+ServerAddressProblem? validateServerAddressInput(String input) {
+  try {
+    formatServerAddressInput(input);
+    return null;
+  } on ServerAddressInputException catch (error) {
+    return error.problem;
+  }
+}
+
 /// Whether [input] names its scheme itself.
 bool hasExplicitHttpScheme(String input) {
   final normalized = input.trim().toLowerCase();

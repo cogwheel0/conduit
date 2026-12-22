@@ -13,7 +13,6 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 
-import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -40,6 +39,7 @@ import '../../../platform/webview_cookie_helper.dart' show isWebViewSupported;
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../widgets/auth_grouped_form.dart';
+import '../services/sign_in_field_wording.dart';
 import '../utils/browser_sign_in_messages.dart';
 import '../utils/sign_in_failure_messages.dart';
 import '../widgets/browser_sign_in_section.dart';
@@ -784,10 +784,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                   AutofillHints.username,
                   AutofillHints.email,
                 ],
-                validator: (value) => InputValidationService.combine([
-                  InputValidationService.validateRequired,
-                  InputValidationService.validateEmailOrUsername,
-                ])(value),
+                validator: (value) =>
+                    emailOrUsernameFieldError(value ?? '', l10n),
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
               AuthGroupedTextField(
@@ -799,7 +797,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.go,
                 autofillHints: const [AutofillHints.password],
-                validator: InputValidationService.validateRequired,
+                validator: (value) => requiredFieldError(value ?? '', l10n),
                 onSubmitted: (_) => _submitFromKeyboard(),
                 trailing: visibilityToggle,
               ),
@@ -822,7 +820,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                 semanticLabel: l10n.ldapUsername,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.username],
-                validator: InputValidationService.validateRequired,
+                validator: (value) => requiredFieldError(value ?? '', l10n),
                 onSubmitted: (_) => _ldapPasswordFocus.requestFocus(),
               ),
               AuthGroupedTextField(
@@ -834,7 +832,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.go,
                 autofillHints: const [AutofillHints.password],
-                validator: InputValidationService.validateRequired,
+                validator: (value) => requiredFieldError(value ?? '', l10n),
                 onSubmitted: (_) => _submitFromKeyboard(),
                 trailing: visibilityToggle,
               ),
@@ -1336,13 +1334,10 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.usernameOrEmail,
             hint: l10n.usernameOrEmailHint,
             controller: _usernameController,
-            validator: (value) {
-              final v = value ?? _usernameController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) => InputValidationService.validateEmailOrUsername(val),
-              ])(v);
-            },
+            validator: (value) => emailOrUsernameFieldError(
+              value ?? _usernameController.text,
+              l10n,
+            ),
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autocorrect: false,
@@ -1355,17 +1350,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.password,
             hint: l10n.passwordHint,
             controller: _passwordController,
-            validator: (value) {
-              final v = value ?? _passwordController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) => InputValidationService.validateMinLength(
-                  val,
-                  1,
-                  fieldName: AppLocalizations.of(context)!.password,
-                ),
-              ])(v);
-            },
+            validator: (value) =>
+                requiredFieldError(value ?? _passwordController.text, l10n),
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
             autocorrect: false,
@@ -1404,9 +1390,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.ldapUsername,
             hint: l10n.ldapUsernameHint,
             controller: _ldapUsernameController,
-            validator: (value) => InputValidationService.validateRequired(
-              value ?? _ldapUsernameController.text,
-            ),
+            validator: (value) =>
+                requiredFieldError(value ?? _ldapUsernameController.text, l10n),
             keyboardType: TextInputType.text,
             textInputAction: TextInputAction.next,
             autocorrect: false,
@@ -1419,17 +1404,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.password,
             hint: l10n.passwordHint,
             controller: _ldapPasswordController,
-            validator: (value) {
-              final v = value ?? _ldapPasswordController.text;
-              return InputValidationService.combine([
-                InputValidationService.validateRequired,
-                (val) => InputValidationService.validateMinLength(
-                  val,
-                  1,
-                  fieldName: l10n.password,
-                ),
-              ])(v);
-            },
+            validator: (value) =>
+                requiredFieldError(value ?? _ldapPasswordController.text, l10n),
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
             autocorrect: false,

@@ -23,6 +23,7 @@ import 'package:intl/intl.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
+import '../../hermes/services/hermes_schedule_text.dart';
 import '../../hermes/widgets/hermes_job_delivery_field.dart'
     show describeHermesJobDelivery, hermesDeliveryOptionLabel;
 import '../../hermes/widgets/hermes_job_editor.dart' show hermesJobCatchUpLabel;
@@ -209,7 +210,7 @@ NativeSheetItemConfig _jobRow(
     id: hermesJobPageId(job.id),
     title: job.displayName,
     subtitle: [
-      describeHermesCronSchedule(job.schedule),
+      hermesScheduleText(l10n, job.schedule),
       if (stopping)
         l10n.hermesJobStopping
       else if (live)
@@ -338,8 +339,8 @@ NativeSheetDetailConfig buildHermesJobPage(
             'schedule',
             l10n.hermesJobScheduleLabel,
             hermesScheduleNeedsRawDisplay(job.schedule)
-                ? '${describeHermesCronSchedule(job.schedule)}\n${job.schedule}'
-                : describeHermesCronSchedule(job.schedule),
+                ? '${hermesScheduleText(l10n, job.schedule)}\n${job.schedule}'
+                : hermesScheduleText(l10n, job.schedule),
             'clock',
           ),
           if (state.desktop) ...[

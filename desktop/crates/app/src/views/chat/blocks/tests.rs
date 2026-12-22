@@ -382,8 +382,7 @@ fn reasoning_headers_follow_the_title_kind() {
     assert_eq!(reasoning_title(&b, &de), "Gedacht für 1 Sekunde");
 }
 
-/// Core's own English (the phone's words) is what the window says in
-/// English, and every other language has its own words for it: the
+/// What core hands out as a code is worded in every language: the
 /// status lines, Apple's failures, the call refusals and the Hermes
 /// cadences.
 #[test]

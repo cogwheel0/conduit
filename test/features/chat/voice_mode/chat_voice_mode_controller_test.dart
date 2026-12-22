@@ -155,7 +155,7 @@ void main() {
 
     check(refusal).isA<VoiceCallStartException>();
     final error = refusal! as VoiceCallStartException;
-    check(voiceModeErrorText(l10n, kind: error.kind, message: error.message))
+    check(voiceCallStartErrorText(l10n, error))
         .equals(l10n.voiceCallLibreChatUnavailable);
   });
 
@@ -188,7 +188,7 @@ void main() {
 
     check(refusal).isA<VoiceCallStartException>();
     final error = refusal! as VoiceCallStartException;
-    check(voiceModeErrorText(l10n, kind: error.kind, message: error.message))
+    check(voiceCallStartErrorText(l10n, error))
         .equals(l10n.voiceCallLibreChatUnavailable);
   });
 

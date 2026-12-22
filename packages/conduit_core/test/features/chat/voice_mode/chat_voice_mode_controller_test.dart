@@ -976,7 +976,6 @@ void main() {
     check(eligibility.canStart).isFalse();
     check(eligibility.reason)
         .equals(VoiceCallEligibilityReason.authenticationRequired);
-    check(eligibility.errorMessage).equals('Sign in to start a voice call.');
     check(eligibility.refusal).equals(VoiceCallRefusal.signInRequired);
   });
 
@@ -1007,7 +1006,7 @@ void main() {
     check(eligibility.canStart).isFalse();
     check(eligibility.reason)
         .equals(VoiceCallEligibilityReason.backendUnsupported);
-    check(eligibility.errorMessage).equals(voiceCallLibreChatRefusal);
+    check(eligibility.refusal).equals(VoiceCallRefusal.backendUnsupported);
   });
 
   test('voice eligibility explains incomplete Hermes configuration', () {
@@ -1036,7 +1035,6 @@ void main() {
     check(eligibility.canStart).isFalse();
     check(eligibility.reason)
         .equals(VoiceCallEligibilityReason.backendUnavailable);
-    check(eligibility.errorMessage).isNotNull().contains('Hermes');
     check(eligibility.refusal).equals(VoiceCallRefusal.hermesUnavailable);
   });
 
