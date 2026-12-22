@@ -673,6 +673,22 @@ void main() {
       ]) {
         check(lines('1.1.2', '1.2.0', updates: updates)).deepEquals([waiting]);
       }
+      // One that didn't finish here, installed another way since.
+      check(
+        lines(
+          '1.1.2',
+          '1.2.0',
+          updates: PushPluginUpdateState(
+            automatic: true,
+            failures: {
+              pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                version: '1.2.0',
+                installed: '1.1.2',
+              ),
+            },
+          ),
+        ),
+      ).deepEquals([waiting]);
       // Hermes restarted: it runs the version on its disk.
       check(lines('1.2.0', null, updates: updated))
           .deepEquals(['Updated to version 1.2.0']);
