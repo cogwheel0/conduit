@@ -315,6 +315,19 @@ Future<void> _reaches<T>(
 String _libreChatScoped(String id) =>
     ChatStorageIdentity(rawId: id, storage: ChatStorageKind.libreChat).scopedId;
 
+/// A LibreChat run's pause on a question.
+const _question = {
+  'event': 'on_pending_action',
+  'data': {
+    'actionId': 'act_q',
+    'payload': {
+      'type': 'ask_user_question',
+      'question': {'question': 'Which city?'},
+      'tool_call_id': 'call_q',
+    },
+  },
+};
+
 /// A LibreChat run's pause on a tool approval, as the server streams it.
 Map<String, dynamic> _pause(String actionId, String conversationId) => {
   'event': 'on_pending_action',
@@ -505,6 +518,18 @@ void main() {
     );
   }
 
+  /// The server says it still writes the reply in `conv-live`.
+  void statusOfLive() => fake.on(
+    'GET',
+    '/api/agents/chat/status/conv-live',
+    (request, match) =>
+        FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
+  );
+
+  Future<void> open(String id) async => container
+      .read(activeConversationProvider.notifier)
+      .set(await container.read(loadConversationProvider(id).future));
+
   /// Sends a message in a new chat and shows its reply under way.
   Future<({Future<void> send})> writing() async {
     final opened = chat.nextStream;
@@ -525,17 +550,7 @@ void main() {
   Future<({Future<void> send})> asked() async {
     final send = sendMessageWithContainer(container, 'Plan a trip', null);
     await _until(() => chat.streams.isNotEmpty);
-    chat.emit({
-      'event': 'on_pending_action',
-      'data': {
-        'actionId': 'act_q',
-        'payload': {
-          'type': 'ask_user_question',
-          'question': {'question': 'Which city?'},
-          'tool_call_id': 'call_q',
-        },
-      },
-    });
+    chat.emit(_question);
     await _until(
       () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
     );
@@ -852,18 +867,12 @@ void main() {
 
   test('a generation two scopes follow stays running until both close',
       () async {
-    fake
-      ..addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [_message('u-live', 'Still going?', user: true)],
-      )
-      ..on(
-        'GET',
-        '/api/agents/chat/status/conv-live',
-        (request, match) =>
-            FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
-      );
+    fake.addConversation(
+      'conv-live',
+      title: 'Live',
+      messageList: [_message('u-live', 'Still going?', user: true)],
+    );
+    statusOfLive();
     final live = await container.read(
       loadConversationProvider('conv-live').future,
     );
@@ -1298,23 +1307,59 @@ void main() {
     await send;
   });
 
-  test('opening a chat whose reply is still running follows it', () async {
-    fake
-      ..addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [_message('u-live', 'Still going?', user: true)],
-      )
-      ..on(
-        'GET',
-        '/api/agents/chat/status/conv-live',
-        (request, match) =>
-            FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
-      );
-    final conversation = await container.read(
-      loadConversationProvider('conv-live').future,
+  test('an answered question is read on at once, not after the wait between '
+      'two tries', () async {
+    final (:send) = await asked();
+    await send;
+    final sleeping = Completer<void>();
+    onSleep = sleeping.complete;
+    sleepGate = Completer<void>();
+    fake.on(
+      'POST',
+      '/api/agents/chat/resume',
+      (request, match) => FakeLibreChatResponse.json({'status': 'resuming'}),
     );
-    container.read(activeConversationProvider.notifier).set(conversation);
+    await chat.streams.last.close();
+    await sleeping.future;
+    final reopened = chat.nextStream;
+    await resolveLibreChatPendingAction(
+      container,
+      visible().last.id,
+      answers: {'call_q': 'Lisbon'},
+    );
+    await reopened;
+  });
+
+  test('a reply that ends while it waits for the user takes its question with '
+      'it, though the saved chat cannot be read', () async {
+    final (:send) = await asked();
+    await send;
+    fake.on(
+      'GET',
+      '/api/.*conv-new',
+      (request, match) =>
+          FakeLibreChatResponse.json({'message': 'Busy'}, statusCode: 503),
+    );
+    chat
+      ..emit({'final': true, 'reconcile': true})
+      ..end();
+    await _reaches(
+      container,
+      chatMessagesProvider,
+      (messages) => !messages.last.isStreaming,
+    );
+    check(visible().last.metadata).isNotNull()
+        .not((it) => it.containsKey(kLibreChatPendingActionKey));
+  });
+
+  test('opening a chat whose reply is still running follows it', () async {
+    fake.addConversation(
+      'conv-live',
+      title: 'Live',
+      messageList: [_message('u-live', 'Still going?', user: true)],
+    );
+    statusOfLive();
+    await open('conv-live');
     await _until(() => chat.streams.isNotEmpty);
     final subscribe = fake.requests.lastWhere(
       (request) => request.path.contains('/chat/stream/'),
@@ -1333,26 +1378,17 @@ void main() {
 
   test('regenerating an earlier reply while a reopened chat\'s reply runs '
       'is refused before the transcript changes', () async {
-    fake
-      ..addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [
-          _message('u-old', 'Hi', user: true),
-          _message('a-old', 'Hello', user: false, parent: 'u-old'),
-          _message('u-live', 'Still going?', user: true, parent: 'a-old'),
-        ],
-      )
-      ..on(
-        'GET',
-        '/api/agents/chat/status/conv-live',
-        (request, match) =>
-            FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
-      );
-    final conversation = await container.read(
-      loadConversationProvider('conv-live').future,
+    fake.addConversation(
+      'conv-live',
+      title: 'Live',
+      messageList: [
+        _message('u-old', 'Hi', user: true),
+        _message('a-old', 'Hello', user: false, parent: 'u-old'),
+        _message('u-live', 'Still going?', user: true, parent: 'a-old'),
+      ],
     );
-    container.read(activeConversationProvider.notifier).set(conversation);
+    statusOfLive();
+    await open('conv-live');
     // Followed, before its reply shows anything.
     await _until(() => chat.streams.isNotEmpty);
     final before = [for (final message in visible()) message.id];
@@ -1373,22 +1409,13 @@ void main() {
   });
 
   test('stopping a followed reply names its generation', () async {
-    fake
-      ..addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [_message('u-live', 'Still going?', user: true)],
-      )
-      ..on(
-        'GET',
-        '/api/agents/chat/status/conv-live',
-        (request, match) =>
-            FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
-      );
-    final conversation = await container.read(
-      loadConversationProvider('conv-live').future,
+    fake.addConversation(
+      'conv-live',
+      title: 'Live',
+      messageList: [_message('u-live', 'Still going?', user: true)],
     );
-    container.read(activeConversationProvider.notifier).set(conversation);
+    statusOfLive();
+    await open('conv-live');
     await _until(() => chat.streams.isNotEmpty);
     chat.text('a-live', 'Yes');
     await _until(() => shown().contains('Yes'));
@@ -1420,10 +1447,7 @@ void main() {
               : {'active': true, 'createdAt': 77},
         );
       });
-    final conversation = await container.read(
-      loadConversationProvider('conv-live').future,
-    );
-    container.read(activeConversationProvider.notifier).set(conversation);
+    await open('conv-live');
     await _until(() => statusChecks == 1);
     // Messages first built with the chat already open, as on a start that
     // restores it, see no change of chat to react to.
@@ -1441,25 +1465,16 @@ void main() {
 
   test('a running reply already in the history streams in its own row',
       () async {
-    fake
-      ..addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [
-          _message('u-live', 'Still going?', user: true),
-          _message('a-live', 'Partial', user: false, parent: 'u-live'),
-        ],
-      )
-      ..on(
-        'GET',
-        '/api/agents/chat/status/conv-live',
-        (request, match) =>
-            FakeLibreChatResponse.json({'active': true, 'createdAt': 77}),
-      );
-    final conversation = await container.read(
-      loadConversationProvider('conv-live').future,
+    fake.addConversation(
+      'conv-live',
+      title: 'Live',
+      messageList: [
+        _message('u-live', 'Still going?', user: true),
+        _message('a-live', 'Partial', user: false, parent: 'u-live'),
+      ],
     );
-    container.read(activeConversationProvider.notifier).set(conversation);
+    statusOfLive();
+    await open('conv-live');
     await _until(() => chat.streams.isNotEmpty);
     // The resumed stream names the user message, which shows the reply
     // under a placeholder until the server names it too, then starts the
@@ -1481,7 +1496,7 @@ void main() {
     await pumpEventQueue();
     container.read(activeConversationProvider.notifier).set(null);
     await _until(() => visible().isEmpty);
-    container.read(activeConversationProvider.notifier).set(conversation);
+    await open('conv-live');
     await _until(() => visible().any((message) => message.id == 'a-live'));
     check(visible().map((message) => message.id)).deepEquals([
       'u-live',
@@ -2407,17 +2422,7 @@ void main() {
       await _until(() => chat.streams.isNotEmpty);
       chat
         ..created('u-srv', 'Plan a trip')
-        ..emit({
-          'event': 'on_pending_action',
-          'data': {
-            'actionId': 'act_q',
-            'payload': {
-              'type': 'ask_user_question',
-              'question': {'question': 'Which city?'},
-              'tool_call_id': 'call_q',
-            },
-          },
-        });
+        ..emit(_question);
       await _until(
         () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
       );
@@ -2450,17 +2455,7 @@ void main() {
       await _until(() => chat.streams.isNotEmpty);
       chat
         ..created('u-srv', 'Plan a trip')
-        ..emit({
-          'event': 'on_pending_action',
-          'data': {
-            'actionId': 'act_q',
-            'payload': {
-              'type': 'ask_user_question',
-              'question': {'question': 'Which city?'},
-              'tool_call_id': 'call_q',
-            },
-          },
-        });
+        ..emit(_question);
       await _until(
         () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
       );

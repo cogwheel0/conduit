@@ -302,9 +302,25 @@ final class LibreChatTurnRunner {
           return;
         }
         // The stream may never get as far as its snapshot, and the run
-        // waits for the user. Said once per pause.
+        // waits for the user: the status carries the same one. The reply it
+        // names comes first, for the pause to go on. Said once per pause.
         final paused = status['pendingAction'];
         final shown = reducer.pendingAction;
+        final snapshot = status['resumeState'];
+        if (snapshot is Map &&
+            reducer.apply(
+              LibreChatStreamSync(
+                resumeState: {
+                  ...Map<String, dynamic>.from(snapshot),
+                  'pendingAction': shown,
+                },
+                pendingEvents: const [],
+              ),
+            )) {
+          final userMessage = reducer.userMessage;
+          if (userMessage != null) yield LibreChatTurnCreated(userMessage);
+          yield _progress(reducer);
+        }
         if (paused is Map) {
           if (paused['actionId'] != shown?['actionId']) {
             final action = Map<String, dynamic>.from(paused);

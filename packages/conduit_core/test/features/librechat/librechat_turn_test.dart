@@ -474,6 +474,30 @@ void main() {
       ]).deepEquals(['a1', 'a2', 'cleared']);
     });
 
+    test('a status of the running reply brings its id and its text so far, as '
+        'the stream\'s snapshot does', () async {
+      dropping();
+      statusAnswers([
+        FakeLibreChatResponse.json({
+          'active': true,
+          'createdAt': 7,
+          'pendingAction': {'actionId': 'a1'},
+          'resumeState': {
+            'responseMessageId': 'r1',
+            'aggregatedContent': [
+              {'type': 'text', 'text': 'So far'},
+            ],
+          },
+        }),
+        status(active: false),
+      ]);
+      final updates = await runner.run(request).toList();
+      check(updates.whereType<LibreChatTurnPaused>()).length.equals(1);
+      check(updates.whereType<LibreChatTurnProgress>().single)
+        ..has((it) => it.responseMessageId, 'responseMessageId').equals('r1')
+        ..has((it) => it.parts.single['text'], 'text').equals('So far');
+    });
+
     for (final cancels in [false, true]) {
       test('the wait between two tries ends when the turn is '
           '${cancels ? 'cancelled' : 'to be read now'}', () async {

@@ -1052,7 +1052,8 @@ Future<void> _runLibreChatTurn(
     }
     final last = projector.finish();
     if (last != null) content = last.content;
-    run.assistant = run.assistant!.copyWith(
+    // A question it still waited on ends with it.
+    run.assistant = _withoutPendingAction(run.assistant!).copyWith(
       content: content,
       output: endedItems ?? run.assistant!.output,
       isStreaming: false,
@@ -1065,19 +1066,15 @@ Future<void> _runLibreChatTurn(
       if (last != null) {
         visible.replaceMessageContentById(run.assistantMessageId, last.content);
       }
-      if (endedItems != null) {
-        visible.updateMessageById(
-          run.assistantMessageId,
-          (message) => message.copyWith(output: endedItems),
-        );
-      }
-      if (error != null) {
-        visible.updateMessageById(
-          run.assistantMessageId,
-          (message) =>
-              message.copyWith(error: ChatMessageError(content: error)),
-        );
-      }
+      visible.updateMessageById(
+        run.assistantMessageId,
+        (message) => _withoutPendingAction(message).copyWith(
+          output: endedItems ?? message.output,
+          error: error == null
+              ? message.error
+              : ChatMessageError(content: error),
+        ),
+      );
       visible.finishStreamingMessage(
         run.assistantMessageId,
         ownerConversationId: owner.notifierConversationId,
@@ -1558,6 +1555,8 @@ Future<void> resolveLibreChatPendingAction(
   } finally {
     if (identical(run._answering?.action, raw)) run._answering = null;
   }
+  // The reply goes on now, not when the runner tries the stream again.
+  run._endWait?.call();
   if (!_sameLibreChatPause(run.pendingAction, raw)) return;
   run.pendingAction = null;
   registry._publishAwaiting();
