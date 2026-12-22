@@ -226,7 +226,10 @@ NativeSheetSectionConfig? _diagnosticsSection(
       }, 'antenna.radiowaves.left.and.right'),
     if (target.serverVersion case final version?)
       line('server', l10n.pushDiagnosticsServer, version, 'server.rack'),
-    if (target.pluginVersion ?? target.installedPluginVersion
+    if (target.pluginVersion ??
+            (target.status == PushStatus.restartHermes
+                ? target.installedPluginVersion
+                : null)
         case final version?)
       line(
         'plugin',

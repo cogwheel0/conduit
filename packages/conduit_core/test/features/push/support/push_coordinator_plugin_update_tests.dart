@@ -570,6 +570,17 @@ void _pluginUpdateTests() {
           ..has((it) => it.status, 'status').equals(PushStatus.serverTooOld)
           ..has((it) => it.pluginVersion, 'running').isNull();
       });
+      // Open WebUI's function goes on running there.
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+        h.server(_owui).probe = const PushProbe.ready(pluginVersion: '1.5.1');
+        run(h.coordinator.setEnabled(true));
+        h.server(_owui).probe = const PushProbe(PushProbeOutcome.serverTooOld);
+        run(h.coordinator.retry(_owui.scope));
+        check(h.target(_owui.scope))
+          ..has((it) => it.status, 'status').equals(PushStatus.serverTooOld)
+          ..has((it) => it.pluginVersion, 'running').equals('1.5.1');
+      });
     });
 
     // It gave no answer about the plugin, which may well still push.

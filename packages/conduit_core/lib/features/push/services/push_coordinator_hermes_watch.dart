@@ -258,14 +258,16 @@ extension on PushCoordinator {
 String? _version(PushProbe? probe, String? read, String? stored) =>
     probe != null && probe.isReady ? read : read ?? stored;
 
-/// The plugin version that runs after [probe], over the [stored] one: none
-/// once Hermes says it doesn't run the plugin ([_version] otherwise).
-String? _running(PushProbe? probe, String? stored) => switch (probe?.outcome) {
-  PushProbeOutcome.needsHermesPlugin ||
-  PushProbeOutcome.restartHermes ||
-  PushProbeOutcome.serverTooOld => null,
-  _ => _version(probe, probe?.pluginVersion, stored),
-};
+/// The plugin version that runs on [target] after [probe], over the [stored]
+/// one: none once Hermes says it doesn't run the plugin ([_version]
+/// otherwise).
+String? _running(PushTarget target, PushProbe? probe, String? stored) =>
+    switch (probe?.outcome) {
+      PushProbeOutcome.needsHermesPlugin ||
+      PushProbeOutcome.restartHermes => null,
+      PushProbeOutcome.serverTooOld when target is HermesPushTarget => null,
+      _ => _version(probe, probe?.pluginVersion, stored),
+    };
 
 /// The version on the server's disk after [probe], over the [stored] one: kept
 /// when it wasn't read, none once the plugin has to be installed or enabled.

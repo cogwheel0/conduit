@@ -643,6 +643,31 @@ void main() {
       ).isNull();
     });
 
+    test('names the version on disk as the plugin version only while a '
+        'restart is waited for', () {
+      for (final (status, shown) in [
+        (PushStatus.restartHermes, ['1.2.0']),
+        (PushStatus.serverTooOld, <String>[]),
+      ]) {
+        final rows = _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushHermesApiTarget,
+              status: status,
+              installedPluginVersion: '1.2.0',
+            ),
+            title: 'x',
+            pushEnabled: true,
+          ),
+        );
+        check([
+          for (final row in rows)
+            if (row.title == _l10n.pushDiagnosticsPlugin) row.subtitle,
+        ]).deepEquals(shown);
+      }
+    });
+
     test('says a version on Hermes disk waits for a restart, from the two '
         'versions alone', () {
       List<String> lines(
