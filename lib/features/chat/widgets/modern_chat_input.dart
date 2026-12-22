@@ -6323,8 +6323,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               if (!saved) {
+                final l10n = AppLocalizations.of(context)!;
                 unawaited(
-                  _showVoiceRefused(AppLocalizations.of(context)!.errorMessage),
+                  _showVoiceRefused(
+                    error is VoiceInputUnavailableException
+                        ? l10n.voiceInputUnavailable
+                        : l10n.errorMessage,
+                  ),
                 );
               }
             },
