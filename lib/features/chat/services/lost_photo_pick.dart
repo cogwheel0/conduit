@@ -6,10 +6,6 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesCapabilitiesProvider;
-import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,27 +16,20 @@ import '../../../core/services/media_upload_controller.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 import 'file_attachment_service.dart';
 
-/// Opens the camera or the photo picker for the chat's message box. While it
-/// is open, Android remembers which box: it may close the app behind the
-/// picker, and [lostPhotoPickProvider] brings the photo back after a restart.
+/// Opens the camera or the photo picker for the chat's message box. Android
+/// may close the app behind it; [lostPhotoPickProvider] then brings the photo
+/// back after a restart.
 Future<List<LocalAttachment>> pickPhotosForChat(
   ComposerDraftRead read, {
   required bool fromCamera,
 }) async {
   final dynamic service = read(fileAttachmentServiceProvider);
-  final pending = defaultTargetPlatform == TargetPlatform.android
-      ? PendingPhotoPick.capture(read)
-      : null;
-  await pending?.remember();
-  try {
-    if (!fromCamera) {
-      return List<LocalAttachment>.from(await service.pickImages());
-    }
-    final photo = await service.takePhoto() as LocalAttachment?;
-    return [?photo];
-  } finally {
-    await pending?.forget();
+  final from = PendingPhotoPick.capture(read);
+  if (!fromCamera) {
+    return List<LocalAttachment>.from(await service.pickImages(from: from));
   }
+  final photo = await service.takePhoto(from: from) as LocalAttachment?;
+  return [?photo];
 }
 
 /// The photos Android kept for a picker it closed the app behind.
@@ -87,6 +76,9 @@ LaunchHold _holdUntilUsed(Ref ref) {
   binding.addSemanticsActionListener(end);
   HardwareKeyboard.instance.addHandler(onKey);
   ref.onDispose(() {
+    hold
+      ..onEnd = null
+      ..end();
     lifecycle.dispose();
     binding.pointerRouter.removeGlobalRoute(end);
     binding.removeSemanticsActionListener(end);
@@ -97,8 +89,12 @@ LaunchHold _holdUntilUsed(Ref ref) {
 
 /// Asks for two minutes: the plugin copies what was picked on its own thread
 /// and has nothing until that is done, slow for a photo from the cloud.
-Future<List<LocalAttachment>?> _photosOnceCopied(Ref ref) async {
-  for (var asked = 0; asked < 240 && ref.mounted; asked++) {
+Future<List<LocalAttachment>> _photosOnceCopied(
+  Ref ref,
+  PendingPhotoPick pick,
+  LaunchHold hold,
+) async {
+  for (var asked = 0; asked < 240 && hold.lasts && pick.isNoted; asked++) {
     try {
       final photos = await ref.read(lostPhotosProvider)();
       if (photos != null) return photos;
@@ -107,38 +103,42 @@ Future<List<LocalAttachment>?> _photosOnceCopied(Ref ref) async {
     }
     await Future<void>.delayed(const Duration(milliseconds: 500));
   }
-  return null;
+  return const [];
 }
 
 Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
-  final photos = await _photosOnceCopied(ref);
+  final photos = await _photosOnceCopied(ref, pick, hold);
   if (!ref.mounted) return;
-  await pick.forget();
-  if (photos == null || photos.isEmpty || !await pick.accountReady(ref)) return;
-  await pick.show(ref, hold, ref.read(conversationSelectionProvider.notifier));
+  if (pick.isNoted) await PendingPhotoPick.note(null);
+  if (photos.isEmpty || !await pick.accountReady(ref)) return;
 
-  // Converted first, so that nothing slow lies between the questions below
-  // and the message box.
+  // All that can refuse the photo comes before its chat is opened.
   final ready = [for (final photo in photos) await compressPickedImage(photo)];
-  if (!ref.mounted) return;
-  // The list may have been read again since the model was set.
+  for (final photo in ready) {
+    if (await photo.file.length() > maxPickedImageBytes) return;
+  }
+  if (!hold.lasts ||
+      !await pick.show(
+        ref,
+        hold,
+        ref.read(conversationSelectionProvider.notifier),
+      )) {
+    return;
+  }
+  // The list may have been read again while the chat loaded.
   final model = await modelForId(ref.read, pick.modelId);
-  if (model == null || !ref.mounted) return;
-  if (isHermesModel(model)) await ref.read(hermesCapabilitiesProvider.future);
-  if (!ref.mounted ||
-      !pick.isShown(ref.read) ||
+  if (model == null ||
+      !await modelTakesPictures(ref.read, model) ||
+      !ref.mounted ||
       ref.read(fileAttachmentServiceProvider) == null) {
     return;
   }
-  ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-  // As the message box offers its camera.
-  if (!composerAttachmentKinds(ref.read, model).image) return;
 
   final uploads = ref.read(mediaUploadControllerProvider);
   await acceptPickedAttachments(
     ready,
     convertImages: false,
-    owns: () => ref.mounted && pick.isShown(ref.read),
+    owns: () => hold.lasts && pick.isShown(ref.read),
     addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
     upload: (attachment, size) => uploads.upload(
       filePath: attachment.file.path,

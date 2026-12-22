@@ -9,10 +9,14 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesActiveConnectionIdProvider, hermesConnectionsProvider;
+    show
+        hermesActiveConnectionIdProvider,
+        hermesCapabilitiesProvider,
+        hermesConnectionsProvider;
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -31,6 +35,11 @@ import 'package:test/test.dart';
 
 const _heron = Model(id: 'heron', name: 'Heron');
 const _finch = Model(id: 'finch', name: 'Finch');
+const _blind = Model(
+  id: 'heron',
+  name: 'Heron',
+  capabilities: {'vision': false},
+);
 
 class _Active extends ActiveConversationNotifier {
   _Active(this.chat);
@@ -130,6 +139,7 @@ void main() {
     bool temporaryByDefault = false,
     Future<Conversation>? chatLoad,
     Future<void>? modelLoad,
+    Future<HermesCapabilities>? hermesAnswer,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -161,6 +171,10 @@ void main() {
         appDatabaseProvider.overrideWithValue(database),
         directLocalDatabaseProvider.overrideWithValue(database),
         hermesActiveConnectionIdProvider.overrideWithValue('shed'),
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async =>
+              await hermesAnswer ?? const HermesCapabilities(inputImages: true),
+        ),
         hermesConnectionsProvider.overrideWithValue(const [
           HermesConnectionProfile(
             id: 'shed',
@@ -196,7 +210,7 @@ void main() {
   /// Opens a picker in [before] and has the app close behind it.
   Future<void> closedBehindPicker(ProviderContainer before) async {
     await before.read(activeServerProvider.future);
-    await PendingPhotoPick.capture(before.read)?.remember();
+    await PendingPhotoPick.note(PendingPhotoPick.capture(before.read));
     before.dispose();
   }
 
@@ -207,8 +221,11 @@ void main() {
     final ref = after.read(_ref);
     await after.read(activeServerProvider.future);
     if (!await pick.accountReady(ref, timeout: Duration.zero)) return false;
-    await pick.show(ref, hold ?? LaunchHold(), after.read(_selection.notifier));
-    return pick.isShown(after.read);
+    return pick.show(
+      ref,
+      hold ?? LaunchHold(),
+      after.read(_selection.notifier),
+    );
   }
 
   String? shownChat(ProviderContainer container) =>
@@ -243,6 +260,7 @@ void main() {
     ('another user signed in on the server', () => run(user: 'crane')),
     ('signed out', () => run(ready: false)),
     ('its model is no longer offered', () => run(models: [_finch])),
+    ('its model takes no pictures any more', () => run(models: [_blind])),
   ]) {
     test('nothing opens when $name', () async {
       await closedBehindPicker(run(active: _chat('harbour')));
@@ -321,6 +339,25 @@ void main() {
     expect(shownChat(after), 'pier');
   });
 
+  test('nothing changes once the hold ends while Hermes is asked', () async {
+    final hermes = hermesSyntheticModel(name: 'Shed');
+    await closedBehindPicker(run(selected: hermes));
+    final asked = Completer<HermesCapabilities>();
+    final after = run(
+      selected: _finch,
+      models: [_finch, hermes],
+      hermesAnswer: asked.future,
+    );
+    final hold = LaunchHold();
+    final back = comeBack(after, hold: hold);
+    await pumpEventQueue();
+    hold.end();
+    asked.complete(const HermesCapabilities(inputImages: true));
+
+    expect(await back, isFalse);
+    expect(after.read(selectedModelProvider)?.id, 'finch');
+  });
+
   test('a new Hermes chat comes back over another startup model', () async {
     final hermes = hermesSyntheticModel(name: 'Shed');
     await closedBehindPicker(run(selected: hermes));
@@ -364,31 +401,37 @@ void main() {
     expect(PendingPhotoPick.left(), isNull);
   });
 
-  test('a picker that ends late leaves the next one\'s record', () async {
+  /// The preferences' disk refuses every write for as long as [refuses].
+  void disk({required bool Function() refuses}) =>
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, _, _) async => refuses() ? false : null,
+      );
+
+  test('a picker does not open over a note that cannot be replaced', () async {
+    var full = false;
+    disk(refuses: () => full);
     final container = run(active: _chat('harbour'));
     await container.read(activeServerProvider.future);
-    PendingPhotoPick capture(int second) => withClock(
-      Clock.fixed(DateTime.utc(2026, 3, 4, 12, 0, second)),
-      () => PendingPhotoPick.capture(container.read)!,
-    );
-    final first = capture(1);
-    final second = capture(2);
-    await first.remember();
-    await second.remember();
+    final pick = PendingPhotoPick.capture(container.read)!;
+    await PendingPhotoPick.note(pick);
+    full = true;
 
-    await first.forget();
-    expect(
-      PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick),
-      isTrue,
-    );
-    await second.forget();
-    expect(
-      PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick),
-      isFalse,
-    );
+    await expectLater(PendingPhotoPick.note(null), throwsStateError);
+    await expectLater(PendingPhotoPick.note(pick), throwsStateError);
+    full = false;
+    await PendingPhotoPick.note(null);
+    full = true;
+
+    // Nothing is left to mistake a photo for.
+    await PendingPhotoPick.note(null);
+    await PendingPhotoPick.note(pick);
+    expect(PendingPhotoPick.left(), isNull);
+    full = false;
+    await PendingPhotoPick.note(null);
   });
 
-  test('what was remembered stays until forgotten, for a day', () async {
+  test('what was remembered stays for a day', () async {
     final opened = DateTime.utc(2026, 3, 4, 12);
     PendingPhotoPick? left(Duration later) =>
         withClock(Clock.fixed(opened.add(later)), PendingPhotoPick.left);

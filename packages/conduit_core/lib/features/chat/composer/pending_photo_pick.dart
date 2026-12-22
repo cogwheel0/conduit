@@ -7,6 +7,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/composer/composer_availability.dart'
+    show modelTakesPictures;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
@@ -99,32 +101,40 @@ final class PendingPhotoPick {
     'openedAt': openedAt.microsecondsSinceEpoch,
   });
 
-  /// Keeps this pick; the picker opens whether or not that works.
-  Future<void> remember() => _store(
-    () => PreferencesStore.put(PreferenceKeys.pendingPhotoPick, _record),
-  );
+  static const _key = PreferenceKeys.pendingPhotoPick;
 
-  /// Removes this pick's record; a later picker's stays.
-  Future<void> forget() => _store(() async {
-    const key = PreferenceKeys.pendingPhotoPick;
-    if (PreferencesStore.getString(key) == _record) {
-      await PreferencesStore.remove(key);
-    }
-  });
+  /// Whether a note may be on the disk: a removal that failed leaves one that
+  /// the preferences' own copy no longer shows.
+  static bool _mayBeStored = false;
 
-  static Future<void> _store(Future<void> Function() change) async {
+  /// Notes what the picker about to open is for: [pick], or null when its
+  /// photo is not brought back. Every picker does this, so that a photo found
+  /// after a restart is always the noted one's.
+  ///
+  /// Throws when an earlier note may still be on the disk and cannot be
+  /// replaced. That picker must not open: its photo could reach the earlier
+  /// one's chat.
+  static Future<void> note(PendingPhotoPick? pick) async {
+    final earlier = _mayBeStored || PreferencesStore.containsKey(_key);
+    if (pick == null && !earlier) return;
+    _mayBeStored = true;
     try {
-      await change();
+      await PreferencesStore.putChecked(_key, pick?._record);
+      _mayBeStored = pick != null;
     } catch (error) {
       _logFailure('pending-photo-not-stored', error);
+      if (earlier) rethrow;
     }
   }
 
+  /// Whether no picker has opened since this one.
+  bool get isNoted => PreferencesStore.getString(_key) == _record;
+
   /// What the last run left behind; null when there is none, or it is too
-  /// old. It stays until [forget]: Android may close the app again while the
-  /// photo is still being copied.
+  /// old. It stays until the next [note]: Android may close the app again
+  /// while the photo is still being copied.
   static PendingPhotoPick? left() {
-    final raw = PreferencesStore.getString(PreferenceKeys.pendingPhotoPick);
+    final raw = PreferencesStore.getString(_key);
     if (raw == null) return null;
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
@@ -146,9 +156,7 @@ final class PendingPhotoPick {
     } catch (error) {
       _logFailure('pending-photo-unreadable', error);
     }
-    unawaited(
-      _store(() => PreferencesStore.remove(PreferenceKeys.pendingPhotoPick)),
-    );
+    unawaited(note(null).catchError((Object _) {}));
     return null;
   }
 
@@ -217,23 +225,24 @@ final class PendingPhotoPick {
   }
 
   /// Shows this message box again, with the model it had, for as long as
-  /// [hold] lasts.
-  Future<void> show(
+  /// [hold] lasts. False when that did not happen; nothing opens for a model
+  /// that is gone or takes no pictures.
+  Future<bool> show(
     Ref ref,
     LaunchHold hold,
     ConversationSelectionController selection,
   ) async {
-    if (!hold.lasts) return;
     final model = await modelForId(
       ref.read,
       modelId,
-      isCurrent: () => ref.mounted && hold.lasts,
+      isCurrent: () => hold.lasts,
     );
-    // Something outside may have started the app on a chat of its own.
     if (model == null ||
+        !await modelTakesPictures(ref.read, model) ||
+        // Something outside may have started the app on a chat of its own.
         ref.read(activeConversationProvider) != null ||
         ref.read(isLoadingConversationProvider)) {
-      return;
+      return false;
     }
     if (storage case final storage?) {
       hold.onEnd = selection.cancel;
@@ -250,16 +259,16 @@ final class PendingPhotoPick {
       );
       hold.onEnd = null;
     }
-    // A load the hold's end cancelled has shown nothing.
-    if (!ref.mounted || !_isBoxWith(ref.read, model)) return;
+    if (!hold.lasts || !_isBoxWith(ref.read, model)) return false;
     ref.read(isManualModelSelectionProvider.notifier).set(true);
     ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
+    return true;
   }
 }
 
-/// The app's right to go on, after a start, with what the last run began: to
-/// open a chat or set a model. It lasts until the person first acts, whatever
-/// they do, and does not come back.
+/// The app's right to go on, after a start, with what the last run began. It
+/// lasts until the person first acts, whatever they do, and does not come
+/// back.
 final class LaunchHold {
   bool _lasts = true;
   bool get lasts => _lasts;

@@ -11,6 +11,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isLoadingConversationProvider;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -84,13 +85,6 @@ class _Isolation extends OpenWebUiAccountStorageIsolation {
   void build() {}
 }
 
-class _Picker extends Fake implements FileAttachmentService {
-  _Picker(this.photo);
-  final Future<LocalAttachment?> Function() photo;
-  @override
-  Future<LocalAttachment?> takePhoto() => photo();
-}
-
 class _Uploads extends Fake implements MediaUploadController {
   _Uploads(this.uploaded);
   final List<String?> uploaded;
@@ -110,6 +104,10 @@ void main() {
   late List<String?> uploaded;
   late List<LocalAttachment>? lost;
   late int askedPlugin;
+  late List<String> pluginCalls;
+
+  /// What the plugin's camera does: the path of its photo.
+  late Future<String?> Function() camera;
 
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -120,6 +118,16 @@ void main() {
     uploaded = [];
     lost = null;
     askedPlugin = 0;
+    pluginCalls = [];
+    camera = () async => null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/image_picker'),
+          (call) async {
+            pluginCalls.add(call.method);
+            return call.method == 'pickImage' ? await camera() : null;
+          },
+        );
   });
 
   final harbour = withChatStorageProvenance(
@@ -136,7 +144,6 @@ void main() {
     Conversation? active,
     Model model = _heron,
     HermesCapabilities? hermes,
-    Future<LocalAttachment?> Function()? photo,
     Future<Conversation>? chatLoad,
   }) {
     final container = ProviderContainer(
@@ -178,7 +185,7 @@ void main() {
           hermesCapabilitiesProvider.overrideWith((ref) async => hermes),
         mediaUploadControllerProvider.overrideWithValue(_Uploads(uploaded)),
         fileAttachmentServiceProvider.overrideWithValue(
-          _Picker(photo ?? () async => null),
+          FileAttachmentService(),
         ),
         lostPhotosProvider.overrideWithValue(() async {
           askedPlugin++;
@@ -201,14 +208,11 @@ void main() {
     Model model = _heron,
   }) async {
     final cameraOpen = Completer<void>();
-    final before = run(
-      active: chat,
-      model: model,
-      photo: () {
-        cameraOpen.complete();
-        return Completer<LocalAttachment?>().future;
-      },
-    );
+    final before = run(active: chat, model: model);
+    camera = () {
+      cameraOpen.complete();
+      return Completer<String?>().future;
+    };
     await before.read(activeServerProvider.future);
     unawaited(pickPhotosForChat(before.read, fromCamera: true));
     await cameraOpen.future;
@@ -248,7 +252,7 @@ void main() {
 
     await after.read(lostPhotoPickProvider);
 
-    check(after.read(activeConversationProvider)?.id).equals('harbour');
+    check(after.read(activeConversationProvider)).isNull();
     check(tray(after)).isEmpty();
   });
 
@@ -259,7 +263,7 @@ void main() {
 
     await after.read(lostPhotoPickProvider);
 
-    check(after.read(activeConversationProvider)?.id).equals('harbour');
+    check(after.read(activeConversationProvider)).isNull();
     check(tray(after)).isEmpty();
   });
 
@@ -367,15 +371,19 @@ void main() {
     check(tray(after)).deepEquals(['shore.png']);
   });
 
-  test('still goes into its message box when that is the one shown', () async {
-    await closedBehindCamera();
+  test('is dropped when the person acts once its chat is open', () async {
+    await closedBehindCamera(chat: harbour);
     lost = [await photo(30)];
     final after = run();
-    final back = after.read(lostPhotoPickProvider);
-    uses['touches the screen']!();
-    await back;
+    // The last thing set before the photo goes in.
+    after.listen(isManualModelSelectionProvider, (_, _) {
+      uses['touches the screen']!();
+    });
 
-    check(tray(after)).deepEquals(['shore.png']);
+    await after.read(lostPhotoPickProvider);
+
+    check(after.read(activeConversationProvider)?.id).equals('harbour');
+    check(tray(after)).isEmpty();
   });
 
   test('is refused when the models are read again and it takes no pictures '
@@ -397,11 +405,12 @@ void main() {
   });
 
   test('is not looked for when the last picker had answered', () async {
-    for (final answer in <Future<LocalAttachment?> Function()>[
+    for (final answer in <Future<String?> Function()>[
       () async => null,
-      () async => throw Exception('no camera'),
+      () async => throw PlatformException(code: 'no_camera'),
     ]) {
-      final before = run(active: harbour, photo: answer);
+      final before = run(active: harbour);
+      camera = answer;
       try {
         await pickPhotosForChat(before.read, fromCamera: true);
       } catch (_) {}
@@ -410,6 +419,78 @@ void main() {
       await run().read(lostPhotoPickProvider);
     }
     check(askedPlugin).equals(0);
+  });
+
+  test('of an earlier picker is thrown away before another opens', () async {
+    await FileAttachmentService().takePhoto();
+
+    check(pluginCalls).deepEquals(['retrieve', 'pickImage']);
+  });
+
+  /// A chat's camera answers, but its note cannot be removed. Then a camera
+  /// with no way back is opened, as a channel's is, and Android closes the
+  /// app behind it. Whether that camera opened.
+  Future<bool> closedBehindChannelCamera({required bool diskRecovers}) async {
+    var full = false;
+    Object? onDisk;
+    // As SharedPreferences: a write that fails still changes what it reads.
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (memory, key, value) async {
+        await (value == null
+            ? memory.remove(key)
+            : memory.setString(key, value as String));
+        if (!full) onDisk = value;
+        return !full;
+      },
+    );
+    final before = run(active: harbour);
+    await before.read(activeServerProvider.future);
+    camera = () async {
+      full = true;
+      return null;
+    };
+    await pickPhotosForChat(before.read, fromCamera: true);
+    check(onDisk).isNotNull();
+    full = !diskRecovers;
+
+    final opened = Completer<bool>();
+    camera = () {
+      opened.complete(true);
+      return Completer<String?>().future;
+    };
+    unawaited(
+      FileAttachmentService().takePhoto().then<void>(
+        (_) {},
+        onError: (Object _) => opened.complete(false),
+      ),
+    );
+    final result = await opened.future;
+    before.dispose();
+    // The next launch reads the disk.
+    final memory = InMemoryKeyValueStore();
+    if (onDisk case final String note) {
+      await memory.setString(PreferenceKeys.pendingPhotoPick, note);
+    }
+    PreferencesStore.debugOverride(memory);
+    return result;
+  }
+
+  test('of a channel never goes to the chat of an earlier note', () async {
+    check(await closedBehindChannelCamera(diskRecovers: true)).isTrue();
+    lost = [await photo(30)];
+    final after = run();
+
+    await after.read(lostPhotoPickProvider);
+
+    check(askedPlugin).equals(0);
+    check(after.read(activeConversationProvider)).isNull();
+    check(uploaded).isEmpty();
+  });
+
+  test('is not taken while an earlier note cannot be replaced', () async {
+    check(await closedBehindChannelCamera(diskRecovers: false)).isFalse();
+    await PendingPhotoPick.note(null);
   });
 
   test('is Android\'s alone: iOS remembers nothing', () async {
