@@ -133,7 +133,7 @@ files:
   packages/conduit_core/test/features/chat/providers/chat_conversation_mutations_test.dart: 2780
   packages/conduit_core/test/features/chat/providers/chat_messages_notifier_error_sync_test.dart: 2514
   packages/conduit_core/test/features/chat/providers/chat_mutation_ownership_test.dart: 1529
-  packages/conduit_core/test/features/chat/providers/chat_openwebui_transport_ownership_test.dart: 16311
+  packages/conduit_core/test/features/chat/providers/chat_openwebui_transport_ownership_test.dart: 16298
   packages/conduit_core/test/features/chat/providers/chat_transport_parity_test.dart: 1713
   packages/conduit_core/test/features/chat/services/chat_draft_queue_test.dart: 2559
   packages/conduit_core/test/features/chat/voice_mode/chat_voice_mode_controller_test.dart: 4655

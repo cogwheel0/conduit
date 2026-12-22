@@ -1387,20 +1387,19 @@ Future<void> recoverSubmittedOpenWebUiComparison(
   required List<String> assistantMessageIds,
   int recoveryAttempts = 6,
   Duration recoveryDelay = const Duration(seconds: 2),
-  int runningChecks = kLandingRunningChecks,
 }) async {
-  final (:end, :missing) = await _pullSubmittedOpenWebUiComparison(
+  final (:end, :missing) = await _awaitLanding(
     ref,
     owner: owner,
-    assistantMessageIds: assistantMessageIds,
+    answerIds: assistantMessageIds,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
-    runningChecks: runningChecks,
+    outbox: true,
   );
+  _landingLooked(ref, assistantMessageIds.first, end);
   // Another end needs nothing: all landed; the backend changed under us, and
-  // the next drain owns recovery; or the server still runs tasks for the
-  // chat, and the answers stay as they are, keeping their accepted markers,
-  // for a later pull to collect.
+  // the next drain owns recovery; or the answers stay as they are, keeping
+  // their accepted markers, for a later pull to collect.
   if (end != _LandingEnd.missing) return;
   // If another account has signed in since, what was read says nothing about
   // this work.

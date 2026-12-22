@@ -1,103 +1,132 @@
 part of 'chat_providers.dart';
 
-/// How many times, a recovery delay apart, the outbox asks whether the server
-/// still writes an accepted answer before it leaves the answer to a later copy
-/// of the chat: five minutes, as long as it reads a held-open reply
-/// ([_headlessStreamDrainTimeout]).
-const int kLandingRunningChecks = 150;
+/// How long the outbox comes back to an answer the server is still writing
+/// before it leaves the answer to a later copy of the chat.
+const Duration kLandingLimit = Duration(minutes: 5);
 
-/// How the wait for accepted answers ended.
+/// How a look for accepted answers ended.
 enum _LandingEnd {
   landed,
 
-  /// The attempts ran out with nothing to show for it.
+  /// The server runs nothing for the chat and has nothing to show for it.
   missing,
 
-  /// The server was still writing when the wait ended.
-  running,
+  /// The server is still writing, or was when it was last heard from.
+  unsettled,
 
   /// Another backend or account is in charge.
   ownerChanged,
 }
 
-/// Reads copies of the owner's chat until [landed] says the accepted answers
-/// are in one, for [attempts] copies [delay] apart.
+/// Reads the owner's chat until each of [answerIds] has landed: [attempts]
+/// times at most, [delay] apart. Says how that ended, and which had not. With
+/// [outbox] the look ends as soon as the server says it is still writing, so
+/// the outbox's worker is free meanwhile ([_LandingWaits]).
 ///
 /// Words are not completion. Open WebUI writes `done: false` on an answer as
 /// it starts (0.9.0 on), its copy of the chat holds the words so far, and
 /// `done: true` comes at the end. An answer a server restart cut off never
-/// gets it, and an older server writes neither. So [landed] is told whether
-/// the server was known to have `stopped` writing before the copy was asked
-/// for: the mark says nothing then, and an answer with words is as finished
-/// as it will be.
-///
-/// While the server lists a task for the chat, no attempt is spent: it is
-/// asked again, up to [runningChecks] times, and the attempts start over once
-/// the task ends. A server that cannot say spends its attempts, and its last
-/// copy is taken for what it holds.
-Future<_LandingEnd> _pullUntilLanded(
+/// gets it, and an older server writes neither. So an answer marked unfinished
+/// lands only in a copy read after the server said it runs no task for the
+/// chat; without such a copy it is neither landed nor missing. What the server
+/// last said of its tasks stands until it says otherwise.
+Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
   dynamic ref, {
   required OpenWebUiCompletionOwner owner,
+  required Iterable<String> answerIds,
   required int attempts,
   required Duration delay,
-  required int runningChecks,
-  required bool Function(Conversation copy, {required bool stopped}) landed,
+  required bool outbox,
 }) async {
   bool current() => openWebUiCompletionContextIsCurrent(ref, owner);
-  if (!current()) return _LandingEnd.ownerChanged;
-  final engine = ref.read(syncEngineProvider.notifier);
-  Conversation? copy;
-  bool? running;
-  var stopped = false;
-  var pause = false;
-  var checks = 0;
-  for (var left = attempts; left > 0; left--) {
-    if (pause) await Future<void>.delayed(delay);
-    pause = true;
-    if (!current()) return _LandingEnd.ownerChanged;
-    try {
-      copy = await engine.pullChatNow(owner.chatId);
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'completion-pull-failed',
-        scope: 'chat/completion',
-        error: error,
-        stackTrace: stackTrace,
-        data: {'chatId': owner.chatId},
-      );
-      continue;
+  final missing = answerIds.toSet();
+  ({_LandingEnd end, Set<String> missing}) ended(_LandingEnd end) =>
+      (end: end, missing: missing);
+  final waits = ref.read(_landingWaitsProvider) as _LandingWaits;
+  var running = outbox && answerIds.any(waits.contains) ? true : null;
+  var readSinceStopped = false;
+  for (var left = attempts; ; left--) {
+    final read = await _pullOwnedChat(ref, owner);
+    if (!current()) return ended(_LandingEnd.ownerChanged);
+    readSinceStopped = running == false && (readSinceStopped || read);
+    final stored = <String, ChatMessage?>{};
+    for (final id in missing.toList()) {
+      final answer = stored[id] = await _storedAnswer(ref, owner, id);
+      if (_answerLanded(answer, stopped: readSinceStopped)) missing.remove(id);
     }
-    if (!current()) return _LandingEnd.ownerChanged;
-    if (copy == null) continue;
-    if (landed(copy, stopped: stopped)) return _LandingEnd.landed;
-    if (stopped) continue;
+    if (missing.isEmpty) return ended(_LandingEnd.landed);
 
-    running = await _serverRunsTasks(owner);
-    while (running == true && checks < runningChecks) {
-      checks += 1;
-      await Future<void>.delayed(delay);
-      if (!current()) return _LandingEnd.ownerChanged;
-      running = await _serverRunsTasks(owner);
-      if (running != true) {
-        left = attempts + 1;
-        pause = false;
-      }
+    running = await _serverRunsTasks(owner) ?? running;
+    if (!current()) return ended(_LandingEnd.ownerChanged);
+    if (running == true && (outbox || left <= 1)) {
+      return ended(_LandingEnd.unsettled);
     }
-    if (!current()) return _LandingEnd.ownerChanged;
-    if (running != false) continue;
-    stopped = true;
-    // Only the mark held this copy back, and the answer may have ended since
-    // it was read: one more says.
-    if (landed(copy, stopped: true)) {
-      pause = false;
-      if (left == 1) left = 2;
+    if (left <= 1) {
+      final marked = missing.any((id) => _serverUnfinished(stored[id]));
+      return ended(
+        marked && !readSinceStopped
+            ? _LandingEnd.unsettled
+            : _LandingEnd.missing,
+      );
     }
+    await Future<void>.delayed(delay);
   }
-  if (running == true) return _LandingEnd.running;
-  return copy != null && landed(copy, stopped: true)
-      ? _LandingEnd.landed
-      : _LandingEnd.missing;
 }
+
+/// Pulls the owner's chat into its stored rows, and says whether it did.
+Future<bool> _pullOwnedChat(dynamic ref, OpenWebUiCompletionOwner owner) async {
+  if (!openWebUiCompletionContextIsCurrent(ref, owner)) return false;
+  try {
+    final engine = ref.read(syncEngineProvider.notifier);
+    return await engine.pullChatNow(owner.chatId) != null;
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'completion-pull-failed',
+      scope: 'chat/completion',
+      error: error,
+      stackTrace: stackTrace,
+      data: {'chatId': owner.chatId},
+    );
+    return false;
+  }
+}
+
+/// The stored answer [answerId], by its own id: it may be a comparison's
+/// other answer, or on a branch the chat no longer shows.
+Future<ChatMessage?> _storedAnswer(
+  dynamic ref,
+  OpenWebUiCompletionOwner owner,
+  String answerId,
+) async {
+  final db = owner.database;
+  final chat = await db?.chatsDao.getChat(owner.chatId);
+  final row = await db?.messagesDao.getMessage(owner.chatId, answerId);
+  if (chat == null || row == null) return null;
+  final read = await assembleConversationGuarded(
+    chat.copyWith(currentMessageId: Value(answerId)),
+    [row],
+    offload: (envelope) => ref
+        .read(workerManagerProvider)
+        .schedule(
+          parseFullConversationModelWorker,
+          envelope,
+          debugLabel: 'landing.storedAnswer',
+        ),
+  );
+  return read.messages.where((m) => m.id == answerId).firstOrNull;
+}
+
+/// Whether [answer] is as finished as it will be, the server known to have
+/// [stopped] writing or not. Words this device streamed itself before it was
+/// cut off (`isStreaming`, which no server copy has) are not the server's.
+bool _answerLanded(ChatMessage? answer, {required bool stopped}) =>
+    answer != null &&
+    !answer.isStreaming &&
+    _headlessAssistantLanded(answer) &&
+    (stopped || !_serverUnfinished(answer));
+
+bool _serverUnfinished(ChatMessage? answer) =>
+    answer?.metadata?[kMessageServerUnfinishedMetadataKey] == true;
 
 /// Whether the server runs a task for the owner's chat; null when it cannot
 /// say.
@@ -111,100 +140,133 @@ Future<bool?> _serverRunsTasks(OpenWebUiCompletionOwner owner) async {
   }
 }
 
-/// Pulls the chat until the accepted answer [assistantMessageId] is in it.
-/// The server saves an answer after its stream ends, so both transports wait
+/// Looks for the one accepted answer [assistantMessageId] ([_awaitLanding]).
+/// The server saves an answer after its stream ends, so both transports look
 /// here, even once a stream has drained.
+///
+/// With [outbox] an answer still being written defers its operation
+/// ([_LandingWaits]). A send, a regeneration or a continuation has none: its
+/// answer is left as it is, for a later copy of the chat.
 Future<_LandingEnd> _pullSubmittedOpenWebUiCompletion(
   dynamic ref, {
   required OpenWebUiCompletionOwner owner,
   required String assistantMessageId,
   required int attempts,
   required Duration delay,
-  required int runningChecks,
+  required bool outbox,
   bool viaTether = false,
 }) async {
-  ChatMessage? answer;
-  final end = await _pullUntilLanded(
+  final (:end, missing: _) = await _awaitLanding(
     ref,
     owner: owner,
+    answerIds: [assistantMessageId],
     attempts: attempts,
     delay: delay,
-    runningChecks: runningChecks,
-    landed: (copy, {required stopped}) {
-      answer = copy.messages
-          .where((m) => m.id == assistantMessageId)
-          .firstOrNull;
-      return answer != null &&
-          _headlessAssistantLanded(answer!) &&
-          (stopped ||
-              answer!.metadata?[kMessageServerUnfinishedMetadataKey] != true);
-    },
+    outbox: outbox,
   );
-  if (end == _LandingEnd.landed && viaTether && !answerViaTether(answer!)) {
-    await _recordLandedTetherAnswer(ref, owner: owner, answerId: answer!.id);
+  if (viaTether &&
+      (end == _LandingEnd.landed || end == _LandingEnd.unsettled)) {
+    // A pull may have written the answer's row, finished or not, without the
+    // record that it was asked of one of the user's devices.
+    final answer = await _storedAnswer(ref, owner, assistantMessageId);
+    if (answer != null && !answerViaTether(answer)) {
+      await _recordLandedTetherAnswer(ref, owner: owner, answerId: answer.id);
+    }
   }
   DebugLogger.log(
     switch (end) {
       _LandingEnd.landed => 'headless-completion-landed',
       _LandingEnd.missing => 'headless-completion-not-yet-landed',
-      _LandingEnd.running => 'headless-completion-still-running',
+      _LandingEnd.unsettled => 'headless-completion-still-running',
       _LandingEnd.ownerChanged => 'headless-completion-pull-deferred',
     },
     scope: 'chat/completion',
     data: {'chatId': owner.chatId, 'assistantMessageId': assistantMessageId},
   );
+  if (outbox) _landingLooked(ref, assistantMessageId, end);
   return end;
 }
 
-/// [_pullUntilLanded] for every answer of a comparison, with those that had
-/// not landed when it ended.
-Future<({_LandingEnd end, List<String> missing})>
-_pullSubmittedOpenWebUiComparison(
-  dynamic ref, {
-  required OpenWebUiCompletionOwner owner,
-  required List<String> assistantMessageIds,
-  required int attempts,
-  required Duration delay,
-  required int runningChecks,
-}) async {
-  var missing = assistantMessageIds;
-  if (missing.isEmpty) return (end: _LandingEnd.landed, missing: missing);
-  final end = await _pullUntilLanded(
-    ref,
-    owner: owner,
-    attempts: attempts,
-    delay: delay,
-    runningChecks: runningChecks,
-    landed: (copy, {required stopped}) {
-      // Every answer of the turn, whichever one is the chat's current branch:
-      // the copy holds the current one, its siblings sit in versions.
-      final landed = <String>{};
-      for (final message in copy.messages) {
-        final unfinished =
-            message.metadata?[kMessageUnfinishedAnswersMetadataKey];
-        bool counts(String id) =>
-            stopped || unfinished is! List || !unfinished.contains(id);
-        if (_headlessAssistantLanded(message) && counts(message.id)) {
-          landed.add(message.id);
-        }
-        for (final version in message.versions) {
-          if (_comparisonVersionLanded(version) && counts(version.id)) {
-            landed.add(version.id);
-          }
-        }
-      }
-      missing = [
-        for (final id in assistantMessageIds)
-          if (!landed.contains(id)) id,
-      ];
-      return missing.isEmpty;
-    },
-  );
-  return (end: end, missing: missing);
+/// Defers the outbox operation of [answerId] while its answer is unsettled,
+/// by throwing; returns once there is nothing more to come back for.
+void _landingLooked(dynamic ref, String answerId, _LandingEnd end) {
+  final waits = ref.read(_landingWaitsProvider) as _LandingWaits;
+  if (end == _LandingEnd.unsettled) {
+    waits.defer(answerId);
+  } else {
+    waits.forget(answerId);
+  }
+}
+
+final _landingWaitsProvider = Provider<_LandingWaits>((ref) {
+  final waits = _LandingWaits(ref);
+  ref.onDispose(waits.close);
+  return waits;
+});
+
+/// The accepted answers the outbox comes back to, each since when. Kept in
+/// memory: after a restart the wait starts over.
+final class _LandingWaits {
+  _LandingWaits(this._ref);
+
+  final Ref _ref;
+  final Map<String, int> _since = <String, int>{};
+  final Set<Timer> _wakes = <Timer>{};
+
+  /// Throws the deferral of [answerId]'s operation, and drains the outbox
+  /// again as it comes due, which nothing else does. Past [kLandingLimit] it
+  /// returns: the chat's later changes wait behind the operation, and a task
+  /// the server never ends would hold them for good.
+  void defer(String answerId) {
+    final now = _ref.read(syncClockProvider).nowEpochSeconds();
+    final waited = now - _since.putIfAbsent(answerId, () => now);
+    if (waited >= kLandingLimit.inSeconds) return forget(answerId);
+    // Each look downloads the chat: often at first, then four a minute.
+    final pause = Duration(seconds: waited < 15 ? 3 : 15);
+    late final Timer wake;
+    wake = Timer(pause, () {
+      _wakes.remove(wake);
+      unawaited(
+        _ref.read(syncEngineProvider.notifier).drainOutbox().catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          DebugLogger.error(
+            'landing-drain-failed',
+            scope: 'chat/completion',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+    });
+    _wakes.add(wake);
+    throw _AnswerStillWritten(pause);
+  }
+
+  bool contains(String answerId) => _since.containsKey(answerId);
+
+  void forget(String answerId) => _since.remove(answerId);
+
+  void close() {
+    for (final wake in _wakes) {
+      wake.cancel();
+    }
+  }
+}
+
+class _AnswerStillWritten implements TimedOutboxDeferral {
+  const _AnswerStillWritten(this.retryAfter);
+
+  @override
+  final Duration retryAfter;
+
+  @override
+  String toString() => 'The server is still writing this answer.';
 }
 
 /// Whether [message] holds an answer, or the reason it has none. An answer
-/// still being written does too: see [_pullUntilLanded].
+/// still being written does too: see [_awaitLanding].
 bool _headlessAssistantLanded(ChatMessage message) {
   if (message.content.trim().isNotEmpty) return true;
   if (message.output?.isNotEmpty == true) return true;

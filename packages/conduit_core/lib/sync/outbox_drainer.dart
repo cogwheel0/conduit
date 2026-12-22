@@ -32,6 +32,12 @@ abstract interface class RequestCompletionRunner {
 /// network work and therefore must not burn retry/parking budget.
 abstract interface class OutboxDeferralException implements Exception {}
 
+/// A deferral that says how long to leave the op, rather than a second.
+abstract interface class TimedOutboxDeferral
+    implements OutboxDeferralException {
+  Duration get retryAfter;
+}
+
 /// Classifies a push error as a terminal (non-retryable) server response so
 /// the drainer can park/handle it instead of retrying forever (A7, §B5).
 /// Returns the HTTP status code for a terminal server error (401/403, and a
@@ -586,10 +592,13 @@ class OutboxDrainer {
         stackTrace: stack,
         data: {'seq': op.seq, 'kind': kind.name, 'attempts': op.attempts},
       );
+      final seconds = error is TimedOutboxDeferral
+          ? error.retryAfter.inSeconds
+          : 1;
       await _db.outboxDao.markDeferred(
         op.seq,
         error: message,
-        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + 1),
+        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + seconds),
       );
       return;
     }

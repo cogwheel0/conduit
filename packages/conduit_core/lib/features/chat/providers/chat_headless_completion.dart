@@ -1120,11 +1120,9 @@ Future<void> _finishSubmittedOpenWebUiCompletionHeadlessly(
     viaTether: viaTether,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
-    // Only the outbox waits out a long answer: a send, a regeneration and a
-    // continuation wait for this inline, and hold what they claimed.
-    runningChecks: requireDurableSubmittedMarker ? kLandingRunningChecks : 0,
+    outbox: requireDurableSubmittedMarker,
   );
-  if (end == _LandingEnd.landed || end == _LandingEnd.running) return;
+  if (end == _LandingEnd.landed || end == _LandingEnd.unsettled) return;
   if (end == _LandingEnd.ownerChanged && drainFailure == null) return;
 
   await _markHeadlessCompletionRecoveryFailed(
@@ -1149,7 +1147,6 @@ Future<void> recoverSubmittedOpenWebUiCompletion(
   required String assistantMessageId,
   int recoveryAttempts = 6,
   Duration recoveryDelay = const Duration(seconds: 2),
-  int runningChecks = kLandingRunningChecks,
 }) async {
   final end = await _pullSubmittedOpenWebUiCompletion(
     ref,
@@ -1157,7 +1154,7 @@ Future<void> recoverSubmittedOpenWebUiCompletion(
     assistantMessageId: assistantMessageId,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
-    runningChecks: runningChecks,
+    outbox: true,
   );
   if (end != _LandingEnd.missing) return;
   await _markHeadlessCompletionRecoveryFailed(

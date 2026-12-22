@@ -2987,22 +2987,31 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// [chatId] so a turn the user stopped is not re-driven by the next drain.
   /// It also removes the matching empty assistant placeholder before the
   /// co-enqueued `updateChat` drains, so the update reconstructs a blob without
-  /// a permanent empty assistant bubble. An `inFlight` requestCompletion is
-  /// kept but marked stopped ([RequestCompletionPayload.stopped]): its attempt
+  /// a permanent empty assistant bubble. An `inFlight` requestCompletion, or
+  /// one the server has accepted and still answers, is kept but marked stopped ([RequestCompletionPayload.stopped]): its attempt
   /// may still be preparing, may fail and come back, or may be resumed after a
   /// restart, and every attempt reads the mark and never sends. Caller holds
   /// the chat lock. Returns the number of requestCompletion ops removed.
   Future<int> cancelPendingCompletion(String chatId) {
     return transaction(() async {
-      final inFlight =
+      final live =
           await (select(_outboxDao.outboxOps)..where(
                 (t) =>
                     t.chatId.equals(chatId) &
                     t.kind.equals(OutboxKind.requestCompletion.name) &
-                    t.status.equals(OutboxStatus.inFlight),
+                    t.status.isIn(const [
+                      OutboxStatus.inFlight,
+                      OutboxStatus.pending,
+                    ]),
               ))
               .get();
-      for (final op in inFlight) {
+      final pending = <OutboxOp>[];
+      for (final op in live) {
+        if (op.status == OutboxStatus.pending &&
+            !requestCompletionSubmitted(op.payload)) {
+          pending.add(op);
+          continue;
+        }
         final payload = jsonDecode(op.payload);
         if (payload is! Map<String, dynamic> || payload['stopped'] == true) {
           continue;
@@ -3015,14 +3024,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           ),
         );
       }
-      final pending =
-          await (select(_outboxDao.outboxOps)..where(
-                (t) =>
-                    t.chatId.equals(chatId) &
-                    t.kind.equals(OutboxKind.requestCompletion.name) &
-                    t.status.equals(OutboxStatus.pending),
-              ))
-              .get();
       if (pending.isEmpty) return 0;
 
       final assistantIds = <String>{};
