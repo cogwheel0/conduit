@@ -309,10 +309,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// when it was read is older than what is known. Called in the chat's lock.
   String? _latestShareLink(String chatId, int? readAt, String? read) {
     final known = _latestShareLinks[chatId];
-    if (known == null) return read;
-    if (readAt == null || readAt < known.at) return known.link;
-    _latestShareLinks[chatId] = (at: readAt, link: read);
-    return read;
+    return known == null || (readAt != null && readAt >= known.at)
+        ? read
+        : known.link;
+  }
+
+  /// A copy of chat [chatId] read at [readAt] was stored with [link]: the
+  /// latest one known, unless a later one is. Called once the write has
+  /// committed, still in the chat's lock: a copy the merge refused says
+  /// nothing of the link.
+  void _noteShareLinkRead(String chatId, int? readAt, String? link) {
+    final known = _latestShareLinks[chatId];
+    if (known == null || readAt == null || readAt < known.at) return;
+    _latestShareLinks[chatId] = (at: readAt, link: link);
   }
 
   int _titleClock = 0;
@@ -744,21 +753,27 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     int? readStateSince,
     bool refreshWhenClean = false,
     bool readBeforeLocalWrite = false,
-  }) => transaction(() async {
-    final queued = await _queuedTurnWords(server.chat.id);
-    final result = await _mergeServerChatRows(
-      server: server,
-      shareId: _latestShareLink(server.chat.id, readAt, shareId),
-      userId: userId,
-      meta: meta,
-      listLastReadAt: listLastReadAt,
-      readStateSince: readStateSince,
-      refreshWhenClean: refreshWhenClean,
-      readBeforeLocalWrite: readBeforeLocalWrite,
-    );
-    await _settleDroppedTurns(server.chat.id, queued);
+  }) async {
+    String? link;
+    final result = await transaction(() async {
+      link = _latestShareLink(server.chat.id, readAt, shareId);
+      final queued = await _queuedTurnWords(server.chat.id);
+      final merged = await _mergeServerChatRows(
+        server: server,
+        shareId: link,
+        userId: userId,
+        meta: meta,
+        listLastReadAt: listLastReadAt,
+        readStateSince: readStateSince,
+        refreshWhenClean: refreshWhenClean,
+        readBeforeLocalWrite: readBeforeLocalWrite,
+      );
+      await _settleDroppedTurns(server.chat.id, queued);
+      return merged;
+    });
+    if (!result.staleRead) _noteShareLinkRead(server.chat.id, readAt, link);
     return result;
-  });
+  }
 
   Future<ChatMergeWriteResult> _mergeServerChatRows({
     required ChatRows server,
@@ -1379,17 +1394,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     required Map<String, dynamic> meta,
     int? readAt,
     String? shareId,
-  }) {
-    return transaction(() async {
+  }) async {
+    String? link;
+    final stored = await transaction(() async {
       final existing = await getChat(chatId);
-      if (existing != null) {
-        await _refreshEnvelopeIfChanged(
-          existing,
-          meta,
-          _latestShareLink(chatId, readAt, shareId),
-        );
-      }
+      if (existing == null) return false;
+      link = _latestShareLink(chatId, readAt, shareId);
+      await _refreshEnvelopeIfChanged(existing, meta, link);
+      return true;
     });
+    if (stored) _noteShareLinkRead(chatId, readAt, link);
   }
 
   static Map<String, dynamic> _decodeMeta(String stored) {

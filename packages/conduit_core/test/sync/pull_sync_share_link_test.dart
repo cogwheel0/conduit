@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_merger.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
@@ -56,6 +57,29 @@ void main() {
   });
   Future<String?> stored() async =>
       (await db.chatsDao.getChat('chat-kite'))!.shareId;
+
+  /// Stores a copy read at [readAt], dated [at], with [link] in it.
+  Future<ChatMergeWriteResult> store(
+    String? link, {
+    int? readAt,
+    int at = 200,
+  }) => locks.runExclusive(
+    'chat-kite',
+    () => db.chatsDao.mergeServerChat(
+      server: ChatRows(
+        chat: ChatRowData(
+          id: 'chat-kite',
+          title: 'Kite festival',
+          createdAt: 100,
+          updatedAt: at,
+        ),
+        blobHadTitle: true,
+        blobHadHistory: false,
+      ),
+      readAt: readAt,
+      shareId: link,
+    ),
+  );
 
   final pulls = <String, Future<void> Function()>{
     'a pull of the chat': () => pull.pullChat('chat-kite'),
@@ -128,6 +152,30 @@ void main() {
     });
   }
 
+  test('a stale copy the merge refuses does not make its link the latest '
+      'known', () async {
+    seed(updatedAt: 100);
+    await pull.pullChat('chat-kite');
+    await changeHere('share-kite');
+    seed(updatedAt: 200);
+    client.link = 'share-elsewhere';
+    await pull.pullChat('chat-kite');
+    final held = client.hold();
+    final pulling = pull.pullChat('chat-kite');
+    await held.taken;
+
+    final refused = await store(
+      'share-kite',
+      readAt: db.chatsDao.beginServerRead(),
+      at: 100,
+    );
+    check(refused.staleRead).isTrue();
+    held.release();
+    await pulling;
+
+    check(await stored()).equals('share-elsewhere');
+  });
+
   test('a chat whose link was never changed here takes the last copy '
       'stored', () async {
     seed(updatedAt: 100);
@@ -145,23 +193,6 @@ void main() {
   });
 
   group('a copy stored without saying when it was read', () {
-    Future<void> store(String? link) => locks.runExclusive(
-      'chat-kite',
-      () => db.chatsDao.mergeServerChat(
-        server: const ChatRows(
-          chat: ChatRowData(
-            id: 'chat-kite',
-            title: 'Kite festival',
-            createdAt: 100,
-            updatedAt: 200,
-          ),
-          blobHadTitle: true,
-          blobHadHistory: false,
-        ),
-        shareId: link,
-      ),
-    );
-
     test('does not replace a link changed here', () async {
       seed(updatedAt: 100);
       await pull.pullChat('chat-kite');
