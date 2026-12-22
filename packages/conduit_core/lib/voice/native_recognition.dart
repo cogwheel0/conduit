@@ -128,7 +128,7 @@ extension _NativeRecognition on VoiceCapture {
       case 'result':
         final text = event.text;
         if (text == null) return;
-        _handleNativeSttResult(text, event.isFinal);
+        _handleNativeSttResult(text, event.isFinal, event.stillCaption);
       case 'error':
         _handleLocalRecognizerError(
           NativeSttException(
@@ -143,13 +143,17 @@ extension _NativeRecognition on VoiceCapture {
     }
   }
 
-  void _handleNativeSttResult(String text, bool isFinal) {
+  void _handleNativeSttResult(String text, bool isFinal, bool stillCaption) {
     final prevLen = _currentText.length;
     _currentText = text;
     if (_currentText.isNotEmpty) {
       _textStreamController?.add(_currentText);
       _transcriptEventController?.add(
-        VoiceTranscriptEvent(text: _currentText, isFinal: isFinal),
+        VoiceTranscriptEvent(
+          text: _currentText,
+          isFinal: isFinal,
+          stillCaption: stillCaption,
+        ),
       );
     }
     if (isFinal) {

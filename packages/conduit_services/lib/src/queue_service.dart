@@ -18,6 +18,24 @@ extension TurnsQueue on TurnsService {
     return _queueState(session);
   }
 
+  /// `queue.get`: [queueGet], and of a chat with no scope whether a stored
+  /// reply still runs in it, and whether that is this account's to stop:
+  /// another person's in a shared chat, or one a crash left running, which
+  /// only Stop ends.
+  Future<QueueState> queueRead(String chatId) async {
+    if (hasScope(chatId)) return queueGet(chatId);
+    final stored = await readStoredConversation(_container, chatId);
+    final state = queueGet(chatId);
+    if (stored == null || hasScope(chatId)) return state;
+    final facts = storedReplyFacts(
+      stored.messages,
+      userId: _container.read(currentUserProvider2)?.id,
+      ownerId: stored.userId,
+      waiting: _queuedCompletions?.queuedAnswers(chatId) ?? const {},
+    );
+    return state.copyWith(answering: facts.answering, stop: facts.stop);
+  }
+
   /// Queues what the composer holds behind [QueueAdd.chatId]'s running
   /// answer, as mobile's Queue does: its files and context go with it.
   /// With [QueueAdd.openChat], those are the app composer's tray, as the

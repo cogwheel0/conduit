@@ -35,6 +35,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../support/fake_time.dart';
+
 Future<void> _flushMicrotasks([int count = 1]) async {
   for (var i = 0; i < count; i++) {
     await Future<void>.delayed(Duration.zero);
@@ -612,7 +614,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'post-auth startup waits for api service before forcing warmup',
     () async {
       ApiService? currentApi;
@@ -646,7 +648,7 @@ void main() {
     },
   );
 
-  test('already-authenticated startup retries when api service becomes ready after the initial wait', () async {
+  fakeTimeTest('already-authenticated startup retries when api service becomes ready after the initial wait', () async {
     ApiService? currentApi;
     final container = await _createAuthenticatedWarmupContainer(
       apiOverride: apiServiceProvider.overrideWith((ref) => currentApi),
@@ -675,7 +677,7 @@ void main() {
     );
   });
 
-  test('post-auth startup cancels delayed model preload after leaving authenticated flow', () async {
+  fakeTimeTest('post-auth startup cancels delayed model preload after leaving authenticated flow', () async {
     var navState = AuthNavigationState.authenticated;
     var defaultModelLoads = 0;
     final container = await _createAuthenticatedWarmupContainer(
@@ -696,7 +698,7 @@ void main() {
     navState = AuthNavigationState.needsLogin;
     container.invalidate(authNavigationStateProvider);
 
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await Future<void>.delayed(const Duration(seconds: 2));
 
     expect(defaultModelLoads, 0);
   });
