@@ -282,6 +282,20 @@ extension OpenChatSend on TurnsService {
         debugMessage: 'the comparison was refused: ${error.reason.name}',
       );
 
+  /// A file not taken for a message: its reason and what the sentence names,
+  /// for the windows to say (`fileRefusal…` in the ARB files). `limit` is a
+  /// count, or megabytes.
+  static RpcError fileRefused(FileRefusal refusal) => RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{
+      'reason': 'fileRefused',
+      'refusal': refusal.reason.name,
+      'name': ?refusal.name,
+      if (refusal.limit case final limit?) 'limit': '$limit',
+    },
+    debugMessage: '$refusal',
+  );
+
   /// The tray's files refused as read for Hermes, outside a Hermes chat.
   static RpcError _hermesFilesRefused(HermesFilesRefusedException error) =>
       RpcError(

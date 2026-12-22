@@ -40,6 +40,7 @@ import 'package:conduit_core/providers/host_ports.dart'
     show appLifecycleProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/interaction_activity.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
@@ -2159,13 +2160,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return false;
     } catch (e, stackTrace) {
       // With no turn in the chat, it was refused before anything was written.
-      final refusal = pendingSend == null ? sendFileRefusal(e) : null;
+      // Said only in the chat it was asked for, while that is on screen.
+      final refusal = pendingSend == null ? fileRefusalOf(e) : null;
       if (refusal != null) {
-        // Only in the chat it was asked for: another chat or page may be open.
         if (!mounted || !_onScreen) return false;
-        if (chatMutationTokenStillActive(ref, owner.chat)) {
-          showSendFileRefused(context, refusal);
-        }
+        final here = chatMutationTokenStillActive(ref, owner.chat);
+        if (here) showSendFileRefused(context, refusal);
         return false;
       }
       // durableSend persists rows + drains synchronously; on failure (DB error,

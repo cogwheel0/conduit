@@ -790,6 +790,7 @@
   "queueSendNowResult": "QueueSendNowResult",
   "queueState": "QueueState",
   "queueStateBusy": "QueueState",
+  "queueStateFileRefused": "QueueState",
   "queueStateHeld": "QueueState",
   "queuedAttachmentDto": "QueuedAttachmentDto",
   "queuedCompletion": "QueuedCompletionDto",

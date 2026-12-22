@@ -88,6 +88,25 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
             ),
             l10n.hermes_files_only_in_hermes_chats(),
         ),
+        (
+            refusal(
+                "invalidParams",
+                &[
+                    ("reason", "fileRefused"),
+                    ("refusal", "fileTooLarge"),
+                    ("name", "tides.txt"),
+                    ("limit", "8"),
+                ],
+            ),
+            l10n.file_refusal_file_too_large("tides.txt", 8),
+        ),
+        (
+            refusal(
+                "invalidParams",
+                &[("reason", "fileRefused"), ("refusal", "aLaterReason")],
+            ),
+            l10n.desktop_action_failed(),
+        ),
     ]
 }
 
@@ -206,5 +225,56 @@ fn a_refused_new_chat_keeps_its_folder_and_settings(cx: &mut TestAppContext) {
     for call in &calls {
         assert_eq!(call["folderId"], "f-garden", "{call}");
         assert_eq!(call["chatParams"]["temperature"], 0.3, "{call}");
+    }
+}
+
+/// Regenerate stopped by a file says why, as a send does; any other action
+/// that failed keeps its own words.
+#[gpui_kit::test]
+fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
+    use crate::stores::chat::ChatAction;
+    let l10n = crate::l10n::L10n::new("en");
+    let file = |args: &[(&str, &str)]| {
+        let mut all = vec![("reason", "fileRefused")];
+        all.extend_from_slice(args);
+        refusal("invalidParams", &all)
+    };
+    let (_daemon, stores, pane, vcx) = bench(cx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    for (action, e, want) in [
+        (
+            ChatAction::Regenerate,
+            file(&[("refusal", "notRegenerated")]),
+            l10n.file_refusal_not_regenerated(),
+        ),
+        (
+            ChatAction::Regenerate,
+            file(&[
+                ("refusal", "tooManyPages"),
+                ("name", "tides.pdf"),
+                ("limit", "50"),
+            ]),
+            l10n.file_refusal_too_many_pages("tides.pdf", 50),
+        ),
+        (
+            ChatAction::Regenerate,
+            file(&[("refusal", "aLaterReason")]),
+            l10n.desktop_action_failed(),
+        ),
+        (
+            ChatAction::Fork,
+            refusal("conflict", &[("reason", "offline")]),
+            l10n.chat_fork_offline(),
+        ),
+    ] {
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        store.update(vcx, |s, cx| s.failed(action, &e, cx));
+        vcx.run_until_parked();
+        let said: Vec<_> = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        assert_eq!(said, vec![want], "{action:?} {:?}", e.args);
     }
 }

@@ -1,4 +1,5 @@
 import ConduitProtocol
+import ConduitStrings
 import XCTest
 
 @testable import ConduitScreens
@@ -420,11 +421,23 @@ final class ChatQueueTests: XCTestCase {
     XCTAssertEqual(queue.state, queued, "the reply for the old owner was not taken")
   }
 
+  func testARefusedFileIsSaidInTheAppsWordsAndAnUnknownReasonInTheSends() {
+    let polish = ConduitStrings(languageTag: "pl", preferredLanguages: [])
+    let words = TranscriptWords(polish)
+    func said(_ args: [String: String]?) -> String? { words.queueRefusal(args: args, text: "Sent as text") }
+    XCTAssertEqual(
+      said(["reason": "fileRefused", "refusal": "fileTooLarge", "name": "tides.txt", "limit": "8"]),
+      polish.fileRefusalFileTooLarge(name: "tides.txt", size: 8))
+    XCTAssertEqual(said(["reason": "fileRefused", "refusal": "aLaterReason"]), "Sent as text")
+    XCTAssertEqual(said(["reason": "aLaterKind"]), "Sent as text")
+    XCTAssertEqual(said(nil), "Sent as text")
+  }
+
   func testTheLineSaysWhatTheQueueWaitsFor() {
     XCTAssertEqual(QueueLine(QueueState(chatId: "c1", drafts: [draft], phase: .admitting)), .sending)
     XCTAssertEqual(
       QueueLine(QueueState(chatId: "c1", drafts: [draft], admissionFailed: true, refusal: "Model gone")),
-      .refused("Model gone"))
+      .refused(args: nil, text: "Model gone"))
     XCTAssertEqual(QueueLine(QueueState(chatId: "c1", drafts: [draft], held: true)), .held)
     XCTAssertEqual(
       QueueLine(QueueState(chatId: "c1", drafts: [QueuedDraftDto(id: "d2", text: "Also\n  rivers")])),

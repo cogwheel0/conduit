@@ -43,11 +43,9 @@ String chatErrorContentForException(Object e) {
   // Only a regeneration whose question has an answer gets here: anything
   // else the server holds waits for its answer.
   if (e is ChatCompletionHeld) return kReplyStillRunningMessage;
-  if (e is HermesAttachmentsUnsupportedException) return e.message;
+  if (fileRefusalOf(e) case final refusal?) return fileRefusalStoredText(refusal);
   if (e is HermesDesktopGatewayStartingException) return e.message;
   if (e is HermesGatewaySignInRequired) return e.message;
-  if (e is HermesChatInputException) return e.message;
-  if (e is HermesLocalDocumentException) return e.message;
   if (e is DirectChatInputException) return e.message;
   if (e is ChatContextNotTakenException) return e.message;
   if (e is DirectProviderException) return e.message;
@@ -79,16 +77,6 @@ String chatErrorContentForException(Object e) {
         'Please try again or check your connection.';
   }
 }
-
-/// Why a send that never reached the chat was refused for its files, in words
-/// written for the user; null for any other failure. None carries a server's
-/// text or a path: at most the file's own name.
-String? sendFileRefusal(Object e) => switch (e) {
-  HermesAttachmentsUnsupportedException(:final message) ||
-  HermesChatInputException(:final message) ||
-  HermesLocalDocumentException(:final message) => message,
-  _ => null,
-};
 
 /// The text of a refused completion request when it reads as words to a
 /// person: not empty, not a page of HTML from a proxy, not a JSON body (a

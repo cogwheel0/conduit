@@ -8,10 +8,22 @@ import 'dart:ui'
 import 'package:checks/checks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
+    show AppKeyboardShortcuts, SidebarOverlayDismissListener;
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
+import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
+    show SidebarSearchAppBarLeading;
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
+    show sidebarOverlayDismissRequestProvider;
+import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformUiCapabilities;
+import 'package:conduit/shared/widgets/sidebar_layout_contract.dart'
+    show closeSidebarDrawerIfOverlay;
 
 import 'responsive_drawer_layout_test_support.dart';
 
@@ -542,6 +554,193 @@ void main() {
     );
     await tester.pumpAndSettle();
     check(find.text('drawer-chrome-inactive').evaluate()).length.equals(1);
+  });
+
+  group('a search field in the sidebar', () {
+    late TextEditingController text;
+    late FocusNode focus;
+    late GlobalKey<ResponsiveDrawerLayoutState> layoutKey;
+
+    setUp(() => layoutKey = GlobalKey<ResponsiveDrawerLayoutState>());
+
+    Future<void> search(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: AppKeyboardShortcuts(
+            child: drawerTestBuildHarness(
+              size: size,
+              layoutKey: layoutKey,
+              drawer: SidebarOverlayDismissListener(
+                child: Material(
+                  child: Builder(
+                    builder: (context) => Column(
+                      children: [
+                        const SidebarSearchAppBarLeading(
+                          hintText: 'Search',
+                          maxWidth: 260,
+                        ),
+                        TextButton(
+                          onPressed: () => closeSidebarDrawerIfOverlay(context),
+                          child: const Text('A result'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (size == drawerTestMobileSize) {
+        await drawerTestOpenDrawer(tester, layoutKey);
+      }
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('A result')),
+      );
+      text = container.read(sidebarSearchFieldControllerProvider);
+      focus = container.read(sidebarSearchFieldFocusNodeProvider);
+      await tester.enterText(find.byType(EditableText), 'garden herbs');
+      await tester.pump();
+      check(focus.hasFocus).isTrue();
+      check(tester.testTextInput.isVisible).isTrue();
+    }
+
+    for (final (way, leave) in <(String, Future<void> Function(WidgetTester))>[
+      ('a row opens', (tester) => tester.tap(find.text('A result'))),
+      ('a tap beside it', (tester) => tester.tapAt(const Offset(380, 400))),
+      (
+        'a drag',
+        (tester) =>
+            tester.dragFrom(const Offset(320, 400), const Offset(-310, 0)),
+      ),
+      (
+        'a drag all the way shut',
+        (tester) =>
+            tester.dragFrom(const Offset(385, 400), const Offset(-380, 0)),
+      ),
+      (
+        'a drag shut that the system takes over',
+        (tester) async {
+          final drag = await tester.startGesture(const Offset(385, 400));
+          await drag.moveBy(const Offset(-40, 0));
+          await drag.moveBy(const Offset(-340, 0));
+          await drag.cancel();
+        },
+      ),
+    ]) {
+      testWidgets('gives up the keyboard when $way closes it', (tester) async {
+        await search(tester, drawerTestMobileSize);
+
+        await leave(tester);
+        await tester.pumpAndSettle();
+        check(layoutKey.currentState!.isOpen).isFalse();
+        check(focus.hasFocus).isFalse();
+        check(tester.testTextInput.isVisible).isFalse();
+
+        await drawerTestOpenDrawer(tester, layoutKey);
+        check(text.text).equals('garden herbs');
+        check(focus.hasFocus).isFalse();
+        check(tester.testTextInput.isVisible).isFalse();
+      });
+    }
+
+    testWidgets('gives up the keyboard when a row opens beside it', (
+      tester,
+    ) async {
+      await search(tester, drawerTestTabletSize);
+
+      await tester.tap(find.text('A result'));
+      await tester.pumpAndSettle();
+
+      check(layoutKey.currentState!.isOpen).isTrue();
+      check(focus.hasFocus).isFalse();
+      check(tester.testTextInput.isVisible).isFalse();
+    });
+
+    testWidgets('leaves a row opened with Enter its focus beside the page', (
+      tester,
+    ) async {
+      await search(tester, drawerTestTabletSize);
+      final row = Focus.of(tester.element(find.text('A result')));
+      row.requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      check(row.hasPrimaryFocus).isTrue();
+    });
+
+    testWidgets('keeps it when a share arrives beside the page', (
+      tester,
+    ) async {
+      await search(tester, drawerTestTabletSize);
+
+      ProviderScope.containerOf(tester.element(find.text('A result')))
+          .read(sidebarOverlayDismissRequestProvider.notifier)
+          .request();
+      await tester.pumpAndSettle();
+      check(focus.hasFocus).isTrue();
+      check(tester.testTextInput.isVisible).isTrue();
+    });
+
+    testWidgets('leaves the keys with the app\'s shortcuts', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      await search(tester, drawerTestMobileSize);
+
+      layoutKey.currentState!.close();
+      await tester.pumpAndSettle();
+
+      check(focus.hasFocus).isFalse();
+      check(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<CallbackShortcuts>(),
+      ).isNotNull();
+    });
+
+    testWidgets('keeps it while a drag settles open again', (tester) async {
+      await search(tester, drawerTestMobileSize);
+
+      final drag = await tester.startGesture(const Offset(300, 400));
+      // The first move only wins the gesture; the second leaves it short of open.
+      await drag.moveBy(const Offset(-40, 0));
+      await drag.moveBy(const Offset(-40, 0));
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      check(layoutKey.currentState!.isOpen).isTrue();
+      check(focus.hasFocus).isTrue();
+    });
+
+    testWidgets('leaves the page\'s own field its keyboard', (tester) async {
+      final page = FocusNode();
+      addTearDown(page.dispose);
+      await tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: drawerTestTabletSize,
+          layoutKey: layoutKey,
+          drawer: Material(
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => closeSidebarDrawerIfOverlay(context),
+                child: const Text('A result'),
+              ),
+            ),
+          ),
+          child: Material(child: TextField(focusNode: page)),
+        ),
+      );
+      page.requestFocus();
+      await tester.pump();
+
+      await tester.tap(find.text('A result'));
+      await tester.pumpAndSettle();
+      check(page.hasFocus).isTrue();
+    });
   });
 
   group('on the inner display of iPhone Duo', () {
