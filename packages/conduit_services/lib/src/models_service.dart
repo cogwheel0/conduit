@@ -19,6 +19,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
     show DirectConnectionProfile, kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider, directModelRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show isUserDirectModelId;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -59,6 +61,7 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'settled.dart';
 
+part 'models_service_current.dart';
 part 'models_service_summary.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
@@ -74,34 +77,6 @@ const _listSettingsWait = Duration(milliseconds: 1500);
 /// The section the picker's layout files coding agents under; the window
 /// draws them from [ModelList.agents] under its own heading.
 const _agentsSection = (label: '\u0000agents', order: 1 << 20);
-
-/// The model a turn that names none runs with: the account's selection, or
-/// else its default.
-///
-/// The default is the one the server's user settings name, or the one last
-/// used on this device. Resolving it also selects it, as the mobile chat
-/// screen does when it opens. Nothing in the daemon resolved it before, so a
-/// fresh sign-in reported no selection, and the first turn ran on whichever
-/// model the server happened to list first.
-Future<core.Model?> currentModel(ProviderContainer container) async {
-  final selected = container.read(selectedModelProvider);
-  if (selected != null) return selected;
-  core.Model? resolved;
-  try {
-    resolved = await readSettled(
-      container,
-      defaultModelProvider.future,
-    ).timeout(_defaultModelWait);
-  } on Object catch (error) {
-    DebugLogger.warning(
-      'default-model-unresolved',
-      scope: 'daemon/models',
-      data: <String, Object?>{'error': '$error'},
-    );
-    return null;
-  }
-  return container.read(selectedModelProvider) ?? resolved;
-}
 
 /// What [ModelsService._resolve] decides a chat's model from, read with no
 /// wait between: the chat's pick record, the account's selection, the
@@ -1021,6 +996,8 @@ final class ModelsService {
   /// * else, for a turn, the coding agent the chat was saved with (the list
   ///   offers it as Switch instead);
   /// * else the model the chat was saved with ([modelSavedWithChat]);
+  /// * a Direct connection's model of these that is gone is not replaced:
+  ///   none is shown, and a turn that names it is refused;
   /// * else the account's selection, while the server still offers it and
   ///   it is not another chat's coding agent; else the account's default,
   ///   else the first model ([_regularDefault]).
@@ -1106,11 +1083,17 @@ final class ModelsService {
         final saved = holds
             ? null
             : await _savedModel(savedId, account, waitForLibreChat);
+        final gone = holds ? null : pick?.id;
+        var lost = gone != null && isUserDirectModelId(gone)
+            ? gone
+            : !holds && saved == null && isUserDirectModelId(savedId ?? '')
+            ? savedId
+            : null;
         // The account's selection, else its default: with none selected the
         // list shows none, while a turn still runs on the default.
         core.Model? shownFallback;
         core.Model? runFallback;
-        if (!holds && saved == null) {
+        if (!holds && saved == null && lost == null) {
           final selection = read.selected ?? await currentModel(_container);
           if (selection != null &&
               !isTerminalAgentModel(selection) &&
@@ -1121,6 +1104,9 @@ final class ModelsService {
                 waitForLibreChat,
               )) {
             shownFallback = runFallback = selection;
+          } else if (_container.read(isManualModelSelectionProvider) &&
+              isUserDirectModelId(selection?.id ?? '')) {
+            lost = selection!.id;
           } else {
             runFallback = await _regularDefault(models, waitForLibreChat);
             shownFallback = selection == null ? null : runFallback;
@@ -1128,12 +1114,12 @@ final class ModelsService {
         }
         account.require('the model in use is read');
         if (_sameInputs(read, inputs())) {
-          final shown = holds ? pick : saved ?? shownFallback;
+          final shown = holds ? pick : lost != null ? null : saved ?? shownFallback;
           return (
             shown: shown,
             runs: pickOffered
                 ? pick.id
-                : savedAgent ?? (saved ?? runFallback)?.id,
+                : lost ?? savedAgent ?? (saved ?? runFallback)?.id,
             record: read.pick,
             listed: models,
             conversation: read.chat ?? conversation,

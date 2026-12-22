@@ -292,6 +292,27 @@ void main() {
       ..has((e) => e.args['reason'], 'reason').equals(reason),
   );
 
+  test('a send in an open chat whose Direct model is gone is refused, and no '
+      'server is asked', () async {
+    final chatId = await glazeChatOpenInApp(
+      savedModels: [DirectModelId.encode('gone', 'sample')],
+    );
+    final asked = owui.chats.completions.length;
+
+    await expectLater(
+      turns.send(SendTurn(chatId: chatId, text: 'And then?', openChat: true)),
+      throwsA(
+        isA<RpcError>().having(
+          (error) => error.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    expect(owui.chats.completions, hasLength(asked));
+    expect(runtime.container.read(chatMessagesProvider), hasLength(2));
+  });
+
   test('a send that names no model asks for the one the open chat was saved '
       'with, not a default the app selected since', () async {
     final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);

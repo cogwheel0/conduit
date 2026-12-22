@@ -9,7 +9,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directModelRegistryProvider;
+    show directModelDiscoveryProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
@@ -89,12 +89,19 @@ Future<Model?> _offeredModel(
     }
     if (!current()) return null;
   }
+  // Not in the list is no answer while its connection is still being read. A
+  // picker's list, which does not wait for LibreChat, does not wait here.
+  final userDirect = isUserDirectModelId(modelId);
+  if (userDirect && waitForLibreChat) {
+    await read(_directConnectionsReadProvider)();
+    if (!current()) return null;
+  }
   final List<Model> visible = await read(modelsProvider.future);
   if (!current()) return null;
   final listed = listedIn(visible);
   // A locally minted direct model lives only in the list and is never
   // replaced by an untrusted server object with the same id.
-  if (listed != null || api == null) return listed;
+  if (listed != null || api == null || userDirect) return listed;
   final lookups = read(_hiddenModelLookupsProvider);
   final known = lookups[modelId];
   if (known != null && identical(known.listed, visible)) return known.model;
@@ -108,6 +115,30 @@ Future<Model?> _offeredModel(
   }
   return model;
 }
+
+/// Completes once the Direct connections have been read: the first time, and
+/// again behind the models restored from the last run.
+final _directConnectionsReadProvider = Provider<Future<void> Function()>((ref) {
+  // Through the container: Riverpod pauses the listeners of a provider
+  // nothing listens to.
+  final container = ref.container;
+  return () async {
+    await container.read(directModelDiscoveryProvider.future);
+    final done = Completer<void>();
+    final reading = container.listen(directModelDiscoveryProvider, (_, next) {
+      if (done.isCompleted) return;
+      if (next.hasError ||
+          !(next.isLoading || (next.value?.isRefreshing ?? false))) {
+        done.complete();
+      }
+    }, fireImmediately: true);
+    try {
+      await done.future;
+    } finally {
+      reading.close();
+    }
+  };
+});
 
 /// What [modelSavedWithChat] found past the list, per model id, with the
 /// list it was looked past: the server is asked again once that list

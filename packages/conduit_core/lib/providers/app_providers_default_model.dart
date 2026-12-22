@@ -94,8 +94,11 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (!ref.mounted) return null;
   }
   final openedChat = openChat.openedChat;
-  if (openChat.keeps(ref.read(selectedModelProvider))) {
-    return ref.read(selectedModelProvider);
+  if (openChat.refuses) return null;
+  final selectedNow = ref.read(selectedModelProvider);
+  if (openChat.keeps(selectedNow) ||
+      (!ref.read(reviewerModeProvider) && openChat.held(selectedNow) != null)) {
+    return selectedNow;
   }
 
   final storage = ref.read(optimizedStorageServiceProvider);

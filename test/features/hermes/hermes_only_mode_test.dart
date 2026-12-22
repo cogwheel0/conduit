@@ -1381,8 +1381,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
-      check(container.read(selectedModelProvider)).isNull();
-      check(container.read(isManualModelSelectionProvider)).isFalse();
+      // Picked by hand, it is not swapped; no connection answers for it.
+      final kept = container.read(selectedModelProvider);
+      check(kept).identicalTo(staleModel);
+      check(registry.resolve(kept!)).isNull();
     });
 
     test('background OpenWebUI login retries a cached null default', () async {

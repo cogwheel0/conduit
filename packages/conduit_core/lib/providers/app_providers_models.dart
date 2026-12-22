@@ -489,6 +489,13 @@ class Models extends _$Models {
   }) {
     final currentSelected = ref.read(selectedModelProvider);
     final modelAuth = ref.read(_modelAuthReadinessProvider);
+    final openChat = ref.read(openChatModelProvider);
+    if (openChat.held(currentSelected, models) case final held?) {
+      if (!identical(held, currentSelected)) {
+        ref.read(selectedModelProvider.notifier).set(held);
+      }
+      return models;
+    }
     if (!modelAuth.authenticated) {
       final shouldReconcile = _shouldUseAccountlessModelSelection(
         isAuthenticated: false,
@@ -505,7 +512,8 @@ class Models extends _$Models {
         return models;
       }
 
-      if (_keepsLocalModel(ref, currentSelected) ||
+      if (openChat.refuses ||
+          _keepsLocalModel(ref, currentSelected) ||
           _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
@@ -822,6 +830,7 @@ class Models extends _$Models {
         // switched or the server stops offering it.
         if (currentSelected.isHidden ||
             isTerminalAgentModel(currentSelected) ||
+            ref.read(openChatModelProvider).held(currentSelected) != null ||
             _awaitsHermesDesktopList(currentSelected)) {
           return;
         }
@@ -1141,8 +1150,17 @@ class SelectedModel extends _$SelectedModel {
       return (shouldReconcile: false, model: null);
     }
 
-    if (_keepsLocalModel(ref, current)) {
+    final openChat = ref.read(openChatModelProvider);
+    if (openChat.refuses || _keepsLocalModel(ref, current)) {
       return (shouldReconcile: true, model: current);
+    }
+    // Another primary backend, just chosen, takes over from a pick made
+    // before it, but not from the open chat's model.
+    if (!_accountlessBackendReconciliationPending || openChat.keeps(current)) {
+      final listed = ref.read(directModelDiscoveryProvider).value?.models;
+      if (openChat.held(current, listed ?? const []) case final held?) {
+        return (shouldReconcile: true, model: held);
+      }
     }
     if (preferredBackend == PreferredBackend.libreChat) {
       final catalog = ref.read(libreChatModelCatalogProvider);
@@ -1240,7 +1258,10 @@ class SelectedModel extends _$SelectedModel {
         current != null &&
         isLocallyMintedDirectModel(current) &&
         ref.read(directModelRegistryProvider).resolve(current) != null;
-    if (current == null && replacement == null) return;
+    if (identical(current, replacement)) {
+      if (current != null) _accountlessBackendReconciliationPending = false;
+      return;
+    }
     if (current != null &&
         replacement != null &&
         current.id == replacement.id &&

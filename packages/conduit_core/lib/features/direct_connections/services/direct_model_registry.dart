@@ -113,6 +113,22 @@ bool hasReservedDirectIdentity(Model model) =>
 bool isAppleFoundationModel(Model model) =>
     _trustedBindings[model]?.adapterKey == kApplePccAdapterKey;
 
+/// Whether [model] is one of a Direct connection the user added: never
+/// replaced by another once it was chosen, since that one would send the
+/// chat to another provider. Apple's own models are not.
+bool isUserDirectModel(Model model) =>
+    isLocallyMintedDirectModel(model) && !isAppleFoundationModel(model);
+
+/// [isUserDirectModel] for a model known only by its id, as a chat saves it.
+bool isUserDirectModelId(String id) => switch (DirectModelId.decode(id)) {
+  (
+    profileId: kAppleOnDeviceProfileId || kApplePccProfileId,
+    remoteModelId: _,
+  ) ||
+  null => false,
+  _ => true,
+};
+
 /// Removes locally minted runtime models before persisting or reconciling a
 /// server-owned model list. An id or metadata field that resembles Conduit's
 /// direct namespace is not provenance and must not hide a valid server model.

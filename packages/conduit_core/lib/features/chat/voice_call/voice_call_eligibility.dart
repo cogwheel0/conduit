@@ -4,6 +4,8 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openChatModelProvider;
 import 'package:conduit_core/models/model.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -212,7 +214,11 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 
     final model = ref.read(selectedModelProvider);
     final preferredBackend = ref.read(preferredBackendProvider);
-    if (model == null && preferredBackend == PreferredBackend.hermes) {
+    // The open chat's own model is gone: a call may not choose another.
+    final refused = ref.read(openChatModelProvider).refuses;
+    if (!refused &&
+        model == null &&
+        preferredBackend == PreferredBackend.hermes) {
       if (!ref.read(hermesConfigProvider).isUsable) {
         return const VoiceCallEligibility.blocked(
           reason: VoiceCallEligibilityReason.backendUnavailable,
@@ -249,7 +255,9 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
       }
       continue;
     }
-    if (model == null && preferredBackend == PreferredBackend.direct) {
+    if (!refused &&
+        model == null &&
+        preferredBackend == PreferredBackend.direct) {
       final restored = await _restorePreferredDeviceDirectModel(
         ref,
         deadline,
