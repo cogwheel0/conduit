@@ -345,13 +345,17 @@ final class LibreChatStreamClient {
   /// Whether [conversationId] has a generation running, with the snapshot
   /// a resume would start from: `{active, streamId, createdAt, status,
   /// resumeState, pendingAction}`, or `{active: false}`.
-  Future<Map<String, dynamic>> status(String conversationId) async {
+  Future<Map<String, dynamic>> status(
+    String conversationId, {
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get<dynamic>(
         '/api/agents/chat/status/${Uri.encodeComponent(conversationId)}',
         queryParameters: const {
           'generationProtocolVersion': kLibreChatGenerationProtocol,
         },
+        cancelToken: cancelToken,
         options: Options(headers: _protocolHeader),
       );
       final data = response.data;
