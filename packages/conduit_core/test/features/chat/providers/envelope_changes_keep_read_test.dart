@@ -208,6 +208,76 @@ void main() {
       expect(stored.updatedAt, changedAt);
     });
   }
+
+  // A chat found by search, in a folder further back than the list's page,
+  // or opened before the list has loaded: the server's answer is stored all
+  // the same, as no pull fetches a chat whose date has not moved.
+  Future<void> seedLinked(String? shareId) =>
+      serverDb.chatsDao.upsertServerChat(
+        rows: ChatRows(
+          chat: ChatRowData(
+            id: 'chat-kite',
+            title: plain.title,
+            createdAt: changedAt,
+            updatedAt: changedAt,
+          ),
+          blobHadTitle: true,
+          blobHadHistory: false,
+        ),
+        shareId: shareId,
+      );
+  Future<void> newerChats(int count) => serverDb.batch(
+    (batch) => batch.insertAll(serverDb.chats, [
+      for (var i = 0; i < count; i++)
+        ChatsCompanion.insert(
+          id: 'newer-$i',
+          title: 'Newer $i',
+          createdAt: changedAt + 1,
+          updatedAt: changedAt + 1,
+        ),
+    ]),
+  );
+  test('a link the device cannot store is still handed over', () async {
+    await seedLinked(null);
+    await serverDb.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE OF share_id ON chats '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+
+    expect(await shareConversation(container, server), shared.shareId);
+    expect((await serverDb.chatsDao.getChat('chat-kite'))!.shareId, isNull);
+  });
+
+  for (final (label, before, after, change) in [
+    ('sharing', plain, shared, share),
+    ('stop sharing', shared, plain, unshare),
+  ]) {
+    test('$label a chat past the listed page stores its link', () async {
+      await seedLinked(before.shareId);
+      await newerChats(200);
+      container.listen(conversationsProvider, (_, _) {});
+      final listed = await container.read(conversationsProvider.future);
+      expect(listed, hasLength(200));
+      expect(listed.map((chat) => chat.id), isNot(contains('chat-kite')));
+
+      await change(server);
+
+      final stored = (await serverDb.chatsDao.getChat('chat-kite'))!;
+      expect(stored.shareId, after.shareId);
+      expect(stored.updatedAt, changedAt);
+    });
+
+    test('$label a chat before the list has loaded stores its link', () async {
+      await seedLinked(before.shareId);
+
+      // Nothing has read the list yet: it starts loading after the change.
+      await change(server);
+
+      final stored = (await serverDb.chatsDao.getChat('chat-kite'))!;
+      expect(stored.shareId, after.shareId);
+      expect(stored.updatedAt, changedAt);
+    });
+  }
 }
 
 typedef _Envelope = ({

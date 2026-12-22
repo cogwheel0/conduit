@@ -1093,13 +1093,10 @@ class Conversations extends _$Conversations {
             final archive =
                 before.archived != conversation.archived &&
                 stored.archived != conversation.archived;
-            final share =
-                before.shareId != conversation.shareId &&
-                stored.shareId != conversation.shareId;
             final activity =
                 before.updatedAt != conversation.updatedAt &&
                 date > stored.updatedAt;
-            if (!title && !folder && !pin && !archive && !share) {
+            if (!title && !folder && !pin && !archive) {
               if (activity) {
                 await db.chatsDao.touchActivity(conversation.id, date);
               }
@@ -1116,9 +1113,6 @@ class Conversations extends _$Conversations {
                   ? Value(conversation.archived)
                   : const Value.absent(),
               updatedAt: activity ? Value(date) : const Value.absent(),
-              shareId: share
-                  ? Value(conversation.shareId)
-                  : const Value.absent(),
               keepTitleWrittenHere: !directLocal,
             );
           })

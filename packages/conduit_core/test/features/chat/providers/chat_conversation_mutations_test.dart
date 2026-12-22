@@ -2478,8 +2478,6 @@ void main() {
 
         expect(shareId, 'share-abc');
         expect(api.shareCalls, ['chat-s']);
-        // Optimistic only: the chat-list projection has no share_id column, so
-        // this value does not survive the next database emission.
         expect(listed(container).single.shareId, 'share-abc');
         expect(
           container.read(activeConversationProvider)!.shareId,
@@ -2617,6 +2615,9 @@ void main() {
 
       await runAsync(() async {
         await seedServer('chat-s', title: 'Server');
+        await serverDb.customStatement(
+          "UPDATE chats SET share_id = 'share-abc'",
+        );
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)
@@ -2628,9 +2629,7 @@ void main() {
                 shareId: 'share-abc',
               ),
             );
-        // The narrow chat-list projection has no share_id column, so the list
-        // row never carries one to begin with; only the active chat does.
-        expect(listed(container).single.shareId, isNull);
+        expect(listed(container).single.shareId, 'share-abc');
 
         await deleteSharedConversation(ref, _openWebUiScoped('chat-s'));
 

@@ -1314,6 +1314,43 @@ Future<void> archiveConversation(
   }
 }
 
+/// Makes [request], a change of Open WebUI chat [rawId]'s share link on its
+/// server, and stores the link it answers with (null for none), whether the
+/// chat list holds the chat or not: no pull reads the chat again for it.
+///
+/// Both under the chat's lock, so the links stored follow the order the
+/// server took them in, and in the database of the account that asked,
+/// leased so a switch to another account leaves it open until then. The
+/// server has already acted when the store fails, so that is only logged.
+Future<String?> _changeOpenWebUiShareLink(
+  dynamic ref,
+  String rawId,
+  Future<String?> Function() request,
+) async {
+  final AppDatabase? db = _readProvider(ref, appDatabaseProvider);
+  final ChatLocks locks = _readProvider(ref, chatLocksProvider);
+  final DatabaseManager databases = _readProvider(ref, databaseManagerProvider);
+  final lease = db == null ? null : databases.tryAcquireLease(db);
+  try {
+    return await locks.runExclusive(rawId, () async {
+      final shareId = await request();
+      try {
+        await db?.chatsDao.updateEnvelope(rawId, shareId: Value(shareId));
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'share-link-not-stored',
+          scope: 'chat/share',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return shareId;
+    });
+  } finally {
+    await lease?.release();
+  }
+}
+
 // Share conversation
 Future<String?> shareConversation(dynamic ref, String conversationId) async {
   _requireNotLibreChat(conversationId);
@@ -1322,7 +1359,11 @@ Future<String?> shareConversation(dynamic ref, String conversationId) async {
     if (api == null) throw Exception('No API service available');
     final rawId = ChatStorageIdentity.parse(conversationId).rawId;
 
-    final shareId = await api.shareConversation(rawId);
+    final shareId = await _changeOpenWebUiShareLink(
+      ref,
+      rawId,
+      () => api.shareConversation(rawId),
+    );
     if (!identical(_readProvider(ref, apiServiceProvider), api)) return shareId;
 
     _readProvider(
@@ -1362,7 +1403,10 @@ Future<void> deleteSharedConversation(
     if (api == null) throw Exception('No API service available');
     final rawId = ChatStorageIdentity.parse(conversationId).rawId;
 
-    await api.deleteSharedConversation(rawId);
+    await _changeOpenWebUiShareLink(ref, rawId, () async {
+      await api.deleteSharedConversation(rawId);
+      return null;
+    });
     if (!identical(_readProvider(ref, apiServiceProvider), api)) return;
 
     _readProvider(
