@@ -208,7 +208,8 @@ NativeSheetSectionConfig? _diagnosticsSection(
       }, 'antenna.radiowaves.left.and.right'),
     if (target.serverVersion case final version?)
       line('server', l10n.pushDiagnosticsServer, version, 'server.rack'),
-    if (target.pluginVersion case final version?)
+    if (target.pluginVersion ?? target.installedPluginVersion
+        case final version?)
       line(
         'plugin',
         l10n.pushDiagnosticsPlugin,
@@ -292,6 +293,7 @@ NativeSheetSectionConfig? _pluginUpdateSection(
       line('restart', l10n.pushPluginTakesEffectOnRestart(onDisk))
     // Unless it was removed, or another app put an older one back, since.
     else if (updated != null &&
+        working &&
         onDisk != null &&
         !pushPluginOlder(onDisk, updated))
       line('update', l10n.pushPluginUpdatedTo(updated)),

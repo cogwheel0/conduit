@@ -674,7 +674,7 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         return PushProbe(
           PushProbeOutcome.restartHermes,
           hermesInstallCommand: installCommand,
-          pluginVersion: row['version']?.toString(),
+          installedPluginVersion: row['version']?.toString(),
         );
       }
       return PushProbe(

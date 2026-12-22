@@ -639,13 +639,14 @@ void main() {
         String? running,
         String? onDisk, {
         PushPluginUpdateState? updates,
+        PushStatus status = PushStatus.on,
       }) => [
         for (final row in _rowsOf(
           buildPushTargetPage(
             _l10n,
             target: PushTargetState(
               target: pushHermesApiTarget,
-              status: PushStatus.on,
+              status: status,
               pluginVersion: running,
               installedPluginVersion: onDisk,
               bundledVersion: '1.2.0',
@@ -718,6 +719,15 @@ void main() {
       check(lines('1.1.2', '1.1.2', updates: updated)).isEmpty();
       // The plugin was removed since, so no version is known.
       check(lines(null, null, updates: updated)).isEmpty();
+      // Or removed after Hermes ran it: the page offers Install.
+      check(
+        lines(
+          '1.2.0',
+          null,
+          updates: updated,
+          status: PushStatus.needsHermesPlugin,
+        ),
+      ).isEmpty();
       // An update that didn't finish says so beside one waiting on disk.
       check(
         lines(

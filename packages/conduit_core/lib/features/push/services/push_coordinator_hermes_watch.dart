@@ -159,7 +159,8 @@ extension on PushCoordinator {
       if (superseded || stale()) return;
       if (!probe.isReady) {
         // Unless it gave no answer, Hermes doesn't run the plugin: nothing
-        // counts as pushed by the version known before.
+        // counts as pushed by the version known before, and setting the
+        // connection up again shows what it needs.
         if (probe.outcome != PushProbeOutcome.failed &&
             probe.outcome != PushProbeOutcome.signInNeeded) {
           _setTarget(
@@ -170,6 +171,7 @@ extension on PushCoordinator {
               installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
             ),
           );
+          unawaited(_reconcile(target));
         }
         return;
       }

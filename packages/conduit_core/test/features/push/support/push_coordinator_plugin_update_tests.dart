@@ -336,25 +336,52 @@ void _pluginUpdateTests() {
       });
     });
 
-    // The version it carries is one on disk, not one that runs.
-    for (final (outcome, onDisk) in [
-      (PushProbeOutcome.restartHermes, '1.2.0'),
-      (PushProbeOutcome.needsHermesPlugin, null),
+    // Hermes doesn't run the plugin: the page says what it needs, and no
+    // version counts for a reply.
+    for (final (outcome, status, onDisk) in [
+      (PushProbeOutcome.restartHermes, PushStatus.restartHermes, '1.2.0'),
+      (
+        PushProbeOutcome.needsHermesPlugin,
+        PushStatus.needsHermesPlugin,
+        null,
+      ),
     ]) {
-      test('${outcome.name} as its page opens: no version runs, so none '
-          'counts for a reply', () {
+      test('${outcome.name} as its page opens shows as its status', () {
         onFakeClock((async, run) {
           final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
-          h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.2.0');
+          h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
           run(h.coordinator.setEnabled(true));
-          h.server(desk).probe = PushProbe(outcome, pluginVersion: '1.2.0');
+          h.server(desk).probe = PushProbe(
+            outcome,
+            installedPluginVersion: onDisk,
+          );
           openPage(async, h);
           check(h.target(desk.scope))
+            ..has((it) => it.status, 'status').equals(status)
             ..has((it) => it.pluginVersion, 'running').isNull()
             ..has((it) => it.installedPluginVersion, 'on disk').equals(onDisk);
 
           run(h.coordinator.retry(desk.scope));
           check(h.target(desk.scope).installedPluginVersion).equals(onDisk);
+        });
+      });
+    }
+
+    // It gave no answer about the plugin, which may well still push.
+    for (final outcome in [
+      PushProbeOutcome.failed,
+      PushProbeOutcome.signInNeeded,
+    ]) {
+      test('${outcome.name} as its page opens leaves push on', () {
+        onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+          h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+          run(h.coordinator.setEnabled(true));
+          h.server(desk).probe = PushProbe(outcome);
+          openPage(async, h);
+          check(h.target(desk.scope))
+            ..has((it) => it.status, 'status').equals(PushStatus.on)
+            ..has((it) => it.pluginVersion, 'running').equals('1.1.2');
         });
       });
     }

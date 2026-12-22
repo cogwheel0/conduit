@@ -330,9 +330,12 @@ void main() {
           404,
           '{"detail":"No such API endpoint: /api/plugins/conduit/v1/hello"}',
         );
-        dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'enabled'};
+        dashboard.hubRow = _row('1.2.0');
         final probe = await backend.probe();
         check(probe.outcome).equals(PushProbeOutcome.restartHermes);
+        // On its disk, not running.
+        check(probe.installedPluginVersion).equals('1.2.0');
+        check(probe.pluginVersion).isNull();
       },
     );
 
