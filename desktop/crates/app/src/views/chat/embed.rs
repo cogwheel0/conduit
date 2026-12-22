@@ -90,21 +90,28 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
     }
 }
 
-/// The script an MCP App's page starts with: what it posts over the MCP
-/// Apps bridge goes to the app over IPC, and the host's messages arrive as
-/// `message` events from the page's parent, which in a web view is the
-/// page itself, through `deliver`. Popups, forms, workers and device access
-/// are refused, as in a sandboxed frame (the phone's `mcpAppBridgeScript`).
+/// The script an MCP App's page starts with. The page is its web view's top
+/// document, so the script gives it a stand-in `window.parent` (an app takes
+/// a page that is its own parent to have no host): what the app posts there
+/// goes to Conduit over IPC, and the host's messages arrive as `message`
+/// events from that parent, through `deliver`. `window.top` cannot be
+/// replaced, so protocol messages posted to the page itself go too. Popups,
+/// forms, workers and device access are refused, as in a sandboxed frame (the
+/// phone's `mcpAppBridgeScript`).
 pub fn app_bridge_script(deliver: &str) -> String {
     format!(
         "(()=>{{'use strict';\
 const native=window.postMessage.bind(window);\
-window.postMessage=(m,...rest)=>{{if(m&&typeof m==='object'&&m.jsonrpc==='2.0'){{\
-let p;try{{p=JSON.stringify(m);}}catch(_){{return;}}{post};}}\
-else{{native(m,...rest);}}}};\
+const isProtocol=(m)=>m&&typeof m==='object'&&m.jsonrpc==='2.0';\
+const send=(m)=>{{let p;try{{p=JSON.stringify(m);}}catch(_){{return;}}{post};}};\
+const host=Object.freeze({{postMessage:(m)=>{{if(isProtocol(m))send(m);}}}});\
+Object.defineProperty(window,'parent',{{value:host,writable:true,enumerable:true,configurable:true}});\
+window.postMessage=(m,...rest)=>{{if(isProtocol(m))send(m);else native(m,...rest);}};\
 Object.defineProperty(window,{deliver},{{value:(payload)=>{{let data;\
 try{{data=JSON.parse(payload);}}catch(_){{return;}}\
-window.dispatchEvent(new MessageEvent('message',{{data,source:window,origin:location.origin}}));}},\
+const event=new MessageEvent('message',{{data,origin:location.origin}});\
+Object.defineProperty(event,'source',{{value:host}});\
+window.dispatchEvent(event);}},\
 writable:false,configurable:false}});\
 window.open=()=>null;\
 addEventListener('submit',(e)=>{{e.preventDefault();}},true);\
@@ -871,6 +878,30 @@ mod tests {
         assert!(script.contains("messageHandlers.conduitHost.postMessage(p)"));
         assert!(script.contains("\"__conduitDeliverab12\""));
         assert!(script.contains("window.open=()=>null"));
+    }
+
+    /// #1817: an app that starts only inside a host starts, with its own
+    /// result (the phone's bridge runs the same page).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_that_starts_only_inside_a_host_starts() {
+        let page = format!(
+            "const bridgeScript = {}; const deliverName = 'deliver';\n{}",
+            preview::js_string(&app_bridge_script("deliver")),
+            include_str!(
+                "../../../../../../packages/conduit_core/test/fixtures/mcp_apps/parent_widget.js"
+            ),
+        );
+        let run = std::process::Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", &page])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout).trim(),
+            "crate 7 | ui/initialize, ui/notifications/initialized",
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
     }
 
     /// #1863: an embed loads nothing before the daemon's Tailscale rule is
