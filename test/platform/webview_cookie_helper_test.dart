@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
@@ -14,6 +15,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
 void main() {
+  // Where a sign-in window's mark is kept, per test.
+  setUp(() {
+    SignInStoreMark.debugDirectory = Directory.systemTemp.createTempSync(
+      'webview-cookie-helper',
+    );
+  });
+  tearDown(() {
+    final dir = SignInStoreMark.debugDirectory;
+    SignInStoreMark.debugDirectory = null;
+    if (dir != null && dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+
   test('Hermes auth cookies remain tracked across automatic sign-in', () {
     final hermes = WebViewCookieHelper.cookieIdentityParts(
       name: '__Host-hermes_session_at',
@@ -194,7 +207,10 @@ void main() {
       ),
       isTrue,
     );
-    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+    // Only a full clear settles what the failed wipe owes, after a restart
+    // too: a later wipe does not clear the shared cache.
+    await SignInStoreMark.read();
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
   });
 
   test('an auth WebView opened while a sign-in window\'s wipe is still '
@@ -249,6 +265,7 @@ void main() {
     );
     // A restart: the process forgets what it owed; the store does not.
     await resetWebViewCookieHelperForTesting();
+    await SignInStoreMark.read();
     expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
 
     var purged = 0;
