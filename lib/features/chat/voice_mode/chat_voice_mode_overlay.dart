@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -11,8 +12,17 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/native_chrome_visibility.dart';
+import '../services/voice_input_service.dart';
+import '../widgets/voice_input_refusal_notice.dart';
 import 'chat_voice_mode_controller.dart';
 import 'voice_mode_error_text.dart';
+
+/// What the call started at the given time was refused, read again for each
+/// start: on Android the second refusal is another than the first.
+final _callRefusalProvider = FutureProvider.autoDispose
+    .family<VoiceInputRefusal?, DateTime?>(
+      (ref, startedAt) => ref.watch(voiceInputServiceProvider).refusal(),
+    );
 
 class ChatVoiceModeOverlay extends ConsumerWidget {
   const ChatVoiceModeOverlay({super.key, required this.bottomOffset});
@@ -165,7 +175,7 @@ class _VoiceIslandMetrics {
   final double pillHeight;
 
   /// The panel's height inside its glass: room for the header, a two-line
-  /// error and the controls.
+  /// error or one with its button, and the controls.
   final double panelHeight;
 
   /// The metrics last measured, with what they were measured for. The
@@ -239,7 +249,10 @@ class _VoiceIslandMetrics {
       labelLine + smallLine,
       TouchTarget.micro,
     ].reduce(math.max);
-    final error = linesHeight(smallStyle, _errorMaxLines);
+    final error = math.max(
+      linesHeight(smallStyle, _errorMaxLines),
+      TouchTarget.micro,
+    );
     final panelHeight =
         header + Spacing.sm + error + Spacing.md + TouchTarget.medium;
 
@@ -323,7 +336,14 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     final expandPowerSaveError =
         !onGlass &&
         snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave;
-    final error = snapshot.errorMessage == null
+    final opensSettings =
+        snapshot.errorKind == ChatVoiceModeError.microphoneDenied &&
+        (voiceInputRefusalNotice(
+              l10n,
+              ref.watch(_callRefusalProvider(snapshot.startedAt)).value,
+            )?.opensSettings ??
+            false);
+    final errorText = snapshot.errorMessage == null
         ? null
         : Text(
             voiceModeErrorText(
@@ -337,6 +357,42 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             ),
             maxLines: expandPowerSaveError ? null : _errorMaxLines,
             overflow: expandPowerSaveError ? null : TextOverflow.ellipsis,
+          );
+    final error = errorText == null || !opensSettings
+        ? errorText
+        : LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(child: errorText),
+                const SizedBox(width: Spacing.sm),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.6,
+                  ),
+                  child: AdaptiveButton.child(
+                    onPressed: () => unawaited(
+                      ref.read(voiceInputServiceProvider).openSystemSettings(),
+                    ),
+                    style: AdaptiveButtonStyle.plain,
+                    size: AdaptiveButtonSize.small,
+                    // The island keeps room for no more.
+                    minSize: Size.square(
+                      onGlass ? TouchTarget.micro : TouchTarget.medium,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
+                    child: Text(
+                      l10n.openSettings,
+                      style: AppTypography.small.copyWith(
+                        color: theme.buttonPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {

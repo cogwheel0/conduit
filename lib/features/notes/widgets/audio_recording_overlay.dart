@@ -11,6 +11,8 @@ import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../chat/services/voice_input_service.dart';
+import '../../chat/widgets/voice_input_refusal_notice.dart';
 import '../services/audio_recording_service.dart';
 
 /// Full-screen overlay for audio recording in notes.
@@ -103,13 +105,22 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
       if (!mounted || _cancelling) return;
       _busy = error is RecorderBusy;
       setState(() => _hasError = true);
+      final voice = ref.read(voiceInputServiceProvider);
+      final refusal = _busy ? null : await voice.refusal();
+      if (!mounted || _cancelling) return;
       final l10n = AppLocalizations.of(context)!;
+      final opensSettings =
+          voiceInputRefusalNotice(l10n, refusal)?.opensSettings ?? false;
       AdaptiveSnackBar.show(
         context,
         message: (_busy
             ? l10n.recordingFailed
             : l10n.microphonePermissionDenied),
         type: AdaptiveSnackBarType.error,
+        // The first second goes by behind this overlay on Android.
+        duration: Duration(seconds: opensSettings ? 5 : 4),
+        action: opensSettings ? l10n.openSettings : null,
+        onActionPressed: () => unawaited(voice.openSystemSettings()),
       );
       // Delay briefly to show the error message
       await Future.delayed(const Duration(seconds: 1));
