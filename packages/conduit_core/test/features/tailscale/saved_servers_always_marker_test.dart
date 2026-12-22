@@ -217,9 +217,10 @@ void main() {
   // saved one.
   // What a list's reads leave for routing (held: counted unread while the
   // marker may hold an Always server) and the marker after them. A read
-  // that threw keeps the hold; one that found nothing (null, or a blank
-  // document) holds while the marker says yes, until a second read finds
-  // nothing too: the list is gone, the marker is lowered, nothing is held.
+  // that threw keeps the hold; so does one that found nothing (null, or a
+  // blank document) while the marker says yes, however often: the store
+  // says null for absent and unreadable alike. Only a read that returns the
+  // document, or a write, changes the marker.
   group('a list read, by what its store gives and its marker:', () {
     // gives, how many reads, marker before -> held, marker after.
     const rows = <(String, int, bool?), (bool, bool?)>{
@@ -229,11 +230,11 @@ void main() {
       ('nothing', 1, true): (true, true),
       ('nothing', 1, false): (false, false),
       ('nothing', 1, null): (false, null),
-      ('nothing', 2, true): (false, false),
+      ('nothing', 2, true): (true, true),
       ('nothing', 2, false): (false, false),
-      ('nothing', 2, null): (false, false),
+      ('nothing', 2, null): (false, null),
       ('blank', 1, true): (true, true),
-      ('blank', 2, true): (false, false),
+      ('blank', 2, true): (true, true),
       ('throws', 1, true): (true, true),
       ('throws', 1, false): (false, false),
       ('throws', 1, null): (true, null),

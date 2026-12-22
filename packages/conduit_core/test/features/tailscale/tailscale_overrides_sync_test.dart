@@ -782,7 +782,7 @@ void main() {
           '${gone ? ', still gone at the re-read' : ''}', () {
         fakeAsync((time) {
           _markers(marker, [SavedServerList.libreChat]);
-          final store = InMemorySecureKeyValueStore();
+          final store = _CountingStore();
           final router = TailscaleRouter()
             ..updateState(
               config: const TailscaleConfig(enabled: true),
@@ -811,16 +811,25 @@ void main() {
           );
           if (marker != true) return;
 
-          // Still gone at the re-read: confirmed absent, the marker is
-          // lowered and nothing is held.
+          // Still gone at every re-read: it stays held (null may be an
+          // unreadable store), read again ever less often, never lowered.
           if (gone) {
-            time.elapse(const Duration(seconds: 5));
-            check(unnamed(router)).equals('goes, then goes');
+            for (final (after, expectedReads) in [
+              (const Duration(seconds: 5), 2),
+              (const Duration(seconds: 10), 3),
+              (const Duration(seconds: 20), 4),
+              // Then 40 s, 80 s, 160 s, and every 5 minutes after.
+              (const Duration(minutes: 30), 12),
+            ]) {
+              time.elapse(after);
+              check(because: 'after $after', store.reads).equals(expectedReads);
+              check(unnamed(router)).equals('waits, then refused starting');
+            }
             check(
               PreferencesStore.getBool(
                 SavedServersAlwaysMarker.keyOf(SavedServerList.libreChat),
               ),
-            ).equals(false);
+            ).equals(true);
             return;
           }
 
@@ -916,4 +925,15 @@ final class _ReadProfiles extends DirectConnectionProfilesController {
 
   @override
   Future<List<DirectConnectionProfile>> build() => _read();
+}
+
+/// A secure store that counts the reads of LibreChat's registry.
+final class _CountingStore extends InMemorySecureKeyValueStore {
+  int reads = 0;
+
+  @override
+  Future<String?> read({required String key}) {
+    if (key == LibreChatRegistryStore.key) reads++;
+    return super.read(key: key);
+  }
 }

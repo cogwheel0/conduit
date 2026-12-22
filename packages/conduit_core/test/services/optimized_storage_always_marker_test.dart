@@ -146,8 +146,10 @@ void main() {
               );
             }
             time.elapse(const Duration(seconds: 5));
-            check(router.decide(elsewhere, waited: true))
-                .isA<TailscaleDirectRoute>();
+            final route = check(router.decide(elsewhere, waited: true));
+            appears
+                ? route.isA<TailscaleDirectRoute>()
+                : route.isA<TailscaleRefusedRoute>();
             if (appears) {
               check(
                     router.decide(
@@ -159,11 +161,13 @@ void main() {
                   .has((it) => it.always, 'always')
                   .isTrue();
             } else {
+              // Read again from the store and still gone: null may be an
+              // unreadable store, so the hold and the marker stay.
               check(
                 PreferencesStore.getBool(
                   SavedServersAlwaysMarker.keyOf(SavedServerList.openWebUi),
                 ),
-              ).equals(false);
+              ).equals(true);
             }
           });
         },

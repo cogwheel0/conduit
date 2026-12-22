@@ -9,6 +9,44 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // #1864: Android's web view sends localhost and link-local addresses
+  // direct by its own implicit rules. Held back and refusing, no host is
+  // known to go direct, those included: the rule removes them, and leaves
+  // out only the hosts it names.
+  group('the Android proxy settings built', () {
+    const proxy = 'http://ts-proxy.localhost:1';
+    test('held back and refusing: implicit rules off, only the named hosts '
+        'bypass', () {
+      final settings = androidProxySettings(
+        proxyUrl: proxy,
+        refusing: true,
+        reverse: false,
+        androidProxiedDomains: null,
+        androidBypassedDomains: const ['direct.internal.lan'],
+      );
+      expect(settings.removeImplicitRules, isTrue);
+      expect(settings.reverseBypassEnabled, isFalse);
+      expect(settings.bypassRules, ['direct.internal.lan']);
+    });
+
+    for (final (name, refusing, proxied) in [
+      ('held back, through a ready node', false, null),
+      ('a named refusing rule', true, ['ai.internal.lan']),
+      ('a named working rule', false, ['ai.internal.lan']),
+    ]) {
+      test('$name: implicit rules kept', () {
+        final settings = androidProxySettings(
+          proxyUrl: proxy,
+          refusing: refusing,
+          reverse: proxied != null,
+          androidProxiedDomains: proxied,
+          androidBypassedDomains: const [],
+        );
+        expect(settings.removeImplicitRules, isNot(isTrue));
+      });
+    }
+  });
+
   group('the domains a web view rule names', () {
     TailscaleRouter routerWith({required bool ready, required bool held}) =>
         TailscaleRouter()
