@@ -116,8 +116,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
     show tailscaleRefusalIn;
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, TimedOutboxDeferral;
-import 'package:conduit_core/sync/pull_sync.dart' 
-    show parseChatRowsWorker, savedMessages, tookMessage;
+import 'package:conduit_core/sync/pull_sync.dart'
+    show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;

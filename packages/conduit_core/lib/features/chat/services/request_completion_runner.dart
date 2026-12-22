@@ -285,7 +285,10 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
           return;
         case SentTurn.taken:
           completionWasSubmitted = true;
-        case SentTurn.notTaken:
+          if ((await _unfinished(db, chatId, [assistantMessageId])).isEmpty) {
+            return;
+          }
+        case SentTurn.notTaken || SentTurn.untold:
       }
       requireCurrentConversationOwner();
     }
@@ -450,15 +453,14 @@ extension on ChatRequestCompletionRunner {
       data: {'chatId': owner.chatId, 'turn': sent.name},
     );
     switch (sent) {
-      case SentTurn.notTaken:
+      case SentTurn.untold:
         break;
-      case SentTurn.taken:
-        for (final id in answerIds) {
-          await db.chatsDao.recordCompletionSubmitted(
-            chatId: owner.chatId,
-            messageId: id,
-          );
-        }
+      case SentTurn.notTaken || SentTurn.taken:
+        await db.outboxDao.noteTryFound(
+          owner.chatId,
+          decoded.assistantMessageId,
+          taken: sent == SentTurn.taken,
+        );
       case SentTurn.held:
         await settleHeldOpenWebUiCompletion(
           _liveOwnerOf(owner) ?? _ref,
@@ -524,7 +526,7 @@ extension on ChatRequestCompletionRunner {
       );
       return;
     }
-    final unfinished = [
+    var unfinished = [
       for (final id in slotIds)
         if (rows[id] != null && !_placeholderMarkedComplete(rows[id]!)) id,
     ];
@@ -552,7 +554,9 @@ extension on ChatRequestCompletionRunner {
           return;
         case SentTurn.taken:
           accepted = true;
-        case SentTurn.notTaken:
+          unfinished = await _unfinished(db, chatId, slotIds);
+          if (unfinished.isEmpty) return;
+        case SentTurn.notTaken || SentTurn.untold:
       }
       requireCurrentConversationOwner();
     }
@@ -669,6 +673,19 @@ extension on ChatRequestCompletionRunner {
     );
   }
 }
+
+/// Those of [answerIds] whose rows, as a look just stored them, are not marked
+/// complete.
+Future<List<String>> _unfinished(
+  AppDatabase db,
+  String chatId,
+  List<String> answerIds,
+) async => [
+  for (final id in answerIds)
+    if (await db.messagesDao.getMessage(chatId, id) case final row?
+        when !_placeholderMarkedComplete(row))
+      id,
+];
 
 bool _placeholderMarkedComplete(MessageRow placeholder) {
   final payload = _decodeMessagePayload(placeholder.payload);

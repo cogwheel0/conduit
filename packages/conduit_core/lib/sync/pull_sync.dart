@@ -312,6 +312,12 @@ final Expando<Set<String>> _taken = Expando<Set<String>>();
 bool tookMessage(Conversation chat, String id) =>
     _taken[chat]?.contains(id) ?? true;
 
+const Set<String> _tookNothing = {};
+
+/// Whether the read that returned [chat] from [PullSync.pullChat] took the
+/// server's copy at all: not one older than what is stored.
+bool tookCopy(Conversation chat) => !identical(_taken[chat], _tookNothing);
+
 /// The messages of a copy of a chat as the server gave it, by id: its history,
 /// or the plain list of a chat kept without one. Null when it has neither.
 Map<Object?, Object?>? savedMessages(Map<String, dynamic>? response) =>
@@ -331,6 +337,10 @@ void noteTaken(
   Map<String, dynamic>? response,
   List<MessageRow> stored = const [],
 ]) {
+  if (response == null) {
+    _taken[chat] = _tookNothing;
+    return;
+  }
   final rows = {for (final row in stored) row.id: row};
   final given = savedMessages(response) ?? const {};
   _taken[chat] = {

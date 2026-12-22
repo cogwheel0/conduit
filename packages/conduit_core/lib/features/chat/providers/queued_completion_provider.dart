@@ -634,12 +634,12 @@ class QueuedCompletionActions {
     final now = _ref.read(syncClockProvider).nowEpochSeconds();
     if (info.blockedBySeq case final blocker?) {
       if (await _parentGone(db, blocker)) return;
-      await db.outboxDao.forgetFailedTry(blocker);
+      await db.outboxDao.noteRetryAsked(blocker);
       await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
       await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
     }
     if (info.phase == QueuedCompletionPhase.failed) {
-      await db.outboxDao.forgetFailedTry(info.seq);
+      await db.outboxDao.noteRetryAsked(info.seq);
       await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
     } else {
       await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);

@@ -257,13 +257,17 @@ enum SentTurn {
   /// It holds the question until a reply running in the chat ends, or has
   /// answered it since.
   held,
+
+  /// It cannot be told, and the person asked for the request again.
+  untold,
 }
 
 /// Reads what the server made of the request for [answerIds] when it was made
 /// before ([tried]) and its reply never came: asked a second time while the
 /// answer is empty, Open WebUI runs it again beside the first.
 ///
-/// Each read stores the chat, so what is found is on the device. A server from
+/// Each read stores the chat, so what is found is on the device, and a copy the
+/// sync did not take as the chat's says nothing. A server from
 /// 0.9.0 on writes `done: false` as it takes a request, and a moment later
 /// starts a task, whose id the answer carries from 0.12.5 on. It lost one it
 /// marked and runs no task for, seen twice, [delay] apart, and before a last
@@ -274,8 +278,9 @@ enum SentTurn {
 /// tries: it shows as queued, with Cancel. A read that fails is waited out. A
 /// server that answers and still does not tell is asked for [kLandingLimit]:
 /// no such chat, a request it lists no task for, or a task it does not say is
-/// whose, which it may never clear. Then the operation fails, and only the
-/// person's Retry sends it ([OutboxCompletionTries.forgetFailedTry]).
+/// whose, which it may never clear. Then the operation fails. The person's
+/// Retry ([OutboxCompletionTries.noteRetryAsked]) looks once more, and where
+/// that does not tell either, it is [SentTurn.untold]: send it.
 Future<SentTurn> lookForSentTurn(
   dynamic ref, {
   required OpenWebUiCompletionOwner owner,
@@ -303,7 +308,10 @@ Future<SentTurn> lookForSentTurn(
     try {
       answer = await request();
     } catch (error) {
-      if (tailscaleRefusalIn(error) != null) rethrow;
+      if (tailscaleRefusalIn(error) != null) {
+        waits.forget(owner);
+        rethrow;
+      }
       final status = error is DioException ? error.response?.statusCode : null;
       final refused =
           status != null && status >= 400 && (wasRead || status < 500);
@@ -320,6 +328,11 @@ Future<SentTurn> lookForSentTurn(
     return answer;
   }
 
+  SentTurn untold({required bool readable}) => tried.retried
+      ? SentTurn.untold
+      : waits.deferUntold(owner, answerIds, readable: readable);
+
+  final landed = <String>{};
   // What a read says, or the answers it shows begun and no more.
   Future<({SentTurn? turn, List<Map> begun})> read() async {
     Map<Object?, Object?>? messages;
@@ -331,8 +344,8 @@ Future<SentTurn> lookForSentTurn(
         storeIf: (copy) => (messages = savedMessages(copy)) != null,
       ),
     );
-    final given = stored == null ? null : messages;
-    if (given == null) waits.deferUntold(owner, answerIds, readable: false);
+    final given = stored == null || !tookCopy(stored) ? null : messages;
+    if (given == null) return (turn: untold(readable: false), begun: <Map>[]);
     if (waits.last(owner, answerIds)?.given.isEmpty ?? false) {
       waits.forget(owner);
     }
@@ -340,6 +353,11 @@ Future<SentTurn> lookForSentTurn(
       for (final id in answerIds)
         if (given[id] case final Map answer) answer,
     ];
+    for (final id in answerIds) {
+      if (given[id] case final Map answer when _savedAnswerLanded(answer)) {
+        landed.add(id);
+      }
+    }
     final question = given[questionId];
     final held = question is Map
         ? switch (question['meta']) {
@@ -349,7 +367,7 @@ Future<SentTurn> lookForSentTurn(
           }
         : tried.queued;
     return (
-      turn: answers.any(_savedAnswerLanded)
+      turn: landed.isNotEmpty
           ? SentTurn.taken
           : held
           ? SentTurn.held
@@ -375,27 +393,27 @@ Future<SentTurn> lookForSentTurn(
     final ours = runsOf(first.begun);
     for (var look = 0; look < (begun ? 2 : 1); look++) {
       if (look > 0) await Future<void>.delayed(delay);
-      final tasks = await ask(
-        () => _serverTasks(owner, api),
-        wasRead: true,
-      );
-      if (tasks == null) waits.deferUntold(owner, answerIds, readable: true);
+      final tasks = await ask(() => _serverTasks(owner, api), wasRead: true);
+      if (tasks == null) return untold(readable: true);
       if (tasks.any(ours.contains)) return SentTurn.taken;
       // Another reply's, or this one's on a server that does not say.
       if (tasks.isNotEmpty && (!begun || ours.length < first.begun.length)) {
-        waits.deferUntold(owner, answerIds, readable: true);
+        return untold(readable: true);
       }
     }
     final last = await read();
     if (last.turn case final turn?) return turn;
     // A run the looks came too early for.
     if (!ours.containsAll(runsOf(last.begun))) return SentTurn.taken;
-    if (!tried.listed) waits.deferUntold(owner, answerIds, readable: true);
-    return SentTurn.notTaken;
+    return tried.listed ? SentTurn.notTaken : untold(readable: true);
   }
 
   final turn = await look();
   waits.forget(owner);
+  // What it saw stands, though the reads that follow may fail.
+  if (landed.isNotEmpty) {
+    waits.note(owner, answerIds, running: null, given: landed);
+  }
   return turn;
 }
 
@@ -482,7 +500,12 @@ final class _LandingWaits {
     required bool readable,
   }) {
     if (last(owner, answerIds)?.given.isNotEmpty != readable) forget(owner);
-    note(owner, answerIds, running: null, given: readable ? answerIds : const {});
+    note(
+      owner,
+      answerIds,
+      running: null,
+      given: readable ? answerIds : const {},
+    );
     defer(owner);
     // No words: the failed answer says all there is to say.
     throw const SyncTerminalException(message: '');

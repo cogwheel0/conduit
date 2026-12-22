@@ -53,6 +53,7 @@ class _Web implements HttpClientAdapter {
   /// Each completion request, and what the server does with it: returns its
   /// answer, or null to drop the reply.
   int asked = 0;
+  final List<Object?> answersAsked = [];
   Map<String, Object?>? Function(int request) onAsk = (_) => null;
 
   /// How often the chat was read, by either client, and what a read gives: the server's copy,
@@ -110,6 +111,7 @@ class _Web implements HttpClientAdapter {
       case '/api/config':
         return json({'version': version});
       case '/api/chat/completions':
+        answersAsked.add((options.data as Map)['id']);
         final answer = onAsk(++asked);
         return answer == null ? drop() : json(answer);
       // An older server's send saves its turn itself.
@@ -130,6 +132,10 @@ class _Web implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+/// The first request in the outbox used up its tries.
+Future<void> _park(_App app) async =>
+    app.db.outboxDao.markParked((await app.ops()).first.seq, error: 'timeout');
 
 Never _dropped() => throw DioException.connectionError(
   requestOptions: RequestOptions(),
@@ -223,10 +229,12 @@ class _App {
       queuedCompletionInfoByMessageProvider.future,
       (_, _) {},
     );
-    await container
-        .read(queuedCompletionActionsProvider)
-        .retry((await info.read())[id]!);
+    final failed = (await info.read())[id]!;
     info.close();
+    // Left again: while the chat is open, an answer that waits behind this one
+    // counts as being written, and holds it back (#1919).
+    container.read(activeConversationProvider.notifier).clear();
+    await container.read(queuedCompletionActionsProvider).retry(failed);
   }
 
   /// Stores the question `q1` with an empty answer for each of [answers], and
@@ -235,6 +243,7 @@ class _App {
     List<String> answers, {
     String? session = 'session-1',
     bool queue = false,
+    String question = 'q1',
   }) async {
     await engine.pullChatNow(_chat);
     web.reads = 0;
@@ -253,13 +262,13 @@ class _App {
     await db.chatsDao.appendMessagesWithUpdateOp(
       chatId: _chat,
       messages: [
-        row('q1', null, {
+        row(question, null, {
           'role': 'user',
           'content': 'Which herons nest here?',
           'childrenIds': answers,
         }),
         for (final id in answers)
-          row(id, 'q1', {
+          row(id, question, {
             'role': 'assistant',
             'content': '',
             'childrenIds': <String>[],
@@ -278,7 +287,7 @@ class _App {
         comparison: answers.length < 2
             ? null
             : ComparisonGroupSnapshot(
-                userMessageId: 'q1',
+                userMessageId: question,
                 slots: [
                   for (final (index, id) in answers.indexed)
                     ComparisonSlotSnapshot(
@@ -628,6 +637,162 @@ void main() {
     });
   }
 
+  // Retry looks once more, and sends only where that does not tell.
+  for (final (why, fail, retried)
+      in <(String, Future<void> Function(_App), String)>[
+        (
+          'after five minutes untold',
+          (app) async {
+            app.web.onRead = (_) => null;
+            await app.engine.drainNow();
+            await Future<void>.delayed(const Duration(minutes: 6));
+          },
+          'a1',
+        ),
+        ('with its tries used up', _park, 'a1'),
+        (
+          'in front of the one retried',
+          (app) async {
+            await _park(app);
+            await app.send(['b1'], question: 'q2');
+          },
+          'b1',
+        ),
+      ]) {
+    for (final (found, onRetry, asked, status)
+        in <(String, void Function(_Web), int, String?)>[
+          ('is answered', (web) => web.write('a1', finished), 1, null),
+          (
+            'is held',
+            (web) => web.write('q1', {
+              'meta': {'status': 'pending'},
+            }),
+            1,
+            null,
+          ),
+          ('never arrived', (_) {}, 2, OutboxStatus.pending),
+          (
+            'cannot be told',
+            (web) => web.onRead = (_) => null,
+            2,
+            OutboxStatus.pending,
+          ),
+          (
+            'is out of reach',
+            (web) => web.onRead = (_) => _dropped(),
+            1,
+            OutboxStatus.pending,
+          ),
+        ]) {
+      secondTry('Retry on a request that failed $why, and $found, makes it '
+          '${asked == 1 ? 'no second time' : 'once more'}', (app, web) async {
+        await app.send(['a1']);
+        await fail(app);
+        check((await app.ops()).first.status).equals(OutboxStatus.failed);
+        web.onRead = _Web._same;
+        onRetry(web);
+
+        await app.retry(retried);
+        int asks() => web.answersAsked.where((id) => id == 'a1').length;
+        check(asks()).equals(asked);
+        final left = (await app.ops())
+            .where((op) => op.payload.contains('"assistantMessageId":"a1"'))
+            .firstOrNull;
+        check(left?.status).equals(status);
+        if (status == null || found == 'never arrived') return;
+
+        // The person's word was for one request: from here it is looked for.
+        web.onRead = (_) => null;
+        await app.engine.drainNow();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(asks()).equals(2);
+      });
+    }
+  }
+
+  secondTry('a copy of the chat older than the device\'s does not tell that a '
+      'request never arrived', (app, web) async {
+    web.onAsk = (_) {
+      web
+        ..write('a1', taken)
+        ..server.runTask(_chat, 'run-1');
+      return null;
+    };
+    final before = <String, dynamic>{};
+    web.onRead = (copy) {
+      before.addAll(copy!);
+      return copy;
+    };
+    await app.send(['a1']);
+    web.onRead = (_) => {...before, 'updated_at': -1};
+    await app.engine.drainNow();
+    check(web.asked).equals(1);
+    check(await app.shown()).isTrue();
+  });
+
+  for (final (name, version, saved) in <(String, String, Map<String, Object?>)>[
+    (
+      'an error',
+      '0.14.3',
+      {
+        'done': true,
+        'error': {'content': 'No such model'},
+      },
+    ),
+    (
+      'an answer a server marks nothing on',
+      '0.8.12',
+      {'content': 'Grey ones.'},
+    ),
+  ]) {
+    secondTry('$name the look stored stays, though the next read fails', (
+      app,
+      web,
+    ) async {
+      web.onAsk = (_) {
+        web.write('a1', saved);
+        return null;
+      };
+      await app.send(['a1']);
+      web.onRead = (copy) => web.reads > 1 ? _dropped() : copy;
+      await app.again();
+      check(web.asked).equals(1);
+      final row = (await app.db.messagesDao.getMessage(_chat, 'a1'))!;
+      final payload = jsonDecode(row.payload) as Map;
+      check(payload['content']).equals(saved['content'] ?? '');
+      check(payload['error']).isA<Map?>().which(
+        (it) => saved['error'] == null
+            ? it.isNull()
+            : it.isNotNull().deepEquals(saved['error']! as Map),
+      );
+    }, version: version);
+  }
+
+  secondTry('a request ruled out leaves nothing to hold back the one after '
+      'it', (app, web) async {
+    web.onAsk = (request) {
+      if (request == 2) web.write('a1', taken);
+      return null;
+    };
+    await app.send(['a1'], session: null);
+    final op = (await app.ops()).single;
+    await app.db
+        .update(app.db.outboxOps)
+        .replace(
+          op.copyWith(
+            payload: jsonEncode({
+              ...jsonDecode(op.payload) as Map<String, dynamic>,
+              'sessionIdOverride': 'session-1',
+            }),
+          ),
+        );
+    await app.engine.drainNow();
+    check(web.asked).equals(2);
+    // Lost in a restart, with no run: the second had a session to list one.
+    await app.engine.drainNow();
+    check(web.asked).equals(3);
+  });
+
   secondTry('a server that gives the chat but no tasks for five minutes fails '
       'the send in sight', (app, web) async {
     await app.send(['a1']);
@@ -661,10 +826,19 @@ void main() {
       await Future<void>.delayed(Duration(minutes: minutes));
     }
 
-    await reads((_) => null, 2);
-    await reads((_) => _dropped(), 10);
-    await reads((_) => null, 2);
-    check((await app.ops()).single.status).equals(OutboxStatus.pending);
+    for (final away in [
+      () => _dropped(),
+      () => throw const TailscaleRouteRefused(TailscaleRefusalReason.off),
+    ]) {
+      await reads((_) => null, 2);
+      await reads((_) => away(), 10);
+      await app.db.outboxDao.releaseTailscaleRefused(
+        nowEpochSeconds: _TestClock().nowEpochSeconds(),
+      );
+      await reads((_) => null, 2);
+      check((await app.ops()).single.status).equals(OutboxStatus.pending);
+      await reads((_) => _dropped(), 1);
+    }
     check(web.asked).equals(1);
   });
 
