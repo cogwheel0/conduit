@@ -642,12 +642,13 @@ bool mcpAppScriptRequestAllowed(
   return directMcpAppNetworkRequestAllowed(url, connect);
 }
 
-/// The script an MCP App page starts with: its `postMessage` to the host
-/// reaches Conduit through [bridgeName], with [bridgeToken], and Conduit's
-/// messages arrive as `message` events from the page's parent, which is the
-/// page itself in a web view, through [deliverName]. Navigation, popups and
-/// device access are refused, as in a sandboxed frame. A form's submit still
-/// reaches the app's own handlers, but it loads no page.
+/// The script an MCP App page starts with. The page is its web view's top
+/// document, so the script gives it a stand-in `window.parent`: what the app
+/// posts there reaches Conduit through [bridgeName], with [bridgeToken], and
+/// Conduit's messages arrive as `message` events from that parent, through
+/// [deliverName]. Navigation, popups and device access are refused, as in a
+/// sandboxed frame. A form's submit still reaches the app's own handlers, but
+/// it loads no page.
 @visibleForTesting
 String mcpAppBridgeScript({
   required String bridgeName,
@@ -742,11 +743,20 @@ String mcpAppBridgeScript({
   setInterval(() => {
     if (canvases.length && !document.hidden) reportRects(false);
   }, 250);
-  // The page's parent is the page itself in a web view: what it posts over
-  // the MCP Apps bridge goes to Conduit, and anything else, such as a
+  const isProtocol = (message) =>
+    message && typeof message === 'object' && message.jsonrpc === '2.0';
+  // Apps take a page that is its own parent to have no host. The property
+  // stays replaceable, as a browser's is, so an app may use the name itself.
+  const host = Object.freeze({
+    postMessage: (message) => { if (isProtocol(message)) deliverToHost(message); },
+  });
+  Object.defineProperty(window, 'parent',
+    {value: host, writable: true, enumerable: true, configurable: true});
+  // `window.top` cannot be replaced and is still the page, so MCP Apps
+  // messages posted there go to Conduit too. Anything else, such as a
   // library's own scheduling, stays the page's.
   window.postMessage = (message, ...rest) => {
-    if (message && typeof message === 'object' && message.jsonrpc === '2.0') {
+    if (isProtocol(message)) {
       deliverToHost(message);
     } else {
       nativePostMessage(message, ...rest);
@@ -759,7 +769,10 @@ String mcpAppBridgeScript({
     value: (payload) => {
       let data;
       try { data = JSON.parse(payload); } catch (_) { return; }
-      window.dispatchEvent(new MessageEvent('message', {data, source: window, origin: location.origin}));
+      const event = new MessageEvent('message', {data, origin: location.origin});
+      // The constructor takes only a real window as the source.
+      Object.defineProperty(event, 'source', {value: host});
+      window.dispatchEvent(event);
     },
     writable: false,
     configurable: false,

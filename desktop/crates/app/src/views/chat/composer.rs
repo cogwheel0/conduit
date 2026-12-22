@@ -242,6 +242,8 @@ pub enum PickerAction {
 }
 
 mod picker;
+mod round_button;
+use round_button::RoundButton;
 
 /// The model picker's width.
 pub const PICKER_WIDTH: f32 = 340.;
@@ -262,6 +264,9 @@ pub struct ChatComposer {
     leaving_picker: Option<Picker>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
+    /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
+    /// there is nothing to stop.
+    pub waits: bool,
     /// No network: Send waits.
     pub offline: bool,
     /// What it says beside Send meanwhile
@@ -610,6 +615,7 @@ impl ChatComposer {
             picker: None,
             leaving_picker: None,
             streaming: false,
+            waits: false,
             follow_ups: true,
             offline: false,
             offline_word: None,
@@ -1045,15 +1051,6 @@ impl ChatComposer {
             && !composer.draft_reading()
             && !composer.awaiting_content()
             && (has_text || composer.has_attachments())
-    }
-
-    /// The call button stands where Send would: nothing to send.
-    fn offers_call(&self, cx: &App) -> bool {
-        // Not "not ready": a message waiting on an upload or the connection
-        // keeps its Send.
-        self.call_offer
-            && self.text(cx).trim().is_empty()
-            && !self.composer.read(cx).has_attachments()
     }
 
     /// Hermes on a Desktop Gateway takes a message while it works.
@@ -4670,7 +4667,8 @@ impl Render for ChatComposer {
             frame.radius
         };
 
-        let send: AnyElement = if self.streaming {
+        let button = self.round_button(cx);
+        let send: AnyElement = if button == RoundButton::Stop {
             let stop = SendDisc::new("stop", DiscState::Streaming, l10n.desktop_stop_generating())
                 .shortcut(conduit_components::views::focus::hints(cx).stop)
                 .on_click(Rc::new({
@@ -4767,7 +4765,7 @@ impl Render for ChatComposer {
                 .children(busy_buttons)
                 .child(disc_slot(stop).debug_selector(|| "composer-stop".into()))
                 .into_any_element()
-        } else if self.offers_call(cx) {
+        } else if button == RoundButton::Call {
             // Nothing to send: a voice call, as on the phone.
             let weak = cx.entity().downgrade();
             disc_slot(super::call::call_button(
@@ -5544,6 +5542,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 #[cfg(test)]
 mod tests {
     mod menu_keys;
+    mod waiting_answer;
 
     use std::cell::RefCell;
 
