@@ -1948,7 +1948,7 @@ void main() {
   );
 
   for (final (:after, :sent) in const [
-    (after: Duration(milliseconds: 1500), sent: false),
+    (after: Duration(milliseconds: 3500), sent: false),
     (after: Duration(seconds: 4), sent: true),
   ]) {
     test('barge-in ${sent ? 'sends' : 'ignores'} the reply\'s last sentence '

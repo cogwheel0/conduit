@@ -184,9 +184,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   /// How long the end of a reply still counts as echo once it has played. A
   /// recognizer finalizes an utterance after a pause: iOS 1.2 s after the
-  /// last word, Android after its own end-of-speech silence of up to about
-  /// 2 s, and the result then has to arrive.
-  static const Duration _finishedReplyEchoWindow = Duration(seconds: 3);
+  /// last word, Android after up to 2.5 s (its bridge's `STILL_CAPTION_MS`),
+  /// and the result then has to arrive.
+  static const Duration _finishedReplyEchoWindow = Duration(seconds: 4);
 
   Future<void> _serial = Future<void>.value();
   int _token = 0;

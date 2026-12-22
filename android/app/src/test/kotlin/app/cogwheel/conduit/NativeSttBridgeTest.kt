@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -263,6 +264,70 @@ class NativeSttBridgeTest {
         assertEquals("AUDIO_PRESERVATION_FAILED", events.single { it["type"] == "error" }["code"])
     }
 
+    // A recognizer fed the call's microphone can show captions and never
+    // report the end of the sentence (#1839).
+    @Test
+    @Config(sdk = [33])
+    fun aCallCaptionThatStandsStillEndsTheTurnOnce() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(startCall())
+        val firstRequest = shadow.lastRecognizerIntent
+        shadow.triggerOnPartialResults(recognized("two"))
+        idleFor(2000)
+        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        idleFor(2000)
+        // Saying the same caption again is not more speech.
+        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        assertEquals(emptyList<Any?>(), finals())
+        idleFor(550)
+        assertEquals(listOf("two blue kites"), finals())
+
+        // What the ended request still had to say is not a second turn, nor
+        // the end of the call.
+        shadow.triggerOnResults(recognized("Two blue kites."))
+        shadow.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
+        idleFor(5000)
+        assertEquals(listOf("two blue kites"), finals())
+        assertFalse(events.any { it["type"] == "error" || it["type"] == "done" })
+
+        // The call goes on listening, for a barge-in or the next turn.
+        assertNotSame(firstRequest, shadow.lastRecognizerIntent)
+        shadow.triggerOnPartialResults(recognized("and a red one"))
+        idleFor(2550)
+        assertEquals(listOf("two blue kites", "and a red one"), finals())
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun aCallTurnTheRecognizerEndsItselfIsNotEndedAgain() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(startCall())
+        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        idleFor(2000)
+        shadow.triggerOnResults(recognized("Two blue kites."))
+        idleFor(5000)
+        assertEquals(listOf("Two blue kites."), finals())
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun aCaptionStandingWhenTheCallStopsListeningIsNotSent() {
+        // Mute, Pause and hanging up all stop the recognizer.
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(startCall())
+        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        idleFor(2000)
+        bridge.onMethodCall(MethodCall("stop", null), IgnoreResult())
+        idleFor(5000)
+        assertEquals(emptyList<Any?>(), finals())
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun aDictationCaptionThatStandsStillWaitsForStop() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start("en-US"))
+        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        idleFor(5000)
+        assertEquals(emptyList<Any?>(), finals())
+    }
+
     // Robolectric only tracks audio effects up to Android 10.
     @Test
     @Config(sdk = [29])
@@ -309,6 +374,12 @@ class NativeSttBridgeTest {
         )
     }
 
+    private fun startCall() = start("en-US", inCall = true, accumulateResults = false)
+
+    private fun idleFor(millis: Long) = ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(millis))
+
+    private fun finals() = events.filter { it["type"] == "result" && it["final"] == true }.map { it["text"] }
+
     private fun bridgeLogs() = ShadowLog.getLogsForTag("NativeSttBridge").map { it.msg }
 
     private fun callMicrophoneLogs() =
@@ -319,6 +390,7 @@ class NativeSttBridgeTest {
         support: RecognitionSupport? = null,
         inCall: Boolean = false,
         emitAudio: Boolean = false,
+        accumulateResults: Boolean = true,
     ): SpeechRecognizer {
         val result = IgnoreResult()
         bridge.onMethodCall(MethodCall("start", mapOf(
@@ -326,6 +398,7 @@ class NativeSttBridgeTest {
             "allowOnlineFallback" to false,
             "preserveAudioSession" to inCall,
             "emitAudio" to emitAudio,
+            "accumulateResults" to accumulateResults,
         )), result)
         // Startup briefly crosses Dispatchers.IO before binding the system
         // recognizer. Drain the main looper until that callback returns.
