@@ -219,8 +219,10 @@ final class OpenWebUiAccountChangedException implements Exception {
 /// account changed while it waited for the chat, and leaves the stored copy
 /// alone when the server refuses the rename.
 ///
-/// Returns whether the account renamed in is still the signed-in one. When
-/// it changed during the request, the rename stands and is stored with that
+/// Returns whether the account renamed in is still the signed-in one, by its
+/// auth session: a new route or new proxy cookies rebuild the client within
+/// one, and the rename goes through the client in use once the chat is free.
+/// When the account changed during the request, the rename stands and is stored with that
 /// account's chats, and the caller leaves the new account's alone. [ref] is
 /// read after the request: pass one that outlives the caller's page.
 Future<bool> renameOpenWebUiConversation(
@@ -229,8 +231,10 @@ Future<bool> renameOpenWebUiConversation(
   String title,
 ) async {
   final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw StateError('No Open WebUI account is signed in.');
+  ApiService api() =>
+      _readProvider(ref, apiServiceProvider) ??
+      (throw StateError('No Open WebUI account is signed in.'));
+  api();
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final database = _readProvider(ref, appDatabaseProvider);
   final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
@@ -240,7 +244,6 @@ Future<bool> renameOpenWebUiConversation(
     conversationsProvider.notifier,
   );
   bool current() =>
-      identical(api, _readProvider(ref, apiServiceProvider)) &&
       identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
   // The title is stored where the account keeps its chats, which a switch
   // to another server closes unless it is leased. One already closing is
@@ -259,7 +262,7 @@ Future<bool> renameOpenWebUiConversation(
       rawId,
       () => chatLocks.runExclusive(rawId, () async {
         if (!current()) throw const OpenWebUiAccountChangedException();
-        await api.updateConversation(rawId, title: title);
+        await api().updateConversation(rawId, title: title);
         database?.chatsDao.noteTitleWritten(rawId, title);
         await database?.chatsDao.updateServerGeneratedTitle(
           rawId,
