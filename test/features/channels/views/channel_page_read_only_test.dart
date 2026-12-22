@@ -1,0 +1,239 @@
+import 'dart:async';
+
+import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _me = User(
+  id: 'ash',
+  username: 'ash',
+  email: 'ash@example.test',
+  name: 'Ash',
+  role: 'user',
+);
+
+/// A direct message with Birch, archived or not.
+Map<String, dynamic> _dm({required bool birchArchived}) => {
+  'id': 'dm-1',
+  'name': '',
+  'type': 'dm',
+  'user_id': 'ash',
+  'is_manager': true,
+  'write_access': !birchArchived,
+  'users': [
+    {'id': 'ash', 'name': 'Ash'},
+    {
+      'id': 'birch',
+      'name': 'Birch',
+      if (birchArchived) 'archived_at': 1700000000,
+    },
+  ],
+};
+
+class _Api extends ApiService {
+  _Api(this.channel)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'test-server',
+          name: 'Test Server',
+          url: 'https://example.com',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final Future<Map<String, dynamic>> channel;
+
+  @override
+  Future<Map<String, dynamic>> getChannel(
+    String channelId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) => channel;
+
+  @override
+  Future<Map<String, dynamic>> postChannelMessage(
+    String channelId, {
+    required String content,
+    String? tempId,
+    String? replyToId,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) async => throw StateError('refused');
+
+  @override
+  Future<List<Map<String, dynamic>>> getChannelMessages(
+    String channelId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [
+    {
+      'id': 'm-1',
+      'channel_id': 'dm-1',
+      'user_id': 'birch',
+      'content': 'See you at the tide pools',
+      'user': {'id': 'birch', 'name': 'Birch'},
+    },
+  ];
+}
+
+class _Listed extends ChannelsList {
+  _Listed(this.channels);
+
+  final List<Channel> channels;
+
+  @override
+  Future<List<Channel>> build() async => channels;
+}
+
+Future<void> _pump(
+  WidgetTester tester, {
+  required Future<Map<String, dynamic>> channel,
+  List<Channel> listed = const [],
+}) async {
+  final api = _Api(channel);
+  final container = ProviderContainer(
+    overrides: [
+      apiServiceProvider.overrideWithValue(api),
+      currentUserProvider.overrideWith((ref) async => _me),
+      currentUserProvider2.overrideWithValue(_me),
+      socketServiceProvider.overrideWithValue(null),
+      userPermissionsProvider.overrideWith(
+        (ref) async => const <String, dynamic>{},
+      ),
+      channelsListProvider.overrideWith(() => _Listed(listed)),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const ChannelPage(channelId: 'dm-1'),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 1));
+}
+
+Finder get _notice =>
+    find.byKey(const ValueKey<String>('channel-read-only-notice'));
+
+List<String> _messageActions(WidgetTester tester) => tester
+    .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+    .actions
+    .map((action) => action.label)
+    .toList();
+
+void main() {
+  testWidgets('while the channel loads, its list row says it is read-only', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      channel: Completer<Map<String, dynamic>>().future,
+      listed: [Channel.fromJson(_dm(birchArchived: true))],
+    );
+    await tester.pump();
+
+    expect(_notice, findsOneWidget);
+    expect(find.byType(ModernChatInput), findsNothing);
+  });
+
+  testWidgets('with neither the channel nor its list row, the composer '
+      'takes no input and offers no attachment', (tester) async {
+    await _pump(tester, channel: Completer<Map<String, dynamic>>().future);
+    await tester.pump();
+
+    expect(_notice, findsNothing);
+    final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
+    expect(input.enabled, isFalse);
+    expect(input.overflowButtonBuilder, isNull);
+    // Nothing to reply from either.
+    await tester.pump();
+    expect(_messageActions(tester), isNot(contains('Reply')));
+  });
+
+  testWidgets('a channel that could not be read still takes posts', (
+    tester,
+  ) async {
+    final channel = Completer<Map<String, dynamic>>();
+    await _pump(tester, channel: channel.future);
+    channel.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+
+    expect(_notice, findsNothing);
+    final input = tester.widget<ModernChatInput>(find.byType(ModernChatInput));
+    expect(input.enabled, isTrue);
+    expect(input.overflowButtonBuilder, isNotNull);
+    expect(_messageActions(tester), contains('Reply'));
+  });
+
+  testWidgets('starting and cancelling a reply keeps the draft and focus', (
+    tester,
+  ) async {
+    await _pump(tester, channel: Future.value(_dm(birchArchived: false)));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'Low tide at six');
+    await tester.pump();
+
+    void expectDraft(String when) {
+      final editable = tester.widget<EditableText>(field);
+      expect(editable.controller.text, 'Low tide at six', reason: when);
+      expect(editable.focusNode.hasFocus, isTrue, reason: when);
+    }
+
+    final reply = tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Reply');
+    await reply.onSelected();
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to Birch'), findsOneWidget);
+    expectDraft('after Reply');
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to Birch'), findsNothing);
+    expectDraft('after cancelling it');
+  });
+
+  testWidgets('a read-only direct message offers no Reply', (tester) async {
+    for (final archived in [true, false]) {
+      await _pump(tester, channel: Future.value(_dm(birchArchived: archived)));
+      await tester.pumpAndSettle();
+
+      expect(_notice, archived ? findsOneWidget : findsNothing);
+      expect(_messageActions(tester).contains('Reply'), !archived);
+      expect(
+        tester
+            .widgetList<ModernChatInput>(find.byType(ModernChatInput))
+            .map((input) => input.enabled),
+        archived ? isEmpty : [true],
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+}

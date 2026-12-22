@@ -177,6 +177,7 @@ pub fn sign_in_error(code: &str, l10n: &L10n) -> String {
         "auth.sessionExpired" => l10n.desktop_sign_in_again_body(),
         "auth.signInDisabled" => l10n.open_web_ui_app_sessions_disabled(),
         "auth.pendingApproval" => l10n.sign_in_account_pending_approval(),
+        "auth.accountArchived" => l10n.desktop_sign_in_account_archived(),
         "auth.apiKeyNotSupported" => l10n.api_key_not_supported(),
         "auth.apiKeyNoLongerSupported" => l10n.api_key_no_longer_supported(),
         "auth.tokenTooShort" => l10n.token_too_short(),
@@ -508,6 +509,7 @@ mod tests {
         // The phone's words, never the generic failure, where it has them.
         for code in [
             "auth.pendingApproval",
+            "auth.accountArchived",
             "auth.apiKeyNotSupported",
             "auth.apiKeyNoLongerSupported",
             "auth.tokenTooShort",

@@ -366,12 +366,12 @@ final class ChatListModelTests: XCTestCase {
         ],
         folders: [kites, shared]))
 
-    // While they come: the list's own chats, or a loading row without any.
+    // While they come: the list's own chats (a pinned one too), or a loading row without any.
     XCTAssertEqual(
       ids(model),
       [
-        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed", "folder:s",
-        "loading:s", "header:recent", "chat:stale",
+        "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed", "chat:f/pin",
+        "folder:s", "loading:s", "header:recent", "chat:stale",
       ])
     XCTAssertEqual(host.params(Methods.ChatsFolder.self).map(\.folderId), ["f", "s"])
 
@@ -379,13 +379,13 @@ final class ChatListModelTests: XCTestCase {
     host.release(Methods.ChatsFolder.self)
     await settle()
 
-    // As the Flutter sidebar: the folder's own answer, whatever the list
-    // files elsewhere, while the list's sections stay as they are.
+    // The folder's own answer, less a chat the list files elsewhere (stale
+    // is in Recent), while the list's sections stay as they are.
     XCTAssertEqual(
       ids(model),
       [
         "header:pinned", "chat:pin", "header:folders", "folder:f", "chat:f/listed",
-        "chat:f/deep", "chat:f/stale", "chat:f/pin", "folder:s", "chat:s/theirs",
+        "chat:f/deep", "chat:f/pin", "folder:s", "chat:s/theirs",
         "header:recent", "chat:stale",
       ])
     XCTAssertEqual(line(model, "f/listed")?.chat.answering, true, "drawn as the list has it")

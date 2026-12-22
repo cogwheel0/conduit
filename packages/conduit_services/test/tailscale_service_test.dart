@@ -8,6 +8,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -76,8 +77,19 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
 }
 
 void main() {
+  // The marker keeps what this process last read of each list: a file run
+  // before this one in the same isolate must not decide these tests.
+  setUp(SavedServersAlwaysMarker.debugReset);
+  tearDown(SavedServersAlwaysMarker.debugReset);
+
   test('TailscaleService handles configure, connect, disconnect, and emits changed events', () async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    // No list may hold a server set to Always: none is held back.
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({
+        for (final list in SavedServerList.values)
+          SavedServersAlwaysMarker.keyOf(list): false,
+      }),
+    );
     final runtime = _TestTailscaleRuntime();
     final container = ProviderContainer(
       overrides: [
@@ -337,8 +349,15 @@ void main() {
     late EventBus bus;
     late _TestTailscaleRuntime runtime;
 
-    void start(FakeAsync time) {
-      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    /// [mayHold] is every list's marker; null leaves them absent.
+    void start(FakeAsync time, {bool? mayHold}) {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          if (mayHold != null)
+            for (final list in SavedServerList.values)
+              SavedServersAlwaysMarker.keyOf(list): mayHold,
+        }),
+      );
       saved = Completer<List<ServerConfig>>();
       runtime = _TestTailscaleRuntime();
       final container = ProviderContainer(
@@ -444,9 +463,9 @@ void main() {
     });
 
     test('names a tailnet address through a connected node when a list is '
-        'still loading at the end of the wait', () {
+        'still loading at the end of the wait, its marker saying no', () {
       fakeAsync((time) {
-        start(time);
+        start(time, mayHold: false);
         service.configure(const TailscaleConfigPatchDto(enabled: true));
         time.elapse(Duration.zero);
         runtime.emitStatus(
@@ -477,9 +496,9 @@ void main() {
     });
 
     test('answers from what it knows when they are still loading at the '
-        'end of the wait', () {
+        'end of the wait, their markers saying no', () {
       fakeAsync((time) {
-        start(time);
+        start(time, mayHold: false);
         TailscaleWebViewProxyDto? rule;
         service.webviewProxy(request).then((it) => rule = it);
         time.elapse(const Duration(seconds: 9));
@@ -488,6 +507,99 @@ void main() {
         check(rule).isNotNull().has((it) => it.enabled, 'enabled').isFalse();
       });
     });
+
+    // #1864: held back, the Mac's rule leaves no host out, a draft set to
+    // Direct only included: WebKit's excluded domain names the hosts under
+    // it too, where a server set to Always in the unread list may be.
+    test('held back, no host is left out, a draft set to Direct only '
+        'included', () {
+      fakeAsync((time) {
+        start(time, mayHold: true);
+        final rules = <String, TailscaleWebViewProxyDto>{};
+        for (final (name, target, routing) in [
+          ('direct draft', 'https://direct.internal.lan/', 'never'),
+          ('automatic draft', 'https://auto.internal.lan/', 'auto'),
+          ('no routing', 'https://plain.internal.lan/', null),
+        ]) {
+          service
+              .webviewProxy(
+                TailscaleWebViewProxyRequest(
+                  targetUrl: target,
+                  routing: routing,
+                ),
+              )
+              .then((it) => rules[name] = it);
+        }
+        time.elapse(const Duration(seconds: 11));
+        for (final name in rules.keys) {
+          check(because: name, rules[name]).isNotNull()
+            ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
+            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+        }
+        check(rules).length.equals(3);
+      });
+    });
+
+    // #1864: a list that may hold a server set to Always, unread: no host
+    // is known to go direct, so the rule names none (every host) and
+    // leaves none out.
+    for (final mayHold in [true, null]) {
+      final marker = mayHold == null ? 'absent' : 'yes';
+      test('marker $marker, a list still loading at the end of the wait: '
+          'every host is refused while the node is not ready', () {
+        fakeAsync((time) {
+          start(time, mayHold: mayHold);
+          TailscaleWebViewProxyDto? rule;
+          service.webviewProxy(request).then((it) => rule = it);
+          time.elapse(const Duration(seconds: 11));
+          check(rule).isNotNull()
+            ..has((it) => it.enabled, 'enabled').isTrue()
+            ..has((it) => it.port, 'port').equals(kRefusingLoopbackPort)
+            ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
+            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+        });
+      });
+
+      test('marker $marker, a list that failed: every host goes through a '
+          'connected node', () {
+        fakeAsync((time) {
+          start(time, mayHold: mayHold);
+          service.configure(const TailscaleConfigPatchDto(enabled: true));
+          time.elapse(Duration.zero);
+          runtime.emitStatus(
+            const TailscaleStatus(
+              state: TailscaleConnectionState.connected,
+              backendState: 'Running',
+              proxyPort: 50000,
+              proxyUsername: 'u',
+              proxyPassword: 'p',
+            ),
+          );
+          saved.completeError(StateError('the store is unreadable'));
+          time.elapse(Duration.zero);
+          TailscaleWebViewProxyDto? rule;
+          service.webviewProxy(request).then((it) => rule = it);
+          time.elapse(Duration.zero);
+          check(rule).isNotNull()
+            ..has((it) => it.port, 'port').equals(50000)
+            ..has((it) => it.username, 'username').equals('u')
+            ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
+            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+        });
+      });
+
+      test('marker $marker: a list read with the same servers lets go, told '
+          'as a Tailscale change', () {
+        fakeAsync((time) {
+          start(time, mayHold: mayHold);
+          final told = <String>[];
+          bus.attach('window', (event) => told.add(event.event));
+          saved.complete(const []);
+          time.elapse(Duration.zero);
+          check(told).contains(ConduitEvents.tailscaleChanged);
+        });
+      });
+    }
   });
 }
 

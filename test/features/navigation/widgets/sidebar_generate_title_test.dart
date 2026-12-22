@@ -6,6 +6,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -388,10 +389,12 @@ void main() {
   for (final refused in [false, true]) {
     testWidgets(
       'a rename ${refused ? 'refused' : 'saved'} once its page has closed '
-      '${refused ? 'says so' : 'shows in the chat list'}',
+      '${refused ? 'says so' : 'shows in the chat list, still read'}',
       (tester) async {
         const renamed = 'The shelf question';
-        final server = chat('server');
+        final server = chat(
+          'server',
+        ).copyWith(lastReadAt: DateTime(2026, 1, 1, 10));
         final api = _TitlingApi()
           ..saveFailure = refused ? Exception('refused') : null;
 
@@ -407,6 +410,9 @@ void main() {
         final container = ProviderScope.containerOf(
           tester.element(find.byType(ConduitContextMenu).first),
         );
+        Conversation listed() =>
+            container.read(conversationsProvider).requireValue.single;
+        expect(isConversationUnread(listed()), isFalse);
         // A save of the chat under way holds the rename.
         final saving = Completer<void>();
         final save = container
@@ -436,10 +442,10 @@ void main() {
           await tester.pumpAndSettle();
         } else {
           expect(api.savedTitles.single, (id: 'server', title: renamed));
-          expect(
-            container.read(conversationsProvider).requireValue.single.title,
-            renamed,
-          );
+          expect(listed().title, renamed);
+          // The server keeps the chat's date for a new title.
+          expect(listed().updatedAt, server.updatedAt);
+          expect(isConversationUnread(listed()), isFalse);
         }
         await renaming;
       },

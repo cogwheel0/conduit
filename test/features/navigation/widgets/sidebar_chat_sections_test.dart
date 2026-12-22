@@ -8,16 +8,21 @@ import 'package:material_ui/material_ui.dart';
 
 import 'sidebar_page_test_support.dart';
 
-Conversation _chat(String id, DateTime updatedAt, {bool pinned = false}) =>
-    Conversation(
-      id: id,
-      title: id,
-      createdAt: updatedAt,
-      updatedAt: updatedAt,
-      lastReadAt: updatedAt,
-      pinned: pinned,
-      messages: const [],
-    );
+Conversation _chat(
+  String id,
+  DateTime updatedAt, {
+  bool pinned = false,
+  String? folderId,
+}) => Conversation(
+  id: id,
+  title: id,
+  createdAt: updatedAt,
+  updatedAt: updatedAt,
+  lastReadAt: updatedAt,
+  pinned: pinned,
+  folderId: folderId,
+  messages: const [],
+);
 
 final _noon = DateTime(2026, 11, 8, 12);
 
@@ -233,5 +238,31 @@ void main() {
       find.byKey(const ValueKey<String>('sidebar-collapsed-title')),
       findsNothing,
     );
+  });
+
+  testWidgets('a folder whose only listed chat is pinned still shows its '
+      'other chats', (tester) async {
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [
+          _chat('Kite plans', DateTime.now(), pinned: true, folderId: 'trips'),
+        ],
+        folders: const [
+          Folder(
+            id: 'trips',
+            name: 'Trips',
+            isExpanded: true,
+            conversationIds: ['Kite plans', 'not-on-this-page'],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Under Pinned and in its folder, and the folder's other chat (not on
+    // the loaded page) as its stand-in row.
+    expect(find.text('Kite plans'), findsNWidgets(2));
+    expect(find.text('Chat'), findsOneWidget);
   });
 }

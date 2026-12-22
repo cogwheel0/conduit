@@ -23,8 +23,17 @@ final class TailscaleService {
     _overridesSubscription = _container.listen<List<Object?>>(
       tailscaleServerOverridesSyncProvider,
       (previous, next) {
+        // Held back or let go with the same servers changes the rule too.
+        final heldBack = _container
+            .read(tailscaleRouterProvider)
+            .webViewsHeldBack;
+        final heldBackChanged = heldBack != _heldBack;
+        _heldBack = heldBack;
         if (previous == null || _closed) return;
-        if (const ListEquality<Object?>().equals(previous, next)) return;
+        if (!heldBackChanged &&
+            const ListEquality<Object?>().equals(previous, next)) {
+          return;
+        }
         _events.publish(
           ConduitEvents.tailscaleChanged,
           payload: toDto(_container.read(tailscaleControllerProvider)).toJson(),
@@ -52,6 +61,9 @@ final class TailscaleService {
   ProviderSubscription<TailscaleSnapshot>? _subscription;
   ProviderSubscription<Object?>? _overridesSubscription;
   bool _closed = false;
+
+  /// [TailscaleRouter.webViewsHeldBack] when the saved servers last changed.
+  bool _heldBack = false;
 
   Future<TailscaleSnapshotDto> get() async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();
@@ -141,6 +153,20 @@ final class TailscaleService {
         always.any((host) => TailscaleRouter.webViewDomainNames(domain, host));
     final draftDirect =
         draft == ServerTailscaleRouting.never && !shields(draftHost!);
+    if (router.webViewsHeldBack) {
+      // No match domain is every host, to the node or to a port nothing
+      // listens on (#1864). None is left out, a draft set to Direct only
+      // included: WebKit's excluded domain names the hosts under it too,
+      // where a server set to Always in the unread list may be.
+      final ready =
+          config.enabled && status.isConnected && status.proxyPort > 0;
+      return TailscaleWebViewProxyDto(
+        enabled: true,
+        port: ready ? status.proxyPort : kRefusingLoopbackPort,
+        username: ready ? status.proxyUsername ?? '' : '',
+        password: ready ? status.proxyPassword ?? '' : '',
+      );
+    }
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {
       // What needs the node goes to a loopback port nothing listens on, so
       // the window fails to load it rather than reach it on the ordinary

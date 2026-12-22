@@ -76,6 +76,7 @@ final class OpenWebUiAdminUser {
     required this.lastActiveAt,
     required this.createdAt,
     this.groupIds = const <String>[],
+    this.archived = false,
   });
 
   final String id;
@@ -89,6 +90,10 @@ final class OpenWebUiAdminUser {
   final int lastActiveAt;
   final int createdAt;
   final List<String> groupIds;
+
+  /// Archived (`archived_at` set: Open WebUI 0.14.1 and later). A server
+  /// before 0.14.1 archives no one and sends no such field: false.
+  final bool archived;
 
   /// The row of [json], or null when it has no id.
   static OpenWebUiAdminUser? fromServer(Object? json) {
@@ -106,6 +111,7 @@ final class OpenWebUiAdminUser {
       groupIds: groups is List
           ? List<String>.unmodifiable(groups.whereType<String>())
           : const <String>[],
+      archived: json['archived_at'] != null,
     );
   }
 

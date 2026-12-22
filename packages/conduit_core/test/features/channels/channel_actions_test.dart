@@ -27,6 +27,21 @@ void main() {
       ], c['expected']);
     });
   }
+  Channel channel(Object? json) =>
+      Channel.fromJson({'name': 'Fern', ...json as _Json});
+  for (final c in (file['posting'] as List).cast<_Json>()) {
+    test('posting: ${c['name']}', () {
+      expect(
+        channelAcceptsPosts(
+          c['channelId'] as String,
+          active: c['active'] == null ? null : channel(c['active']),
+          listed: (c['listed'] as List?)?.map(channel).toList(),
+          userId: c['viewer'] as String?,
+        ),
+        c['expected'],
+      );
+    });
+  }
   for (final (i, c) in (file['fields'] as List).cast<_Json>().indexed) {
     test('channel fields $i', () {
       final fields = channelEditFields(

@@ -63,9 +63,10 @@ final class PreferenceKeys {
   /// after a process death or incomplete secure-storage cleanup.
   static const String incompleteLogoutFence = 'incomplete_logout_fence_v1';
 
-  /// Set when a sign-in window's web view store could not be wiped: the
-  /// next auth web view, after a restart too, clears every web view's data
-  /// before it loads anything. Cleared when such a full clear succeeds.
+  /// Set by earlier builds when a sign-in window's web view store could not
+  /// be wiped. Now only read: the phone keeps that debt in a file it syncs
+  /// to disk, and an install with this set still owes one full clear, which
+  /// clears it.
   static const String webViewFullClearOwed = 'webview_full_clear_owed_v1';
 
   /// Set when a user-requested full app-data clear failed part-way. Keeps

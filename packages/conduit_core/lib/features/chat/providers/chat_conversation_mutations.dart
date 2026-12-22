@@ -828,20 +828,15 @@ Future<void> renameDirectLocalConversation(
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawId = identity.rawId;
   final selectionId = _directLocalSelectionId(identity);
-  final now = DateTime.now();
   final locks = _readProvider(ref, chatLocksProvider);
   final db = _readProvider(ref, directLocalDatabaseProvider);
   await locks.runExclusive(
     rawId,
-    () => db.chatsDao.updateLocalOnlyEnvelope(
-      rawId,
-      title: Value(title),
-      updatedAt: Value(now.millisecondsSinceEpoch ~/ 1000),
-    ),
+    () => db.chatsDao.updateLocalOnlyEnvelope(rawId, title: Value(title)),
   );
   _readProvider(ref, conversationsProvider.notifier).updateConversation(
     selectionId,
-    (conversation) => conversation.copyWith(title: title, updatedAt: now),
+    (conversation) => conversation.copyWith(title: title),
     alreadyStored: true,
   );
   final active = _readProvider(ref, activeConversationProvider);
@@ -849,7 +844,7 @@ Future<void> renameDirectLocalConversation(
     _readProvider(
       ref,
       activeConversationProvider.notifier,
-    ).set(active!.copyWith(title: title, updatedAt: now));
+    ).set(active!.copyWith(title: title));
   }
 }
 
@@ -1017,16 +1012,11 @@ Future<void> pinConversation(
     final db = _readProvider(ref, directLocalDatabaseProvider);
     await locks.runExclusive(
       rawId,
-      () => db.chatsDao.updateLocalOnlyEnvelope(
-        rawId,
-        pinned: Value(pinned),
-        updatedAt: Value(DateTime.now().millisecondsSinceEpoch ~/ 1000),
-      ),
+      () => db.chatsDao.updateLocalOnlyEnvelope(rawId, pinned: Value(pinned)),
     );
     _readProvider(ref, conversationsProvider.notifier).updateConversation(
       conversationId,
-      (conversation) =>
-          conversation.copyWith(pinned: pinned, updatedAt: DateTime.now()),
+      (conversation) => conversation.copyWith(pinned: pinned),
       alreadyStored: true,
     );
     final active = _readProvider(ref, activeConversationProvider);
@@ -1065,8 +1055,7 @@ Future<void> pinConversation(
       conversationsProvider.notifier,
     ).updateConversationFromRemote(
       conversationId,
-      (conversation) =>
-          conversation.copyWith(pinned: pinned, updatedAt: DateTime.now()),
+      (conversation) => conversation.copyWith(pinned: pinned),
     );
 
     // Refresh conversations list to reflect the change
@@ -1270,16 +1259,12 @@ Future<void> archiveConversation(
     final db = _readProvider(ref, directLocalDatabaseProvider);
     await locks.runExclusive(
       rawId,
-      () => db.chatsDao.updateLocalOnlyEnvelope(
-        rawId,
-        archived: Value(archived),
-        updatedAt: Value(DateTime.now().millisecondsSinceEpoch ~/ 1000),
-      ),
+      () =>
+          db.chatsDao.updateLocalOnlyEnvelope(rawId, archived: Value(archived)),
     );
     _readProvider(ref, conversationsProvider.notifier).updateConversation(
       conversationId,
-      (conversation) =>
-          conversation.copyWith(archived: archived, updatedAt: DateTime.now()),
+      (conversation) => conversation.copyWith(archived: archived),
       alreadyStored: true,
     );
     if (_activeConversationMatchesSelection(
@@ -1315,8 +1300,7 @@ Future<void> archiveConversation(
       conversationsProvider.notifier,
     ).updateConversationFromRemote(
       conversationId,
-      (conversation) =>
-          conversation.copyWith(archived: archived, updatedAt: DateTime.now()),
+      (conversation) => conversation.copyWith(archived: archived),
     );
 
     // Refresh conversations list to reflect the change
@@ -1346,8 +1330,7 @@ Future<String?> shareConversation(dynamic ref, String conversationId) async {
       conversationsProvider.notifier,
     ).updateConversationFromRemote(
       conversationId,
-      (Conversation conversation) =>
-          conversation.copyWith(shareId: shareId, updatedAt: DateTime.now()),
+      (Conversation conversation) => conversation.copyWith(shareId: shareId),
     );
 
     // Refresh conversations list to reflect the change
@@ -1387,8 +1370,7 @@ Future<void> deleteSharedConversation(
       conversationsProvider.notifier,
     ).updateConversationFromRemote(
       conversationId,
-      (Conversation conversation) =>
-          conversation.copyWith(shareId: null, updatedAt: DateTime.now()),
+      (Conversation conversation) => conversation.copyWith(shareId: null),
     );
 
     refreshConversationsCache(ref);

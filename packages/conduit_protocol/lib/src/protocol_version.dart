@@ -11,7 +11,7 @@
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-const String kConduitProtocolVersion = 'wire-d6e1745e73cd';
+const String kConduitProtocolVersion = 'wire-248b1dcb993f';
 
 /// The WebSocket subprotocol token that identifies a Conduit RPC client.
 ///

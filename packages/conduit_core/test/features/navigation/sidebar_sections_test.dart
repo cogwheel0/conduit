@@ -47,6 +47,48 @@ void main() {
     check(sections.folders.map((node) => node.folder.id)).deepEquals(['f1']);
   });
 
+  group('folder rows', () {
+    final rows = jsonDecode(
+      File('test/fixtures/sidebar_folder_rows.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+
+    for (final raw in rows['cases'] as List<dynamic>) {
+      final testCase = raw as Map<String, dynamic>;
+      test(testCase['name'] as String, () {
+        final listed = [
+          for (final chat in testCase['listed'] as List<dynamic>)
+            _rowChat(chat as Map<String, dynamic>),
+        ];
+        final folderId = testCase['folderId'] as String;
+        final answered = testCase['answered'] as List<dynamic>?;
+        final got = sidebarFolderRows(
+          folderId: folderId,
+          filed: [
+            for (final chat in listed)
+              if (chat.folderId == folderId && !chat.archived) chat,
+          ],
+          answered: answered == null
+              ? null
+              : [
+                  for (final chat in answered)
+                    _rowChat(chat as Map<String, dynamic>),
+                ],
+          listed: {for (final chat in listed) chat.id: chat},
+          folderChatIds: testCase['search'] == true
+              ? const []
+              : [
+                  for (final id in testCase['folderChatIds'] as List? ?? [])
+                    id as String,
+                ],
+          standIn: (id) => _rowChat({'id': 'stand-in:$id'}),
+        );
+
+        check([for (final chat in got) chat.id])
+            .deepEquals(testCase['expected'] as List<dynamic>);
+      });
+    }
+  });
+
   group('date sections', () {
     final dated = jsonDecode(
       File('test/fixtures/sidebar_date_sections.json').readAsStringSync(),
@@ -120,3 +162,13 @@ Map<String, Object?> _describeNode(SidebarFolderNode node) => {
   'chats': [for (final chat in node.chats) chat.id],
   'children': [for (final child in node.children) _describeNode(child)],
 };
+
+Conversation _rowChat(Map<String, dynamic> json) => Conversation(
+  id: json['id'] as String,
+  title: json['id'] as String,
+  createdAt: DateTime(2026),
+  updatedAt: DateTime(2026),
+  pinned: json['pinned'] as bool? ?? false,
+  archived: json['archived'] as bool? ?? false,
+  folderId: json['folderId'] as String?,
+);

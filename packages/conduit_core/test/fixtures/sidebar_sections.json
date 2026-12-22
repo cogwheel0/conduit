@@ -48,15 +48,41 @@
       "foldersEnabled": true,
       "chats": [
         { "id": "c1", "title": "Star chart", "pinned": true, "archived": true },
-        { "id": "c2", "title": "Pinned in a folder", "pinned": true, "folderId": "f1" },
         { "id": "c3", "title": "Archived in a folder", "archived": true, "folderId": "f1" }
       ],
       "folders": [{ "id": "f1", "name": "Sky" }],
       "expected": {
-        "pinned": ["c1", "c2"],
+        "pinned": ["c1"],
         "folders": [{ "id": "f1", "chats": [], "children": [] }],
         "recent": [],
         "archived": ["c3"]
+      }
+    },
+    {
+      "name": "a pinned chat in a folder shows under Pinned and in its folder",
+      "foldersEnabled": true,
+      "chats": [
+        { "id": "c1", "title": "Rope ladder", "folderId": "f1" },
+        { "id": "c2", "title": "Pinned plan", "pinned": true, "folderId": "f1" },
+        { "id": "c3", "title": "Pinned sketch", "pinned": true, "folderId": "f2" },
+        { "id": "c4", "title": "Pinned in a lost folder", "pinned": true, "folderId": "gone" },
+        { "id": "c5", "title": "Pinned and archived", "pinned": true, "archived": true, "folderId": "f1" }
+      ],
+      "folders": [
+        { "id": "f1", "name": "Treehouse" },
+        { "id": "f2", "name": "Attic", "parentId": "f1" }
+      ],
+      "expected": {
+        "pinned": ["c2", "c3", "c4", "c5"],
+        "folders": [
+          {
+            "id": "f1",
+            "chats": ["c1", "c2"],
+            "children": [{ "id": "f2", "chats": ["c3"], "children": [] }]
+          }
+        ],
+        "recent": [],
+        "archived": []
       }
     },
     {

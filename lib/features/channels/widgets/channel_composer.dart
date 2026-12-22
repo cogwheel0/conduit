@@ -1,0 +1,184 @@
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+
+import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/conduit_components.dart';
+import '../../chat/providers/composer_draft_provider.dart';
+import '../../chat/widgets/modern_chat_input.dart';
+
+/// [channelAcceptsPosts] for channel [channelId], read with [read]
+/// (`ref.watch` in a build, `ref.read` in a callback).
+bool? channelAcceptsPostsHere(
+  T Function<T>(ProviderListenable<T>) read,
+  String channelId,
+) => channelAcceptsPosts(
+  channelId,
+  active: read(activeChannelProvider),
+  listed: read(channelsListProvider).value,
+  userId: read(currentUserProvider2)?.id,
+);
+
+/// The open channel's composer, or the "Read-only" notice in its place on a
+/// direct message whose other members are all archived
+/// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
+/// has come, the composer takes no input and offers no attachment, unless
+/// the channel could not be read ([lookupFailed]): only a member known to
+/// be archived takes posting away.
+class ChannelComposer extends ConsumerWidget {
+  const ChannelComposer({
+    super.key,
+    required this.channelId,
+    required this.onSendMessage,
+    required this.placeholder,
+    required this.overflowButtonBuilder,
+    this.lookupFailed = false,
+    this.replyTo,
+    this.onClearReply,
+  });
+
+  final String channelId;
+  final void Function(String) onSendMessage;
+  final String placeholder;
+  final Widget Function(double size) overflowButtonBuilder;
+  final bool lookupFailed;
+
+  /// The message a post would reply to: its banner shows only while the
+  /// channel takes posts.
+  final ChannelMessage? replyTo;
+  final VoidCallback? onClearReply;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accepts = channelAcceptsPostsHere(ref.watch, channelId);
+    if (accepts == false) return const _ReadOnlyNotice();
+    final enabled = accepts ?? lookupFailed;
+    final input = RepaintBoundary(
+      child: ProviderScope(
+        overrides: [
+          composerDraftContextProvider.overrideWithValue(
+            ephemeralComposerDraftContext(
+              scope: 'channel',
+              chatId: channelId,
+              session: (
+                ref.watch(apiServiceProvider),
+                ref.watch(openWebUiAuthSessionEpochProvider),
+              ),
+            ),
+          ),
+        ],
+        child: ModernChatInput(
+          onSendMessage: onSendMessage,
+          placeholder: placeholder,
+          // The input's own button honours `enabled`; this one would not.
+          overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
+          bottomPadding: 0,
+          enabled: enabled,
+        ),
+      ),
+    );
+    final reply = replyTo;
+    // One shape whatever the banner does: the input keeps its place, and so
+    // its draft and focus.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (reply != null && enabled)
+          _ReplyBanner(reply, onClear: onClearReply)
+        else
+          const SizedBox.shrink(),
+        input,
+      ],
+    );
+  }
+}
+
+class _ReplyBanner extends StatelessWidget {
+  const _ReplyBanner(this.message, {this.onClear});
+
+  final ChannelMessage message;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm,
+      ),
+      color: theme.surfaceContainer,
+      child: Row(
+        children: [
+          Icon(Icons.reply, size: 16, color: theme.textSecondary),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context)!.replyingToUser(message.userName),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ConduitIconButton(
+            icon: Icons.close,
+            iconColor: theme.textSecondary,
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: onClear,
+            isCompact: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReadOnlyNotice extends StatelessWidget {
+  const _ReadOnlyNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return Container(
+      key: const ValueKey<String>('channel-read-only-notice'),
+      margin: const EdgeInsets.symmetric(horizontal: Spacing.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: theme.surfaceContainer,
+        borderRadius: BorderRadius.circular(AppBorderRadius.card),
+        border: Border.all(color: theme.cardBorder, width: BorderWidth.thin),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            context.usesCupertinoChrome
+                ? CupertinoIcons.eye
+                : Icons.visibility_outlined,
+            size: IconSize.sm,
+            color: theme.iconSecondary,
+          ),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context)!.readOnly,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
