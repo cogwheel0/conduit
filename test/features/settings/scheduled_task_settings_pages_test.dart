@@ -800,6 +800,36 @@ void main() {
       expect(session.closed, [_pageA]);
     });
 
+    for (final reopened in ['before', 'after']) {
+      testWidgets('a page left during its delete, and opened again $reopened '
+          'the answer, stays and says the task is gone', (tester) async {
+        final session = await pumpAutomations(tester);
+        await session.open(_pageA);
+        await session.open(_ownA);
+        final hold = session.wire.hold(
+          'DELETE',
+          '/api/v1/automations/a/delete',
+        );
+        final change = session.module.handleChange(
+          _rowOf(_ownA, 'delete'),
+          true,
+          _l10n,
+        );
+        await reach(tester, hold);
+        await session.leave(_ownA);
+
+        if (reopened == 'before') await session.open(_ownA);
+        hold.release();
+        await session.settle(change);
+        if (reopened == 'after') await session.open(_ownA);
+
+        expect(session.closed, isEmpty);
+        for (final page in [_pageA, _ownA]) {
+          expect(session.titles(page), [_l10n.scheduledTasksNotFound]);
+        }
+      });
+    }
+
     testWidgets("Delete closes only the page it was tapped on: the task's "
         "other page says it is gone, and another task's edit between them "
         'stays', (tester) async {

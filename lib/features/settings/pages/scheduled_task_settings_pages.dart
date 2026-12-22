@@ -339,8 +339,9 @@ final class _TaskView {
   /// and asks nothing more of the server.
   bool deleted = false;
 
-  /// The page it was deleted from, while it closes: drawn no more.
-  String? closingKey;
+  /// The page Delete was tapped on, until it is left: it closes once the
+  /// task is [deleted], drawn no more. Opened again, it is a page like any.
+  String? deletingKey;
   ScheduledTaskRunPhase runPhase = ScheduledTaskRunPhase.idle;
 
   /// Why a request from this page was refused.
@@ -1599,7 +1600,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   void _dropTask(String key) {
     final view = _tasks.remove(key);
     if (view == null) return;
-    if (view.closingKey == key) view.closingKey = null;
+    if (view.deletingKey == key) view.deletingKey = null;
     if (!_tasks.containsValue(view)) view.stopPolling();
   }
 
@@ -1640,7 +1641,8 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
 
   Future<void> _applyTask(AppLocalizations l10n, _TaskView view) async {
     for (final key in _keysOf(view)) {
-      if (!identical(_tasks[key], view) || key == view.closingKey) continue;
+      if (!identical(_tasks[key], view)) continue;
+      if (view.deleted && key == view.deletingKey) continue;
       final pageId = '$scheduledTaskPagePrefix$key';
       final refused = view.refused || _forAnotherAccount(key);
       // Why the pages are closed to the account in use is not told on a page
@@ -1916,6 +1918,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     if (view.task == null || view.deleting) return;
     view
       ..deleting = true
+      ..deletingKey = key
       ..error = null;
     await _redrawTask(view);
     try {
@@ -1925,9 +1928,10 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       view
         ..stopPolling()
         ..deleted = true
-        ..task = null
-        ..closingKey = key;
-      await _surface.closeDetail('$scheduledTaskPagePrefix$key');
+        ..task = null;
+      if (view.deletingKey == key) {
+        await _surface.closeDetail('$scheduledTaskPagePrefix$key');
+      }
     } catch (error) {
       if (!_tasks.containsValue(view)) return;
       view.error = scheduledTaskErrorText(
