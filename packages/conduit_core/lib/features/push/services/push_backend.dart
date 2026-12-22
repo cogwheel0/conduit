@@ -144,8 +144,8 @@ final class PushProbe {
   final bool pluginUpdatable;
 
   /// The command that updates a Hermes plugin that works but is strictly
-  /// older than [bundledVersion], where this app can't update it itself (the
-  /// gateway API, or a profile other than the dashboard's own).
+  /// older than [bundledVersion] and reached through the gateway API, where
+  /// this app can't update it itself.
   final String? hermesUpdateCommand;
 
   bool get isReady => outcome == PushProbeOutcome.ready;

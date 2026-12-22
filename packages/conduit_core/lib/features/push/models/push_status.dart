@@ -305,6 +305,7 @@ final class PushTargetState {
     bool versionsExactly = false,
     String? bundledVersion,
     String? hermesUpdateCommand,
+    bool clearHermesUpdateCommand = false,
     List<String>? events,
   }) => PushTargetState(
     target: target ?? this.target,
@@ -333,7 +334,7 @@ final class PushTargetState {
         ? installedPluginVersion
         : installedPluginVersion ?? this.installedPluginVersion,
     bundledVersion: bundledVersion ?? this.bundledVersion,
-    hermesUpdateCommand: versionsExactly
+    hermesUpdateCommand: versionsExactly || clearHermesUpdateCommand
         ? hermesUpdateCommand
         : hermesUpdateCommand ?? this.hermesUpdateCommand,
     events: events ?? this.events,

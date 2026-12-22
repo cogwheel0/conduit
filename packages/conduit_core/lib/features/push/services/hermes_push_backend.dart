@@ -617,8 +617,10 @@ final class HermesDashboardPushBackend extends HermesPushBackend
     }
   }
 
-  /// [_hubRow] for a probe: null when it can't be read in time.
+  /// [_hubRow] for a probe: null when it can't be read in time, or for a
+  /// profile that isn't the dashboard's own, whose copy it doesn't run.
   Future<Map<String, Object?>?> _rowIfRead() async {
+    if (!isDefaultHermesProfile(profile)) return null;
     try {
       return await _hubRow().timeout(HermesPushBackend.versionReadDeadline);
     } on Object {
@@ -653,24 +655,9 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         // it is the one this app talks to; an update replaces the copy on
         // disk, which the hub reads.
         final (row, hermes) = await (_rowIfRead(), _hermesVersion()).wait;
-        final onDisk = row?['version']?.toString();
-        final enabled = row?['runtime_status'] == 'enabled';
-        if (!isDefaultHermesProfile(profile)) {
-          // The row is this profile's own copy, which sends its pushes and
-          // which the dashboard neither runs nor can replace.
-          return PushProbe.ready(
-            pluginVersion: loaded,
-            serverVersion: hermes,
-            bundledVersion: kConduitHermesPluginVersion,
-            hermesUpdateCommand:
-                enabled && pushPluginOlder(onDisk, kConduitHermesPluginVersion)
-                ? hermesPluginUpdateCommand(profile: profile, ref: _pluginRef)
-                : null,
-          );
-        }
         // A copy removed or switched off is none a restart would load.
-        final gone = row != null && !enabled;
-        final installed = gone ? loaded : onDisk;
+        final gone = row != null && row['runtime_status'] != 'enabled';
+        final installed = gone ? loaded : row?['version']?.toString();
         return PushProbe.ready(
           pluginVersion: loaded,
           installedPluginVersion: installed,

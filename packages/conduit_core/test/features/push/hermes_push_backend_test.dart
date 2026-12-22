@@ -581,40 +581,6 @@ void main() {
       check((await other.probe()).pluginUpdatable).isFalse();
     });
 
-    // The dashboard runs its own profile's copy; the profile's gateway sends
-    // with the one on that profile's disk.
-    test("another profile's update is a command, by that profile's copy",
-        () async {
-      final other = HermesDashboardPushBackend(
-        client: dashboard,
-        profile: 'work',
-        pluginRef: _pin,
-      );
-      for (final (name, row, older) in [
-        ('older', _row('1.0.0'), true),
-        ('as new', _row('1.2.0'), false),
-        ('off', {..._row('1.0.0'), 'runtime_status': 'disabled'}, false),
-        ('not there', null, false),
-      ]) {
-        dashboard.hubRow = row;
-        final probe = await other.probe();
-        check(because: name, probe.hermesUpdateCommand).equals(
-          older
-              ? "hermes -p 'work' plugins install"
-                    ' cogwheel0/conduit-hermes-push --force --ref $_pin --enable'
-              : null,
-        );
-        check(probe.pluginVersion).equals('1.0.0');
-        check(probe.installedPluginVersion).isNull();
-      }
-      check(dashboard.calls)
-          .contains('GET /api/dashboard/plugins/hub?profile=work');
-
-      // The app updates the dashboard's own.
-      dashboard.hubRow = _row('1.0.0');
-      check((await backend.probe()).hermesUpdateCommand).isNull();
-    });
-
     group('an automatic update', () {
       setUp(() {
         dashboard
