@@ -2693,7 +2693,12 @@ void main() {
       check(pending()).isEmpty();
     });
 
-    test('with none listed, each pull of the chat list asks again', () async {
+    test('with none listed, each pull of the chat list asks again; each '
+        'list read is told, no failed ask', () async {
+      final reads = <Set<String>>[];
+      container.read(libreChatServerAnsweringReadsProvider).stream.listen(
+        reads.add,
+      );
       poll();
       await asked(1);
       await pumpEventQueue();
@@ -2703,6 +2708,10 @@ void main() {
       await pullList();
       await shows('conv-elsewhere');
       check(asks).equals(2);
+      askFails = true;
+      await nextAsk();
+      await pumpEventQueue();
+      check(reads).deepEquals([<String>{}, {'conv-elsewhere'}]);
     });
 
     test('a pull while an ask is out asks again once it lands', () async {

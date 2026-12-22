@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:conduit_core/services/settings_service.dart';
@@ -11,6 +12,12 @@ import 'package:conduit_core/features/notifications/services/notification_previe
 
 export 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show NotificationSurface;
+
+/// A waiting prompt's alert the system still lists: what [cancel] takes it
+/// back by, and its thread (`notificationThreadOf`).
+///
+/// [cancel]: NotificationDeliveryPort.cancel
+typedef PostedWaitingAlert = ({int id, String tag, String thread});
 
 abstract interface class NotificationDeliveryPort {
   int nextNotificationId();
@@ -26,6 +33,10 @@ abstract interface class NotificationDeliveryPort {
   /// Removes the notification [show] posted under [id] for [tag], its
   /// dedup key: Android tells a posted notification by both.
   Future<void> cancel(int id, {required String tag});
+
+  /// The waiting alerts this app posted that the system still lists, an
+  /// earlier run's included; no pushes.
+  Future<List<PostedWaitingAlert>> postedWaitingAlerts();
 }
 
 abstract interface class NotificationSoundPort {
@@ -181,6 +192,13 @@ class NotificationRouter {
   final Map<String, int> _waitingPushRouting = <String, int>{};
   final Map<String, int> _waitingAlertRouting = <String, int>{};
 
+  /// Those held back by one still routing, by `<scope>|<group>`: they go
+  /// again if it shows nothing, once the app is in front ([appInFront]), and
+  /// are dropped once it shows, their prompt settles, or their scope is
+  /// signed out of.
+  final Map<String, List<({AppNotification notification, bool claimed})>>
+  _waitingHeld = {};
+
   /// Prompts settled so far in each chat: one that settles while a waiting
   /// notification there routes (or is being shown) leaves that one no hold.
   final Map<String, int> _waitingSettles = <String, int>{};
@@ -223,11 +241,59 @@ class NotificationRouter {
     }
   }
 
+  /// Holds [notification] back until the chat's other one, still routing,
+  /// shows or doesn't. Held back by one that already showed, it is dropped.
+  void _holdWaiting(AppNotification notification, bool pushed, bool claimed) {
+    final group = _waitingGroupKey(notification)!;
+    final other = pushed ? _waitingAlertRouting : _waitingPushRouting;
+    if (!other.containsKey(group)) return;
+    (_waitingHeld[group] ??= []).add((
+      notification: notification,
+      claimed: claimed,
+    ));
+  }
+
+  /// Routes what chat [group]'s last one to route held back, unless the app
+  /// is not in front: with system notifications off it would be lost there.
+  void _routeHeld(String group) {
+    if (_waitingPushRouting.containsKey(group) ||
+        _waitingAlertRouting.containsKey(group) ||
+        !_isAppForeground()) {
+      return;
+    }
+    for (final held in _waitingHeld.remove(group) ?? const []) {
+      _seen.remove(held.notification.dedupKey);
+      unawaited(
+        route(held.notification, alreadyClaimed: held.claimed).then<void>(
+          (_) {},
+          onError: (Object error) => DebugLogger.warning(
+            'held-waiting-alert-failed',
+            scope: 'notifications/router',
+            data: <String, Object?>{'errorType': error.runtimeType.toString()},
+          ),
+        ),
+      );
+    }
+  }
+
+  /// The app came to the front: what was held back and had nowhere to show
+  /// goes now.
+  void appInFront() => _waitingHeld.keys.toList().forEach(_routeHeld);
+
+  void _dropHeld(
+    bool Function(String group, AppNotification notification, bool claimed) drop,
+  ) => _waitingHeld.removeWhere((group, all) {
+    all.removeWhere((held) => drop(group, held.notification, held.claimed));
+    return all.isEmpty;
+  });
+
   /// A waiting prompt in chat [group] of [scope] settled: a push shown for
-  /// the chat no longer holds back the app's alert for another prompt.
+  /// the chat no longer holds back the app's alert for another prompt, and
+  /// one held back was most likely for this prompt.
   void waitingSettled(String scope, String group) {
     final key = '$scope|$group';
     _waitingPushShown.remove(key);
+    _dropHeld((group, _, claimed) => group == key && claimed);
     _waitingSettles.update(key, (count) => count + 1, ifAbsent: () => 1);
   }
 
@@ -242,6 +308,7 @@ class NotificationRouter {
   /// left to go by itself. A reply's notification in the same chat stays.
   Future<void> withdrawWaiting(String dedupKey) async {
     _waitingAlertShown.removeWhere((_, shown) => shown == dedupKey);
+    _dropHeld((_, notification, _) => notification.dedupKey == dedupKey);
     if (_waitingPosted.containsKey(dedupKey)) {
       _waitingToCancel.add(dedupKey);
     } else {
@@ -272,6 +339,32 @@ class NotificationRouter {
     }
   }
 
+  /// Takes back the waiting alerts an earlier run of the app left in chats
+  /// of [scope] that no longer wait ([settled], by notification group). That
+  /// run's record of them ended with it. One that fails is tried again with
+  /// the next call.
+  Future<void> withdrawLeftWaiting(
+    String scope,
+    bool Function(String group) settled,
+  ) async {
+    try {
+      for (final alert in await _localNotifications.postedWaitingAlerts()) {
+        if (!alert.thread.startsWith('$scope|') ||
+            _waitingPosted.containsValue(alert.id) ||
+            !settled(alert.thread.substring(scope.length + 1))) {
+          continue;
+        }
+        await _localNotifications.cancel(alert.id, tag: alert.tag);
+      }
+    } catch (error) {
+      DebugLogger.warning(
+        'left-waiting-alerts-failed',
+        scope: 'notifications/router',
+        data: <String, Object?>{'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   /// Sign-outs so far, of everything and by scope.
   int _allSignOuts = 0;
   final Map<String, int> _scopeSignOuts = <String, int>{};
@@ -280,6 +373,7 @@ class NotificationRouter {
   /// notification for it still being routed (waiting on its sound or its
   /// claim) then shows nothing.
   void signedOut(String? scope) {
+    _dropHeld((_, held, _) => scope == null || held.scope == scope);
     if (scope == null) {
       _allSignOuts++;
     } else {
@@ -358,8 +452,11 @@ class NotificationRouter {
     // and a Hermes reply already shown for the same session.
     final pushed = alreadyClaimed || notification.sharesPushDedupKey;
     if (!_markFresh(notification.dedupKey) ||
-        _hermesGroupShownRecently(notification) ||
-        (foreground && _waitingShownByOther(notification, pushed))) {
+        _hermesGroupShownRecently(notification)) {
+      return NotificationSurface.suppressed;
+    }
+    if (foreground && _waitingShownByOther(notification, pushed)) {
+      _holdWaiting(notification, pushed, alreadyClaimed);
       return NotificationSurface.suppressed;
     }
 
@@ -405,6 +502,12 @@ class NotificationRouter {
     final settles = _waitingSettles[waiting] ?? 0;
     bool holds() =>
         waiting != null && (_waitingSettles[waiting] ?? 0) == settles;
+    void shown() {
+      if (!holds()) return;
+      _recordWaitingShown(waiting!, notification, pushed);
+      _waitingHeld.remove(waiting);
+    }
+
     try {
       // 6. Side effects for everything that passed gating. A muted channel
       // still counts the message as unread.
@@ -440,7 +543,7 @@ class NotificationRouter {
       );
       if (surface == NotificationSurface.banner) {
         _showInAppBanner(notification);
-        if (holds()) _recordWaitingShown(waiting!, notification, pushed);
+        shown();
       } else if (surface == NotificationSurface.system) {
         // Another source (a push) may already have shown this event.
         final id = _localNotifications.nextNotificationId();
@@ -460,14 +563,15 @@ class NotificationRouter {
           id: id,
         );
         // One the platform refused stands in for nothing.
-        if (posted && holds()) {
-          _recordWaitingShown(waiting!, notification, pushed);
-        }
+        if (posted) shown();
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
       }
       return surface;
     } finally {
-      if (waiting != null) _routingWaiting(waiting, pushed, -1);
+      if (waiting != null) {
+        _routingWaiting(waiting, pushed, -1);
+        _routeHeld(waiting);
+      }
     }
   }
 

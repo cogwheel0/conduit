@@ -224,6 +224,7 @@ class LocalNotificationService
   }) async {
     if (!Platform.isAndroid && !Platform.isIOS) return false;
     if (!_initialized) await initialize();
+    if (Platform.isAndroid && await _androidBlocksMessages()) return false;
 
     final l10n = currentAppLocalizations();
     final title = notificationDisplayTitle(notification, l10n);
@@ -269,6 +270,65 @@ class LocalNotificationService
       return false;
     }
   }
+
+  /// Android drops a post in a channel the person blocked, or with the app's
+  /// notifications off, without an error.
+  Future<bool> _androidBlocksMessages() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    try {
+      return messagesBlocked(
+        enabled: await android?.areNotificationsEnabled(),
+        channels: await android?.getNotificationChannels(),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether Android shows none of this app's message notifications: they
+  /// are off ([enabled]), or their channel among [channels] is.
+  @visibleForTesting
+  static bool messagesBlocked({
+    required bool? enabled,
+    required List<AndroidNotificationChannel>? channels,
+  }) =>
+      enabled == false ||
+      (channels ?? const []).any(
+        (channel) =>
+            channel.id == _channelId && channel.importance == Importance.none,
+      );
+
+  @override
+  Future<List<PostedWaitingAlert>> postedWaitingAlerts() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return const [];
+    if (!_initialized) await initialize();
+    return waitingAlertsIn(await _plugin.getActiveNotifications());
+  }
+
+  /// The app's own waiting alerts among the posted [active] notifications:
+  /// by payload, or on Android, which lists none, by the tag [show] posts
+  /// with. A push has neither.
+  @visibleForTesting
+  static List<PostedWaitingAlert> waitingAlertsIn(
+    List<ActiveNotification> active,
+  ) => [
+    for (final posted in active)
+      if (posted.id case final id?)
+        if (NotificationTap.tryDecode(posted.payload) case NotificationTap(
+          kind: NotificationKind.chatWaiting,
+          :final scope?,
+          :final group?,
+        ))
+          (id: id, tag: posted.tag ?? '', thread: '$scope|$group')
+        else if ((posted.tag, posted.groupKey) case (
+          final tag?,
+          final thread?,
+        ) when tag.contains('|waiting:local:'))
+          (id: id, tag: tag, thread: thread),
+  ];
 
   /// Whether calendar reminders can fire on the minute, as last checked by
   /// [canScheduleExactReminders]: on Android only with the "Alarms &
