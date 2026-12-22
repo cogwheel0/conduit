@@ -62,6 +62,10 @@ pub fn is_injected_alt(window: &Window, keystroke: &Keystroke, cx: &mut App) -> 
         }
         !settled && o.at.elapsed() < INJECTED_ALT_WITHIN
     });
+    // It pays only once: what is still owed counts from after it.
+    for o in owed.iter_mut().filter(|o| o.window == handle) {
+        o.dropped = o.dropped.max(paid);
+    }
     if keystroke.key == "alt" && keystroke.modifiers == Modifiers::default() {
         let oldest = owed.iter().position(|o| o.window == handle);
         oldest.map(|i| owed.remove(i)).is_some()

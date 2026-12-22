@@ -402,7 +402,12 @@ fn a_key_after_an_activation_makes_the_next_alt_the_users(cx: &mut TestAppContex
 fn an_injected_alt_dropped_in_the_switch_is_no_longer_owed(cx: &mut TestAppContext) {
     let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
     let (alt, none) = (Modifiers::alt(), Modifiers::none());
-    for (dropped, activations) in [("across it", 1), ("before it", 1), ("before it", 2)] {
+    for (dropped, activations) in [
+        ("across it", 1),
+        ("before it", 1),
+        ("before it", 2),
+        ("before it", 3),
+    ] {
         vcx.deactivate_window();
         vcx.update(|window, cx| {
             for _ in 0..activations {
@@ -421,7 +426,7 @@ fn an_injected_alt_dropped_in_the_switch_is_no_longer_owed(cx: &mut TestAppConte
             vcx.simulate_modifiers_change(alt);
             vcx.simulate_modifiers_change(none);
             draw(vcx);
-            assert!(!is_open(&host, vcx), "the second activation's Alt opened ☰");
+            assert!(!is_open(&host, vcx), "a later activation's Alt opened ☰");
         }
         for open in [true, false] {
             vcx.simulate_modifiers_change(alt);
