@@ -57,19 +57,31 @@ final class LibreChatRegistryStore {
   }
 
   /// Applies [change] to the saved registry and saves the result, one change
-  /// at a time.
+  /// at a time. One that only removes accounts is saved even when the Always
+  /// marker cannot be raised: a sign-out has cleared the session by then, and
+  /// must not leave the account behind.
   Future<LibreChatRegistry> update(
     LibreChatRegistry Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
-    final next = change(await _read());
+    final current = await _read();
+    final next = change(current);
     final raw = jsonEncode(next.toJson());
     await SavedServersAlwaysMarker.storing(
       SavedServerList.libreChat,
       raw,
       () => _store.write(key: key, value: raw),
+      standing: () => _store.read(key: key),
+      evenIfMarkerFails: _onlyRemoves(current, next),
     );
     return next;
   });
+
+  /// Whether [next] is [current] with accounts gone and no server changed.
+  static bool _onlyRemoves(LibreChatRegistry current, LibreChatRegistry next) =>
+      next.accounts.length < current.accounts.length &&
+      next.accounts.every(
+        (account) => current.byId(account.id)?.server == account.server,
+      );
 
   /// The session store of account [accountId].
   LibreChatSessionStore sessionStore(String accountId) => _GatedSessionStore(

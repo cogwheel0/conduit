@@ -782,6 +782,7 @@ class SecureCredentialStorage {
           key: _directConnectionProfilesKey,
           value: profilesJson,
         ),
+        standing: () => _secureStorage.read(key: _directConnectionProfilesKey),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -978,6 +979,7 @@ class SecureCredentialStorage {
           key: _openWebUiRegistryKey,
           value: registryJson,
         ),
+        standing: () => _secureStorage.read(key: _openWebUiRegistryKey),
         evenIfMarkerFails: evenIfMarkerFails,
         // Its writes may be rolled back: only a read lowers it.
         lowers: false,

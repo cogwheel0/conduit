@@ -15,11 +15,10 @@ void main() {
   // out only the hosts it names.
   group('the Android proxy settings built', () {
     const proxy = 'http://ts-proxy.localhost:1';
-    test('held back and refusing: implicit rules off, only the named hosts '
-        'bypass', () {
+    // Built from the held-back state, refusing or through a ready node.
+    test('held back: implicit rules off, only the named hosts bypass', () {
       final settings = androidProxySettings(
         proxyUrl: proxy,
-        refusing: true,
         reverse: false,
         androidProxiedDomains: null,
         androidBypassedDomains: const ['direct.internal.lan'],
@@ -29,22 +28,15 @@ void main() {
       expect(settings.bypassRules, ['direct.internal.lan']);
     });
 
-    for (final (name, refusing, proxied) in [
-      ('held back, through a ready node', false, null),
-      ('a named refusing rule', true, ['ai.internal.lan']),
-      ('a named working rule', false, ['ai.internal.lan']),
-    ]) {
-      test('$name: implicit rules kept', () {
-        final settings = androidProxySettings(
-          proxyUrl: proxy,
-          refusing: refusing,
-          reverse: proxied != null,
-          androidProxiedDomains: proxied,
-          androidBypassedDomains: const [],
-        );
-        expect(settings.removeImplicitRules, isNot(isTrue));
-      });
-    }
+    test('a rule naming its hosts: implicit rules kept', () {
+      final settings = androidProxySettings(
+        proxyUrl: proxy,
+        reverse: true,
+        androidProxiedDomains: const ['ai.internal.lan'],
+        androidBypassedDomains: const [],
+      );
+      expect(settings.removeImplicitRules, isNot(isTrue));
+    });
   });
 
   group('the domains a web view rule names', () {
@@ -71,10 +63,23 @@ void main() {
             ),
           ], heldBack: held);
 
+    bool dropsImplicitRules(TailscaleRouter router) {
+      final rule = webViewRuleDomains(router);
+      return androidProxySettings(
+            proxyUrl: 'http://ts-proxy.localhost:1',
+            reverse: rule.androidProxied != null,
+            androidProxiedDomains: rule.androidProxied,
+            androidBypassedDomains: rule.androidBypassed,
+          ).removeImplicitRules ??
+          false;
+    }
+
     for (final ready in [true, false]) {
       test('held back, node ${ready ? 'ready' : 'not ready'}: every host, '
-          'none left out', () {
-        final rule = webViewRuleDomains(routerWith(ready: ready, held: true));
+          'none left out, localhost and link-local included', () {
+        final router = routerWith(ready: ready, held: true);
+        final rule = webViewRuleDomains(router);
+        expect(dropsImplicitRules(router), isTrue);
         expect(rule.match, isEmpty);
         expect(rule.androidProxied, isNull);
         expect(rule.androidBypassed, isEmpty);
@@ -96,6 +101,7 @@ void main() {
               : router.webViewRefusedProxiedDomains(),
         );
         expect(rule.excluded, router.webViewExcludedDomains());
+        expect(dropsImplicitRules(router), isFalse);
       });
     }
   });

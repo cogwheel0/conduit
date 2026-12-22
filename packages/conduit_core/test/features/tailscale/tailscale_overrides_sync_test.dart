@@ -707,6 +707,15 @@ void main() {
         }),
         'waits, then refused starting',
       ),
+      'names an Always server at an address with no host': (
+        jsonEncode({
+          'version': 2,
+          'servers': [
+            {'url': 'https://', 'tailscaleRouting': 'always'},
+          ],
+        }),
+        'waits, then refused starting',
+      ),
       'drops an Automatic account': (
         jsonEncode({
           'version': 1,

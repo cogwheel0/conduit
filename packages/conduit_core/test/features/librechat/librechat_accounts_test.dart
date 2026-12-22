@@ -14,6 +14,8 @@ import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -465,6 +467,48 @@ void main() {
       check(
         await SecureLibreChatSessionStore(secure, account.id).read(),
       ).isNull();
+    });
+
+    // The other account's server is set to Always, so the list left still
+    // needs its marker, which cannot be raised.
+    test('signing out one account finishes when the Always marker cannot be '
+        'raised; adding an Always server does not', () async {
+      const other = LibreChatServer(
+        baseUrl: 'https://other.example.com',
+        tailscaleRouting: ServerTailscaleRouting.always,
+      );
+      final accounts = container.read(libreChatAccountsProvider);
+      final kept = await accounts.saveSignedIn(
+        server: other,
+        session: await signIn(other),
+      );
+      final leaving = await accounts.saveSignedIn(
+        server: server,
+        session: await signIn(),
+      );
+      PreferencesStore.debugOverride(
+        PreferencesStore.instance,
+        writeInterceptor: (_, key, _) async =>
+            key == SavedServersAlwaysMarker.keyOf(SavedServerList.libreChat)
+            ? false
+            : null,
+      );
+
+      await accounts.signOut(leaving.id);
+      check(
+        (await LibreChatRegistryStore(
+          secure,
+        ).read()).accounts.map((account) => account.id),
+      ).deepEquals([kept.id]);
+      check(ended).deepEquals(['librechat:${leaving.id}']);
+
+      const third = LibreChatServer(
+        baseUrl: 'https://third.example.com',
+        tailscaleRouting: ServerTailscaleRouting.always,
+      );
+      await check(
+        accounts.saveSignedIn(server: third, session: await signIn(third)),
+      ).throws<StateError>();
     });
 
     test('signing in again while the old sign-out waits keeps the new '

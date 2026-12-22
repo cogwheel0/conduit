@@ -194,6 +194,14 @@ final class TailscaleRouter {
   /// is held back ([heldBackDirectHosts]).
   final Map<Object, String> _directDrafts = {};
 
+  /// Whether a server saved at [url] can be routed: it names a host, read
+  /// as [setServerOverrides] reads it, which drops one that names none.
+  static bool namesServerHost(String url) =>
+      switch (_parseServerUri(url)?.host) {
+        final host? => tailscaleHostKey(host).isNotEmpty,
+        null => false,
+      };
+
   /// Counts [url], a server not saved yet, as saved with [routing] in the
   /// web view rule until the returned function lets it go: a sign-in page
   /// for it set to Always is refused, or goes through the node. The rule

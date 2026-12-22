@@ -373,7 +373,6 @@ Future<bool> _setProxy(
   await controller.setProxyOverride(
     settings: androidProxySettings(
       proxyUrl: proxyUrl,
-      refusing: refusing,
       reverse: supportsReverseBypass && !everyHost,
       androidProxiedDomains: androidProxiedDomains,
       androidBypassedDomains: androidBypassedDomains,
@@ -384,15 +383,15 @@ Future<bool> _setProxy(
 
 /// Android's proxy settings for a rule: the hosts [androidProxiedDomains]
 /// names through the proxy when [reverse], else every host but
-/// [androidBypassedDomains]. A rule for every host that refuses (held back,
-/// #1864) also turns off Chromium's implicit rules, by which localhost and
-/// link-local addresses go direct: no host is known to go direct then, and
-/// only the hosts it names are left out. (androidx.webkit adds the bypass
-/// rule `<-loopback>`, needing no more than the proxy override itself.)
+/// [androidBypassedDomains]. A rule for every host ([androidProxiedDomains]
+/// null: held back, #1864), refusing or through the node, also turns off
+/// Chromium's implicit rules, by which localhost and link-local addresses go
+/// direct: no host is known to go direct then, and only the hosts it names
+/// are left out. (androidx.webkit adds the bypass rule `<-loopback>`,
+/// needing no more than the proxy override itself.)
 @visibleForTesting
 ProxySettings androidProxySettings({
   required String proxyUrl,
-  required bool refusing,
   required bool reverse,
   required List<String>? androidProxiedDomains,
   required List<String> androidBypassedDomains,
@@ -400,7 +399,7 @@ ProxySettings androidProxySettings({
   proxyRules: <ProxyRule>[ProxyRule(url: proxyUrl)],
   bypassRules: reverse ? androidProxiedDomains! : androidBypassedDomains,
   reverseBypassEnabled: reverse,
-  removeImplicitRules: refusing && androidProxiedDomains == null ? true : null,
+  removeImplicitRules: androidProxiedDomains == null ? true : null,
 );
 
 @visibleForTesting

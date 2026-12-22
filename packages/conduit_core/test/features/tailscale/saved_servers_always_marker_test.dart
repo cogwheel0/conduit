@@ -200,6 +200,14 @@ void main() {
       '{"routes":[{"tailscale_routing":"always"}]}': null,
       '{"servers":': null,
       '{"servers":[{"url":"https://plain.internal.lan"}]}': [],
+      // An address the router takes no host from names no server.
+      for (final hostless in ['https://', 'https://.', 'ai.lan:8080', '/api'])
+        '{"servers":[{"url":"https://ai.internal.lan",'
+                '"tailscaleRouting":"always"},'
+                '{"url":"$hostless","tailscaleRouting":"always"}]}':
+            null,
+      '{"servers":[{"url":"ai.internal.lan","tailscaleRouting":"always"}]}':
+          ['ai.internal.lan'],
     };
     for (final MapEntry(key: raw, value: urls) in rows.entries) {
       final named = check(
@@ -280,6 +288,92 @@ void main() {
           },
         );
       }
+    }
+  });
+
+  // A save of an Always server that the store fails: the marker it raised
+  // goes back to what it was, unless what stands may hold such a server.
+  group('a save of an Always server the store fails:', () {
+    // what stands, marker before -> marker after, held at the next read.
+    const rows = <(_Stands, bool?), (bool?, bool)>{
+      (_Stands.nothing, false): (false, false),
+      (_Stands.nothing, null): (null, false),
+      (_Stands.nothing, true): (true, true),
+      (_Stands.automatic, false): (false, false),
+      (_Stands.theNewOne, false): (true, false),
+      (_Stands.unreadable, false): (true, true),
+    };
+    for (final saved in _lists) {
+      for (final MapEntry(key: (stands, before), value: (after, held))
+          in rows.entries) {
+        test('${saved.list.name}, ${stands.name} stands, marker $before: '
+            '$after', () async {
+          final key = SavedServersAlwaysMarker.keyOf(saved.list);
+          if (before != null) await preferences.setBool(key, before);
+          final store = _FailingStore(stands, {
+            if (stands == _Stands.automatic)
+              saved.storedKey: saved.document(always: false),
+          });
+          await check(saved.save(store, always: true)).throws<_StoreFailed>();
+          check(preferences.getBool(key)).equals(after);
+
+          var failed = false;
+          try {
+            await saved.read(store);
+          } on StateError {
+            failed = true;
+          }
+          check(
+            (failed && SavedServersAlwaysMarker.mayHoldAlways(saved.list)) ||
+                SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list),
+          ).equals(held);
+        });
+      }
+
+      test('${saved.list.name}, the marker cannot be put back: it stays yes',
+          () async {
+        final key = SavedServersAlwaysMarker.keyOf(saved.list);
+        await preferences.setBool(key, false);
+        PreferencesStore.debugOverride(
+          preferences,
+          writeInterceptor: (_, _, value) async => value == true ? null : false,
+        );
+        await check(
+          saved.save(_FailingStore(_Stands.nothing), always: true),
+        ).throws<_StoreFailed>();
+        check(marker(saved.list)).equals(true);
+      });
+
+      test('${saved.list.name}, during the sign-out wipe\'s hold on '
+          'preference writes: put back through it, as it was raised', () async {
+        await PreferencesStore.blockWritesForAppDataClear();
+        addTearDown(PreferencesStore.resumeWritesAfterAppDataClear);
+        await check(
+          saved.save(_FailingStore(_Stands.nothing), always: true),
+        ).throws<_StoreFailed>();
+        check(marker(saved.list)).isNull();
+      });
+
+      test(
+        '${saved.list.name}, a later save begun meanwhile: it stays yes',
+        skip: saved.serialised ? 'its store writes one at a time' : null,
+        () async {
+          await preferences.setBool(
+            SavedServersAlwaysMarker.keyOf(saved.list),
+            false,
+          );
+          final gate = Completer<void>();
+          final store = _FailingStore(_Stands.nothing)..hold = gate.future;
+          final first = check(
+            saved.save(store, always: true),
+          ).throws<_StoreFailed>();
+          await store.failing.future;
+          await saved.save(InMemorySecureKeyValueStore(), always: false);
+          gate.complete();
+          await first;
+          check(marker(saved.list)).equals(true);
+        },
+      );
     }
   });
 
@@ -413,6 +507,27 @@ void main() {
         },
       );
 
+      test(
+        'a read that found nothing from before a save does not count the '
+        'list as unread after it',
+        skip: saved.serialised
+            ? 'its store reads and writes one at a time'
+            : null,
+        () async {
+          final store = _HeldStore()..holdRead = Completer<void>();
+          final staleRead = saved.read(store);
+          await store.readBegun.future;
+          final hold = store.holdRead!;
+          store.holdRead = null;
+          await saved.save(store, always: true);
+          hold.complete();
+          await staleRead;
+          check(
+            SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list),
+          ).isFalse();
+        },
+      );
+
       test('a save without one that finishes after a later save with one '
           'does not lower it', () async {
         final store = _HeldStore()..holdWrite = Completer<void>();
@@ -538,4 +653,33 @@ final class _UnreadableStore extends InMemorySecureKeyValueStore {
   @override
   Future<String?> read({required String key}) async =>
       throw StateError('the store is locked');
+}
+
+/// What a store holds once it failed a write.
+enum _Stands { nothing, automatic, theNewOne, unreadable }
+
+final class _StoreFailed implements Exception {}
+
+/// A secure store whose writes fail, leaving [stands]: `theNewOne` keeps the
+/// document it reported failed, as `conduitd`'s does in memory.
+final class _FailingStore extends InMemorySecureKeyValueStore {
+  _FailingStore(this.stands, [super.seed]);
+
+  final _Stands stands;
+  Future<void>? hold;
+  final Completer<void> failing = Completer<void>();
+
+  @override
+  Future<String?> read({required String key}) =>
+      failing.isCompleted && stands == _Stands.unreadable
+      ? Future.error(StateError('the store is locked'))
+      : super.read(key: key);
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    failing.complete();
+    await hold;
+    if (stands == _Stands.theNewOne) await super.write(key: key, value: value);
+    throw _StoreFailed();
+  }
 }

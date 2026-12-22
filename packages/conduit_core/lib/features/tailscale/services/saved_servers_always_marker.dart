@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:meta/meta.dart';
@@ -122,16 +123,21 @@ final class SavedServersAlwaysMarker {
   /// above it. A raise that fails stops the store, unless
   /// [evenIfMarkerFails]: a write that must never be refused, which only
   /// puts back what was stored or takes secrets away, goes on without it.
+  /// When the document is not stored, a marker this raised goes back to what
+  /// it was, once [standing], a read of what is stored now, shows no such
+  /// server ([_putBack]).
   static Future<void> storing(
     SavedServerList list,
     String raw,
     Future<void> Function() store, {
+    required Future<String?> Function() standing,
     bool evenIfMarkerFails = false,
     bool lowers = true,
   }) => _writing(
     list,
     store,
     raw: raw,
+    standing: standing,
     holdsAlways: documentMayHoldAlways(raw),
     evenIfMarkerFails: evenIfMarkerFails,
     lowers: lowers,
@@ -151,12 +157,14 @@ final class SavedServersAlwaysMarker {
     Future<void> Function() write, {
     required String? raw,
     required bool holdsAlways,
+    Future<String?> Function()? standing,
     bool lowers = true,
     bool evenIfMarkerFails = false,
   }) async {
     if (!lowers) _mayRollBack.add(list);
     final begun = _writesBegun[list] = (_writesBegun[list] ?? 0) + 1;
     _writesUnderWay[list] = (_writesUnderWay[list] ?? 0) + 1;
+    final before = PreferencesStore.getBool(keyOf(list));
     try {
       if (holdsAlways && PreferencesStore.isReady) {
         try {
@@ -178,6 +186,17 @@ final class SavedServersAlwaysMarker {
       await write();
       _lastStored[list] = raw;
       _foundNothing[list] = false;
+    } catch (_) {
+      if (holdsAlways && before != true && standing != null) {
+        await _putBack(
+          list,
+          before,
+          standing: standing,
+          stillOwns: () =>
+              _writesBegun[list] == begun && _writesUnderWay[list] == 1,
+        );
+      }
+      rethrow;
     } finally {
       _writesUnderWay[list] = _writesUnderWay[list]! - 1;
     }
@@ -191,6 +210,29 @@ final class SavedServersAlwaysMarker {
             _writesBegun[list] == begun && (_writesUnderWay[list] ?? 0) == 0,
       );
     }
+  }
+
+  /// Puts [list]'s marker back to [before], after a write that raised it
+  /// stored nothing: left up, it would hold requests back for a server that
+  /// was never saved. Not when what stands may hold such a server (a host
+  /// can keep a document whose write it reported failed, as `conduitd`
+  /// does) or cannot be read, nor once another write has begun. The marker
+  /// then stays up, as it does when this fails.
+  static Future<void> _putBack(
+    SavedServerList list,
+    bool? before, {
+    required Future<String?> Function() standing,
+    required bool Function() stillOwns,
+  }) async {
+    final String? raw;
+    try {
+      raw = await standing();
+    } catch (_) {
+      return;
+    }
+    if (raw != null && documentMayHoldAlways(raw)) return;
+    // Through the sign-out wipe's hold, as the raise went.
+    await _set(list, before, stillOwns: stillOwns, throughClear: true);
   }
 
   /// Runs [read], a read of [list]'s stored document, and sets the marker
@@ -219,8 +261,9 @@ final class SavedServersAlwaysMarker {
       if (quiet && (lowering || documentMayHoldAlways(raw))) {
         await _set(list, documentMayHoldAlways(raw), stillOwns: stillOwns);
       }
-    } else if (lowers) {
-      // A read that only raises (a list's older document, read after the
+    } else if (lowers && quiet && stillOwns()) {
+      // One that a write overlapped may have read from before it, and says
+      // nothing of what is stored now. A read that only raises (a list's older document, read after the
       // current one found nothing) does not decide it again.
       _foundNothing[list] = true;
     }
@@ -229,8 +272,9 @@ final class SavedServersAlwaysMarker {
 
   /// The addresses of the servers set to Always in the JSON document
   /// [raw], read by key at any depth as [documentMayHoldAlways] reads them:
-  /// a `baseUrl` or `url` beside the routing. Null when one has none, or
-  /// the document does not parse: then they cannot all be named.
+  /// a `baseUrl` or `url` beside the routing. Null when one has none the
+  /// router takes a host from ([TailscaleRouter.namesServerHost]), or the
+  /// document does not parse: then they cannot all be named.
   static List<String>? alwaysUrlsIn(String raw) {
     final Object? decoded;
     try {
@@ -244,7 +288,9 @@ final class SavedServersAlwaysMarker {
       if (node is! Map) return true;
       if (_setsAlways(node)) {
         final url = node['baseUrl'] ?? node['url'];
-        if (url is! String || url.trim().isEmpty) return false;
+        if (url is! String || !TailscaleRouter.namesServerHost(url)) {
+          return false;
+        }
         urls.add(url);
       }
       return node.values.every(walk);
@@ -286,8 +332,9 @@ final class SavedServersAlwaysMarker {
   /// Best effort: a marker left higher than its list only holds back more.
   static Future<void> _set(
     SavedServerList list,
-    bool mayHold, {
+    bool? mayHold, {
     required bool Function() stillOwns,
+    bool throughClear = false,
   }) async {
     if (!PreferencesStore.isReady) return;
     if (PreferencesStore.getBool(keyOf(list)) == mayHold) return;
@@ -296,6 +343,7 @@ final class SavedServersAlwaysMarker {
         keyOf(list),
         mayHold,
         canWrite: stillOwns,
+        bypassAppDataClearBarrier: throughClear,
       )) {
         _changes.add(null);
       }
