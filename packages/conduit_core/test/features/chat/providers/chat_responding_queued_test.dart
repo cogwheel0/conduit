@@ -81,6 +81,9 @@ void main() {
   Future<void> claim() =>
       db.outboxDao.claimNextRunnable(nowEpochSeconds: 100, busyChatIds: {});
 
+  Future<void> offline(String answerId) async => db.outboxDao
+      .markOfflineDeferred(await request(answerId), nextAttemptAt: 90);
+
   ({bool responding, bool stop}) shown() => (
     responding: container.read(isChatRespondingProvider),
     stop: composerBusyActions(
@@ -101,7 +104,7 @@ void main() {
           ({bool responding, bool stop}),
         )
       >[
-        ('not tried yet', false, (_) async {}, waiting),
+        ('on its way', false, (_) async {}, written),
         ('being sent', false, (_) => claim(), written),
         (
           'tried once, and to be tried again',
@@ -147,28 +150,62 @@ void main() {
     });
   }
 
-  test('a chat reopened with an answer waiting offers no Stop before its '
-      'outbox is read', () async {
+  test(
+    'an answer behind a save of its chat waits once the save does',
+    () async {
+      open('c1');
+      show([_answer('a1')]);
+      final save = await db.outboxDao.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: 'c1',
+        payload: const {},
+      );
+      await request('a1');
+      await claim();
+      await pumpEventQueue();
+      check(shown()).equals(written);
+
+      await db.outboxDao.markOfflineDeferred(save, nextAttemptAt: 130);
+      await pumpEventQueue();
+      check(shown()).equals(waiting);
+    },
+  );
+
+  for (final from in ['c0', null]) {
+    test('a chat opened from ${from ?? 'the new-chat page'} with an answer '
+        'waiting offers no Stop from the start', () async {
+      await offline('a1');
+      if (from != null) open(from);
+      await pumpEventQueue();
+
+      open('c1');
+      show([_answer('a1')]);
+      check(shown()).equals(waiting);
+      await pumpEventQueue();
+      check(shown()).equals(waiting);
+    });
+  }
+
+  test('a new chat\'s answer keeps its Stop as the chat gets its ids, and '
+      'as its request is queued and sent', () async {
+    final seen = <bool>{};
+    container.listen(isOwnChatStreamingProvider, (_, own) => seen.add(own));
+    await pumpEventQueue();
+    show([_answer('a1')]);
+    await pumpEventQueue();
+    check(shown()).equals(written);
+    seen.clear();
+
+    open('local:1');
+    await pumpEventQueue();
     await request('a1');
-    open('c0');
     await pumpEventQueue();
-
     open('c1');
-    show([_answer('a1')]);
-    check(shown()).equals(waiting);
     await pumpEventQueue();
-    check(shown()).equals(waiting);
-  });
-
-  test('a new chat\'s answer keeps its Stop as the chat gets its id', () async {
-    show([_answer('a1')]);
+    await claim();
     await pumpEventQueue();
     check(shown()).equals(written);
-
-    open('c1');
-    check(shown()).equals(written);
-    await pumpEventQueue();
-    check(shown()).equals(written);
+    check(seen).isEmpty();
   });
 
   test('another person\'s running answer is not this account\'s to stop, with '
@@ -179,7 +216,7 @@ void main() {
       [_answer('b1', author: 'bo'), _answer('a1', author: 'me')],
     ]) {
       await db.delete(db.outboxOps).go();
-      await request('a1');
+      await offline('a1');
       show(messages);
       await pumpEventQueue();
       check(shown()).equals((responding: true, stop: false));
@@ -192,7 +229,7 @@ void main() {
 
   test('a waiting comparison is not being written in any column', () async {
     open('c1');
-    await db.outboxDao.enqueue(
+    final seq = await db.outboxDao.enqueue(
       kind: OutboxKind.requestCompletion,
       chatId: 'c1',
       payload: RequestCompletionPayload(
@@ -215,6 +252,7 @@ void main() {
         ),
       ).toJson(),
     );
+    await db.outboxDao.markOfflineDeferred(seq, nextAttemptAt: 130);
     show([_answer('a1'), _answer('a2')]);
     await pumpEventQueue();
     check(shown()).equals(waiting);

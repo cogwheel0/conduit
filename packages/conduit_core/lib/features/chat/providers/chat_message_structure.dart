@@ -192,54 +192,27 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
   return false;
 }
 
-/// The answers of the open chat whose request has not gone out: it waits in
-/// the outbox, or was given up on, and nothing writes them. One being sent, and
-/// one the server has accepted, are not among them.
-final _waitingAnswersProvider =
-    StreamProvider<({String? chatId, Set<String> ids})>(_waitingAnswers);
-
-Stream<({String? chatId, Set<String> ids})> _waitingAnswers(Ref ref) {
-  final chatId = ref.watch(_outboxChatIdProvider);
+/// The answers no one writes, as their request waits in the outbox
+/// ([waitingAnswerIds]), by chat. Every chat's are followed, so that they are
+/// known as a chat opens, and as a new one gets its ids.
+final _waitingAnswersProvider = StreamProvider<Map<String, Set<String>>>((ref) {
   final db = ref.watch(appDatabaseProvider);
-  if (chatId == null || db == null) {
-    return Stream.value((chatId: chatId, ids: const {}));
-  }
-  return db.outboxDao
-      .watchQueuedCompletionsForChat(chatId)
-      .map(
-        (ops) => (
-          chatId: chatId,
-          ids: {
-            for (final op in ops)
-              if (op.status == OutboxStatus.failed ||
-                  !requestCompletionSubmitted(op.payload))
-                ...requestCompletionAnswerIds(op.payload),
-          },
-        ),
-      );
-}
+  return db == null
+      ? Stream.value(const {})
+      : db.outboxDao.watchChatQueuesWithCompletions().map(waitingAnswerIds);
+});
 
-/// The open chat's id where its requests go through the outbox.
-final _outboxChatIdProvider = Provider<String?>(_outboxChatId);
-
-String? _outboxChatId(Ref ref) => ref.watch(appDatabaseProvider) == null
-    ? null
-    : ref.watch(
-        activeConversationProvider.select(
-          (chat) => conversationUsesOpenWebUiStorage(chat) ? chat?.id : null,
-        ),
-      );
-
-/// [_waitingAnswersProvider]'s answers, or null while the open chat's outbox
-/// has not been read. A chat that just got its id had nothing waiting.
+/// The open chat's [_waitingAnswersProvider], or null until the outbox was
+/// read.
 Set<String>? _readWaitingAnswers(Ref ref) {
-  final chatId = ref.watch(_outboxChatIdProvider);
   final waiting = ref.watch(_waitingAnswersProvider);
-  if (chatId == null || waiting.hasError) return const {};
-  final read = waiting.value;
-  return read == null || read.chatId != null && read.chatId != chatId
-      ? null
-      : read.ids;
+  final chatId = ref.watch(
+    activeConversationProvider.select((conversation) => conversation?.id),
+  );
+  if (ref.watch(appDatabaseProvider) == null || waiting.hasError) {
+    return const {};
+  }
+  return waiting.isLoading ? null : waiting.value?[chatId] ?? const {};
 }
 
 /// Whether a reply is being written in the open chat, as its "Responding"

@@ -62,7 +62,6 @@ export 'package:conduit_core/features/chat/services/chat_send_route.dart'
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
@@ -117,7 +116,7 @@ import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
-    show chatSessionScopedQueuedCompletionOverrides;
+    show chatSessionScopedQueuedCompletionOverrides, waitingAnswerIds;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'

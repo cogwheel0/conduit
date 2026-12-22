@@ -302,7 +302,7 @@ void main() {
       'chat alone', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.outboxDao.enqueue(
+    final seq = await db.outboxDao.enqueue(
       kind: OutboxKind.requestCompletion,
       chatId: 'chat-a',
       payload: const RequestCompletionPayload(
@@ -310,6 +310,7 @@ void main() {
         model: 'm',
       ).toJson(),
     );
+    await db.outboxDao.markOfflineDeferred(seq, nextAttemptAt: 130);
     final parent = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
