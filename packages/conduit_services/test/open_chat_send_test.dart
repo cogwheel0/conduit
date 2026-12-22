@@ -315,18 +315,17 @@ void main() {
 
   test('a message for a new chat of its own does not wait for the open '
       'chat\'s model', () async {
-    // The open chat's model is hidden or gone: the server is asked, and has
-    // not answered.
+    // The open chat's model is in no list, and the server does not answer
+    // whether it is hidden.
     final held = owui.holdModels = Completer<void>();
     owui.modelsAsked = Completer<void>();
     addTearDown(() {
       if (!held.isCompleted) held.complete();
     });
     await glazeChatOpenInApp(savedModels: ['retired-model']);
-    await owui.modelsAsked.future;
 
     final accepted = await turns.send(const SendTurn(text: 'Ask Conduit'));
-    expect(held.isCompleted, isFalse);
+    expect(owui.modelsAsked.isCompleted, isFalse);
     held.complete();
     await hears((e) => e.event == ConduitEvents.turnFinished);
     await appIdle(accepted.chatId);
