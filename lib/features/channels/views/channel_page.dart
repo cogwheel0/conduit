@@ -1,5 +1,3 @@
-import '../../chat/providers/composer_draft_provider.dart';
-
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io' show Platform;
@@ -41,7 +39,6 @@ import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/timeline_day_headers.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/services/file_attachment_service.dart';
-import '../../chat/widgets/modern_chat_input.dart';
 import '../../navigation/utils/chat_list_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 
@@ -54,6 +51,7 @@ import '../providers/channel_socket_handler.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
+import '../widgets/channel_composer.dart';
 import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
@@ -105,6 +103,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
   int _channelLoadGeneration = 0;
+  bool _channelLookupFailed = false;
   int _threadTargetGeneration = 0;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
@@ -296,6 +295,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<void> _loadChannel() async {
     final channelId = widget.channelId;
     final generation = ++_channelLoadGeneration;
+    if (_channelLookupFailed) setState(() => _channelLookupFailed = false);
     ref.invalidate(channelMessagesProvider(channelId));
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -319,6 +319,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
+      if (mounted && generation == _channelLoadGeneration) {
+        setState(() => _channelLookupFailed = true);
+      }
     }
   }
 
@@ -571,6 +574,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     String? parentMessageId,
   }) async {
     if (attachments.isEmpty || _isSending) return;
+    // Posting may have been taken away while the picker was open.
+    if (channelAcceptsPostsHere(ref.read, channelId) == false) {
+      final l10n = AppLocalizations.of(context);
+      if (l10n != null) {
+        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+      }
+      return;
+    }
     final replyToId = parentMessageId == null ? _replyToMessage?.id : null;
 
     if (!_ownsChannelOperation(
@@ -944,13 +955,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         label: l10n.channelMessageReact,
         onSelected: () async => _showEmojiPicker(message),
       ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.reply,
-        sfSymbol: 'arrowshape.turn.up.left',
-        materialIcon: Icons.reply_outlined,
-        label: l10n.channelMessageReply,
-        onSelected: () async => _setReplyTo(message),
-      ),
+      // As the composer decides: only while posting is allowed.
+      if (channelAcceptsPostsHere(ref.read, widget.channelId) ??
+          _channelLookupFailed)
+        ConduitContextMenuAction(
+          cupertinoIcon: CupertinoIcons.reply,
+          sfSymbol: 'arrowshape.turn.up.left',
+          materialIcon: Icons.reply_outlined,
+          label: l10n.channelMessageReply,
+          onSelected: () async => _setReplyTo(message),
+        ),
       if (message.parentId == null)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.bubble_left_bubble_right,
@@ -1807,58 +1821,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   );
                 },
               ),
-              if (_replyToMessage != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Spacing.md,
-                    vertical: Spacing.sm,
-                  ),
-                  color: theme.surfaceContainer,
-                  child: Row(
-                    children: [
-                      Icon(Icons.reply, size: 16, color: theme.textSecondary),
-                      const SizedBox(width: Spacing.sm),
-                      Expanded(
-                        child: Text(
-                          l10n.replyingToUser(_replyToMessage!.userName),
-                          style: AppTypography.bodySmallStyle.copyWith(
-                            color: theme.textSecondary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ConduitIconButton(
-                        icon: Icons.close,
-                        iconColor: theme.textSecondary,
-                        tooltip: MaterialLocalizations.of(context)
-                            .closeButtonTooltip,
-                        onPressed: _clearReplyTo,
-                        isCompact: true,
-                      ),
-                    ],
-                  ),
-                ),
-              RepaintBoundary(
-                child: ProviderScope(
-                  overrides: [
-                    composerDraftContextProvider.overrideWithValue(
-                      ephemeralComposerDraftContext(
-                        scope: 'channel',
-                        chatId: widget.channelId,
-                        session: (
-                          ref.watch(apiServiceProvider),
-                          ref.watch(openWebUiAuthSessionEpochProvider),
-                        ),
-                      ),
-                    ),
-                  ],
-                  child: ModernChatInput(
-                    onSendMessage: _sendMessage,
-                    placeholder: l10n.channelInputPlaceholder,
-                    overflowButtonBuilder: _buildAttachmentButton,
-                    bottomPadding: 0,
-                  ),
-                ),
+              ChannelComposer(
+                channelId: widget.channelId,
+                onSendMessage: _sendMessage,
+                placeholder: l10n.channelInputPlaceholder,
+                overflowButtonBuilder: _buildAttachmentButton,
+                lookupFailed: _channelLookupFailed,
+                replyTo: _replyToMessage,
+                onClearReply: _clearReplyTo,
               ),
             ],
           ),

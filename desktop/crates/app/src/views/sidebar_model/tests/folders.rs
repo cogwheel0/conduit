@@ -12,12 +12,12 @@ fn with_folders_off_a_filed_chat_is_dated() {
 }
 
 #[test]
-fn pinned_wins_over_a_folder() {
+fn a_pinned_chat_is_also_in_its_folder() {
     let mut a = filed("a", "f1");
     a.pinned = true;
     let model = build_sidebar(&list(vec![a], vec![folder("f1", "W", None)]), &now());
     assert_eq!(model.pinned[0].id, "a");
-    assert!(model.folders[0].chats.is_empty());
+    assert_eq!(model.folders[0].chats[0].id, "a");
 }
 
 #[test]
@@ -241,9 +241,10 @@ fn an_open_empty_folder_says_so_once_its_contents_have_come() {
     );
 }
 
-/// A folder whose only chat is pinned or archived (both shown in their own
-/// sections) still holds a chat: it is not called empty. Its count, which
-/// counts what is listed under it, stays 0, so the two never disagree.
+/// A folder whose only chat is pinned (listed under Pinned and in it) or
+/// archived (shown in its own section) still holds a chat: it is not called
+/// empty. Its count counts what is listed under it: the pinned chat, not
+/// the archived one.
 #[test]
 fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
     let open = BTreeSet::from(["f".to_string()]);
@@ -265,7 +266,7 @@ fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
             "{} chat: {rows:?}",
             if only.pinned { "pinned" } else { "archived" }
         );
-        assert_eq!(sections.folders[0].total_chats(), 0);
+        assert_eq!(sections.folders[0].total_chats(), usize::from(only.pinned));
     }
 }
 
@@ -284,5 +285,80 @@ fn a_folder_whose_reply_holds_an_unlisted_archived_chat_is_not_called_empty() {
             .iter()
             .any(|r| matches!(r, SidebarItem::FolderEmpty { .. })),
         "{rows:?}"
+    );
+}
+
+/// Revealing a pinned chat opens no folder: its row under Pinned stands
+/// for it (`sidebar_keys::chat_home`).
+#[test]
+fn a_pinned_chat_is_revealed_without_opening_its_folder() {
+    let mut a = filed("a", "f1");
+    a.pinned = true;
+    let model = build_sidebar(&list(vec![a], vec![folder("f1", "W", None)]), &now());
+    assert_eq!(folder_path_to("a", &model.folders), None);
+}
+
+/// The core's shared cases for an open folder's rows
+/// (`sidebar_folder_rows.json`, the core's `sidebarFolderRows`): which
+/// chats the folder draws. The desktop orders a folder's chats as the list
+/// does, its read's other chats after them, so this compares sets.
+#[test]
+fn the_core_shared_folder_row_cases() {
+    use crate::shared_cases::{cases, same, strings_at, verdict};
+    use serde_json::json;
+
+    let summaries = |value: &serde_json::Value| -> Vec<ChatSummary> {
+        value
+            .as_array()
+            .map(|chats| {
+                chats
+                    .iter()
+                    .map(|c| {
+                        let mut c = c.clone();
+                        let o = c.as_object_mut().unwrap();
+                        o.entry("title").or_insert(json!(""));
+                        o.entry("updatedAtMs").or_insert(json!(0));
+                        serde_json::from_value(c).unwrap()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let results = cases("sidebar_folder_rows.json")
+        .iter()
+        .map(|case| {
+            let f = case.take(&[
+                "folderId",
+                "listed",
+                "answered",
+                "folderChatIds",
+                "search",
+                "expected",
+            ]);
+            let folder_id = f["folderId"].as_str().unwrap();
+            let list = list(summaries(&f["listed"]), vec![folder(folder_id, "F", None)]);
+            let mut contents = HashMap::new();
+            if !f["answered"].is_null() {
+                contents.insert(folder_id.to_string(), summaries(&f["answered"]));
+            }
+            let model = build_sidebar(&with_folder_contents(&list, &contents), &now());
+            let mut got: Vec<String> = model.folders[0]
+                .chats
+                .iter()
+                .map(|c| c.id.clone())
+                .collect();
+            got.sort();
+            let mut want = strings_at(f, "expected");
+            want.sort();
+            (case.name.clone(), same(got, want))
+        })
+        .collect();
+    verdict(
+        "sidebar_folder_rows.json",
+        results,
+        &[(
+            "before its read, a stand-in for each chat of its own list the list holds nowhere",
+            "the desktop's folders carry no id list (FolderSummary), so it draws no stand-ins",
+        )],
     );
 }

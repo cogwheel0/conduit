@@ -607,8 +607,10 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   List<Widget> _buildFolderSectionSlivers({
     required List<SidebarFolderNode> rootFolders,
     required List<Folder> allFolders,
+    required List<Conversation> listed,
     bool fetchFromServerForFolders = true,
   }) {
+    final listedById = {for (final chat in listed) chat.id: chat};
     final slivers = <Widget>[];
 
     for (var rootIndex = 0; rootIndex < rootFolders.length; rootIndex++) {
@@ -616,6 +618,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         _buildFolderBranchSlivers(
           node: rootFolders[rootIndex],
           allFolders: allFolders,
+          listed: listedById,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: 0,
           hasMoreSiblings: rootIndex < rootFolders.length - 1,
@@ -629,6 +632,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   List<Widget> _buildFolderBranchSlivers({
     required SidebarFolderNode node,
     required List<Folder> allFolders,
+    required Map<String, Conversation> listed,
     bool fetchFromServerForFolders = true,
     required int depth,
     required bool hasMoreSiblings,
@@ -639,21 +643,23 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     final childFolders = node.children;
     final isExpanded =
         ref.watch(expandedFoldersProvider)[folder.id] ?? folder.isExpanded;
-    final fallbackConversations = node.chats;
-    final placeholderConversations = fallbackConversations.isNotEmpty
-        ? fallbackConversations
-        : _placeholderConversationsForFolder(folder);
     final folderConversationsAsync = !fetchFromServerForFolders || !isExpanded
         ? null
         : ref.watch(folderConversationSummariesProvider(folder.id));
-    final conversations =
-        folderConversationsAsync?.maybeWhen(
-          data: (loadedConversations) => loadedConversations.isNotEmpty
-              ? loadedConversations
-              : placeholderConversations,
-          orElse: () => placeholderConversations,
-        ) ??
-        placeholderConversations;
+    // Search lists matches only: no stand-ins for the folder's other chats.
+    final conversations = sidebarFolderRows(
+      folderId: folder.id,
+      filed: node.chats,
+      answered: folderConversationsAsync?.maybeWhen(
+        data: (loaded) => loaded,
+        orElse: () => null,
+      ),
+      listed: listed,
+      folderChatIds: fetchFromServerForFolders
+          ? folder.conversationIds
+          : const [],
+      standIn: (id) => _placeholderConversation(id, folder.id),
+    );
     final isFolderLoading =
         fetchFromServerForFolders &&
         (folderConversationsAsync?.isLoading == true);
@@ -691,6 +697,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         _buildFolderBranchSlivers(
           node: childFolder,
           allFolders: allFolders,
+          listed: listed,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: depth + 1,
           hasMoreSiblings:
@@ -867,6 +874,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                   data: (folders) => _buildFolderSectionSlivers(
                     rootFolders: chatSections.folders,
                     allFolders: folders,
+                    listed: list,
                   ),
                   loading: () => [
                     const SliverToBoxAdapter(child: SizedBox.shrink()),
@@ -990,6 +998,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                 data: (folders) => _buildFolderSectionSlivers(
                   rootFolders: chatSections.folders,
                   allFolders: folders,
+                  listed: list,
                   fetchFromServerForFolders: false,
                 ),
                 loading: () => <Widget>[
@@ -1261,15 +1270,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               );
       },
     );
-  }
-
-  List<Conversation> _placeholderConversationsForFolder(Folder folder) {
-    return folder.conversationIds
-        .map(
-          (conversationId) =>
-              _placeholderConversation(conversationId, folder.id),
-        )
-        .toList(growable: false);
   }
 
   Conversation _placeholderConversation(
@@ -1616,9 +1616,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     final deleteFolderError = l10n.failedToDeleteFolder;
     try {
-      await ref
-          .read(foldersProvider.notifier)
-          .deleteFolder(folder.id);
+      await ref.read(foldersProvider.notifier).deleteFolder(folder.id);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
