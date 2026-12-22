@@ -83,22 +83,35 @@ bool sidebarCoversMainPane(BuildContext context) {
       false;
 }
 
-/// Takes the keyboard from a field in the sidebar, such as its search, and
-/// leaves a field anywhere else alone. The sidebar stays mounted while it is
-/// closed, so its field would otherwise keep taking what is typed.
-void releaseSidebarFocus() {
+/// Marks the sidebar's search field, for [releaseSidebarSearchFocus].
+class SidebarSearchFocusScope extends InheritedWidget {
+  const SidebarSearchFocusScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(SidebarSearchFocusScope oldWidget) => false;
+}
+
+/// Takes the keyboard from the sidebar's search field, and leaves focus
+/// anywhere else alone, a sidebar row's included. The sidebar stays mounted
+/// while it is closed, so its field would otherwise keep taking what is typed.
+void releaseSidebarSearchFocus() {
   final focused = FocusManager.instance.primaryFocus?.context;
-  if (focused
-          ?.getInheritedWidgetOfExactType<DrawerChromeCompositionScope>() !=
+  if (focused?.getInheritedWidgetOfExactType<SidebarSearchFocusScope>() !=
       null) {
     restFocusInAppShortcuts();
   }
 }
 
-/// Closes the sidebar only when it is presented as a mobile overlay. A
-/// sidebar docked beside what a row opened stays, without the keyboard.
+/// Makes way for what a sidebar row opened: an overlay sidebar closes, and
+/// one docked beside it stays, without the search's keyboard.
 void closeSidebarDrawerIfOverlay(BuildContext context) {
-  releaseSidebarFocus();
+  releaseSidebarSearchFocus();
+  dismissSidebarOverlay(context);
+}
+
+/// Closes the sidebar only when it is presented as a mobile overlay. A docked
+/// one is left as it is, a search in progress included.
+void dismissSidebarOverlay(BuildContext context) {
   if (usesPersistentTabletSidebar(context)) return;
   SidebarDrawerControllerScope.maybeOf(context)?.close();
 }
