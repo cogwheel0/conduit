@@ -1231,7 +1231,7 @@ void main() {
             connectVad: (_) async => connected = true,
             onRecorderError: (_, _) {},
           ),
-        ).throws<StateError>();
+        ).throws<VoiceInputMicrophoneRefusedException>();
 
         check(connected).isFalse();
         check(recorder.calls).deepEquals(['permission', 'dispose']);

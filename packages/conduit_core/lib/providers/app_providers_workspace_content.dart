@@ -625,6 +625,7 @@ class Folders extends _$Folders {
           // folder that stays while this waited for it.
           final row = await db.chatsDao.getChat(chat.id);
           if (row == null || !subtree.contains(row.folderId)) return;
+          db.chatsDao.noteFolderSetHere(chat.id, null);
           await db.chatsDao.updateEnvelope(
             chat.id,
             folderId: const Value<String?>(null),

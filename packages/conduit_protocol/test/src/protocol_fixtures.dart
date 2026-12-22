@@ -1678,6 +1678,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     desktopAuthKind: 'dashboardCookie',
     allowSelfSignedCertificates: true,
     onboarding: true,
+    allowPlainHttp: true,
   ),
   'hermesTestResult': const HermesTestResult(reason: 'unauthorized'),
   'hermesCapabilitiesDto': const HermesCapabilitiesDto(

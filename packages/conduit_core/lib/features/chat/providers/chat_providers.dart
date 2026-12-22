@@ -308,6 +308,7 @@ part 'chat_messages_notifier.dart';
 part 'chat_messages_task_monitor.dart';
 part 'chat_mutation_ownership.dart';
 part 'chat_openapi_tools.dart';
+part 'chat_openwebui_changes.dart';
 part 'chat_openwebui_requests.dart';
 part 'chat_openwebui_settings.dart';
 part 'chat_regeneration.dart';

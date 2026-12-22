@@ -44,6 +44,9 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// The device's recognizer was refused speech recognition.
+  speechRecognitionDenied,
+
   /// The voice input could not be set up.
   inputUnavailable,
 

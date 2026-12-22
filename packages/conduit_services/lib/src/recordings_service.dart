@@ -87,16 +87,24 @@ final class RecordingsService {
     );
     final store = context.store;
     if (store == null) return const RecordingList(stored: false);
-    return RecordingList(recordings: await _rows(store, context));
+    return RecordingList(
+      recordings: await _rows(store, context, openChat: target.openChat),
+    );
   }
 
+  /// The draft's recordings; of the app's own open chat ([openChat]), those
+  /// its message box lists.
   Future<List<RecordingDto>> _rows(
     ComposerDraftStore store,
-    ComposerDraftContext context,
-  ) async {
-    final rows = await store.recordings
-        .watch(context.scope, context.chatId)
-        .first;
+    ComposerDraftContext context, {
+    bool openChat = false,
+  }) async {
+    final stored = store.recordings;
+    final rows =
+        await (openChat
+                ? stored.watchListed(context.scope, context.chatId)
+                : stored.watch(context.scope, context.chatId))
+            .first;
     return <RecordingDto>[
       for (final ComposerRecording row in rows)
         RecordingDto(
@@ -263,7 +271,9 @@ final class RecordingsService {
       }
     }
     await store.recordings.discard(ref.id);
-    return RecordingList(recordings: await _rows(store, context));
+    return RecordingList(
+      recordings: await _rows(store, context, openChat: ref.openChat),
+    );
   }
 
   /// Recording [ref] as 16 kHz mono WAV.
