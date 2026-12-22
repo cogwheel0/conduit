@@ -132,11 +132,13 @@ void main() {
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
     );
-    bool showing(String id) => NavigationService.isShowingNamed(
-      page!,
-      RouteNames.channel,
-      pathParameters: {'id': id},
-    );
+    bool showing(String id, {bool underOverlay = false}) =>
+        NavigationService.isShowingNamed(
+          page!,
+          RouteNames.channel,
+          pathParameters: {'id': id},
+          underOverlay: underOverlay,
+        );
 
     router.go('/channel/general?thread=7');
     await tester.pumpAndSettle();
@@ -147,9 +149,28 @@ void main() {
     await tester.pumpAndSettle();
     check(NavigationService.currentRoute).equals('/channel/general?thread=7');
     check(showing('general')).isFalse();
+    check(showing('general', underOverlay: true)).isFalse();
     router.pop();
     await tester.pumpAndSettle();
     check(showing('general')).isTrue();
+
+    // One pushed straight onto the navigator covers it too; a sheet does not.
+    for (final opaque in [true, false]) {
+      final navigator = Navigator.of(page!);
+      unawaited(
+        navigator.push<void>(
+          PageRouteBuilder<void>(
+            opaque: opaque,
+            pageBuilder: (_, _, _) => const SizedBox(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      check(showing('general')).isFalse();
+      check(showing('general', underOverlay: true)).equals(!opaque);
+      navigator.pop();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('back no longer returns to a forgotten page', (tester) async {

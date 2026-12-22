@@ -139,10 +139,14 @@ class NavigationService {
   /// branch no longer shown, or while a page covers it, whether that page was
   /// pushed through the router, which leaves the location as it was, or
   /// straight onto a navigator.
+  ///
+  /// With [underOverlay] it still is while a sheet, menu or dialog lies over
+  /// it: the user has not left the page.
   static bool isShowingNamed(
     BuildContext context,
     String name, {
     Map<String, String> pathParameters = const {},
+    bool underOverlay = false,
   }) {
     final router = _router;
     if (router == null || !context.mounted) return false;
@@ -151,7 +155,7 @@ class NavigationService {
             router.namedLocation(name, pathParameters: pathParameters) &&
         // A page covering this one, or a branch not shown, mutes its tickers.
         TickerMode.valuesOf(context).enabled &&
-        (ModalRoute.isCurrentOf(context) ?? true);
+        (underOverlay || (ModalRoute.isCurrentOf(context) ?? true));
   }
 
   /// Drops the route named [name] with [pathParameters] from the pages back

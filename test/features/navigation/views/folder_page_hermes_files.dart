@@ -268,6 +268,34 @@ void hermesFileTests() {
     );
   });
 
+  for (final refused in [false, true]) {
+    testWidgets('a file ${refused ? 'refused' : 'read'} with the model picker '
+        'open is ${refused ? 'said to be' : 'still sent'}', (tester) async {
+      final reading = await sendReading(tester, refused: refused);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('folder-page-model-selector')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ModelSelectorSheet), findsOneWidget);
+
+      reading.finish();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(path(), refused ? '/folder/work' : '/chat');
+      expect(
+        find.textContaining('contains no extractable text'),
+        refused ? findsOneWidget : findsNothing,
+      );
+      expect(
+        reading.container.read(chatMessagesProvider),
+        refused ? isEmpty : isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      await reading.sent;
+    });
+  }
+
   for (final (name, branches, leave, at) in [
     (
       'another tab is open',

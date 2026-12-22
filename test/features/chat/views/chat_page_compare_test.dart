@@ -839,12 +839,14 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(image)]);
   });
 
-  for (final (id, reason) in [
-    ('server-file', const HermesAttachmentsUnsupportedException().message),
+  for (final (id, reason, left) in [
+    ('server-file', const HermesAttachmentsUnsupportedException().message, false),
     // Its own error names its path on the device; the notice does not.
-    ('hermes-local:gone', 'pond.txt could not be read.'),
+    ('hermes-local:gone', 'pond.txt could not be read.', false),
+    // Another chat is open by then: the reason is not that chat's.
+    ('hermes-local:gone', 'pond.txt could not be read.', true),
   ]) {
-    testPage('a Hermes send says why its file is refused, keeping both: $id', (
+    testPage('a Hermes send says why its file is refused, keeping both: $id${left ? ', but not in another chat' : ''}', (
       tester,
     ) async {
       const done = FileUploadStatus.completed;
@@ -859,9 +861,22 @@ void main() {
           hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
           hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
         ],
+        whileSending: !left
+            ? null
+            : (container) => container
+                  .read(activeConversationProvider.notifier)
+                  .set(
+                    Conversation(
+                      id: 'another',
+                      title: 'Another',
+                      createdAt: DateTime.utc(2026),
+                      updatedAt: DateTime.utc(2026),
+                    ),
+                  ),
       );
 
-      expect(find.text(reason), findsOneWidget);
+      expect(find.text(reason), left ? findsNothing : findsOneWidget);
+      if (left) return;
       expect(composerText(tester), 'compare this');
       expect(container.read(attachedFilesProvider), [same(file)]);
       expect(container.read(chatMessagesProvider), isEmpty);

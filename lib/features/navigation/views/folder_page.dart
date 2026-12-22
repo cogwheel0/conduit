@@ -666,15 +666,16 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       if (file.status == FileUploadStatus.completed) ?file.fileId,
   ];
 
-  /// Whether this folder is what the user sees. The shell keeps this page
-  /// mounted in a branch no longer shown, and a page pushed over it keeps it
-  /// mounted behind.
+  /// Whether the user is on this folder, also with a sheet or menu open. The
+  /// shell keeps this page mounted in a branch no longer shown, and a page
+  /// pushed over it keeps it mounted behind.
   bool get _isShowing =>
       mounted &&
       NavigationService.isShowingNamed(
         context,
         RouteNames.folder,
         pathParameters: {'id': widget.folderId},
+        underOverlay: true,
       );
 
   void _retireSentFiles(
@@ -758,7 +759,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         return null;
       }
       final toolIds = container.read(selectedToolIdsProvider);
-      // Asked here too: a refusal leaves the user on this page.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
