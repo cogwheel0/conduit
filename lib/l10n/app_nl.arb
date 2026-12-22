@@ -5139,7 +5139,7 @@
   "pushAutoUpdateTitle": "Serverplug-ins automatisch bijwerken",
   "pushAutoUpdateDescription": "Op servers die je beheert, houdt Conduit zijn pushfunctie en plug-in op de versies die bij deze app horen.",
   "pushPluginUpdatedTo": "Bijgewerkt naar versie {version}",
-  "pushPluginTakesEffectOnRestart": "Versie {version} is geïnstalleerd. Deze wordt van kracht zodra Hermes opnieuw wordt gestart.",
+  "pushPluginTakesEffectOnRestart": "Versie {version} is geïnstalleerd. Deze werkt pas volledig nadat Hermes opnieuw is gestart.",
   "pushPluginUpdateFailed": "Het bijwerken naar versie {version} is niet voltooid. Push blijft werken met versie {installed}.",
   "pushExplainPluginsDisabled": "Op deze Open WebUI-server staan functies uit, dus Conduit Push kan er niet draaien. Een beheerder kan ze aanzetten.",
   "pushExplainServerTooOld": "Deze server is te oud voor pushmeldingen. Werk hem bij om ze te gebruiken.",

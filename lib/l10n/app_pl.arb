@@ -9778,9 +9778,9 @@
       }
     }
   },
-  "pushPluginTakesEffectOnRestart": "Wersja {version} jest zainstalowana. Zacznie działać po następnym ponownym uruchomieniu Hermesa.",
+  "pushPluginTakesEffectOnRestart": "Wersja {version} jest zainstalowana. Zacznie w pełni działać po następnym ponownym uruchomieniu Hermesa.",
   "@pushPluginTakesEffectOnRestart": {
-    "description": "Line on a Hermes connection's push page while a newer version of the Conduit plugin is on the server's disk than the one Hermes has loaded. Conduit installs the plugin but never restarts Hermes. {version} is the installed version.",
+    "description": "Line on a Hermes connection's push page while a newer version of the Conduit plugin is on the server's disk than the one Hermes's dashboard has loaded. The part that sends notifications reloads as the plugin is installed; the part that takes this app's requests waits for Hermes to restart, which Conduit never does itself. {version} is the installed version.",
     "placeholders": {
       "version": {
         "type": "String",

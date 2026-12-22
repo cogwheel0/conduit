@@ -6968,7 +6968,7 @@
   "pushAutoUpdateTitle": "サーバーのプラグインを自動でアップデート",
   "pushAutoUpdateDescription": "管理しているサーバーで、Conduit はプッシュ用の関数とプラグインをこのアプリに含まれるバージョンに保ちます。",
   "pushPluginUpdatedTo": "バージョン {version} にアップデートしました",
-  "pushPluginTakesEffectOnRestart": "バージョン {version} がインストールされました。次に Hermes が再起動したときに有効になります。",
+  "pushPluginTakesEffectOnRestart": "バージョン {version} がインストールされました。次に Hermes が再起動すると、完全に有効になります。",
   "pushPluginUpdateFailed": "バージョン {version} へのアップデートが完了しませんでした。プッシュはバージョン {installed} で引き続き動作します。",
   "pushExplainPluginsDisabled": "この Open WebUI サーバーは関数がオフになっているため、Conduit Push を実行できません。管理者がオンにできます。",
   "pushExplainServerTooOld": "このサーバーはプッシュ通知には古すぎます。使うにはアップデートしてください。",

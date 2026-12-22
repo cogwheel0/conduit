@@ -97,11 +97,12 @@ offers the update instead.
 The same switch covers the `conduit` plugin of a Hermes you reach through its
 dashboard, on the default profile. Conduit has Hermes reinstall the plugin from
 GitHub at the version this app pins, keeping its subscriptions, and **never
-restarts Hermes**. The dashboard keeps the version it had loaded until you
-restart Hermes yourself; until then the connection's push page says which
-version is waiting, and push keeps working. The install uses Hermes's force
-option, which accepts a "caution" result of its security scan; a "dangerous"
-result is never installed.
+restarts Hermes**. The part that sends notifications reloads during the install;
+the dashboard keeps the version it had loaded until you restart Hermes yourself.
+Until then push keeps working, and the connection's push page says that the
+installed version takes full effect the next time Hermes restarts. The install
+uses Hermes's force option, which accepts a "caution" result of its security
+scan; a "dangerous" result is never installed.
 
 ### By hand
 

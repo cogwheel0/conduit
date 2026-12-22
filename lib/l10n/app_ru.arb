@@ -5177,7 +5177,7 @@
   "pushAutoUpdateTitle": "Автоматически обновлять плагины сервера",
   "pushAutoUpdateDescription": "На серверах, которыми вы управляете, Conduit поддерживает свою push-функцию и плагин в версиях, входящих в это приложение.",
   "pushPluginUpdatedTo": "Обновлено до версии {version}",
-  "pushPluginTakesEffectOnRestart": "Версия {version} установлена. Она вступит в силу при следующем перезапуске Hermes.",
+  "pushPluginTakesEffectOnRestart": "Версия {version} установлена. Она полностью вступит в силу при следующем перезапуске Hermes.",
   "pushPluginUpdateFailed": "Обновление до версии {version} не завершилось. Push продолжает работать с версией {installed}.",
   "pushExplainPluginsDisabled": "На этом сервере Open WebUI функции выключены, поэтому Conduit Push не может на нём работать. Администратор может их включить.",
   "pushExplainServerTooOld": "Этот сервер слишком старый для push-уведомлений. Обновите его, чтобы ими пользоваться.",

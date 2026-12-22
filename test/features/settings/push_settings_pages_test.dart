@@ -662,8 +662,8 @@ void main() {
         updatedTo: {pushHermesApiTarget.scope: '1.2.0'},
       );
       const waiting =
-          'Version 1.2.0 is installed. It takes effect the next time Hermes '
-          'restarts.';
+          'Version 1.2.0 is installed. It takes full effect the next time '
+          'Hermes restarts.';
       // In the app run that installed it; after a relaunch or on another
       // phone; and with automatic updates off.
       for (final updates in [
