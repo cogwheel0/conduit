@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "家庭服务器",
   "desktopPrivateKeyPassword": "私钥密码",
   "desktopOptional": "可选",
+  "desktopSignInAccountArchived": "你的账户已被归档。请联系管理员恢复访问权限。",
   "desktopSignInFailed": "无法登录。请检查登录信息和服务器地址。",
   "desktopCouldntReachServer": "无法连接到服务器。请检查网络连接以及服务器是否正在运行。",
   "desktopNotOpenWebUi": "这似乎不是 Open WebUI 服务器。",

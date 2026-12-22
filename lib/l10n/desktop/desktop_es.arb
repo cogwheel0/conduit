@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "Servidor de casa",
   "desktopPrivateKeyPassword": "Contraseña de la clave privada",
   "desktopOptional": "Opcional",
+  "desktopSignInAccountArchived": "Tu cuenta ha sido archivada. Contacta con un administrador para recuperar el acceso.",
   "desktopSignInFailed": "No se pudo iniciar sesión. Comprueba tus datos de acceso y la dirección del servidor.",
   "desktopCouldntReachServer": "No se pudo conectar con el servidor. Comprueba la conexión y que el servidor esté en marcha.",
   "desktopNotOpenWebUi": "Esto no parece un servidor de Open WebUI.",

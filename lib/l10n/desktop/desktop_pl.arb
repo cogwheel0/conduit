@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "Serwer domowy",
   "desktopPrivateKeyPassword": "Hasło klucza prywatnego",
   "desktopOptional": "Opcjonalnie",
+  "desktopSignInAccountArchived": "Twoje konto zostało zarchiwizowane. Skontaktuj się z administratorem, aby przywrócić dostęp.",
   "desktopSignInFailed": "Nie udało się zalogować. Sprawdź dane logowania i adres serwera.",
   "desktopCouldntReachServer": "Nie udało się połączyć z serwerem. Sprawdź połączenie i czy serwer działa.",
   "desktopNotOpenWebUi": "To nie wygląda na serwer Open WebUI.",

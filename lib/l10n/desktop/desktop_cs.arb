@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "Domácí server",
   "desktopPrivateKeyPassword": "Heslo privátního klíče",
   "desktopOptional": "Volitelné",
+  "desktopSignInAccountArchived": "Váš účet byl archivován. Pro obnovení přístupu kontaktujte správce.",
   "desktopSignInFailed": "Přihlášení se nezdařilo. Zkontrolujte přihlašovací údaje a adresu serveru.",
   "desktopCouldntReachServer": "Server není dostupný. Zkontrolujte připojení a ověřte, že server běží.",
   "desktopNotOpenWebUi": "Toto zřejmě není server Open WebUI.",

@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "Server di casa",
   "desktopPrivateKeyPassword": "Password della chiave privata",
   "desktopOptional": "Facoltativo",
+  "desktopSignInAccountArchived": "Il tuo account è stato archiviato. Contatta un amministratore per ripristinare l'accesso.",
   "desktopSignInFailed": "Impossibile accedere. Controlla i dati di accesso e l'indirizzo del server.",
   "desktopCouldntReachServer": "Impossibile raggiungere il server. Controlla la connessione e che il server sia in funzione.",
   "desktopNotOpenWebUi": "Questo non sembra un server Open WebUI.",

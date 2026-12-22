@@ -5464,6 +5464,10 @@
   "@desktopOptional": {
     "description": "Placeholder of a field that may be left empty."
   },
+  "desktopSignInAccountArchived": "Your account has been archived. Contact an administrator to restore access.",
+  "@desktopSignInAccountArchived": {
+    "description": "Sign-in error when an administrator archived the Open WebUI account: it cannot sign in until it is restored."
+  },
   "desktopSignInFailed": "Couldn't sign in. Check your sign-in details and the server address.",
   "@desktopSignInFailed": {
     "description": "Sign-in error for a failure with no more specific message."
