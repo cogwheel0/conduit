@@ -269,56 +269,68 @@ class NativeSttBridgeTest {
     @Test
     @Config(sdk = [33])
     fun aCallCaptionThatStandsStillEndsTheTurnOnce() {
-        val shadow = Shadow.extract<ShadowSpeechRecognizer>(startCall())
-        val firstRequest = shadow.lastRecognizerIntent
-        shadow.triggerOnPartialResults(recognized("two"))
+        val first = shadow(startCall())
+        first.triggerOnPartialResults(recognized("two"))
         idleFor(2000)
-        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        first.triggerOnPartialResults(recognized("two blue kites"))
         idleFor(2000)
         // Saying the same caption again is not more speech.
-        shadow.triggerOnPartialResults(recognized("two blue kites"))
+        first.triggerOnPartialResults(recognized("two blue kites"))
         assertEquals(emptyList<Any?>(), finals())
         idleFor(550)
         assertEquals(listOf("two blue kites"), finals())
+        assertEquals(true, events.last { it["final"] == true }["stillCaption"])
 
-        // What the ended request still had to say is not a second turn, nor
-        // the end of the call.
-        shadow.triggerOnResults(recognized("Two blue kites."))
-        shadow.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
-        idleFor(5000)
+        // What that recognizer still has to say, now or once the next one
+        // listens, is not a second turn, nor the end of the call.
+        val second = shadow(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertNotSame(first, second)
+        repeat(3) {
+            first.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
+            first.triggerOnPartialResults(recognized("Two blue kites"))
+            first.triggerOnResults(recognized("Two blue kites."))
+            idleFor(3000)
+        }
         assertEquals(listOf("two blue kites"), finals())
         assertFalse(events.any { it["type"] == "error" || it["type"] == "done" })
 
-        // Nor when it comes after the next request was made: until that one
-        // is ready, a recognizer can only be speaking of the last.
-        assertNotSame(firstRequest, shadow.lastRecognizerIntent)
-        shadow.triggerOnPartialResults(recognized("Two blue kites"))
-        shadow.triggerOnResults(recognized("Two blue kites."))
-        idleFor(5000)
-        assertEquals(listOf("two blue kites"), finals())
-        assertEquals(true, events.last { it["final"] == true }["stillCaption"])
-
-        // The call goes on listening, for a barge-in or the next turn.
-        shadow.triggerOnReadyForSpeech(Bundle())
-        shadow.triggerOnPartialResults(recognized("and a red one"))
+        // The next one is heard, whether or not it says it is ready, on the
+        // microphone the call already has open.
+        assertTrue(second.lastRecognizerIntent.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        assertEquals(1, pipes.size)
+        second.triggerOnPartialResults(recognized("and a red one"))
         idleFor(2550)
         assertEquals(listOf("two blue kites", "and a red one"), finals())
     }
 
     @Test
     @Config(sdk = [33])
-    fun aLateErrorOfAnEndedCallTurnDoesNotEndTheCallButALastingOneDoes() {
-        val shadow = Shadow.extract<ShadowSpeechRecognizer>(startCall())
-        shadow.triggerOnPartialResults(recognized("two blue kites"))
+    fun theRecognizerOfAnEndedCallTurnOutlivesTheStartOfTheNext() {
+        // Destroying the only one connected drops the connection under one
+        // that is starting (#762).
+        // The host's own pipe blocks once full, and stopping waits for it.
+        pipeFactory = { UnreadPipe(capacity = 4 * CHUNK_BYTES) }
+        val first = shadow(startCall())
+        first.triggerOnPartialResults(recognized("two blue kites"))
         idleFor(3000)
-        val secondRequest = shadow.lastRecognizerIntent
-        shadow.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
-        idleFor(1000)
-        assertNotSame(secondRequest, shadow.lastRecognizerIntent)
-        assertFalse(events.any { it["type"] == "error" || it["type"] == "done" })
+        val second = shadow(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertFalse(first.isDestroyed)
+        second.triggerOnPartialResults(recognized("and a red one"))
+        idleFor(3000)
+        val third = shadow(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertTrue(first.isDestroyed)
+        assertFalse(second.isDestroyed)
 
-        // It may have been the new request's own, which then fails again.
-        shadow.triggerOnError(SpeechRecognizer.ERROR_CLIENT)
+        bridge.onMethodCall(MethodCall("stop", null), IgnoreResult())
+        idleUntil { second.isDestroyed && third.isDestroyed }
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun anErrorOfTheNextCallTurnStillEndsTheCall() {
+        shadow(startCall()).triggerOnPartialResults(recognized("two blue kites"))
+        idleFor(3000)
+        shadow(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_CLIENT)
         assertEquals("ANDROID_SPEECH_5", events.single { it["type"] == "error" }["code"])
     }
 
@@ -401,6 +413,8 @@ class NativeSttBridgeTest {
     }
 
     private fun startCall() = start("en-US", inCall = true, accumulateResults = false)
+
+    private fun shadow(recognizer: SpeechRecognizer) = Shadow.extract<ShadowSpeechRecognizer>(recognizer)
 
     private fun idleFor(millis: Long) = ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(millis))
 

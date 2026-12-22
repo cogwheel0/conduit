@@ -150,4 +150,28 @@ void _replyEchoTests() {
     check(call.stopGenerationCalls).equals(0);
     await call.controller.stop();
   });
+
+  test('a still caption is compared with the reply as far back as it can reach',
+      () {
+    const spoken = [
+      'The first train leaves at nine.',
+      'It stops in three towns on the way.',
+      'Tickets are sold on board.',
+      'Bring a coat because the hall is cold.',
+      'Lunch is served at noon.',
+    ];
+    bool echo(String heard, {bool stillCaption = true}) => isReplyEcho(
+      heard,
+      spoken,
+      playing: false,
+      stillCaption: stillCaption,
+    );
+
+    check(echo(spoken.join(' '))).isTrue();
+    check(echo('sold on board bring a coat because the hall is cold '
+        'lunch is served at noon')).isTrue();
+    // A question about the opening, one word off it.
+    check(echo('the last train leaves at nine')).isFalse();
+    check(echo('lunch is served at noon', stillCaption: false)).isTrue();
+  });
 }

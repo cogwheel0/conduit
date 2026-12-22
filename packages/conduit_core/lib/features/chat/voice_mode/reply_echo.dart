@@ -10,9 +10,10 @@ import 'dart:math' as math;
 /// sentence.
 ///
 /// A [stillCaption] is not ended by a pause. It can hold the reply from its
-/// first word on, and, while the reply is still [playing], a few words from
-/// anywhere in it. Once the reply is over a few words are more likely the
-/// answer to it.
+/// first word on, so it is compared with as many words further back as it has
+/// itself. While the reply is still [playing] it can also be a few words from
+/// inside those two chunks; once the reply is over, a few words are more
+/// likely the answer to it.
 bool isReplyEcho(
   String transcript,
   List<String> spoken, {
@@ -21,12 +22,16 @@ bool isReplyEcho(
 }) {
   final heard = _speechWords(transcript);
   if (heard.isEmpty) return false;
-  final recent = spoken.sublist(math.max(0, spoken.length - 2));
+  final earlier = math.max(0, spoken.length - 2);
+  final recent = spoken.sublist(earlier);
   if (heard.length > _shortEchoWords) {
-    return _isEcho(
-      heard,
-      _speechWords((stillCaption ? spoken : recent).join(' ')),
-    );
+    final before = stillCaption
+        ? _speechWords(spoken.take(earlier).join(' '))
+        : const <String>[];
+    return _isEcho(heard, [
+      ...before.skip(math.max(0, before.length - heard.length)),
+      ..._speechWords(recent.join(' ')),
+    ]);
   }
   return playing && stillCaption
       ? _isEcho(heard, _speechWords(recent.join(' ')))
