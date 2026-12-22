@@ -1,6 +1,8 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/release_notes/models/release_version.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -70,9 +72,22 @@ class HermesPushWatches {
     return until != null && _now().add(forAtLeast).isBefore(until);
   }
 
-  /// What each session's latest turn found as its run started.
-  final Map<String, ({bool watched, bool versionSettled, bool? waitingPushed})>
+  /// What each session's latest turn found as its run started, and the
+  /// session whose watch that is ([continueTurn]).
+  final Map<
+    String,
+    ({
+      bool watched,
+      String watchedAs,
+      bool versionSettled,
+      bool? waitingPushed,
+    })
+  >
   _turns = {};
+
+  /// The session a compressed chat's turn came back in, by the one it was
+  /// sent to.
+  final Map<String, String> _continuedAs = <String, String>{};
 
   /// The connections whose plugin version is being read again.
   final Set<String> _versionReads = <String>{};
@@ -106,13 +121,53 @@ class HermesPushWatches {
   /// known: the plugin queues a prompt's push only for devices asking for
   /// it as the prompt opens.
   void startTurn(String connectionId, String sessionId, {bool? waitingPushed}) {
-    _turns[_key(connectionId, sessionId)] = (
-      watched:
-          isWatched(connectionId, sessionId) &&
-          !_resubscribing.contains(connectionId),
+    final key = _key(connectionId, sessionId);
+    _continuedAs.remove(key);
+    _turns[key] = (
+      watched: _watchCounts(connectionId, sessionId),
+      watchedAs: sessionId,
       versionSettled: !_versionReads.contains(connectionId),
       waitingPushed: waitingPushed,
     );
+  }
+
+  bool _watchCounts(String connectionId, String sessionId) =>
+      isWatched(connectionId, sessionId) &&
+      !_resubscribing.contains(connectionId);
+
+  /// Notes that Hermes answered the turn started in session [from] as one of
+  /// session [to], which the app follows from here. [sameChat] when [to] is
+  /// what [from] was compressed from: the plugin then still pushes the turn
+  /// on [from]'s watch. Any other session is a new one, pushed only on a
+  /// watch of its own.
+  void continueTurn(
+    String connectionId, {
+    required String from,
+    required String to,
+    required bool sameChat,
+  }) {
+    final turn = _turns[_key(connectionId, from)];
+    if (turn == null) return;
+    final carried = sameChat && turn.watched;
+    _turns[_key(connectionId, to)] = (
+      watched: carried || _watchCounts(connectionId, to),
+      watchedAs: carried ? from : to,
+      versionSettled: turn.versionSettled,
+      waitingPushed: turn.waitingPushed,
+    );
+    if (sameChat) _continuedAs[_key(connectionId, from)] = to;
+  }
+
+  /// [push] under the session the app follows its chat in: the plugin names
+  /// the watched one, which [continueTurn] may have moved on from. The
+  /// router then knows it for the same chat as the app's own alert.
+  AppNotification inFollowedSession(AppNotification push) {
+    final scope = NotificationScope.tryParse(push.scope);
+    if (scope is! HermesNotificationScope) return push;
+    final followed = _continuedAs[_key(scope.connectionId, push.sourceId)];
+    return followed == null
+        ? push
+        : push.copyWith(sourceId: followed, group: 'hermes:$followed');
   }
 
   /// Whether `waiting` was subscribed as [sessionId]'s latest turn started
@@ -123,9 +178,11 @@ class HermesPushWatches {
   /// Whether [sessionId]'s latest turn counts as watched: a watch held when
   /// its run started, and still. A session with no turn noted counts its
   /// watch now.
-  bool watchedForTurn(String connectionId, String sessionId) =>
-      (_turns[_key(connectionId, sessionId)]?.watched ?? true) &&
-      isWatched(connectionId, sessionId);
+  bool watchedForTurn(String connectionId, String sessionId) {
+    final turn = _turns[_key(connectionId, sessionId)];
+    return (turn?.watched ?? true) &&
+        isWatched(connectionId, turn?.watchedAs ?? sessionId);
+  }
 
   /// Whether the plugin's version was settled when [sessionId]'s latest turn
   /// started its run (or, with no turn noted, is now).
@@ -150,6 +207,7 @@ class HermesPushWatches {
     _until.removeWhere((key, _) => key.startsWith('$connectionId|'));
     _unwatchUnknownAt.remove(connectionId);
     _turns.removeWhere((key, _) => key.startsWith('$connectionId|'));
+    _continuedAs.removeWhere((key, _) => key.startsWith('$connectionId|'));
     _versionReads.remove(connectionId);
     _sessionAuthority.remove(connectionId);
   }

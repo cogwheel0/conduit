@@ -11,11 +11,13 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
     show kHermesBotTitleMetadataKey;
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -90,9 +92,34 @@ final class _ScriptedHermesApi extends HermesApiService {
     final title = _titled ? titleOnceRun : null;
     return [
       for (final id in ['s-1', 'session-new'])
-        <String, dynamic>{'id': id, 'title': ?title},
+        <String, dynamic>{
+          'id': id,
+          'title': ?title,
+          if (id == 's-1') '_lineage_root_id': ?compressedFrom,
+        },
     ];
   }
+
+  /// What the list names as the session `s-1` was compressed from.
+  String? compressedFrom;
+
+  /// The session a chained turn is answered in.
+  String respondsIn = 's-1';
+
+  @override
+  Future<HermesResponseStream> streamResponseWithReasoning(
+    HermesChatInput input, {
+    String? instructions,
+    String? sessionId,
+    String? conversation,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async => HermesResponseStream(
+    sessionId: respondsIn,
+    events: Stream<HermesRunEvent>.fromIterable(events!),
+  );
 
   @override
   Future<String> createSession({
@@ -212,6 +239,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
   bool inOpenWebUiChat = false,
   Map<String, Object> metadata = const <String, Object>{},
   bool voiceCall = false,
+  String? previousResponseId,
 }) async {
   final registry = container.read(hermesRunRegistryProvider);
   final announced = <HermesTurnCompletion>[];
@@ -261,6 +289,10 @@ Future<List<HermesTurnCompletion>> _runTurn(
     input: 'go',
     existingMessages: const <ChatMessage>[],
     voiceCall: voiceCall,
+    previousResponseIdOverride: previousResponseId,
+    responseInput: previousResponseId == null
+        ? null
+        : HermesChatInput.text('go'),
   );
   await whileRunning?.call(registry);
   await dispatch;
@@ -1027,6 +1059,57 @@ void main() {
       check(
         covered(const Duration(milliseconds: 50), readingVersion: true),
       ).isFalse();
+    });
+
+    // Hermes answers a chained turn in the first session of a compressed
+    // chat, or, its session deleted, in a new one. The plugin walks from a
+    // compressed session up to a watched one, so only the first is pushed.
+    test('a turn answered in another session counts as pushed only when the '
+        'session list says it is the same chat, compressed', () async {
+      for (final compressed in [true, false]) {
+        final watches = HermesPushWatches()
+          ..record('conn-1', 's-1', ttl: const Duration(hours: 6))
+          // What an earlier turn there found counts for nothing.
+          ..startTurn('conn-1', 'root-1', waitingPushed: true);
+        final service = _ScriptedHermesApi(const <HermesRunEvent>[
+          HermesRunDone(),
+        ])..respondsIn = 'root-1';
+        if (compressed) service.compressedFrom = 'root-1';
+        final container = _container(
+          service,
+          watched: <String>[],
+          watches: watches,
+          host: [
+            hermesCopiedHistoryStoreProvider.overrideWith(
+              (ref) => HermesCopiedHistoryStore(ref.watch(appDatabaseProvider)!),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(hermesSessionsProvider, (_, _) {});
+        await container.read(hermesSessionsProvider.future);
+        final announced = await _runTurn(
+          container,
+          previousResponseId: 'resp-1',
+        );
+        check(announced.single.sessionId).equals('root-1');
+        check(watches.watchedForTurn('conn-1', 'root-1')).equals(compressed);
+        check(watches.waitingPushedForTurn('conn-1', 'root-1')).equals(false);
+        // The plugin's push names the watched session.
+        const push = AppNotification(
+          kind: NotificationKind.chatWaiting,
+          scope: 'hermes:conn-1',
+          title: '',
+          body: '',
+          sourceId: 's-1',
+          dedupKey: 'hermes:conn-1|hermes:s-1:waiting:r',
+          group: 'hermes:s-1',
+        );
+        final followed = compressed ? 'root-1' : 's-1';
+        check(watches.inFollowedSession(push)).equals(
+          push.copyWith(sourceId: followed, group: 'hermes:$followed'),
+        );
+      }
     });
 
     // The plugin queues a prompt's push only for devices asking for

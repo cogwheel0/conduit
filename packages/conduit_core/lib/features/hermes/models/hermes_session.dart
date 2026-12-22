@@ -85,6 +85,7 @@ class HermesSessionSummary {
     this.archived = false,
     this.hidden = false,
     this.unread,
+    this.lineageRootId,
   });
 
   final String id;
@@ -113,6 +114,10 @@ class HermesSessionSummary {
   /// (`last_read_at`). Null when the gateway keeps none: an older one, or
   /// the API server's list.
   final bool? unread;
+
+  /// The session this chat began as, once Hermes compressed it into this
+  /// one. An API server answers a chained turn with that id.
+  final String? lineageRootId;
 
   /// Sparse flag patch. Hermes keeps a pinned chat listed even when archived.
   ({bool? pinned, bool? archived, bool? hidden}) flagChange({
@@ -143,6 +148,7 @@ class HermesSessionSummary {
     archived: archived ?? this.archived,
     hidden: hidden ?? this.hidden,
     unread: unread ?? this.unread,
+    lineageRootId: lineageRootId,
   );
 
   /// Parses one session object from `GET /api/sessions`, or null when it has no
@@ -189,6 +195,7 @@ class HermesSessionSummary {
         false || 0 => false,
         _ => null,
       },
+      lineageRootId: validateHermesOpaqueIdentifier(json['_lineage_root_id']),
     );
   }
 }
