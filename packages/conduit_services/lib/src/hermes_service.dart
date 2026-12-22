@@ -221,6 +221,10 @@ final class HermesService {
         tailscaleRouting: ServerTailscaleRouting.fromStorage(
           edit.tailscaleRouting,
         ),
+        plainHttpConsentOrigin: _plainHttpConsentOf(
+          edit,
+          _container.read(hermesConfigProvider),
+        ),
         apiKeyChanged: edit.apiKey != null,
         apiKey: _blankIsNull(edit.apiKey),
         sessionKeyChanged: edit.sessionKey != null,
@@ -241,9 +245,18 @@ final class HermesService {
     return settings();
   }
 
+  /// The origin [edit] agrees to send its credentials to unencrypted, else
+  /// the one agreed to before.
+  static String? _plainHttpConsentOf(
+    HermesSettingsEdit edit,
+    HermesConfig saved,
+  ) => edit.allowPlainHttp
+      ? HermesConfig.plainHttpOrigin(edit.baseUrl)
+      : saved.plainHttpConsentOrigin;
+
   /// Credentials would travel unencrypted to an address the user has not
-  /// agreed to: the window asks, as the connection editor does, and gives
-  /// the consent through `hermes.connections.*`.
+  /// agreed to: the window asks, as the connection editor does, and sends
+  /// its request again with `allowPlainHttp`.
   static const RpcError _plainHttpConsent = RpcError(
     code: ConduitErrorCodes.invalidParams,
     args: <String, String>{'reason': 'plainHttpConsent'},
@@ -262,6 +275,10 @@ final class HermesService {
     final draft = HermesConnectionDraft(
       config: saved.copyWith(
         baseUrl: edit.baseUrl.trim(),
+        // Not this form's to give: the connection keeps its name, or goes on
+        // being named after its address.
+        name: null,
+        plainHttpConsentOrigin: _plainHttpConsentOf(edit, saved),
         mode: _mode(edit.mode),
         desktopAuthKind: _authKind(edit.desktopAuthKind),
         desktopProfile: edit.desktopProfile,
@@ -324,15 +341,16 @@ final class HermesService {
       apiKey: edit.apiKey ?? (sameServer ? saved.apiKey : null),
       sessionKey: edit.sessionKey ?? (sameServer ? saved.sessionKey : null),
       desktopCredentials: sameServer ? saved.desktopCredentials : null,
+      plainHttpConsentOrigin: _plainHttpConsentOf(edit, saved),
     );
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) {
       return const HermesTestResult(reason: 'invalid');
     }
-    // A gateway is only asked for its public status, which carries its
-    // access headers and nothing else.
-    final sendsCredentials =
-        draft.mode != HermesBackendMode.desktopGateway ||
-        draft.accessHeaders.isNotEmpty;
+    // An API server is sent its key, if there is one. A gateway is only
+    // asked for its public status, which carries its access headers.
+    final sendsCredentials = draft.mode == HermesBackendMode.desktopGateway
+        ? draft.accessHeaders.isNotEmpty
+        : draft.apiKey?.isNotEmpty ?? false;
     if (sendsCredentials && !draft.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       if (draft.mode == HermesBackendMode.desktopGateway) {
