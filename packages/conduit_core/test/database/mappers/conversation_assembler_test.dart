@@ -180,6 +180,7 @@ void main() {
         archived: false,
         folderId: 'f-1',
         lastReadAt: 1749700025,
+        shareId: 'share-kite',
       );
       final conversation = conversationFromListEntry(entry);
       check(conversation.id).equals('c-1');
@@ -193,6 +194,7 @@ void main() {
       check(conversation.pinned).isTrue();
       check(conversation.archived).isFalse();
       check(conversation.folderId).equals('f-1');
+      check(conversation.shareId).equals('share-kite');
       check(conversation.messages).isEmpty();
       check(conversation.tags).isEmpty();
       check(conversation.metadata).isEmpty();
@@ -211,6 +213,7 @@ void main() {
       check(conversation.lastReadAt).isNull();
       check(conversation.archived).isTrue();
       check(conversation.folderId).isNull();
+      check(conversation.shareId).isNull();
     });
   });
 

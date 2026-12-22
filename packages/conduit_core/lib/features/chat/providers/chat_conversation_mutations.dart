@@ -506,9 +506,9 @@ Future<String?> lookUpLibreChatShareLink(
 typedef OpenWebUiShareLinkLookup = ({String shareId, bool confirmed});
 
 /// Asks Open WebUI whether chat [conversationId] has a share link, without
-/// publishing or storing anything. The chat list's summary never carries the
-/// link, and the stored copy can lag: making or deleting one leaves the
-/// chat's `updated_at` as it was, so no pull reads the chat again for it.
+/// publishing or storing anything. The copy stored here, which the chat list
+/// shows, can lag: making or deleting a link elsewhere leaves the chat's
+/// `updated_at` as it was, so no pull reads the chat again for it.
 /// Open WebUI answers only with the whole chat.
 ///
 /// With [timeout], it gives up on a server that has not answered by then.

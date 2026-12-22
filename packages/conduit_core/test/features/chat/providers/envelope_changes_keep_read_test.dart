@@ -186,19 +186,7 @@ void main() {
         return chatIn(await container.read(conversationsProvider.future));
       }
 
-      var start = await listed(container);
-      if (before.shareId case final shareId?) {
-        // A list built from the store carries no share link: only the one a
-        // chat was shared in shows it.
-        container
-            .read(conversationsProvider.notifier)
-            .updateConversation(
-              id,
-              (chat) => chat.copyWith(shareId: shareId),
-              alreadyStored: true,
-            );
-        start = chatIn(container.read(conversationsProvider).requireValue);
-      }
+      final start = await listed(container);
       expect(envelopeOf(start), before);
       expect(isConversationUnread(start), isFalse);
 
@@ -213,7 +201,9 @@ void main() {
           .read(chatLocksProvider)
           .runExclusive('chat-kite', () async {});
       // A list built again from the store, as the next launch shows it.
-      expect(isConversationUnread(await listed(signedIn())), isFalse);
+      final relisted = await listed(signedIn());
+      expect(envelopeOf(relisted), after);
+      expect(isConversationUnread(relisted), isFalse);
       final stored = (await db.chatsDao.getChatMeta('chat-kite'))!;
       expect(stored.updatedAt, changedAt);
     });
