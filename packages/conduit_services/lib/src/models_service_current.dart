@@ -1,0 +1,123 @@
+part of 'models_service.dart';
+
+/// The model a turn that names none runs with: the account's selection, or
+/// else its default.
+///
+/// The default is the one the server's user settings name, or the one last
+/// used on this device. Resolving it also selects it, as the mobile chat
+/// screen does when it opens. Nothing in the daemon resolved it before, so a
+/// fresh sign-in reported no selection, and the first turn ran on whichever
+/// model the server happened to list first.
+///
+/// [forChat] names the chat it is for (null in it: a new one): the selection
+/// does not count there while it is what another chat, open in the app, uses.
+Future<core.Model?> currentModel(
+  ProviderContainer container, {
+  (String?,)? forChat,
+}) async {
+  core.Model? selection() {
+    final open = container.read(activeConversationProvider);
+    return forChat != null &&
+            open != null &&
+            open.id != forChat.$1 &&
+            chatOwnsSelection(container.read)
+        ? null
+        : container.read(selectedModelProvider);
+  }
+
+  if (selection() case final selected?) return selected;
+  core.Model? resolved;
+  try {
+    resolved = await readSettled(
+      container,
+      defaultModelProvider.future,
+    ).timeout(_defaultModelWait);
+  } on Object catch (error) {
+    DebugLogger.warning(
+      'default-model-unresolved',
+      scope: 'daemon/models',
+      data: <String, Object?>{'error': '$error'},
+    );
+    return null;
+  }
+  return selection() ?? resolved;
+}
+
+bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
+    identical(a.pick, b.pick) &&
+    identical(a.selected, b.selected) &&
+    identical(a.listed, b.listed) &&
+    identical(a.chat, b.chat) &&
+    a.defaultId == b.defaultId &&
+    a.terminal == b.terminal &&
+    identical(a.terminals, b.terminals);
+
+extension on ModelsService {
+  /// Whether the app has a chat open, and not [chatId] (null: a new one): its
+  /// selection is that chat's.
+  bool _appChatIsAnother(String? chatId) {
+    final open = _container.read(activeConversationProvider);
+    return open != null && open.id != _now(chatId);
+  }
+
+  /// The model of [chatId], which has its own, by the core's rule, with
+  /// [pick] made in it. Once gone, the account's selection may stand in for
+  /// it, else the default, where the rule takes either. One that cannot be found out now still names its own model
+  /// for a turn. The list ([wait] false) does not wait for one on its way.
+  Future<({core.Model? model, String? runs, String? refused})> _ownModel(
+    String chatId,
+    _ModelInputs read,
+    core.Model? pick,
+    AccountScope account,
+    bool wait,
+  ) async {
+    final id = pick?.id ?? read.chat!.model!.trim();
+    // Looked for only once the chat's own model is gone.
+    var standIns = <core.Model?>[null];
+    var gone = false;
+    for (var left = maxModelQuestions; left > 0; left--) {
+      switch (chatModelOf(
+        _container.read,
+        read.chat,
+        known: pick,
+        selected: read.selected,
+        standIn: (model: standIns.first),
+      )) {
+        case UsesModel(:final model):
+          return (model: model, runs: model?.id, refused: null);
+        case NoModel() when !gone:
+          gone = true;
+          final listed = read.listed ?? const <core.Model>[];
+          final selection = await currentModel(_container, forChat: (chatId,));
+          standIns = [
+            if (selection != null &&
+                !isTerminalAgentModel(selection) &&
+                await _stillOffered(selection, listed, account, wait))
+              selection,
+            await _regularDefault(listed, wait),
+          ];
+        case NoModel() when standIns.length > 1:
+          standIns.removeAt(0);
+        case NoModel():
+          final any = standIns.single != null;
+          return (model: null, runs: null, refused: any ? id : null);
+        case FindingModel(:final loading) when loading && !wait:
+          left = 0;
+        case FindingModel(:final find):
+          try {
+            await find();
+          } on Object catch (error) {
+            DebugLogger.warning(
+              'saved-model-unresolved',
+              scope: 'daemon/models',
+              data: <String, Object?>{'error': error.runtimeType.toString()},
+            );
+            left = 0;
+          }
+          // The caller refuses an answer for an account that was left.
+          if (!account.isCurrent) left = 0;
+      }
+    }
+    return (model: null, runs: id, refused: null);
+  }
+}

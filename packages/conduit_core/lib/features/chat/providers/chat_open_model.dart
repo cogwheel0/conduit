@@ -78,10 +78,24 @@ ChatModel chatModelNow(
   ChatModelRead read,
   Conversation? chat, {
   ({Model? model})? standIn,
+}) => chatModelOf(
+  read,
+  chat,
+  known: _knownIn(read, chat),
+  selected: read(selectedModelProvider),
+  standIn: standIn,
+);
+
+/// [chatModelNow] for a chat that need not be the app's open one: [known] is
+/// the model picked in it.
+ChatModel chatModelOf(
+  ChatModelRead read,
+  Conversation? chat, {
+  required Model? known,
+  required Model? selected,
+  ({Model? model})? standIn,
 }) {
-  final selected = read(selectedModelProvider);
   final savedId = _savedModelId(chat);
-  final known = _knownIn(read, chat);
   if (known == null && savedId.isEmpty) return UsesModel(selected);
   final id = known?.id ?? savedId;
   final service = known == null

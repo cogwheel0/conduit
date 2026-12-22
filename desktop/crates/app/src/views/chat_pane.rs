@@ -2437,6 +2437,8 @@ impl ChatPane {
             .selected_model()
             .map(|m| m.id.clone())
         else {
+            let text = cx.l10n().chat_backend_model_unavailable();
+            self.toast(NoticeLevel::Warning, text, cx);
             return;
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));

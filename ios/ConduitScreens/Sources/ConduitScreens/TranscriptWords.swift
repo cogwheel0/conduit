@@ -120,6 +120,7 @@ public struct TranscriptWords {
   public func refusal(_ reason: NotSent) -> String {
     switch reason {
     case .noModels: strings.noModelsAvailable
+    case .modelGone: strings.chatBackendModelUnavailable
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
     case .trayChanged: strings.nativeChatPageTrayChanged

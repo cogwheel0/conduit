@@ -147,6 +147,13 @@ final class ComposerService {
     }
 
     final model = await _shownModel(query.modelId);
+    // A window's chat that shows no model (its own may be gone) has none: the
+    // account's selection may be of another service, and its files would go
+    // there. The app's open chat uses the selection.
+    final showsNone =
+        query.modelId == null &&
+        query.chatId != null &&
+        query.chatId != _container.read(activeConversationProvider)?.id;
     final read = _container.read;
     // The interpreter as the + menu offers it with nothing chosen yet (the
     // core's offer); why it would not run, for a choice the window holds.
@@ -199,7 +206,7 @@ final class ComposerService {
         (query.modelId != null && model?.id != query.modelId) ||
         gatewayMoved();
     AttachmentRoute? route;
-    if (!unknown && model == null) {
+    if (!unknown && (model == null || showsNone)) {
       // No model in the one read: the route never reads a newer selection,
       // which the limits below would not be read for.
       route = const AttachmentRoute(

@@ -1060,6 +1060,26 @@ void main() {
     check(options.directLimits).isNull();
   });
 
+  test('a window\'s chat that shows no model takes no file for the selection\'s '
+      'service', () async {
+    final selection = runtime.container.read(selectedModelProvider.notifier);
+    final previous = runtime.container.read(selectedModelProvider);
+    addTearDown(() => selection.set(previous));
+    selection.set(shown);
+    final now = DateTime.utc(2026, 12, 10);
+    final options = await ComposerService(
+      runtime.container,
+      readChat: (id) async => Conversation(
+        id: id,
+        title: 'Tide tables',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
+    check(options.attachmentRoute?.destination).equals('pending');
+    check(options.directLimits).isNull();
+  });
+
   test('a native Hermes chat the app has open gets its own verdict', () async {
     final now = DateTime.utc(2026, 12, 10);
     final chat = markNativeHermesConversation(

@@ -1298,8 +1298,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
+      appChat: _openIfNamed(request.chatId),
       // A send that only names the chat goes on in it, should the app leave.
-      appChat: request.openChat ? _openIfNamed(request.chatId) : null,
+      mayLeave: !request.openChat,
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
@@ -6157,7 +6158,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ///
   /// [appChat]: the app's open chat, when the turn runs in it. A turn there
   /// that names no model runs on that chat's own.
-  Future<Model> _resolveModel(String? requested, {Conversation? appChat}) async {
+  Future<Model> _resolveModel(
+    String? requested, {
+    Conversation? appChat,
+    bool mayLeave = false,
+  }) async {
     final account = AccountScope.capture(_container);
     List<Model> models;
     try {
@@ -6213,9 +6218,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return Model(id: id, name: id);
     }
-    final current = appChat != null
-        ? await _appChatModel(appChat)
-        : await currentModel(_container);
+    final Model? current;
+    try {
+      current = appChat != null
+          ? await _appChatModel(appChat)
+          : await currentModel(_container, forChat: (null,));
+    } on RpcError catch (error) {
+      final own = appChat?.model?.trim() ?? '';
+      if (!mayLeave || own.isEmpty || error.args['reason'] != 'closed') rethrow;
+      return _resolveModel(own);
+    }
     if (current != null) return current;
     Model? unpicked;
     try {
