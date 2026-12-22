@@ -636,7 +636,7 @@ void main() {
     test('says a version on Hermes disk waits for a restart, from the two '
         'versions alone', () {
       List<String> lines(
-        String running,
+        String? running,
         String? onDisk, {
         PushPluginUpdateState? updates,
       }) => [
@@ -689,6 +689,26 @@ void main() {
           ),
         ),
       ).deepEquals([waiting]);
+      // An admin installed a newer one than the update that didn't finish;
+      // with no version read yet, the one it left stands.
+      for (final (onDisk, shown) in [('1.3.0', 0), (null, 1)]) {
+        check(
+          lines(
+            onDisk,
+            onDisk,
+            updates: PushPluginUpdateState(
+              automatic: true,
+              failures: {
+                pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                  version: '1.2.0',
+                  installed: '1.1.2',
+                  refused: true,
+                ),
+              },
+            ),
+          ),
+        ).length.equals(shown);
+      }
       // Hermes restarted: it runs the version on its disk.
       check(lines('1.2.0', null, updates: updated))
           .deepEquals(['Updated to version 1.2.0']);

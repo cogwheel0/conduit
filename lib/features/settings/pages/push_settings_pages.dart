@@ -280,7 +280,7 @@ NativeSheetSectionConfig? _pluginUpdateSection(
     if (failure != null &&
         working &&
         (target.bundledVersion ?? failure.version) == failure.version &&
-        onDisk != failure.version)
+        pushPluginOlder(onDisk ?? failure.installed, failure.version))
       line(
         'update',
         l10n.pushPluginUpdateFailed(

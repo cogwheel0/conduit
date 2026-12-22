@@ -269,12 +269,12 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
         (!again.isReady || !hermes || again.installedPluginVersion != null)) {
       return again;
     }
-    // What the update confirmed, where the server didn't say it again.
+    // What the update confirmed, where the server didn't say it again. An
+    // answer's own versions stand, one it couldn't read included.
+    final known = again ?? probe;
     return PushProbe.ready(
-      serverVersion: again?.serverVersion ?? probe.serverVersion,
-      pluginVersion: hermes
-          ? again?.pluginVersion ?? probe.pluginVersion
-          : installed,
+      serverVersion: known.serverVersion,
+      pluginVersion: hermes ? known.pluginVersion : installed,
       installedPluginVersion: hermes ? installed : null,
       bundledVersion: carried,
     );

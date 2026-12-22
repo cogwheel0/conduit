@@ -200,7 +200,8 @@ void main() {
         check(probe).isNotNull()
           ..has((it) => it.isReady, 'ready').isTrue()
           ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
-          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0')
+          ..has((it) => it.serverVersion, 'Hermes').equals('1.0.4');
         check(container.read(pushPluginUpdatesProvider).updatedTo)
             .deepEquals({target.scope: '1.2.0'});
       });
@@ -216,7 +217,9 @@ void main() {
           async.elapse(const Duration(minutes: 2));
           check(probe).isNotNull()
             ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
-            ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+            ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0')
+            // Not read now is unknown, not the one read before.
+            ..has((it) => it.serverVersion, 'Hermes').isNull();
         });
       },
     );
@@ -426,6 +429,10 @@ final class _Dashboard implements HermesDashboardClient {
             ],
           }),
         );
+      case '/api/status':
+        return hubFailsAfterInstall && _installedNow
+            ? const HermesDashboardResponse(502, '')
+            : const HermesDashboardResponse(200, '{"version":"1.0.4"}');
       case '/api/profiles/active':
         onProfileRead?.call();
         return const HermesDashboardResponse(200, '{"current":"default"}');
