@@ -439,7 +439,8 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     try {
       widget.onOpenStart?.call();
     } catch (_) {}
-    _dismissKeyboard();
+    // A drag let go short of open comes back here, its search still in use.
+    if (!sidebarSearchHasFocus()) _dismissKeyboard();
     _springTo(1.0, velocity: velocity);
   }
 

@@ -706,8 +706,9 @@ void main() {
       await search(tester, drawerTestMobileSize);
 
       final drag = await tester.startGesture(const Offset(300, 400));
+      // The first move only wins the gesture; the second leaves it short of open.
       await drag.moveBy(const Offset(-40, 0));
-      await drag.moveBy(const Offset(40, 0));
+      await drag.moveBy(const Offset(-40, 0));
       await drag.up();
       await tester.pumpAndSettle();
 

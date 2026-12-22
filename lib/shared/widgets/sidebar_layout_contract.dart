@@ -83,7 +83,7 @@ bool sidebarCoversMainPane(BuildContext context) {
       false;
 }
 
-/// Marks the sidebar's search field, for [releaseSidebarSearchFocus].
+/// Marks the sidebar's search field, for [sidebarSearchHasFocus].
 class SidebarSearchFocusScope extends InheritedWidget {
   const SidebarSearchFocusScope({super.key, required super.child});
 
@@ -91,15 +91,16 @@ class SidebarSearchFocusScope extends InheritedWidget {
   bool updateShouldNotify(SidebarSearchFocusScope oldWidget) => false;
 }
 
+bool sidebarSearchHasFocus() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.getInheritedWidgetOfExactType<SidebarSearchFocusScope>() !=
+    null;
+
 /// Takes the keyboard from the sidebar's search field, and leaves focus
 /// anywhere else alone, a sidebar row's included. The sidebar stays mounted
 /// while it is closed, so its field would otherwise keep taking what is typed.
 void releaseSidebarSearchFocus() {
-  final focused = FocusManager.instance.primaryFocus?.context;
-  if (focused?.getInheritedWidgetOfExactType<SidebarSearchFocusScope>() !=
-      null) {
-    restFocusInAppShortcuts();
-  }
+  if (sidebarSearchHasFocus()) restFocusInAppShortcuts();
 }
 
 /// Makes way for what a sidebar row opened: an overlay sidebar closes, and
