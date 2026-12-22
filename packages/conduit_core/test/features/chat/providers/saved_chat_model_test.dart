@@ -28,6 +28,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -76,6 +77,24 @@ final class _Api extends ApiService {
   static List<Model> visible = const [_accountDefault, _chatModel, _picked];
   static List<Model> hidden = const [_hidden];
   static Completer<void>? hiddenHeld;
+
+  /// What each question for a terminal's coding agents waits for, in order.
+  static List<Completer<List<Model>>> agentsAsked = [];
+
+  @override
+  Future<List<Model>> getTerminalAgentModels({
+    required String terminalId,
+    String? chatId,
+    String? cwd,
+    String? terminalName,
+    bool forAutomation = false,
+    String? automationId,
+    ApiAuthSnapshot? authSnapshot,
+  }) {
+    final asked = Completer<List<Model>>();
+    agentsAsked.add(asked);
+    return asked.future;
+  }
 
   @override
   Future<List<Model>> getModels({
@@ -506,6 +525,43 @@ void main() {
       check(selected(app.container)).equals(_accountDefault.id);
     });
   }
+
+  test('a coding agent looked up for a chat that was closed and opened again '
+      'does not choose the terminal of the later opening', () async {
+    const agent = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
+    _Api.agentsAsked = [];
+    final app = await signedIn(
+      overrides: [
+        terminalAgentsSupportedProvider.overrideWithValue(true),
+        terminalSystemServersForChatProvider.overrideWithValue(
+          (_) async => [
+            TerminalServerInfo(
+              kind: TerminalServerKind.system,
+              selectionId: 't1',
+              systemServerId: 't1',
+              baseUrl: Uri.parse('https://owui.example/t1'),
+            ),
+          ],
+        ),
+      ],
+    );
+    app.list.complete(listed);
+    await pumpEventQueue();
+    for (var opening = 0; opening < 2; opening++) {
+      app.container.read(chatPicksSessionProvider.notifier).newConversation();
+      app.container.read(activeConversationProvider.notifier).set(null);
+      open(app.container, _chat(agent.id));
+      await pumpEventQueue();
+    }
+    check(_Api.agentsAsked).length.equals(2);
+    _Api.agentsAsked.first.complete([agent]);
+    await pumpEventQueue();
+    check(app.container.read(selectedTerminalIdProvider)).isNull();
+    _Api.agentsAsked.last.complete([agent]);
+    await pumpEventQueue();
+    check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+    check(selected(app.container)).equals(agent.id);
+  });
 
   test('a new comparison\'s chat is on the first model compared, not the one '
       'the composer had', () async {

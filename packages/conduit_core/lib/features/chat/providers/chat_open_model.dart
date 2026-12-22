@@ -140,6 +140,7 @@ ChatModel? offeredNow(
     }
     // Asked once per opening: finding it selects its terminal, which the
     // user may leave after.
+    final opening = read(chatPicksSessionProvider);
     return switch (_answer(read, key, () async {
       final agent = await resolveTerminalAgentModel(
         (read: read),
@@ -147,6 +148,7 @@ ChatModel? offeredNow(
         chatId: chat?.id,
       );
       if (agent != null &&
+          identical(read(chatPicksSessionProvider), opening) &&
           read(activeConversationProvider)?.id == chat?.id &&
           _pickIn(read, chat) == null) {
         read(selectedTerminalIdProvider.notifier).set(agentTerminal);

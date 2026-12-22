@@ -2019,8 +2019,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Replaces one of the user's messages and answers the new text.
   ///
   /// The new question is a sibling of the old one, so the old question keeps
-  /// its answer and everything after it.
-  Future<SendTurnAccepted> edit(EditTurn request) async {
+  /// its answer and everything after it. [selectedNow] is as [regenerate]'s.
+  Future<SendTurnAccepted> edit(
+    EditTurn request, {
+    Future<String?> Function()? selectedNow,
+  }) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2058,7 +2061,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       final model = await _resolveModel(
-        request.model,
+        request.model ?? (session.root ? null : await selectedNow?.call()),
         appChat: session.root ? _openIfNamed(session.chatId) : null,
       );
       await _requireBackendFor(model);

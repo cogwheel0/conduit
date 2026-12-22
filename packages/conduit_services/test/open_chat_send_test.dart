@@ -409,55 +409,63 @@ void main() {
     expect(app.read(selectedModelProvider)?.id, 'harbor-model');
   });
 
-  test('an edit from a native page in the app\'s open chat takes the '
-      'composer\'s pick, not the model the chat was saved with', () async {
-    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
-    final app = runtime.container;
-    final models = await readSettled(app, modelsProvider.future);
-    app.read(isManualModelSelectionProvider.notifier).set(true);
-    app
-        .read(selectedModelProvider.notifier)
-        .set(models.firstWhere((m) => m.id == 'kiln-model'));
-    final modelsService = ModelsService(app, events: events);
-    final pipe = StreamChannelController<String>(sync: true);
-    final session = RpcSession(
-      sessionId: 'page',
-      channel: pipe.local,
-      system: SystemService(
-        paths: testDaemonPaths,
-        platform: 'ios',
-        daemonVersion: '0.0.0-test',
-        requestStop: (_) => fail('nothing here stops the host'),
-      ),
-      events: events,
-      services: () => CoreServices(turns: turns, models: modelsService),
-    );
-    unawaited(session.listen());
-    final client = json_rpc.Peer(pipe.foreign);
-    unawaited(client.listen());
-    addTearDown(() async {
-      await client.close();
-      await session.close();
-    });
-    await client.sendRequest(
-      ConduitMethods.systemHandshake,
-      const HandshakeRequest(
-        protocolVersion: kConduitProtocolVersion,
-        clientName: 'test',
-        clientVersion: '0.0.0',
-        windowKind: WindowKind.headless,
-        locale: 'en',
-      ).toJson(),
-    );
+  for (final (left, runsOn) in [
+    (false, 'kiln-model'),
+    (true, 'harbor-model'),
+  ]) {
+    test(
+      'an edit from a native page takes ${left ? 'the chat\'s own model once the app has left it' : 'the composer\'s pick in the app\'s open chat'}',
+      () async {
+        final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+        final app = runtime.container;
+        final models = await readSettled(app, modelsProvider.future);
+        app.read(isManualModelSelectionProvider.notifier).set(true);
+        app
+            .read(selectedModelProvider.notifier)
+            .set(models.firstWhere((m) => m.id == 'kiln-model'));
+        final modelsService = ModelsService(app, events: events);
+        final pipe = StreamChannelController<String>(sync: true);
+        final session = RpcSession(
+          sessionId: 'page',
+          channel: pipe.local,
+          system: SystemService(
+            paths: testDaemonPaths,
+            platform: 'ios',
+            daemonVersion: '0.0.0-test',
+            requestStop: (_) => fail('nothing here stops the host'),
+          ),
+          events: events,
+          services: () => CoreServices(turns: turns, models: modelsService),
+        );
+        unawaited(session.listen());
+        final client = json_rpc.Peer(pipe.foreign);
+        unawaited(client.listen());
+        addTearDown(() async {
+          await client.close();
+          await session.close();
+        });
+        await client.sendRequest(
+          ConduitMethods.systemHandshake,
+          const HandshakeRequest(
+            protocolVersion: kConduitProtocolVersion,
+            clientName: 'test',
+            clientVersion: '0.0.0',
+            windowKind: WindowKind.headless,
+            locale: 'en',
+          ).toJson(),
+        );
 
-    await client.sendRequest(
-      ConduitMethods.turnsEdit,
-      EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
+        if (left) app.read(activeConversationProvider.notifier).clear();
+        await client.sendRequest(
+          ConduitMethods.turnsEdit,
+          EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
+        );
+        await hears((e) => e.event == ConduitEvents.turnFinished);
+        if (!left) await appIdle(chatId);
+        expect(owui.chats.completions.last['model'], runsOn);
+      },
     );
-    await hears((e) => e.event == ConduitEvents.turnFinished);
-    await appIdle(chatId);
-    expect(owui.chats.completions.last['model'], 'kiln-model');
-  });
+  }
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {

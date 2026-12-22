@@ -1041,11 +1041,9 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.turnsEdit,
-      (r) async => _requireTurns().edit(
-        // The app's open chat has its own model, which the turns service reads.
-        r.model != null || _requireTurns().runsInAppChat(r.chatId)
-            ? r
-            : r.copyWith(model: await _models?.modelFor(r.chatId)),
+      (r) => _requireTurns().edit(
+        r,
+        selectedNow: () async => _models?.modelFor(r.chatId),
       ),
     );
     _on(ConduitMethodSpecs.turnsRate, (r) async {
