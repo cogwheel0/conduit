@@ -10,6 +10,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -71,15 +72,43 @@ void main() {
 
   // Read through its last change, a while ago.
   const changedAt = 1766300000;
-  ChatRows rows(String id) => ChatRows(
-    chat: ChatRowData(
-      id: id,
-      title: 'Kite festival',
-      createdAt: changedAt,
-      updatedAt: changedAt,
-    ),
-    blobHadTitle: true,
-    blobHadHistory: false,
+
+  // What a change moves, and the chat before or after it.
+  const plain = (
+    title: 'Kite festival',
+    pinned: false,
+    archived: false,
+    shareId: null,
+  );
+  const pinned = (
+    title: 'Kite festival',
+    pinned: true,
+    archived: false,
+    shareId: null,
+  );
+  const archived = (
+    title: 'Kite festival',
+    pinned: false,
+    archived: true,
+    shareId: null,
+  );
+  const shared = (
+    title: 'Kite festival',
+    pinned: false,
+    archived: false,
+    shareId: 'share-kite',
+  );
+  const renamed = (
+    title: 'Kite day',
+    pinned: false,
+    archived: false,
+    shareId: null,
+  );
+  _Envelope envelopeOf(Conversation chat) => (
+    title: chat.title,
+    pinned: chat.pinned,
+    archived: chat.archived,
+    shareId: chat.shareId,
   );
 
   final server = const ChatStorageIdentity(
@@ -91,121 +120,112 @@ void main() {
     storage: ChatStorageKind.directLocal,
   ).scopedId;
 
+  Future<void> pin(String id) => pinConversation(container, id, true);
+  Future<void> unpin(String id) => pinConversation(container, id, false);
+  Future<void> archive(String id) => archiveConversation(container, id, true);
+  Future<void> unarchive(String id) =>
+      archiveConversation(container, id, false);
+  Future<void> share(String id) => shareConversation(container, id);
+  Future<void> unshare(String id) => deleteSharedConversation(container, id);
+  Future<void> rename(String id) =>
+      renameDirectLocalConversation(container, id, renamed.title);
+
   final changes =
-      <
-        String,
-        (
-          String,
-          AppDatabase Function(),
-          Future<void> Function(ProviderContainer),
-        )
-      >{
-        'Open WebUI: pin': (
-          server,
-          () => serverDb,
-          (c) => pinConversation(c, server, true),
-        ),
-        'Open WebUI: unpin': (
-          server,
-          () => serverDb,
-          (c) => pinConversation(c, server, false),
-        ),
-        'Open WebUI: archive': (
-          server,
-          () => serverDb,
-          (c) => archiveConversation(c, server, true),
-        ),
-        'Open WebUI: unarchive': (
-          server,
-          () => serverDb,
-          (c) => archiveConversation(c, server, false),
-        ),
-        'Open WebUI: share': (
-          server,
-          () => serverDb,
-          (c) => shareConversation(c, server),
-        ),
-        'Open WebUI: stop sharing': (
-          server,
-          () => serverDb,
-          (c) => deleteSharedConversation(c, server),
-        ),
-        'on the device: pin': (
-          device,
-          () => directDb,
-          (c) => pinConversation(c, device, true),
-        ),
-        'on the device: unpin': (
-          device,
-          () => directDb,
-          (c) => pinConversation(c, device, false),
-        ),
-        'on the device: archive': (
-          device,
-          () => directDb,
-          (c) => archiveConversation(c, device, true),
-        ),
-        'on the device: unarchive': (
-          device,
-          () => directDb,
-          (c) => archiveConversation(c, device, false),
-        ),
-        'on the device: rename': (
-          device,
-          () => directDb,
-          (c) => renameDirectLocalConversation(c, device, 'Kite day'),
-        ),
+      <String, (String, _Envelope, _Envelope, Future<void> Function(String))>{
+        'Open WebUI: pin': (server, plain, pinned, pin),
+        'Open WebUI: unpin': (server, pinned, plain, unpin),
+        'Open WebUI: archive': (server, plain, archived, archive),
+        'Open WebUI: unarchive': (server, archived, plain, unarchive),
+        'Open WebUI: share': (server, plain, shared, share),
+        'Open WebUI: stop sharing': (server, shared, plain, unshare),
+        'on the device: pin': (device, plain, pinned, pin),
+        'on the device: unpin': (device, pinned, plain, unpin),
+        'on the device: archive': (device, plain, archived, archive),
+        'on the device: unarchive': (device, archived, plain, unarchive),
+        'on the device: rename': (device, plain, renamed, rename),
       };
 
-  for (final MapEntry(key: label, value: (id, db, change)) in changes.entries) {
+  for (final MapEntry(key: label, value: (id, before, after, change))
+      in changes.entries) {
     test('$label keeps a read chat read', () async {
+      final rows = ChatRows(
+        chat: ChatRowData(
+          id: 'chat-kite',
+          title: before.title,
+          pinned: before.pinned,
+          archived: before.archived,
+          createdAt: changedAt,
+          updatedAt: changedAt,
+        ),
+        blobHadTitle: true,
+        blobHadHistory: false,
+      );
+      final db = id == server ? serverDb : directDb;
       if (id == server) {
-        await serverDb.chatsDao.upsertServerChat(
-          rows: rows('chat-kite'),
+        await db.chatsDao.upsertServerChat(
+          rows: rows,
+          shareId: before.shareId,
           listLastReadAt: changedAt,
         );
       } else {
-        await directDb.chatsDao.upsertLocalOnlyChat(
-          rows: rows('chat-kite'),
+        await db.chatsDao.upsertLocalOnlyChat(
+          rows: rows,
           lastReadAt: changedAt,
         );
       }
+      Conversation chatIn(List<Conversation> chats) =>
+          chats.firstWhere((chat) => conversationMatchesScopedId(chat, id));
       // The list, with the Archived section open, as the drawer shows it.
-      Future<Conversation Function()> listed(ProviderContainer c) async {
-        c.listen(conversationsProvider, (_, _) {});
-        await c.read(conversationsProvider.future);
-        await c
+      Future<Conversation> listed(ProviderContainer container) async {
+        container.listen(conversationsProvider, (_, _) {});
+        // The first build closes the section; opening it builds again.
+        await container.read(conversationsProvider.future);
+        await container
             .read(conversationsProvider.notifier)
             .setArchivedChatsVisible(true);
-        bool isListed(Conversation chat) =>
-            conversationMatchesScopedId(chat, id);
-        for (var turn = 0; ; turn++) {
-          final chats = c.read(conversationsProvider).value;
-          if (chats != null && chats.any(isListed)) break;
-          if (turn == 50) fail('the list never showed the chat');
-          await pumpEventQueue();
-        }
-        return () =>
-            c.read(conversationsProvider).requireValue.firstWhere(isListed);
+        return chatIn(await container.read(conversationsProvider.future));
       }
 
-      final shown = await listed(container);
-      expect(isConversationUnread(shown()), isFalse);
+      var start = await listed(container);
+      if (before.shareId case final shareId?) {
+        // A list built from the store carries no share link: only the one a
+        // chat was shared in shows it.
+        container
+            .read(conversationsProvider.notifier)
+            .updateConversation(
+              id,
+              (chat) => chat.copyWith(shareId: shareId),
+              alreadyStored: true,
+            );
+        start = chatIn(container.read(conversationsProvider).requireValue);
+      }
+      expect(envelopeOf(start), before);
+      expect(isConversationUnread(start), isFalse);
 
-      await change(container);
-      // The list's write of the change reaches the database.
-      await pumpEventQueue();
+      await change(id);
 
-      // The chat as the list now shows it, and as a list built from the
-      // store again (the next launch, say) shows it.
-      expect(isConversationUnread(shown()), isFalse);
-      final relisted = await listed(signedIn());
-      expect(isConversationUnread(relisted()), isFalse);
-      final stored = (await db().chatsDao.getChatMeta('chat-kite'))!;
+      final shown = chatIn(container.read(conversationsProvider).requireValue);
+      expect(envelopeOf(shown), after);
+      expect(isConversationUnread(shown), isFalse);
+
+      // The list stores the change under the chat's lock, asked for by now.
+      await container
+          .read(chatLocksProvider)
+          .runExclusive('chat-kite', () async {});
+      // A list built again from the store, as the next launch shows it.
+      expect(isConversationUnread(await listed(signedIn())), isFalse);
+      final stored = (await db.chatsDao.getChatMeta('chat-kite'))!;
       expect(stored.updatedAt, changedAt);
     });
   }
 }
+
+typedef _Envelope = ({
+  String title,
+  bool pinned,
+  bool archived,
+  String? shareId,
+});
 
 final class _EnvelopeApi extends ApiService {
   _EnvelopeApi()
