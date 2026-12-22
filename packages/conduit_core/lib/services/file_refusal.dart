@@ -47,6 +47,9 @@ enum FileRefusalReason {
   /// They hold more text than a message takes.
   tooMuchText,
 
+  /// The PDFs of the chat's earlier messages hold more text than goes along.
+  tooMuchChatPdfText,
+
   /// Files Hermes was not given here: on another server, or attached for
   /// another connection.
   attachedElsewhere,
@@ -132,6 +135,7 @@ String fileRefusalStoredText(FileRefusal refusal) {
     FileRefusalReason.notUtf8 => words.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => words.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => words.fileRefusalTooMuchText,
+    FileRefusalReason.tooMuchChatPdfText => words.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => words.fileRefusalAttachedElsewhere,
     FileRefusalReason.notRegenerated => words.fileRefusalNotRegenerated,
   };

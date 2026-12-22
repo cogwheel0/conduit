@@ -124,6 +124,7 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "notUtf8" => l10n.file_refusal_not_utf8(&name),
         "fileLocked" => l10n.file_refusal_file_locked(&name),
         "tooMuchText" => l10n.file_refusal_too_much_text(),
+        "tooMuchChatPdfText" => l10n.file_refusal_too_much_chat_pdf_text(),
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,

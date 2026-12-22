@@ -7658,6 +7658,7 @@
   "fileRefusalNotUtf8": "Soubor {name} nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu.",
   "fileRefusalFileLocked": "Soubor {name} je chráněn heslem. Odstraňte heslo a přiložte ho znovu.",
   "fileRefusalTooMuchText": "Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší.",
+  "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje příliš mnoho textu z PDF. Začněte nový chat nebo znovu přiložte PDF, která ještě potřebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.",
   "fileRefusalNotRegenerated": "Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.",
   "labsTitle": "Laboratoř",

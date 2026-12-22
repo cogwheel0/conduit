@@ -41,6 +41,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.notUtf8 => l10n.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => l10n.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => l10n.fileRefusalTooMuchText,
+    FileRefusalReason.tooMuchChatPdfText => l10n.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => l10n.fileRefusalAttachedElsewhere,
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };

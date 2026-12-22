@@ -10300,6 +10300,7 @@
     }
   },
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
+  "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo tekstu z plików PDF. Rozpocznij nowy czat lub załącz ponownie pliki PDF, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "labsTitle": "Laboratorium",

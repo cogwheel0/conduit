@@ -185,6 +185,11 @@ fn a_file_an_answer_was_refused_for_is_worded_here() {
     block.error = Some("As stored".into());
     block.r#type = Some("tooMuchText".into());
     assert_eq!(error_text(&block, &l10n), l10n.file_refusal_too_much_text());
+    block.r#type = Some("tooMuchChatPdfText".into());
+    assert_eq!(
+        error_text(&block, &l10n),
+        l10n.file_refusal_too_much_chat_pdf_text()
+    );
     block.r#type = Some("aLaterReason".into());
     assert_eq!(error_text(&block, &l10n), "As stored");
 }

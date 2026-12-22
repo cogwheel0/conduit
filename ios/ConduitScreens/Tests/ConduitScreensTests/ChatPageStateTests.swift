@@ -400,6 +400,9 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(
       words.error(MessageBlockDto(kind: .error, error: "As stored", type: "tooMuchText")),
       english.fileRefusalTooMuchText)
+    XCTAssertEqual(
+      words.error(MessageBlockDto(kind: .error, error: "As stored", type: "tooMuchChatPdfText")),
+      english.fileRefusalTooMuchChatPdfText)
     XCTAssertEqual(words.error(MessageBlockDto(kind: .error, error: "As stored", type: "aLaterReason")), "As stored")
   }
 

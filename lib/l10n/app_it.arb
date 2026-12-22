@@ -5521,6 +5521,7 @@
   "fileRefusalNotUtf8": "Impossibile leggere {name} come testo. Salvalo in UTF-8, poi allegalo di nuovo.",
   "fileRefusalFileLocked": "{name} è protetto da password. Rimuovi la password, poi allegalo di nuovo.",
   "fileRefusalTooMuchText": "Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi.",
+  "fileRefusalTooMuchChatPdfText": "Questa chat contiene troppo testo dei PDF. Inizia una nuova chat o allega di nuovo i PDF che ti servono ancora.",
   "fileRefusalAttachedElsewhere": "Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.",
   "fileRefusalNotRegenerated": "Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.",
   "labsTitle": "Laboratorio",

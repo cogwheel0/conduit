@@ -612,8 +612,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         }
         if (annotationCount > kOpenRouterMaxFileAnnotations ||
             annotationCharacters > kOpenRouterMaxAnnotationTextCharacters) {
-          throw const DirectChatInputException(
-            'This conversation has too much reusable PDF context. Start a new chat or reattach the PDFs you still need.',
+          throw const DirectFileRefusedException(
+            FileRefusal(FileRefusalReason.tooMuchChatPdfText),
           );
         }
         trustedAnnotationEnvelopesByMessageIndex[index] = envelope;

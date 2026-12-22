@@ -18,6 +18,7 @@
     {"name": "one that is not UTF-8", "reason": "notUtf8", "file": "tides.txt", "expected": "tides.txt can't be read as text. Save it as UTF-8, then attach it again."},
     {"name": "one with a password", "reason": "fileLocked", "file": "tides.pdf", "expected": "tides.pdf is password protected. Remove the password, then attach it again."},
     {"name": "too much text", "reason": "tooMuchText", "expected": "These files hold too much text. Remove one or attach shorter ones."},
+    {"name": "too much text in the chat's earlier PDFs", "reason": "tooMuchChatPdfText", "expected": "This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again."},
     {"name": "files Hermes was not given here", "reason": "attachedElsewhere", "expected": "Hermes can't use these files. Remove them, then attach them again from this device."},
     {"name": "files that Regenerate cannot send", "reason": "notRegenerated", "expected": "Files can't be sent again with Regenerate. Send your message again with the files attached."}
   ]

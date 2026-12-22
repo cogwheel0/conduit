@@ -1101,6 +1101,7 @@ void main() {
         FileRefusalReason.attachedElsewhere,
         FileRefusalReason.notRegenerated,
         FileRefusalReason.tooMuchText,
+        FileRefusalReason.tooMuchChatPdfText,
         FileRefusalReason.fileUnreadable,
         FileRefusalReason.tooManyImages,
       ]) {

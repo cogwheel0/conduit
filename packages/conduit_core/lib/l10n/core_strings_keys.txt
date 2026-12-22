@@ -221,5 +221,6 @@ fileRefusalUnpacksTooLarge
 fileRefusalNotUtf8
 fileRefusalFileLocked
 fileRefusalTooMuchText
+fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated

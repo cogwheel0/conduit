@@ -5521,6 +5521,7 @@
   "fileRefusalNotUtf8": "无法将 {name} 作为文本读取。请将其保存为 UTF-8，然后重新附加。",
   "fileRefusalFileLocked": "{name} 受密码保护。请移除密码后重新附加。",
   "fileRefusalTooMuchText": "这些文件的文本过多。请移除一个，或附加更短的文件。",
+  "fileRefusalTooMuchChatPdfText": "此对话中的 PDF 文本过多。请开始新对话，或重新附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。",
   "fileRefusalNotRegenerated": "“重新生成”无法再次发送文件。请附上文件重新发送消息。",
   "labsTitle": "实验室",

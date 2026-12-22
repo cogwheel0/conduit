@@ -164,6 +164,7 @@ public struct TranscriptWords {
     case "notUtf8": return strings.fileRefusalNotUtf8(name: name)
     case "fileLocked": return strings.fileRefusalFileLocked(name: name)
     case "tooMuchText": return strings.fileRefusalTooMuchText
+    case "tooMuchChatPdfText": return strings.fileRefusalTooMuchChatPdfText
     case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
     case "notRegenerated": return strings.fileRefusalNotRegenerated
     default: return nil
