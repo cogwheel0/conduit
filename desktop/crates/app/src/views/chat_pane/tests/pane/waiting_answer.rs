@@ -55,3 +55,93 @@ fn a_gap_in_the_events_reads_what_there_is_to_stop_again(cx: &mut TestAppContext
     vcx.run_until_parked();
     assert!(waits(vcx));
 }
+
+/// Another person's reply in a shared chat is followed by nobody here: the
+/// daemon is asked whose it is as it shows, and it has no Stop. One a crash
+/// left running has.
+#[gpui_kit::test]
+fn a_stored_reply_is_stopped_only_where_the_daemon_says_so(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let reply = |streaming: bool| {
+        let mut chat = queued_chat(serde_json::json!({"offline": true}));
+        let last = chat.chat.as_mut().unwrap().messages.last_mut().unwrap();
+        last.queued = None;
+        last.streaming = streaming;
+        if !streaming {
+            last.content = "Done.".into();
+        }
+        chat
+    };
+    daemon.returns::<methods::ChatsGet>(reply(false));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    for (stop, waits) in [(false, true), (true, false)] {
+        let mut queue = crate::stores::chat::empty_queue("chat-a".into());
+        (queue.answering, queue.stop) = (true, stop);
+        daemon.returns::<methods::QueueGet>(queue);
+        for streaming in [false, true] {
+            daemon.returns::<methods::ChatsGet>(reply(streaming));
+            store.update(vcx, |s, cx| s.fetch(cx));
+            vcx.run_until_parked();
+        }
+        store.read_with(vcx, |s, _| {
+            assert!(s.is_streaming());
+            assert_eq!(s.answer_waits(), waits, "stop: {stop}");
+        });
+    }
+    // Events lost and the queue not read since: nothing is known, so the
+    // reply keeps its Stop.
+    let mut queue = crate::stores::chat::empty_queue("chat-a".into());
+    (queue.answering, queue.stop) = (true, false);
+    store.update(vcx, |s, cx| {
+        s.on_event(&conduit_protocol::Event::QueueChanged(queue), cx)
+    });
+    let held = daemon.hold::<methods::QueueGet>();
+    store.update(vcx, |s, cx| s.on_gap(cx));
+    vcx.run_until_parked();
+    store.read_with(vcx, |s, _| assert!(!s.answer_waits()));
+    drop(held);
+}
+
+/// The events that end an answer are lost: its stored copy, read after the
+/// gap, ends it here once the daemon says that no reply runs.
+#[gpui_kit::test]
+fn a_finished_answer_whose_end_was_lost_is_finished_after_the_gap(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let written = |streaming: bool| {
+        let mut chat = queued_chat(serde_json::json!({"offline": true}));
+        let last = chat.chat.as_mut().unwrap().messages.last_mut().unwrap();
+        last.queued = None;
+        last.streaming = streaming;
+        if !streaming {
+            last.content = "The kettle is on.".into();
+        }
+        (last.id.clone(), chat)
+    };
+    let (id, running) = written(true);
+    daemon.returns::<methods::ChatsGet>(running);
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    store.update(vcx, |s, cx| {
+        let started = conduit_protocol::TurnStarted {
+            chat_id: "chat-a".into(),
+            message_id: id,
+            model: "m".into(),
+            companion_ids: vec![],
+        };
+        s.on_event(&conduit_protocol::Event::TurnStarted(started), cx);
+    });
+    let after_gap = |running: bool, vcx: &mut VisualTestContext| {
+        let mut queue = crate::stores::chat::empty_queue("chat-a".into());
+        (queue.answering, queue.stop) = (running, running);
+        daemon.returns::<methods::QueueGet>(queue);
+        store.update(vcx, |s, cx| s.on_gap(cx));
+        vcx.run_until_parked();
+        store.read_with(vcx, |s, _| s.is_streaming())
+    };
+    assert!(after_gap(true, vcx), "still being written");
+    daemon.returns::<methods::ChatsGet>(written(false).1);
+    assert!(!after_gap(false, vcx));
+}

@@ -27,8 +27,11 @@ impl ChatComposer {
     pub(super) fn offers_call(&self, cx: &App) -> bool {
         // Not "not ready": a message waiting on an upload or the connection
         // keeps its Send.
+        let composer = self.composer.read(cx);
         self.call_offer
             && self.text(cx).trim().is_empty()
-            && !self.composer.read(cx).has_attachments()
+            && !composer.has_attachments()
+            && !composer.uploading()
+            && !composer.send_blocked()
     }
 }
