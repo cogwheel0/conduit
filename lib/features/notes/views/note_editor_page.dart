@@ -1174,11 +1174,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _dictationRun = null;
           setState(() => _isRecording = false);
         },
-        onError: (_) {
+        onError: (Object error) {
           if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
-          unawaited(_showDictationRefused());
+          unawaited(
+            _showDictationRefused(
+              otherwise: error is VoiceInputUnavailableException
+                  ? AppLocalizations.of(context)!.voiceInputUnavailable
+                  : null,
+            ),
+          );
         },
       );
     } catch (_) {
