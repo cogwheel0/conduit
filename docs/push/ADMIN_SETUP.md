@@ -104,6 +104,13 @@ installed version takes full effect the next time Hermes restarts. The install
 uses Hermes's force option, which accepts a "caution" result of its security
 scan; a "dangerous" result is never installed.
 
+A Hermes reached through its gateway API is never updated by the app. When its
+plugin is older than the one the app comes with, the connection's push page
+shows the command to run on the computer that runs Hermes. If Hermes then says
+it needs a restart, run `hermes -p default gateway restart`: that gateway serves
+every profile. For a profile that has a gateway of its own, put its name in
+place of `default`.
+
 ### By hand
 
 1. In Open WebUI, go to **Admin Panel → Functions**.

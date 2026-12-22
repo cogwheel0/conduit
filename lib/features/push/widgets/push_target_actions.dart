@@ -52,6 +52,8 @@ PushTargetAction? pushTargetAction(PushTargetState target) {
     PushStatus.canInstall => PushTargetAction.setUp,
     PushStatus.needsAdminSetup => PushTargetAction.askAdmin,
     PushStatus.updateAvailable => PushTargetAction.update,
+    PushStatus.on =>
+      target.hermesUpdateCommand == null ? null : PushTargetAction.copyCommand,
     PushStatus.needsHermesPlugin =>
       target.canInstallHermesPlugin
           ? PushTargetAction.installHermes
