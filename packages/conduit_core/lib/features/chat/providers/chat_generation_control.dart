@@ -83,6 +83,13 @@ final regenerateLastMessageProvider = Provider<Future<void> Function()>(
 
 Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
+    final chat = ref.read(activeConversationProvider);
+    final owner = captureChatMutationOwner(ref, chat);
+    final asked = chatTurnModel(ref, chat, askedAs: owner);
+    if (asked is Future<Model?>) {
+      await asked;
+      _requireChatStillOpen(ref, owner);
+    }
     final messages = ref.read(chatMessagesProvider);
     if (messages.length < 2) return;
 

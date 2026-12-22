@@ -77,6 +77,12 @@ class _Api extends ApiService {
   final reads = <String>[];
   void Function()? duringRead;
 
+  /// Runs as the file's record is answered.
+  void Function()? afterInfo;
+
+  /// Replaced by a rebuild: it sends nothing more.
+  bool closed = false;
+
   @override
   Future<Map<String, dynamic>> getFileInfo(
     String fileId, {
@@ -84,6 +90,7 @@ class _Api extends ApiService {
     CancelToken? cancelToken,
   }) async {
     reads.add('info $fileId');
+    afterInfo?.call();
     return {'id': fileId, 'filename': 'tide-table.pdf', ...info};
   }
 
@@ -94,6 +101,7 @@ class _Api extends ApiService {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async {
+    if (closed) throw StateError('the client is closed');
     reads.add('content $fileId');
     expect(authSnapshot, isNotNull);
     duringRead?.call();
@@ -116,6 +124,7 @@ void main() {
   late List<String> shared;
   late Completer<void> sharing;
   late ProviderContainer container;
+  late _Api client;
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('linked-file-test');
@@ -140,9 +149,11 @@ void main() {
   });
 
   Future<void> pumpPage(WidgetTester tester, _Api api, Widget child) async {
+    client = api;
     container = ProviderContainer(
       overrides: [
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWith((ref) => client),
+        activeServerProvider.overrideWith((ref) async => api.serverConfig),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_session),
         ),
@@ -335,6 +346,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(viewer, findsNothing);
+  });
+
+  testWidgets('a file is read through the client rebuilt since its record '
+      'was', (tester) async {
+    final (api, rebuilt) = (_Api(), _Api());
+    api.afterInfo = () {
+      api.closed = true;
+      client = rebuilt;
+      container.invalidate(apiServiceProvider);
+    };
+    await openLink(tester, api);
+    expect(rebuilt.reads, ['content f-42']);
+    expect(shared, ['tide-table.pdf']);
   });
 
   for (final (name, info) in [

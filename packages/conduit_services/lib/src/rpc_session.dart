@@ -1041,8 +1041,9 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.turnsEdit,
-      (r) async => _requireTurns().edit(
-        r.copyWith(model: r.model ?? await _models?.modelFor(r.chatId)),
+      (r) => _requireTurns().edit(
+        r,
+        selectedNow: () async => _models?.modelFor(r.chatId),
       ),
     );
     _on(ConduitMethodSpecs.turnsRate, (r) async {

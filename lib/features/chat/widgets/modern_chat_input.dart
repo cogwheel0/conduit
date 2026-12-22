@@ -2607,6 +2607,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Switch to the selected model, and keep it as the chat's, as Open
     // WebUI 0.12.5 does for a model mentioned with @.
+    ref.read(isManualModelSelectionProvider.notifier).set(true);
     ref.read(selectedModelProvider.notifier).set(model);
     unawaited(saveChatModelChoice(ref, model));
 
