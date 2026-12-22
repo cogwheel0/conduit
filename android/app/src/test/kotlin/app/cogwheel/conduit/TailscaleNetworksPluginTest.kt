@@ -67,6 +67,16 @@ class TailscaleNetworksPluginTest {
     }
 
     @Test
+    fun aNewDefaultNetworkIsSentWithoutItsLinkPropertiesFollowing() {
+        plugin.onListen(null, sink)
+        shadowOf(connectivity).setLinkProperties(network, link("rmnet0"))
+        shadowOf(connectivity).networkCallbacks.single().onAvailable(network)
+        settle()
+
+        assertEquals(listOf("", "rmnet0"), defaults())
+    }
+
+    @Test
     fun nothingIsSentOrRegisteredOnceDartStopsListening() {
         plugin.onListen(null, sink)
         val callback = shadowOf(connectivity).networkCallbacks.single()

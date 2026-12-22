@@ -63,10 +63,15 @@ class TailscaleNetworksPlugin(
         // the callback below says nothing about.
         publish { connectivity.getLinkProperties(connectivity.activeNetwork) }
         callback = object : ConnectivityManager.NetworkCallback() {
-            // Also follows each onAvailable.
+            // Before Android 8 the link properties below do not follow by
+            // themselves; from 8 on they do, and are the ones in order.
+            override fun onAvailable(network: Network) =
+                publish { connectivity.getLinkProperties(network) }
+
             override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) =
                 publish { link }
 
+            // Never for a network that another has already replaced.
             override fun onLost(network: Network) = publish { null }
         }.also(connectivity::registerDefaultNetworkCallback)
     }
