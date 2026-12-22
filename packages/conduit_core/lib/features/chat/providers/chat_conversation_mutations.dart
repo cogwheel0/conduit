@@ -397,25 +397,21 @@ Future<ChatShareLink> shareConversationLink(
       unconfirmedShareId: unconfirmedShareId,
     );
   }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw StateError('API service not available');
   if (unconfirmedShareId != null) {
     final now = await lookUpOpenWebUiShareLink(ref, conversationId);
     if (!now.confirmed) {
       throw StateError('The server could not say whether the chat has a link');
     }
     if (now.shareId.isNotEmpty && now.shareId != unconfirmedShareId) {
+      final api = _readProvider(ref, apiServiceProvider);
+      if (api == null) throw StateError('API service not available');
       return (
         shareId: now.shareId,
         url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: now.shareId),
       );
     }
   }
-  final shareId = await shareConversation(ref, conversationId);
-  return (
-    shareId: shareId,
-    url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: shareId),
-  );
+  return shareConversation(ref, conversationId);
 }
 
 Future<ChatShareLink> _shareLibreChatConversation(
@@ -1411,15 +1407,29 @@ Future<String?> _changeOpenWebUiShareLink(
 
 /// Shares Open WebUI chat [conversationId], or updates the link it has.
 /// Open WebUI answers with the chat, link and all, or refuses, so an answer
-/// without a link is a failure and never means the chat has none.
-Future<String> shareConversation(dynamic ref, String conversationId) async =>
-    (await _changeOpenWebUiShareLink(ref, conversationId, (api, rawId) async {
-      final shareId = await api.shareConversation(rawId);
-      if (shareId == null || shareId.isEmpty) {
-        throw StateError('Server did not return a share ID');
-      }
-      return shareId;
-    }))!;
+/// without a link is a failure and never means the chat has none. The link's
+/// address is that of the client that published it.
+Future<ChatShareLink> shareConversation(
+  dynamic ref,
+  String conversationId,
+) async {
+  late final String serverUrl;
+  final shareId = await _changeOpenWebUiShareLink(ref, conversationId, (
+    api,
+    rawId,
+  ) async {
+    final shareId = await api.shareConversation(rawId);
+    if (shareId == null || shareId.isEmpty) {
+      throw StateError('Server did not return a share ID');
+    }
+    serverUrl = api.baseUrl;
+    return shareId;
+  });
+  return (
+    shareId: shareId!,
+    url: buildChatShareUrl(serverUrl: serverUrl, shareId: shareId),
+  );
+}
 
 Future<void> deleteSharedConversation(dynamic ref, String conversationId) =>
     _changeOpenWebUiShareLink(ref, conversationId, (api, rawId) async {

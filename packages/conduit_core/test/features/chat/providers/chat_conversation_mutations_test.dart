@@ -2459,7 +2459,7 @@ void main() {
               ),
             );
 
-        final shareId = await shareConversation(
+        final (:shareId, url: _) = await shareConversation(
           ref,
           _openWebUiScoped('chat-s'),
         );
@@ -2504,7 +2504,7 @@ void main() {
               ),
             );
 
-        final shareId = await shareConversation(ref, 'collision');
+        final (:shareId, url: _) = await shareConversation(ref, 'collision');
 
         expect(shareId, 'share-xyz');
         expect(api.shareCalls, ['collision']);

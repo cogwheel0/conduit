@@ -209,9 +209,7 @@ void main() {
     });
   }
 
-  // A chat found by search, in a folder further back than the list's page,
-  // or opened before the list has loaded: the server's answer is stored all
-  // the same, as no pull fetches a chat whose date has not moved.
+  // No pull fetches a chat whose date has not moved.
   Future<void> seedLinked(String? shareId) =>
       serverDb.chatsDao.upsertServerChat(
         rows: ChatRows(
@@ -244,7 +242,8 @@ void main() {
       "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
 
-    expect(await shareConversation(container, server), shared.shareId);
+    final link = await shareConversation(container, server);
+    expect(link.shareId, shared.shareId);
     expect((await serverDb.chatsDao.getChat('chat-kite'))!.shareId, isNull);
   });
 
@@ -270,7 +269,6 @@ void main() {
     test('$label a chat before the list has loaded stores its link', () async {
       await seedLinked(before.shareId);
 
-      // Nothing has read the list yet: it starts loading after the change.
       await change(server);
 
       final stored = (await serverDb.chatsDao.getChat('chat-kite'))!;

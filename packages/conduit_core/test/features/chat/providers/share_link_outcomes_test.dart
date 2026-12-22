@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -19,9 +20,6 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// What sharing an Open WebUI chat, or deleting its link, leaves stored and
-/// listed: by the server's answer, by whether this device can store it, and
-/// by whether the session that asked is still the signed-in one.
 void main() {
   late AppDatabase asked;
   late AppDatabase next;
@@ -30,14 +28,13 @@ void main() {
   late ProviderContainer container;
   late bool warned;
 
-  /// The signed-in session, its client, and the database in use (null:
-  /// cannot open).
   final session = NotifierProvider<_Held<Object>, Object?>(
     () => _Held(Object()),
   );
   final client = NotifierProvider<_Held<_ShareApi>, _ShareApi?>(
     () => _Held(api),
   );
+  // Null when it cannot open.
   final database = NotifierProvider<_Held<AppDatabase>, AppDatabase?>(
     () => _Held(asked),
   );
@@ -126,8 +123,49 @@ void main() {
     });
   }
 
+  test('a link published through a rebuilt client has its address', () async {
+    await store(asked, null);
+    final rebuilt = _ShareApi('https://kite-lan.example.test');
+    addTearDown(rebuilt.dispose);
+    final busy = Completer<void>();
+    final save = container
+        .read(chatLocksProvider)
+        .runExclusive('chat-kite', () => busy.future);
+
+    final sharing = shareConversationLink(container, id);
+    container.read(client.notifier).put(rebuilt);
+    busy.complete();
+    await save;
+
+    expect((await sharing).url, 'https://kite-lan.example.test/s/share-kite');
+    expect(rebuilt.sent, ['share']);
+  });
+
+  test('a link made elsewhere is not handed out at an address no longer in '
+      'use', () async {
+    await store(asked, null);
+    final rebuilt = _ShareApi('https://kite-lan.example.test');
+    addTearDown(rebuilt.dispose);
+    final held = api.held = Completer<void>();
+
+    final refused = expectLater(
+      shareConversationLink(container, id, unconfirmedShareId: ''),
+      throwsA(isA<OpenWebUiConversationOwnershipException>()),
+    );
+    await api.asked.future;
+    container.read(client.notifier).put(rebuilt);
+    held.complete();
+    await refused;
+
+    expect(rebuilt.sent, isEmpty);
+  });
+
   for (final (label, link, change) in [
-    ('share', 'share-kite', () => shareConversation(container, id)),
+    (
+      'share',
+      'share-kite',
+      () async => (await shareConversation(container, id)).shareId,
+    ),
     (
       'delete',
       null,
@@ -288,12 +326,12 @@ final class _Held<T> extends Notifier<T?> {
 }
 
 final class _ShareApi extends ApiService {
-  _ShareApi()
+  _ShareApi([String url = 'https://kite.example.test'])
     : super(
-        serverConfig: const ServerConfig(
+        serverConfig: ServerConfig(
           id: 'server-kite',
           name: 'Kite server',
-          url: 'https://kite.example.test',
+          url: url,
         ),
         workerManager: WorkerManager(),
       );
@@ -302,7 +340,6 @@ final class _ShareApi extends ApiService {
   Object? refused;
   final sent = <String>[];
 
-  /// Completes once the server is asked; its answer waits for [held].
   final asked = Completer<void>();
   Completer<void>? held;
 
@@ -311,6 +348,15 @@ final class _ShareApi extends ApiService {
     if (!asked.isCompleted) asked.complete();
     if (refused case final error?) throw error;
     await held?.future;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    await _ask('look up');
+    return {'id': id, 'share_id': answer};
   }
 
   @override
