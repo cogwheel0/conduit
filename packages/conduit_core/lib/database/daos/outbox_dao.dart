@@ -843,35 +843,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// The live ops (pending, in flight or parked; seq ASC) of every chat
-  /// that has a queued request-completion, or of [chatId] alone. A chat's
-  /// ops run in order, so what holds an answer's request up can be an
-  /// earlier op of its chat, its create or update: the queued-completion
-  /// display (`queuedCompletionDisplaysOf`) reads them together.
-  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) {
+  /// that has a request-completion, or of [chatId] alone. A chat's ops run in
+  /// order, so what holds an answer's request up can be an earlier op of its
+  /// chat, its create or update: `answerStates` reads them together.
+  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) =>
+      _chatQueues(chatId).watch();
+
+  /// The live ops of [chatId] now, as [watchChatQueuesWithCompletions] gives
+  /// them.
+  Future<List<OutboxOp>> chatQueueWithCompletions(String chatId) =>
+      _chatQueues(chatId).get();
+
+  Selectable<OutboxOp> _chatQueues(String? chatId) {
     final withCompletion = selectOnly(outboxOps)
       ..addColumns([outboxOps.chatId])
+      ..where(outboxOps.kind.equals(OutboxKind.requestCompletion.name));
+    return select(outboxOps)
       ..where(
-        outboxOps.kind.equals(OutboxKind.requestCompletion.name) &
-            outboxOps.status.isIn(const [
+        (t) =>
+            t.status.isIn(const [
               OutboxStatus.pending,
+              OutboxStatus.inFlight,
               OutboxStatus.failed,
-            ]),
-      );
-    return (select(outboxOps)
-          ..where(
-            (t) =>
-                t.status.isIn(const [
-                  OutboxStatus.pending,
-                  OutboxStatus.inFlight,
-                  OutboxStatus.failed,
-                ]) &
-                t.chatId.isInQuery(withCompletion) &
-                (chatId == null
-                    ? const Constant<bool>(true)
-                    : t.chatId.equals(chatId)),
-          )
-          ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-        .watch();
+            ]) &
+            t.chatId.isInQuery(withCompletion) &
+            (chatId == null
+                ? const Constant<bool>(true)
+                : t.chatId.equals(chatId)),
+      )
+      ..orderBy([(t) => OrderingTerm.asc(t.seq)]);
   }
 
   /// Queued request-completion ops in every chat (pending|failed, seq ASC):

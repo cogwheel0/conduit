@@ -238,9 +238,6 @@ class _App {
     );
     final failed = (await info.read())[id]!;
     info.close();
-    // Left again: while the chat is open, an answer that waits behind this one
-    // counts as being written, and holds it back (#1919).
-    container.read(activeConversationProvider.notifier).clear();
     await container.read(queuedCompletionActionsProvider).retry(failed);
   }
 
