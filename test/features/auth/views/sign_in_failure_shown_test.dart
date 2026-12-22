@@ -88,6 +88,46 @@ void main() {
 
     await harness.unmount(tester);
   });
+
+  // The auth state's error is the active account's. Change Server opens the
+  // sign-in of a server that becomes active only with its first attempt.
+  for (final (name, onNewServer) in [
+    ('is not told on the form of another server', true),
+    ('is told when its own sign-in opens again', false),
+  ]) {
+    testWidgets('a refusal of the account in use $name', (tester) async {
+      final harness = AdaptiveAuthHarness(
+        server: onNewServer
+            ? const ServerConfig(
+                id: 'server-2',
+                name: 'Open WebUI',
+                url: 'https://second.example',
+              )
+            : server,
+        activeServer: server,
+        backendConfig: onNewServer ? const BackendConfig() : null,
+        serverSays: const BackendConfig(),
+        authState: const AuthState(
+          status: AuthStatus.error,
+          error: openWebUiAccountArchivedMessage,
+        ),
+      )..routeExtraLost.value = !onNewServer;
+      addTearDown(harness.dispose);
+
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(
+        find.textContaining('Your account has been archived'),
+        onNewServer ? findsNothing : findsOneWidget,
+      );
+
+      await harness.unmount(tester);
+    });
+  }
 }
 
 /// Fails every LDAP sign-in with [message], as the auth manager words a

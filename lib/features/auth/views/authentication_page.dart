@@ -226,8 +226,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         if (!mounted) return;
         await _loadSavedCredentials();
       } finally {
+        final ownError = await _signsInToActiveServer();
         if (mounted) {
-          _checkAuthStateError();
+          if (ownError) _checkAuthStateError();
           _focusFirstEmptyField();
         }
       }

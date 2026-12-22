@@ -47,6 +47,26 @@ extension _SignInServer on _AuthenticationPageState {
     }
   }
 
+  /// Whether the auth state's error is this page's to show. The state names
+  /// no account: what it says is of the active one, as the core replaces it
+  /// whenever another becomes active. A server just added is not active until
+  /// its first sign-in begins; a page opened with none is the active one's.
+  Future<bool> _signsInToActiveServer() async {
+    final server = _serverConfig;
+    if (server == null) return true;
+    try {
+      final active = await ref.read(activeServerProvider.future);
+      return active?.id == server.id;
+    } catch (error) {
+      DebugLogger.warning(
+        'sign-in-active-server-unread',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
+  }
+
   /// Whether what this sign-in signs in to is still selected. Cancel, or
   /// Back, while it is prepared ends the addition and makes the account it
   /// began from active again; a sign-in then would save this user's session

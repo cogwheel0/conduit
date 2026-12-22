@@ -62,6 +62,7 @@ class AdaptiveAuthHarness {
     this.browserSignInConfig,
     this.chosenBrowserSignIn,
     this.authState,
+    this.activeServer,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
       await savedSignInHeld?.future;
@@ -187,6 +188,9 @@ class AdaptiveAuthHarness {
   /// The auth state the page opens with, as the auth manager left it.
   final AuthState? authState;
 
+  /// The account in use, when it is not the one [server] adds.
+  final ServerConfig? activeServer;
+
   /// The device storage, for a test to see what was saved.
   OptimizedStorageService get storage => _storage;
   final _MockOptimizedStorageService _storage = _MockOptimizedStorageService();
@@ -308,7 +312,7 @@ class AdaptiveAuthHarness {
           openWebUiAccountsControllerProvider.overrideWithValue(
             accountsController!,
           ),
-        activeServerProvider.overrideWith((_) async => server),
+        activeServerProvider.overrideWith((_) async => activeServer ?? server),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
             const _SupportedBrowserAuthPort(),
