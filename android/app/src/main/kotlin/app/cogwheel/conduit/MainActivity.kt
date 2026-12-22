@@ -649,8 +649,8 @@ class MainActivity : FlutterFragmentActivity() {
         realtimeAudioBridge.setup(flutterEngine)
         imageGalleryBridge = ImageGalleryBridge(this)
         imageGalleryBridge.setup(flutterEngine)
-        userCertificatesBridge = UserCertificatesBridge()
-        userCertificatesBridge.setup(flutterEngine)
+        userCertificatesBridge = UserCertificatesBridge().also { it.setup(flutterEngine) }
+        flutterEngine.plugins.add(TailscaleNetworksPlugin())
         nativeScreenBridge = NativeScreenBridge()
         nativeScreenBridge.setup(flutterEngine)
         pushBridge = PushBridge(this)

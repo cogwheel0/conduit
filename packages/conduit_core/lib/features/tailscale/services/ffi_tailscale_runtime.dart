@@ -8,6 +8,7 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_network_feed.dart';
 import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -36,16 +37,27 @@ typedef _LogoutDart = int Function(int handle, Pointer<Pointer<Utf8>> errorOut);
 typedef _StopNative = Void Function(Int64 handle);
 typedef _StopDart = void Function(int handle);
 
+typedef _SetNetworksNative = Void Function(Pointer<Utf8> networksJson);
+typedef _SetNetworksDart = void Function(Pointer<Utf8> networksJson);
+
 typedef _FreeStringNative = Void Function(Pointer<Utf8> ptr);
 typedef _FreeStringDart = void Function(Pointer<Utf8> ptr);
 
 /// Native FFI implementation of [TailscaleRuntimePort] backed by
 /// `libconduit_tailscale` (the in-repo Go `tsnet` library in `native/tailscale`).
 final class FfiTailscaleRuntime implements TailscaleRuntimePort {
-  FfiTailscaleRuntime({String? libraryPath})
-    : _bindings = _TailscaleNativeBindings.tryLoad(libraryPath: libraryPath);
+  /// [networks] is for Android, where only the app can read them; its library
+  /// alone has the function that takes them.
+  FfiTailscaleRuntime({String? libraryPath, Stream<String>? networks})
+    : _bindings = _TailscaleNativeBindings.tryLoad(libraryPath: libraryPath) {
+    final bindings = _bindings;
+    if (bindings != null && networks != null) {
+      _networkFeed = TailscaleNetworkFeed(networks, bindings.setNetworks);
+    }
+  }
 
   final _TailscaleNativeBindings? _bindings;
+  TailscaleNetworkFeed? _networkFeed;
   final StreamController<TailscaleRuntimeEvent> _events =
       StreamController<TailscaleRuntimeEvent>.broadcast();
 
@@ -87,6 +99,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     _TailscaleNativeBindings bindings,
     TailscaleStartParams params,
   ) async {
+    await _networkFeed?.open();
     _eventCallback = NativeCallable<_EventCbNative>.listener(_onNativeEvent);
 
     final configPayload = jsonEncode(<String, Object?>{
@@ -106,9 +119,11 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     );
     if (handle == 0) {
       _closeCallback();
+      _networkFeed?.close();
       throw StateError(error ?? 'Failed to start Tailscale node.');
     }
     _handle = handle;
+    _networkFeed?.resend();
   }
 
   @override
@@ -133,6 +148,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     // after a later start has handed the node its callback.
     final starting = _starting;
     if (starting != null) await starting.catchError((Object _) {});
+    _networkFeed?.close();
     final bindings = _bindings;
     final handle = _handle;
     _handle = 0;
@@ -161,6 +177,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     // after a later start has handed the node its callback.
     final starting = _starting;
     if (starting != null) await starting.catchError((Object _) {});
+    _networkFeed?.close();
     final bindings = _bindings;
     final handle = _handle;
     _handle = 0;
@@ -321,7 +338,8 @@ String? _takeString(_NativeAddresses at, Pointer<Utf8> ptr) {
 
 final class _TailscaleNativeBindings {
   _TailscaleNativeBindings(DynamicLibrary lib)
-    : addresses = (
+    : _lib = lib,
+      addresses = (
         start: lib
             .lookup<NativeFunction<_StartNative>>('conduit_ts_start')
             .address,
@@ -342,8 +360,23 @@ final class _TailscaleNativeBindings {
         'conduit_ts_free_string',
       );
 
+  final DynamicLibrary _lib;
   final _NativeAddresses addresses;
   final _FreeStringDart freeString;
+  late final _setNetworks = _lib
+      .lookupFunction<_SetNetworksNative, _SetNetworksDart>(
+        'conduit_ts_set_networks',
+      );
+
+  /// Runs on the caller's isolate: it stores the list and returns.
+  void setNetworks(String networks) {
+    final json = networks.toNativeUtf8();
+    try {
+      _setNetworks(json);
+    } finally {
+      calloc.free(json);
+    }
+  }
 
   static _TailscaleNativeBindings? tryLoad({String? libraryPath}) {
     final lib = _openLibrary(libraryPath: libraryPath);
