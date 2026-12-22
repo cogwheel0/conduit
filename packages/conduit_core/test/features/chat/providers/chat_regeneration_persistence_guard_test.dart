@@ -225,7 +225,13 @@ void main() {
       assistantMessage,
     ]);
 
-    await container.read(regenerateLastMessageProvider)();
+    final running = container.read(regenerateLastMessageProvider)();
+    // Nothing to wait for: the answer shown when it was asked is the one
+    // replaced, whatever chat opens next.
+    check(
+      container.read(chatMessagesProvider).last.metadata,
+    ).isNotNull()['archivedVariant'].equals(true);
+    await running;
     await Future<void>.delayed(Duration.zero);
     await Future<void>.delayed(Duration.zero);
 

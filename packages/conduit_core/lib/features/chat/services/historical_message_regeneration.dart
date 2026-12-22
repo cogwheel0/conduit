@@ -213,6 +213,24 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
+  // A comparison's answer runs on its own column's model, whatever the chat's.
+  final asked = resolveAssistantRegenerationTarget(
+    ref.read(chatMessagesProvider) as List<ChatMessage>,
+    assistantMessageId,
+  );
+  if (asked != null &&
+      comparisonColumnModelId(
+            question: asked.userMessage,
+            answer: asked.assistantMessage,
+            answerId: columnAnswerId,
+          ) ==
+          null) {
+    final model = chatTurnModel(ref, openChat);
+    if (model is Future) {
+      await model;
+      if (ref.read(isChatStreamingProvider)) return;
+    }
+  }
   // Before the answer is archived: a backend that cannot take the turn
   // leaves the transcript as it was. Asked of the model that answers, which
   // for a comparison's column is the column's, not the composer's.

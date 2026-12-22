@@ -1,0 +1,466 @@
+part of 'chat_providers.dart';
+
+/// Which model a chat uses now, from what is known now: nothing here is
+/// remembered, so nothing can be out of date.
+sealed class ChatModel {
+  const ChatModel();
+}
+
+/// [model], or null where none is saved, picked or selected.
+final class UsesModel extends ChatModel {
+  const UsesModel(this.model);
+  final Model? model;
+}
+
+/// Still loading, or only its backend can tell: [find] waits or asks, and the
+/// question is put again after it. [shown], when it is the model in question,
+/// may go on if it cannot be found out.
+final class FindingModel extends ChatModel {
+  const FindingModel(this.find, {this.shown, this.loading = false});
+  final Future<void> Function() find;
+  final Model? shown;
+
+  /// Whether a list is on its way, rather than one question to be asked.
+  final bool loading;
+}
+
+/// Its model is gone, and the default is of another service: nothing is sent.
+final class NoModel extends ChatModel {
+  const NoModel();
+}
+
+/// `ref.read`, of any kind of ref.
+typedef ChatModelRead = T Function<T>(ProviderListenable<T> provider);
+
+/// The model picked by hand in [chat], else none. In a new chat, which has no
+/// service to keep to yet, only a Direct connection's is held to: any other
+/// gives way with its backend, as when Hermes is turned off.
+Model? _pickIn(ChatModelRead read, Conversation? chat) {
+  final pick = read(isManualModelSelectionProvider.notifier).pickIn(chat);
+  return chat == null && directBindingOf(pick) == null ? null : pick;
+}
+
+String _savedModelId(Conversation? chat) => chat?.model?.trim() ?? '';
+
+/// Whether the open chat's saved model, or a pick made in it (or in a new
+/// chat), says what is selected, rather than an automatic choice.
+bool chatOwnsSelection(ChatModelRead read) {
+  final chat = read(activeConversationProvider);
+  return _savedModelId(chat).isNotEmpty || _pickIn(read, chat) != null;
+}
+
+/// The model picked in [chat], else the one shown that was saved with it, as
+/// it is listed now where that is shown.
+Model? _knownIn(ChatModelRead read, Conversation? chat) {
+  final pick = _pickIn(read, chat);
+  final shown = read(selectedModelProvider);
+  if (shown == null) return pick;
+  if (pick != null) {
+    return shown.id == pick.id &&
+            ModelService.of(shown) == ModelService.of(pick)
+        ? shown
+        : pick;
+  }
+  // A connection kept in Open WebUI is stored by its provider's id, which
+  // another may share: the one already shown is the one meant.
+  final savedId = _savedModelId(chat);
+  return savedId.isNotEmpty &&
+          directBindingOf(shown)?.openWebUiModelId == savedId
+      ? shown
+      : null;
+}
+
+/// The model [chat] uses (null: a new chat): the one picked in it, else the
+/// one it was saved with, while its backend offers it. Once gone, the default
+/// takes its place, but only one of the same service ([ModelService]): a chat
+/// never changes service by itself. [standIn] is a default just resolved.
+ChatModel chatModelNow(
+  ChatModelRead read,
+  Conversation? chat, {
+  ({Model? model})? standIn,
+}) {
+  final selected = read(selectedModelProvider);
+  final savedId = _savedModelId(chat);
+  final known = _knownIn(read, chat);
+  if (known == null && savedId.isEmpty) return UsesModel(selected);
+  final id = known?.id ?? savedId;
+  final service = known == null
+      ? ModelService.saved(savedId, chat)
+      : ModelService.of(known);
+  final offered = offeredNow(
+    read,
+    id,
+    service,
+    chat: chat,
+    known: known,
+    shown: selected?.id == id ? selected : null,
+  );
+  if (offered != null) return offered;
+  // Nothing leaves the device in reviewer mode, whose list is a demo's.
+  if (read(reviewerModeProvider)) return UsesModel(selected);
+  final Model? instead;
+  if (standIn != null) {
+    instead = standIn.model;
+  } else {
+    final fallback = read(defaultModelProvider);
+    if (fallback.isLoading) {
+      return FindingModel(() => read(defaultModelProvider.future));
+    }
+    instead = fallback.value;
+  }
+  return instead != null &&
+          instead.id != id &&
+          ModelService.of(instead) == service &&
+          // Its session is on another gateway, which is another service.
+          !(service.isHermes && _hermesSessionIsElsewhere((read: read)))
+      ? UsesModel(instead)
+      : const NoModel();
+}
+
+/// Whether [service] offers model [id] now; null when it is gone. [known] is
+/// the model itself, unless only its saved id is.
+ChatModel? offeredNow(
+  ChatModelRead read,
+  String id,
+  ModelService service, {
+  Conversation? chat,
+  Model? known,
+  Model? shown,
+  bool byWireId = true,
+}) {
+  final agentTerminal = parseTerminalAgentModelId(id)?.terminalId;
+  if (agentTerminal != null) {
+    final selected = read(selectedTerminalIdProvider);
+    final key = _agentKey(read, chat, id);
+    final last = read(_modelAnswersProvider)[key];
+    // Left or gone since: only a pick by hand goes back to it.
+    final left = last != null && last.answer == null;
+    if (known != null || shown != null && !left) {
+      return selected == agentTerminal ? UsesModel(known ?? shown) : null;
+    }
+    // Asked once per opening: finding it selects its terminal, which the
+    // user may leave after.
+    final opening = read(chatPicksSessionProvider);
+    return switch (_answer(read, key, () async {
+      final agent = await resolveTerminalAgentModel(
+        (read: read),
+        id,
+        chatId: chat?.id,
+      );
+      if (agent != null &&
+          identical(read(chatPicksSessionProvider), opening) &&
+          read(activeConversationProvider)?.id == chat?.id &&
+          _pickIn(read, chat) == null) {
+        read(selectedTerminalIdProvider.notifier).set(agentTerminal);
+      }
+      return agent;
+    })) {
+      UsesModel() when read(selectedTerminalIdProvider) != agentTerminal =>
+        null,
+      final answer => answer,
+    };
+  }
+
+  final registry = read(directModelRegistryProvider);
+  // Its connection says whether a Direct model is offered, never a list: a
+  // list may be older than the model, or hold a server's of the same id.
+  if (known ?? shown case final model?
+      when service.isDirect && registry.resolve(model) != null) {
+    return UsesModel(model);
+  }
+  final list = read(modelsProvider);
+  final listed = list.value ?? const <Model>[];
+  final wire = known == null && byWireId
+      ? registry.resolveOpenWebUiWireModel(listed, id)
+      : null;
+  if (wire != null && (!service.isDirect || ModelService.of(wire) == service)) {
+    return UsesModel(wire);
+  }
+  if (service.isDirect) {
+    final discovery = read(directModelDiscoveryProvider);
+    final model = [
+      ...?discovery.value?.models,
+      ...listed,
+    ].where((m) => m.id == id && registry.resolve(m) != null).firstOrNull;
+    if (model != null) return UsesModel(model);
+    if (discovery.isLoading || (discovery.value?.isRefreshing ?? false)) {
+      return FindingModel(read(_directConnectionsReadProvider), loading: true);
+    }
+    // A server may name a model of its own that way.
+    if (known != null || chat != null) return null;
+  }
+  final model = listed
+      .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
+      .firstOrNull;
+  if (model != null) return UsesModel(model);
+  // The list does not wait for the gateway's models or LibreChat's catalog.
+  final Future<void> Function()? loading;
+  if (service.isHermes) {
+    loading = _hermesLoading(read);
+  } else if ((service.isLibreChat ||
+          read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) &&
+      !read(libreChatModelCatalogProvider).hasValue &&
+      !read(libreChatModelCatalogProvider).hasError) {
+    loading = () async => await read(libreChatModelCatalogProvider.future);
+  } else {
+    loading = null;
+  }
+  if (loading != null) {
+    return FindingModel(loading, shown: shown, loading: true);
+  }
+  if (list.isLoading || !list.hasValue) {
+    return FindingModel(
+      () async => await read(modelsProvider.future),
+      shown: shown,
+    );
+  }
+  final api = read(apiServiceProvider);
+  if (api == null || service.isHermes || service.isLibreChat) return null;
+  // Hidden from the picker, or gone.
+  return _answer(
+    read,
+    id,
+    () async {
+      final all = await api.getModels(includeHidden: true);
+      return all.where((m) => m.id == id).firstOrNull;
+    },
+    listed: listed,
+    shown: shown,
+  );
+}
+
+/// What the Hermes models wait for: the gateway's list, or, looking turned off
+/// at first, the saved secrets.
+Future<void> Function()? _hermesLoading(ChatModelRead read) {
+  if (read(hermesConfigProvider).isUsable) {
+    return read(hermesDesktopModelsProvider).isLoading
+        ? () async => await read(hermesDesktopModelsProvider.future)
+        : null;
+  }
+  return read(hermesSecretsLoadingProvider)
+      ? read(hermesConfigProvider.notifier).waitForSecretsHydration
+      : null;
+}
+
+/// Completes once the Direct connections have been read: the first time, and
+/// again behind the models restored from the last run.
+final _directConnectionsReadProvider = Provider<Future<void> Function()>((ref) {
+  // Through the container: Riverpod pauses the listeners of a provider
+  // nothing listens to.
+  final container = ref.container;
+  return () async {
+    await container.read(directModelDiscoveryProvider.future);
+    final done = Completer<void>();
+    final reading = container.listen(directModelDiscoveryProvider, (_, next) {
+      if (done.isCompleted) return;
+      if (next.hasError ||
+          !(next.isLoading || (next.value?.isRefreshing ?? false))) {
+        done.complete();
+      }
+    }, fireImmediately: true);
+    try {
+      await done.future;
+    } finally {
+      reading.close();
+    }
+  };
+});
+
+/// What backends answered, by the question put to them: a [Model], null for
+/// none, or a future while they are asked. It stands while the list it was
+/// asked past ([_answer]) does. Another server or account starts over.
+final _modelAnswersProvider =
+    Provider<Map<Object, ({List<Model>? listed, Object? answer})>>((ref) {
+      ref.watch(apiServiceProvider);
+      return {};
+    });
+
+ChatModel? _answer(
+  ChatModelRead read,
+  Object question,
+  Future<Model?> Function() ask, {
+  List<Model>? listed,
+  Model? shown,
+}) {
+  final answers = read(_modelAnswersProvider);
+  final last = answers[question];
+  final known = last != null && identical(last.listed, listed) ? last : null;
+  if (known != null && known.answer == null) return null;
+  if (known?.answer case final Model model) return UsesModel(model);
+  return FindingModel(() {
+    if (known?.answer case final Future<void> running) return running;
+    final asking = () async {
+      try {
+        answers[question] = (listed: listed, answer: await ask());
+      } catch (_) {
+        answers.remove(question);
+        rethrow;
+      }
+    }();
+    answers[question] = (listed: listed, answer: asking);
+    return asking;
+  }, shown: shown);
+}
+
+Object _agentKey(ChatModelRead read, Conversation? chat, String id) =>
+    (read(chatPicksSessionProvider), chat?.id, id);
+
+/// Notes that the terminal under the open chat's coding agent was left or is
+/// gone: a pick of the agent ends, and this opening of the chat does not go
+/// back to one it was saved with.
+void agentTerminalLeft(ChatModelRead read) {
+  final chat = read(activeConversationProvider);
+  if (chat == null) return;
+  read(isManualModelSelectionProvider.notifier).set(false);
+  read(_modelAnswersProvider)[_agentKey(read, chat, _savedModelId(chat))] = (
+    listed: null,
+    answer: null,
+  );
+}
+
+/// How often a model is looked for again when what was waited for changed
+/// nothing.
+const maxModelQuestions = 8;
+
+/// Refuses to go on once [owner]'s chat is no longer the open one.
+void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
+  if (chatMutationTokenStillActive(ref, owner)) return;
+  throw ChatSendNotSent(
+    'The conversation changed while preparing the message.',
+  );
+}
+
+/// The model [chat] sends with, asked until it is known: a model, or null as
+/// for [UsesModel]. What sends asks here with the chat it is for, last before
+/// it reads the selection, and again after each wait of its own. Throws
+/// [ChatSendNotSent] once [chat] is no longer the open one, and
+/// [ChatBackendNotReadyException] when it may not send, or its model could
+/// not be found out. A future only when there was something to wait for.
+/// [askedAs] is who asked, where that was before a wait of the caller's own.
+FutureOr<Model?> chatTurnModel(
+  dynamic ref,
+  Conversation? chat, {
+  ChatMutationOwnerToken? askedAs,
+}) {
+  final owner = askedAs ?? captureChatMutationOwner(ref, chat);
+  final ChatModelRead read = ref.read;
+  Model? use(Model? model) {
+    if (!identical(read(selectedModelProvider), model)) {
+      read(selectedModelProvider.notifier).show(model);
+    }
+    return model;
+  }
+
+  FutureOr<Model?> ask(int left) {
+    _requireChatStillOpen(ref, owner);
+    switch (chatModelNow(read, chat)) {
+      case UsesModel(:final model):
+        return use(model);
+      case FindingModel(:final shown?) when left == 0:
+        return use(shown);
+      case FindingModel(:final find) when left > 0:
+        return () async {
+          var next = left - 1;
+          try {
+            await find();
+          } catch (_) {
+            // What was chosen meanwhile still counts, but nothing more is
+            // waited for.
+            next = 0;
+          }
+          return await ask(next);
+        }();
+      case FindingModel() || NoModel():
+        throw ChatBackendNotReadyException(_whyNoModel(ref, chat));
+    }
+  }
+
+  return ask(maxModelQuestions);
+}
+
+/// The chat's own backend being off or signed out, where that is why.
+ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
+    (isNativeHermesConversation(chat) || isLibreChatConversation(chat)
+        ? chatBackendNotReady(
+            ref,
+            Model(id: _savedModelId(chat), name: ''),
+            conversation: chat,
+            openChatDecides: true,
+          )
+        : null) ??
+    ChatBackendNotReady.modelUnavailable;
+
+/// Has the selection show what the open chat uses. A gone model keeps its
+/// name while it is shown; none takes its place. [relisted] says the lists
+/// were just read again.
+void showChatModel(
+  Ref ref, {
+  ({Model? model})? standIn,
+  bool relisted = false,
+  int left = maxModelQuestions,
+}) {
+  // Through the container: the lists and the selection ask here themselves,
+  // and Riverpod refuses a provider reading itself.
+  final read = ref.container.read;
+  final chat = read(activeConversationProvider);
+  final shown = read(selectedModelProvider);
+  switch (chatModelNow(read, chat, standIn: standIn)) {
+    case UsesModel(:final model):
+      // Read again, a Direct model is listed with what is new about it.
+      final registry = read(directModelRegistryProvider);
+      final now = !relisted || model == null || registry.resolve(model) == null
+          ? model
+          : read(modelsProvider).value
+                    ?.where(
+                      (m) => m.id == model.id && registry.resolve(m) != null,
+                    )
+                    .firstOrNull ??
+                model;
+      if (!identical(now, shown)) {
+        read(selectedModelProvider.notifier).show(now);
+      }
+    case FindingModel(:final find) when left > 0:
+      unawaited(
+        find().then((_) {
+          if (!ref.mounted || !chatOwnsSelection(read)) return;
+          showChatModel(ref, left: left - 1);
+        }, onError: (Object _) {}),
+      );
+    case FindingModel():
+      break;
+    case NoModel():
+      final own =
+          _pickIn(read, chat)?.id == shown?.id ||
+          shown?.id == _savedModelId(chat) ||
+          directBindingOf(shown)?.openWebUiModelId == _savedModelId(chat);
+      if (shown != null && !own) {
+        read(selectedModelProvider.notifier).show(null);
+      }
+  }
+}
+
+/// What a send or an edit keeps to before it writes or cuts anything. Where
+/// the mixed chat's switch offer applies
+/// ([_offerHermesConnectionSwitchForMixedChat]) it runs first: another
+/// gateway may still offer the chat's model. Then the chat's model is asked
+/// for ([chatTurnModel]), then whether its backend can take the turn
+/// ([requireChatBackendReady]), and the chat's model once more. Throws
+/// [ChatBackendNotReadyException] for a backend that cannot take the turn,
+/// and [StateError] when the chat, an account or the model changed while it
+/// waited.
+///
+/// Null when nothing had to be waited for, so the caller goes on in the same
+/// turn of the event loop.
+Future<void>? prepareChatTurnBackend(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  final owner = captureChatMutationOwner(ref, chat);
+  FutureOr<Model?> ask() => chatTurnModel(ref, chat, askedAs: owner);
+  final offer = _hermesConnectionSwitchOffered(ref, chat)
+      ? _offerHermesConnectionSwitchForMixedChat(ref)
+      : null;
+  final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
+  final ready = model is Future<Model?>
+      ? model.then<void>((_) => _requireAnsweringBackendReady(ref))
+      : _requireAnsweringBackendReady(ref);
+  return ready?.then((_) => ask());
+}
