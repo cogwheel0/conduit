@@ -802,6 +802,7 @@ void main() {
       bool activeAnswers = true,
       bool otherAnswers = false,
       Future<bool> Function()? prompt,
+      String? goneModel,
     }) async {
       final asked = <String>[];
       late _SwitchableHermesConfig config;
@@ -837,7 +838,16 @@ void main() {
                 ? service
                 : null,
           ),
-          selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+          if (goneModel == null)
+            selectedModelProvider.overrideWith(_SelectedHermesModel.new)
+          else ...[
+            modelsProvider.overrideWith(_NoModels.new),
+            hermesDesktopModelsProvider.overrideWith((ref) async => const []),
+            // What the active connection offers.
+            defaultModelProvider.overrideWith(
+              (ref) async => hermesSyntheticModel(),
+            ),
+          ],
           reviewerModeProvider.overrideWithValue(false),
           webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
           imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
@@ -857,7 +867,7 @@ void main() {
       );
       final conversation = _openWebUiConversation('bound-chat', <ChatMessage>[
         history,
-      ]);
+      ]).copyWith(model: goneModel);
       await rememberMixedHermesMessageProvenanceForTest(
         container,
         conversation: conversation,
@@ -952,6 +962,31 @@ void main() {
       check(bound.service.sessionIds).isEmpty();
     });
 
+    test('does not send as another account that has a chat of the same id '
+        'open by the time the switch is answered', () async {
+      late ProviderContainer container;
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        prompt: () async {
+          final chat = container.read(activeConversationProvider);
+          container.invalidate(appDatabaseProvider);
+          container.read(activeConversationProvider.notifier).set(null);
+          container.read(activeConversationProvider.notifier).set(chat);
+          return false;
+        },
+      );
+      container = bound.container;
+      addTearDown(container.dispose);
+
+      await check(
+        sendMessageWithContainer(container, 'for the bound chat', null),
+      ).throws<ChatSendNotSent>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.service.sessionIds).isEmpty();
+    });
+
     // The saved connection that owns the chat's session may answer where the
     // active one cannot: the switch is offered before the send is refused.
     test('a send is offered the switch though the active connection cannot '
@@ -971,6 +1006,26 @@ void main() {
 
       check(bound.asked).deepEquals(<String>['Other agent']);
       check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+    });
+
+    test('a send is offered the switch once, though the active connection has '
+        'not the chat\'s model', () async {
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        goneModel: hermesDesktopModel(
+          modelId: 'there',
+          name: 'There',
+          provider: 'p',
+        ).id,
+      );
+      addTearDown(bound.container.dispose);
+
+      await check(
+        durableSend(bound.container, 'for the bound chat', null),
+      ).throws<ChatBackendNotReadyException>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
     });
 
     // Declined, the send stays on the active connection: one that cannot
@@ -1203,6 +1258,11 @@ final class _SwitchableHermesConfig extends _FixedHermesConfig {
 final class _SelectedHermesModel extends SelectedModel {
   @override
   Model build() => hermesSyntheticModel();
+}
+
+final class _NoModels extends Models {
+  @override
+  Future<List<Model>> build() async => const [];
 }
 
 final class _NoWebSearch extends WebSearchEnabledNotifier {

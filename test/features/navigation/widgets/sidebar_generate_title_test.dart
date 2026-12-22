@@ -355,6 +355,39 @@ void main() {
     await done;
   });
 
+  testWidgets('a title whose account changed while it was written is not '
+      'spoken of in the next account', (tester) async {
+    final server = chat('server');
+    final api = _TitlingApi()..holdTitle = Completer<void>();
+
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [server],
+        apiService: api,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConduitContextMenu).first),
+    );
+
+    final generate = menuOf(
+      tester,
+      server,
+    ).actions.singleWhere((action) => action.label == l10n.generateTitle);
+    final done = generate.onSelected();
+    await tester.pump();
+    expect(api.titleRequests, hasLength(1));
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    api.holdTitle!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.generateTitleFailed), findsNothing);
+    expect(api.savedTitles, isEmpty);
+    await done;
+  });
+
   testWidgets('no title from the server is said, and nothing is saved', (
     tester,
   ) async {

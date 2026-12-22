@@ -36,6 +36,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
+        defaultModelProvider,
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
@@ -49,7 +50,9 @@ import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:riverpod/riverpod.dart' show AsyncValue, Ref;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -206,9 +209,16 @@ void main() {
 
   /// A stored chat with one question and its answer, which the app opens
   /// and a window shows.
-  Future<String> glazeChatOpenInApp() async {
+  Future<String> glazeChatOpenInApp({
+    List<String>? savedModels,
+    bool answeredDirect = false,
+  }) async {
     const chatId = 'chat-glaze';
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    if (savedModels != null) {
+      (owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>)['models'] =
+          savedModels;
+    }
     (owui.chats.stored[chatId]!['chat']
         as Map<String, dynamic>)['history'] = <String, dynamic>{
       'currentId': 'glaze-a',
@@ -227,7 +237,9 @@ void main() {
           'childrenIds': <String>[],
           'role': 'assistant',
           'content': 'A day.',
-          'model': 'harbor-model',
+          'model': answeredDirect ? savedModels!.first : 'harbor-model',
+          if (answeredDirect)
+            'metadata': <String, dynamic>{'transport': 'direct'},
           'done': true,
           'timestamp': 1764000001,
         },
@@ -324,6 +336,137 @@ void main() {
       ..has((e) => e.code, 'code').equals(code)
       ..has((e) => e.args['reason'], 'reason').equals(reason),
   );
+
+  test('a send in an open chat whose Direct model is gone is refused, and no '
+      'server is asked', () async {
+    final chatId = await glazeChatOpenInApp(
+      savedModels: [DirectModelId.encode('gone', 'sample')],
+      answeredDirect: true,
+    );
+    final asked = owui.chats.completions.length;
+
+    await expectLater(
+      turns.send(SendTurn(chatId: chatId, text: 'And then?', openChat: true)),
+      throwsA(
+        isA<RpcError>().having(
+          (error) => error.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    expect(owui.chats.completions, hasLength(asked));
+    expect(runtime.container.read(chatMessagesProvider), hasLength(2));
+  });
+
+  test('a message for a new chat of its own does not wait for the open '
+      'chat\'s model', () async {
+    // The open chat's model is in no list, and the server does not answer
+    // whether it is hidden.
+    await readSettled(runtime.container, defaultModelProvider.future);
+    final held = owui.holdModels = Completer<void>();
+    owui.modelsAsked = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    await glazeChatOpenInApp(savedModels: ['retired-model']);
+
+    await turns.send(const SendTurn(text: 'Ask Conduit'));
+    // Accepted while the open chat's model is still not known.
+    expect(held.isCompleted, isFalse);
+    held.complete();
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    // By the id the server gave it.
+    await appIdle(owui.chats.stored.keys.firstWhere((id) => id != 'chat-glaze'));
+    expect(owui.chats.completions.last['model'], 'harbor-model');
+  });
+
+  test('a send that names a chat goes on in it, though the app leaves it '
+      'while its model is looked up', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
+    runtime.container.read(activeConversationProvider.notifier).clear();
+    expect((await sending).chatId, chatId);
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    await appIdle(chatId);
+  });
+
+  test('a send that names no model asks for the one the open chat was saved '
+      'with, not a default the app selected since', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final app = runtime.container;
+    final models = await readSettled(app, modelsProvider.future);
+    app
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((m) => m.id == 'kiln-model'));
+
+    await turns.send(
+      SendTurn(chatId: chatId, text: 'And then?', openChat: true),
+    );
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    await appIdle(chatId);
+
+    expect(owui.chats.completions.last['model'], 'harbor-model');
+    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+  });
+
+  for (final (left, runsOn) in [
+    (false, 'kiln-model'),
+    (true, 'harbor-model'),
+  ]) {
+    test(
+      'an edit from a native page takes ${left ? 'the chat\'s own model once the app has left it' : 'the composer\'s pick in the app\'s open chat'}',
+      () async {
+        final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+        final app = runtime.container;
+        final models = await readSettled(app, modelsProvider.future);
+        app.read(isManualModelSelectionProvider.notifier).set(true);
+        app
+            .read(selectedModelProvider.notifier)
+            .set(models.firstWhere((m) => m.id == 'kiln-model'));
+        final modelsService = ModelsService(app, events: events);
+        final pipe = StreamChannelController<String>(sync: true);
+        final session = RpcSession(
+          sessionId: 'page',
+          channel: pipe.local,
+          system: SystemService(
+            paths: testDaemonPaths,
+            platform: 'ios',
+            daemonVersion: '0.0.0-test',
+            requestStop: (_) => fail('nothing here stops the host'),
+          ),
+          events: events,
+          services: () => CoreServices(turns: turns, models: modelsService),
+        );
+        unawaited(session.listen());
+        final client = json_rpc.Peer(pipe.foreign);
+        unawaited(client.listen());
+        addTearDown(() async {
+          await client.close();
+          await session.close();
+        });
+        await client.sendRequest(
+          ConduitMethods.systemHandshake,
+          const HandshakeRequest(
+            protocolVersion: kConduitProtocolVersion,
+            clientName: 'test',
+            clientVersion: '0.0.0',
+            windowKind: WindowKind.headless,
+            locale: 'en',
+          ).toJson(),
+        );
+
+        if (left) app.read(activeConversationProvider.notifier).clear();
+        await client.sendRequest(
+          ConduitMethods.turnsEdit,
+          EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
+        );
+        await hears((e) => e.event == ConduitEvents.turnFinished);
+        if (!left) await appIdle(chatId);
+        expect(owui.chats.completions.last['model'], runsOn);
+      },
+    );
+  }
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {
