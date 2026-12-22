@@ -166,7 +166,8 @@ extension on PushCoordinator {
     try {
       final probe = await backend.probe();
       superseded |= runner.lock.locked || runner.setUps != setUps;
-      if (superseded || stale()) return;
+      // Opted out meanwhile: known here before the opt-out ends the read.
+      if (superseded || stale() || _record(target.scope).optedOut) return;
       if (!probe.isReady) {
         // Unless it gave no answer, Hermes doesn't run the plugin, and this
         // says what it needs. Without one, no update is offered for a version
@@ -338,13 +339,15 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   }
 
   /// Whether a page may ask [scope]'s Hermes for its plugin: push is on
-  /// there, or waits for the plugin, and isn't being taken away.
+  /// there, or waits for the plugin or for a newer Hermes, and isn't being
+  /// taken away.
   bool _pageMayAsk(String scope) =>
       !_record(scope).optedOut &&
       _runner(scope).removal == null &&
       (_isOn(scope) ||
           _status(scope) == PushStatus.needsHermesPlugin ||
-          _status(scope) == PushStatus.restartHermes);
+          _status(scope) == PushStatus.restartHermes ||
+          _status(scope) == PushStatus.serverTooOld);
 
   /// Reads [scope]'s plugin version again, as its turns do
   /// ([_readHermesPluginVersion]), for the page that shows it: no version is

@@ -542,6 +542,20 @@ void _pluginUpdateTests() {
         h.server(desk).probe = needs;
         openPage(async, h);
 
+        // An answer to the page that comes as the opt-out is being stored.
+        final late = Completer<void>();
+        h.server(desk)
+          ..probe = const PushProbe(PushProbeOutcome.restartHermes)
+          ..probeGate = late;
+        openPage(async, h);
+        h.server(desk).probeGate = null;
+        final seen = <PushStatus>[];
+        final listening = h.container.listen(
+          pushCoordinatorProvider,
+          (_, next) => seen.add(next.targets[desk.scope]!.status),
+        );
+        late.complete();
+
         // The page opened again while the opt-out is still being cleaned up.
         final removing = Completer<void>();
         h.server(desk).unsubscribeGate = removing;
@@ -556,6 +570,8 @@ void _pluginUpdateTests() {
         removing.complete();
         async.elapse(const Duration(seconds: 1));
         check(h.status(desk.scope)).equals(PushStatus.off);
+        check(seen).not((it) => it.contains(PushStatus.restartHermes));
+        listening.close();
       });
     });
 
@@ -569,6 +585,12 @@ void _pluginUpdateTests() {
         check(h.target(desk.scope))
           ..has((it) => it.status, 'status').equals(PushStatus.serverTooOld)
           ..has((it) => it.pluginVersion, 'running').isNull();
+        // Hermes was upgraded: its page finds out as it opens.
+        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        openPage(async, h);
+        check(h.target(desk.scope))
+          ..has((it) => it.status, 'status').equals(PushStatus.on)
+          ..has((it) => it.pluginVersion, 'running').equals('1.1.2');
       });
       // Open WebUI's function goes on running there.
       onFakeClock((async, run) {
