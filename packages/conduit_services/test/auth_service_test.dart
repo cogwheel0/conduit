@@ -403,6 +403,12 @@ void main() {
       const {'reason': 'openWebUiAppSessionsDisabled'},
     ),
     (openWebUiSignInTooOldMessage, ConduitErrorCodes.signInTooOld, const {}),
+    // Saved credentials an archived account can no longer sign in with.
+    (
+      openWebUiAccountArchivedMessage,
+      ConduitErrorCodes.accountArchived,
+      const {},
+    ),
   ]) {
     test('a credential error "$error" is told as $code', () async {
       manager.built = AuthState(
@@ -443,6 +449,7 @@ void main() {
   for (final (error, code) in [
     (openWebUiAppSessionsDisabledMessage, ConduitErrorCodes.signInDisabled),
     (openWebUiSignInTooOldMessage, ConduitErrorCodes.signInTooOld),
+    (openWebUiAccountArchivedMessage, ConduitErrorCodes.accountArchived),
   ]) {
     test('a sign-in refused with "$error" is told as $code', () async {
       manager.built = AuthState(status: AuthStatus.error, error: error);

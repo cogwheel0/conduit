@@ -41,6 +41,7 @@ import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../utils/browser_sign_in_messages.dart';
+import '../utils/sign_in_failure_messages.dart';
 import '../widgets/browser_sign_in_section.dart';
 import '../widgets/browser_sign_in_settings_sheet.dart';
 import '../widgets/openwebui_two_step_form.dart';
@@ -571,32 +572,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     }
   }
 
-  String _formatLoginError(String error) {
-    final l10n = AppLocalizations.of(context)!;
-    return switch (classifySignInFailure(error)) {
-      SignInFailure.browserSignInSessionExpired =>
-        l10n.browserSignInSessionExpired,
-      SignInFailure.openWebUiSessionEnded => l10n.authSessionExpired,
-      SignInFailure.openWebUiAppSessionsDisabled =>
-        l10n.openWebUiAppSessionsDisabled,
-      // Its own words come with the web sign-in's screens.
-      SignInFailure.openWebUiSignInTooOld => l10n.genericSignInFailed,
-      SignInFailure.twoStepRequired => l10n.signInTwoStepVerificationRequired,
-      SignInFailure.twoStepSessionRejected => l10n.twoStepExpired,
-      SignInFailure.accountPendingApproval => l10n.signInAccountPendingApproval,
-      SignInFailure.apiKeyNotSupported => l10n.apiKeyNotSupported,
-      SignInFailure.apiKeyNoLongerSupported => l10n.apiKeyNoLongerSupported,
-      SignInFailure.ldapNotEnabled => l10n.ldapNotEnabled,
-      SignInFailure.invalidCredentials => l10n.invalidCredentials,
-      SignInFailure.serverRedirect => l10n.serverRedirectingHttps,
-      SignInFailure.tailscaleAlwaysNotConnected =>
-        l10n.tailscaleAlwaysNotConnected,
-      SignInFailure.tailscaleAlwaysNotInBuild => l10n.tailscaleAlwaysNotInBuild,
-      SignInFailure.unreachable => l10n.unableToConnectServer,
-      SignInFailure.timedOut => l10n.requestTimedOut,
-      SignInFailure.failed => l10n.genericSignInFailed,
-    };
-  }
+  String _formatLoginError(String error) =>
+      signInFailureMessage(AppLocalizations.of(context)!, error);
 
   @override
   Widget build(BuildContext context) {
