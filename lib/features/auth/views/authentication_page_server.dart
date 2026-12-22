@@ -54,7 +54,7 @@ extension _SignInServer on _AuthenticationPageState {
   /// active one's.
   ///
   /// Said at once when the active server is known, before the first field is
-  /// focused; else added once it is read, with the form already in use.
+  /// focused; else once it is read, when the form may be in use already.
   void _showCarriedError() {
     final server = _serverConfig;
     if (server == null) return _checkAuthStateError();
@@ -77,7 +77,7 @@ extension _SignInServer on _AuthenticationPageState {
           _loginError != null) {
         return;
       }
-      _checkAuthStateError(late: true);
+      _checkAuthStateError();
     } catch (error) {
       DebugLogger.warning(
         'sign-in-active-server-unread',
