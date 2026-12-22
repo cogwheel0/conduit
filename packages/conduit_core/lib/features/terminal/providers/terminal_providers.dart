@@ -7,21 +7,28 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/network/no_redirect_web_socket.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
 
+/// Opens a socket to a terminal at `uri`, an address `service` gave. For
+/// Open WebUI's own terminals the handshake goes as that service's other
+/// requests do, with its server's sign-in proxy headers and TLS settings.
 typedef TerminalChannelConnector = WebSocketChannel Function(
   Uri uri, {
   required TerminalServerKind kind,
+  required TerminalService service,
 });
 
 final terminalServiceProvider = Provider<TerminalService?>((ref) {
@@ -417,14 +424,30 @@ final terminalBrowserRefreshTokenProvider =
 final terminalChannelConnectorProvider = Provider<TerminalChannelConnector>((
   ref,
 ) {
-  final systemClient = HttpClient()..userAgent = ConduitUserAgent.value;
-  ref.onDispose(() => systemClient.close(force: true));
+  (ServerConfig, HttpClient)? kept;
+  ref.onDispose(() => kept?.$2.close(force: true));
 
-  return (uri, {required kind}) {
+  HttpClient clientFor(ServerConfig config) {
+    if (kept case (final of, final client) when of == config) return client;
+    kept?.$2.close();
+    final client = ServerTlsHttpClientFactory.createHttpClient(config)
+      ..userAgent = ConduitUserAgent.value;
+    kept = (config, client);
+    return client;
+  }
+
+  return (uri, {required kind, required service}) {
     if (kind == TerminalServerKind.direct) {
       return WebSocketChannel.connect(uri);
     }
-    return IOWebSocketChannel.connect(uri, customClient: systemClient);
+    return IOWebSocketChannel.connect(
+      uri,
+      headers: service.systemSocketHeaders,
+      // Followed, a redirect would carry the headers to another host.
+      customClient: noRedirectWebSocketClient(
+        clientFor(service.api.serverConfig),
+      ),
+    );
   };
 });
 

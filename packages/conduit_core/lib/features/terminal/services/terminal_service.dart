@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
+import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/json_normalization.dart';
@@ -645,6 +646,10 @@ class TerminalService {
   /// them, are left out: the preview gets only what the proxy needs.
   Map<String, String> proxyCookiesForServer(TerminalServerInfo server) {
     if (!server.isSystem) return const {};
+    return _proxyCookies;
+  }
+
+  Map<String, String> get _proxyCookies {
     final cookies = cookiesFromHeaders(api.serverConfig.customHeaders);
     return {
       for (final entry in cookies.entries)
@@ -656,6 +661,26 @@ class TerminalService {
   /// Direct terminals must never receive the Open WebUI server's credentials.
   Map<String, String> computerProxyHeadersForServer(TerminalServerInfo server) {
     if (!server.isSystem) return const {};
+    return _proxyHeaders;
+  }
+
+  /// What a socket to one of Open WebUI's own terminals carries in its
+  /// handshake: what a sign-in proxy in front of the server asks for. Never
+  /// Open WebUI's own cookies: the socket's first frame has the account's
+  /// token.
+  Map<String, String> get systemSocketHeaders {
+    final cookies = _proxyCookies;
+    return {
+      for (final entry in _proxyHeaders.entries)
+        if (!ConduitUserAgent.isHeaderName(entry.key)) entry.key: entry.value,
+      if (cookies.isNotEmpty)
+        'cookie': [
+          for (final e in cookies.entries) '${e.key}=${e.value}',
+        ].join('; '),
+    };
+  }
+
+  Map<String, String> get _proxyHeaders {
     return {
       for (final entry in api.serverConfig.customHeaders.entries)
         if (!const {

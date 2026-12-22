@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show WebSocketException;
 import 'dart:typed_data';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/utf16_sanitizer.dart';
 
 import '../models/terminal_models.dart';
@@ -81,6 +83,7 @@ class TerminalSessionController {
       final channel = _gateway.openChannel(
         service.buildWebSocketUri(server, session.sessionId),
         kind: server.kind,
+        service: service,
       );
       await channel.ready;
 
@@ -120,10 +123,19 @@ class TerminalSessionController {
         const Duration(seconds: 25),
         (_) => _sendPingEvent(),
       );
-    } catch (_) {
+    } catch (error) {
       if (!_isCurrentConnection(server, sessionScopeId, connectionGeneration)) {
         return;
       }
+      final refused = error is WebSocketChannelException ? error.inner : error;
+      DebugLogger.warning(
+        'connect-failed',
+        scope: 'terminal/session',
+        data: {
+          'errorType': refused.runtimeType.toString(),
+          if (refused is WebSocketException) 'status': refused.httpStatusCode,
+        },
+      );
       _gateway.setActiveSession(null);
       _gateway.setConnectionState(const TerminalConnectionState.error());
       onFailure();
