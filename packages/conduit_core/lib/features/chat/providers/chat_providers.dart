@@ -269,6 +269,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
         hermesPushWatchesProvider;
 
 part 'chat_action_availability.dart';
+part 'chat_answer_landing.dart';
 part 'chat_attachments.dart';
 part 'chat_branch_controller.dart';
 part 'chat_capability_providers.dart';
