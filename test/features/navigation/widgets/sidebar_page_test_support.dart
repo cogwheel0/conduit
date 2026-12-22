@@ -311,7 +311,7 @@ Widget sidebarTestBuildHarness({
       // The production auth provider is deliberately incomplete in this
       // narrow harness; keep its account-generation boundary deterministic.
       // ignore: scoped_providers_should_specify_dependencies
-      openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+      openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
       // ignore: scoped_providers_should_specify_dependencies
       isAuthenticatedProvider2.overrideWithValue(isAuthenticated),
       if (isAuthenticated)

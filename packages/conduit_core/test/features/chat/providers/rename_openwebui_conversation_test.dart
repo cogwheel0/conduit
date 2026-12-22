@@ -34,6 +34,8 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
 
+import '../../../support/openwebui_session_tokens.dart';
+
 const _chatId = 'chat-1';
 const _title = 'The drawer';
 const _renamed = 'The shelf question';
@@ -1001,7 +1003,12 @@ void main() {
       }
 
       test('a title is saved with the token renewed $point', () async {
-        final generated = await generate(() => api.updateAuthToken('renewed'));
+        String token(int exp) =>
+            sessionToken(user: 'user', session: 'session', exp: exp);
+        api.updateAuthToken(token(4102444800));
+        final generated = await generate(
+          () => api.updateAuthToken(token(4102444860)),
+        );
 
         expect(generated.outcome, ConversationTitleOutcome.saved);
         expect(generated.current, isTrue);

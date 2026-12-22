@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -259,6 +260,138 @@ void main() {
 
       expect(asked.toggles, isEmpty);
       expect(rebuilt.toggles, ['$name srv-chat']);
+    });
+  }
+
+  Conversation openChat(String id, {bool archived = false}) {
+    final chat = Conversation(
+      id: id,
+      title: 'Seeds',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      archived: archived,
+    );
+    container.read(activeConversationProvider.notifier).set(chat);
+    return chat;
+  }
+
+  Future<void> stored(String id) => db.chatsDao.upsertEnvelopeStub(
+    id: id,
+    title: 'Seeds',
+    createdAt: 1,
+    updatedAt: 1,
+  );
+
+  for (final (label, lost) in [
+    ('was rebuilt', false),
+    ('was away while the configuration was read', true),
+  ]) {
+    test('the open chat leaves the screen once archived though the client '
+        '$label', () async {
+      openChat('srv-chat');
+      if (lost) loseClient();
+      final busy = Completer<void>();
+      final save = container
+          .read(chatLocksProvider)
+          .runExclusive('srv-chat', () => busy.future);
+
+      final changing = chats.setArchived('srv-chat', value: true);
+      await pumpEventQueue();
+      rebuild();
+      if (lost) configRead.complete(null);
+      busy.complete();
+      await save;
+      await changing;
+
+      expect(rebuilt.toggles, ['archive srv-chat']);
+      expect(container.read(activeConversationProvider), isNull);
+    });
+  }
+
+  test('the open chat is no longer archived once brought back under the id '
+      'its server gave it meanwhile', () async {
+    await stored('local:seeds');
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    await remapper.remapChat(
+      localId: 'local:seeds',
+      serverId: 'srv-chat',
+      serverCreatedAt: 1,
+      serverUpdatedAt: 1,
+    );
+    openChat('local:seeds', archived: true);
+    loseClient();
+
+    final changing = chats.setArchived('local:seeds', value: false);
+    await pumpEventQueue();
+    openChat('srv-chat', archived: true);
+    rebuild();
+    configRead.complete(null);
+    await changing;
+
+    expect(rebuilt.toggles, ['archive srv-chat']);
+    expect(container.read(activeConversationProvider)?.archived, isFalse);
+  });
+
+  test('a pin the server took is stored though the session changed as it '
+      'did', () async {
+    await stored('srv-chat');
+    asked.whileWriting = (_) {
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
+
+    await chats.setPinned('srv-chat', value: true);
+
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+  });
+
+  test('a pull that began before a pin whose answer was lost writes nothing '
+      'over the chat', () async {
+    await stored('srv-chat');
+    final since = db.chatsDao.localEnvelopeClock;
+    asked.pinRefused = TimeoutException('no answer');
+
+    await expectLater(
+      chats.setPinned('srv-chat', value: true),
+      throwsA(isA<TimeoutException>()),
+    );
+
+    expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
+  });
+
+  for (final (name, change) in <(String, Future<void> Function())>[
+    ('rename', () => chats.rename('srv-chat', 'Seed swap')),
+    (
+      'move',
+      () => chats.move(
+        const MoveChat(chatId: 'srv-chat', folderId: 'folder-seeds'),
+      ),
+    ),
+    ('pin', () => chats.setPinned('srv-chat', value: true)),
+    ('archive', () => chats.setArchived('srv-chat', value: true)),
+    ('generated title', () => chats.generateTitle('srv-chat')),
+  ]) {
+    test('the $name of an account whose client does not come back is refused '
+        'as not connected', () async {
+      loseClient();
+
+      final refused = expectLater(
+        change(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.connectionFailed,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      configRead.complete(asked.serverConfig);
+      await refused;
+
+      expect(asked.toggles, isEmpty);
     });
   }
 

@@ -54,19 +54,27 @@ extension _ChatsServiceShare on ChatsService {
         _container.read(isChatStreamingProvider);
   }
 
-  /// The chat the app shows, when it is [id], as [change] leaves it: the
-  /// app's own pin, archive and move change it as well, and `chats.get`
-  /// reads it for its envelope. A pull keeps the chat it holds as it was.
-  /// Nothing once another account is in charge.
+  /// The Open WebUI chat the app shows, when it is [id], as [change] leaves
+  /// it: the app's own pin, archive and move change it as well, and
+  /// `chats.get` reads it for its envelope. A pull keeps the chat it holds as
+  /// it was.
+  /// Nothing once [session], that of the change, has ended.
   void _onOpenChat(
     String id,
-    AccountScope account,
+    Object session,
     Conversation Function(Conversation open) change,
   ) {
     final open = _container.read(activeConversationProvider);
-    if (!account.isCurrent ||
+    final scopedId = ChatStorageIdentity(
+      rawId: ChatStorageIdentity.parse(id).rawId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
+    if (!identical(
+          session,
+          _container.read(openWebUiAuthSessionEpochProvider),
+        ) ||
         open == null ||
-        !conversationMatchesScopedId(open, id)) {
+        !conversationMatchesScopedId(open, scopedId)) {
       return;
     }
     _container.read(activeConversationProvider.notifier).set(change(open));

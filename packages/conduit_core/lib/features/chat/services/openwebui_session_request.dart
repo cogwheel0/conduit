@@ -15,6 +15,15 @@ final class OpenWebUiAccountChangedException implements Exception {
   String toString() => 'The Open WebUI account changed';
 }
 
+/// A change to an Open WebUI chat whose account, the same still, got no
+/// client in time to send it: the server's configuration could not be read.
+final class OpenWebUiNotConnectedException implements Exception {
+  const OpenWebUiNotConnectedException();
+
+  @override
+  String toString() => 'No connection to the Open WebUI account';
+}
+
 const _reloadWait = Duration(seconds: 5);
 const _reloads = 2;
 
@@ -26,9 +35,10 @@ const _reloads = 2;
 /// Either reads the server's configuration again. Until it has, there is no
 /// client, or only the one with the old cookies: the request waits for the
 /// next one, for a bounded time. When none comes it goes through the client
-/// there. Throws [OpenWebUiAccountChangedException], with nothing sent, when
-/// there is none, or once the session has changed. The session is checked
-/// and the client read in the turn that makes the request.
+/// there. With nothing sent, throws [OpenWebUiNotConnectedException] when there
+/// is none, and [OpenWebUiAccountChangedException] when the account has no
+/// server any more, or once the session has changed. The session is checked and
+/// the client read in the turn that makes the request.
 Future<T> sendInOpenWebUiSession<T>(
   dynamic ref,
   Object session,
@@ -41,7 +51,13 @@ Future<T> sendInOpenWebUiSession<T>(
     final api = ref.read(apiServiceProvider) as ApiService?;
     final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
     if (reloads == _reloads || !server.isLoading) {
-      if (api == null) throw const OpenWebUiAccountChangedException();
+      if (api == null) {
+        final gone =
+            !server.isLoading && !server.hasError && server.value == null;
+        throw gone
+            ? const OpenWebUiAccountChangedException()
+            : const OpenWebUiNotConnectedException();
+      }
       return request(api);
     }
     try {
@@ -60,7 +76,7 @@ Future<T> sendInOpenWebUiSession<T>(
 ///
 /// Gives the raw id chat [rawId] goes by then: a chat made here may have its
 /// server's id by now, which only that database tells ([currentChatId]).
-/// Throws [OpenWebUiAccountChangedException] once [session] has changed.
+/// Throws as a request would ([sendInOpenWebUiSession]).
 Future<String> untilOpenWebUiClientBack(
   dynamic ref,
   Object session,

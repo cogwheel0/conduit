@@ -1183,7 +1183,10 @@ Future<void> archiveOpenWebUiConversation(
       ? captureChatMutationOwner(ref, shown)
       : null;
   await send();
-  if (owner == null || !chatMutationTokenStillActive(ref, owner)) return;
+  if (owner == null ||
+      !chatMutationTokenStillActive(ref, owner, bySession: true)) {
+    return;
+  }
   clearSelectedFiltersForConversationBoundary(ref);
   _readProvider(ref, activeConversationProvider.notifier).clear();
   _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
