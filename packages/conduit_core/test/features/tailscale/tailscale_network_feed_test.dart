@@ -65,7 +65,10 @@ void main() {
       networks.stream,
       (_) => throw ArgumentError('no such symbol'),
     );
-    final opened = check(feed.open()).throws<ArgumentError>();
+    final opened = check(feed.open()).throws<ArgumentError>(
+      (error) =>
+          error.has((e) => e.message, 'message').equals('no such symbol'),
+    );
     networks.add('wifi');
     await opened;
     check(networks.hasListener).isFalse();

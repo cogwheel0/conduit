@@ -49,8 +49,13 @@ class TailscaleNetworksPlugin(
         worker = thread
         val handler = Handler(thread.looper)
 
-        fun publish(defaultNetwork: () -> LinkProperties?) {
+        // Whether the callback has spoken. Read and set on the worker only.
+        var reported = false
+
+        fun publish(initial: Boolean = false, defaultNetwork: () -> LinkProperties?) {
             handler.post {
+                if (initial && reported) return@post
+                if (!initial) reported = true
                 val networks = JSONObject()
                     .put("defaultInterface", defaultNetwork()?.interfaceName ?: "")
                     .put("interfaces", readInterfaces())
@@ -73,8 +78,10 @@ class TailscaleNetworksPlugin(
         }.also(connectivity::registerDefaultNetworkCallback)
         // So the node has a list even when there is no network, which the
         // callback says nothing about. Read once the callback is registered:
-        // a change between the two would be missed.
-        publish { connectivity.getLinkProperties(connectivity.activeNetwork) }
+        // a change between the two would be missed. What the callback has
+        // already reported stands: an app that is blocked, as by Data Saver,
+        // reads no active network.
+        publish(initial = true) { connectivity.getLinkProperties(connectivity.activeNetwork) }
     }
 
     override fun onCancel(arguments: Any?) {

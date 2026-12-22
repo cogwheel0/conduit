@@ -89,6 +89,16 @@ class TailscaleNetworksPluginTest {
         assertEquals(listOf(""), defaults())
     }
 
+    /** While the app is blocked, as by Data Saver, it has no active network. */
+    @Test
+    @Config(shadows = [ReportsWhileRegistering::class])
+    fun aNetworkTheCallbackReportsIsKeptWhileTheAppIsBlocked() {
+        plugin.onListen(null, sink)
+        settle()
+
+        assertEquals(listOf("wlan0"), defaults())
+    }
+
     @Test
     fun nothingIsSentOrRegisteredOnceDartStopsListening() {
         plugin.onListen(null, sink)
@@ -112,6 +122,19 @@ class TailscaleNetworksPluginTest {
             shadowOf(worker()!!.looper).idle()
             setLinkProperties(null, null)
             super.registerDefaultNetworkCallback(callback)
+        }
+    }
+
+    /** Reports the default network before the app reads anything itself. */
+    @Implements(ConnectivityManager::class)
+    class ReportsWhileRegistering : ShadowConnectivityManager() {
+        @Implementation
+        override fun registerDefaultNetworkCallback(callback: ConnectivityManager.NetworkCallback) {
+            super.registerDefaultNetworkCallback(callback)
+            callback.onLinkPropertiesChanged(
+                ShadowNetwork.newInstance(7),
+                LinkProperties().apply { interfaceName = "wlan0" },
+            )
         }
     }
 
