@@ -186,19 +186,7 @@ void main() {
         return chatIn(await container.read(conversationsProvider.future));
       }
 
-      var start = await listed(container);
-      if (before.shareId case final shareId?) {
-        // A list built from the store carries no share link: only the one a
-        // chat was shared in shows it.
-        container
-            .read(conversationsProvider.notifier)
-            .updateConversation(
-              id,
-              (chat) => chat.copyWith(shareId: shareId),
-              alreadyStored: true,
-            );
-        start = chatIn(container.read(conversationsProvider).requireValue);
-      }
+      final start = await listed(container);
       expect(envelopeOf(start), before);
       expect(isConversationUnread(start), isFalse);
 
@@ -213,8 +201,78 @@ void main() {
           .read(chatLocksProvider)
           .runExclusive('chat-kite', () async {});
       // A list built again from the store, as the next launch shows it.
-      expect(isConversationUnread(await listed(signedIn())), isFalse);
+      final relisted = await listed(signedIn());
+      expect(envelopeOf(relisted), after);
+      expect(isConversationUnread(relisted), isFalse);
       final stored = (await db.chatsDao.getChatMeta('chat-kite'))!;
+      expect(stored.updatedAt, changedAt);
+    });
+  }
+
+  // No pull fetches a chat whose date has not moved.
+  Future<void> seedLinked(String? shareId) =>
+      serverDb.chatsDao.upsertServerChat(
+        rows: ChatRows(
+          chat: ChatRowData(
+            id: 'chat-kite',
+            title: plain.title,
+            createdAt: changedAt,
+            updatedAt: changedAt,
+          ),
+          blobHadTitle: true,
+          blobHadHistory: false,
+        ),
+        shareId: shareId,
+      );
+  Future<void> newerChats(int count) => serverDb.batch(
+    (batch) => batch.insertAll(serverDb.chats, [
+      for (var i = 0; i < count; i++)
+        ChatsCompanion.insert(
+          id: 'newer-$i',
+          title: 'Newer $i',
+          createdAt: changedAt + 1,
+          updatedAt: changedAt + 1,
+        ),
+    ]),
+  );
+  test('a link the device cannot store is still handed over', () async {
+    await seedLinked(null);
+    await serverDb.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE OF share_id ON chats '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+
+    final link = await shareConversation(container, server);
+    expect(link.shareId, shared.shareId);
+    expect((await serverDb.chatsDao.getChat('chat-kite'))!.shareId, isNull);
+  });
+
+  for (final (label, before, after, change) in [
+    ('sharing', plain, shared, share),
+    ('stop sharing', shared, plain, unshare),
+  ]) {
+    test('$label a chat past the listed page stores its link', () async {
+      await seedLinked(before.shareId);
+      await newerChats(200);
+      container.listen(conversationsProvider, (_, _) {});
+      final listed = await container.read(conversationsProvider.future);
+      expect(listed, hasLength(200));
+      expect(listed.map((chat) => chat.id), isNot(contains('chat-kite')));
+
+      await change(server);
+
+      final stored = (await serverDb.chatsDao.getChat('chat-kite'))!;
+      expect(stored.shareId, after.shareId);
+      expect(stored.updatedAt, changedAt);
+    });
+
+    test('$label a chat before the list has loaded stores its link', () async {
+      await seedLinked(before.shareId);
+
+      await change(server);
+
+      final stored = (await serverDb.chatsDao.getChat('chat-kite'))!;
+      expect(stored.shareId, after.shareId);
       expect(stored.updatedAt, changedAt);
     });
   }

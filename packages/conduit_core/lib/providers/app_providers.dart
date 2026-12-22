@@ -154,6 +154,7 @@ part 'app_providers_conversations.dart';
 part 'app_providers_current_user.dart';
 part 'app_providers_default_model.dart';
 part 'app_providers_feature_availability.dart';
+part 'app_providers_mark_read.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
 part 'app_providers_openwebui_ownership.dart';
