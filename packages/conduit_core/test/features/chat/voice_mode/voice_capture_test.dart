@@ -86,6 +86,28 @@ class _Capture extends VoiceCapture {
   }
 }
 
+/// What a listen reports when the device's recognizer fails with [code].
+Future<Object> _nativeError(
+  String code, {
+  bool server = true,
+  String? heard,
+}) async {
+  final container = ProviderContainer();
+  addTearDown(container.dispose);
+  final capture = container.read(
+    Provider(server ? _Capture.new : _Capture.noServer),
+  );
+  addTearDown(capture.dispose);
+  final errors = <Object>[];
+  (await capture.beginListeningEvents()).listen((_) {}, onError: errors.add);
+  if (heard != null) {
+    capture.speech.events.add(NativeSttEvent(type: 'result', text: heard));
+  }
+  capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
+  await pumpEventQueue();
+  return errors.single;
+}
+
 void main() {
   final fixture = jsonDecode(
     File('test/fixtures/voice_capture.json').readAsStringSync(),
@@ -202,10 +224,11 @@ void main() {
     });
   }
 
-  test('a recognizer that iOS cannot offer at the moment makes voice input '
-      'unavailable; any other native refusal stays as it is', () async {
+  test('a start the device refuses is named by its code; one with no known '
+      'code stays as it is', () async {
     for (final (code, reason) in [
       ('IOS_SPEECH_UNAVAILABLE', isA<VoiceInputUnavailableException>()),
+      ('ANDROID_SPEECH_START_FAILED', isA<VoiceInputDeviceFailedException>()),
       (null, isA<NativeSttException>()),
     ]) {
       final container = ProviderContainer();
@@ -256,49 +279,65 @@ void main() {
     );
   });
 
-  for (final (:code, :heard, :server, :failed) in const [
-    (code: 'ANDROID_SPEECH_5', heard: null, server: true, failed: true),
-    (code: 'MLKIT_ERROR_8', heard: null, server: true, failed: true),
-    // It works, so something else went wrong.
-    (code: 'ANDROID_SPEECH_5', heard: 'two', server: true, failed: false),
-    (code: 'ANDROID_SPEECH_5', heard: null, server: false, failed: true),
-    // A refused permission has words of its own.
-    (code: 'ANDROID_SPEECH_9', heard: null, server: true, failed: false),
+  const failed = 'VoiceInputDeviceFailedException';
+  const powerSaving = 'VoiceInputPowerSaveException';
+  const general = 'NativeSttException';
+  for (final (code, meaning, named) in const [
+    ('ANDROID_SPEECH_1', 'network timeout', general),
+    ('ANDROID_SPEECH_2', 'network', general),
+    ('ANDROID_SPEECH_3', 'audio recording', general),
+    ('ANDROID_SPEECH_4', 'recognizer error', failed),
+    ('ANDROID_SPEECH_5', 'recognizer client', failed),
+    ('ANDROID_SPEECH_6', 'no speech', general),
+    ('ANDROID_SPEECH_7', 'no match', general),
+    ('ANDROID_SPEECH_8', 'busy', general),
+    ('ANDROID_SPEECH_9', 'permission', general),
+    ('ANDROID_SPEECH_10', 'too many requests', general),
+    ('ANDROID_SPEECH_11', 'recognizer disconnected', failed),
+    ('ANDROID_SPEECH_12', 'language not supported', general),
+    ('ANDROID_SPEECH_13', 'language not downloaded', general),
+    ('ANDROID_SPEECH_14', 'support check', general),
+    ('ANDROID_SPEECH_15', 'download events', general),
+    ('ANDROID_SPEECH_99', 'not known yet', general),
+    ('ANDROID_SPEECH_POWER_SAVE', 'Power saving', powerSaving),
+    ('MLKIT_ERROR', 'any exception', general),
+    // ML Kit sends this for silence and a refused microphone too.
+    ('MLKIT_ERROR_0', 'unknown', general),
+    ('MLKIT_ERROR_4', 'request refused', general),
+    ('MLKIT_ERROR_7', 'cancelled', general),
+    ('MLKIT_ERROR_8', 'not available on this device', failed),
+    ('MLKIT_ERROR_9', 'busy', general),
+    ('MLKIT_ERROR_20', 'permission', general),
+    ('MLKIT_ERROR_27', 'battery quota', general),
+    ('MLKIT_ERROR_30', 'in the background', general),
+    ('MLKIT_ERROR_34', 'Power saving', powerSaving),
+    ('MLKIT_ERROR_-101', 'AICore missing or too old', failed),
     // iOS reports silence this way too.
-    (code: 'SFSPEECH_ERROR', heard: null, server: true, failed: false),
+    ('SFSPEECH_ERROR', 'any iOS failure', general),
   ]) {
-    test('$code ${heard == null ? 'before any words' : 'after words'}, '
-        '${server ? 'with' : 'without'} a server that takes speech, '
-        '${failed ? 'means' : 'does not mean'} this device\'s recognizer does '
-        'not work', () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final capture = container.read(
-        Provider(server ? _Capture.new : _Capture.noServer),
-      );
-      addTearDown(capture.dispose);
-      final errors = <Object>[];
-      (await capture.beginListeningEvents()).listen(
-        (_) {},
-        onError: errors.add,
-      );
-      if (heard != null) {
-        capture.speech.events.add(NativeSttEvent(type: 'result', text: heard));
+    test('$code ($meaning) before any words is a $named', () async {
+      for (final server in [true, false]) {
+        final error = await _nativeError(code, server: server);
+        expect('${error.runtimeType}', named);
+        final names = switch (error) {
+          VoiceInputDeviceFailedException(:final serverTakesSpeech) ||
+          VoiceInputPowerSaveException(
+            :final serverTakesSpeech,
+          ) => serverTakesSpeech,
+          _ => server,
+        };
+        expect(names, server, reason: 'Server is named only where there is one');
       }
-      capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
-      await pumpEventQueue();
-      expect(
-        errors.single,
-        failed
-            ? isA<VoiceInputDeviceFailedException>().having(
-                (error) => error.serverTakesSpeech,
-                'serverTakesSpeech',
-                server,
-              )
-            : isA<NativeSttException>(),
-      );
     });
   }
+
+  test('a recognizer that heard words works, so its failure is another',
+      () async {
+    expect(
+      await _nativeError('ANDROID_SPEECH_5', heard: 'two'),
+      isA<NativeSttException>(),
+    );
+  });
 
   test(
     'cancel rolls back its own draft write and preserves later edits',

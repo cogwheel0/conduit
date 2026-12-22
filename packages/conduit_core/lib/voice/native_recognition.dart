@@ -1,11 +1,36 @@
 part of 'voice_capture.dart';
 
 extension _NativeRecognition on VoiceCapture {
-  /// iOS can have a recognizer for the language and not be able to offer it
-  /// at the moment.
-  Object _withoutRecognizerNow(Object error) => switch (error) {
+  /// What [error] of this device's recognizer says, by its code: Android's
+  /// `SpeechRecognizer.ERROR_*`, ML Kit's `GenAiException.ErrorCode`, or one
+  /// of the bridges' own. A code that is not listed says nothing for certain
+  /// and stays as it is; ML Kit's 0, for one, also stands for silence and a
+  /// refused microphone.
+  Object _nameNativeFailure(Object error) => switch (error) {
+    // iOS has a recognizer for the language and cannot offer it now.
     NativeSttException(code: 'IOS_SPEECH_UNAVAILABLE') =>
       VoiceInputUnavailableException(error.toString()),
+    NativeSttException(
+      code: 'ANDROID_SPEECH_POWER_SAVE' || 'MLKIT_ERROR_34',
+    ) =>
+      VoiceInputPowerSaveException(
+        error.toString(),
+        serverTakesSpeech: hasServerStt,
+      ),
+    NativeSttException(
+      code: 'ANDROID_SPEECH_START_FAILED' ||
+          'ANDROID_SPEECH_4' || // ERROR_SERVER
+          'ANDROID_SPEECH_5' || // ERROR_CLIENT
+          'ANDROID_SPEECH_11' || // ERROR_SERVER_DISCONNECTED
+          'MLKIT_ERROR_8' || // NOT_AVAILABLE
+          'MLKIT_ERROR_-101', // AICORE_INCOMPATIBLE
+    )
+        // One that heard words works.
+        when _currentText.isEmpty =>
+      VoiceInputDeviceFailedException(
+        error.toString(),
+        serverTakesSpeech: hasServerStt,
+      ),
     _ => error,
   };
 
@@ -17,16 +42,6 @@ extension _NativeRecognition on VoiceCapture {
     _startFailure = error;
     return Stream<String>.error(error);
   }
-
-  /// Whether [code] says this device cannot recognize speech: Android's
-  /// recognizer gave up before any words of this listen. The bridge has already retried the errors that only mean silence
-  /// or a busy recognizer; 9 is a refused permission. iOS reports silence
-  /// like any other failure, so its errors do not say this.
-  bool _deviceRecognizerFailed(String? code) =>
-      _currentText.isEmpty &&
-      code != null &&
-      code != 'ANDROID_SPEECH_9' &&
-      (code.startsWith('ANDROID_SPEECH_') || code.startsWith('MLKIT_ERROR'));
 
   void _handleLocalRecognizerError(Object? error) {
     if (!_isListening) {
@@ -40,20 +55,9 @@ extension _NativeRecognition on VoiceCapture {
           ? 'Speech recognition failed'
           : message,
     );
-    final reported = switch (error) {
-      NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
-        VoiceInputPowerSaveException(
-          error.toString(),
-          serverTakesSpeech: hasServerStt,
-        ),
-      NativeSttException(:final code) when _deviceRecognizerFailed(code) =>
-        VoiceInputDeviceFailedException(
-          error.toString(),
-          serverTakesSpeech: hasServerStt,
-        ),
-      NativeSttException() => error,
-      _ => exception,
-    };
+    final reported = error is NativeSttException
+        ? _nameNativeFailure(error)
+        : exception;
     _reportRecognitionError(reported);
     unawaited(_stopListening());
   }

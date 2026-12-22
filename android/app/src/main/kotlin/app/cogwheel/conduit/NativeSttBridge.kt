@@ -286,6 +286,7 @@ class NativeSttBridge internal constructor(
         }
         if (prepared == null) {
             if (platformRecognizerAvailable(allowOnlineFallback)) {
+                var startingRecognizer = false
                 try {
                     val onDevice = usesSystemOnDeviceRecognizer(allowOnlineFallback)
                     val ignoresAudio = onDevice in platformRecognizersIgnoringAudio
@@ -317,6 +318,7 @@ class NativeSttBridge internal constructor(
                             },
                         )
                     }
+                    startingRecognizer = true
                     startPlatformRecognizer(
                         localeId,
                         emitPartialResults,
@@ -325,6 +327,7 @@ class NativeSttBridge internal constructor(
                         languageSwitch,
                         endStillCaptions = voiceCall
                     )
+                    startingRecognizer = false
                     pcmSource?.start(scope)
                     val engineName = if (usePlatformLanguageSwitch) {
                         "android_speech_auto"
@@ -340,7 +343,13 @@ class NativeSttBridge internal constructor(
                     languageSwitch?.recognizer?.takeIf { it !== activePlatformRecognizer }
                         ?.let { runCatching { it.destroy() } }
                     result.success(
-                        unavailable(error.message ?: "Speech recognition failed to start")
+                        unavailable(
+                            error.message ?: "Speech recognition failed to start",
+                            // Not the microphone's failure or a refused permission.
+                            code = "ANDROID_SPEECH_START_FAILED".takeIf {
+                                startingRecognizer && error !is SecurityException
+                            },
+                        )
                     )
                 }
             } else {
@@ -1354,8 +1363,8 @@ class NativeSttBridge internal constructor(
         return mapOf("available" to true, "engine" to engine)
     }
 
-    private fun unavailable(reason: String): Map<String, Any?> {
-        return mapOf("available" to false, "reason" to reason)
+    private fun unavailable(reason: String, code: String? = null): Map<String, Any?> {
+        return mapOf("available" to false, "reason" to reason, "code" to code)
     }
 
     private fun emitStatus(message: String, engine: String) {
