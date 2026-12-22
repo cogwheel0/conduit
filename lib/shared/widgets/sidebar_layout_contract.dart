@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/navigation/widgets/drawer_shell_page.dart'
+    show restFocusInAppShortcuts;
 import '../theme/theme_extensions.dart';
 import 'adaptive_toolbar_components.dart' show kConduitCupertinoToolbarHeight;
 import 'platform_ui/platform_ui.dart' show FoldableScope;
@@ -81,8 +83,22 @@ bool sidebarCoversMainPane(BuildContext context) {
       false;
 }
 
-/// Closes the sidebar only when it is presented as a mobile overlay.
+/// Takes the keyboard from a field in the sidebar, such as its search, and
+/// leaves a field anywhere else alone. The sidebar stays mounted while it is
+/// closed, so its field would otherwise keep taking what is typed.
+void releaseSidebarFocus() {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  if (focused
+          ?.getInheritedWidgetOfExactType<DrawerChromeCompositionScope>() !=
+      null) {
+    restFocusInAppShortcuts();
+  }
+}
+
+/// Closes the sidebar only when it is presented as a mobile overlay. A
+/// sidebar docked beside what a row opened stays, without the keyboard.
 void closeSidebarDrawerIfOverlay(BuildContext context) {
+  releaseSidebarFocus();
   if (usesPersistentTabletSidebar(context)) return;
   SidebarDrawerControllerScope.maybeOf(context)?.close();
 }

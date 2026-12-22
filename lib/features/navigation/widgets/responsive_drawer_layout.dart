@@ -448,6 +448,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     if (_isTablet(context)) {
       if (!widget.tabletDismissible) return;
       if (_isTabletDocked) {
+        releaseSidebarFocus();
         setState(() => _isTabletDocked = false);
       }
       return;
@@ -460,6 +461,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   }
 
   void _closeOwnPanel({double velocity = 0.0}) {
+    releaseSidebarFocus();
     if (_controller.isDismissed) {
       _setComposeMobileDrawerChrome(false);
       return;
@@ -538,6 +540,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
               : _DrawerSettleEndpoint.closed);
 
     _isDragging = false;
+    if (endpoint == _DrawerSettleEndpoint.closed) releaseSidebarFocus();
     if (_dragTerminalEndpoint == endpoint && _lastSettledEndpoint != endpoint) {
       _pendingSettledEndpoint = endpoint;
       _onControllerStatusChanged(
