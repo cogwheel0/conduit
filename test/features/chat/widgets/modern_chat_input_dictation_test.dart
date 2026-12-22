@@ -592,27 +592,34 @@ void main() {
     expect(find.byIcon(Icons.mic), findsOneWidget);
   });
 
-  for (final (code, said) in const [
+  for (final (code, server, said) in const [
     (
       'ANDROID_SPEECH_5',
-      "On-device speech recognition isn't working on this phone. Switch "
+      true,
+      "On-device speech recognition isn't working on this device. Switch "
           'Speech to Text to Server in Settings → Voice.',
     ),
     (
+      'ANDROID_SPEECH_5',
+      false,
+      "On-device speech recognition isn't working on this device.",
+    ),
+    (
       'ANDROID_SPEECH_POWER_SAVE',
+      true,
       'Power saving mode may be blocking on-device speech recognition. Turn '
           'off Power saving or switch Speech to text to Server.',
     ),
   ]) {
-    testWidgets('dictation whose recognizer fails with $code says why, also '
-        'when some audio was kept', (tester) async {
+    testWidgets('dictation whose recognizer fails with $code says why, '
+        '${server ? 'also' : 'without a server too,'} when some audio was kept', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       final store = ComposerDraftStore(db);
       final ComposerDraftContext owner = (
         owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
         scope: 'new:', chatId: '', store: store, temporary: false,
       );
-      final service = _FailingRecognizerInput(code);
+      final service = _FailingRecognizerInput(code, server: server);
       try {
         await pump(tester, draftOwner: owner, service: service);
         await tester.tap(find.byIcon(Icons.mic));
@@ -688,9 +695,13 @@ class _TakesSpeech extends Fake implements ServerSpeechProvider {
 /// The app's own service, over an Android recognizer that takes some audio
 /// and then fails with [code].
 class _FailingRecognizerInput extends VoiceInputService {
-  _FailingRecognizerInput(String code) : this._(code, _FailingRecognizer());
-  _FailingRecognizerInput._(this.code, this._recognizer)
-    : super(nativeStt: _recognizer, serverSpeech: _TakesSpeech.new);
+  _FailingRecognizerInput(String code, {required bool server})
+    : this._(code, _FailingRecognizer(), server);
+  _FailingRecognizerInput._(this.code, this._recognizer, bool server)
+    : super(
+        nativeStt: _recognizer,
+        serverSpeech: () => server ? _TakesSpeech() : null,
+      );
 
   final String code;
   final _FailingRecognizer _recognizer;

@@ -5545,9 +5545,13 @@
   },
   "memoryServerOff": "Erinnerungen sind auf diesem Server ausgeschaltet.",
   "ttsVoiceRequiresNetwork": "Erfordert Netzwerk",
-  "onDeviceSpeechNotWorking": "Die Spracherkennung auf dem Gerät funktioniert auf diesem Telefon nicht. Stelle „Sprache zu Text“ unter Einstellungen → Stimme auf „Server“ um.",
+  "onDeviceSpeechNotWorking": "Die Spracherkennung auf dem Gerät funktioniert auf diesem Gerät nicht.",
   "@onDeviceSpeechNotWorking": {
-    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Die Spracherkennung auf dem Gerät funktioniert auf diesem Gerät nicht. Stelle „Sprache zu Text“ unter Einstellungen → Stimme auf „Server“ um.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },
   "voiceCallPowerSaveBlocked": "Der Energiesparmodus blockiert möglicherweise die Spracherkennung auf dem Gerät. Schalte den Energiesparmodus aus oder stelle Sprache-zu-Text auf Server um.",
   "tailscaleTitle": "Tailscale",

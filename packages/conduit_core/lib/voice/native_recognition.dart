@@ -10,13 +10,11 @@ extension _NativeRecognition on VoiceCapture {
     return Stream<String>.error(error);
   }
 
-  /// Whether [code] says this phone cannot recognize speech, which a server
-  /// then could: Android's recognizer gave up before any words of this
-  /// listen. The bridge has already retried the errors that only mean silence
+  /// Whether [code] says this device cannot recognize speech: Android's
+  /// recognizer gave up before any words of this listen. The bridge has already retried the errors that only mean silence
   /// or a busy recognizer; 9 is a refused permission. iOS reports silence
   /// like any other failure, so its errors do not say this.
   bool _deviceRecognizerFailed(String? code) =>
-      hasServerStt &&
       _currentText.isEmpty &&
       code != null &&
       code != 'ANDROID_SPEECH_9' &&
@@ -38,7 +36,10 @@ extension _NativeRecognition on VoiceCapture {
       NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
         VoiceInputPowerSaveException(error.toString()),
       NativeSttException(:final code) when _deviceRecognizerFailed(code) =>
-        VoiceInputDeviceFailedException(error.toString()),
+        VoiceInputDeviceFailedException(
+          error.toString(),
+          serverTakesSpeech: hasServerStt,
+        ),
       NativeSttException() => error,
       _ => exception,
     };

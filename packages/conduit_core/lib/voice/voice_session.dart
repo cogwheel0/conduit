@@ -46,9 +46,12 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
-  /// The device's recognizer does not work, and a server could take the
-  /// speech instead.
+  /// The device's recognizer does not work.
   onDeviceSttFailed,
+
+  /// The device's recognizer does not work, and the chat's server could take
+  /// the speech instead.
+  onDeviceSttFailedUseServer,
 
   /// The device's recognizer was refused speech recognition.
   speechRecognitionDenied,
@@ -77,7 +80,10 @@ enum ChatVoiceModeError {
 /// The kind of an [error] the voice input threw.
 ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
-  VoiceInputDeviceFailedException() => ChatVoiceModeError.onDeviceSttFailed,
+  VoiceInputDeviceFailedException(:final serverTakesSpeech) =>
+    serverTakesSpeech
+        ? ChatVoiceModeError.onDeviceSttFailedUseServer
+        : ChatVoiceModeError.onDeviceSttFailed,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
   VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>

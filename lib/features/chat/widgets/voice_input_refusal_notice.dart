@@ -7,7 +7,10 @@ String? voiceInputFailureText(AppLocalizations l10n, Object error) =>
     switch (error) {
       VoiceInputUnavailableException() => l10n.voiceInputUnavailable,
       VoiceInputPowerSaveException() => l10n.voiceCallPowerSaveBlocked,
-      VoiceInputDeviceFailedException() => l10n.onDeviceSpeechNotWorking,
+      VoiceInputDeviceFailedException(:final serverTakesSpeech) =>
+        serverTakesSpeech
+            ? l10n.onDeviceSpeechNotWorkingUseServer
+            : l10n.onDeviceSpeechNotWorking,
       _ => null,
     };
 

@@ -7682,9 +7682,13 @@
   },
   "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
   "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
-  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto telefóne nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje.",
   "@onDeviceSpeechNotWorking": {
-    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },
   "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server.",
   "tailscaleTitle": "Tailscale",

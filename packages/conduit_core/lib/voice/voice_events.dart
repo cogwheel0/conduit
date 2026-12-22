@@ -35,12 +35,17 @@ final class VoiceInputMicrophoneRefusedException implements Exception {
   String toString() => 'Microphone permission denied.';
 }
 
-/// Thrown when this device's recognizer fails before it heard any words, and
-/// a server could take the speech instead.
+/// Thrown when this device's recognizer fails before it heard any words.
 final class VoiceInputDeviceFailedException implements Exception {
-  const VoiceInputDeviceFailedException(this.message);
+  const VoiceInputDeviceFailedException(
+    this.message, {
+    this.serverTakesSpeech = false,
+  });
 
   final String message;
+
+  /// Whether the chat's server could take the speech instead.
+  final bool serverTakesSpeech;
 
   @override
   String toString() => message;

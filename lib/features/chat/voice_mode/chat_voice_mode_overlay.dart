@@ -360,8 +360,12 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     );
     final expandError =
         !onGlass &&
-        (snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave ||
-            snapshot.errorKind == ChatVoiceModeError.onDeviceSttFailed);
+        switch (snapshot.errorKind) {
+          ChatVoiceModeError.onDeviceSttPowerSave ||
+          ChatVoiceModeError.onDeviceSttFailed ||
+          ChatVoiceModeError.onDeviceSttFailedUseServer => true,
+          _ => false,
+        };
     final message =
         voiceModeErrorText(
           l10n,

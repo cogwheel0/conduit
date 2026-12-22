@@ -471,6 +471,7 @@ final class CallsService {
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||
         ChatVoiceModeError.onDeviceSttFailed ||
+        ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,

@@ -218,8 +218,7 @@ void main() {
     (code: 'MLKIT_ERROR_8', heard: null, server: true, failed: true),
     // It works, so something else went wrong.
     (code: 'ANDROID_SPEECH_5', heard: 'two', server: true, failed: false),
-    // The advice is to switch to a server.
-    (code: 'ANDROID_SPEECH_5', heard: null, server: false, failed: false),
+    (code: 'ANDROID_SPEECH_5', heard: null, server: false, failed: true),
     // A refused permission has words of its own.
     (code: 'ANDROID_SPEECH_9', heard: null, server: true, failed: false),
     // iOS reports silence this way too.
@@ -227,7 +226,7 @@ void main() {
   ]) {
     test('$code ${heard == null ? 'before any words' : 'after words'}, '
         '${server ? 'with' : 'without'} a server that takes speech, '
-        '${failed ? 'means' : 'does not mean'} this phone\'s recognizer does '
+        '${failed ? 'means' : 'does not mean'} this device\'s recognizer does '
         'not work', () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -248,7 +247,11 @@ void main() {
       expect(
         errors.single,
         failed
-            ? isA<VoiceInputDeviceFailedException>()
+            ? isA<VoiceInputDeviceFailedException>().having(
+                (error) => error.serverTakesSpeech,
+                'serverTakesSpeech',
+                server,
+              )
             : isA<NativeSttException>(),
       );
     });

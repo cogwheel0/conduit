@@ -27,6 +27,8 @@ String? voiceModeErrorText(
     ChatVoiceModeError.noSpeech => l10n.voiceCallNoSpeech,
     ChatVoiceModeError.onDeviceSttPowerSave => l10n.voiceCallPowerSaveBlocked,
     ChatVoiceModeError.onDeviceSttFailed => l10n.onDeviceSpeechNotWorking,
+    ChatVoiceModeError.onDeviceSttFailedUseServer =>
+      l10n.onDeviceSpeechNotWorkingUseServer,
     ChatVoiceModeError.message when message == voiceCallLibreChatRefusal =>
       l10n.voiceCallLibreChatUnavailable,
     ChatVoiceModeError.message when message != null && message.isNotEmpty =>
