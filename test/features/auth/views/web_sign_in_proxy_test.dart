@@ -89,14 +89,18 @@ void main() {
   });
 
   for (final (left, result) in <(String, ProxyAuthResult?)>[
-    ('left without signing in', null),
+    ('left with Back', null),
+    (
+      'on a page that was no sign-in and left no cookies',
+      const ProxyAuthResult.success(cookies: {}),
+    ),
     (
       'signed in, and turned away again',
       const ProxyAuthResult.success(cookies: {'proxy_session': 'fresh'}),
     ),
   ]) {
-    testWidgets('$left, it says the sign-in did not finish, and only Retry '
-        'opens the proxy again', (tester) async {
+    testWidgets('$left, it says the proxy\'s sign-in failed, and only '
+        'Retry opens the proxy again', (tester) async {
       final (rig, opened) = await open(tester);
       await wait(tester);
 
@@ -105,6 +109,7 @@ void main() {
       check(opened).length.equals(1);
       check(rig.webViewsBuilt).equals(0);
       check(rig.windowCookies).isEmpty();
+      expect(find.text('Proxy authentication failed'), findsOneWidget);
       await tester.tap(find.text('Retry'));
       await wait(tester);
       check(opened).length.equals(2);

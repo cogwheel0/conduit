@@ -54,6 +54,12 @@ final _completingWebSignIns = Expando<OpenWebUiWebSignInRequest>(
   'openwebui-web-sign-in-completing',
 );
 
+/// The account whose sign-in proxy turned its last web sign-in away: the
+/// next begin for it, as it was then, may bring that proxy's cookies.
+final _turnedAwayAtProxy = Expando<ServerConfig>(
+  'openwebui-web-sign-in-turned-away',
+);
+
 /// [error], a refused web sign-in request or exchange, as its failure, or
 /// null for one a later try may answer (no answer, 5xx, 429).
 OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
@@ -71,18 +77,20 @@ OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
   };
 }
 
-/// Whether [error], met by a request to a server the account kept a proxy
-/// session for, is that proxy turning it away: a redirect, a web page, or a
-/// refusal without the `detail` Open WebUI gives with each of its own.
+/// Whether [error] is a sign-in proxy turning a request away, not Open
+/// WebUI: a redirect, a web page in place of the answer, or a refusal without
+/// the `detail` Open WebUI gives with each of its own. A page that says the
+/// server is broken or the address is wrong (404, 5xx) is not.
 bool _turnedAwayByProxy(Object error) {
   final response = error is DioException ? error.response : null;
   final status = response?.statusCode;
   if (response == null || status == null) return false;
   if (status >= 300 && status < 400) return true;
-  if (answeredWithWebPage(response.headers)) return status < 500;
+  final page = answeredWithWebPage(response.headers);
+  if (status == 200) return page;
   final data = response.data;
   return (status == 401 || status == 403) &&
-      !(data is Map && data.containsKey('detail'));
+      (page || !(data is Map && data.containsKey('detail')));
 }
 
 extension OpenWebUiNativeSessionSignIn on AuthStateManager {
@@ -419,11 +427,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// given, and the callback a web view catches. Replaces any sign-in of
   /// this kind still waiting.
   ///
-  /// When the account's sign-in proxy turns the request away it fails with
+  /// When a sign-in proxy turns the request away it fails with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired]. The host then signs in
   /// at the proxy and begins again with [proxyCookies], all the cookies that
   /// left for the server's address: this sign-in goes through them, and the
   /// account keeps them only once it is signed in ([withFreshProxyCookies]).
+  /// Without that refusal just before, they are ignored.
   Future<({Uri approvalUrl, String callbackPrefix})> beginOpenWebUiWebSignIn({
     String? accountId,
     String? provider,
@@ -493,7 +502,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
-      final through = withFreshProxyCookies(config, proxyCookies);
+      final through = _turnedAwayAtProxy[this] == config
+          ? withFreshProxyCookies(config, proxyCookies)
+          : config;
+      _turnedAwayAtProxy[this] = null;
       if (through != config) request.through = through;
       // The server's version first: what it says now, else what the app
       // kept for it. One from before 0.14.2 has no web sign-in to ask for.
@@ -503,8 +515,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         serverConfig: through,
         workerManager: _ref.read(workerManagerProvider),
       );
+      var configRead = false;
       try {
-        await api.verifyAndGetConfig();
+        configRead = await api.verifyAndGetConfig() != null;
         stillOwned();
         if (OpenWebUiServerVersions.beforeSessions(config.url)) {
           throw const OpenWebUiWebSignInException(
@@ -521,8 +534,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         request.sessionId = sessionId;
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
-        if (webSignInProxyCookies(config).isNotEmpty &&
-            _turnedAwayByProxy(error)) {
+        // An address that redirects (http to https) refuses a POST too, but
+        // its config was read: no proxy there, unless one was signed in to.
+        if (_turnedAwayByProxy(error) &&
+            (!configRead || webSignInProxyCookies(config).isNotEmpty)) {
+          _turnedAwayAtProxy[this] = config;
           throw OpenWebUiWebSignInException(
             OpenWebUiWebSignInFailure.proxySignInRequired,
             cause: error,

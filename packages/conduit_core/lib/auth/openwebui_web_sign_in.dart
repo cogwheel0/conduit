@@ -260,15 +260,16 @@ Map<String, String> webSignInProxyCookies(ServerConfig server) =>
     _proxyCookiesIn(cookiesFromHeaders(server.customHeaders));
 
 /// [server] with [captured], what a new sign-in at its proxy left in the
-/// browser, in place of the proxy session it kept. As it was when it kept
-/// none: a browser does not say who set a cookie, and an ordinary server's
-/// would make it look like one behind a proxy.
+/// browser, in place of any proxy session it kept. Only for a server whose
+/// proxy just turned a request away: a browser does not say who set a
+/// cookie, and an ordinary server's would make it look like one behind a
+/// proxy.
 ServerConfig withFreshProxyCookies(
   ServerConfig server,
   Map<String, String> captured,
 ) {
   final fresh = _proxyCookiesIn(captured);
-  if (fresh.isEmpty || webSignInProxyCookies(server).isEmpty) return server;
+  if (fresh.isEmpty) return server;
   return server.copyWith(
     customHeaders: mergeCapturedProxyCookiesIntoHeaders(
       headers: server.customHeaders,
@@ -313,7 +314,7 @@ enum OpenWebUiWebSignInFailure {
   refused,
 
   /// The sign-in proxy in front of the server turned the request away: the
-  /// session the account kept for it has run out.
+  /// account keeps no session for it, or one that has run out.
   proxySignInRequired,
 }
 

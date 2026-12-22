@@ -68,6 +68,11 @@ void main() {
     (e) => e.has((e) => e.failure, 'failure').equals(failure),
   );
 
+  Future<void> turnedAway(SignOutProcess process) => failsWith(
+    process.auth.beginOpenWebUiWebSignIn(),
+    OpenWebUiWebSignInFailure.proxySignInRequired,
+  );
+
   String approved() => server.approve(server.webSignIns.keys.last, email);
 
   for (final plainly in [false, true]) {
@@ -114,8 +119,12 @@ void main() {
     () async {
       final process = await started();
       proxy.live = 'second';
-      Future<void> begin() =>
-          process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+      Future<void> begin() async {
+        await turnedAway(process);
+        await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+      }
+
+      await turnedAway(process);
 
       await failsWith(
         process.auth.beginOpenWebUiWebSignIn(
@@ -157,6 +166,7 @@ void main() {
   test('a commit that fails puts the earlier cookies back', () async {
     final process = await started();
     proxy.live = 'second';
+    await turnedAway(process);
     await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
     device.commitFailsAfterShown = true;
 
@@ -171,17 +181,69 @@ void main() {
     check(await cookies()).deepEquals(untouched);
   });
 
-  test('an account with no proxy cookie keeps none, whatever a window held, '
-      'and a refusal is not taken for a proxy\'s', () async {
-    const plain = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
-    final process = await started(plain);
+  test('signed out in Conduit, which forgets the proxy session, the account '
+      'signs in through the proxy again and keeps the new one', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    await process.auth.completeOpenWebUiWebSignIn(approved());
+    check(process.current.isAuthenticated).isTrue();
+    await process.auth.logout();
+    check((await cookies())['a']).isNull();
 
-    await check(
-      process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh),
-    ).throws<Object>((e) => e.not((e) => e.isA<OpenWebUiWebSignInException>()));
-    check(server.webSignIns).isEmpty();
+    await turnedAway(process);
+    proxy.live = 'second';
+    await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+    check((await cookies())['a']).isNull();
+    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
+
+    check(process.current.isAuthenticated).isTrue();
+    check((await cookies())['a']).equals('proxy_session=second');
+    await process.container.read(activeServerProvider.future);
+    check(
+      process.container
+          .read(apiServiceProvider)!
+          .serverConfig
+          .customHeaders['Cookie'],
+    ).equals('proxy_session=second');
+  });
+
+  test('cookies no refusal asked for are ignored: an ordinary server\'s '
+      'account keeps none', () async {
+    const plain = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    await device.storage.saveServerConfigs([plain]);
+    await device.storage.setActiveServerId(plain.id);
+    final process = await device.start(openWebUi: server);
+
+    await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+    check(server.webSignInCookies).deepEquals([null]);
+    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
     check((await cookies())['a']).isNull();
   });
+
+  for (final (what, status, page, readsConfig) in [
+    ('a maintenance page', 503, true, false),
+    ('a wrong address behind a load balancer', 404, true, false),
+    ('an address that redirects to https', 301, false, true),
+  ]) {
+    test('$what is not a proxy asking for its sign-in', () async {
+      final process = await started(
+        const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+      );
+      proxy
+        ..answers = (status: status, page: page)
+        ..letsConfigThrough = readsConfig;
+      Object? failure;
+      try {
+        await process.auth.beginOpenWebUiWebSignIn();
+      } catch (error) {
+        failure = error is OpenWebUiWebSignInException ? error.failure : error;
+      }
+      check(failure).isNotNull();
+      check(
+        failure,
+      ).not((it) => it.equals(OpenWebUiWebSignInFailure.proxySignInRequired));
+    });
+  }
 
   test(
     'Open WebUI refusing the request itself is not the proxy\'s refusal',

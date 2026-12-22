@@ -22,6 +22,13 @@ final class FakeSignInProxy implements HttpClientAdapter {
   /// for a request that is not a page, a bare 401.
   var refusesPlainly = false;
 
+  /// When set, what every request is answered instead, its session or not:
+  /// something in front of the server that is no sign-in proxy.
+  ({int status, bool page})? answers;
+
+  /// `/api/config` reaches the server whatever the session.
+  var letsConfigThrough = false;
+
   /// Each request the proxy turned away, as `METHOD /path`.
   final turnedAway = <String>[];
 
@@ -32,10 +39,21 @@ final class FakeSignInProxy implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final sent = '${options.headers['Cookie'] ?? ''}'.split('; ');
-    if (sent.contains('$cookie=$live')) {
+    if ((letsConfigThrough && options.uri.path == '/api/config') ||
+        (answers == null && sent.contains('$cookie=$live'))) {
       return server.fetch(options, requestStream, cancelFuture);
     }
     turnedAway.add('${options.method} ${options.uri.path}');
+    if (answers case final answer?) {
+      return ResponseBody.fromString(
+        answer.page ? '<html><body>Back soon</body></html>' : '',
+        answer.status,
+        headers: {
+          if (answer.page)
+            Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        },
+      );
+    }
     return options.method == 'GET'
         ? ResponseBody.fromString(
             '<html><body>Sign in to the proxy</body></html>',

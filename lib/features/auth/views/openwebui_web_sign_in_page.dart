@@ -29,7 +29,7 @@ import 'proxy_auth_page.dart';
 /// the callback back to the core, which trades its code for a session the
 /// app renews. Nothing here reads a token, a cookie or the page's text.
 ///
-/// When the account's sign-in proxy turns the request away, the proxy's own
+/// When a sign-in proxy in front of the server turns the request away, the proxy's own
 /// page ([ProxyAuthPage]) opens first, and the sign-in begins again with the
 /// cookies it left. They stay in memory until the core has signed in.
 class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
@@ -252,7 +252,7 @@ class _OpenWebUiWebSignInPageState
             if (!mounted || _left || attempt != _attempt) return;
             final cookies = result?.cookies ?? const <String, String>{};
             if (result == null || !result.success || cookies.isEmpty) {
-              return _fail(null);
+              return _fail(OpenWebUiWebSignInFailure.proxySignInRequired);
             }
             unawaited(_start(proxyCookies: cookies));
           },
@@ -271,9 +271,12 @@ class _OpenWebUiWebSignInPageState
       _started = null;
       _loading = false;
       _finishing = false;
-      _error = failure == OpenWebUiWebSignInFailure.disabled
-          ? l10n.openWebUiAppSessionsDisabled
-          : l10n.webSignInNotFinished;
+      _error = switch (failure) {
+        OpenWebUiWebSignInFailure.disabled => l10n.openWebUiAppSessionsDisabled,
+        // Left without a session, or on a page that was no sign-in at all.
+        OpenWebUiWebSignInFailure.proxySignInRequired => l10n.proxyAuthFailed,
+        _ => l10n.webSignInNotFinished,
+      };
     });
   }
 
