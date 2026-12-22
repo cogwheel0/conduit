@@ -1802,10 +1802,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   if (typingUsers.isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  final names = typingUsers.values.toList();
-                  final text = names.length == 1
-                      ? '${names.first} is typing...'
-                      : '${names.join(", ")} are typing...';
+                  final l10n = AppLocalizations.of(context)!;
+                  final text = switch (typingUsers.values.toList()) {
+                    [final one] => l10n.channelTypingOne(one),
+                    [final a, final b] => l10n.channelTypingTwo(a, b),
+                    _ => l10n.channelTypingMany,
+                  };
                   return Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: Spacing.md,

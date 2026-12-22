@@ -188,9 +188,7 @@ class ModelListTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final borderRadius = BorderRadius.circular(AppBorderRadius.card);
     final displayName = displayNameForModel(model);
-    final subtitle = isAutoSelect
-        ? null
-        : modelPickerSubtitle(model, apple: appleModelPickerSubtitles(l10n));
+    final subtitle = isAutoSelect ? null : modelPickerSubtitleText(l10n, model);
 
     // Selection is carried by the trailing checkmark, as in the native iOS
     // picker; rows themselves stay unfilled.

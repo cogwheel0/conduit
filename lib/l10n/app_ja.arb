@@ -3169,6 +3169,9 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name}が入力中…",
+  "channelTypingTwo": "{first}と{second}が入力中…",
+  "channelTypingMany": "複数の人が入力中…",
   "channelMembers": "{count} {count, plural, =1{メンバー} other{メンバー}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -6453,6 +6456,12 @@
   "composerAttachPhotos": "写真",
   "modelPickerAppleOnDeviceSubtitle": "このデバイス上で動作、オフライン可",
   "modelPickerApplePccSubtitle": "Appleのプライベートサーバ上で動作",
+  "modelPickerHermesSubtitle": "セルフホストの Hermes エージェント",
+  "chatStatusSearchingKnowledge": "ナレッジで「{query}」を検索中",
+  "chatStatusSearching": "検索中",
+  "chatStatusQuerying": "問い合わせ中",
+  "chatStatusSources": "{count, plural, =0{ソースが見つかりませんでした} other{{count} 件のソースを取得しました}}",
+  "chatStatusProcessing": "処理中",
   "accountsSavedServers": "保存済みのサーバー",
   "computerEnabledDescription": "チャットでデスクトップとブラウザのセッションを表示・操作します。",
   "computerTrackpadHint": "スライドでカーソル移動。タップでクリック、長押しでドラッグ、2本指でスクロール。",

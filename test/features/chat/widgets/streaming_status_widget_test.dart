@@ -15,8 +15,10 @@ void main() {
     List<ChatStatusUpdate> updates, {
     bool isStreaming = true,
     bool disableAnimations = false,
+    Locale? locale,
   }) {
     return MaterialApp(
+      locale: locale,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -34,6 +36,50 @@ void main() {
         ),
       ),
     );
+  }
+
+  for (final (update, line) in const [
+    (
+      ChatStatusUpdate(action: 'knowledge_search', query: 'tide tables'),
+      'Wissen wird nach „tide tables“ durchsucht',
+    ),
+    (
+      ChatStatusUpdate(
+        action: 'web_search_queries_generated',
+        queries: ['tides'],
+      ),
+      'Suche läuft',
+    ),
+    (
+      ChatStatusUpdate(action: 'queries_generated', queries: ['tides']),
+      'Abfrage läuft',
+    ),
+    (
+      ChatStatusUpdate(action: 'sources_retrieved', count: 0),
+      'Keine Quellen gefunden',
+    ),
+    (
+      ChatStatusUpdate(action: 'sources_retrieved', count: 1),
+      '1 Quelle abgerufen',
+    ),
+    (
+      ChatStatusUpdate(action: 'sources_retrieved', count: 4),
+      '4 Quellen abgerufen',
+    ),
+    (ChatStatusUpdate(), 'Wird verarbeitet'),
+    (ChatStatusUpdate(description: 'Reading the chart'), 'Reading the chart'),
+  ]) {
+    testWidgets('a status line in German: $line', (tester) async {
+      await tester.pumpWidget(
+        buildHarness(
+          [update],
+          disableAnimations: true,
+          locale: const Locale('de'),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(line), findsOneWidget);
+    });
   }
 
   testWidgets('bottom sheet reuses header styling and renders a shared rail', (

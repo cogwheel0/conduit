@@ -144,6 +144,23 @@ List<String> _messageActions(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  testWidgets('the page says who is typing', (tester) async {
+    await _pump(tester, channel: Future.value(_dm(birchArchived: false)));
+    await tester.pump(const Duration(milliseconds: 1));
+    final typing = ProviderScope.containerOf(
+      tester.element(find.byType(ChannelPage)),
+    ).read(channelTypingUsersProvider.notifier);
+    for (final (name, line) in [
+      ('Wren', 'Wren is typing…'),
+      ('Ada', 'Wren and Ada are typing…'),
+      ('Kit', 'Several people are typing…'),
+    ]) {
+      typing.setTyping(name, name);
+      await tester.pump();
+      expect(find.text(line), findsOneWidget);
+    }
+  });
+
   testWidgets('while the channel loads, its list row says it is read-only', (
     tester,
   ) async {

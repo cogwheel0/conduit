@@ -863,9 +863,9 @@ impl ChannelPane {
         let names = &self.store.read(cx).typing;
         let text = match names.as_slice() {
             [] => return None,
-            [one] => l.desktop_channel_typing_one(one),
-            [a, b] => l.desktop_channel_typing_two(a, b),
-            _ => l.desktop_channel_typing_many(),
+            [one] => l.channel_typing_one(one),
+            [a, b] => l.channel_typing_two(a, b),
+            _ => l.channel_typing_many(),
         };
         Some(
             div()

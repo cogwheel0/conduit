@@ -3169,6 +3169,9 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} píše…",
+  "channelTypingTwo": "{first} a {second} píšu…",
+  "channelTypingMany": "Píše niekoľko ľudí…",
   "channelMembers": "{count} {count, plural, =1{člen} few{členovia} other{členov}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -6759,6 +6762,12 @@
   "composerAttachPhotos": "Fotky",
   "modelPickerAppleOnDeviceSubtitle": "Na tomto zariadení, funguje offline",
   "modelPickerApplePccSubtitle": "Na súkromných serveroch Apple",
+  "modelPickerHermesSubtitle": "Váš vlastný agent Hermes",
+  "chatStatusSearchingKnowledge": "Vyhľadávanie v znalostiach: „{query}“",
+  "chatStatusSearching": "Vyhľadávanie",
+  "chatStatusQuerying": "Dopytovanie",
+  "chatStatusSources": "{count, plural, =0{Nenašli sa žiadne zdroje} one{Načítaný {count} zdroj} few{Načítané {count} zdroje} other{Načítaných {count} zdrojov}}",
+  "chatStatusProcessing": "Spracúva sa",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládajte plochu a prehliadač v chatoch.",
   "computerTrackpadHint": "Posunutím pohybujte kurzorom. Ťuknutím kliknite, podržaním ťahajte; dvoma prstami posúvajte.",
