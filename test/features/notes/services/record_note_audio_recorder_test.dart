@@ -70,6 +70,12 @@ class _Permissions extends Fake
   @override
   Future<PermissionStatus> checkPermissionStatus(Permission permission) async =>
       status;
+
+  /// Android would ask again.
+  @override
+  Future<bool> shouldShowRequestPermissionRationale(
+    Permission permission,
+  ) async => true;
 }
 
 class _FakeAudioRecorderClient implements AudioRecorderClient {

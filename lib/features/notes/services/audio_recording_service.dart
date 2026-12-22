@@ -64,7 +64,11 @@ class RecordNoteAudioRecorder implements NoteAudioRecorder {
   @override
   Future<bool> hasPermission() async {
     final granted = await _recorder.hasPermission();
-    if (!granted) await noteMicrophoneRefused(android: Platform.isAndroid);
+    if (!granted) {
+      await noteMicrophoneRefused(
+        android: defaultTargetPlatform == TargetPlatform.android,
+      );
+    }
     return granted;
   }
 

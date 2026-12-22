@@ -1,5 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/voice_input_permissions.dart';
+import 'package:conduit/features/chat/services/voice_input_service.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:permission_handler_platform_interface/permission_handler_platform_interface.dart';
@@ -9,7 +12,14 @@ class _MockPermissions extends Mock
     with MockPlatformInterfaceMixin
     implements PermissionHandlerPlatform {}
 
+final class _IPhoneVoiceInput extends VoiceInputService {
+  @override
+  PhoneVoiceHost get host => PhoneVoiceHost.ios;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('only a refusal the person made, or a restriction, is said; a '
       'permission not asked yet, which iOS reports as denied, is not', () {
     VoiceInputRefusal? of(
@@ -103,6 +113,38 @@ void main() {
       await noteMicrophoneRefused(android: true);
       check(await readVoiceInputRefusal(deviceRecognizer: false))
           .equals(VoiceInputRefusal.microphone);
+    });
+
+    // permission_handler built without the microphone (an Archive made in
+    // Xcode.app) refuses for good and never asks iOS (#1424).
+    test('on an iPhone the recorder asks iOS, whatever permission_handler was '
+        'built with, and its refusal is said until it is granted', () async {
+      microphone(
+        status: PermissionStatus.denied,
+        answer: PermissionStatus.permanentlyDenied,
+      );
+      const recorder = MethodChannel('com.llfbandit.record/messages');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var allowed = true;
+      messenger.setMockMethodCallHandler(
+        recorder,
+        (call) async => call.method == 'hasPermission' ? allowed : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
+      final voice = _IPhoneVoiceInput();
+      addTearDown(voice.dispose);
+
+      check(await voice.checkPermissions()).isTrue();
+      check(await voice.refusal()).isNull();
+
+      allowed = false;
+      check(await voice.checkPermissions()).isFalse();
+      check(await voice.refusal()).equals(VoiceInputRefusal.microphone);
+
+      allowed = true;
+      check(await voice.checkPermissions()).isTrue();
+      check(await voice.refusal()).isNull();
     });
 
     test('declined to the recorder only this time, it is said as that; not '

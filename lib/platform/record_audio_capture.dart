@@ -19,12 +19,16 @@ class RecordAudioCapture implements AudioCapturePort {
 
   final AudioRecorder _recorder;
 
-  /// Asks for the microphone where it is not granted yet; a refusal is
+  /// Asks for the microphone where it is not granted yet; the answer is
   /// noted for dictation to say why it could not listen.
   @override
   Future<bool> hasPermission() async {
     final granted = await _recorder.hasPermission();
-    if (!granted) await noteMicrophoneRefused(android: Platform.isAndroid);
+    if (granted) {
+      noteMicrophoneGranted();
+    } else {
+      await noteMicrophoneRefused(android: Platform.isAndroid);
+    }
     return granted;
   }
 

@@ -56,17 +56,24 @@ Future<VoiceInputRefusal?> readVoiceInputRefusal({
 /// without asking says permanently denied.
 PermissionStatus? _microphoneAnswer;
 
-/// A recorder asked for the microphone itself and was refused (server-only
-/// dictation's, which says only that). Read right after that refusal, what
-/// the system holds is the request's answer: on [android], no rationale to
-/// offer means the microphone is refused for good. Before any request the
-/// same reading would mean nothing, so only a refusal just made is noted.
+/// A recorder asked for the microphone itself and got it.
+void noteMicrophoneGranted() => _microphoneAnswer = null;
+
+/// A recorder asked for the microphone itself and was refused, which is all
+/// it says. iOS asks once, so a refusal there is for good. On [android],
+/// read right after that refusal, what the system holds is the request's
+/// answer: no rationale to offer means the microphone is refused for good.
+/// Before any request the same reading would mean nothing, so only a refusal
+/// just made is noted.
 Future<void> noteMicrophoneRefused({required bool android}) async {
+  if (!android) {
+    _microphoneAnswer = PermissionStatus.permanentlyDenied;
+    return;
+  }
   try {
     final status = await Permission.microphone.status;
     _microphoneAnswer =
-        android &&
-            status.isDenied &&
+        status.isDenied &&
             !await Permission.microphone.shouldShowRequestRationale
         ? PermissionStatus.permanentlyDenied
         : status;
