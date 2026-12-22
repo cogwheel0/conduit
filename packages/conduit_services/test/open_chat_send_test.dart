@@ -19,8 +19,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         comparisonAnswerStopPermittedProvider,
         durableCompareSend,
         durableSend;
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
@@ -33,6 +31,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart'
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
@@ -40,6 +39,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
+        openWebUiAuthSessionEpochProvider,
         pendingFolderIdProvider,
         selectedModelProvider,
         temporaryChatEnabledProvider,
@@ -48,7 +48,7 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:riverpod/riverpod.dart' show Ref;
+import 'package:riverpod/riverpod.dart' show AsyncValue, Ref;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -277,6 +277,42 @@ void main() {
       file.fileName,
   ];
 
+  /// A Direct connection's model picked in the app, its chats kept on this
+  /// device: answered by the returned provider. Picked once the app's list
+  /// holds it: a list still loading from before, without it, puts the
+  /// account's own model back in its place.
+  Future<ScriptedOpenAi> pickScriptedModel() async {
+    final app = runtime.container;
+    final provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final direct = DirectService(app);
+    await direct.setPreferred(preferred: true);
+    await direct.setHistory(localOnly: true);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    final id = DirectModelId.encode(
+      saved.connections.single.id,
+      'scripted-model',
+    );
+    final listed = Completer<Model>();
+    final watch = app.listen<AsyncValue<List<Model>>>(modelsProvider, (
+      _,
+      next,
+    ) {
+      final model = next.value?.where((m) => m.id == id).firstOrNull;
+      if (model != null && !listed.isCompleted) listed.complete(model);
+    }, fireImmediately: true);
+    app.read(selectedModelProvider.notifier).set(await listed.future);
+    watch.close();
+    return provider;
+  }
+
   /// Checks that [sending] is refused with [code] and [reason].
   Future<void> refused(
     Future<Object?> sending,
@@ -486,30 +522,7 @@ void main() {
     test('goes to a model that takes no context, and the tray keeps the '
         'context it holds', () async {
       final app = runtime.container;
-      final provider = await ScriptedOpenAi.start();
-      addTearDown(provider.close);
-      final direct = DirectService(app);
-      await direct.setPreferred(preferred: true);
-      await direct.setHistory(localOnly: true);
-      final saved = await direct.save(
-        DirectConnectionEdit(
-          name: 'Scripted',
-          kind: DirectKind.openai,
-          baseUrl: provider.baseUrl,
-          manualModelIds: const <String>['scripted-model'],
-        ),
-      );
-      final id = DirectModelId.encode(
-        saved.connections.single.id,
-        'scripted-model',
-      );
-      final discovered = await readSettled(
-        app,
-        directModelDiscoveryProvider.future,
-      );
-      app
-          .read(selectedModelProvider.notifier)
-          .set(discovered.models.firstWhere((m) => m.id == id));
+      final provider = await pickScriptedModel();
       app
           .read(contextAttachmentsProvider.notifier)
           .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
@@ -522,12 +535,81 @@ void main() {
             e.event == ConduitEvents.turnFinished &&
             e.payload['messageId'] == accepted.assistantMessageId,
       );
+      check(provider.requests).length.equals(1);
       check(app.read(chatMessagesProvider).map((m) => m.content))
           .contains('And then?');
       check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
           .deepEquals(<String>['Glaze notes']);
     });
   });
+
+  // The chat gets its id with its answer not in the transcript: its rows are
+  // cleared here as they show, so they are not stored with it either, and
+  // the send finds its answer gone.
+  for (final (said, leaves, renews) in [
+    ('why', false, false),
+    ('why, the account\'s session renewed meanwhile', false, true),
+    ('the app opened another chat, once it has', true, false),
+  ]) {
+    test('a first message that fails before its answer shows says $said',
+        () async {
+      final app = runtime.container;
+      await glazeChatOpenInApp();
+      final other = app.read(activeConversationProvider)!;
+      app.read(activeConversationProvider.notifier).clear();
+      await pickScriptedModel();
+      final clearing = app.listen<List<ChatMessage>>(chatMessagesProvider, (
+        _,
+        next,
+      ) {
+        if (next.isEmpty ||
+            app.read(activeConversationProvider)?.id == other.id) {
+          return;
+        }
+        app.read(chatMessagesProvider.notifier).clearMessages();
+      });
+      addTearDown(clearing.close);
+      final made = <String>[];
+      final opening = app.listen<Conversation?>(activeConversationProvider, (
+        _,
+        next,
+      ) {
+        if (next == null || next.id == other.id) return;
+        made.add(next.id);
+        if (leaves) {
+          app.read(activeConversationProvider.notifier).set(other);
+        }
+        if (renews) {
+          app.invalidate(openWebUiAuthSessionEpochProvider);
+          app.read(openWebUiAuthSessionEpochProvider);
+        }
+      });
+      addTearDown(opening.close);
+
+      await check(
+        turns.send(const SendTurn(text: 'And then?', openChat: true)),
+      ).throws<RpcError>((it) {
+        it
+            .has((e) => e.code, 'code')
+            .equals(
+              leaves
+                  ? ConduitErrorCodes.conflict
+                  : ConduitErrorCodes.serverError,
+            );
+        it
+            .has((e) => e.args['reason'], 'reason')
+            .equals(leaves ? 'closed' : null);
+        if (!leaves) {
+          it
+              .has((e) => e.args['detail'], 'detail')
+              .equals('Direct conversation owner is no longer available.');
+        }
+      });
+      check(made).length.equals(1);
+      check(app.read(activeConversationProvider)?.id)
+          .equals(leaves ? other.id : made.single);
+    });
+  }
 
   test('a comparison in the app\'s open chat that names the tray its page '
       'showed gives every model its file and context, which leave the '
