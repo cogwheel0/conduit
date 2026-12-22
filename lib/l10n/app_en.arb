@@ -8197,6 +8197,10 @@
   "@chatBranchWaitForResponse": {
     "description": "Shown instead of changing branches or forking while a response is still being generated."
   },
+  "chatBranchWaitForSend": "A message in this chat hasn't been sent yet. Wait for it to send or cancel it, then try again.",
+  "@chatBranchWaitForSend": {
+    "description": "Shown instead of duplicating a chat, changing its branches or editing its answers while a message in it is still waiting to be sent (offline, or its sending failed). The waiting message has a Cancel button."
+  },
   "chatBranchUnavailable": "This chat's branches can't be changed here.",
   "@chatBranchUnavailable": {
     "description": "Shown when a chat's branches cannot be changed from the app, such as a temporary chat or another user's chat."

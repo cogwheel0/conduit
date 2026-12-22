@@ -120,6 +120,8 @@ public enum ChatActionFailure: Equatable, Sendable {
   case generateTitle
   /// Duplicate refused while the chat answers.
   case duplicateWhileAnswering
+  /// Duplicate refused while a message of the chat waits to be sent.
+  case duplicateWhileWaiting
   /// A pull to refresh failed with the list already shown.
   case refresh
   /// The model wrote no title.
@@ -130,15 +132,16 @@ public enum ChatActionFailure: Equatable, Sendable {
 
 extension ChatActionFailure {
   /// How a Duplicate that did not happen failed: refused while the chat
-  /// answers (the core's `responseRunning`), or not made.
+  /// answers (the core's `responseRunning`) or a message of it waits to be
+  /// sent (`responseWaiting`), or not made.
   public static func duplicate(_ error: Error) -> ChatActionFailure {
     if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
-    if let refusal = error as? RpcError, refusal.code == .conflict,
-      refusal.args["reason"] == "responseRunning"
-    {
-      return .duplicateWhileAnswering
+    guard let refusal = error as? RpcError, refusal.code == .conflict else { return .duplicate }
+    switch refusal.args["reason"] {
+    case "responseRunning": return .duplicateWhileAnswering
+    case "responseWaiting": return .duplicateWhileWaiting
+    default: return .duplicate
     }
-    return .duplicate
   }
 
   /// `base`, unless `error` is an Always refusal, which says so instead.

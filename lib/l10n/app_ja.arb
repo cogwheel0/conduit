@@ -5754,6 +5754,7 @@
     }
   },
   "chatBranchWaitForResponse": "この回答が完了するまでお待ちください。",
+  "chatBranchWaitForSend": "このチャットには未送信のメッセージがあります。送信されるまで待つか、キャンセルしてから、もう一度お試しください。",
   "chatBranchUnavailable": "このチャットのブランチはここでは変更できません。",
   "chatBranchOwnerChanged": "ログイン中のアカウントが変更されたため、何も変更されませんでした。",
   "chatBranchMessageMissing": "そのバージョンは利用できなくなりました。",

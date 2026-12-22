@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -18,6 +19,9 @@ enum ChatBranchFailure {
 
   /// A response is still running on this chat. Branches never change under it.
   responseRunning,
+
+  /// A message of this chat waits to be sent, and its answer with it.
+  responseWaiting,
 
   /// The server, account or sign-in session changed mid-operation.
   ownerChanged,
@@ -373,9 +377,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     return locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await _refuseWithAnswerToCome(chatId);
       final graph = await _readStoredGraph(chatId);
       if (graph == null) {
         throw const ChatBranchException(ChatBranchFailure.unavailable);
@@ -553,9 +555,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     return locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await _refuseWithAnswerToCome(chatId);
       _requireOwner();
       final now = nowEpochSeconds();
       final saved = copyId == null
@@ -601,9 +601,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     await locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await _refuseWithAnswerToCome(chatId);
       _requireOwner();
       final added = await database.chatsDao.insertMessagePairWithOutbox(
         chatId,
@@ -619,15 +617,25 @@ final class ChatBranchService {
     });
   }
 
-  Future<bool> _responseIsRunning(String chatId) async {
-    if (responseIsRunning?.call(chatId) == true) return true;
+  Future<void> _refuseWithAnswerToCome(String chatId) async {
+    if (responseIsRunning?.call(chatId) == true) {
+      throw const ChatBranchException(ChatBranchFailure.responseRunning);
+    }
     final active = await database.outboxDao.activeForChat(
       chatId,
       domainKind: OutboxKind.requestCompletion,
     );
-    return active.any(
-      (op) => OutboxKind.fromName(op.kind) == OutboxKind.requestCompletion,
-    );
+    for (final op in active) {
+      if (OutboxKind.fromName(op.kind) != OutboxKind.requestCompletion) {
+        continue;
+      }
+      throw ChatBranchException(
+        op.status == OutboxStatus.inFlight ||
+                requestCompletionSubmitted(op.payload)
+            ? ChatBranchFailure.responseRunning
+            : ChatBranchFailure.responseWaiting,
+      );
+    }
   }
 
   Future<bool> _needsBody(String chatId) async {

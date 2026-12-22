@@ -5978,6 +5978,9 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
         (ChatAction::Branch | ChatAction::Fork, Some("responseRunning" | "forkConflict")) => {
             l10n.chat_branch_wait_for_response()
         }
+        (ChatAction::Branch | ChatAction::Fork, Some("responseWaiting")) => {
+            l10n.chat_branch_wait_for_send()
+        }
         (ChatAction::Branch | ChatAction::Fork, Some("unavailable")) => {
             l10n.chat_branch_unavailable()
         }

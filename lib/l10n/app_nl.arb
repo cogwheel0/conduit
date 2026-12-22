@@ -3922,6 +3922,7 @@
     }
   },
   "chatBranchWaitForResponse": "Wacht tot dit antwoord klaar is.",
+  "chatBranchWaitForSend": "Een bericht in deze chat is nog niet verzonden. Wacht tot het is verzonden of annuleer het en probeer het opnieuw.",
   "chatBranchUnavailable": "De takken van deze chat kunnen hier niet worden gewijzigd.",
   "chatBranchOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets aangepast.",
   "chatBranchMessageMissing": "Die versie is niet meer beschikbaar.",

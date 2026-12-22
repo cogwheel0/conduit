@@ -233,6 +233,7 @@
       case .markUnread: strings.failedToMarkChatUnread
       case .duplicate: strings.libreChatCopyFailed
       case .duplicateWhileAnswering: strings.chatBranchWaitForResponse
+      case .duplicateWhileWaiting: strings.chatBranchWaitForSend
       case .move: strings.failedToMoveChat
       case .createFolder: strings.failedToCreateFolder
       case .renameFolder: strings.failedToRenameFolder

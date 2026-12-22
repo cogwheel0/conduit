@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -1135,6 +1136,66 @@ void main() {
       check(api.wholeClones).isEmpty();
       check(engine.drained).isEmpty();
     });
+
+    // Open or not, online or not: the server's copy of such a message has an
+    // empty answer that nothing would ever write, or one half written. The
+    // app's own list of answering chats knows of none after a restart.
+    Future<void> given(int seq) =>
+        db.outboxDao.markParked(seq, error: 'timeout');
+    for (final (name, submitted, stopped, step, refusal)
+        in <
+          (String, bool, bool, Future<void> Function(int)?, ChatBranchFailure?)
+        >[
+          ('waits', false, false, null, ChatBranchFailure.responseWaiting),
+          (
+            'was given up on',
+            false,
+            false,
+            given,
+            ChatBranchFailure.responseWaiting,
+          ),
+          (
+            'is being answered',
+            true,
+            false,
+            null,
+            ChatBranchFailure.responseRunning,
+          ),
+          ('was answered up to a Stop', true, true, null, null),
+          ('was taken and then given up on', true, false, given, null),
+        ]) {
+      test('is ${refusal == null ? 'not ' : ''}refused while a message of the '
+          'chat $name', () async {
+        await seed();
+        final c = container(permissions: allowed);
+        api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: RequestCompletionPayload(
+            assistantMessageId: 'a3',
+            model: 'm',
+            submitted: submitted,
+            stopped: stopped,
+          ).toJson(),
+        );
+        await step?.call(seq);
+        final cloned = cloneChatOnServer(
+          c,
+          conversation: await _loaded(db, 'c1'),
+          answering: () => false,
+        );
+        if (refusal == null) {
+          await check(cloned).completes((it) => it.equals('clone-1'));
+          return;
+        }
+        await check(cloned).throws<ChatBranchException>(
+          (e) => e.has((it) => it.reason, 'reason').equals(refusal),
+        );
+        check(api.wholeClones).isEmpty();
+        check(engine.drained).isEmpty();
+      });
+    }
 
     test('is refused when the chat starts answering while waiting edits are '
         'sent, and no clone is asked for', () async {

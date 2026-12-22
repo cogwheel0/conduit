@@ -561,30 +561,43 @@ void main() {
           .selectBranch(chatId: 'c1', messageId: 'a1');
     });
 
-    test('is refused while a completion is queued for the chat', () async {
-      await seed(_branchedBlob());
-      await db.outboxDao.enqueue(
-        kind: OutboxKind.requestCompletion,
-        chatId: 'c1',
-        payload: <String, dynamic>{
-          'assistantMessageId': 'a3',
-          'model': 'm',
-          'toolIds': <String>[],
-        },
-      );
+    for (final (name, submitted, claimed, reason) in [
+      ('waits to be sent', false, false, ChatBranchFailure.responseWaiting),
+      ('is being sent', false, true, ChatBranchFailure.responseRunning),
+      ('was accepted', true, false, ChatBranchFailure.responseRunning),
+    ]) {
+      test('is refused while a request of the chat $name', () async {
+        await seed(_branchedBlob());
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: <String, dynamic>{
+            'assistantMessageId': 'a3',
+            'model': 'm',
+            'toolIds': <String>[],
+            if (submitted) 'submitted': true,
+          },
+        );
+        if (claimed) {
+          await db.outboxDao.claimNextRunnable(
+            nowEpochSeconds: 100,
+            busyChatIds: {},
+          );
+        }
 
-      await expectLater(
-        service().selectBranch(chatId: 'c1', messageId: 'a1'),
-        throwsA(
-          isA<ChatBranchException>().having(
-            (e) => e.reason,
-            'reason',
-            ChatBranchFailure.responseRunning,
+        await expectLater(
+          service().selectBranch(chatId: 'c1', messageId: 'a1'),
+          throwsA(
+            isA<ChatBranchException>().having(
+              (e) => e.reason,
+              'reason',
+              reason,
+            ),
           ),
-        ),
-      );
-      check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
-    });
+        );
+        check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
+      });
+    }
 
     test('rejects an unknown message and a non-alternative', () async {
       await seed(_branchedBlob());

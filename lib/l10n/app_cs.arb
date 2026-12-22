@@ -6060,6 +6060,7 @@
     }
   },
   "chatBranchWaitForResponse": "Počkejte, až tato odpověď skončí.",
+  "chatBranchWaitForSend": "Zpráva v tomto chatu ještě nebyla odeslána. Počkejte, až se odešle, nebo ji zrušte a zkuste to znovu.",
   "chatBranchUnavailable": "Větve tohoto chatu zde nelze měnit.",
   "chatBranchOwnerChanged": "Přihlášený účet se změnil, takže nebylo nic změněno.",
   "chatBranchMessageMissing": "Tato verze už není dostupná.",

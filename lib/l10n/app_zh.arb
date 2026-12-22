@@ -3923,6 +3923,7 @@
     }
   },
   "chatBranchWaitForResponse": "请等待此回复完成。",
+  "chatBranchWaitForSend": "此聊天中有一条消息尚未发送。请等待发送完成或取消该消息，然后重试。",
   "chatBranchUnavailable": "无法在此处更改此聊天的分支。",
   "chatBranchOwnerChanged": "已登录的账户发生了变化，因此未做任何更改。",
   "chatBranchMessageMissing": "该版本已不可用。",

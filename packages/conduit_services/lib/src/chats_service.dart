@@ -1903,6 +1903,7 @@ final class ChatsService {
   static RpcError branchError(ChatBranchException error) => RpcError(
     code: switch (error.reason) {
       ChatBranchFailure.responseRunning ||
+      ChatBranchFailure.responseWaiting ||
       ChatBranchFailure.forkConflict => ConduitErrorCodes.conflict,
       ChatBranchFailure.messageNotFound ||
       ChatBranchFailure.notAnAlternative ||
