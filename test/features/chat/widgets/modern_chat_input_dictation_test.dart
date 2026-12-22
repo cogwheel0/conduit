@@ -477,6 +477,19 @@ void main() {
     expect(voice.settingsOpened, 1);
   });
 
+  testWidgets('the microphone declined once says so, without Open Settings: '
+      'the next press asks again', (tester) async {
+    await pump(tester);
+    voice
+      ..refused = VoiceInputRefusal.microphoneThisTime
+      ..beginError = Exception('Microphone permission not granted');
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Microphone permission denied'), findsOneWidget);
+    expect(find.text('Open Settings'), findsNothing);
+  });
+
   testWidgets('under the native page the refusal is the page\'s notice, and '
       'its Open Settings opens them', (tester) async {
     final page = NativeChatPage(api: _PageApi())..covering.value = true;
