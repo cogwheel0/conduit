@@ -1,0 +1,252 @@
+{
+  "about": "Shared cases for a link in a message to a file on the account's own Open WebUI server (the core's openWebUiLinkedFileId). Each case gives the link as the message holds it, the saved addresses of the account's server, and the id of the file it names, or null for a link that is opened as any other. The link is a model's text: only the id may be used, in a request the app builds itself. Every address and id is invented.",
+  "cases": [
+    {
+      "name": "a path, as a tool writes it",
+      "link": "/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "a path without /content",
+      "link": "/api/v1/files/f_42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": "f_42"
+    },
+    {
+      "name": "a query and spaces around it are no part of the id",
+      "link": " /api/v1/files/f-42/content?attachment=true ",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "a path on a server below a base path",
+      "link": "/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "the server's full address",
+      "link": "https://owui.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "the full address in capitals, with the default port",
+      "link": "HTTPS://OWUI.example.test:443/api/v1/files/f-42",
+      "servers": [
+        "https://owui.example.test/"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "the full address with a base path",
+      "link": "https://owui.example.test:8443/chat/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "another saved address of the same server",
+      "link": "https://owui.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "http://192.0.2.10:3000",
+        "https://owui.example.test"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "a saved address below a base path, after one without",
+      "link": "https://owui.example.test:8443/chat/api/v1/files/f-42",
+      "servers": [
+        "http://192.0.2.10:3000",
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": "f-42"
+    },
+    {
+      "name": "one address's host with another's base path",
+      "link": "http://192.0.2.10:3000/chat/api/v1/files/f-42",
+      "servers": [
+        "http://192.0.2.10:3000",
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": null
+    },
+    {
+      "name": "another scheme",
+      "link": "http://owui.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "another port",
+      "link": "https://owui.example.test:8443/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "outside the base path",
+      "link": "https://owui.example.test:8443/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": null
+    },
+    {
+      "name": "a path that only starts like the base path",
+      "link": "https://owui.example.test:8443/chatter/api/v1/files/f-42",
+      "servers": [
+        "https://owui.example.test:8443/chat/"
+      ],
+      "id": null
+    },
+    {
+      "name": "another host",
+      "link": "https://files.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "the server's name as a user name",
+      "link": "https://owui.example.test@files.example.test/api/v1/files/f-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "a user name before the server",
+      "link": "https://me@owui.example.test/api/v1/files/f-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "another host with no scheme",
+      "link": "//files.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "a backslash that a browser reads as a slash",
+      "link": "/\\files.example.test/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "another scheme with no host",
+      "link": "file:///api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "the file's HTML route",
+      "link": "/api/v1/files/f-42/content/html",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "another route of the file",
+      "link": "/api/v1/files/f-42/process/status",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "dots in place of an id",
+      "link": "/api/v1/files/../users/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "an encoded slash in the id",
+      "link": "/api/v1/files/..%2Fusers/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "no id",
+      "link": "/api/v1/files//content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "the route below another path",
+      "link": "/other/api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "a path with no leading slash",
+      "link": "api/v1/files/f-42/content",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "an id over 128 characters",
+      "link": "/api/v1/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "id": null
+    },
+    {
+      "name": "a full address with no server",
+      "link": "https://owui.example.test/api/v1/files/f-42/content",
+      "servers": [],
+      "id": null
+    },
+    {
+      "name": "a path with no server",
+      "link": "/api/v1/files/f-42/content",
+      "servers": [],
+      "id": null
+    },
+    {
+      "name": "a path with an empty address",
+      "link": "/api/v1/files/f-42/content",
+      "servers": [
+        ""
+      ],
+      "id": null
+    }
+  ]
+}
