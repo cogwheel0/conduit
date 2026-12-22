@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
@@ -103,6 +104,85 @@ void main() {
       check(await stored()).equals(after);
     });
   }
+  for (final (label, written, elsewhere) in [
+    ('made here and deleted elsewhere', 'share-kite', null),
+    ('deleted here and made elsewhere', null, 'share-elsewhere'),
+  ]) {
+    test('a link $label since stays as the newer of two overlapping pulls '
+        'read it', () async {
+      seed(updatedAt: 100);
+      await pull.pullChat('chat-kite');
+      client.link = 'share-first';
+      final older = client.hold();
+      final olderPull = pull.pullChat('chat-kite');
+      await older.taken;
+      await changeHere(written);
+
+      client.link = elsewhere;
+      await pull.pullChat('chat-kite');
+      check(await stored()).equals(elsewhere);
+      older.release();
+      await olderPull;
+
+      check(await stored()).equals(elsewhere);
+    });
+  }
+
+  test('a chat whose link was never changed here takes the last copy '
+      'stored', () async {
+    seed(updatedAt: 100);
+    await pull.pullChat('chat-kite');
+    client.link = 'share-first';
+    final older = client.hold();
+    final olderPull = pull.pullChat('chat-kite');
+    await older.taken;
+    client.link = 'share-second';
+    await pull.pullChat('chat-kite');
+    older.release();
+    await olderPull;
+
+    check(await stored()).equals('share-first');
+  });
+
+  group('a copy stored without saying when it was read', () {
+    Future<void> store(String? link) => locks.runExclusive(
+      'chat-kite',
+      () => db.chatsDao.mergeServerChat(
+        server: const ChatRows(
+          chat: ChatRowData(
+            id: 'chat-kite',
+            title: 'Kite festival',
+            createdAt: 100,
+            updatedAt: 200,
+          ),
+          blobHadTitle: true,
+          blobHadHistory: false,
+        ),
+        shareId: link,
+      ),
+    );
+
+    test('does not replace a link changed here', () async {
+      seed(updatedAt: 100);
+      await pull.pullChat('chat-kite');
+      await changeHere('share-kite');
+
+      await store(null);
+
+      check(await stored()).equals('share-kite');
+    });
+
+    test('is taken once every link of the account was deleted', () async {
+      seed(updatedAt: 100);
+      await pull.pullChat('chat-kite');
+      await changeHere('share-kite');
+      await db.chatsDao.clearServerWideShareLinks('account-kite');
+
+      await store(null);
+
+      check(await stored()).isNull();
+    });
+  });
 }
 
 /// Serves each chat with [link] as its share link.

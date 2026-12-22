@@ -294,22 +294,25 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _localTurnVersions[chatId] = localTurnVersion(chatId) + 1;
   }
 
-  int _shareLinkClock = 0;
-  final _shareLinksWrittenHere = <String, ({int at, String? link})>{};
+  int _observationClock = 0;
+  final _latestShareLinks = <String, ({int at, String? link})>{};
 
-  /// Advances whenever this device makes or deletes a chat's share link
-  /// ([updateEnvelope]). A fetch takes it before it reads the chat, and
-  /// stores [shareLinkOf] in place of the link it read: Open WebUI keeps the
-  /// chat's date when a link changes, so nothing else tells the copies apart.
-  int get localShareLinkClock => _shareLinkClock;
+  /// Starts a read of a chat on the server, and says when, for
+  /// [mergeServerChat] to order it by. Open WebUI keeps the chat's date when
+  /// its share link changes, so nothing in the copies tells which is newer.
+  int beginServerRead() => ++_observationClock;
 
-  /// Chat [chatId]'s share link: the one written here since [since], or else
-  /// [fetched]. The chat need not be stored yet.
-  String? shareLinkOf(String chatId, {int? since, required String? fetched}) {
-    final written = _shareLinksWrittenHere[chatId];
-    return written != null && since != null && written.at > since
-        ? written.link
-        : fetched;
+  /// The link to store for chat [chatId] from a copy read at [readAt] with
+  /// [read] in it: the latest one known, whether this device wrote it or a
+  /// pull read it. Known only for a chat whose link this device has changed
+  /// ([updateEnvelope]); any other takes [read]. A copy that does not say
+  /// when it was read is older than what is known. Called in the chat's lock.
+  String? _latestShareLink(String chatId, int? readAt, String? read) {
+    final known = _latestShareLinks[chatId];
+    if (known == null) return read;
+    if (readAt == null || readAt < known.at) return known.link;
+    _latestShareLinks[chatId] = (at: readAt, link: read);
+    return read;
   }
 
   int _titleClock = 0;
@@ -727,8 +730,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// leaves the outbox, and its question's words are kept for the chat's
   /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
   /// shows.
+  ///
+  /// [readAt] is what [beginServerRead] gave before [server] was asked for;
+  /// without it, [shareId] is stored only for a chat whose link this device
+  /// has not changed.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
+    int? readAt,
     String? shareId,
     String? userId,
     Map<String, dynamic>? meta,
@@ -740,7 +748,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final queued = await _queuedTurnWords(server.chat.id);
     final result = await _mergeServerChatRows(
       server: server,
-      shareId: shareId,
+      shareId: _latestShareLink(server.chat.id, readAt, shareId),
       userId: userId,
       meta: meta,
       listLastReadAt: listLastReadAt,
@@ -1369,12 +1377,17 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<void> refreshServerEnvelope(
     String chatId, {
     required Map<String, dynamic> meta,
+    int? readAt,
     String? shareId,
   }) {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing != null) {
-        await _refreshEnvelopeIfChanged(existing, meta, shareId);
+        await _refreshEnvelopeIfChanged(
+          existing,
+          meta,
+          _latestShareLink(chatId, readAt, shareId),
+        );
       }
     });
   }
@@ -1848,8 +1861,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }) async {
     noteEnvelopeChanged(chatId);
     if (shareId.present) {
-      _shareLinksWrittenHere[chatId] = (
-        at: ++_shareLinkClock,
+      _latestShareLinks[chatId] = (
+        at: ++_observationClock,
         link: shareId.value,
       );
     }
@@ -2759,6 +2772,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// After the server removed every share link of [accountId]: clears the
   /// stored `share_id` of each reached row. Returns the rows changed.
   Future<int> clearServerWideShareLinks(String accountId) {
+    _latestShareLinks.clear();
     return customUpdate(
       'UPDATE chats SET share_id = NULL '
       'WHERE share_id IS NOT NULL AND $_serverWideReach',
