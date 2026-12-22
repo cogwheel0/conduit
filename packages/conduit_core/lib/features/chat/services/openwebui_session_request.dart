@@ -50,3 +50,27 @@ Future<T> sendInOpenWebUiSession<T>(
     }
   }
 }
+
+/// Waits, as a request would, for the client that a reload of the server's
+/// configuration brings back. The account's database is gone for that moment
+/// too, so a change started then waits before it reads either. Waits for
+/// nothing when there is a client, or none is on its way.
+///
+/// Gives the raw id chat [rawId] goes by then: a chat made here may have its
+/// server's id by now, which only that database tells ([currentChatId]).
+/// Throws [OpenWebUiAccountChangedException] once [session] has changed.
+Future<String> untilOpenWebUiClientBack(
+  dynamic ref,
+  Object session,
+  String rawId,
+) async {
+  final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
+  if (ref.read(apiServiceProvider) == null && server.isLoading) {
+    await sendInOpenWebUiSession(ref, session, (_) async {});
+  }
+  final id = await currentChatId(ref, rawId);
+  if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
+    throw const OpenWebUiAccountChangedException();
+  }
+  return id;
+}

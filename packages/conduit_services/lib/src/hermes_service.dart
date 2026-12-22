@@ -221,6 +221,10 @@ final class HermesService {
         tailscaleRouting: ServerTailscaleRouting.fromStorage(
           edit.tailscaleRouting,
         ),
+        plainHttpConsentOrigin: _plainHttpConsentOf(
+          edit,
+          _container.read(hermesConfigProvider),
+        ),
         apiKeyChanged: edit.apiKey != null,
         apiKey: _blankIsNull(edit.apiKey),
         sessionKeyChanged: edit.sessionKey != null,
@@ -229,6 +233,8 @@ final class HermesService {
         desktopCredentials: _desktopCredentials(edit),
       );
       await _config.setEnabled(edit.enabled);
+    } on HermesPlainHttpConsentRequired {
+      throw _plainHttpConsent;
     } on ArgumentError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -238,6 +244,24 @@ final class HermesService {
     _announce();
     return settings();
   }
+
+  /// The origin [edit] agrees to send its credentials to unencrypted, else
+  /// the one agreed to before.
+  static String? _plainHttpConsentOf(
+    HermesSettingsEdit edit,
+    HermesConfig saved,
+  ) => edit.allowPlainHttp
+      ? HermesConfig.plainHttpOrigin(edit.baseUrl)
+      : saved.plainHttpConsentOrigin;
+
+  /// Credentials would travel unencrypted to an address the user has not
+  /// agreed to: the window asks, as the connection editor does, and sends
+  /// its request again with `allowPlainHttp`.
+  static const RpcError _plainHttpConsent = RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{'reason': 'plainHttpConsent'},
+    debugMessage: 'credentials would travel unencrypted',
+  );
 
   /// Onboarding's Hermes choice, through the core's own commit, as the
   /// phone's "Finish setup" makes it: the connection saved, Hermes turned
@@ -251,6 +275,10 @@ final class HermesService {
     final draft = HermesConnectionDraft(
       config: saved.copyWith(
         baseUrl: edit.baseUrl.trim(),
+        // Not this form's to give: the connection keeps its name, or goes on
+        // being named after its address.
+        name: null,
+        plainHttpConsentOrigin: _plainHttpConsentOf(edit, saved),
         mode: _mode(edit.mode),
         desktopAuthKind: _authKind(edit.desktopAuthKind),
         desktopProfile: edit.desktopProfile,
@@ -270,6 +298,7 @@ final class HermesService {
       sessionKeyChanged: edit.sessionKey != null,
       desktopCredentialsChanged: edit.legacyToken != null,
     );
+    if (!draft.config.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       await _container
           .read(hermesConnectionGatewayProvider)
@@ -312,10 +341,12 @@ final class HermesService {
       apiKey: edit.apiKey ?? (sameServer ? saved.apiKey : null),
       sessionKey: edit.sessionKey ?? (sameServer ? saved.sessionKey : null),
       desktopCredentials: sameServer ? saved.desktopCredentials : null,
+      plainHttpConsentOrigin: _plainHttpConsentOf(edit, saved),
     );
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) {
       return const HermesTestResult(reason: 'invalid');
     }
+    if (!draft.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       if (draft.mode == HermesBackendMode.desktopGateway) {
         final service = HermesDesktopApiService(config: draft);
