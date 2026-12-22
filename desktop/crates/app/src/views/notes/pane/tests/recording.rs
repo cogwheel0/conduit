@@ -354,3 +354,32 @@ fn another_account_stops_the_notes_recording(cx: &mut gpui_kit::TestAppContext) 
         "the last account's recording went on playing"
     );
 }
+
+/// Record Audio with the microphone refused offers the OS's microphone
+/// settings, as dictation and calls do; pressed again, it is one notice.
+#[gpui_kit::test]
+fn a_refused_microphone_offers_its_settings(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::{Notice, open_settings_label};
+    use crate::voice::InputOverride;
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    for _ in 0..2 {
+        pane.update(vcx, |p, cx| {
+            p.record_input = Some(InputOverride::Denied);
+            p.record_audio(cx);
+        });
+        vcx.run_until_parked();
+    }
+    let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+    assert_eq!(toasts.len(), 1, "{toasts:?}");
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    assert_eq!(toasts[0].message, l10n.desktop_microphone_unavailable());
+    let Some(url) = Notice::MicrophoneDenied.settings_url() else {
+        assert_eq!(toasts[0].retry, None, "a button with no page to open");
+        return;
+    };
+    assert_eq!(toasts[0].action_label, Some(open_settings_label(&l10n)));
+    let open = toasts[0].retry.clone().unwrap();
+    vcx.update(|_, cx| (open.0)(cx));
+    assert_eq!(vcx.opened_url().as_deref(), Some(url));
+}
