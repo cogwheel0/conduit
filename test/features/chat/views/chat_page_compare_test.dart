@@ -840,11 +840,11 @@ void main() {
   });
 
   for (final (id, reason, left) in [
-    ('server-file', const HermesAttachmentsUnsupportedException().message, false),
+    ('server-file', l10n.fileRefusalAttachedElsewhere, false),
     // Its own error names its path on the device; the notice does not.
-    ('hermes-local:gone', 'pond.txt could not be read.', false),
+    ('hermes-local:gone', l10n.fileRefusalFileUnreadable('pond.txt'), false),
     // Another chat is open by then: the reason is not that chat's.
-    ('hermes-local:gone', 'pond.txt could not be read.', true),
+    ('hermes-local:gone', l10n.fileRefusalFileUnreadable('pond.txt'), true),
   ]) {
     testPage('a Hermes send says why its file is refused, keeping both: $id${left ? ', but not in another chat' : ''}', (
       tester,

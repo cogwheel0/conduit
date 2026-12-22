@@ -1,7 +1,9 @@
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/utils/file_refusal_text.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
 /// Why a Hermes model's files were refused, for [reason].
@@ -23,12 +25,12 @@ void showHermesFilesRefused(BuildContext context, HermesFilesRefusal reason) {
   );
 }
 
-/// Says [reason], why a send was refused for its files (`sendFileRefusal`);
-/// the draft and its files stay.
-void showSendFileRefused(BuildContext context, String reason) {
+/// Says why a send was refused for its files ([fileRefusalOf]); the draft and
+/// its files stay.
+void showSendFileRefused(BuildContext context, FileRefusal refusal) {
   AdaptiveSnackBar.show(
     context,
-    message: reason,
+    message: fileRefusalText(AppLocalizations.of(context)!, refusal),
     type: AdaptiveSnackBarType.error,
   );
 }

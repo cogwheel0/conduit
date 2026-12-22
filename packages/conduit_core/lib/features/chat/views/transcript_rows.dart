@@ -14,6 +14,7 @@ import '../../../services/chat_completion_transport.dart'
         isTailscaleNotInBuildError,
         isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
+import '../../../services/file_refusal.dart';
 import '../../direct_connections/services/direct_adapter_helpers.dart'
     show isDirectToolLoopNoAnswerError;
 import '../../direct_connections/services/direct_chat_bridge.dart'
@@ -508,6 +509,12 @@ enum AssistantErrorWording {
   /// Its server is set to Always use Tailscale, which this build lacks.
   tailscaleAlwaysNotInBuild,
 
+  /// Files Hermes was not given here ([FileRefusalReason.attachedElsewhere]).
+  fileRefusalAttachedElsewhere,
+
+  /// Files that Regenerate cannot send ([FileRefusalReason.notRegenerated]).
+  fileRefusalNotRegenerated,
+
   /// The error's own content, as it is.
   serverText,
 
@@ -540,6 +547,14 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isTailscaleNotInBuildError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNotInBuild;
+  }
+  switch (fileRefusalOfStoredText(content)) {
+    case FileRefusalReason.attachedElsewhere:
+      return AssistantErrorWording.fileRefusalAttachedElsewhere;
+    case FileRefusalReason.notRegenerated:
+      return AssistantErrorWording.fileRefusalNotRegenerated;
+    case _:
+      break;
   }
   switch (error.relay) {
     case TetherRelayFailure.interrupted:

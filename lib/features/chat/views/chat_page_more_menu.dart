@@ -153,4 +153,41 @@ extension _ChatPageMoreMenu on _ChatPageState {
       }
     }
   }
+
+  /// Takes what a picker picked, as every way into the composer's tray
+  /// from a picker does ([acceptPickedAttachments]), while [owner] still
+  /// shows.
+  Future<bool> _acceptPicked(
+    List<LocalAttachment> picked, {
+    required bool convertImages,
+    required _AttachOwner owner,
+    Future<void> Function(String path)? discardStaged,
+  }) async {
+    final upload = ref.read(mediaUploadControllerProvider);
+    final accepted = await acceptPickedAttachments(
+      picked,
+      convertImages: convertImages,
+      owns: () => _attachOwnerIsCurrent(owner),
+      addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
+      upload: (attachment, size) => upload.upload(
+        filePath: attachment.file.path,
+        fileName: attachment.displayName,
+        fileSize: size,
+      ),
+      discardStaged: discardStaged,
+      onNotReady: _sayNotReady,
+    );
+    if (!accepted && !_attachOwnerIsCurrent(owner)) _sayAttachOwnerChanged();
+    return accepted;
+  }
+
+  /// Says why a file waits in the tray unsent.
+  void _sayNotReady(ChatBackendNotReady reason) {
+    if (mounted) showChatBackendNotReady(context, reason);
+  }
 }
+
+/// The SF Symbol for the Temporary Chat toggle in the chat header.
+@visibleForTesting
+String temporaryChatToolbarSymbol({required bool isTemporary}) =>
+    isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';

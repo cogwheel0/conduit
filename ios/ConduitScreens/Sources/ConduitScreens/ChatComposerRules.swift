@@ -216,6 +216,9 @@ public enum NotSent: Equatable, Sendable {
   case trayNotReady
   /// Hermes files outside a Hermes chat, or for a model that is not one.
   case hermesFiles(notAHermesModel: Bool)
+  /// A file that was not taken, by the core's `FileRefusalReason`, with the
+  /// file's name and the limit (a count, or megabytes) where it has them.
+  case fileRefused(reason: String, name: String?, limit: Int?)
   /// Context for a Direct connection on the device, which takes none.
   case contextNotOffered
   /// A comparison the core refused (`ComparisonRefusal`), with the models
@@ -267,6 +270,9 @@ public enum NotSent: Equatable, Sendable {
       default: self = .noModels
       }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
+    case .invalidParams where error.args["reason"] == "fileRefused":
+      self = .fileRefused(
+        reason: error.args["refusal"] ?? "", name: error.args["name"], limit: error.args["limit"].flatMap(Int.init))
     case .invalidParams where ComparisonRefusal.reasons.contains(error.args["reason"] ?? ""):
       let payload = error.args["models"] ?? ""
       let models =

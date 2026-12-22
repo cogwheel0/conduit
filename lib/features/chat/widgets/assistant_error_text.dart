@@ -26,6 +26,10 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
       l10n.tailscaleAlwaysNotConnected,
     AssistantErrorWording.tailscaleAlwaysNotInBuild =>
       l10n.tailscaleAlwaysNotInBuild,
+    AssistantErrorWording.fileRefusalAttachedElsewhere =>
+      l10n.fileRefusalAttachedElsewhere,
+    AssistantErrorWording.fileRefusalNotRegenerated =>
+      l10n.fileRefusalNotRegenerated,
     AssistantErrorWording.serverText => error.content!,
     AssistantErrorWording.generic =>
       'An error occurred while generating this response.',

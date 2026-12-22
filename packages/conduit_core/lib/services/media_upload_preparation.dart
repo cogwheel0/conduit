@@ -348,6 +348,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     required bool isImage,
     required UploadAttempt inflight,
   }) async {
+    final shownName = sanitizeHermesDocumentFilename(fileName);
     final attachments = _ref.read(attachedFilesProvider);
     final activeAttachments = attachments
         .where((attachment) => attachment.status != FileUploadStatus.failed)
@@ -366,9 +367,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           !isHermesLocalDocumentFileNameSupported(fileName)) {
         throw HermesChatInputException(
           isHermesResponsesPdfFileNameSupported(fileName)
-              ? "Hermes can't read PDF attachments over this connection. "
-                    'Attach text or DOCX files instead.'
-              : 'Hermes supports local UTF-8 text and DOCX documents.',
+              ? const FileRefusal(FileRefusalReason.pdfNotTaken)
+              : FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
         );
       }
       final documentPaths = <String>{
@@ -376,25 +376,27 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           if (attachment.isImage != true) attachment.file.path,
         filePath,
       };
-      if (documentPaths.length >
-          (desktop ? kHermesMaxLocalDocuments : kHermesApiServerMaxDocuments)) {
+      final maxFiles = desktop
+          ? kHermesMaxLocalDocuments
+          : kHermesApiServerMaxDocuments;
+      if (documentPaths.length > maxFiles) {
         throw HermesChatInputException(
-          desktop
-              ? kHermesTooManyFilesMessage
-              : kHermesApiServerTooManyFilesMessage,
+          FileRefusal(FileRefusalReason.tooManyFiles, limit: maxFiles),
         );
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
-      if (stat.size >
-          (desktop
-              ? kHermesMaxLocalDocumentBytes
-              : kHermesApiServerMaxDocumentBytes)) {
+      final maxBytes = desktop
+          ? kHermesMaxLocalDocumentBytes
+          : kHermesApiServerMaxDocumentBytes;
+      if (stat.size > maxBytes) {
         throw HermesChatInputException(
-          desktop
-              ? kHermesFilesTooLargeMessage
-              : 'This document exceeds the Hermes local-document size limit.',
+          FileRefusal.over(
+            FileRefusalReason.fileTooLarge,
+            maxBytes,
+            name: shownName,
+          ),
         );
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
@@ -413,7 +415,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     final capabilities = hermesCapabilitiesNow(_ref);
     if (!capabilities.inputImages) {
       throw const HermesChatInputException(
-        'This Hermes server does not advertise image input support.',
+        FileRefusal(FileRefusalReason.imagesNotTaken),
       );
     }
 
@@ -429,20 +431,15 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         ? kHermesMaxDecodedImageBytes
         : kHermesApiServerMaxImageBytes;
     final maxEach = desktop ? kHermesMaxAttachmentBytes : maxTotal;
-    final tooManyImages = desktop
-        ? kHermesTooManyImagesMessage
-        : kHermesApiServerTooManyImagesMessage;
-    final tooLarge = desktop
-        ? kHermesImageTooLargeMessage
-        : kHermesApiServerImagesTooLargeMessage;
-
     final imagesByPath = <String, FileUploadState>{
       for (final attachment in activeAttachments)
         if (attachment.isImage == true) attachment.file.path: attachment,
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
     if (imagePaths.length > maxImages) {
-      throw HermesChatInputException(tooManyImages);
+      throw HermesChatInputException(
+        FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
+      );
     }
 
     var settledImageBytes = 0;
@@ -455,17 +452,14 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           ((attachment?.fileId?.startsWith('data:image/') ?? false)
               ? attachment!.fileId
               : null);
-      final int bytes;
-      try {
-        bytes = preparedDataUrl != null
-            ? decodedImageByteLength(
-                preparedDataUrl,
-                maxDecodedBytes: maxTotal - settledImageBytes,
-              )
-            : await File(path).length();
-      } on DirectChatInputException catch (error) {
-        throw HermesChatInputException(error.message);
-      }
+      final bytes = preparedDataUrl != null
+          ? hermesImageByteLength(
+              preparedDataUrl,
+              name: attachment?.fileName,
+              maxBytes: maxTotal,
+              otherBytes: settledImageBytes,
+            )
+          : await File(path).length();
       _throwIfOperationNotActive(filePath, inflight);
       if (preparedDataUrl == null &&
           attachment != null &&
@@ -474,9 +468,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         continue;
       }
       settledImageBytes += bytes;
-      if (settledImageBytes > maxTotal) {
-        throw HermesChatInputException(tooLarge);
-      }
+      if (settledImageBytes > maxTotal) throw hermesImagesTooLarge(maxTotal);
     }
     final inline = await _inlineImageSource(
       filePath,
@@ -488,7 +480,9 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       inflight: inflight,
     );
     if (inline == null) {
-      throw HermesChatInputException(tooLarge);
+      throw desktop || imagePaths.length == 1
+          ? hermesImagesTooLarge(maxEach, name: fileName)
+          : hermesImagesTooLarge(maxTotal);
     }
     final (path: source, otherBytes: otherImageBytes) = inline;
 
@@ -500,23 +494,17 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
     _throwIfOperationNotActive(filePath, inflight);
     if (dataUrl == null) {
-      throw const HermesChatInputException(
-        'The selected image could not be prepared for Hermes.',
+      throw HermesChatInputException(
+        FileRefusal(FileRefusalReason.fileUnreadable, name: shownName),
       );
     }
-    final int decodedBytes;
-    try {
-      decodedBytes = decodedImageByteLength(
-        dataUrl,
-        maxDecodedBytes: math.min(maxEach, maxTotal - otherImageBytes),
-        tooLargeMessage: tooLarge,
-      );
-    } on DirectChatInputException catch (error) {
-      throw HermesChatInputException(error.message);
-    }
-    if (otherImageBytes + decodedBytes > maxTotal) {
-      throw HermesChatInputException(tooLarge);
-    }
+    final decodedBytes = hermesImageByteLength(
+      dataUrl,
+      name: fileName,
+      maxBytes: maxEach,
+      maxTotalBytes: maxTotal,
+      otherBytes: otherImageBytes,
+    );
     _updatePreparedState(
       filePath: filePath,
       fileName: fileName,

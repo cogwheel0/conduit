@@ -10,6 +10,7 @@ import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
@@ -4126,9 +4127,9 @@ void main() {
               .upload(filePath: image.path, fileName: name, fileSize: 1),
           throwsA(
             isA<HermesChatInputException>().having(
-              (error) => error.message,
-              'message',
-              kHermesApiServerImagesTooLargeMessage,
+              (error) => error.refusal,
+              'refusal',
+              FileRefusal(FileRefusalReason.fileTooLarge, name: name, limit: 6),
             ),
           ),
         );
@@ -4237,19 +4238,19 @@ void main() {
             ),
         throwsA(
           isA<HermesChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains("Hermes can't read PDF attachments"),
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.pdfNotTaken),
           ),
         ),
       );
 
       expect(uploadCalls, 0);
       expect(queue.queue, isEmpty);
-      expect(
-        container.read(attachedFilesProvider).single.status,
-        FileUploadStatus.failed,
-      );
+      // The tray says why, in the app's words.
+      final failed = container.read(attachedFilesProvider).single;
+      expect(failed.status, FileUploadStatus.failed);
+      expect(failed.refusal, const FileRefusal(FileRefusalReason.pdfNotTaken));
     });
 
     test('Responses-capable Hermes accepts PDF without uploading it', () async {

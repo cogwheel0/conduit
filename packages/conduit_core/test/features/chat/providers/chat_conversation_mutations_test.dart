@@ -48,6 +48,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -1074,13 +1075,7 @@ void main() {
 
         await expectLater(
           pinConversation(ref, _openWebUiScoped('chat-s'), true),
-          throwsA(
-            isA<Exception>().having(
-              (error) => error.toString(),
-              'message',
-              contains('No API service available'),
-            ),
-          ),
+          throwsA(isA<OpenWebUiNotConnectedException>()),
         );
         expect(listed(container).single.pinned, isFalse);
       });
