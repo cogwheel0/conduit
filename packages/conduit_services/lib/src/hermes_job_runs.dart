@@ -60,16 +60,11 @@ final class HermesJobRuns {
     }
   }
 
-  /// Why a Stop of [id] must not be sent, as a notice's kind, or null to
-  /// send it. Hermes stops whichever run of the job is live, so the live run
-  /// of [job], read just now, has to be the one the window was shown.
-  String? stopRefusal(String id, HermesJob? job) {
-    final live = _liveRun(job);
-    if (live == null) return 'nothingToStop';
-    final asked = _liveRun(_find(shown, id));
-    if (asked == null) return 'stopFailed';
-    return asked == live ? null : 'finishedBeforeStop';
-  }
+  /// The run a Stop of [id] is for: the one the window was shown, or null
+  /// when it is not known by id. A Run Now still out is its own run, or
+  /// waits to be sent and the Stop withdraws it.
+  String? shownRun(String id) =>
+      pending.contains(id) ? null : _find(shown, id)?.liveRunId;
 
   /// [job] as the window draws it, with what is known of its run.
   HermesJobDto dto(HermesJob job, delivery.HermesDeliveryOptions? options) {
@@ -117,12 +112,6 @@ final class HermesJobRuns {
 
   static HermesJob? _find(List<HermesJob> jobs, String id) =>
       jobs.where((job) => job.id == id).firstOrNull;
-
-  static String? _liveRun(HermesJob? job) {
-    final latest = job?.latestExecution;
-    return job?.liveExecution?.id ??
-        (latest != null && latest.inFlight ? latest.id : null);
-  }
 }
 
 HermesDeliveryTargetDto hermesDeliveryTargetDto(HermesDeliveryOption option) =>

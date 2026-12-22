@@ -118,6 +118,7 @@ class HermesJobStopResult {
     required this.cancelled,
     this.executionId,
     this.beforeStart = false,
+    this.anotherRunLive = false,
   });
 
   /// False when no run of the job was in flight.
@@ -126,6 +127,10 @@ class HermesJobStopResult {
   /// The job's Run now was withdrawn before it reached Hermes: nothing ran,
   /// so the job is stopped already.
   final bool beforeStart;
+
+  /// Nothing was sent: another run than the one shown is live, so that one
+  /// has ended.
+  final bool anotherRunLive;
 
   /// The attempt the cancel was sent to, when Hermes named it.
   final String? executionId;
@@ -235,6 +240,13 @@ class HermesJob {
   /// Whether a run of this job is in flight, which is when Stop applies.
   bool get runInFlight =>
       (latestExecution?.inFlight ?? false) || liveExecution != null;
+
+  /// The run a Stop would reach, by its id; null when none is in flight.
+  String? get liveRunId {
+    final latest = latestExecution;
+    return liveExecution?.id ??
+        (latest != null && latest.inFlight ? latest.id : null);
+  }
 
   /// The newest attempt's reason when it was stopped (empty when Hermes gave
   /// none), or null when that attempt was not cancelled.

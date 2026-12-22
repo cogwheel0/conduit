@@ -187,6 +187,17 @@ void main() {
     expect(cancelled, ['run-2']);
   });
 
+  test('a Stop is sent when the list cannot say which run is live', () async {
+    execution = run('run-1', 'running');
+    await admin.jobs();
+    listFails = true;
+
+    final stopping = await stop();
+
+    expect(cancelled, ['run-1']);
+    expect(stopping.jobs.single.stopping, isTrue);
+  });
+
   test('a Stop of a run just started is sent though the list cannot be '
       'read, and says how it ended only once one is', () async {
     await admin.jobs();

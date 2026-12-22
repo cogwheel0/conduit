@@ -57,6 +57,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
@@ -4208,9 +4209,8 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   /// merges with what the job stores (its delivery), never taken from a list
   /// read before, which another device may have changed since. A read that
   /// fails fails it; a job no longer listed is [HermesJobNotFoundException].
-  /// [live] for a run being watched ([_load]).
-  Future<HermesJob> current(String id, {bool live = false}) async {
-    final jobs = await _load(_service, live: live);
+  Future<HermesJob> current(String id) async {
+    final jobs = await _load(_service);
     return jobs.where((job) => job.id == id).firstOrNull ??
         (throw const HermesJobNotFoundException());
   }
@@ -4280,15 +4280,16 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   /// Stops the job's running run. Only the Desktop Gateway can; the API
-  /// server has no cancel route.
-  Future<HermesJobStopResult> stopRun(String id) async {
+  /// server has no cancel route. [shownRun]: see [stopShownHermesJobRun].
+  Future<HermesJobStopResult> stopRun(String id, {String? shownRun}) async {
     final service = _service;
     if (service is! HermesDesktopApiService) {
       throw const HermesJobStopUnsupportedException();
     }
-    // A poll read before the cancel must not settle the Stop with a list
-    // from before it.
-    final result = await _changing(() => service.stopJobRun(id));
+    // A poll read before the cancel must not settle the Stop.
+    final result = await _changing(
+      () => stopShownHermesJobRun(service, id, shownRun: shownRun),
+    );
     ref.invalidate(hermesJobRunsProvider(id));
     return result;
   }

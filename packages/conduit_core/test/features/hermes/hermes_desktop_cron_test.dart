@@ -13,6 +13,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
@@ -716,6 +717,66 @@ void main() {
     held.complete();
 
     check(await stale).isNull();
+  });
+
+  // Hermes stops whichever run of the job is live.
+  for (final (:name, :shown, :list, :sent) in [
+    (name: 'the run shown', shown: 'exec-1', list: 'exec-1', sent: true),
+    (name: 'another run', shown: 'exec-1', list: 'exec-2', sent: false),
+    (name: 'no run', shown: 'exec-1', list: '', sent: true),
+    (name: 'a run not known', shown: 'exec-1', list: null, sent: true),
+    (name: 'a run never shown by id', shown: null, list: 'exec-2', sent: true),
+  ]) {
+    test('a Stop while $name is live is ${sent ? '' : 'not '}sent', () async {
+      final adapter = _RoutesAdapter({
+        'GET /api/cron/jobs': list == null
+            ? (503, <String, Object?>{})
+            : (
+                200,
+                [
+                  {
+                    'id': 'job-1',
+                    'prompt': 'Summarize the notes',
+                    'schedule': '0 7 * * *',
+                    'live_execution': list.isEmpty
+                        ? null
+                        : {'id': list, 'status': 'running'},
+                  },
+                ],
+              ),
+        _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+      });
+
+      final result = await stopShownHermesJobRun(
+        _service(adapter),
+        'job-1',
+        shownRun: shown,
+      );
+
+      check(adapter.requests.any((r) => r.path.endsWith('/cancel')))
+          .equals(sent);
+      check(result.anotherRunLive).equals(!sent);
+    });
+  }
+
+  test('a Stop does not wait for a list that never comes', () {
+    fakeAsync((async) {
+      final adapter = _RoutesAdapter({
+        _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+      })..hold = Completer<void>();
+      HermesJobStopResult? result;
+      unawaited(
+        stopShownHermesJobRun(
+          _service(adapter),
+          'job-1',
+          shownRun: 'exec-1',
+        ).then((value) => result = value),
+      );
+
+      async.elapse(kHermesStopListWait);
+
+      check(result?.cancelled).equals(true);
+    });
   });
 
   test('stop with nothing in flight says so', () async {

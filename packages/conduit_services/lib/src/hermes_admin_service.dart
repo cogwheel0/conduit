@@ -1380,18 +1380,16 @@ final class HermesAdminService {
         runs.stopping[id] = null;
         String? said;
         try {
-          said = await _stopRefusal(runs, id);
-          _check(scope);
-          if (said == null) {
-            final result = await _jobs.stopRun(id);
-            if (result.beforeStart) {
-              runs.pending.remove(id);
-              said = 'stopped';
-            } else if (!result.cancelled) {
-              said = 'nothingToStop';
-            } else {
-              runs.stopping[id] = result.executionId ?? '';
-            }
+          final result = await _jobs.stopRun(id, shownRun: runs.shownRun(id));
+          if (result.beforeStart) {
+            runs.pending.remove(id);
+            said = 'stopped';
+          } else if (result.anotherRunLive) {
+            said = 'finishedBeforeStop';
+          } else if (!result.cancelled) {
+            said = 'nothingToStop';
+          } else {
+            runs.stopping[id] = result.executionId ?? '';
           }
         } on HermesJobStopUnsupportedException {
           if (_current(scope)) _stopUnsupported = true;
@@ -1405,21 +1403,6 @@ final class HermesAdminService {
         if (said != null) runs.say(id, said);
         return _jobsAfter();
       });
-
-  /// [HermesJobRuns.stopRefusal], from the jobs as they are now. A Run Now
-  /// still out is asked of no list: the live run is its run, or it waits to
-  /// be sent and the Stop withdraws it. Nor is a gateway without Stop.
-  Future<String?> _stopRefusal(HermesJobRuns runs, String id) async {
-    if (runs.pending.contains(id) ||
-        _container.read(hermesApiServiceProvider) is! HermesDesktopApiService) {
-      return null;
-    }
-    try {
-      return runs.stopRefusal(id, await _jobs.current(id, live: true));
-    } on HermesJobNotFoundException {
-      return 'nothingToStop';
-    }
-  }
 
   Future<HermesJobs> deleteJob(String id, {String? connection}) =>
       _change(connection, (scope) async {
