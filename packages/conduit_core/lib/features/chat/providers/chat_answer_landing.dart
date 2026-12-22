@@ -65,7 +65,7 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
   }
 
   for (var left = attempts; ; left--) {
-    final copy = await _pullOwnedChat(ref, owner);
+    final copy = await pullOwnedChat(ref, owner);
     if (!current()) return ended(_LandingEnd.ownerChanged);
     final taken = [
       for (final id in missing)
@@ -110,7 +110,7 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
 }
 
 /// Pulls the owner's chat. Null when that fails, or gives none.
-Future<Conversation?> _pullOwnedChat(
+Future<Conversation?> pullOwnedChat(
   dynamic ref,
   OpenWebUiCompletionOwner owner,
 ) async {
@@ -271,14 +271,15 @@ enum SentTurn {
 /// gone, for a copy of it under another id.
 ///
 /// Whatever does not tell puts the operation off, unsent, at no cost to its
-/// tries: it shows as queued, with Cancel. A failed read, and a task that may
-/// be the request's or not, are waited out. A server that answers and still
-/// does not tell (no such chat, or a request it lists no task for) is asked for
-/// [kLandingLimit]; then the operation fails, and a Retry sends it.
+/// tries: it shows as queued, with Cancel. A read that fails is waited out. A
+/// server that answers and still does not tell is asked for [kLandingLimit]:
+/// no such chat, a request it lists no task for, or a task it does not say is
+/// whose, which it may never clear. Then the operation fails, and only the
+/// person's Retry sends it ([OutboxCompletionTries.forgetFailedTry]).
 Future<SentTurn> lookForSentTurn(
   dynamic ref, {
   required OpenWebUiCompletionOwner owner,
-  required ({bool queued, bool listed}) tried,
+  required CompletionTried tried,
   required String? questionId,
   required Set<String> answerIds,
   required Duration delay,
@@ -287,53 +288,52 @@ Future<SentTurn> lookForSentTurn(
   if (api is! ApiService) return SentTurn.notTaken;
   final waits = ref.read(_landingWaitsProvider) as _LandingWaits;
   const later = _AnswerStillWritten(Duration(seconds: 15));
+  void requireOwner() {
+    if (!openWebUiCompletionContextIsCurrent(ref, owner)) throw later;
+  }
+
   // Null when the server answers without saying.
   Future<T?> ask<T>(Future<T?> Function() request) async {
+    requireOwner();
     T? answer;
     try {
       answer = await request();
     } catch (error) {
+      if (tailscaleRefusalIn(error) != null) rethrow;
       final status = error is DioException ? error.response?.statusCode : null;
       final refused = status != null && status >= 400 && status < 500;
       if (!refused &&
           error is! SyncTerminalException &&
-          error is! FormatException) {
+          error is! FormatException &&
+          error is! TypeError) {
         throw later;
       }
     }
-    if (!openWebUiCompletionContextIsCurrent(ref, owner)) throw later;
+    requireOwner();
     return answer;
   }
 
   // What a read says, or the answers it shows begun and no more.
   Future<({SentTurn? turn, List<Map> begun})> read() async {
-    ({SentTurn? turn, List<Map> begun}) told(SentTurn turn) {
-      waits.forget(owner);
-      return (turn: turn, begun: const <Map>[]);
-    }
-
-    Map<String, dynamic>? copy;
+    Map<Object?, Object?>? messages;
     final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
     final stored = await ask(
       () => engine.fetchChatNow(
         owner.chatId,
-        storeIf: (response) {
-          copy = response;
-          return true;
-        },
+        // A copy with no messages to read would replace the ones here.
+        storeIf: (copy) => (messages = savedMessages(copy)) != null,
       ),
     );
-    final messages = stored == null ? null : savedMessages(copy);
-    if (messages == null) {
-      waits.deferUnread(owner, answerIds);
-      return told(SentTurn.notTaken);
+    final given = stored == null ? null : messages;
+    if (given == null) waits.deferUntold(owner, answerIds, readable: false);
+    if (waits.last(owner, answerIds)?.given.isEmpty ?? false) {
+      waits.forget(owner);
     }
     final answers = [
       for (final id in answerIds)
-        if (messages[id] case final Map answer) answer,
+        if (given[id] case final Map answer) answer,
     ];
-    if (answers.any(_savedAnswerLanded)) return told(SentTurn.taken);
-    final question = messages[questionId];
+    final question = given[questionId];
     final held = question is Map
         ? switch (question['meta']) {
             {'status': 'pending', 'internal': true} => false,
@@ -341,9 +341,12 @@ Future<SentTurn> lookForSentTurn(
             _ => false,
           }
         : tried.queued;
-    if (held) return told(SentTurn.held);
     return (
-      turn: null,
+      turn: answers.any(_savedAnswerLanded)
+          ? SentTurn.taken
+          : held
+          ? SentTurn.held
+          : null,
       begun: [
         for (final answer in answers)
           if (answer['done'] == false) answer,
@@ -351,34 +354,39 @@ Future<SentTurn> lookForSentTurn(
     );
   }
 
-  final first = await read();
-  if (first.turn case final turn?) return turn;
-  final begun = first.begun.isNotEmpty;
-  if (!begun && await api.marksAnswersTaken()) return SentTurn.notTaken;
-  final ours = {
-    for (final answer in first.begun)
+  Set<String> runsOf(List<Map> begun) => {
+    for (final answer in begun)
       if (answer['meta']
           case {'run_id': final String id} || {'task_id': final String id})
         id,
   };
-  for (var look = 0; look < (begun ? 2 : 1); look++) {
-    if (look > 0) await Future<void>.delayed(delay);
-    final tasks = await ask(() => _serverTasks(owner, api));
-    if (tasks == null) {
-      waits.deferUnread(owner, answerIds);
-      return SentTurn.notTaken;
+  Future<SentTurn> look() async {
+    final first = await read();
+    if (first.turn case final turn?) return turn;
+    final begun = first.begun.isNotEmpty;
+    if (!begun && await api.marksAnswersTaken()) return SentTurn.notTaken;
+    final ours = runsOf(first.begun);
+    for (var look = 0; look < (begun ? 2 : 1); look++) {
+      if (look > 0) await Future<void>.delayed(delay);
+      final tasks = await ask(() => _serverTasks(owner, api));
+      if (tasks == null) waits.deferUntold(owner, answerIds, readable: true);
+      if (tasks.any(ours.contains)) return SentTurn.taken;
+      // Another reply's, or this one's on a server that does not say.
+      if (tasks.isNotEmpty && (!begun || ours.length < first.begun.length)) {
+        waits.deferUntold(owner, answerIds, readable: true);
+      }
     }
-    if (tasks.any(ours.contains)) return SentTurn.taken;
-    // Another reply's, or this one's on a server that does not say.
-    if (tasks.isNotEmpty && (!begun || ours.length < first.begun.length)) {
-      throw later;
-    }
+    final last = await read();
+    if (last.turn case final turn?) return turn;
+    // A run the looks came too early for.
+    if (!ours.containsAll(runsOf(last.begun))) return SentTurn.taken;
+    if (!tried.listed) waits.deferUntold(owner, answerIds, readable: true);
+    return SentTurn.notTaken;
   }
-  final last = await read();
-  if (last.turn case final turn?) return turn;
-  if (!tried.listed) waits.deferUnread(owner, answerIds);
+
+  final turn = await look();
   waits.forget(owner);
-  return SentTurn.notTaken;
+  return turn;
 }
 
 /// Whether [message], an answer as the server gave it, has ended or holds what
@@ -454,17 +462,18 @@ final class _LandingWaits {
     given: given,
   );
 
-  /// What [lookForSentTurn] gave up on, so that a Retry pressed after it asks.
-  final _givenUp = <(AppDatabase?, String), Set<String>>{};
-
-  /// Defers as [defer] does. Past the limit fails the operation for good, once:
-  /// tried again after that, by the person, it returns.
-  void deferUnread(OpenWebUiCompletionOwner owner, Set<String> answerIds) {
-    final given = _givenUp.remove((owner.database, owner.chatId));
-    if (given != null && given.containsAll(answerIds)) return;
-    note(owner, answerIds, running: null, given: const {});
+  /// Defers a request the server may have ([lookForSentTurn]), as [defer]
+  /// does, and fails the operation past the limit. [readable]: the chat could
+  /// be read, and does not say; a wait for that is another than for a chat that
+  /// cannot be.
+  Never deferUntold(
+    OpenWebUiCompletionOwner owner,
+    Set<String> answerIds, {
+    required bool readable,
+  }) {
+    if (last(owner, answerIds)?.given.isNotEmpty != readable) forget(owner);
+    note(owner, answerIds, running: null, given: readable ? answerIds : const {});
     defer(owner);
-    _givenUp[(owner.database, owner.chatId)] = answerIds;
     // No words: the failed answer says all there is to say.
     throw const SyncTerminalException(message: '');
   }

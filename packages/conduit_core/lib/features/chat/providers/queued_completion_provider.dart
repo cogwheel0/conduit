@@ -638,6 +638,7 @@ class QueuedCompletionActions {
       await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
     }
     if (info.phase == QueuedCompletionPhase.failed) {
+      await db.outboxDao.forgetFailedTry(info.seq);
       await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
     } else {
       await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);

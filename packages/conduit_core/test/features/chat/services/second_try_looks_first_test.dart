@@ -1,8 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
@@ -59,6 +65,9 @@ class _Web implements HttpClientAdapter {
   final List<RequestOptions> taskAsks = [];
   void Function() onTasks = () {};
 
+  /// Told of every other request.
+  void Function(RequestOptions options) onOther = (_) {};
+
   /// The stored message [id], as the server writes it.
   void write(String id, Map<String, Object?> fields) {
     final chat = server.getChatById(_chat)!['chat'] as Map<String, dynamic>;
@@ -113,6 +122,7 @@ class _Web implements HttpClientAdapter {
         onTasks();
         return json({'run_ids': server.getTaskIdsByChat(_chat)});
       default:
+        onOther(options);
         return json(const <String, Object?>{});
     }
   }
@@ -169,6 +179,7 @@ class _App {
         syncApiClientProvider.overrideWith((ref) => _Client(web)),
         syncClockProvider.overrideWithValue(_TestClock()),
         isOnlineProvider.overrideWith((ref) => true),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => _session),
         requestCompletionRunnerProvider.overrideWith(
           ChatRequestCompletionRunner.new,
         ),
@@ -185,6 +196,38 @@ class _App {
   late final ProviderContainer container;
 
   SyncEngine get engine => container.read(syncEngineProvider.notifier);
+
+  Object _session = Object();
+
+  void changeAccount() {
+    _session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+  }
+
+  /// Retry on answer [id], which shows Send Failed.
+  Future<void> retry(String id) async {
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: _chat,
+              title: 'Herons',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+    final info = container.listen(
+      queuedCompletionInfoByMessageProvider.future,
+      (_, _) {},
+    );
+    await container
+        .read(queuedCompletionActionsProvider)
+        .retry((await info.read())[id]!);
+    info.close();
+  }
 
   /// Stores the question `q1` with an empty answer for each of [answers], and
   /// queues the chat's save and then the request, as a send does.
@@ -468,7 +511,7 @@ void main() {
       };
       await app.send(['a1']);
       await app.engine.drainNow();
-      await Future<void>.delayed(const Duration(minutes: 10));
+      await Future<void>.delayed(const Duration(minutes: 4));
       check(web.asked).equals(1);
       check(await app.shown()).isTrue();
 
@@ -509,6 +552,9 @@ void main() {
     check(op.status).equals(OutboxStatus.pending);
     check(op.attempts).equals(1);
     check(await app.shown()).isTrue();
+    // Retry while it only waits looks again, and does not send blindly.
+    await app.retry('a1');
+    check(web.asked).equals(1);
 
     web
       ..onRead = _Web._same
@@ -518,9 +564,17 @@ void main() {
     check(await app.text('a1')).equals('Grey ones.');
   });
 
+  // Open WebUI 0.9 with Redis keeps a task a crash left for good.
+  void leftTask(_Web web) {
+    if (web.server.getTaskIdsByChat(_chat).isEmpty) {
+      web.server.runTask(_chat, 'left');
+    }
+  }
+
   for (final (name, onRead)
       in <(String, Map<String, dynamic>? Function(Map<String, dynamic>? copy))>[
         ('answers that there is no such chat', (_) => null),
+        ('lists a task it does not say is whose', _Web._same),
         (
           'refuses the read',
           (_) => throw DioException.badResponse(
@@ -541,9 +595,14 @@ void main() {
         ),
       ]) {
     secondTry('a server that $name for five minutes fails the send in sight, '
-        'and Retry sends it', (app, web) async {
+        'and Retry sends it once, after a restart too', (app, web) async {
+      // An answer from before stays as it was, whatever the server gives.
+      web.write('q0', {'role': 'user', 'content': 'Any herons?'});
       await app.send(['a1']);
-      web.onRead = onRead;
+      web
+        ..onRead = onRead
+        ..write('a1', begun);
+      leftTask(web);
       await app.engine.drainNow();
       await Future<void>.delayed(const Duration(minutes: 4));
       check(web.asked).equals(1);
@@ -552,17 +611,117 @@ void main() {
 
       await Future<void>.delayed(const Duration(minutes: 2));
       check(web.asked).equals(1);
-      final failed = (await app.ops()).single;
-      check(failed.status).equals(OutboxStatus.failed);
+      check((await app.ops()).single.status).equals(OutboxStatus.failed);
+      check(await app.text('q0')).equals('Any herons?');
 
-      await app.db.outboxDao.requeueParked(
-        failed.seq,
-        nowEpochSeconds: _TestClock().nowEpochSeconds(),
-      );
-      await app.engine.drainNow();
-      check(web.asked).equals(2);
+      final restarted = _App(app.db, web);
+      try {
+        await restarted.retry('a1');
+        check(web.asked).equals(2);
+        // That reply is lost as well: Retry was for the one.
+        await restarted.engine.drainNow();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(web.asked).equals(2);
+      } finally {
+        restarted.container.dispose();
+      }
     });
   }
+
+  secondTry('the five minutes start anew once the chat was read', (
+    app,
+    web,
+  ) async {
+    await app.send(['a1']);
+    for (final asked in [1, 2]) {
+      check(web.asked).equals(asked);
+      web.onRead = (_) => null;
+      await app.engine.drainNow();
+      await Future<void>.delayed(const Duration(minutes: 4));
+      check((await app.ops()).single.status).equals(OutboxStatus.pending);
+      web.onRead = _Web._same;
+      await app.engine.drainNow();
+    }
+  });
+
+  for (final (name, tried) in [
+    ('that keeps no word of its tries', null),
+    ('that says only that it was tried', true),
+  ]) {
+    secondTry('a failed request from an earlier version, $name, looks first', (
+      app,
+      web,
+    ) async {
+      web.onAsk = (_) {
+        web.write('a1', finished);
+        return null;
+      };
+      await app.send(['a1']);
+      final op = (await app.ops()).single;
+      final payload = jsonDecode(op.payload) as Map<String, dynamic>
+        ..remove('tried');
+      await app.db
+          .update(app.db.outboxOps)
+          .replace(
+            op.copyWith(payload: jsonEncode({...payload, 'tried': ?tried})),
+          );
+      await app.again();
+      check(web.asked).equals(1);
+      check(await app.text('a1')).equals('Grey ones.');
+    });
+  }
+
+  secondTry('a chat Tailscale keeps out of reach waits for Tailscale', (
+    app,
+    web,
+  ) async {
+    await app.send(['a1']);
+    web.onRead = (_) =>
+        throw const TailscaleRouteRefused(TailscaleRefusalReason.off);
+    await app.engine.drainNow();
+    check(web.asked).equals(1);
+    check(isTailscaleHeld((await app.ops()).single.lastError)).isTrue();
+  });
+
+  secondTry('a run that starts after both looks is not run beside', (
+    app,
+    web,
+  ) async {
+    web.onAsk = (_) {
+      web.write('a1', begun);
+      return null;
+    };
+    web.onTasks = () {
+      if (web.taskAsks.length != 2) return;
+      scheduleMicrotask(
+        () => web
+          ..write('a1', taken)
+          ..server.runTask(_chat, 'run-1'),
+      );
+    };
+    await app.send(['a1']);
+    await app.engine.drainNow();
+    check(web.asked).equals(1);
+    check(requestCompletionSubmitted((await app.ops()).single.payload))
+        .isTrue();
+  });
+
+  secondTry('once another account is in charge, a held question\'s chat is not '
+      'read again', (app, web) async {
+    web.onAsk = (_) {
+      web.write('q1', {
+        'meta': {'status': 'pending'},
+      });
+      return null;
+    };
+    await app.send(['a1'], queue: true);
+    // As its empty answer is deleted on the server.
+    web.onOther = (options) {
+      if (options.method == 'DELETE') app.changeAccount();
+    };
+    await app.engine.drainNow();
+    check(web.reads).equals(1);
+  });
 
   secondTry('a request sent with no session is listed nowhere, so its answer '
       'is waited for', (app, web) async {

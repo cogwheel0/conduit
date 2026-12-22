@@ -9,7 +9,6 @@ import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
-import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show SyncTerminalException;
 
@@ -94,7 +93,6 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
   }) async {
     final decoded = RequestCompletionPayload.fromJson(payload);
     final assistantMessageId = decoded.assistantMessageId;
-    final tried = completionTried(payload);
 
     // Capture database, API, auth epoch, and database certification as one
     // synchronous ownership tuple. Reading only the database first leaves an
@@ -243,7 +241,6 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         db: db,
         owner: owner,
         requireCurrentConversationOwner: requireCurrentConversationOwner,
-        tried: tried,
         deferIfTargetIsBusy: deferIfTargetIsBusy,
         settledIfStopped: settledIfStopped,
       );
@@ -283,9 +280,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
       deferIfTargetIsBusy();
-      switch (await _sentBefore(decoded, tried, owner, [
-        assistantMessageId,
-      ])) {
+      switch (await _sentBefore(decoded, owner, [assistantMessageId])) {
         case SentTurn.held:
           return;
         case SentTurn.taken:
@@ -428,12 +423,15 @@ extension on ChatRequestCompletionRunner {
   /// or settled as held, so that it is not made again.
   Future<SentTurn> _sentBefore(
     RequestCompletionPayload decoded,
-    ({bool queued, bool listed})? tried,
     OpenWebUiCompletionOwner owner,
     List<String> answerIds,
   ) async {
-    if (tried == null) return SentTurn.notTaken;
     final db = owner.database!;
+    final tried = await db.outboxDao.completionTried(
+      owner.chatId,
+      decoded.assistantMessageId,
+    );
+    if (tried == null) return SentTurn.notTaken;
     final questionId = (await db.messagesDao.getMessage(
       owner.chatId,
       answerIds.first,
@@ -471,10 +469,7 @@ extension on ChatRequestCompletionRunner {
           earlierHoldIds: decoded.heldEarlierIds,
         );
         // Answered since, the question goes for the server's copy of it.
-        await _ref
-            .read(syncEngineProvider.notifier)
-            .pullChatNow(owner.chatId)
-            .then<void>((_) {}, onError: (_) {});
+        await pullOwnedChat(_ref, owner);
     }
     return sent;
   }
@@ -493,7 +488,6 @@ extension on ChatRequestCompletionRunner {
     required AppDatabase db,
     required OpenWebUiCompletionOwner owner,
     required void Function() requireCurrentConversationOwner,
-    required ({bool queued, bool listed})? tried,
     required void Function({Set<String>? ownedAssistantIds})
     deferIfTargetIsBusy,
     required Future<bool> Function(Iterable<String> answers) settledIfStopped,
@@ -553,7 +547,7 @@ extension on ChatRequestCompletionRunner {
     // another live stream must not prevent collecting the accepted answers.
     if (!accepted) {
       deferIfTargetIsBusy(ownedAssistantIds: ownIds);
-      switch (await _sentBefore(decoded, tried, owner, slotIds)) {
+      switch (await _sentBefore(decoded, owner, slotIds)) {
         case SentTurn.held:
           return;
         case SentTurn.taken:

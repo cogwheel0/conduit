@@ -41,51 +41,92 @@ bool requestCompletionSubmitted(String rawPayload, {bool unstopped = false}) {
   }
 }
 
-/// What a request-completion op's [payload] keeps of a request made for it
-/// that has no reply yet, or null when none was. [queued]: one asked the
-/// server to hold its question. [listed]: each had a socket session, without
-/// which the server runs the request and lists no task for it.
-({bool queued, bool listed})? completionTried(Map<String, dynamic> payload) =>
+/// What is known of a request made for an op that has no reply yet. [queued]:
+/// one asked the server to hold its question. [listed]: each had a socket
+/// session, without which the server runs the request and lists no task for it.
+typedef CompletionTried = ({bool queued, bool listed});
+
+/// `tried` in a request-completion op's payload says whether its request may
+/// have reached the server: false on a new op, a map once one is about to be
+/// made ([OutboxCompletionTries.noteCompletionTry]).
+CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
     switch (payload['tried']) {
       final Map tried => (
         queued: tried['queued'] == true,
         listed: tried['listed'] == true,
       ),
-      _ => null,
+      false => null,
+      // From before this was kept, or kept in full: what failed may have been
+      // sent, and how is not known.
+      final tried =>
+        tried == true || op.attempts > 0
+            ? (queued: false, listed: false)
+            : null,
     };
 
 extension OutboxCompletionTries on OutboxDao {
+  /// The request made for answer [assistantMessageId] of chat [chatId] that has
+  /// no reply yet, or null when none was.
+  Future<CompletionTried?> completionTried(
+    String chatId,
+    String assistantMessageId,
+  ) async {
+    for (final (op, payload) in await _completionOps(chatId)) {
+      if (payload['assistantMessageId'] == assistantMessageId) {
+        return _triedOf(op, payload);
+      }
+    }
+    return null;
+  }
+
   /// Notes on its op, as the request for answer [assistantMessageId] of chat
-  /// [chatId] is about to be made, that it was ([completionTried]): from then
-  /// on the server may have it, even if the app does not outlive the try.
+  /// [chatId] is about to be made, that it was: from then on the server may
+  /// have it, even if the app does not outlive the try.
   Future<void> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
     required bool listed,
   }) => transaction(() async {
-    final ops =
-        await (select(outboxOps)..where(
+    for (final (op, payload) in await _completionOps(chatId)) {
+      if (payload['assistantMessageId'] != assistantMessageId) continue;
+      final before = _triedOf(op, payload);
+      await _setTried(op, payload, {
+        'queued': payload['queue'] == true || (before?.queued ?? false),
+        'listed': listed && (before?.listed ?? true),
+      });
+    }
+  });
+
+  /// The person sends the failed request [seq] again: what an earlier one came
+  /// to no longer holds it back. One that only waits keeps what is known.
+  Future<void> forgetFailedTry(int seq) => transaction(() async {
+    final op = await opBySeq(seq);
+    if (op == null || op.status != OutboxStatus.failed) return;
+    final payload = jsonDecode(op.payload);
+    if (payload is Map<String, dynamic>) await _setTried(op, payload, false);
+  });
+
+  Future<void> _setTried(
+    OutboxOp op,
+    Map<String, dynamic> payload,
+    Object tried,
+  ) => (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
+    OutboxOpsCompanion(
+      payload: Value(jsonEncode({...payload, 'tried': tried})),
+    ),
+  );
+
+  Future<List<(OutboxOp, Map<String, dynamic>)>> _completionOps(
+    String chatId,
+  ) async => [
+    for (final op
+        in await (select(outboxOps)..where(
               (t) =>
                   t.chatId.equals(chatId) &
                   t.kind.equals(OutboxKind.requestCompletion.name),
             ))
-            .get();
-    for (final op in ops) {
-      final payload = jsonDecode(op.payload);
-      if (payload is! Map<String, dynamic> ||
-          payload['assistantMessageId'] != assistantMessageId) {
-        continue;
-      }
-      final before = completionTried(payload);
-      final tried = {
-        'queued': payload['queue'] == true || (before?.queued ?? false),
-        'listed': listed && (before?.listed ?? true),
-      };
-      await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
-        OutboxOpsCompanion(
-          payload: Value(jsonEncode({...payload, 'tried': tried})),
-        ),
-      );
-    }
-  });
+            .get())
+      if (jsonDecode(op.payload) case final Map<String, dynamic> payload)
+        (op, payload),
+  ];
 }
