@@ -66,7 +66,7 @@ use crate::views::sidebar::{
 };
 use crate::views::sidebar_model::TopRow;
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
-use crate::views::toasts::toast_overlay;
+use crate::views::toasts::{toast_dock, toast_overlay};
 
 /// How much of the sidebar shows (0…1) this frame, set by the main window
 /// before its content draws: the chat toolbar keeps the traffic lights'
@@ -750,7 +750,18 @@ impl MainWindow {
             }
         } else {
             self.release_side_pane(cx);
-            self.area_pane.clone().into_any_element()
+            // Under the area, in the layout: over nothing of it, its own
+            // message box included. A card over it takes them ([`Self::render`]).
+            let toasts = (!self.approvals.read(cx).has_request(cx))
+                .then(|| toast_dock(&self.stores.toasts, window, cx))
+                .flatten();
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_1().min_h_0().child(self.area_pane.clone()))
+                .children(toasts.map(|d| d.flex_none().px(px(16.)).pt(px(4.))))
+                .into_any_element()
         };
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)
@@ -1051,11 +1062,18 @@ impl Render for MainWindow {
                     .left_0()
                     .right_0()
                     .flex()
-                    .justify_center()
+                    .flex_col()
+                    .items_center()
                     .px(px(20.))
+                    .children(
+                        shows_main
+                            .then(|| toast_dock(&self.stores.toasts, window, cx))
+                            .flatten(),
+                    )
                     .child(self.approvals.clone())
             });
-        // On the main frame the chat pane docks toasts above its composer.
+        // On the main frame the chat pane docks toasts above its composer,
+        // and another area has them under it ([`Self::main_frame`]).
         let toasts = if shows_main {
             None
         } else {
@@ -3920,3 +3938,6 @@ pub(crate) mod chat_menu_tests {
 
 #[cfg(test)]
 mod capabilities_tests;
+
+#[cfg(test)]
+mod area_toasts_tests;

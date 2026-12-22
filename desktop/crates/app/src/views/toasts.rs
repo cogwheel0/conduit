@@ -164,6 +164,7 @@ fn toast_column(
                 let store = store.clone();
                 let card = div()
                     .id(ElementId::NamedInteger("toast".into(), id))
+                    .debug_selector(|| "toast".into())
                     .role(if toast.level == NoticeLevel::Error {
                         Role::Alert
                     } else {
@@ -209,21 +210,24 @@ fn toast_column(
                     .when_some(toast.retry.clone(), |d, retry| {
                         let store = store.clone();
                         d.child(
-                            div().flex_none().child(
-                                Button::new(
-                                    ElementId::NamedInteger("toast-retry".into(), id),
-                                    toast
-                                        .action_label
-                                        .clone()
-                                        .unwrap_or_else(|| try_again.clone()),
-                                )
-                                .on_click(Rc::new(
-                                    move |_, _, cx| {
-                                        store.update(cx, |s, cx| s.dismiss(id, cx));
-                                        (retry.0)(cx);
-                                    },
-                                )),
-                            ),
+                            div()
+                                .debug_selector(|| "toast-action".into())
+                                .flex_none()
+                                .child(
+                                    Button::new(
+                                        ElementId::NamedInteger("toast-retry".into(), id),
+                                        toast
+                                            .action_label
+                                            .clone()
+                                            .unwrap_or_else(|| try_again.clone()),
+                                    )
+                                    .on_click(Rc::new(
+                                        move |_, _, cx| {
+                                            store.update(cx, |s, cx| s.dismiss(id, cx));
+                                            (retry.0)(cx);
+                                        },
+                                    )),
+                                ),
                         )
                     })
                     .child(

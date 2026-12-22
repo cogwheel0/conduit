@@ -1,0 +1,92 @@
+//! What an area other than the chat says, drawn in the window it is said in.
+
+use conduit_protocol::methods;
+use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+use super::*;
+use crate::stores::dictation::Notice;
+use crate::stores::navigation::AreaItem;
+use crate::stores::rpc::fake::FakeDaemon;
+use crate::views::notes::pane::tests::bench::detail;
+use crate::voice::InputOverride;
+
+/// The main window on note `n1`.
+fn note(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTestContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::NotesList>(serde_json::from_value(json!({"notes": []})).unwrap());
+    daemon.returns::<methods::NotesRecordings>(
+        serde_json::from_value(json!({"noteId": "n1", "recordings": []})).unwrap(),
+    );
+    daemon.on::<methods::NotesGet>(|_| {
+        Ok(serde_json::to_value(conduit_protocol::NoteResult {
+            note: Some(detail("n1", "main", "Ridge at dawn")),
+        })
+        .unwrap())
+    });
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(700.)));
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Note("n1".into()), cx));
+    drawn(&view, vcx);
+    // What the chat said meanwhile of a daemon that answers it nothing.
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    (stores, view, vcx)
+}
+
+/// Draws frames until a message has faded in and reached its place.
+fn drawn(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+    for _ in 0..30 {
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Record Audio with the microphone refused, on the note as the window
+/// shows it: the message is drawn, and its button opens the settings.
+#[gpui_kit::test]
+fn a_notes_message_is_drawn_and_its_button_works(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = note(cx);
+    let pane = view.read_with(vcx, |w, cx| {
+        let notes = w.area_pane.read(cx).notes.read(cx);
+        notes.note_pane().cloned().expect("a note shown")
+    });
+    pane.update(vcx, |p, cx| {
+        p.record_input = Some(InputOverride::Denied);
+        p.record_audio(cx);
+    });
+    drawn(&view, vcx);
+    stores
+        .toasts
+        .read_with(vcx, |t, _| assert_eq!(t.toasts.len(), 1, "{:?}", t.toasts));
+    assert!(vcx.debug_bounds("toast").is_some(), "said, and not drawn");
+    let Some(url) = Notice::MicrophoneDenied.settings_url() else {
+        return;
+    };
+    let button = vcx.debug_bounds("toast-action").expect("its button");
+    vcx.simulate_click(button.center(), Modifiers::default());
+    assert_eq!(vcx.opened_url().as_deref(), Some(url));
+}
+
+/// The chat draws its own: a message is never drawn twice, nor lost
+/// between the chat and another area.
+#[gpui_kit::test]
+fn a_message_is_drawn_once_wherever_the_window_is(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = note(cx);
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
+    });
+    drawn(&view, vcx);
+    let on_note = vcx.debug_bounds("toast").expect("drawn on the note");
+    let window = vcx.update(|w, _| w.viewport_size());
+    assert!(
+        on_note.top() > window.height * 0.5 && on_note.bottom() <= window.height,
+        "at the bottom, as over the message box: {on_note:?}"
+    );
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    drawn(&view, vcx);
+    assert!(vcx.debug_bounds("toast").is_some(), "drawn on the chat");
+}

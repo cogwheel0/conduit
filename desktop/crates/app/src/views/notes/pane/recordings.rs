@@ -126,7 +126,9 @@ impl NotePane {
         let l = self.l(cx);
         let text = l.desktop_microphone_unavailable();
         let Some(url) = Notice::MicrophoneDenied.settings_url() else {
-            return self.toast(NoticeLevel::Error, text, cx);
+            return self.stores.toasts.update(cx, |t, cx| {
+                t.show_about(NoticeLevel::Error, ABOUT, text, cx)
+            });
         };
         self.stores.toasts.update(cx, |t, cx| {
             // Pressing Record again says it again, in the same one place.

@@ -356,30 +356,40 @@ fn another_account_stops_the_notes_recording(cx: &mut gpui_kit::TestAppContext) 
 }
 
 /// Record Audio with the microphone refused offers the OS's microphone
-/// settings, as dictation and calls do; pressed again, it is one notice.
+/// settings, as dictation and calls do; pressed again, after another
+/// message too, it is still one notice.
 #[gpui_kit::test]
 fn a_refused_microphone_offers_its_settings(cx: &mut gpui_kit::TestAppContext) {
     use crate::stores::dictation::{Notice, open_settings_label};
     use crate::voice::InputOverride;
     let (_daemon, stores, area, vcx) = bench::open(cx);
     let pane = bench::pane(&area, vcx);
-    for _ in 0..2 {
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let url = Notice::MicrophoneDenied.settings_url();
+    let refused = |vcx: &mut gpui_kit::VisualTestContext| {
         pane.update(vcx, |p, cx| {
+            assert!(p.recorder.is_none(), "the last refusal is still out");
             p.record_input = Some(InputOverride::Denied);
             p.record_audio(cx);
+            assert!(p.recorder.is_some());
         });
         vcx.run_until_parked();
-    }
-    let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
-    assert_eq!(toasts.len(), 1, "{toasts:?}");
-    let l10n = vcx.update(|_, cx| cx.l10n().clone());
-    assert_eq!(toasts[0].message, l10n.desktop_microphone_unavailable());
-    let Some(url) = Notice::MicrophoneDenied.settings_url() else {
-        assert_eq!(toasts[0].retry, None, "a button with no page to open");
-        return;
+        let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+        let words = l10n.desktop_microphone_unavailable();
+        let mut said = toasts.into_iter().filter(|t| t.message == words);
+        let toast = said.next().expect("the refusal said");
+        assert!(said.next().is_none(), "said twice");
+        assert_eq!(
+            toast.action_label,
+            url.map(|_| open_settings_label(&l10n)),
+            "a button where there is a page to open"
+        );
+        toast
     };
-    assert_eq!(toasts[0].action_label, Some(open_settings_label(&l10n)));
-    let open = toasts[0].retry.clone().unwrap();
-    vcx.update(|_, cx| (open.0)(cx));
-    assert_eq!(vcx.opened_url().as_deref(), Some(url));
+    let first = refused(vcx);
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Error, "Another message", cx)
+    });
+    let second = refused(vcx);
+    assert_ne!(first.id, second.id, "the second refusal was not said");
 }
