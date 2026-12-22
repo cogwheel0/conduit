@@ -300,6 +300,7 @@ part 'chat_model_controls.dart';
 part 'chat_messages_adoption.dart';
 part 'chat_messages_done_recovery.dart';
 part 'chat_messages_notifier.dart';
+part 'chat_messages_task_monitor.dart';
 part 'chat_mutation_ownership.dart';
 part 'chat_openapi_tools.dart';
 part 'chat_openwebui_requests.dart';
