@@ -1,4 +1,3 @@
-import 'package:clock/clock.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
@@ -1234,22 +1233,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// The recordings [draft] holds as it is sent, to discard once the send is
-  /// taken. A send does not wait for them: they are only its clean-up. One
-  /// begun since, before this read answers, is the next draft's.
+  /// taken. A send does not wait for them: they are only its clean-up.
   static Future<List<String>> _savedRecordingIds(ComposerDraftContext draft) {
     final store = draft.store;
     if (draft.temporary || store == null) return Future.value(const []);
-    final sentAt = clock.now().millisecondsSinceEpoch;
-    return store.recordings
-        .watch(draft.scope, draft.chatId)
-        .first
-        .then(
-          (items) => [
-            for (final item in items)
-              if (item.createdAt <= sentAt) item.id,
-          ],
-        )
-      ..ignore();
+    return store.recordings.savedIds(draft.scope, draft.chatId)..ignore();
   }
 
   Future<void> _discardSentRecordings(

@@ -114,6 +114,33 @@ void main() {
     check(empty.savedBytes).equals(0);
   });
 
+  // A send asks as it starts and discards what it is told once it was taken,
+  // without waiting for the answer in between.
+  test('the saved recordings are those begun before it asked, not one begun '
+      'before it was answered', () async {
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'kites',
+            title: 'Kites',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    await record('before', 'kites');
+
+    final asked = store.savedIds('chat', 'kites');
+    final after = record('after', 'kites');
+
+    check(await asked).deepEquals(['before']);
+    await after;
+    check(await store.savedIds('chat', 'kites')).unorderedEquals([
+      'before',
+      'after',
+    ]);
+  });
+
   test(
     'a failure follows its recording when the chat gets its server id',
     () async {

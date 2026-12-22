@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:clock/clock.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -416,23 +415,6 @@ void main() {
         },
       );
       await recording(tester, container, 'sent-recording');
-      // The look-up may answer after the tap on Send, with a recording begun
-      // in between.
-      await pumpDatabaseOperation(tester, () async {
-        final owner = container.read(composerDraftContextProvider);
-        await db.composerRecordingsDao.create(
-          id: 'begun-after-send',
-          scope: owner.scope,
-          chatId: owner.chatId,
-          createdAt: clock.now()
-              .add(const Duration(hours: 1))
-              .millisecondsSinceEpoch,
-        );
-        await db.composerRecordingsDao.append(
-          'begun-after-send',
-          Uint8List.fromList([3, 0]),
-        );
-      });
       await tester.enterText(find.byType(TextField), 'Send the first input');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
@@ -455,13 +437,6 @@ void main() {
           () => db.composerRecordingsDao.readPcm('new-recording'),
         ),
         [1, 0, 2, 0],
-      );
-      expect(
-        await pumpDatabaseOperation(
-          tester,
-          () => db.composerRecordingsDao.readPcm('begun-after-send'),
-        ),
-        [3, 0],
       );
     },
   );
@@ -800,9 +775,9 @@ final class _HeldLookUp extends ComposerRecordingStore {
   final answer = Completer<void>();
 
   @override
-  Stream<List<ComposerRecording>> watch(String scope, String chatId) async* {
+  Future<List<String>> savedIds(String scope, String chatId) async {
     await answer.future;
-    yield* super.watch(scope, chatId);
+    return super.savedIds(scope, chatId);
   }
 }
 

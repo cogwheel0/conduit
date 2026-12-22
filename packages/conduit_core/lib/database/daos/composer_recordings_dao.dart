@@ -54,6 +54,19 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
         .watch();
   }
 
+  /// One transaction, because those run in the order they were asked for:
+  /// a [create] called after this one is not in the answer.
+  Future<List<String>> savedIds(String scope, String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await _resolve(scope, chatId);
+        final rows =
+            await (select(composerRecordings)..where(
+                  (r) => r.scope.equals(scope) & r.chatId.equals(resolved),
+                ))
+                .get();
+        return [for (final row in rows) row.id];
+      });
+
   /// Adds [pcm] to recording [id], or as much of it as fits, and returns how
   /// many bytes were kept. An error is worth trying again: audio that can never
   /// be kept is dropped instead, so that a recording can always be closed.

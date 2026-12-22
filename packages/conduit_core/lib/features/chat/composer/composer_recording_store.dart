@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart';
-
 import '../../../database/app_database.dart';
 
 /// What went wrong with a saved recording: its capture was cut short, or
@@ -96,6 +94,11 @@ class ComposerRecordingStore {
   Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
       _database.composerRecordingsDao.watch(scope, chatId);
 
+  /// The recordings draft [scope]/[chatId] holds at the time of the call: one
+  /// begun later is left out, even when it is saved before this answers.
+  Future<List<String>> savedIds(String scope, String chatId) =>
+      _database.composerRecordingsDao.savedIds(scope, chatId);
+
   Future<ComposerRecordingWriter> begin({
     required String id,
     required String scope,
@@ -107,7 +110,7 @@ class ComposerRecordingStore {
         id: id,
         scope: scope,
         chatId: chatId,
-        createdAt: clock.now().millisecondsSinceEpoch,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
     return ComposerRecordingWriter(
