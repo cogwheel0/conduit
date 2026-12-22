@@ -403,11 +403,19 @@ void main() {
     final page = File(
       'packages/conduit_core/test/fixtures/mcp_apps/parent_widget.js',
     ).readAsStringSync();
-    final run = Process.runSync('node', [
-      '-p',
-      'const bridgeScript = ${jsonEncode(script)};'
-          "const deliverName = 'deliver';\n$page",
-    ]);
+    final ProcessResult run;
+    try {
+      run = Process.runSync('node', [
+        '-p',
+        'const bridgeScript = ${jsonEncode(script)};'
+            "const deliverName = 'deliver';\n$page",
+      ]);
+    } on ProcessException {
+      // CI has node: missing there, the test must not go quiet.
+      if (Platform.environment['CI'] == 'true') rethrow;
+      markTestSkipped('node, which runs the page, is not on the PATH');
+      return;
+    }
     expect(
       '${run.stdout}'.trim(),
       'crate 7 | ui/initialize, ui/notifications/initialized',
