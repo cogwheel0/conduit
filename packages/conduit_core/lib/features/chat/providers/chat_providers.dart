@@ -98,6 +98,8 @@ import 'package:conduit_core/database/mappers/answer_edit.dart'
     show editableAnswerText;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart'
+    show decodeJsonMap;
 
 import 'package:conduit_core/providers/host_ports.dart';
 
@@ -110,8 +112,9 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OutboxDeferralException;
-import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
+    show OutboxDeferralException, TimedOutboxDeferral;
+import 'package:conduit_core/sync/pull_sync.dart' 
+    show parseChatRowsWorker, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
@@ -273,6 +276,7 @@ import 'package:conduit_core/features/notifications/services/hermes_push_watches
         hermesPushWatchesProvider;
 
 part 'chat_action_availability.dart';
+part 'chat_answer_landing.dart';
 part 'chat_attachments.dart';
 part 'chat_branch_controller.dart';
 part 'chat_capability_providers.dart';

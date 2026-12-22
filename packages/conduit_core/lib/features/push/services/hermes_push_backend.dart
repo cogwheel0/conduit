@@ -74,18 +74,35 @@ String? hermesPluginInstallCommand({
   String? profile,
   String ref = kConduitHermesPluginRef,
 }) {
-  final String flag;
-  if (isDefaultHermesProfile(profile)) {
-    flag = '';
-  } else if (HermesConfig.isValidDesktopProfile(profile!)) {
-    flag = " -p '$profile'";
-  } else {
-    return null;
-  }
+  final flag = _hermesProfileFlag(profile);
+  if (flag == null) return null;
   final pin = hermesPluginRefIsPinned(ref) ? ' --ref $ref' : '';
   return 'hermes$flag plugins install $kConduitHermesPluginRepo$pin --enable'
       ' && hermes$flag gateway restart';
 }
+
+/// The command that moves [profile]'s installed plugin to [ref], or null
+/// when [ref] is not a full SHA (Hermes refuses to move a pinned plugin
+/// without one) or [profile] is not a Hermes profile name. A running gateway
+/// is not restarted: Hermes says itself when it needs one.
+String? hermesPluginUpdateCommand({
+  String? profile,
+  String ref = kConduitHermesPluginRef,
+}) {
+  final flag = _hermesProfileFlag(profile);
+  if (flag == null || !hermesPluginRefIsPinned(ref)) return null;
+  return 'hermes$flag plugins install $kConduitHermesPluginRepo'
+      ' --force --ref $ref --enable';
+}
+
+/// `hermes`'s flag for [profile], shell-quoted, or null when [profile] is not
+/// a Hermes profile name. The default one is named too: without a flag Hermes
+/// follows the profile last picked with `hermes profile use`.
+String? _hermesProfileFlag(String? profile) => isDefaultHermesProfile(profile)
+    ? ' -p default'
+    : HermesConfig.isValidDesktopProfile(profile!)
+    ? " -p '$profile'"
+    : null;
 
 /// The profile in a `/p/<profile>` API server root, or null.
 @visibleForTesting
@@ -413,10 +430,15 @@ final class HermesApiPushBackend extends HermesPushBackend {
     }
     final code = _errorCode(json);
     if (status == 200 && json['ok'] == true) {
+      final version = json['version']?.toString();
       return PushProbe.ready(
-        pluginVersion: json['version']?.toString(),
+        pluginVersion: version,
         serverVersion: await _hermesVersion(),
         bundledVersion: kConduitHermesPluginVersion,
+        hermesUpdateCommand:
+            pushPluginOlder(version, kConduitHermesPluginVersion)
+            ? hermesPluginUpdateCommand(profile: hermesApiProfile(_root))
+            : null,
       );
     }
     if (status == 503) {
@@ -674,14 +696,13 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         return PushProbe(
           PushProbeOutcome.restartHermes,
           hermesInstallCommand: installCommand,
-          pluginVersion: row['version']?.toString(),
+          installedPluginVersion: row['version']?.toString(),
         );
       }
       return PushProbe(
         PushProbeOutcome.needsHermesPlugin,
         hermesInstallCommand: installCommand,
         canInstallHermesPlugin: canInstallInOneTap,
-        pluginVersion: row['version']?.toString(),
       );
     } on PushBackendException catch (error) {
       if (error.signInNeeded) {

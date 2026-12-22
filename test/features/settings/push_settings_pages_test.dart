@@ -319,19 +319,29 @@ void main() {
           null,
         ),
       );
-      const target = PushTargetState(
-        target: pushHermesApiTarget,
-        status: PushStatus.needsHermesPlugin,
-        hermesInstallCommand: 'hermes plugins install x --enable',
-      );
-      final rig = await _pump(tester, pushStateWith([target]));
-      final pageId = pushTargetPageId(target.scope);
-      await rig.open(pageId);
+      for (final target in const [
+        PushTargetState(
+          target: pushHermesApiTarget,
+          status: PushStatus.needsHermesPlugin,
+          hermesInstallCommand: 'hermes plugins install x --enable',
+        ),
+        // Push works; a newer plugin comes with the app.
+        PushTargetState(
+          target: pushHermesApiTarget,
+          status: PushStatus.on,
+          hermesUpdateCommand: 'hermes plugins install x --force',
+        ),
+      ]) {
+        final rig = await _pump(tester, pushStateWith([target]));
+        final pageId = pushTargetPageId(target.scope);
+        await rig.open(pageId);
 
-      await rig.change(_action(target.scope), true);
+        await rig.change(_action(target.scope), true);
 
-      check(copied).equals('hermes plugins install x --enable');
-      check(rig.footers(pageId)).contains('Copied to clipboard');
+        check(copied)
+            .equals(target.hermesInstallCommand ?? target.hermesUpdateCommand);
+        check(rig.footers(pageId)).contains('Copied to clipboard');
+      }
     });
 
     testWidgets('asking the admin shares the import link and function id', (
@@ -633,19 +643,45 @@ void main() {
       ).isNull();
     });
 
+    test('names the version on disk as the plugin version only while a '
+        'restart is waited for', () {
+      for (final (status, shown) in [
+        (PushStatus.restartHermes, ['1.2.0']),
+        (PushStatus.serverTooOld, <String>[]),
+      ]) {
+        final rows = _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushHermesApiTarget,
+              status: status,
+              installedPluginVersion: '1.2.0',
+            ),
+            title: 'x',
+            pushEnabled: true,
+          ),
+        );
+        check([
+          for (final row in rows)
+            if (row.title == _l10n.pushDiagnosticsPlugin) row.subtitle,
+        ]).deepEquals(shown);
+      }
+    });
+
     test('says a version on Hermes disk waits for a restart, from the two '
         'versions alone', () {
       List<String> lines(
         String? running,
         String? onDisk, {
         PushPluginUpdateState? updates,
+        PushStatus status = PushStatus.on,
       }) => [
         for (final row in _rowsOf(
           buildPushTargetPage(
             _l10n,
             target: PushTargetState(
               target: pushHermesApiTarget,
-              status: PushStatus.on,
+              status: status,
               pluginVersion: running,
               installedPluginVersion: onDisk,
               bundledVersion: '1.2.0',
@@ -718,6 +754,15 @@ void main() {
       check(lines('1.1.2', '1.1.2', updates: updated)).isEmpty();
       // The plugin was removed since, so no version is known.
       check(lines(null, null, updates: updated)).isEmpty();
+      // Or removed after Hermes ran it: the page offers Install.
+      check(
+        lines(
+          '1.2.0',
+          null,
+          updates: updated,
+          status: PushStatus.needsHermesPlugin,
+        ),
+      ).isEmpty();
       // An update that didn't finish says so beside one waiting on disk.
       check(
         lines(
