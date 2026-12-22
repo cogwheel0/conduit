@@ -689,7 +689,7 @@ abstract class VoiceCapture implements VoiceModeInput {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
-        return _failStart(await nameStartFailure(error));
+        return _failStart(await nameStartFailure(_withoutRecognizerNow(error)));
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;

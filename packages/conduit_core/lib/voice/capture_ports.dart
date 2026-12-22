@@ -44,12 +44,16 @@ class NativeSttAvailability {
     required this.available,
     this.engine,
     this.reason,
+    this.code,
     this.audioRecoverySupported,
   });
 
   final bool available;
   final String? engine;
   final String? reason;
+
+  /// Names why a start was refused, where a host can tell it apart.
+  final String? code;
   final bool? audioRecoverySupported;
 
   factory NativeSttAvailability.fromMap(Map<Object?, Object?>? map) {
@@ -64,6 +68,7 @@ class NativeSttAvailability {
       available: map['available'] == true,
       engine: map['engine'] as String?,
       reason: map['reason'] as String?,
+      code: map['code'] as String?,
       audioRecoverySupported: map['audioRecoverySupported'] as bool?,
     );
   }

@@ -1,6 +1,14 @@
 part of 'voice_capture.dart';
 
 extension _NativeRecognition on VoiceCapture {
+  /// iOS can have a recognizer for the language and not be able to offer it
+  /// at the moment.
+  Object _withoutRecognizerNow(Object error) => switch (error) {
+    NativeSttException(code: 'IOS_SPEECH_UNAVAILABLE') =>
+      VoiceInputUnavailableException(error.toString()),
+    _ => error,
+  };
+
   /// Ends a start that cannot listen. Nobody listens to the streams it
   /// opened yet, and they are closed: the caller gets [error] from what it is
   /// handed.

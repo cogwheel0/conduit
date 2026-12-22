@@ -179,6 +179,26 @@ void main() {
     });
   }
 
+  test('a recognizer that iOS cannot offer at the moment makes voice input '
+      'unavailable; any other native refusal stays as it is', () async {
+    for (final (code, reason) in [
+      ('IOS_SPEECH_UNAVAILABLE', isA<VoiceInputUnavailableException>()),
+      (null, isA<NativeSttException>()),
+    ]) {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      capture.speech.startError = NativeSttException('Refused', code: code);
+
+      await expectLater(capture.beginListeningEvents(), throwsA(reason));
+      await expectLater(
+        await capture.beginListening(),
+        emitsInOrder([emitsError(reason), emitsDone]),
+      );
+    }
+  });
+
   test('a start that is cancelled does not throw why an earlier one failed, '
       'and one that failed itself still does', () async {
     final container = ProviderContainer();
