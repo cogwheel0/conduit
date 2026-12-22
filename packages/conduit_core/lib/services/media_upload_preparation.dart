@@ -141,10 +141,9 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       settledBytes: settledImageBytes,
       shrinkable: shrinkable,
       inflight: inflight,
+      tooLarge: (byItself) =>
+          _directImagesTooLarge(byItself ? shownName : null),
     );
-    if (inline == null) {
-      throw _directImagesTooLarge(imagePaths.length == 1 ? shownName : null);
-    }
     final (path: source, otherBytes: otherImageBytes) = inline;
 
     final String? dataUrl;
@@ -485,12 +484,10 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       settledBytes: settledImageBytes,
       shrinkable: shrinkable,
       inflight: inflight,
-    );
-    if (inline == null) {
-      throw desktop || imagePaths.length == 1
+      tooLarge: (byItself) => byItself
           ? hermesImagesTooLarge(maxEach, name: fileName)
-          : hermesImagesTooLarge(maxTotal);
-    }
+          : hermesImagesTooLarge(maxTotal),
+    );
     final (path: source, otherBytes: otherImageBytes) = inline;
 
     final String? dataUrl;
@@ -565,10 +562,10 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
   }
 
   /// The file the image at [filePath], named [fileName], goes inline from,
-  /// and what the message's other images count beside it; null when it does
-  /// not fit in [limit]. Hermes and Direct measure an image before encoding
-  /// it, and a PNG is kept as picked, so a large screenshot meets their limit
-  /// here.
+  /// and what the message's other images count beside it. Throws [tooLarge]
+  /// when it does not fit in [limit], told whether it is over by itself.
+  /// Hermes and Direct measure an image before encoding it, and a PNG is kept
+  /// as picked, so a large screenshot meets their limit here.
   ///
   /// The others count [settledBytes], and each of [shrinkable], not
   /// prepared yet, its file. The image goes as it is when it fits beside
@@ -577,13 +574,14 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
   /// its file and a JPEG of it, which its own preparation will choose in
   /// turn, and this image goes as the smaller of its own two if that fits.
   /// The caller removes a JPEG made here once it is encoded.
-  Future<({String path, int otherBytes})?> _inlineImageSource(
+  Future<({String path, int otherBytes})> _inlineImageSource(
     String filePath, {
     required String fileName,
     required int limit,
     required int settledBytes,
     required List<({String path, int bytes})> shrinkable,
     required UploadAttempt inflight,
+    required Exception Function(bool byItself) tooLarge,
     int? perImage,
   }) async {
     int room(int otherBytes) => math.min(limit - otherBytes, perImage ?? limit);
@@ -617,7 +615,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     if (bytes > room(otherBytes) || !_isOperationActive(filePath, inflight)) {
       if (converted != null) await cleanupTerminalAttachmentFile(converted);
       _throwIfOperationNotActive(filePath, inflight);
-      return null;
+      throw tooLarge(bytes > room(0));
     }
     if (!useConversion && converted != null) {
       await cleanupTerminalAttachmentFile(converted);

@@ -53,30 +53,55 @@ void main() {
     });
   });
 
-  test('direct upload stats the actual file before base64 encoding', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'conduit_direct_media_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
-    final image = File('${directory.path}/oversized.png');
-    await _truncate(image, kDirectMaxDecodedImageBytes + 1);
-    var encodeCalls = 0;
-    final container = _directContainer(
-      encoder: (file) async {
-        encodeCalls++;
-        return 'data:image/png;base64,AQ==';
-      },
-    );
-    addTearDown(container.dispose);
+  for (final beside in [false, true]) {
+    test('direct upload stats the actual file before base64 encoding'
+        '${beside ? ', and beside another image' : ''}', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'conduit_direct_media_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final image = File('${directory.path}/oversized.png');
+      await _truncate(image, kDirectMaxDecodedImageBytes + 1);
+      final small = File('${directory.path}/small.gif');
+      await _truncate(small, 1);
+      var encodeCalls = 0;
+      final container = _directContainer(
+        attachments: [
+          if (beside) ...[
+            _pendingImage(image, reportedBytes: 1),
+            _pendingImage(small, reportedBytes: 1),
+          ],
+        ],
+        encoder: (file) async {
+          encodeCalls++;
+          return 'data:image/png;base64,AQ==';
+        },
+      );
+      addTearDown(container.dispose);
 
-    await expectLater(
-      container
-          .read(mediaUploadControllerProvider)
-          .upload(filePath: image.path, fileName: 'oversized.png', fileSize: 1),
-      throwsA(isA<DirectChatInputException>()),
-    );
-    expect(encodeCalls, 0);
-  });
+      await expectLater(
+        container
+            .read(mediaUploadControllerProvider)
+            .upload(
+              filePath: image.path,
+              fileName: 'oversized.png',
+              fileSize: 1,
+            ),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(
+              FileRefusalReason.fileTooLarge,
+              name: 'oversized.png',
+              limit: 20,
+            ),
+          ),
+        ),
+      );
+      expect(encodeCalls, 0);
+    });
+  }
 
   test(
     'a PNG over the Direct limit goes as a JPEG of it when that fits',
@@ -4096,19 +4121,30 @@ void main() {
 
     // As a JPEG, a GIF would lose its animation and a WebP its
     // transparency, so one over the limit is refused instead.
-    for (final name in ['animation.gif', 'sticker.webp']) {
-      test('$name over the limit is refused, not made a JPEG', () async {
+    // Beside another too: without that one it is still over.
+    for (final (name, beside) in [
+      ('animation.gif', false),
+      ('sticker.webp', false),
+      ('animation.gif', true),
+    ]) {
+      test('$name over the limit${beside ? ', beside a small image,' : ''} is '
+          'refused, not made a JPEG', () async {
         final directory = await Directory.systemTemp.createTemp(
           'conduit_hermes_media_',
         );
         addTearDown(() => directory.delete(recursive: true));
         final image = File('${directory.path}/$name');
         await _truncate(image, kHermesApiServerMaxImageBytes + 1);
+        final small = File('${directory.path}/small.gif');
+        await _truncate(small, 1);
         var conversions = 0;
         var encodeCalls = 0;
         final container = await _hermesContainer(
           capabilities: const HermesCapabilities(inputImages: true),
-          attachments: [_pendingImage(image, reportedBytes: 1)],
+          attachments: [
+            _pendingImage(image, reportedBytes: 1),
+            if (beside) _pendingImage(small, reportedBytes: 1),
+          ],
           converter: (filePath) async {
             conversions++;
             return null;
@@ -4165,7 +4201,13 @@ void main() {
         container
             .read(mediaUploadControllerProvider)
             .upload(filePath: first.path, fileName: 'first.png', fileSize: 1),
-        throwsA(isA<HermesChatInputException>()),
+        throwsA(
+          isA<HermesChatInputException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 6),
+          ),
+        ),
       );
 
       expect(encodeCalls, 0);
