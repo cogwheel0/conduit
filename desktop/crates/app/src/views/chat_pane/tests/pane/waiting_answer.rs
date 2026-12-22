@@ -18,13 +18,13 @@ fn stop_leaves_a_waiting_answer_alone(cx: &mut TestAppContext) {
         let waits = composer.read_with(vcx, |c, _| c.waits);
         (waits, daemon.calls::<methods::TurnsStop>().len())
     };
-    assert_eq!(press(vcx), (true, 0));
+    assert_eq!(press(vcx), (false, 0));
+    let mut written = queued_chat(serde_json::json!({}));
+    let last = written.chat.as_mut().unwrap().messages.last_mut().unwrap();
+    (last.queued, last.streaming) = (None, true);
+    daemon.returns::<methods::ChatsGet>(written);
     let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
-    store.update(vcx, |s, cx| {
-        let mut queue = crate::stores::chat::empty_queue("chat-a".into());
-        (queue.answering, queue.stop) = (true, true);
-        s.on_event(&conduit_protocol::Event::QueueChanged(queue), cx);
-    });
+    store.update(vcx, |s, cx| s.fetch(cx));
     vcx.run_until_parked();
     assert_eq!(press(vcx), (false, 1));
 }
@@ -40,7 +40,10 @@ fn a_gap_in_the_events_reads_what_there_is_to_stop_again(cx: &mut TestAppContext
         (queue.answering, queue.stop) = (true, stop);
         queue
     };
-    daemon.returns::<methods::ChatsGet>(queued_chat(serde_json::json!({"offline": true})));
+    let mut written = queued_chat(serde_json::json!({}));
+    let last = written.chat.as_mut().unwrap().messages.last_mut().unwrap();
+    (last.queued, last.streaming) = (None, true);
+    daemon.returns::<methods::ChatsGet>(written);
     daemon.returns::<methods::QueueGet>(queue(true));
     stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
     vcx.run_until_parked();

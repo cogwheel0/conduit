@@ -8675,7 +8675,7 @@ mod tests {
             chat_a(serde_json::json!([
                 {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
                 {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
-                    "model": "k", "streaming": true, "queued": queued}
+                    "model": "k", "queued": queued}
             ]))
         }
 

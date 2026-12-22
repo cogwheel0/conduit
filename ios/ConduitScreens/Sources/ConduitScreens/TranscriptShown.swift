@@ -1,6 +1,24 @@
 import ConduitProtocol
 
 extension TranscriptModel {
+  /// The core's `isChatStreamingProvider`: one of the replies after the
+  /// last question still streams, or, behind answers that only wait to be
+  /// sent, one of those before; or an answer streams here.
+  static func answering(_ stored: [ChatMessageDto], live: [String: Live]) -> Bool {
+    if live.values.contains(where: { !$0.ended }) { return true }
+    var waits = false
+    for message in stored.reversed() {
+      if message.role == "assistant" {
+        if message.streaming { return true }
+        waits = waits || message.queued != nil
+      } else {
+        guard waits else { return false }
+        waits = false
+      }
+    }
+    return false
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]
