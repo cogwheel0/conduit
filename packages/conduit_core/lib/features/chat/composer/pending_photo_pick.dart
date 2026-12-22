@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -13,14 +12,14 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesActiveConnectionIdProvider, hermesOpeningSessionIdProvider;
+    show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
-import 'package:conduit_core/services/settings_service.dart'
-    show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// The message box a photo picker was opened for, kept while it is open:
@@ -100,26 +99,33 @@ final class PendingPhotoPick {
     'openedAt': openedAt.microsecondsSinceEpoch,
   });
 
-  Future<void> remember() =>
-      PreferencesStore.put(PreferenceKeys.pendingPhotoPick, _record);
+  /// Keeps this pick; the picker opens whether or not that works.
+  Future<void> remember() => _store(
+    () => PreferencesStore.put(PreferenceKeys.pendingPhotoPick, _record),
+  );
 
   /// Removes this pick's record; a later picker's stays.
-  Future<void> forget() async {
+  Future<void> forget() => _store(() async {
     const key = PreferenceKeys.pendingPhotoPick;
     if (PreferencesStore.getString(key) == _record) {
       await PreferencesStore.remove(key);
     }
+  });
+
+  static Future<void> _store(Future<void> Function() change) async {
+    try {
+      await change();
+    } catch (error) {
+      _logFailure('pending-photo-not-stored', error);
+    }
   }
 
-  /// What the last run left behind, removed as it is read; null when there is
-  /// none, or it is too old.
-  static PendingPhotoPick? take() {
+  /// What the last run left behind; null when there is none, or it is too
+  /// old. It stays until [forget]: Android may close the app again while the
+  /// photo is still being copied.
+  static PendingPhotoPick? left() {
     final raw = PreferencesStore.getString(PreferenceKeys.pendingPhotoPick);
     if (raw == null) return null;
-    unawaited(
-      PreferencesStore.remove(PreferenceKeys.pendingPhotoPick)
-          .catchError((Object _) {}),
-    );
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
       final storage = json['storage'] as String?;
@@ -136,31 +142,64 @@ final class PendingPhotoPick {
         openedAt: DateTime.fromMicrosecondsSinceEpoch(json['openedAt'] as int),
       );
       final age = clock.now().difference(pick.openedAt);
-      return age.isNegative || age > maxAge ? null : pick;
+      if (!age.isNegative && age <= maxAge) return pick;
     } catch (error) {
-      DebugLogger.warning(
-        'pending-photo-unreadable',
-        scope: 'chat/attachments',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return null;
+      _logFailure('pending-photo-unreadable', error);
     }
+    unawaited(
+      _store(() => PreferencesStore.remove(PreferenceKeys.pendingPhotoPick)),
+    );
+    return null;
   }
+
+  static void _logFailure(String event, Object error) => DebugLogger.warning(
+    event,
+    scope: 'chat/attachments',
+    data: {'errorType': error.runtimeType.toString()},
+  );
 
   /// Whether the message box on screen is this one, its model included: the
   /// model's backend decides where a photo goes.
-  bool isShown(ComposerDraftRead read) =>
-      _boxShown(read) && read(selectedModelProvider)?.id == modelId;
+  bool isShown(ComposerDraftRead read) {
+    final selected = read(selectedModelProvider);
+    return selected?.id == modelId && _isBoxWith(read, selected);
+  }
 
-  bool _boxShown(ComposerDraftRead read) {
-    final context = read(composerDraftContextProvider);
+  /// Whether the message box on screen, with [model] chosen, is this one. A
+  /// new chat's account follows from its model.
+  bool _isBoxWith(ComposerDraftRead read, Model? model) {
+    final active = read(activeConversationProvider);
+    final context = resolveComposerDraftContext(
+      read,
+      active: active,
+      selected: model,
+      pendingFolderId: read(pendingFolderIdProvider),
+      temporaryEnabled: read(temporaryChatEnabledProvider),
+    );
     return !context.temporary &&
         context.owner.backend == backend &&
         context.owner.account == account &&
         context.owner.principal == principal &&
         context.scope == scope &&
         context.chatId == chatId &&
-        _storageOf(read(activeConversationProvider)) == storage;
+        _storageOf(active) == storage;
+  }
+
+  /// Waits after a start until chat can be used in this pick's account. False
+  /// when another is in use, or none.
+  Future<bool> accountReady(
+    Ref ref, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    const step = Duration(milliseconds: 100);
+    for (var waited = Duration.zero; ref.mounted; waited += step) {
+      if (ref.read(chatEntryReadyProvider) && _accountInUse(ref.read)) {
+        return true;
+      }
+      if (waited >= timeout) return false;
+      await Future<void>.delayed(step);
+    }
+    return false;
   }
 
   bool _accountInUse(ComposerDraftRead read) {
@@ -176,84 +215,61 @@ final class PendingPhotoPick {
     ).owner;
     return owner.account == account && owner.principal == principal;
   }
+
+  /// Shows this message box again, with the model it had, for as long as
+  /// [hold] lasts.
+  Future<void> show(
+    Ref ref,
+    LaunchHold hold,
+    ConversationSelectionController selection,
+  ) async {
+    if (!hold.lasts) return;
+    final model = await modelForId(
+      ref.read,
+      modelId,
+      isCurrent: () => ref.mounted && hold.lasts,
+    );
+    // Something outside may have started the app on a chat of its own.
+    if (model == null ||
+        ref.read(activeConversationProvider) != null ||
+        ref.read(isLoadingConversationProvider)) {
+      return;
+    }
+    if (storage case final storage?) {
+      hold.onEnd = selection.cancel;
+      await selection.select(
+        withChatStorageProvenance(
+          Conversation(
+            id: chatId,
+            title: '',
+            createdAt: openedAt,
+            updatedAt: openedAt,
+          ),
+          storage,
+        ),
+      );
+      hold.onEnd = null;
+    }
+    // A load the hold's end cancelled has shown nothing.
+    if (!ref.mounted || !_isBoxWith(ref.read, model)) return;
+    ref.read(isManualModelSelectionProvider.notifier).set(true);
+    ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
+  }
 }
 
-/// Brings a [PendingPhotoPick] back after a restart, made as the app starts:
-/// anything the person does from then on ends it, even once undone.
-final class PhotoPickReturn {
-  PhotoPickReturn(this._ref, this.pick) {
-    _watch(activeConversationProvider, (chat) => chat != null);
-    _watch(pendingFolderIdProvider, (folder) => folder != null);
-    _watch(hermesOpeningSessionIdProvider, (session) => session != null);
-    _watch(isLoadingConversationProvider, (loading) => loading && !_opening);
-    _watch(isManualModelSelectionProvider, (picked) => picked);
-  }
+/// The app's right to go on, after a start, with what the last run began: to
+/// open a chat or set a model. It lasts until the person first acts, whatever
+/// they do, and does not come back.
+final class LaunchHold {
+  bool _lasts = true;
+  bool get lasts => _lasts;
 
-  final Ref _ref;
-  final PendingPhotoPick pick;
-  bool _touched = false;
+  /// Undoes a step still under way; called as the hold ends.
+  void Function()? onEnd;
 
-  /// The chat being opened is the pick's own.
-  bool _opening = false;
-
-  void _watch<T>(ProviderListenable<T> provider, bool Function(T) touches) =>
-      _ref.listen<T>(
-        provider,
-        (_, next) => _touched = _touched || touches(next),
-        fireImmediately: true,
-      );
-
-  /// Whether the app is as it started, in the pick's account. Asked before
-  /// each step that changes something.
-  bool _untouched() =>
-      _ref.mounted &&
-      !_touched &&
-      _ref.read(temporaryChatEnabledProvider) ==
-          (_ref.read(temporaryChatEnforcedProvider) ||
-              _ref.read(appSettingsProvider).temporaryChatByDefault) &&
-      pick._accountInUse(_ref.read);
-
-  /// Shows the pick's message box again, with the model it had. False, with
-  /// nothing said, when it cannot. [openChat] opens a saved chat as the chat
-  /// list does, if it is still wanted once loaded.
-  Future<bool> show({
-    required Future<bool> Function(
-      Conversation chat,
-      bool Function() stillWanted,
-    )
-    openChat,
-    Duration timeout = const Duration(seconds: 30),
-  }) async {
-    if (!await waitForChatEntryReady(_ref, timeout: timeout)) return false;
-    // The account's server and user can still be loading once chat is ready.
-    final deadline = clock.now().add(timeout);
-    while (_ref.mounted && !pick._accountInUse(_ref.read)) {
-      if (!clock.now().isBefore(deadline)) return false;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    if (!_untouched()) return false;
-    final model = await modelForId(
-      _ref.read,
-      pick.modelId,
-      isCurrent: _untouched,
-    );
-    if (model == null || !_untouched()) return false;
-    if (pick.storage case final storage?) {
-      _opening = true;
-      final chat = withChatStorageProvenance(
-        Conversation(
-          id: pick.chatId,
-          title: '',
-          createdAt: pick.openedAt,
-          updatedAt: pick.openedAt,
-        ),
-        storage,
-      );
-      if (!await openChat(chat, _untouched) || !_ref.mounted) return false;
-    }
-    if (!pick._boxShown(_ref.read)) return false;
-    _ref.read(isManualModelSelectionProvider.notifier).set(true);
-    _ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-    return pick.isShown(_ref.read);
+  void end() {
+    if (!_lasts) return;
+    _lasts = false;
+    onEnd?.call();
   }
 }

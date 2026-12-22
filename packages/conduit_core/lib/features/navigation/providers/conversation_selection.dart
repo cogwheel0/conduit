@@ -140,14 +140,7 @@ class ConversationSelectionController
     );
   }
 
-  Future<ConversationSelectionResult> select(Conversation summary) =>
-      selectWhile(summary, () => true);
-
-  /// [select], canceled if [stillWanted] says no once the chat is loaded.
-  Future<ConversationSelectionResult> selectWhile(
-    Conversation summary,
-    bool Function() stillWanted,
-  ) async {
+  Future<ConversationSelectionResult> select(Conversation summary) async {
     final previousCancellation = _superseded;
     if (previousCancellation != null && !previousCancellation.isCompleted) {
       previousCancellation.complete();
@@ -183,14 +176,12 @@ class ConversationSelectionController
               scopedId: scopedId,
               generation: generation,
               canceled: cancellation.future,
-              stillWanted: stillWanted,
             )
           : await _selectLocal(
               summary,
               scopedId: scopedId,
               generation: generation,
               canceled: cancellation.future,
-              stillWanted: stillWanted,
             );
       return result;
     } catch (error, stackTrace) {
@@ -221,7 +212,6 @@ class ConversationSelectionController
     required String scopedId,
     required int generation,
     required Future<void> canceled,
-    required bool Function() stillWanted,
   }) async {
     // Switching away and back while the read is outstanding still retires
     // this selection. Comparing the account only at completion misses it.
@@ -249,8 +239,7 @@ class ConversationSelectionController
     }
     if (full == null ||
         departed.isCompleted ||
-        ref.read(primaryAccountProvider) != primary ||
-        !stillWanted()) {
+        ref.read(primaryAccountProvider) != primary) {
       _logCanceled(scopedId, generation, reason: 'owner-changed');
       return const ConversationSelectionResult.canceled();
     }
@@ -264,7 +253,6 @@ class ConversationSelectionController
     required String scopedId,
     required int generation,
     required Future<void> canceled,
-    required bool Function() stillWanted,
   }) async {
     final owner = captureOpenWebUiConversationSelectionOwner(ref);
     if (owner == null) {
@@ -381,10 +369,6 @@ class ConversationSelectionController
           continue;
         }
 
-        if (!stillWanted()) {
-          _logCanceled(scopedId, generation, reason: 'unwanted');
-          return const ConversationSelectionResult.canceled();
-        }
         _commit(summary, full, scopedId: scopedId);
         _logCommitted(scopedId, generation, attempt: attempt);
         return const ConversationSelectionResult.committed();

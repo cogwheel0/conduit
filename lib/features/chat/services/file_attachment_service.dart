@@ -338,9 +338,11 @@ Future<bool> acceptPickedAttachments(
 }
 
 /// What the photo picker kept for an app Android had closed behind it, as
-/// picked; empty when there is nothing. The plugin forgets it once asked.
-Future<List<LocalAttachment>> retrieveLostPhotos() async {
+/// picked; the plugin forgets it once asked. Null when it has nothing: it was
+/// cancelled, or is still copying, which the plugin does not tell apart.
+Future<List<LocalAttachment>?> retrieveLostPhotos() async {
   final lost = await ImagePicker().retrieveLostData();
+  if (lost.isEmpty) return null;
   return [
     for (final photo in lost.files ?? const <XFile>[])
       _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),

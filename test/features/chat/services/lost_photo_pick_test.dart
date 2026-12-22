@@ -11,6 +11,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show isLoadingConversationProvider;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -29,11 +31,14 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../../support/fake_time.dart';
 
 const _heron = Model(id: 'heron', name: 'Heron');
 const _blind = Model(
@@ -62,6 +67,8 @@ class _Selected extends SelectedModel {
   final Model model;
   @override
   Model? build() => model;
+  @override
+  void set(Model? model, {bool allowHidden = false}) => state = model;
 }
 
 class _Models extends Models {
@@ -69,6 +76,7 @@ class _Models extends Models {
   final Model model;
   @override
   Future<List<Model>> build() async => [model];
+  void list(Model model) => state = AsyncData([model]);
 }
 
 class _Isolation extends OpenWebUiAccountStorageIsolation {
@@ -100,16 +108,17 @@ class _Uploads extends Fake implements MediaUploadController {
 void main() {
   late AppDatabase database;
   late List<String?> uploaded;
-  late List<LocalAttachment> lost;
+  late List<LocalAttachment>? lost;
   late int askedPlugin;
 
   setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
     database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
     uploaded = [];
-    lost = [];
+    lost = null;
     askedPlugin = 0;
   });
 
@@ -128,6 +137,7 @@ void main() {
     Model model = _heron,
     HermesCapabilities? hermes,
     Future<LocalAttachment?> Function()? photo,
+    Future<Conversation>? chatLoad,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -154,7 +164,7 @@ void main() {
         authTokenProvider3.overrideWithValue('synthetic'),
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         loadConversationProvider(conversationScopedId(harbour))
-            .overrideWith((ref) => harbour),
+            .overrideWith((ref) => chatLoad ?? harbour),
         hermesActiveConnectionIdProvider.overrideWithValue('shed'),
         hermesConnectionsProvider.overrideWithValue(const [
           HermesConnectionProfile(
@@ -235,8 +245,6 @@ void main() {
     await closedBehindCamera(chat: harbour);
     lost = [await photo(20 * 1024 * 1024 + 1)];
     final after = run();
-    // A PNG over the limit is converted first; with no converter it stays.
-    TestWidgetsFlutterBinding.ensureInitialized();
 
     await after.read(lostPhotoPickProvider);
 
@@ -271,14 +279,120 @@ void main() {
     }
   });
 
-  fakeTimeTest('changes nothing when the camera was cancelled', () async {
+  /// Runs the recovery in [after] on a clock of its own for [time].
+  void recoverFor(ProviderContainer after, Duration time) => fakeAsync((async) {
+    unawaited(after.read(lostPhotoPickProvider));
+    async.elapse(time);
+  });
+
+  test('changes nothing when the camera was cancelled', () async {
     await closedBehindCamera(chat: harbour);
+    final after = run();
+
+    recoverFor(after, const Duration(minutes: 3));
+
+    check(askedPlugin).isGreaterThan(1);
+    check(after.read(activeConversationProvider)).isNull();
+    check(tray(after)).isEmpty();
+    check(PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick))
+        .isFalse();
+  });
+
+  test('is found by the next launch when Android closes the app again while '
+      'the plugin copies', () async {
+    await closedBehindCamera(chat: harbour);
+    final copying = run();
+    recoverFor(copying, const Duration(seconds: 90));
+    copying.dispose();
+    lost = [await photo(30)];
     final after = run();
 
     await after.read(lostPhotoPickProvider);
 
-    check(askedPlugin).isGreaterThan(1);
-    check(after.read(activeConversationProvider)).isNull();
+    check(after.read(activeConversationProvider)?.id).equals('harbour');
+    check(tray(after)).deepEquals(['shore.png']);
+  });
+
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  void lifecycle(AppLifecycleState state) =>
+      binding.handleAppLifecycleStateChanged(state);
+  final uses = <String, void Function()>{
+    'touches the screen': () =>
+        binding.pointerRouter.route(const PointerDownEvent()),
+    'presses a key': () => HardwareKeyboard.instance.handleKeyEvent(
+      const KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.keyA,
+        logicalKey: LogicalKeyboardKey.keyA,
+        timeStamp: Duration.zero,
+      ),
+    ),
+    'acts through a screen reader': () =>
+        binding.platformDispatcher.onSemanticsActionEvent!(
+          const SemanticsActionEvent(
+            type: SemanticsAction.tap,
+            viewId: 0,
+            nodeId: 0,
+          ),
+        ),
+    'leaves the app': () => lifecycle(AppLifecycleState.inactive),
+  };
+  for (final MapEntry(key: name, value: use) in uses.entries) {
+    test('opens no chat once the person $name', () async {
+      lifecycle(AppLifecycleState.inactive);
+      addTearDown(HardwareKeyboard.instance.clearState);
+      await closedBehindCamera(chat: harbour);
+      lost = [await photo(30)];
+      final after = run();
+      final back = after.read(lostPhotoPickProvider);
+      // Coming to the front is the start, not the person.
+      lifecycle(AppLifecycleState.resumed);
+
+      use();
+      await back;
+
+      check(after.read(activeConversationProvider)).isNull();
+      check(tray(after)).isEmpty();
+    });
+  }
+
+  test('opens its chat over a start that only comes to the front', () async {
+    lifecycle(AppLifecycleState.inactive);
+    await closedBehindCamera(chat: harbour);
+    lost = [await photo(30)];
+    final after = run();
+    final back = after.read(lostPhotoPickProvider);
+    lifecycle(AppLifecycleState.resumed);
+    await back;
+
+    check(tray(after)).deepEquals(['shore.png']);
+  });
+
+  test('still goes into its message box when that is the one shown', () async {
+    await closedBehindCamera();
+    lost = [await photo(30)];
+    final after = run();
+    final back = after.read(lostPhotoPickProvider);
+    uses['touches the screen']!();
+    await back;
+
+    check(tray(after)).deepEquals(['shore.png']);
+  });
+
+  test('is refused when the models are read again and it takes no pictures '
+      'any more', () async {
+    await closedBehindCamera(chat: harbour);
+    lost = [await photo(30)];
+    final load = Completer<Conversation>();
+    final after = run(chatLoad: load.future);
+    final back = after.read(lostPhotoPickProvider);
+    while (!after.read(isLoadingConversationProvider)) {
+      await pumpEventQueue();
+    }
+    (after.read(modelsProvider.notifier) as _Models).list(_blind);
+    load.complete(harbour);
+    await back;
+
+    check(after.read(activeConversationProvider)?.id).equals('harbour');
     check(tray(after)).isEmpty();
   });
 

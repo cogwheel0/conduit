@@ -8,8 +8,11 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesOpeningSessionIdProvider;
+    show hermesActiveConnectionIdProvider, hermesConnectionsProvider;
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -86,11 +89,8 @@ final _selection =
       ConversationSelectionState
     >(ConversationSelectionController.new);
 
-/// The recovery, made at launch as the app makes it.
-final _back = Provider<PhotoPickReturn?>((ref) {
-  final pick = PendingPhotoPick.take();
-  return pick == null ? null : PhotoPickReturn(ref, pick);
-});
+/// A provider's own ref, as the app's recovery has.
+final _ref = Provider<Ref>((ref) => ref);
 
 Conversation _chat(
   String id, [
@@ -160,6 +160,15 @@ void main() {
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         appDatabaseProvider.overrideWithValue(database),
         directLocalDatabaseProvider.overrideWithValue(database),
+        hermesActiveConnectionIdProvider.overrideWithValue('shed'),
+        hermesConnectionsProvider.overrideWithValue(const [
+          HermesConnectionProfile(
+            id: 'shed',
+            name: 'Shed',
+            documentTrustPrincipalId: 'wren',
+            baseUrl: 'https://hermes.example.com',
+          ),
+        ]),
         apiServiceProvider.overrideWithValue(null),
         activeConversationProvider.overrideWith(() => _Active(active)),
         selectedModelProvider.overrideWith(() => _Selected(selected)),
@@ -191,19 +200,15 @@ void main() {
     before.dispose();
   }
 
-  /// The recovery in [after], opening chats as the app does.
-  Future<bool> comeBack(ProviderContainer after) async {
-    final back = after.read(_back)!;
+  /// The recovery in [after], as the app runs it. Whether the message box is
+  /// the pick's in the end.
+  Future<bool> comeBack(ProviderContainer after, {LaunchHold? hold}) async {
+    final pick = PendingPhotoPick.left()!;
+    final ref = after.read(_ref);
     await after.read(activeServerProvider.future);
-    return back.show(
-      timeout: Duration.zero,
-      openChat: (chat, stillWanted) async {
-        final result = await after
-            .read(_selection.notifier)
-            .selectWhile(chat, stillWanted);
-        return result.disposition == ConversationSelectionDisposition.committed;
-      },
-    );
+    if (!await pick.accountReady(ref, timeout: Duration.zero)) return false;
+    await pick.show(ref, hold ?? LaunchHold(), after.read(_selection.notifier));
+    return pick.isShown(after.read);
   }
 
   String? shownChat(ProviderContainer container) =>
@@ -261,87 +266,48 @@ void main() {
     expect(after.read(selectedModelProvider)?.id, 'finch');
   });
 
-  /// What the person can do before the photo is back, and the chat that is
-  /// then on screen.
-  final actions =
-      <String, (FutureOr<void> Function(ProviderContainer), String?)>{
-        'starts a temporary chat': (
-          (after) =>
-              after.read(temporaryChatEnabledProvider.notifier).set(true),
+  /// Recovery held up at each of its waits: a new chat's model, a saved
+  /// chat's, and the saved chat itself.
+  final waits =
+      <
+        String,
+        (Conversation?, ProviderContainer Function(Completer<Conversation>))
+      >{
+        'a new chat\'s model loads': (
           null,
+          (gate) => run(selected: _finch, modelLoad: gate.future),
         ),
-        'starts a new chat in a folder': (
-          (after) => after.read(pendingFolderIdProvider.notifier).set('boats'),
-          null,
+        'a saved chat\'s model loads': (
+          _chat('harbour'),
+          (gate) => run(selected: _finch, modelLoad: gate.future),
         ),
-        'opens another chat': (
-          (after) => after.read(_selection.notifier).select(_chat('pier')),
-          'pier',
-        ),
-        'opens a chat of the same id from another store': (
-          (after) => after
-              .read(activeConversationProvider.notifier)
-              .set(_chat('harbour', ChatStorageKind.directLocal)),
-          'harbour',
-        ),
-        'opens another chat, then a new one': (
-          (after) async {
-            await after.read(_selection.notifier).select(_chat('pier'));
-            after.read(activeConversationProvider.notifier).set(null);
-          },
-          null,
-        ),
-        'opens a Hermes session': (
-          (after) => after
-              .read(hermesOpeningSessionIdProvider.notifier)
-              .set('session'),
-          null,
-        ),
-        'picks a model': (
-          (after) =>
-              after.read(isManualModelSelectionProvider.notifier).set(true),
-          null,
-        ),
-        'changes the account': (
-          (after) async {
-            after.read(_account.notifier).use('blue');
-            await after.read(activeServerProvider.future);
-            after
-                .read(openWebUiCertifiedDatabaseServerProvider.notifier)
-                .set('blue');
-          },
-          null,
+        'the saved chat loads': (
+          _chat('harbour'),
+          (gate) => run(selected: _finch, chatLoad: gate.future),
         ),
       };
-  for (final MapEntry(key: name, value: (act, chat)) in actions.entries) {
-    test('recovery stops when the person $name while it waits', () async {
-      // For the models of a new chat, for those of a saved one, and for the
-      // saved chat itself.
-      for (final (picked, waitsForChat) in [
-        (null, false),
-        (_chat('harbour'), false),
-        (_chat('harbour'), true),
-      ]) {
-        await closedBehindPicker(run(active: picked));
-        final load = Completer<Conversation>();
-        final after = run(
-          selected: _finch,
-          chatLoad: waitsForChat ? load.future : null,
-          modelLoad: waitsForChat ? null : load.future,
-        );
-        final back = comeBack(after);
-        await pumpEventQueue();
-        await act(after);
-        load.complete(_chat('harbour'));
+  for (final MapEntry(key: name, value: (picked, launch)) in waits.entries) {
+    test('nothing changes once the hold ends while $name', () async {
+      await closedBehindPicker(run(active: picked));
+      final gate = Completer<Conversation>();
+      final after = launch(gate);
+      final hold = LaunchHold();
+      final back = comeBack(after, hold: hold);
+      await pumpEventQueue();
 
-        expect(await back, isFalse);
-        expect(shownChat(after), chat);
-        expect(after.read(selectedModelProvider)?.id, 'finch');
-      }
+      hold.end();
+      // Loading ends with the hold, not with the load.
+      expect(after.read(isLoadingConversationProvider), isFalse);
+      gate.complete(_chat('harbour'));
+
+      expect(await back, isFalse);
+      expect(shownChat(after), isNull);
+      expect(after.read(selectedModelProvider)?.id, 'finch');
+      expect(after.read(isManualModelSelectionProvider), isFalse);
     });
   }
 
-  test('recovery leaves a chat the person is still opening', () async {
+  test('a chat being opened as the app starts is left to open', () async {
     await closedBehindPicker(run(active: _chat('harbour')));
     final models = Completer<void>();
     final after = run(modelLoad: models.future);
@@ -351,24 +317,31 @@ void main() {
     models.complete();
 
     expect(await back, isFalse);
-    expect(
-      (await opening).disposition,
-      ConversationSelectionDisposition.committed,
-    );
+    await opening;
     expect(shownChat(after), 'pier');
+  });
+
+  test('a new Hermes chat comes back over another startup model', () async {
+    final hermes = hermesSyntheticModel(name: 'Shed');
+    await closedBehindPicker(run(selected: hermes));
+    final after = run(selected: _finch, models: [_finch, hermes]);
+
+    expect(await comeBack(after), isTrue);
+    expect(after.read(selectedModelProvider)?.id, hermes.id);
   });
 
   test('an account still loading after the restart is waited for', () async {
     await closedBehindPicker(run());
     final after = run();
-    final back = after.read(_back)!;
+    final pick = PendingPhotoPick.left()!;
 
     // Its server is not read yet, so the account is not known at first.
     fakeAsync((async) {
-      bool? shown;
-      back.show(openChat: (_, _) async => false).then((value) => shown = value);
+      bool? ready;
+      pick.accountReady(after.read(_ref)).then((value) => ready = value);
+      expect(ready, isNull);
       async.elapse(const Duration(seconds: 1));
-      expect(shown, isTrue);
+      expect(ready, isTrue);
     });
   });
 
@@ -388,7 +361,7 @@ void main() {
   test('a temporary chat remembers nothing', () async {
     await closedBehindPicker(run(temporary: true));
 
-    expect(PendingPhotoPick.take(), isNull);
+    expect(PendingPhotoPick.left(), isNull);
   });
 
   test('a picker that ends late leaves the next one\'s record', () async {
@@ -415,20 +388,18 @@ void main() {
     );
   });
 
-  test('what was remembered is read once, and not after a day', () async {
+  test('what was remembered stays until forgotten, for a day', () async {
     final opened = DateTime.utc(2026, 3, 4, 12);
-    PendingPhotoPick? taken(Duration later) =>
-        withClock(Clock.fixed(opened.add(later)), PendingPhotoPick.take);
-    Future<void> open() => withClock(
+    PendingPhotoPick? left(Duration later) =>
+        withClock(Clock.fixed(opened.add(later)), PendingPhotoPick.left);
+    await withClock(
       Clock.fixed(opened),
       () => closedBehindPicker(run(active: _chat('harbour'))),
     );
 
-    await open();
-    expect(taken(const Duration(hours: 23))?.chatId, 'harbour');
-    expect(taken(const Duration(hours: 23)), isNull);
-    await open();
-    expect(taken(const Duration(hours: 25)), isNull);
+    expect(left(const Duration(hours: 1))?.chatId, 'harbour');
+    expect(left(const Duration(hours: 23))?.chatId, 'harbour');
+    expect(left(const Duration(hours: 25)), isNull);
     expect(
       PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick),
       isFalse,
