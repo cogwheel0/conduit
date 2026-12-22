@@ -89,6 +89,39 @@ class MentionTextEditingController extends TextEditingController
         });
 
   @override
+  bool restoreDraftAbove(String snapshot) {
+    final held = snapshotDraft();
+    if (snapshot.isEmpty || snapshot == held) return true;
+    if (held.isEmpty) return restoreDraft(snapshot);
+    final Object? above;
+    try {
+      above = jsonDecode(snapshot);
+    } on FormatException {
+      return false;
+    }
+    if (above is! Map || above['v'] != 1 || above['text'] is! String) {
+      return false;
+    }
+    final below = jsonDecode(held) as Map;
+    final head = '${above['text']}\n\n';
+    return restoreDraft(
+      jsonEncode({
+        'v': 1,
+        'text': '$head${below['text']}',
+        'mentions': [
+          if (above['mentions'] case final List<dynamic> mentions) ...mentions,
+          for (final mention in below['mentions'] as List)
+            {
+              ...mention as Map,
+              'start': (mention['start'] as int) + head.length,
+              'end': (mention['end'] as int) + head.length,
+            },
+        ],
+      }),
+    );
+  }
+
+  @override
   bool restoreDraft(String snapshot) {
     if (snapshot.isEmpty) {
       clearMentions();

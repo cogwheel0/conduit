@@ -416,6 +416,78 @@ void main() {
     expect(controller.text, 'Saved input');
   });
 
+  test('typing over a draft that could not be read keeps both once it can be, '
+      'and says so once more, not on every keystroke', () async {
+    store.values['birch'] = snapshot('Saved input');
+    store.failRead = true;
+    await binding.bind(context('birch'));
+    expect(failures, hasLength(1));
+
+    for (final text in ['N', 'New', 'New words']) {
+      controller.text = text;
+      await tick();
+    }
+    expect(store.values['birch'], snapshot('Saved input'));
+    expect(failures, hasLength(2));
+    // Again after the app was left, and still nothing is written over it.
+    await binding.flush();
+    controller.text = 'New words here';
+    await tick();
+    expect(failures, hasLength(3));
+    expect(store.values['birch'], snapshot('Saved input'));
+
+    store.failRead = false;
+    failures.last.retry();
+    await tick();
+    expect(controller.text, 'Saved input\n\nNew words here');
+    expect(store.values['birch'], controller.snapshotDraft());
+    expect(binding.readFailed, isFalse);
+  });
+
+  test('words typed over an unread draft wait for it through another chat, a '
+      'temporary one and a prefill', () async {
+    store.values['birch'] = snapshot('Saved input');
+    store.failRead = true;
+    await binding.bind(context('birch'));
+    controller.text = 'New words';
+    await tick();
+    await binding.bind(context('birch', temporary: true));
+    expect(store.values['birch'], snapshot('Saved input'));
+    await binding.bind(context('birch'));
+    await binding.bind(context('cedar'));
+    expect(controller.text, isEmpty);
+    expect(store.values['birch'], snapshot('Saved input'));
+
+    await binding.bind(context('birch'));
+    expect(controller.text, 'New words');
+    await binding.applyPrefill(context('birch'), 'A prompt');
+    expect(store.values['birch'], snapshot('Saved input'));
+
+    store.failRead = false;
+    await binding.bind(context('birch'), reload: true);
+    await tick();
+    expect(controller.text, 'Saved input\n\nA prompt');
+    expect(store.values['birch'], controller.snapshotDraft());
+  });
+
+  test('a draft put above typed words keeps both their mentions', () {
+    controller
+      ..text = 'Ask @Finch'
+      ..addMention(4, 10, id: 'finch', label: 'Finch');
+    final saved = controller.snapshotDraft();
+    controller
+      ..clearMentions()
+      ..text = 'Or @Wren'
+      ..addMention(3, 8, id: 'wren', label: 'Wren');
+
+    expect(controller.restoreDraftAbove(saved), isTrue);
+    expect(controller.text, 'Ask @Finch\n\nOr @Wren');
+    expect(
+      controller.toWireFormat(),
+      'Ask <@M:finch|Finch>\n\nOr <@M:wren|Wren>',
+    );
+  });
+
   test(
     'write retry saves the latest edit and does not expose the error',
     () async {

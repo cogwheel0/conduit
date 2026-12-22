@@ -1,6 +1,5 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/database/database_provider.dart';
@@ -93,8 +92,9 @@ ComposerDraftContext resolveComposerDraftContext(
 }) {
   // Two LibreChat accounts share the rest of the owner: without its own id,
   // one's unsent text would stay in the other's composer.
-  final account =
-      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+  final libreChat =
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  final account = libreChat
       ? read(activeLibreChatAccountProvider)?.id ?? 'local'
       : read(activeServerProvider).value?.id ?? 'local';
   final userId = read(currentUserProvider2)?.id ?? '';
@@ -146,7 +146,9 @@ ComposerDraftContext resolveComposerDraftContext(
       } else if (active.userId == null || active.userId == userId) {
         database = read(appDatabaseProvider);
       }
-    } else if (selected != null && isLibreChatModel(selected)) {
+    } else if (libreChat && !hermes) {
+      // The account's, whatever model is picked, or none yet (offline after
+      // a restart, none may be listed).
       database = read(libreChatDatabaseProvider);
     } else {
       database = read(appDatabaseProvider);
