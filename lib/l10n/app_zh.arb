@@ -5140,6 +5140,7 @@
   "pushAutoUpdateTitle": "自动更新服务器插件",
   "pushAutoUpdateDescription": "在你管理的服务器上，Conduit 会让其推送函数和插件保持为此应用附带的版本。",
   "pushPluginUpdatedTo": "已更新到版本 {version}",
+  "pushPluginTakesEffectOnRestart": "版本 {version} 已安装。将在 Hermes 下次重启后生效。",
   "pushPluginUpdateFailed": "更新到版本 {version} 未完成。推送仍在使用版本 {installed} 正常工作。",
   "pushExplainPluginsDisabled": "此 Open WebUI 服务器关闭了函数功能，因此 Conduit Push 无法运行。管理员可以开启它。",
   "pushExplainServerTooOld": "此服务器版本太旧，无法使用推送通知。请更新后再使用。",

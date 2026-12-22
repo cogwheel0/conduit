@@ -4912,6 +4912,7 @@
   "pushAutoUpdateTitle": "서버 플러그인 자동 업데이트",
   "pushAutoUpdateDescription": "관리하는 서버에서 Conduit는 푸시 함수와 플러그인을 이 앱에 포함된 버전으로 유지합니다.",
   "pushPluginUpdatedTo": "버전 {version}(으)로 업데이트됨",
+  "pushPluginTakesEffectOnRestart": "버전 {version}이(가) 설치되었습니다. 다음에 Hermes가 다시 시작되면 적용됩니다.",
   "pushPluginUpdateFailed": "버전 {version}(으)로의 업데이트가 완료되지 않았습니다. 푸시는 버전 {installed}에서 계속 작동합니다.",
   "pushExplainPluginsDisabled": "이 Open WebUI 서버는 함수가 꺼진 상태로 실행되어 Conduit Push를 실행할 수 없습니다. 관리자가 켤 수 있습니다.",
   "pushExplainServerTooOld": "이 서버는 푸시 알림을 쓰기에 너무 오래되었습니다. 사용하려면 업데이트하세요.",

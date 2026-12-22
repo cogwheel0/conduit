@@ -94,6 +94,15 @@ Each admin can turn this off in Conduit's push settings (**Update Server
 Plugins Automatically**, shown before push is turned on too); Conduit then
 offers the update instead.
 
+The same switch covers the `conduit` plugin of a Hermes you reach through its
+dashboard, on the default profile. Conduit has Hermes reinstall the plugin from
+GitHub at the version this app pins, keeping its subscriptions, and **never
+restarts Hermes**. The dashboard keeps the version it had loaded until you
+restart Hermes yourself; until then the connection's push page says which
+version is waiting, and push keeps working. The install uses Hermes's force
+option, which accepts a "caution" result of its security scan; a "dangerous"
+result is never installed.
+
 ### By hand
 
 1. In Open WebUI, go to **Admin Panel → Functions**.

@@ -633,6 +633,53 @@ void main() {
       ).isNull();
     });
 
+    test('says a version on Hermes disk waits for a restart, from the two '
+        'versions alone', () {
+      List<String> lines(
+        String running,
+        String? onDisk, {
+        PushPluginUpdateState? updates,
+      }) => [
+        for (final row in _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushHermesApiTarget,
+              status: PushStatus.on,
+              pluginVersion: running,
+              installedPluginVersion: onDisk,
+              bundledVersion: '1.2.0',
+            ),
+            title: 'x',
+            pushEnabled: true,
+            updates: updates,
+          ),
+        ))
+          if (row.id.startsWith('push-target-plugin-update:')) row.title,
+      ];
+      final updated = PushPluginUpdateState(
+        automatic: true,
+        updatedTo: {pushHermesApiTarget.scope: '1.2.0'},
+      );
+      const waiting =
+          'Version 1.2.0 is installed. It takes effect the next time Hermes '
+          'restarts.';
+      // In the app run that installed it; after a relaunch or on another
+      // phone; and with automatic updates off.
+      for (final updates in [
+        updated,
+        const PushPluginUpdateState(automatic: true),
+        const PushPluginUpdateState(automatic: false),
+      ]) {
+        check(lines('1.1.2', '1.2.0', updates: updates)).deepEquals([waiting]);
+      }
+      // Hermes restarted: it runs the version on its disk.
+      check(lines('1.2.0', null, updates: updated))
+          .deepEquals(['Updated to version 1.2.0']);
+      check(lines('1.2.0', null)).isEmpty();
+      check(lines('1.1.2', '1.1.2')).isEmpty();
+    });
+
     testWidgets('a page whose target is gone closes', (tester) async {
       final rig = await _pump(tester, pushStateWith([_owui(PushStatus.on)]));
       final pageId = pushTargetPageId(_owuiScope);
@@ -762,7 +809,10 @@ void main() {
 
   test('the automatic update switch shows before push is on, so it can be '
       'turned off first', () {
-    for (final push in [null, pushStateWith([_owui(PushStatus.on)])]) {
+    for (final push in [
+      null,
+      pushStateWith([_owui(PushStatus.on)]),
+    ]) {
       final rows = [
         for (final section in buildNativePushSections(
           _l10n,

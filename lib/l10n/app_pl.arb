@@ -9778,6 +9778,16 @@
       }
     }
   },
+  "pushPluginTakesEffectOnRestart": "Wersja {version} jest zainstalowana. Zacznie działać po następnym ponownym uruchomieniu Hermesa.",
+  "@pushPluginTakesEffectOnRestart": {
+    "description": "Line on a Hermes connection's push page while a newer version of the Conduit plugin is on the server's disk than the one Hermes has loaded. Conduit installs the plugin but never restarts Hermes. {version} is the installed version.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.2.0"
+      }
+    }
+  },
   "pushPluginUpdateFailed": "Aktualizacja do wersji {version} nie została ukończona. Push nadal działa w wersji {installed}.",
   "@pushPluginUpdateFailed": {
     "description": "Line on an account's push page when an automatic update of the server's push function or plugin failed, shown above the existing Update button where there is one. {version} is the version Conduit tried to install; {installed} is the one still running.",

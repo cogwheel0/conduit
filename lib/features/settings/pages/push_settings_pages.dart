@@ -9,6 +9,8 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
     show kConduitHermesPluginPinned;
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
     show kConduitPushFunctionId;
+import 'package:conduit_core/features/push/services/push_backend.dart'
+    show pushPluginOlder;
 import 'package:conduit_core/features/push/services/push_events.dart'
     show HermesWaitingUpdate, pushHermesWaitingUpdate;
 import 'package:conduit_core/ports/push_platform_port.dart';
@@ -248,29 +250,34 @@ NativeSheetSectionConfig? _diagnosticsSection(
   );
 }
 
-/// What Conduit's own update of [target]'s server plugin did: updated in
-/// this app run, or one that didn't finish while the installed one is still
-/// older. Nothing while automatic updates are off.
+/// How [target]'s server plugin stands: an update of Conduit's that didn't
+/// finish while the installed one is still older; a version on Hermes's disk
+/// it has not loaded yet, whoever installed it; or one Conduit updated in
+/// this app run. What Conduit's own updates did only while they are on.
 NativeSheetSectionConfig? _pluginUpdateSection(
   AppLocalizations l10n,
   PushTargetState target,
   PushPluginUpdateState? updates,
 ) {
-  if (updates == null || !updates.automatic) return null;
   final scope = target.scope;
+  final running = target.pluginVersion;
+  final onDisk = target.installedPluginVersion;
+  final own = updates != null && updates.automatic ? updates : null;
   final String line;
-  if (updates.updatedTo[scope] case final version?) {
-    line = l10n.pushPluginUpdatedTo(version);
-  } else if (updates.failures[scope] case final failure?
+  if (own?.failures[scope] case final failure?
       // It says push keeps working: only while it does.
       when (target.status == PushStatus.on ||
               target.status == PushStatus.updateAvailable) &&
           (target.bundledVersion ?? failure.version) == failure.version &&
-          target.pluginVersion != failure.version) {
+          (onDisk ?? running) != failure.version) {
     line = l10n.pushPluginUpdateFailed(
       failure.version,
-      target.pluginVersion ?? failure.installed ?? '?',
+      running ?? failure.installed ?? '?',
     );
+  } else if (onDisk != null && pushPluginOlder(running, onDisk)) {
+    line = l10n.pushPluginTakesEffectOnRestart(onDisk);
+  } else if (own?.updatedTo[scope] case final version?) {
+    line = l10n.pushPluginUpdatedTo(version);
   } else {
     return null;
   }
@@ -493,6 +500,12 @@ class PushSettingsPages extends SettingsPageModule {
     }
     _follow(detailId);
     await _apply(l10n, detailId);
+    // Its versions are drawn as they arrive.
+    if (pushTargetScopeOf(detailId) case final scope?) {
+      _fireAndForget(
+        _ref.read(pushCoordinatorProvider.notifier).readPluginVersions(scope),
+      );
+    }
   }
 
   @override

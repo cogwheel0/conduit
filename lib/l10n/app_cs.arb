@@ -7274,6 +7274,7 @@
   "pushAutoUpdateTitle": "Automaticky aktualizovat serverové pluginy",
   "pushAutoUpdateDescription": "Na serverech, které spravujete, udržuje Conduit svou push funkci a plugin ve verzích dodaných s touto aplikací.",
   "pushPluginUpdatedTo": "Aktualizováno na verzi {version}",
+  "pushPluginTakesEffectOnRestart": "Verze {version} je nainstalovaná. Začne platit při příštím restartu Hermesu.",
   "pushPluginUpdateFailed": "Aktualizace na verzi {version} se nedokončila. Push dál funguje s verzí {installed}.",
   "pushExplainPluginsDisabled": "Tento server Open WebUI běží s vypnutými funkcemi, takže na něm Conduit Push nemůže běžet. Správce je může zapnout.",
   "pushExplainServerTooOld": "Tento server je pro push oznámení příliš starý. Aktualizujte ho, abyste je mohli používat.",

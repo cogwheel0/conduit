@@ -5140,6 +5140,7 @@
   "pushAutoUpdateTitle": "自動更新伺服器外掛",
   "pushAutoUpdateDescription": "在你管理的伺服器上，Conduit 會讓其推播函式和外掛保持為此 App 附帶的版本。",
   "pushPluginUpdatedTo": "已更新至版本 {version}",
+  "pushPluginTakesEffectOnRestart": "版本 {version} 已安裝。將在 Hermes 下次重新啟動後生效。",
   "pushPluginUpdateFailed": "更新至版本 {version} 未完成。推播仍以版本 {installed} 正常運作。",
   "pushExplainPluginsDisabled": "此 Open WebUI 伺服器關閉了函式功能，因此 Conduit Push 無法執行。管理員可以開啟它。",
   "pushExplainServerTooOld": "此伺服器版本太舊，無法使用推播通知。請更新後再使用。",

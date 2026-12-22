@@ -5140,6 +5140,7 @@
   "pushAutoUpdateTitle": "Aggiorna automaticamente i plugin del server",
   "pushAutoUpdateDescription": "Sui server che amministri, Conduit mantiene la sua funzione e il suo plugin push alle versioni incluse in questa app.",
   "pushPluginUpdatedTo": "Aggiornato alla versione {version}",
+  "pushPluginTakesEffectOnRestart": "La versione {version} è installata. Avrà effetto al prossimo riavvio di Hermes.",
   "pushPluginUpdateFailed": "L'aggiornamento alla versione {version} non è stato completato. Il push continua a funzionare con la versione {installed}.",
   "pushExplainPluginsDisabled": "Questo server Open WebUI ha le funzioni disattivate, quindi Conduit Push non può funzionare. Un admin può attivarle.",
   "pushExplainServerTooOld": "Questo server è troppo vecchio per le notifiche push. Aggiornalo per usarle.",
