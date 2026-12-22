@@ -81,8 +81,8 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool aborted;
 
   /// Following gave up after [LibreChatTurnRunner.maxReconnects] dropped
-  /// connections: the server may still be writing the reply, so nothing
-  /// says it finished.
+  /// connections, and the server did not say it is still writing the reply:
+  /// nothing says the reply finished either.
   final bool lostTrack;
 }
 
@@ -100,9 +100,11 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
 ///
 /// A generation runs on the server whether or not anyone listens, so a
 /// subscription that drops is picked up again with `resume`, which starts
-/// from the server's snapshot. When following fails for good, the turn
-/// ends as [LibreChatTurnFinished] without a frame: the server still saves
-/// the reply, so fetching the conversation recovers it.
+/// from the server's snapshot. Once [maxReconnects] tries in a row brought
+/// nothing new, the server is asked before each further one whether it still
+/// writes the reply. When it does not, or cannot say, the turn ends as
+/// [LibreChatTurnFinished] without a frame: the server still saves the
+/// reply, so fetching the conversation recovers it.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -237,16 +239,47 @@ final class LibreChatTurnRunner {
       if (_cancelled) return;
       // The subscription ended without a final frame: the connection
       // dropped, or the server closed a paused stream. Pick it up again.
-      failures++;
-      if (failures > maxReconnects) {
-        yield LibreChatTurnFinished(
-          conversationId: conversationId,
-          lostTrack: true,
+      if (failures < maxReconnects) {
+        failures++;
+      } else {
+        // A long think or tool call sends nothing, and a proxy that drops
+        // quiet connections can use up every try while the reply goes on.
+        final running = await _stillRunning(
+          conversationId,
+          generationCreatedAt,
         );
-        return;
+        if (_cancelled) return;
+        if (!running) {
+          yield LibreChatTurnFinished(
+            conversationId: conversationId,
+            lostTrack: true,
+          );
+          return;
+        }
       }
       await _sleep(Duration(milliseconds: 500 * (1 << (failures - 1))));
       resumeNext = true;
+    }
+  }
+
+  /// Whether the server says it still runs the generation followed in
+  /// [conversationId]; false when it cannot say.
+  Future<bool> _stillRunning(String conversationId, int? createdAt) async {
+    try {
+      final status = await _streams.status(
+        conversationId,
+        cancelToken: _cancelToken,
+      );
+      final running = status['createdAt'];
+      return status['active'] == true &&
+          (createdAt == null || running is! int || running == createdAt);
+    } on LibreChatApiException catch (error) {
+      DebugLogger.warning(
+        'status-failed',
+        scope: 'librechat/turn',
+        data: {'status': error.statusCode},
+      );
+      return false;
     }
   }
 

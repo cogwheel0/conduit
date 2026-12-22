@@ -13,6 +13,7 @@ import 'package:conduit_core/features/librechat/services/librechat_stream_client
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:test/test.dart';
 
 String _fixture(String name) => File(
@@ -227,6 +228,7 @@ void main() {
       clientRequestId: 'turn-1',
     );
     late FakeLibreChatServer fake;
+    late LibreChatStreamClient streams;
     late LibreChatTurnRunner runner;
     final sleeps = <Duration>[];
 
@@ -248,8 +250,9 @@ void main() {
         ),
       );
       addTearDown(client.close);
+      streams = LibreChatStreamClient(client);
       runner = LibreChatTurnRunner(
-        LibreChatStreamClient(client),
+        streams,
         maxReconnects: 2,
         sleep: (delay) async => sleeps.add(delay),
       );
@@ -319,6 +322,92 @@ void main() {
       check(updates.last).isA<LibreChatTurnFinished>()
         ..has((it) => it.frame, 'frame').isNull()
         ..has((it) => it.lostTrack, 'lostTrack').isTrue();
+    });
+
+    /// Answers the status route with [answers] in turn, and hands back how
+    /// often it was asked.
+    int Function() statusAnswers(List<FakeLibreChatResponse> answers) {
+      var asked = 0;
+      fake.on(
+        'GET',
+        '/api/agents/chat/status/c1',
+        (request, match) => answers[asked++],
+      );
+      return () => asked;
+    }
+
+    FakeLibreChatResponse status({required bool active, int createdAt = 7}) =>
+        FakeLibreChatResponse.json({
+          'active': active,
+          if (active) 'createdAt': createdAt,
+        });
+
+    test('a reply the server still writes is picked up again after the tries '
+        'ran out', () async {
+      var subscriptions = 0;
+      fake.on(
+        'GET',
+        '/api/agents/chat/stream/c1',
+        (request, match) => _sse(
+          ++subscriptions < 5 ? '' : _fixture('resume_mid_text.sse'),
+        ),
+      );
+      final asked = statusAnswers([status(active: true), status(active: true)]);
+      final updates = await runner.run(request).toList();
+      check(subscriptions).equals(5);
+      check(asked()).equals(2);
+      // Never sooner than the longest wait between tries.
+      check(sleeps.map((wait) => wait.inMilliseconds))
+          .deepEquals([500, 1000, 1000, 1000]);
+      check(updates.whereType<LibreChatTurnFinished>().single)
+        ..has((it) => it.frame, 'frame').isNotNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+    });
+
+    for (final (name, answer) in [
+      ('says the reply is over', status(active: false)),
+      ('runs a newer reply', status(active: true, createdAt: 8)),
+      (
+        'cannot say',
+        FakeLibreChatResponse.json({'code': 'SERVER_NOT_READY'}, statusCode: 503),
+      ),
+    ]) {
+      test('a reply given up on ends once the server $name', () async {
+        fake.on(
+          'GET',
+          '/api/agents/chat/stream/c1',
+          (request, match) => _sse(''),
+        );
+        final asked = statusAnswers([status(active: true), answer]);
+        final updates = await runner.run(request).toList();
+        check(asked()).equals(2);
+        check(updates.last).isA<LibreChatTurnFinished>().has(
+          (it) => it.lostTrack,
+          'lostTrack',
+        ).isTrue();
+      });
+    }
+
+    test('a cancelled runner stops while it waits on a running reply',
+        () async {
+      fake.on(
+        'GET',
+        '/api/agents/chat/stream/c1',
+        (request, match) => _sse(''),
+      );
+      final asked = statusAnswers([status(active: true)]);
+      final cancel = CancelToken();
+      final stopping = LibreChatTurnRunner(
+        streams,
+        maxReconnects: 2,
+        sleep: (_) async {
+          if (asked() == 1) cancel.cancel('stopped');
+        },
+        cancelToken: cancel,
+      );
+      final updates = await stopping.run(request).toList();
+      check(asked()).equals(1);
+      check(updates.whereType<LibreChatTurnFinished>()).isEmpty();
     });
 
     test('a refusal to follow the turn fails it at once', () async {
