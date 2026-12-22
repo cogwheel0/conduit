@@ -181,17 +181,6 @@ class _CitationInputs {
   int get hashCode => messages.length.hashCode;
 }
 
-bool _messagesAreStreaming(List<ChatMessage> messages) {
-  // The answers of one multi-model turn sit side by side at the end of the
-  // list, so the chat is streaming while ANY of them is, not just the last.
-  for (var index = messages.length - 1; index >= 0; index -= 1) {
-    final message = messages[index];
-    if (message.role != 'assistant') return false;
-    if (message.isStreaming) return true;
-  }
-  return false;
-}
-
 /// The outbox of every chat with an answer still to be asked for. All are
 /// followed, so that what waits is known as a chat opens, and as a new one gets
 /// its ids.
@@ -211,11 +200,8 @@ Map<String, AnswerState>? _readAnswerStates(Ref ref) {
       (chat) => conversationUsesOpenWebUiStorage(chat) ? chat?.id : null,
     ),
   );
-  if (chatId == null ||
-      ref.watch(appDatabaseProvider) == null ||
-      queues.hasError) {
-    return const {};
-  }
+  if (chatId == null || ref.watch(appDatabaseProvider) == null) return const {};
+  if (queues.hasError) return const {};
   if (queues.isLoading) return null;
   final ops = queues.value ?? const [];
   if (ops.isEmpty) return const {};
@@ -223,20 +209,39 @@ Map<String, AnswerState>? _readAnswerStates(Ref ref) {
   return answerStates(ops, isOnline: isOnline)[chatId] ?? const {};
 }
 
-/// [_readAnswerStates] as they are now, none while the outbox is unread.
+/// [_readAnswerStates] as they are now, none while the outbox is unread. A
+/// read starts no watch of its own: one nobody listens to is paused, and keeps
+/// its database from closing.
 Map<String, AnswerState> _outboxAnswers(dynamic ref) =>
-    ref.read(openChatAnswersProvider) as Map<String, AnswerState>? ??
-    const {};
+    ref.exists(openChatAnswersProvider) as bool &&
+        conversationUsesOpenWebUiStorage(
+          ref.read(activeConversationProvider) as Conversation?,
+        )
+    ? ref.read(openChatAnswersProvider) as Map<String, AnswerState>? ?? const {}
+    : const {};
 
 /// [answerStates] of the open chat; null while the outbox is unread.
 final openChatAnswersProvider = Provider<Map<String, AnswerState>?>(
   _readAnswerStates,
 );
 
-/// The answers of [messages] being written, newest first. Of the answers that
-/// end the list, those still streaming, less the ones [states] says wait to be
-/// sent; of an earlier one, which a message sent behind it follows, the
-/// request in the outbox says.
+/// [openChatAnswersProvider] while an Open WebUI chat is open; with none, the
+/// outbox is not read for it.
+final _shownChatAnswersProvider = Provider<Map<String, AnswerState>?>(
+  _shownChatAnswers,
+);
+
+Map<String, AnswerState>? _shownChatAnswers(Ref ref) =>
+    ref.watch(
+      activeConversationProvider.select(conversationUsesOpenWebUiStorage),
+    )
+    ? ref.watch(openChatAnswersProvider)
+    : const {};
+
+/// The answers of the open chat's [messages] being written, newest first. Of
+/// the answers that end the list, those still streaming, less the ones
+/// [states] says wait to be sent; an earlier one, which a message sent behind
+/// it follows, only while its request in the outbox is out.
 Iterable<ChatMessage> answersBeingWritten(
   List<ChatMessage> messages,
   Map<String, AnswerState> states,
@@ -252,6 +257,18 @@ Iterable<ChatMessage> answersBeingWritten(
     }
   }
 }
+
+/// Whether answer [message], as a stored or server copy gives it, is being
+/// written, with its request in the outbox at [state]. The request goes before
+/// what the copy says: one that waits has a placeholder that streams, and one
+/// being written need not say so.
+bool answerRuns(ChatMessage message, AnswerState? state) => switch (state) {
+  AnswerState.waiting => false,
+  AnswerState.written =>
+    _ChatMessagesDoneRecovery._serverReportsRunning(message) ||
+        !answerLanded(message),
+  null => message.isStreaming,
+};
 
 /// The answers of [messages] side by side with answer [id], itself among them;
 /// without one, those that end the list. Last first.
@@ -272,70 +289,67 @@ Set<String> _waitingAnswers(Map<String, AnswerState> states) => {
     if (value == AnswerState.waiting) key,
 };
 
-Set<String>? _readWaitingAnswers(Ref ref) {
-  final states = _readAnswerStates(ref);
-  return states == null ? null : _waitingAnswers(states);
-}
-
 /// Whether a reply is being written in the open chat, as its "Responding"
-/// label says: [isChatStreamingProvider], less the answers that show as
-/// queued, which write nothing until their request goes. The message queue, the
-/// account guards and the outbox runner read [isChatStreamingProvider], where
-/// such an answer still counts.
+/// label says: [isChatStreamingProvider], and nothing until the outbox was
+/// read, which can say of an answer that it only waits.
 final isChatRespondingProvider = Provider<bool>(_isChatResponding);
 
-bool _isChatResponding(Ref ref) {
-  final waiting = _readWaitingAnswers(ref);
-  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
+bool _isChatResponding(Ref ref) =>
+    ref.watch(openChatAnswersProvider) != null &&
+    ref.watch(isChatStreamingProvider);
+
+/// Whether a reply is being written in the open chat ([answersBeingWritten]).
+/// An answer whose request waits in the outbox is not: a message sent then
+/// goes out behind it. What must not touch a chat with any answer still to
+/// come reads [isChatAnswerOwedProvider]. Until the outbox is read, an answer
+/// that ends the chat unfinished counts.
+///
+/// Rebuilds only as that changes, not on every update of the messages.
+final isChatStreamingProvider = Provider<bool>(_isChatStreaming);
+
+bool _isChatStreaming(Ref ref) {
+  // The outbox is read only where it can say something: not with nothing
+  // unfinished, nor of an answer no request there is for.
+  final (streams, asked) = ref.watch(
+    chatMessagesProvider.select((messages) {
+      final newest = messages.reversed
+          .where((message) => message.isStreaming)
+          .firstOrNull;
+      return (
+        newest != null,
+        newest != null && chatReplyGoesToOpenWebUi(newest),
+      );
+    }),
+  );
+  if (!asked) return streams;
+  final states = ref.watch(openChatAnswersProvider) ?? const {};
   return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _answersStreamingBesides(messages, waiting),
+      (messages) => answersBeingWritten(messages, states).isNotEmpty,
     ),
   );
 }
 
-/// [_messagesAreStreaming], leaving out the answers [skipped].
-bool _answersStreamingBesides(List<ChatMessage> messages, Set<String> skipped) {
-  for (var index = messages.length - 1; index >= 0; index -= 1) {
-    final message = messages[index];
-    if (message.role != 'assistant') return false;
-    if (message.isStreaming && !skipped.contains(message.id)) return true;
-  }
-  return false;
-}
+/// Whether the open chat still has an answer to come: one being written, or
+/// one that waits to be sent. Its earlier messages are not to be changed.
+final isChatAnswerOwedProvider = Provider<bool>(_isChatAnswerOwed);
 
-/// Whether chat is currently streaming a response.
-/// Used by router to avoid showing connection issues during active streaming.
-/// Uses select() to only rebuild when the streaming state actually changes,
-/// not on every content update to the message list.
-final isChatStreamingProvider = Provider<bool>(_isChatStreaming);
+bool _isChatAnswerOwed(Ref ref) =>
+    ref.watch(isChatStreamingProvider) ||
+    (ref.watch(openChatAnswersProvider)?.containsValue(AnswerState.waiting) ??
+        false);
 
-bool _isChatStreaming(Ref ref) {
-  return ref.watch(chatMessagesProvider.select(_messagesAreStreaming));
-}
-
-/// Whether the newest reply being written at the end of [messages], the one
-/// Stop stops, is [userId]'s, in a chat [ownerId] owns. The answers [waiting]
-/// to go out are not being written.
+/// Whether the newest reply being written in [messages], the one Stop stops, is
+/// [userId]'s, in a chat [ownerId] owns ([answersBeingWritten]).
 bool _ownAnswerIsStreaming(
   List<ChatMessage> messages,
   String? userId,
   String? ownerId,
-  Set<String> waiting,
+  Map<String, AnswerState> states,
 ) {
-  var anyWaits = false;
-  for (var index = messages.length - 1; index >= 0; index -= 1) {
-    final message = messages[index];
-    if (message.role != 'assistant') break;
-    if (!message.isStreaming) continue;
-    if (waiting.contains(message.id)) {
-      anyWaits = true;
-      continue;
-    }
-    return message.isWrittenBy(userId) ||
-        _runsAnswerOf(message, userId, ownerId);
-  }
-  return !anyWaits;
+  final newest = answersBeingWritten(messages, states).firstOrNull;
+  return newest != null &&
+      (newest.isWrittenBy(userId) || _runsAnswerOf(newest, userId, ownerId));
 }
 
 /// Whether another of [message]'s comparison answers still running is
@@ -355,21 +369,23 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   return false;
 }
 
-/// Of a stored chat open nowhere: whether a reply runs at the end of
-/// [messages], and whether it is [userId]'s to stop, as the open chat's facts
-/// say ([isChatStreamingProvider], [isOwnChatStreamingProvider]). The answers
-/// [waiting] are still to go out.
+/// Of a stored chat open nowhere: whether a reply runs in [messages], and
+/// whether it is [userId]'s to stop, as the open chat's facts say
+/// ([isChatStreamingProvider], [isOwnChatStreamingProvider]). [states] are its
+/// answers in the outbox ([answerStates]).
 ({bool answering, bool stop}) storedReplyFacts(
   List<ChatMessage> messages, {
   required String? userId,
   required String? ownerId,
-  required Set<String> waiting,
+  required Map<String, AnswerState> states,
 }) {
-  final answering = _messagesAreStreaming(messages);
+  final shown = [
+    for (final message in messages)
+      message.copyWith(isStreaming: answerRuns(message, states[message.id])),
+  ];
   return (
-    answering: answering,
-    stop:
-        answering && _ownAnswerIsStreaming(messages, userId, ownerId, waiting),
+    answering: answersBeingWritten(shown, states).isNotEmpty,
+    stop: _ownAnswerIsStreaming(shown, userId, ownerId, states),
   );
 }
 
@@ -381,15 +397,15 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
 final isOwnChatStreamingProvider = Provider<bool>(_isOwnChatStreaming);
 
 bool _isOwnChatStreaming(Ref ref) {
-  final waiting = _readWaitingAnswers(ref);
-  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
+  final states = ref.watch(openChatAnswersProvider);
+  if (states == null || !ref.watch(isChatStreamingProvider)) return false;
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
   final ownerId = ref.watch(
     activeConversationProvider.select((conversation) => conversation?.userId),
   );
   return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _ownAnswerIsStreaming(messages, userId, ownerId, waiting),
+      (messages) => _ownAnswerIsStreaming(messages, userId, ownerId, states),
     ),
   );
 }
@@ -477,6 +493,8 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   // must not issue a redundant disable.
   var applied = false;
   var visibleStreaming = false;
+  var states = const <String, AnswerState>{};
+  var messages = const <ChatMessage>[];
   var ownedGenerationActive = false;
 
   void apply(bool enable) {
@@ -498,12 +516,23 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }
 
   void sync() => apply(visibleStreaming || ownedGenerationActive);
-  ref.listen<bool>(chatMessagesProvider.select(_messagesKeepScreenAwake), (
-    _,
-    streaming,
-  ) {
-    visibleStreaming = streaming;
+
+  void look() {
+    // A LibreChat reply holds the screen through its generation, which knows
+    // when its server is out of reach.
+    visibleStreaming =
+        answersBeingWritten(messages, states).isNotEmpty &&
+        messages.last.metadata?['transport'] != kLibreChatTransport;
     sync();
+  }
+
+  ref.listen(chatMessagesProvider, (_, next) {
+    messages = next;
+    look();
+  }, fireImmediately: true);
+  ref.listen(openChatAnswersProvider, (_, next) {
+    states = next ?? const {};
+    look();
   }, fireImmediately: true);
   // Listen to the counter itself: notifier state changes notify
   // synchronously, whereas a derived provider rebuild waits for the scheduler.
@@ -513,12 +542,6 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }, fireImmediately: true);
   ref.onDispose(() => apply(false));
 });
-
-/// A LibreChat reply shows as streaming while its server can't be reached.
-/// Its run holds the generation count, which knows.
-bool _messagesKeepScreenAwake(List<ChatMessage> messages) =>
-    _messagesAreStreaming(messages) &&
-    messages.last.metadata?['transport'] != kLibreChatTransport;
 
 final shouldProtectLocalStreamingStateProvider = Provider<bool>(
   _shouldProtectLocalStreamingState,

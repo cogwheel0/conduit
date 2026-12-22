@@ -151,15 +151,20 @@ void main() {
       await step(await request('a1', submitted: submitted));
       await pumpEventQueue();
 
-      check(container.read(isChatStreamingProvider)).isTrue();
+      check(container.read(isChatAnswerOwedProvider)).isTrue();
       check(shown()).equals(expected);
-      // The words typed meanwhile are never sent past it.
+      // The words typed meanwhile go out behind one that waits, and are not
+      // sent past one being written.
       check(
         composerBusyActions(
           container.read(composerBusyFactsProvider),
           typed: true,
         ).returnKey,
-      ).equals(ComposerBusyReturn.nothing);
+      ).equals(
+        expected == waiting
+            ? ComposerBusyReturn.send
+            : ComposerBusyReturn.nothing,
+      );
     });
   }
 
@@ -247,6 +252,54 @@ void main() {
       await pumpEventQueue();
       check(shown().stop).equals(messages.last.id == 'a1');
     }
+  });
+
+  for (final submitted in [false, true]) {
+    test('an answer a waiting one follows is being written once its request '
+        '${submitted ? 'was accepted, as after a restart' : 'goes'}, and is '
+        'the one Stop stops', () async {
+      if (submitted) {
+        await request('a1', submitted: true);
+      } else {
+        await offline('a1');
+      }
+      await request('a2');
+      open('c1');
+      show([
+        _answer('a1'),
+        ChatMessage(
+          id: 'q2',
+          role: 'user',
+          content: 'And the beans?',
+          timestamp: DateTime(2026),
+        ),
+        _answer('a2'),
+      ]);
+      await pumpEventQueue();
+      if (!submitted) {
+        check(shown()).equals(waiting);
+        await claim();
+        await pumpEventQueue();
+      }
+      check(shown()).equals(written);
+      check(
+        answersBeingWritten(
+          container.read(chatMessagesProvider),
+          container.read(openChatAnswersProvider)!,
+        ).map((answer) => answer.id),
+      ).deepEquals(['a1']);
+    });
+  }
+
+  test('what the chat knows of the outbox does not keep the database open '
+      'once nothing reads it', () async {
+    open('c1');
+    await offline('a1');
+    final facts = container.listen(openChatAnswersProvider, (_, _) {});
+    await pumpEventQueue();
+    facts.close();
+    await pumpEventQueue();
+    await db.close();
   });
 
   test('a waiting comparison is not being written in any column', () async {

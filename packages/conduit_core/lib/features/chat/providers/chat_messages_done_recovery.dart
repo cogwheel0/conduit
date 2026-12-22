@@ -65,6 +65,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     // A message that names no author is the chat owner's, as the web client
     // takes it.
     final owner = _ref.read(activeConversationProvider)?.userId;
+    final outbox = _outboxAnswers(_ref);
     var end = _messages.length;
     if (beforeLastTurn) {
       while (end > 0 && _messages[end - 1].role == 'assistant') {
@@ -77,7 +78,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           if (message.metadata?[kMessageUnfinishedAnswersMetadataKey]
               case final List<Object?> unfinished)
             for (final id in unfinished.whereType<String>())
-              if (_isThisAccounts(_answerAuthor(message, id, owner), userId))
+              if (_isThisAccounts(_answerAuthor(message, id, owner), userId) &&
+                  // Its request in the outbox says when it ends.
+                  (inMessage != null || !outbox.containsKey(id)))
                 id,
     ];
   }
@@ -223,6 +226,8 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (_messages.isEmpty ||
         _messages.last.role != 'assistant' ||
         (requireStreaming && !_messages.last.isStreaming) ||
+        // It waits to be sent: a task the chat runs is an earlier answer's.
+        _outboxAnswers(_ref)[_messages.last.id] == AnswerState.waiting ||
         !_conversationUsesOpenWebUiContext(conversation)) {
       return false;
     }
@@ -495,6 +500,100 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
     final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
     return unfinished is List && unfinished.contains(message.id);
+  }
+
+  /// [messages] as a stored or server copy gives them, with each reply that
+  /// runs shown running, which the copy itself may not say.
+  List<ChatMessage> _withRunningReplies(List<ChatMessage> messages) =>
+      _withOthersRunningReply(_withOutboxAnswers(messages));
+
+  /// [messages] with each answer running while its request in the outbox says
+  /// it is being written ([AnswerState.written]) and it has not ended.
+  /// [messages] itself when that changes nothing.
+  List<ChatMessage> _withOutboxAnswers(
+    List<ChatMessage> messages, [
+    Map<String, AnswerState>? of,
+  ]) {
+    if (!messages.any(
+      (message) =>
+          message.role == 'assistant' &&
+          !message.isStreaming &&
+          answerRuns(message, AnswerState.written),
+    )) {
+      return messages;
+    }
+    final states = of ?? _outboxAnswers(_ref);
+    bool runs(ChatMessage message) =>
+        !message.isStreaming && answerRuns(message, states[message.id]);
+    if (states.isEmpty || !messages.any(runs)) return messages;
+    return List<ChatMessage>.unmodifiable([
+      for (final message in messages)
+        runs(message) ? message.copyWith(isStreaming: true) : message,
+    ]);
+  }
+
+  /// Follows the open chat's requests in the outbox: an answer runs as its
+  /// request goes out, and one that a message follows, which no stream here
+  /// ends, is taken as stored once its request is done. Weak: what shows the
+  /// chat, or runs a turn in it, has the outbox read.
+  void _followOutboxAnswers() {
+    _ref.listen(_shownChatAnswersProvider, (before, states) {
+      if (_disposed || states == null) return;
+      // The last answer waits: a task the chat runs is an earlier answer's,
+      // and following it here would hold off the stored copies that bring that
+      // one's text.
+      if (states[_messages.lastOrNull?.id] == AnswerState.waiting) {
+        _stopRemoteTaskMonitor();
+      }
+      // Only those that go out now: one ended here since stays so.
+      final next = _withOutboxAnswers(_messages, {
+        for (final MapEntry(:key, :value) in states.entries)
+          if (before?[key] != value) key: value,
+      });
+      if (!identical(next, _messages)) _messages = next;
+      final last = answersOfTurn(_messages, null).map((m) => m.id).toSet();
+      for (final message in _messages) {
+        if (message.isStreaming &&
+            before?[message.id] == AnswerState.written &&
+            !states.containsKey(message.id) &&
+            !last.contains(message.id)) {
+          unawaited(_takeEndedAnswer(message.id));
+        }
+      }
+    }, weak: true);
+  }
+
+  /// Shows answer [id], whose request is done, as the store has it: whole, or
+  /// as far as it got. Alone, as the chat's last answer may be streaming.
+  Future<void> _takeEndedAnswer(String id) async {
+    final chatId = _ref.read(activeConversationProvider)?.id;
+    if (chatId == null) return;
+    final owner = captureOpenWebUiCompletionOwner(
+      _ref,
+      chatId: chatId,
+      api: _readApiServiceOrNull(_ref),
+    );
+    ChatMessage? stored;
+    try {
+      stored = (await _storedAnswer(_ref, owner, id))?.answer;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'ended-answer-read-failed',
+        scope: 'chat/providers',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (_disposed || activeOpenWebUiChatIdForMutation(_ref, owner) == null) {
+      return;
+    }
+    _messages = List<ChatMessage>.unmodifiable([
+      for (final message in _messages)
+        if (message.id == id && message.isStreaming)
+          (stored ?? message).copyWith(isStreaming: false)
+        else
+          message,
+    ]);
   }
 
   /// [messages] with the reply at the end shown running when it is another

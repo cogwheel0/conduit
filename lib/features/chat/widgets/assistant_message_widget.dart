@@ -88,7 +88,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatComposerTextInsertionTargetId,
         chatForkAvailabilityProvider,
         comparisonAnswerStopPermittedProvider,
-        isChatStreamingProvider,
+        isChatAnswerOwedProvider,
         sendMessageWithContainer,
         streamingContentProvider,
         chatMessagesProvider;
@@ -2840,7 +2840,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ),
       ),
     );
-    final isChatStreaming = ref.read(isChatStreamingProvider);
+    final answerOwed = ref.read(isChatAnswerOwedProvider);
     final activeUsage = _resolveActiveUsage();
     final messageId = _messageId;
     final activeError = _getActiveError();
@@ -2901,7 +2901,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         responseCompleted: _responseCompleted,
         uiStreaming: _uiTreatsAsStreaming,
         rowStreaming: widget.isStreaming,
-        chatStreaming: isChatStreaming,
+        chatStreaming: answerOwed,
         readOnly: widget.readOnly,
         voiceReply: _isVoiceReply,
         allowsRegenerate: widget.allowsRegenerate,

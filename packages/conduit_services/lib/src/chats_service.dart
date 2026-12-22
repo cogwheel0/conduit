@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         editChatAnswer,
         editableChatAnswerText,
         addChatMessagePair,
+        answerRuns,
         isReasoningEffortRejection,
         markAllConversationsRead,
         markAllConversationsReadOffered,
@@ -47,6 +48,8 @@ import 'package:conduit_core/features/librechat/services/librechat_sync_engine.d
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show AnswerState;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
@@ -3324,6 +3327,8 @@ final class ChatsService {
       versionEntryIndices.add(vIndices);
     }
 
+    final states =
+        _queued?.answersOf(chatId) ?? const <String, AnswerState>{};
     final prepared = await blocks.prepare(entries, _blockParser);
 
     final selectedModel =
@@ -3370,6 +3375,7 @@ final class ChatsService {
           conversation: conversation,
           models: models,
           queued: queued[messages[i].id],
+          states: states,
           answerParts: parts[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
@@ -3423,6 +3429,7 @@ final class ChatsService {
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
     List<String>? answerParts,
+    Map<String, AnswerState> states = const <String, AnswerState>{},
     required List<core.ChatSourceReference> carriedHere,
     required List<List<core.ChatSourceReference>> versionsCarried,
     required ParsedBlocks? parsedMessage,
@@ -3455,7 +3462,7 @@ final class ChatsService {
       model: message.model,
       modelName: answerModelNameOf(message),
       questionActions: answers.questionActionsAt(index),
-      streaming: message.isStreaming,
+      streaming: assistant && answerRuns(message, states[message.id]),
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       serverRows: serverRowDtos(serverWrittenRows(message)),
@@ -3486,7 +3493,9 @@ final class ChatsService {
                 parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
             merged: mergedAnswerText(version.merged),
-            streaming: unfinished.contains(version.id),
+            streaming:
+                unfinished.contains(version.id) &&
+                states[version.id] != AnswerState.waiting,
             errorCode: version.error == null
                 ? null
                 : ConduitErrorCodes.serverError,

@@ -423,7 +423,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     required String source,
   }) {
     final serverMessages = _keepRunningComparisonAnswers(
-      _withOthersRunningReply(_withoutAnswersFinishedHere(storedMessages)),
+      _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
     );
     if (!_shouldAdoptServerMessages(serverMessages)) {
       _recheckEarlierAnswers();

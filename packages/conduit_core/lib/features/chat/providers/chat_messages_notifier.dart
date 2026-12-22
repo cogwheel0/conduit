@@ -197,6 +197,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         }
         _recheckEarlierAnswers();
       });
+      _followOutboxAnswers();
       _conversationListener = ref.listen(activeConversationProvider, (
         previous,
         next,
@@ -294,7 +295,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         if (next != null) {
           final nextMessages = _restoreLiveTransportRunState(
             _preserveFreshLocalMessageState(
-              _withOthersRunningReply(next.messages),
+              _withRunningReplies(next.messages),
             ),
             next,
             settleOrphanedDirect: true,
@@ -379,7 +380,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _configurePassiveConversationSync(activeConversation);
     _configureDbMessagesWatch(activeConversation);
     final initialMessages = _restoreLiveTransportRunState(
-      _withOthersRunningReply(activeConversation?.messages ?? const []),
+      _withRunningReplies(activeConversation?.messages ?? const []),
       activeConversation,
       settleOrphanedDirect: true,
     );
@@ -2350,8 +2351,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   /// Settles this account's answers still streaming in [stopped]'s turn, or the
-  /// last one, less those [waiting] to be sent. Completes once they are stored
-  /// ([settleStoppedSlotMessages]); the server gets them once it took the stop.
+  /// last one, less those [waiting] to be sent ([settleStoppedSlotMessages]).
   ///
   /// In a chat shared with Allow replies the turn can hold another person's
   /// answer, even as the one shown. Only they can stop it, so it runs on and

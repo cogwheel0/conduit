@@ -75,6 +75,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../services/fake_engine_io_server.dart';
+import '../../../support/seed_turns.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
 
@@ -1405,15 +1406,7 @@ Future<void> _seedChat(
           createdAt: 1,
           updatedAt: 1,
           bodySynced: const Value(true),
-          blobMeta: withHistory
-              ? Value(
-                  jsonEncode(<String, dynamic>{
-                    'blobHadHistory': true,
-                    'historyHadMessages': true,
-                    'historyHadCurrentId': true,
-                  }),
-                )
-              : const Value.absent(),
+          blobMeta: Value.absentIfNull(withHistory ? kStoredHistory : null),
           rawExtra: storedParams == null
               ? const Value.absent()
               : Value(jsonEncode(<String, dynamic>{'params': storedParams})),
@@ -2743,7 +2736,8 @@ void main() {
       'one sent after it', () async {
     const chatId = 'chained-chat';
     const assistantId = 'first-answer';
-    await _seedChat(db, chatId, assistantId: assistantId);
+    await _seedChat(db, chatId, withHistory: true);
+    await seedFollowedAnswer(db, chatId, assistantId);
     final api = _GatedCompletionApi(Completer<void>()..complete());
     final messages = <ChatMessage>[
       _user('first-question', 'Sow the basil?'),

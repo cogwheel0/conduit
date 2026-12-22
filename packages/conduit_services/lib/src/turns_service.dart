@@ -224,7 +224,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A chat keeps its scope while it has answers waiting to go out, so one
     // that goes out streams there; once none wait it may go.
     queued?.onChanged = (chatId) {
-      for (final session in _sessions) {
+      // Letting go of one can open another.
+      for (final session in [..._sessions]) {
         if (session.chatId != chatId) continue;
         _handOffQueued(session);
         _scheduleLinger(session);
@@ -1333,7 +1334,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     ComposerTraySend? tray;
     var trayHandedOver = false;
     try {
-      claim = await _requireIdle(session);
+      claim = await _requireIdle(session, behindQueued: true);
       final scope = _actOn(session);
       final shown = request.shownTray;
       if (shown != null) {
@@ -4307,6 +4308,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
+      if (_isBeingWritten(session, ref.messageId)) {
+        await _stopAsItWent(session, ref);
+        return const OkResult(ok: true);
+      }
       final info = await _queuedInfo(session, ref.messageId);
       account.require('the queued answer was removed');
       final removed = await _actOn(session)
@@ -4332,24 +4337,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       _release(session);
     }
-  }
-
-  Future<QueuedCompletionInfo> _queuedInfo(
-    _ChatSession session,
-    String messageId,
-  ) async {
-    final infos = await readSettled(
-      session.scope.container,
-      queuedCompletionInfoByMessageProvider.future,
-    );
-    final info = infos[messageId];
-    if (info == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'that answer is not waiting to go out',
-      );
-    }
-    return info;
   }
 
   /// Reads the answer as the scope's transcript has it right now, including
@@ -6373,6 +6360,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// the strict gate's quiet limit ([settleChatTranscript]), and only a chat still generating after that is
   /// refused.
   ///
+  /// A chat with an answer waiting to be sent is refused too, but to a send
+  /// ([behindQueued]), which goes out behind it.
+  ///
   /// The request has the chat from then until it ends ([_Claim.end], in its
   /// `finally`): a queued batch waiting to go ([_untilQuiet]) lets it
   /// go first, as the phone's composer does while its queue waits.
@@ -6382,6 +6372,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool saving = false,
     bool deleting = false,
     bool refreshStale = true,
+    bool behindQueued = false,
   }) async {
     // A merge in the way is not a reply running: a client that shows Stop
     // for `generating` would offer to stop nothing.
@@ -6439,7 +6430,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       refuseWhileReserved();
       // Another request may have started a turn during those waits.
       if (_busy(session)) refuse();
-      if (!session.scope.isDisposed && session.scope.isStreaming) refuse();
+      if (!session.scope.isDisposed &&
+          (behindQueued
+              ? session.scope.isStreaming
+              : session.scope.isAnswerOwed)) {
+        refuse();
+      }
       if (merging()) refuse(merging: true);
     } on Object {
       claim.end();

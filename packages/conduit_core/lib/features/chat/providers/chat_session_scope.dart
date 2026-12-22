@@ -94,6 +94,10 @@ final class ChatSessionScope {
   /// Whether an answer is streaming in this scope.
   bool get isStreaming => container.read(isChatStreamingProvider);
 
+  /// Whether this scope still has an answer to come, one waiting to be sent
+  /// included.
+  bool get isAnswerOwed => container.read(isChatAnswerOwedProvider);
+
   /// Disposes the container, and with it every stream, socket handler and
   /// database watch the scope's transcript held. Idempotent.
   void dispose() {
@@ -184,8 +188,10 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),
   openChatAnswersProvider.overrideWith(_readAnswerStates),
+  _shownChatAnswersProvider.overrideWith(_shownChatAnswers),
   isOwnChatStreamingProvider.overrideWith(_isOwnChatStreaming),
   isChatRespondingProvider.overrideWith(_isChatResponding),
+  isChatAnswerOwedProvider.overrideWith(_isChatAnswerOwed),
   shouldProtectLocalStreamingStateProvider.overrideWith(
     _shouldProtectLocalStreamingState,
   ),

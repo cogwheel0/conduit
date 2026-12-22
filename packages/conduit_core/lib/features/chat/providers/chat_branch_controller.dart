@@ -188,7 +188,10 @@ ChatBranchService _chatBranchServiceFor(
       final active = ref.read(activeConversationProvider) as Conversation?;
       // Only the chat on screen has an in-memory stream to wait for.
       return active?.id == chatId &&
-          _messagesAreStreaming(ref.read(chatMessagesProvider));
+          answersBeingWritten(
+            ref.read(chatMessagesProvider),
+            _outboxAnswers(ref),
+          ).isNotEmpty;
     },
   );
 }
