@@ -23,7 +23,8 @@ enum SavedServerList { openWebUi, libreChat, direct }
 /// * A write that stores a document holding such a server raises it first,
 ///   every time, with a write that must reach disk, through the sign-out
 ///   wipe's hold on preference writes; the document is not stored if that
-///   fails. A write storing one without, or a removal, lowers it after,
+///   fails, and the marker goes back if the document is not stored. A
+///   write storing one without, or a removal, lowers it after,
 ///   unless another write of that list began meanwhile or is still storing,
 ///   or the list's writes may be rolled back (Open WebUI's): a rollback
 ///   puts back a document whose raise may fail.
@@ -262,9 +263,9 @@ final class SavedServersAlwaysMarker {
         await _set(list, documentMayHoldAlways(raw), stillOwns: stillOwns);
       }
     } else if (lowers && quiet && stillOwns()) {
-      // One that a write overlapped may have read from before it, and says
-      // nothing of what is stored now. A read that only raises (a list's older document, read after the
-      // current one found nothing) does not decide it again.
+      // One that a write overlapped may have read from before it. A read
+      // that only raises (a list's older document, read after the current
+      // one found nothing) does not decide it again.
       _foundNothing[list] = true;
     }
     return raw;

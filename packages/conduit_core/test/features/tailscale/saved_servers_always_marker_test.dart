@@ -517,10 +517,8 @@ void main() {
           final store = _HeldStore()..holdRead = Completer<void>();
           final staleRead = saved.read(store);
           await store.readBegun.future;
-          final hold = store.holdRead!;
-          store.holdRead = null;
           await saved.save(store, always: true);
-          hold.complete();
+          store.holdRead!.complete();
           await staleRead;
           check(
             SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list),
