@@ -115,9 +115,16 @@ extension on PushCoordinator {
     bool stale() => _watchClients.generation(target.scope) != generation;
     // Decided before anything is awaited, so a turn starting its run from
     // here on doesn't count on a version the plugin may have rolled back.
+    // Asked for the read first: one already running leaves the next turn's due.
+    final free = _hermesWatches.readingVersion(
+      target.connectionId,
+      reading: true,
+    );
     final readVersion =
-        _watchClients.versionReadDue(target.scope, _now()) &&
-        _hermesWatches.readingVersion(target.connectionId, reading: true);
+        free && _watchClients.versionReadDue(target.scope, _now());
+    if (free && !readVersion) {
+      _hermesWatches.readingVersion(target.connectionId, reading: false);
+    }
     var reading = false;
     try {
       final backend = await _watchClients.sendWatch(
