@@ -1935,10 +1935,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final settlePinImmediately = debugShouldSettlePinImmediatelyForTesting(
       transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
     );
-    // Read below. A comparison names its models itself.
     if (compareModels == null) {
       try {
         await settleOpenChatModel(ref);
+      } on ChatSendNotSent {
+        return false;
       } on ChatBackendNotReadyException catch (error) {
         if (mounted) showChatBackendNotReady(context, error.reason);
         return false;
@@ -1946,7 +1947,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted || !chatSendOwnerIsCurrent(ref, owner)) return false;
     }
     dynamic selectedModel = ref.read(selectedModelProvider);
-
     // Resolve model on-demand if none selected yet
     if (selectedModel == null) {
       Model? fallback;

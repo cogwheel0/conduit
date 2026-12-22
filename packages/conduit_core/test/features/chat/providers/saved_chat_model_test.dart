@@ -65,7 +65,12 @@ final class _Api extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => [_accountDefault, _chatModel, _picked, if (includeHidden) _hidden];
+  }) async => [
+    _accountDefault,
+    _chatModel,
+    _picked,
+    if (includeHidden) _hidden,
+  ];
 }
 
 /// The model list, which arrives and changes when the test says.
@@ -265,20 +270,22 @@ void main() {
     check(selected(app.container)).equals(_chatModel.id);
   });
 
-  test('a send waits for the model of a chat that is still being looked up',
-      () async {
-    final app = await signedIn();
-    open(app.container, _chat(_chatModel.id));
-    app.container.read(selectedModelProvider.notifier).set(_accountDefault);
-    var ready = false;
-    final preparing = prepareChatTurnBackend(app.container)
-        ?.then((_) => ready = true);
-    await pumpEventQueue();
-    check(ready).isFalse();
-    app.list.complete(listed);
-    await preparing;
-    check(selected(app.container)).equals(_chatModel.id);
-  });
+  test(
+    'a send waits for the model of a chat that is still being looked up',
+    () async {
+      final app = await signedIn();
+      open(app.container, _chat(_chatModel.id));
+      app.container.read(selectedModelProvider.notifier).set(_accountDefault);
+      var ready = false;
+      final preparing = prepareChatTurnBackend(app.container)
+          ?.then((_) => ready = true);
+      await pumpEventQueue();
+      check(ready).isFalse();
+      app.list.complete(listed);
+      await preparing;
+      check(selected(app.container)).equals(_chatModel.id);
+    },
+  );
 
   test('a send whose chat\'s model cannot be read is refused, not sent with '
       'the default', () async {
@@ -287,24 +294,25 @@ void main() {
     app.container.read(selectedModelProvider.notifier).set(_accountDefault);
     app.list.completeError(StateError('offline'));
     await pumpEventQueue();
-    await check(
-      Future<void>.sync(() => prepareChatTurnBackend(app.container)),
-    ).throws<ChatBackendNotReadyException>();
+    await check(Future<void>.sync(() => prepareChatTurnBackend(app.container)))
+        .throws<ChatBackendNotReadyException>();
   });
 
-  test('a send asked for in a chat that was left meanwhile is refused',
-      () async {
-    final app = await signedIn();
-    open(app.container, _chat(_chatModel.id));
-    final preparing = Future<void>.sync(
-      () => prepareChatTurnBackend(app.container),
-    );
-    open(app.container, _chat(_picked.id, id: 'other'));
-    app.list.complete(listed);
-    await check(preparing).throws<ChatSendNotSent>();
-    await pumpEventQueue();
-    check(selected(app.container)).equals(_picked.id);
-  });
+  test(
+    'a send asked for in a chat that was left meanwhile is refused',
+    () async {
+      final app = await signedIn();
+      open(app.container, _chat(_chatModel.id));
+      final preparing = Future<void>.sync(
+        () => prepareChatTurnBackend(app.container),
+      );
+      open(app.container, _chat(_picked.id, id: 'other'));
+      app.list.complete(listed);
+      await check(preparing).throws<ChatSendNotSent>();
+      await pumpEventQueue();
+      check(selected(app.container)).equals(_picked.id);
+    },
+  );
 
   test('a chat whose model is gone keeps the account\'s default', () async {
     final app = await signedIn();
@@ -344,17 +352,15 @@ void main() {
   test('a file attached while a Direct model of the chat is looked up stays '
       'on this device', () async {
     final registry = DirectModelRegistry();
-    final direct = registry
-        .replaceProfileModels(
-          DirectConnectionProfile(
-            id: 'local',
-            name: 'Local',
-            adapterKey: kOllamaAdapterKey,
-            baseUrl: 'http://local.example',
-          ),
-          [DirectRemoteModel(id: 'sample')],
-        )
-        .single;
+    final direct = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'local',
+        name: 'Local',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://local.example',
+      ),
+      [DirectRemoteModel(id: 'sample')],
+    ).single;
     var askedServer = false;
     final uploads = Provider(
       (ref) => MediaUploadCoordinator(
@@ -377,10 +383,7 @@ void main() {
     final folder = Directory.systemTemp.createTempSync('saved-chat-model');
     addTearDown(() => folder.deleteSync(recursive: true));
     final note = File('${folder.path}/note.txt')..writeAsStringSync('Hello');
-    open(
-      app.container,
-      _chat(direct.id, storage: ChatStorageKind.directLocal),
-    );
+    open(app.container, _chat(direct.id, storage: ChatStorageKind.directLocal));
     app.container.read(selectedModelProvider.notifier).set(_accountDefault);
     app.container.read(attachedFilesProvider.notifier).addFiles([
       LocalAttachment(file: note, displayName: 'note.txt'),
@@ -398,17 +401,15 @@ void main() {
   test('a Direct chat stays on its own connection\'s model when the '
       'connections are read again, though the default is another\'s', () async {
     final registry = DirectModelRegistry();
-    Model model(String profile) => registry
-        .replaceProfileModels(
-          DirectConnectionProfile(
-            id: profile,
-            name: profile,
-            adapterKey: kOllamaAdapterKey,
-            baseUrl: 'http://$profile.example',
-          ),
-          [DirectRemoteModel(id: 'sample')],
-        )
-        .single;
+    Model model(String profile) => registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: profile,
+        name: profile,
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://$profile.example',
+      ),
+      [DirectRemoteModel(id: 'sample')],
+    ).single;
     final cloud = model('cloud');
     final local = model('local');
     final discovery = _Discovery([cloud, local]);

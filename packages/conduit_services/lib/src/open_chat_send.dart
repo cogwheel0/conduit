@@ -62,6 +62,12 @@ extension OpenChatSend on TurnsService {
         code: ConduitErrorCodes.notFound,
         debugMessage: "the open chat's model could not be looked for",
       );
+    } on ChatSendNotSent {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the app has another chat open',
+      );
     }
   }
 

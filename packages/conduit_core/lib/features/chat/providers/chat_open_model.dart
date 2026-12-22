@@ -70,9 +70,7 @@ class OpenChatModel {
   /// picked by hand in it.
   bool keeps(Model? model) {
     final saved = _current();
-    return model != null &&
-        saved != null &&
-        (_picked || _runsOn(saved, model));
+    return model != null && saved != null && (_picked || _runsOn(saved, model));
   }
 
   /// Whether an automatic choice must leave [selected] alone: the open chat
@@ -142,11 +140,7 @@ class OpenChatModel {
             saved.modelId,
             chatId: saved.chatId,
           )
-        : await modelSavedWithChat(
-            _ref.read,
-            saved.modelId,
-            isCurrent: wanted,
-          );
+        : await modelSavedWithChat(_ref.read, saved.modelId, isCurrent: wanted);
     if (!wanted()) return;
     saved
       ..found = model
