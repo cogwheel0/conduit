@@ -30,9 +30,13 @@ void main() {
   late ProviderContainer container;
   late bool warned;
 
-  /// The signed-in session, and the database in use (null: cannot open).
+  /// The signed-in session, its client, and the database in use (null:
+  /// cannot open).
   final session = NotifierProvider<_Held<Object>, Object?>(
     () => _Held(Object()),
+  );
+  final client = NotifierProvider<_Held<_ShareApi>, _ShareApi?>(
+    () => _Held(api),
   );
   final database = NotifierProvider<_Held<AppDatabase>, AppDatabase?>(
     () => _Held(asked),
@@ -70,7 +74,7 @@ void main() {
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
         ),
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWith((ref) => ref.watch(client)),
       ],
     );
     for (final db in [asked, next, direct]) {
@@ -184,6 +188,70 @@ void main() {
       expect(await stored(next), before);
       expect(await listed(), before);
     });
+
+    test('a $label answered once the next account\'s database failed to open '
+        'is stored with the account that asked', () async {
+      await store(asked, before);
+      final held = api.held = Completer<void>();
+
+      final changing = change();
+      await api.asked.future;
+      container.read(session.notifier).put(Object());
+      container.read(database.notifier).put(null);
+      held.complete();
+
+      expect(await changing, link);
+      expect(await stored(asked), link);
+    });
+
+    test('a $label answered once the session\'s client was rebuilt is stored '
+        'and listed', () async {
+      await store(asked, before);
+      container.listen(conversationsProvider, (_, _) {});
+      expect(await listed(), before);
+      final held = api.held = Completer<void>();
+      final rebuilt = _ShareApi();
+      addTearDown(rebuilt.dispose);
+
+      final changing = change();
+      await api.asked.future;
+      container.read(client.notifier).put(rebuilt);
+      held.complete();
+
+      expect(await changing, link);
+      expect(rebuilt.sent, isEmpty);
+      expect(await stored(asked), link);
+      expect(await listed(), link);
+    });
+
+    for (final gone in [false, true]) {
+      test(
+        'a $label that waited for the chat while the session\'s client was '
+        '${gone ? 'lost is not sent' : 'rebuilt goes through the new one'}',
+        () async {
+          await store(asked, before);
+          final rebuilt = _ShareApi();
+          addTearDown(rebuilt.dispose);
+          final busy = Completer<void>();
+          final save = container
+              .read(chatLocksProvider)
+              .runExclusive('chat-kite', () => busy.future);
+
+          final changing = change();
+          final settled = gone
+              ? expectLater(changing, throwsA(isA<Exception>()))
+              : expectLater(changing, completion(link));
+          container.read(client.notifier).put(gone ? null : rebuilt);
+          busy.complete();
+          await save;
+          await settled;
+
+          expect(api.sent, isEmpty);
+          expect(rebuilt.sent, gone ? isEmpty : [label]);
+          expect(await stored(asked), gone ? before : link);
+        },
+      );
+    }
 
     test('a $label that waited for the chat while the session changed is not '
         'sent', () async {

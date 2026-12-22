@@ -1319,8 +1319,10 @@ Future<void> archiveConversation(
 /// pull reads the chat again for it, and under the chat's lock with the
 /// request, so what is stored follows the order the server took them in. It
 /// goes to the database of the account that asked, leased through a switch
-/// to another account, but not to one another session has taken over. The
-/// server's part comes first: a database that cannot open (which leaves no
+/// to another account, but not to one another session has taken over. Whose
+/// answer it is goes by the auth session, never the client: a new route or
+/// new proxy cookies rebuild the client within a session. The server's part
+/// comes first: a database that cannot open (which leaves no
 /// lock either) or be written is only logged.
 Future<String?> _changeOpenWebUiShareLink(
   dynamic ref,
@@ -1328,12 +1330,13 @@ Future<String?> _changeOpenWebUiShareLink(
   Future<String?> Function(ApiService api, String rawId) request,
 ) async {
   _requireNotLibreChat(conversationId);
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw Exception('No API service available');
+  ApiService api() =>
+      _readProvider(ref, apiServiceProvider) ??
+      (throw Exception('No API service available'));
+  api();
   final rawId = ChatStorageIdentity.parse(conversationId).rawId;
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   bool current() =>
-      identical(api, _readProvider(ref, apiServiceProvider)) &&
       identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
   void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
     'share-link-not-stored',
@@ -1353,13 +1356,20 @@ Future<String?> _changeOpenWebUiShareLink(
   } catch (error, stackTrace) {
     notStored(error, stackTrace);
   }
+  bool inUse(AppDatabase database) {
+    try {
+      return identical(database, _readProvider(ref, appDatabaseProvider));
+    } catch (_) {
+      // The next account's, which could not open.
+      return false;
+    }
+  }
+
   Future<String?> change() async {
     if (!current()) throw const OpenWebUiAccountChangedException();
-    final link = await request(api, rawId);
+    final link = await request(api(), rawId);
     try {
-      if (db != null &&
-          (current() ||
-              !identical(db, _readProvider(ref, appDatabaseProvider)))) {
+      if (db != null && (current() || !inUse(db))) {
         await db.chatsDao.updateEnvelope(rawId, shareId: Value(link));
       }
     } catch (error, stackTrace) {
