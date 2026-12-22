@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-95d28ac2dc4e"
+public let protocolVersion = "wire-fda2ee08353e"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -21702,6 +21702,11 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
   /// setup" (saved, turned on and chosen together, or none of them).
   /// Saved from settings, Hermes joins the backend already in use.
   public var onboarding: Bool
+  /// The user agreed to send the credentials to [baseUrl] unencrypted,
+  /// asked when the daemon refuses with `invalidParams` and `reason:
+  /// plainHttpConsent`. A save keeps it for that address; a test uses it
+  /// once.
+  public var allowPlainHttp: Bool
 
   public init(
     enabled: Bool = true,
@@ -21714,7 +21719,8 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     legacyToken: String? = nil,
     allowSelfSignedCertificates: Bool = false,
     tailscaleRouting: String = "auto",
-    onboarding: Bool = false
+    onboarding: Bool = false,
+    allowPlainHttp: Bool = false
   ) {
     self.enabled = enabled
     self.baseUrl = baseUrl
@@ -21727,6 +21733,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     self.allowSelfSignedCertificates = allowSelfSignedCertificates
     self.tailscaleRouting = tailscaleRouting
     self.onboarding = onboarding
+    self.allowPlainHttp = allowPlainHttp
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -21741,6 +21748,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     case allowSelfSignedCertificates
     case tailscaleRouting
     case onboarding
+    case allowPlainHttp
   }
 
   public init(from decoder: Decoder) throws {
@@ -21756,6 +21764,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
     self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
     self.onboarding = try container.decodeIfPresent(Bool.self, forKey: .onboarding) ?? false
+    self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21771,6 +21780,7 @@ public struct HermesSettingsEdit: Codable, Equatable, Sendable {
     try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
     try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.onboarding, forKey: .onboarding)
+    try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
   }
 }
 

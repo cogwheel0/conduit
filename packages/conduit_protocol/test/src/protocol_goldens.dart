@@ -3768,7 +3768,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "desktopAuthKind": "dashboardCookie",
   "allowSelfSignedCertificates": true,
   "tailscaleRouting": "auto",
-  "onboarding": true
+  "onboarding": true,
+  "allowPlainHttp": true
 }''',
 
   'hermesTestResult': r'''
