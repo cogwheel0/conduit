@@ -773,13 +773,18 @@ void main() {
       final cloud = mint(app, 'cloud');
       app.discovery.list([cloud, mint(app, 'local')]);
       await pumpEventQueue();
-      Future<RealtimeCallBlock?> block() async =>
-          (await app.container.read(realtimeCallRouteResolverProvider)(cloud))
-              .block;
+      Future<RealtimeCallBlock?> block([Model? model]) async =>
+          (await app.container.read(realtimeCallRouteResolverProvider)(
+            model ?? cloud,
+          )).block;
       open(app, _chat(cloud.id));
       await pumpEventQueue();
       // Its own: only the voice is not set up here.
       check(await block()).equals(RealtimeCallBlock.voiceProviderIncomplete);
+      // A server's model of the same id is another service's.
+      check(
+        await block(Model(id: cloud.id, name: 'Look-alike')),
+      ).equals(RealtimeCallBlock.unsupportedBackend);
       open(app, _chat(localId, id: 'other'));
       await pumpEventQueue();
       check(await block()).equals(RealtimeCallBlock.unsupportedBackend);

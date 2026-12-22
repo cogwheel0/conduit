@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show UsesModel, chatModelNow, chatOwnsSelection;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -125,8 +126,13 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
   // The voice hears all that is said: in the open chat, only its own model's.
   // As a Standard call, each turn asks for that model, or is refused.
   if (active != null && chatOwnsSelection(ref.read)) {
-    final own = chatModelNow(ref.read, active);
-    if (own is! UsesModel || own.model?.id != model.id) {
+    final own = switch (chatModelNow(ref.read, active)) {
+      UsesModel(:final model) => model,
+      _ => null,
+    };
+    // Two services can have a model of the same id.
+    if (own?.id != model.id ||
+        ModelService.of(own!) != ModelService.of(model)) {
       return _blocked(RealtimeCallBlock.unsupportedBackend);
     }
   }
