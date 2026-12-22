@@ -28,14 +28,24 @@ Future<void> _sendMessageInternal(
         ref,
         ref.read(activeConversationProvider),
       )) {
-    await prepareChatTurnBackend(ref);
+    final owner = captureChatMutationOwner(
+      ref,
+      ref.read(activeConversationProvider),
+    );
+    final preparing = prepareChatTurnBackend(ref);
+    if (preparing != null) {
+      await preparing;
+      _requireChatStillOpen(ref, owner);
+    }
     _refuseFilesHeldForAnotherModel(ref, filesModelId);
   }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
-  final turnModel = chatTurnModel(ref, libreChatActive);
+  final owner = captureChatMutationOwner(ref, libreChatActive);
+  final turnModel = chatTurnModel(ref, libreChatActive, askedAs: owner);
   final libreChatSelected = turnModel is Future<Model?>
       ? await turnModel
       : turnModel;
+  if (turnModel is Future) _requireChatStillOpen(ref, owner);
   if (libreChatSelected != null && isLibreChatModel(libreChatSelected)) {
     // An existing chat still opening is not a new chat yet: sending now
     // would start one on the server, as below for the other backends.

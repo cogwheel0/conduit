@@ -69,7 +69,7 @@ extension OpenChatSend on TurnsService {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
         await prepareChatTurnBackend(_container);
-        return _container.read<Model?>(selectedModelProvider);
+        return await chatTurnModel(_container, chat);
       }
     } on ChatBackendNotReadyException catch (error) {
       final gone = error.reason == ChatBackendNotReady.modelUnavailable;

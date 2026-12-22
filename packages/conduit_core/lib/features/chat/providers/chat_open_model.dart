@@ -171,7 +171,9 @@ ChatModel? offeredNow(
   final wire = known == null && byWireId
       ? registry.resolveOpenWebUiWireModel(listed, id)
       : null;
-  if (wire != null) return UsesModel(wire);
+  if (wire != null && (!service.isDirect || ModelService.of(wire) == service)) {
+    return UsesModel(wire);
+  }
   if (service.isDirect) {
     final discovery = read(directModelDiscoveryProvider);
     final model = [
@@ -318,6 +320,14 @@ void agentTerminalLeft(ChatModelRead read) {
 /// nothing.
 const maxModelQuestions = 8;
 
+/// Refuses to go on once [owner]'s chat is no longer the open one.
+void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
+  if (chatMutationTokenStillActive(ref, owner)) return;
+  throw ChatSendNotSent(
+    'The conversation changed while preparing the message.',
+  );
+}
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws
@@ -340,11 +350,7 @@ FutureOr<Model?> chatTurnModel(
   }
 
   FutureOr<Model?> ask(int left) {
-    if (!chatMutationTokenStillActive(ref, owner)) {
-      throw ChatSendNotSent(
-        'The conversation changed while preparing the message.',
-      );
-    }
+    _requireChatStillOpen(ref, owner);
     switch (chatModelNow(read, chat)) {
       case UsesModel(:final model):
         return use(model);

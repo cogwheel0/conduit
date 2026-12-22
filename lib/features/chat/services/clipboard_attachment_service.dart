@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'file_attachment_service.dart';
@@ -51,12 +52,16 @@ final class PreparedNativePasteAttachments {
 /// synchronous mutation as its ownership boundary. A later validation failure
 /// rolls the complete payload back so composer state and staged-file ownership
 /// cannot diverge.
+///
+/// [onNotReady] hears, once, that the chat's backend or model takes no file
+/// now; the files stay in the tray.
 Future<void> acceptPastedAttachments({
   required List<LocalAttachment> attachments,
   required void Function(List<LocalAttachment>) addFiles,
   required PastedAttachmentUploader upload,
   required PastedAttachmentRollback rollback,
   required String logScope,
+  void Function(ChatBackendNotReady reason)? onNotReady,
 }) {
   if (attachments.isEmpty) return Future<void>.value();
   // Keep this function non-async through the ownership mutation. A synchronous
@@ -68,6 +73,7 @@ Future<void> acceptPastedAttachments({
     upload: upload,
     rollback: rollback,
     logScope: logScope,
+    onNotReady: onNotReady,
   );
 }
 
@@ -76,6 +82,7 @@ Future<void> _prepareAcceptedPastedAttachments({
   required PastedAttachmentUploader upload,
   required PastedAttachmentRollback rollback,
   required String logScope,
+  required void Function(ChatBackendNotReady reason)? onNotReady,
 }) async {
   final fileSizes = <LocalAttachment, int>{};
   try {
@@ -112,6 +119,7 @@ Future<void> _prepareAcceptedPastedAttachments({
     rethrow;
   }
 
+  var told = false;
   for (final attachment in attachments) {
     unawaited(
       Future<void>.sync(() => upload(attachment, fileSizes[attachment]!))
@@ -123,6 +131,10 @@ Future<void> _prepareAcceptedPastedAttachments({
               stackTrace: stackTrace,
               data: {'fileName': attachment.displayName},
             );
+            if (error is ChatBackendNotReadyException && !told) {
+              told = true;
+              onNotReady?.call(error.reason);
+            }
           }),
     );
   }

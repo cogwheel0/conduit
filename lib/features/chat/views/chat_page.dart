@@ -1968,7 +1968,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     var didDispatch = false;
     try {
       if (compareModels == null) {
-        await prepareChatTurnBackend(ref);
+        final preparing = prepareChatTurnBackend(ref);
+        if (preparing != null) await preparing;
+        if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
+          return false;
+        }
         selectedModel = ref.read(selectedModelProvider);
       }
       // Collect uploaded file IDs (including data URLs for images)
@@ -2322,32 +2326,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// has been taken, or long after it closed.
   _AttachOwner? _nativePickOwner(int token) => _nativePicks.owner(token);
 
-  /// Takes what a picker picked, as every way into the composer's tray
-  /// from a picker does ([acceptPickedAttachments]), while [owner] still
-  /// shows.
-  Future<bool> _acceptPicked(
-    List<LocalAttachment> picked, {
-    required bool convertImages,
-    required _AttachOwner owner,
-    Future<void> Function(String path)? discardStaged,
-  }) async {
-    final upload = ref.read(mediaUploadControllerProvider);
-    final accepted = await acceptPickedAttachments(
-      picked,
-      convertImages: convertImages,
-      owns: () => _attachOwnerIsCurrent(owner),
-      addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
-      upload: (attachment, size) => upload.upload(
-        filePath: attachment.file.path,
-        fileName: attachment.displayName,
-        fileSize: size,
-      ),
-      discardStaged: discardStaged,
-    );
-    if (!accepted && !_attachOwnerIsCurrent(owner)) _sayAttachOwnerChanged();
-    return accepted;
-  }
-
   /// What the native chat page's pickers picked, or its field had pasted,
   /// and copied ([paths], shown as [names]) for [owner]: taken as this
   /// page's own picks are, after the same Hermes check its plus runs
@@ -2620,6 +2598,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         await mediaUpload.removeAttachment(attachment.file.path);
       },
       logScope: 'chat/page',
+      onNotReady: _sayNotReady,
     );
     return preparation.then<void>(
       (_) => DebugLogger.log(

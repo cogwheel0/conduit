@@ -854,6 +854,24 @@ void main() {
     },
   );
 
+  test('a connection whose model is named like a gone Direct one does not '
+      'take its chat', () async {
+    final app = await start(signedIn: true);
+    final other = app.registry
+        .replaceProfileModels(
+          _profile('other'),
+          [DirectRemoteModel(id: localId)],
+          source: DirectModelSource.openWebUi,
+          openWebUiUrlIndex: 0,
+        )
+        .single;
+    app.discovery.list([other]);
+    await pumpEventQueue();
+    open(app, _chat(localId));
+    await pumpEventQueue();
+    await refused(app);
+  });
+
   test('a chat of a connection kept in the account stays on it, though '
       'another connection offers the same id', () async {
     final app = await start(signedIn: true);
