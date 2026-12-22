@@ -1,18 +1,29 @@
 import 'package:permission_handler/permission_handler.dart';
 
-/// What the person turned off for the app in Settings that dictation needs.
-enum VoiceInputRefusal { microphone, speechRecognition }
+/// What the person refused the app that dictation needs.
+enum VoiceInputRefusal {
+  /// Off in Settings.
+  microphone,
+
+  /// Declined once, where the system will ask again (Android).
+  microphoneThisTime,
+
+  /// Off in Settings.
+  speechRecognition,
+}
 
 /// The refusal [microphone] and [speechRecognition] hold: one the person
 /// made, or a restriction, never a permission not asked yet, which iOS
-/// reports as denied.
+/// reports as denied. With [asked], [microphone] is the answer to a request.
 VoiceInputRefusal? voiceInputRefusalOf({
   required PermissionStatus microphone,
   required PermissionStatus speechRecognition,
+  bool asked = false,
 }) {
   bool refused(PermissionStatus status) =>
       status.isPermanentlyDenied || status.isRestricted;
   if (refused(microphone)) return VoiceInputRefusal.microphone;
+  if (asked && microphone.isDenied) return VoiceInputRefusal.microphoneThisTime;
   if (refused(speechRecognition)) return VoiceInputRefusal.speechRecognition;
   return null;
 }
@@ -30,6 +41,7 @@ Future<VoiceInputRefusal?> readVoiceInputRefusal({
       microphone: microphone.isGranted
           ? microphone
           : _microphoneAnswer ?? microphone,
+      asked: _microphoneAnswer != null,
       speechRecognition: deviceRecognizer
           ? await Permission.speech.status
           : PermissionStatus.granted,

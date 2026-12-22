@@ -37045,8 +37045,9 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// [offer] and [hermes], what the message box offers is the core's
   /// `composerBusyActions` (`busy_composer.json`).
   public var answering: Bool
-  /// That reply is this account's to stop (`turns.stop`): not another
-  /// person's in a shared chat.
+  /// That reply is this account's to stop (`turns.stop`), and is being
+  /// written: not another person's in a shared chat, nor an answer that
+  /// waits in the outbox.
   public var stop: Bool
   /// What a Hermes Desktop Gateway takes while it works.
   public var hermes: QueueHermes

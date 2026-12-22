@@ -80,6 +80,16 @@ String chatErrorContentForException(Object e) {
   }
 }
 
+/// Why a send that never reached the chat was refused for its files, in words
+/// written for the user; null for any other failure. None carries a server's
+/// text or a path: at most the file's own name.
+String? sendFileRefusal(Object e) => switch (e) {
+  HermesAttachmentsUnsupportedException(:final message) ||
+  HermesChatInputException(:final message) ||
+  HermesLocalDocumentException(:final message) => message,
+  _ => null,
+};
+
 /// The text of a refused completion request when it reads as words to a
 /// person: not empty, not a page of HTML from a proxy, not a JSON body (a
 /// validation error's field list) and not a wall of text.

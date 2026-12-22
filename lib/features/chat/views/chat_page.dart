@@ -2158,6 +2158,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       return false;
     } catch (e, stackTrace) {
+      // With no turn in the chat, it was refused before anything was written.
+      final refusal = pendingSend == null ? sendFileRefusal(e) : null;
+      if (refusal != null) {
+        // Only in the chat it was asked for: another chat or page may be open.
+        if (!mounted || !_onScreen) return false;
+        if (chatMutationTokenStillActive(ref, owner.chat)) {
+          showSendFileRefused(context, refusal);
+        }
+        return false;
+      }
       // durableSend persists rows + drains synchronously; on failure (DB error,
       // lock failure, …) recover the UI by finishing the streaming placeholder
       // so it does not hang in `isStreaming: true` forever.

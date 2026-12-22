@@ -139,6 +139,7 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'skill_suggestion_overlay.dart';
+import 'voice_input_refusal_notice.dart';
 
 part 'composer_busy_controls.dart';
 
@@ -6458,19 +6459,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  /// Dictation could not listen: what the person turned off for the app,
-  /// with a way to its Settings, or else [otherwise].
+  /// Dictation could not listen: what the person refused the app, with a way
+  /// to its Settings where only they can undo it, or else [otherwise].
   Future<void> _showVoiceRefused(String otherwise) async {
     final refusal = await _voiceInputService.refusal();
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    final message = switch (refusal) {
-      VoiceInputRefusal.microphone => l10n.microphonePermissionDenied,
-      VoiceInputRefusal.speechRecognition =>
-        l10n.speechRecognitionPermissionDenied,
-      null => null,
-    };
-    if (message == null) return _showVoiceUnavailable(otherwise);
+    final notice = voiceInputRefusalNotice(l10n, refusal);
+    if (notice == null) return _showVoiceUnavailable(otherwise);
+    final (:message, :opensSettings) = notice;
+    if (!opensSettings) return _showComposerNotice(message);
     void open() => unawaited(_voiceInputService.openSystemSettings());
     if (widget.nativePage?.composerNotice(
           message,
