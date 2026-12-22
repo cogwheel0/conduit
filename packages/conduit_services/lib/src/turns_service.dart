@@ -1295,7 +1295,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      appChat: _openIfNamed(request.chatId),
+      // A send that only names the chat goes on in it, should the app leave.
+      appChat: request.openChat ? _openIfNamed(request.chatId) : null,
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);

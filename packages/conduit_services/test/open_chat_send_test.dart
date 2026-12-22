@@ -363,11 +363,22 @@ void main() {
     await glazeChatOpenInApp(savedModels: ['retired-model']);
 
     final accepted = await turns.send(const SendTurn(text: 'Ask Conduit'));
-    expect(owui.modelsAsked.isCompleted, isFalse);
+    // Accepted while the open chat's model is still not known.
+    expect(held.isCompleted, isFalse);
     held.complete();
     await hears((e) => e.event == ConduitEvents.turnFinished);
     await appIdle(accepted.chatId);
     expect(owui.chats.completions.last['model'], 'harbor-model');
+  });
+
+  test('a send that names a chat goes on in it, though the app leaves it '
+      'while its model is looked up', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
+    runtime.container.read(activeConversationProvider.notifier).clear();
+    expect((await sending).chatId, chatId);
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    await appIdle(chatId);
   });
 
   test('a send that names no model asks for the one the open chat was saved '
