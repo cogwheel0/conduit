@@ -297,6 +297,7 @@ part 'chat_librechat_completions.dart';
 part 'chat_librechat_turns.dart';
 part 'chat_message_structure.dart';
 part 'chat_model_controls.dart';
+part 'chat_messages_adoption.dart';
 part 'chat_messages_notifier.dart';
 part 'chat_mutation_ownership.dart';
 part 'chat_openapi_tools.dart';
