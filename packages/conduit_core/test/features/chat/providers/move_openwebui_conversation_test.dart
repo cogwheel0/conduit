@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -46,6 +47,12 @@ void main() {
     () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
   );
 
+  PullSync pullThrough(SyncApiClient client) => PullSync(
+    client: client,
+    db: db,
+    locks: container.read(chatLocksProvider),
+  );
+
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     direct = AppDatabase(NativeDatabase.memory());
@@ -58,7 +65,11 @@ void main() {
         directLocalDatabaseProvider.overrideWithValue(direct),
         isAuthenticatedProvider2.overrideWithValue(true),
         socketServiceProvider.overrideWithValue(null),
-        syncEngineProvider.overrideWith(_IdleSyncEngine.new),
+        syncEngineProvider.overrideWith(
+          () => _NamedPullsOnly(
+            (id) => pullThrough(FakeSyncApiClient(server)).pullChat(id),
+          ),
+        ),
         reviewerModeProvider.overrideWithValue(false),
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
@@ -102,12 +113,6 @@ void main() {
     createdAt: 100,
     updatedAt: updatedAt,
     folderId: folderId,
-  );
-
-  PullSync pullThrough(SyncApiClient client) => PullSync(
-    client: client,
-    db: db,
-    locks: container.read(chatLocksProvider),
   );
 
   Future<void> store(String? folderId) async {
@@ -180,6 +185,7 @@ void main() {
     final pulling = pullThrough(late).pullChat('chat-kite');
     await late.taken.future;
 
+    api.moved = () => seed('folder-sky');
     await moveOpenWebUiConversation(container, id, 'folder-sky');
     late.released.complete();
     await pulling;
@@ -267,6 +273,63 @@ void main() {
     await pulling;
 
     expect(await stored(), isNull);
+  });
+
+  test('a folder a pin refresh read is no move made here: a pull under way '
+      'stores the one it read', () async {
+    await store('folder-sea');
+    await moveOpenWebUiConversation(container, id, 'folder-sky');
+    seed('folder-shore', updatedAt: 200);
+    final late = _LateReadClient(server);
+    final pulling = pullThrough(late).pullChat('chat-kite');
+    await late.taken.future;
+
+    await db.chatsDao.applyServerPinAndArchive(
+      'chat-kite',
+      folderId: const Value('folder-sea'),
+    );
+    late.released.complete();
+    await pulling;
+
+    expect(await stored(), 'folder-shore');
+  });
+
+  test('a listed chat moved here is stored once, so a pull waiting behind the '
+      'move keeps the folder it read', () async {
+    await store('folder-sea');
+    container.listen(conversationsProvider, (_, _) {});
+    await container.read(conversationsProvider.future);
+    final locks = container.read(chatLocksProvider);
+    api.moved = () {
+      // As a pull that read a later move of another device's stores it, once
+      // the chat is free.
+      unawaited(
+        locks.runExclusive(
+          'chat-kite',
+          () => db.chatsDao.updateEnvelope(
+            'chat-kite',
+            folderId: const Value('folder-shore'),
+          ),
+        ),
+      );
+    };
+
+    await moveOpenWebUiConversation(container, id, 'folder-sky');
+    await locks.runExclusive('chat-kite', () async {});
+    await pumpEventQueue();
+    await locks.runExclusive('chat-kite', () async {});
+
+    expect(await stored(), 'folder-shore');
+  });
+
+  test('a chat this device does not hold is stored in the folder it was moved '
+      'to', () async {
+    seed('folder-sea');
+    api.moved = () => seed('folder-sky');
+
+    await moveOpenWebUiConversation(container, id, 'folder-sky');
+
+    expect(await stored(), 'folder-sky');
   });
 
   test('a refused move leaves the folder known', () async {
@@ -378,10 +441,14 @@ final class _FolderApi extends ApiService {
   final sent = <String>[];
   Object? refused;
 
+  /// Runs as the server takes a move.
+  void Function()? moved;
+
   @override
   Future<void> moveConversationToFolder(String id, String? folderId) async {
     sent.add('move to $folderId');
     if (refused case final error?) throw error;
+    moved?.call();
   }
 
   @override
@@ -404,7 +471,18 @@ final class _LateReadClient extends FakeSyncApiClient {
   }
 }
 
-final class _IdleSyncEngine extends SyncEngine {
+/// Fetches a chat asked for by name, and nothing on its own.
+final class _NamedPullsOnly extends SyncEngine {
+  _NamedPullsOnly(this._pull);
+
+  final Future<Object?> Function(String chatId) _pull;
+
+  @override
+  Future<Conversation?> pullChatNow(String chatId) async {
+    await _pull(chatId);
+    return null;
+  }
+
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
 }

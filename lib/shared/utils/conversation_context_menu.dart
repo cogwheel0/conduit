@@ -295,7 +295,12 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> togglePin() async {
     final errorMessage = l10n.failedToUpdatePin;
     try {
-      await chat.pinConversation(ref, selectionId, !isPinned);
+      // The page can close while the pin waits for the chat.
+      await chat.pinConversation(
+        ProviderScope.containerOf(context, listen: false),
+        selectionId,
+        !isPinned,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, errorMessage);
