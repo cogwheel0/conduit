@@ -12,7 +12,6 @@ import 'dart:async';
 import 'dart:io' show File, Platform;
 
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 
 import '../services/file_attachment_service.dart';
 import '../../../platform/share_receiver_service.dart';
@@ -158,17 +157,7 @@ class _FileAttachmentCard extends ConsumerWidget {
           if (fileState.status == FileUploadStatus.failed) ...[
             const SizedBox(height: Spacing.xs),
             Text(
-              // A share, a shortcut or a retry refused for Hermes here.
-              fileState.error == kHermesFilesOnlyInHermesChatsMessage
-                  ? AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats
-                  : fileState.refusal != null
-                  ? fileRefusalText(
-                      AppLocalizations.of(context)!,
-                      fileState.refusal!,
-                    )
-                  : fileState.error?.trim().isNotEmpty == true
-                  ? fileState.error!.trim()
-                  : 'Upload failed',
+              failedFileText(AppLocalizations.of(context)!, fileState),
               style: AppTypography.labelSmallStyle.copyWith(
                 color: context.conduitTheme.error,
               ),

@@ -13,6 +13,11 @@ class DirectChatInputException implements Exception {
   String toString() => message;
 }
 
+/// A file prepared for a Direct model that has gone. It is about the model, so
+/// no [FileRefusal]; a file keeps its error as text.
+const String kDirectModelUnavailableMessage =
+    'The selected direct model is no longer available.';
+
 /// A [DirectChatInputException] for a file or an image of the message, which
 /// the app says in its own words ([FileRefusal]).
 final class DirectFileRefusedException extends DirectChatInputException

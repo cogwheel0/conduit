@@ -1,5 +1,21 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+
+/// What a [file] in the message box that failed says.
+String failedFileText(AppLocalizations l10n, FileUploadState file) {
+  if (file.refusal case final refusal?) return fileRefusalText(l10n, refusal);
+  final error = file.error?.trim() ?? '';
+  return switch (error) {
+    // A share, a shortcut or a retry refused for Hermes here.
+    kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
+    kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
+    '' => 'Upload failed',
+    _ => error,
+  };
+}
 
 /// What the user is told of [refusal], a file not taken for a message.
 String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
