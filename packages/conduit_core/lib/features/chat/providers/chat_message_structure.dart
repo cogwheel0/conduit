@@ -195,9 +195,12 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
 /// Whether a reply is being written in the open chat, as its "Responding"
 /// label says: [isChatStreamingProvider], less the answers of a request
 /// waiting in the outbox (shown queued), which write nothing until it goes.
-/// Stop, the message queue, the account guards and the outbox runner read
-/// [isChatStreamingProvider], where a queued answer still counts.
-final isChatRespondingProvider = Provider<bool>((ref) {
+/// The message box's Stop reads it too. The message queue, the account guards
+/// and the outbox runner read [isChatStreamingProvider], where a queued answer
+/// still counts.
+final isChatRespondingProvider = Provider<bool>(_isChatResponding);
+
+bool _isChatResponding(Ref ref) {
   // With nothing streaming the outbox is not read (nor what it watches).
   if (!ref.watch(isChatStreamingProvider)) return false;
   final queued = ref.watch(
@@ -215,7 +218,7 @@ final isChatRespondingProvider = Provider<bool>((ref) {
       (messages) => _answersStreamingBesides(messages, queued),
     ),
   );
-});
+}
 
 /// [_messagesAreStreaming], leaving out the answers [skipped].
 bool _answersStreamingBesides(List<ChatMessage> messages, Set<String> skipped) {

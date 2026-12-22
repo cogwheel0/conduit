@@ -3,6 +3,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -249,7 +250,8 @@ void main() {
     );
   });
 
-  test('an answer\'s queued banner reads its own scope\'s queue', () async {
+  test('an answer\'s queued banner, and its Stop, read its own scope\'s '
+      'queue', () async {
     const rootInfo = QueuedCompletionInfo(
       databaseOwner: Object(),
       seq: 1,
@@ -293,6 +295,11 @@ void main() {
         ),
         isNull,
       );
+      // An answer the root's queue holds is being written here: Stop.
+      scope.container
+          .read(chatMessagesProvider.notifier)
+          .addMessage(_streaming('answer'));
+      expect(scope.container.read(composerBusyFactsProvider).stop, isTrue);
     }
   });
 

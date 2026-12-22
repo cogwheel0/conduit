@@ -29,7 +29,8 @@ enum ComposerBusyHermes {
 ///
 /// * [answering]: a reply is being written: one streaming in the chat, or a
 ///   Hermes Desktop turn the gateway runs (recovered ones too).
-/// * [stop]: that reply is this account's to stop.
+/// * [stop]: that reply is this account's to stop, and is being written: an
+///   answer waiting in the outbox has nothing to stop, and offers Cancel.
 /// * [queue]: a message typed now is queued behind it
 ///   ([chatDraftQueueOfferProvider]).
 typedef ComposerBusyFacts = ({
@@ -69,7 +70,8 @@ ComposerBusyFacts composerBusyFacts(ComposerAvailabilityRead read) {
   );
   return composerBusyFactsOf(
     streaming: read(isChatStreamingProvider),
-    ownStreaming: read(isOwnChatStreamingProvider),
+    ownStreaming:
+        read(isOwnChatStreamingProvider) && read(isChatRespondingProvider),
     queueOffer: read(chatDraftQueueOfferProvider),
     hermesDesktop: hermesDesktop,
     turnState: hermesDesktop

@@ -45,13 +45,24 @@ final class ChatPageStateTests: XCTestCase {
   }
 
   /// An answer waiting in the outbox: the app still counts it as streaming,
-  /// so the message box stays busy before the core's state comes, but
-  /// nothing is being written, so the bar says no "Responding".
-  func testAnAnswerWaitingToGoOutKeepsTheBoxBusyWithoutResponding() {
+  /// so the message box sends nothing beside it, before the core's state
+  /// comes and after. Nothing is being written, so the bar says no
+  /// "Responding" and the box offers no Stop.
+  func testAnAnswerWaitingToGoOutKeepsTheBoxBusyWithNothingToStop() {
     let facts = ChatPageFacts(answering: true, responding: false)
     XCTAssertNil(ChatPageContent(facts, strings: english).status)
-    let actions = ComposerRules.busyActions(nil, page: facts, refused: false, text: "")
-    XCTAssertEqual(ComposerRules.face(actions).disc, .stop)
+    let state = QueueState(chatId: "c1", offer: true, answering: true, stop: false)
+    for queue in [nil, state] {
+      for text in ["", "Tides?"] {
+        let actions = ComposerRules.busyActions(queue, page: facts, refused: false, text: text)
+        XCTAssertEqual(
+          ComposerRules.face(actions),
+          ComposerFace(disc: queue != nil && !text.isEmpty ? .queue(enabled: true) : .send(enabled: false)))
+      }
+    }
+    // Refused as busy, a reply the app does not show is running: Stop.
+    let refused = ComposerRules.busyActions(nil, page: facts, refused: true, text: "")
+    XCTAssertEqual(ComposerRules.face(refused).disc, .stop)
   }
 
   func testThePageKnowsItsDirectionAndShade() {

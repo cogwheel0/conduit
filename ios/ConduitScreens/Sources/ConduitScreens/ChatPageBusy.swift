@@ -22,13 +22,14 @@ public struct BusyFacts: Equatable, Sendable {
 
   /// The core's facts for the chat shown (nil until read), with a reply the
   /// page knows of first (`pageAnswering`: the app says one runs, or the
-  /// services refused a send for one). Such a reply is the page's to stop,
-  /// as before the core's facts came, until the core says whose it is.
-  public init(_ state: QueueState?, pageAnswering: Bool) {
+  /// services refused a send for one). Such a reply is the page's to stop
+  /// until the core says whose it is, unless the page knows of nothing being
+  /// written (`pageStops`): an answer waiting in the outbox.
+  public init(_ state: QueueState?, pageAnswering: Bool, pageStops: Bool = true) {
     let core = state?.answering ?? false
     self.init(
       answering: core || pageAnswering,
-      stop: core ? state?.stop ?? false : pageAnswering,
+      stop: core ? state?.stop ?? false : pageAnswering && pageStops,
       queue: state?.offer ?? false,
       hermes: state?.hermes ?? .none)
   }
@@ -157,7 +158,8 @@ extension ComposerRules {
     _ queue: QueueState?, page: ChatPageFacts, refused: Bool, text: String
   ) -> BusyActions {
     busyActions(
-      BusyFacts(queue, pageAnswering: page.answering || refused), text: text, tray: page.tray, voiceCall: true)
+      BusyFacts(queue, pageAnswering: page.answering || refused, pageStops: page.responding || refused),
+      text: text, tray: page.tray, voiceCall: true)
   }
 
   /// The composer for `actions`. `callOut`: a queue or steer call for the

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -64,9 +65,9 @@ void main() {
   }
 
   // The placeholder of an answer waiting in the queue keeps `isStreaming`
-  // until it is sent, and the chat counts as streaming for Stop and the
-  // message queue, as before. Only the "Responding" label leaves it out:
-  // nothing is being written.
+  // until it is sent, and the chat counts as streaming for the message queue,
+  // as before. The "Responding" label and Stop leave it out: nothing is being
+  // written.
   test('an answer waiting in the queue is not responding, though the chat '
       'streams; one running is, and so is one beside a queued one', () async {
     show([
@@ -99,6 +100,25 @@ void main() {
     });
     check(streaming()).isTrue();
     check(responding()).isFalse();
+  });
+
+  test('the message box offers no Stop for an answer waiting in the queue, '
+      'and sends nothing beside it; once it goes out, Stop is offered', () async {
+    container.listen(composerBusyFactsProvider, (_, _) {});
+    show([_answer('a1')]);
+    ({bool stop, ComposerBusyReturn typed}) offers() {
+      final facts = container.read(composerBusyFactsProvider);
+      return (
+        stop: composerBusyActions(facts, typed: false).stop,
+        typed: composerBusyActions(facts, typed: true).returnKey,
+      );
+    }
+
+    await queued({'a1': _queued('a1')});
+    check(offers()).equals((stop: false, typed: ComposerBusyReturn.nothing));
+
+    await queued(const {});
+    check(offers()).equals((stop: true, typed: ComposerBusyReturn.nothing));
   });
 
   // The label is read where the streaming rule is (the account-change guard
