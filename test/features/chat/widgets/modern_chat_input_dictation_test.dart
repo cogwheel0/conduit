@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
+import 'package:conduit/features/chat/services/native_stt_service.dart';
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/views/native_chat_page_link.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -47,6 +49,7 @@ void main() {
     ComposerDraftContext? draftOwner,
     NativeChatPageLink? nativePage,
     bool notesOn = false,
+    VoiceInputService? service,
   }) async {
     sends = [];
     voice = _DictatingVoiceInput();
@@ -54,7 +57,7 @@ void main() {
       overrides: [
         if (draftOwner != null) composerDraftContextProvider.overrideWithValue(draftOwner),
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
-        voiceInputServiceProvider.overrideWithValue(voice),
+        voiceInputServiceProvider.overrideWithValue(service ?? voice),
         voiceInputAvailableProvider.overrideWith((ref) async => true),
         selectedModelProvider.overrideWith(() => _Selected(model)),
         activeConversationProvider.overrideWith(() => _Active('chat-a')),
@@ -552,6 +555,32 @@ void main() {
     expect(voice.settingsOpened, 1);
   });
 
+  testWidgets('the iPhone\'s recognizer refused as it starts says so, with '
+      'Open Settings', (tester) async {
+    final service = _RefusedRecognizerInput();
+    addTearDown(service.dispose);
+    await pump(tester, service: service);
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Speech recognition permission denied'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsOneWidget);
+  });
+
+  testWidgets('the microphone declined once says so, without Open Settings: '
+      'the next press asks again', (tester) async {
+    await pump(tester);
+    voice
+      ..refused = VoiceInputRefusal.microphoneThisTime
+      ..beginError = Exception('Microphone permission not granted');
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Microphone permission denied'), findsOneWidget);
+    expect(find.text('Open Settings'), findsNothing);
+  });
+
   testWidgets('under the native page the refusal is the page\'s notice, and '
       'its Open Settings opens them', (tester) async {
     final page = NativeChatPage(api: _PageApi())..covering.value = true;
@@ -578,6 +607,46 @@ void main() {
     expect(pressed, isTrue);
     expect(voice.settingsOpened, 1);
   });
+}
+
+/// The app's own service, over a recognizer iOS refuses.
+class _RefusedRecognizerInput extends VoiceInputService {
+  _RefusedRecognizerInput() : super(nativeStt: _RefusedRecognizer());
+
+  @override
+  PhoneVoiceHost get host => PhoneVoiceHost.ios;
+  @override
+  Future<bool> checkPermissions() async => true;
+  @override
+  Future<VoiceInputRefusal?> refusal() async =>
+      VoiceInputRefusal.speechRecognition;
+}
+
+class _RefusedRecognizer extends Fake implements NativeSttService {
+  @override
+  bool get isSupportedPlatform => true;
+  @override
+  bool get audioRecoverySupported => true;
+  @override
+  Future<NativeSttAvailability> checkAvailability({
+    String? localeId,
+    bool allowOnlineFallback = false,
+  }) async => const NativeSttAvailability(available: true);
+  @override
+  Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
+      const NativeSttLocales(locales: []);
+  @override
+  Future<Stream<NativeSttEvent>> startListening({
+    String? localeId,
+    bool preserveAudioSession = false,
+    bool emitPartialResults = true,
+    bool accumulateResults = true,
+    bool allowOnlineFallback = false,
+    bool emitAudio = false,
+  }) async =>
+      throw const NativeSttException('Speech recognition permission was not granted');
+  @override
+  Future<void> stopListening() async {}
 }
 
 /// Server dictation: no text while recording; stopping hands the speech to

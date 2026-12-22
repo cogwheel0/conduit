@@ -71,6 +71,7 @@ import '../../../shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import '../../chat/services/voice_input_service.dart';
+import '../../chat/widgets/voice_input_refusal_notice.dart';
 import '../providers/notes_providers.dart';
 import '../services/note_audio_upload_service.dart';
 import '../widgets/audio_player_dialog.dart';
@@ -1175,13 +1176,39 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
+          unawaited(_showDictationRefused());
         },
       );
     } catch (_) {
       if (!mounted) return;
-      _showError(AppLocalizations.of(context)!.failedToStartDictation);
       setState(() => _isRecording = false);
+      unawaited(
+        _showDictationRefused(
+          otherwise: AppLocalizations.of(context)!.failedToStartDictation,
+        ),
+      );
     }
+  }
+
+  /// Says what the person refused that dictation needs, as the chat's does,
+  /// or else [otherwise], if anything.
+  Future<void> _showDictationRefused({String? otherwise}) async {
+    final voice = ref.read(voiceInputServiceProvider);
+    final refusal = await voice.refusal();
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final notice = voiceInputRefusalNotice(l10n, refusal);
+    if (notice == null) {
+      if (otherwise != null) _showError(otherwise);
+      return;
+    }
+    AdaptiveSnackBar.show(
+      context,
+      message: notice.message,
+      type: AdaptiveSnackBarType.warning,
+      action: notice.opensSettings ? l10n.openSettings : null,
+      onActionPressed: () => unawaited(voice.openSystemSettings()),
+    );
   }
 
   /// Ends dictation at once, for a document about to be replaced: its run
