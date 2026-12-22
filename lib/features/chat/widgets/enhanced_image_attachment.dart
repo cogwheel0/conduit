@@ -23,6 +23,8 @@ import 'image_gallery_scope.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isDrawableImageName;
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -316,15 +318,7 @@ class _ImageAttachmentLoader {
               .toString()
               .toLowerCase();
 
-      final isImageByExt = [
-        'jpg',
-        'jpeg',
-        'png',
-        'gif',
-        'webp',
-        'svg',
-        'bmp',
-      ].contains(ext);
+      final isImageByExt = isDrawableImageName(fileName);
       final isImageByContentType = contentType.startsWith('image/');
       if (!isImageByExt && !isImageByContentType) {
         final error = l10n.notAnImageFile(fileName);
@@ -574,10 +568,7 @@ class _EnhancedImageAttachmentState
   @override
   void initState() {
     super.initState();
-    _cacheScope = imageAttachmentCacheScopeFor(
-      ref.read,
-      widget.attachmentId,
-    );
+    _cacheScope = imageAttachmentCacheScopeFor(ref.read, widget.attachmentId);
     _heroTag = 'image_${widget.attachmentId}_${identityHashCode(this)}';
     // Defer loading until after first frame to avoid accessing inherited widgets
     // (e.g., Localizations) during initState

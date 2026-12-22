@@ -3,9 +3,20 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _buildHarness(Widget child) {
@@ -13,6 +24,42 @@ Widget _buildHarness(Widget child) {
     theme: AppTheme.light(TweakcnThemes.t3Chat),
     home: Scaffold(body: Center(child: child)),
   );
+}
+
+final _chat = Conversation(
+  id: 'srv-chat',
+  title: 'Seeds',
+  createdAt: DateTime.utc(2026, 11, 1),
+  updatedAt: DateTime.utc(2026, 11, 1),
+);
+
+final class _Listed extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => [_chat];
+}
+
+/// The account's client, noting each new title.
+final class _Client extends ApiService {
+  _Client(this.titled)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'garden',
+          name: 'Garden server',
+          url: 'https://garden.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final void Function(String? title) titled;
+
+  @override
+  Future<void> updateConversation(
+    String id, {
+    String? title,
+    String? systemPrompt,
+    List<String>? models,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => titled(title);
 }
 
 void main() {
@@ -166,5 +213,65 @@ void main() {
 
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a rename whose client is rebuilt as the server takes it shows '
+      'in the open chat and the list', (tester) async {
+    final sent = <String?>[];
+    late ProviderContainer container;
+    late ConduitContextMenuAction rename;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(null),
+          currentUserProvider2.overrideWithValue(null),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          conversationsProvider.overrideWith(_Listed.new),
+          apiServiceProvider.overrideWith((ref) {
+            final client = _Client((title) {
+              sent.add(title);
+              ref.invalidateSelf();
+            });
+            ref.onDispose(client.dispose);
+            return client;
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                container = ProviderScope.containerOf(context);
+                rename = buildConversationActionsWithFolders(
+                  context: context,
+                  ref: ref,
+                  conversation: _chat,
+                  folders: const [],
+                ).firstWhere((action) => action.label == 'Rename');
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await container.read(conversationsProvider.future);
+    container.read(activeConversationProvider.notifier).set(_chat);
+
+    final renaming = rename.onSelected();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Seed swap');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await renaming;
+
+    expect(sent, ['Seed swap']);
+    expect(container.read(activeConversationProvider)?.title, 'Seed swap');
+    expect(
+      container.read(conversationsProvider).requireValue.single.title,
+      'Seed swap',
+    );
   });
 }

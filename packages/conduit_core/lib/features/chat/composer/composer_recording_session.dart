@@ -119,6 +119,8 @@ class ComposerRecordingSession {
     return true;
   }
 
+  bool get hasUnsavedAudio => writer?.hasUnsaved ?? false;
+
   Future<void> flush() async {
     await writer?.flush();
   }

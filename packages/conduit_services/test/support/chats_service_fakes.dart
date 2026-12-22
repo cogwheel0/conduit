@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
+import 'package:conduit_core/sync/sync_engine.dart';
+
+/// A sync engine whose pulls fail while [reachable] is false, as they do
+/// with the server out of reach.
+final class PullCountingEngine extends SyncEngine {
+  var reachable = false;
+  var pulls = 0;
+
+  /// The chats pulled one at a time, by the id each was fetched under.
+  final pulled = <String>[];
+
+  /// The client in use as each of those was.
+  final clients = <ApiService?>[];
+
+  /// Runs while one is.
+  void Function()? whilePulling;
+
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Future<PullResult?> requestPull({required String reason}) async {
+    pulls++;
+    state = SyncStatus(lastError: reachable ? null : 'pull failed');
+    return PullResult(success: reachable, watermarkAdvanced: reachable);
+  }
+
+  /// Leaves the engine's last cycle failed, as one of Open WebUI's own
+  /// pulls with its server out of reach does.
+  void failed() => state = const SyncStatus(lastError: 'pull failed');
+
+  @override
+  Future<Conversation?> pullChatNow(String chatId) async {
+    pulled.add(chatId);
+    clients.add(ref.read(apiServiceProvider));
+    whilePulling?.call();
+    return null;
+  }
+}
+
+final class ListedConversations extends Conversations {
+  ListedConversations([this.listed = const <Conversation>[]]);
+
+  final List<Conversation> listed;
+
+  @override
+  Future<List<Conversation>> build() async => listed;
+}
+
+final class NoFolders extends Folders {
+  @override
+  Future<List<Folder>> build() async => const <Folder>[];
+}
+
+final class NoModels extends Models {
+  @override
+  Future<List<Model>> build() async => const <Model>[];
+}
+
+/// Open WebUI's client, which takes no LibreChat chat's pin or archive.
+final class NotingOwuiApi extends ApiService {
+  NotingOwuiApi()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'server-owui',
+          name: 'Garden server',
+          url: 'https://garden.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final toggles = <String>[];
+
+  /// Thrown by Mark All as Read when set.
+  Object? markAllRefused;
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    toggles.add('mark all read');
+    if (markAllRefused case final refused?) throw refused;
+  }
+
+  /// Runs while the server takes a pin or archive of chat `id`.
+  void Function(String id)? whileWriting;
+
+  /// Thrown by a pin when set.
+  Object? pinRefused;
+
+  /// Completes as the server is asked for a pin, which waits for
+  /// [pinHeld].
+  final Completer<void> pinAsked = Completer<void>();
+  Completer<void>? pinHeld;
+
+  @override
+  Future<void> pinConversation(String id, bool pinned) async {
+    if (!pinAsked.isCompleted) pinAsked.complete();
+    await pinHeld?.future;
+    whileWriting?.call(id);
+    if (pinRefused case final refused?) throw refused;
+    toggles.add('pin $id');
+  }
+
+  @override
+  Future<void> archiveConversation(String id, bool archived) async {
+    whileWriting?.call(id);
+    toggles.add('archive $id');
+  }
+
+  /// Runs while the server takes a new title.
+  void Function()? whileTitling;
+
+  @override
+  Future<void> updateConversation(
+    String id, {
+    String? title,
+    String? systemPrompt,
+    List<String>? models,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    whileTitling?.call();
+    toggles.add('rename $id');
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => {
+    'title': 'Seeds',
+    'chat': {
+      'title': 'Seeds',
+      'models': ['llama3'],
+      'history': {
+        'currentId': 'm1',
+        'messages': {
+          'm1': {
+            'id': 'm1',
+            'parentId': null,
+            'childrenIds': <String>[],
+            'role': 'user',
+            'content': 'Which seeds go in first?',
+            'timestamp': 1000,
+          },
+        },
+      },
+    },
+  };
+
+  /// Runs while the model writes a title.
+  void Function()? whileModelWrites;
+
+  @override
+  Future<String?> generateChatTitle({
+    required String model,
+    required List<Map<String, dynamic>> messages,
+    String? chatId,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    whileModelWrites?.call();
+    return 'Seed swap';
+  }
+}
