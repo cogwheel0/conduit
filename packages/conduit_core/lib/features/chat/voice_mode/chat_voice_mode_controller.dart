@@ -71,6 +71,10 @@ final class _ChatVoiceModeFailure implements Exception {
 ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
+  VoiceInputSpeechRefusedException() =>
+    ChatVoiceModeError.speechRecognitionDenied,
   _ => ChatVoiceModeError.other,
 };
 
@@ -179,6 +183,9 @@ class _ChatVoiceModeServiceLifecycleGate {
 class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   static const int _maxEmptyTranscriptRestarts = 4;
   static const int _emptyTranscriptBaseDelayMs = 250;
+
+  /// Counts listens begun again, and what cancels one: a pause or a mute.
+  int _listenAttempt = 0;
   static const int _emptyTranscriptMaxDelayMs = 2000;
   static const Duration _backgroundKeepAliveInterval = Duration(minutes: 5);
 
@@ -552,10 +559,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             );
           }
           if (!await input.checkPermissions()) {
-            throw const _ChatVoiceModeFailure(
-              ChatVoiceModeError.microphoneDenied,
-              'Microphone permission denied.',
-            );
+            throw const VoiceInputMicrophoneRefusedException();
           }
           if (lostOwnership()) return;
           cancelIfRequested();
@@ -929,6 +933,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _pausedDuringSpeech =
           state.phase == ChatVoiceModePhase.speaking || state.isSpeaking;
       _pausedDuringAssistantTurn = wasAwaitingAssistant;
+      ++_listenAttempt;
       await _cancelListening();
       await _audioSessionCoordinator?.endResponseWaitCapture();
       if (_disposed) return;
@@ -976,7 +981,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      await _startListening(token);
+      await _listenAgain(token);
     });
   }
 
@@ -1021,6 +1026,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!state.isMuted) {
         final token = _token;
         final phaseBeforeMute = state.phase;
+        ++_listenAttempt;
         try {
           final keepAssistantAlive =
               _awaitingAssistant && state.phase != ChatVoiceModePhase.paused;
@@ -1054,15 +1060,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
                 keepAssistantAlive && _awaitingAssistant && _mutedDuringSpeech,
             intensity: 0,
           );
-        } catch (error, stackTrace) {
-          if (!_isCurrent(token)) return;
-          DebugLogger.error(
-            'mute-background-audio-failed',
-            scope: 'chat/voice_mode',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          await _fail(error.toString(), token, _errorKindOf(error));
+        } catch (error, stack) {
+          await _failWith('mute-background-audio-failed', error, stack, token);
         }
         return;
       }
@@ -1104,7 +1103,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         isMuted: false,
         clearErrorMessage: true,
       );
-      await _startListening(_token);
+      await _listenAgain(_token);
     });
   }
 
@@ -1171,7 +1170,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (state.canStopSpeaking) {
         state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
         if (!state.isMuted && state.phase != ChatVoiceModePhase.paused) {
-          await _startListening(token);
+          await _listenAgain(token);
         }
       }
     });
@@ -1445,6 +1444,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     await background.setExternalAudioSessionOwner(false);
   }
 
+  /// Every listen of a call after its first, which [start] answers for. One
+  /// that cannot begin ends the call, unless it is no longer the current one.
+  Future<void> _listenAgain(int token) async {
+    final attempt = ++_listenAttempt;
+    try {
+      await _startListening(token);
+    } catch (error, stackTrace) {
+      if (attempt != _listenAttempt) return;
+      await _failWith('listen-failed', error, stackTrace, token);
+    }
+  }
+
   Future<void> _startListening(
     int token, {
     void Function()? beforeAcceptingTranscripts,
@@ -1453,6 +1464,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
+    final attempt = _listenAttempt;
     final input = _voiceInput!;
     final transferResponseCaptureToLocalStt = input.willUseNativeLocalStt;
     if (!transferResponseCaptureToLocalStt) {
@@ -1480,14 +1492,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         bufferedErrorStackTrace ??= stackTrace;
         return;
       }
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'listen-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      unawaited(_fail(error.toString(), token, _errorKindOf(error)));
+      unawaited(_failWith('listen-failed', error, stackTrace, token));
     }
 
     void onTranscriptDone() {
@@ -1509,7 +1514,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     if (!_isCurrent(token)) return;
     await _audioSessionCoordinator?.configureForListening();
-    if (!_isCurrent(token)) return;
+    if (!_isCurrent(token) || attempt != _listenAttempt) return;
 
     _currentTranscript = '';
     state = state.copyWith(
@@ -1557,16 +1562,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
     });
 
-    final startupError = bufferedError;
-    if (startupError != null) {
-      final stackTrace = bufferedErrorStackTrace ?? StackTrace.current;
-      DebugLogger.error(
-        'listen-failed',
-        scope: 'chat/voice_mode',
-        error: startupError,
-        stackTrace: stackTrace,
+    if (bufferedError case final error?) {
+      Error.throwWithStackTrace(
+        error,
+        bufferedErrorStackTrace ?? StackTrace.current,
       );
-      Error.throwWithStackTrace(startupError, stackTrace);
     }
 
     beforeAcceptingTranscripts?.call();
@@ -1785,7 +1785,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     );
     await Future<void>.delayed(Duration(milliseconds: delayMs));
     if (_isCurrent(token) && state.phase == ChatVoiceModePhase.listening) {
-      await _startListening(token);
+      await _listenAgain(token);
     }
   }
 
@@ -1869,14 +1869,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _handleAssistantContentChanged();
       _handleChatMessagesChanged(ref.read(chatMessagesProvider));
     } catch (error, stackTrace) {
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'send-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _fail(error.toString(), token, _errorKindOf(error));
+      await _failWith('send-failed', error, stackTrace, token);
     }
   }
 
@@ -2004,7 +1997,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _pausedDuringAssistantTurn = false;
 
     if (!_awaitingAssistant) {
-      await _startListening(token);
+      await _listenAgain(token);
       return;
     }
 
@@ -2012,15 +2005,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await _audioSessionCoordinator?.beginResponseWaitCapture(
         callKitCallId: _activeCallId,
       );
-    } catch (error, stackTrace) {
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'resume-background-audio-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _fail(error.toString(), token, _errorKindOf(error));
+    } catch (error, stack) {
+      await _failWith('resume-background-audio-failed', error, stack, token);
       return;
     }
     if (!_isCurrent(token)) return;
@@ -2118,7 +2104,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    await _startListening(token);
+    await _listenAgain(token);
   }
 
   Set<String> _currentAssistantMessageIds() {
@@ -2194,6 +2180,22 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _transcriptSub = null;
     await _intensitySub?.cancel();
     _intensitySub = null;
+  }
+
+  Future<void> _failWith(
+    String event,
+    Object error,
+    StackTrace stackTrace,
+    int token,
+  ) async {
+    if (!_isCurrent(token)) return;
+    DebugLogger.error(
+      event,
+      scope: 'chat/voice_mode',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    await _fail(error.toString(), token, _errorKindOf(error));
   }
 
   Future<void> _fail(
