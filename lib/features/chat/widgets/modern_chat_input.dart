@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
@@ -1238,7 +1239,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   static Future<List<String>> _savedRecordingIds(ComposerDraftContext draft) {
     final store = draft.store;
     if (draft.temporary || store == null) return Future.value(const []);
-    final sentAt = DateTime.now().millisecondsSinceEpoch;
+    final sentAt = clock.now().millisecondsSinceEpoch;
     return store.recordings
         .watch(draft.scope, draft.chatId)
         .first
@@ -1249,6 +1250,24 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           ],
         )
       ..ignore();
+  }
+
+  Future<void> _discardSentRecordings(
+    ComposerDraftContext draft,
+    Future<List<String>> ids,
+  ) async {
+    try {
+      for (final id in await ids) {
+        await draft.store?.recordings.discard(id);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.recordingDiscardFailed,
+        type: AdaptiveSnackBarType.error,
+      );
+    }
   }
 
   /// The native page's send was taken or refused: taken, the noted
@@ -1906,19 +1925,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     if (committed != null) {
       await _draftBinding?.markSent(originDraft, sentSnapshot);
-      try {
-        for (final id in await recordings) {
-          await originDraft.store?.recordings.discard(id);
-        }
-      } catch (_) {
-        if (mounted) {
-          AdaptiveSnackBar.show(
-            context,
-            message: AppLocalizations.of(context)!.recordingDiscardFailed,
-            type: AdaptiveSnackBarType.error,
-          );
-        }
-      }
+      unawaited(_discardSentRecordings(originDraft, recordings));
     }
     // Clear only the composer that sent the turn: same account, showing the
     // chat the turn went into, and not edited since.

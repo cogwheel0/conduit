@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -12,6 +13,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -103,6 +106,7 @@ void main() {
     draftHost,
     bool hostsComparison = true,
     List<Model>? savedComparison,
+    ComposerDraftContext? draftContext,
   }) async {
     sends = [];
     ordinarySends = [];
@@ -113,6 +117,8 @@ void main() {
       // A failed provider's retry is a timer that would outlive the test.
       retry: (_, _) => null,
       overrides: [
+        if (draftContext != null)
+          composerDraftContextProvider.overrideWithValue(draftContext),
         selectedModelProvider.overrideWith(() => _Selected(alpha)),
         activeConversationProvider.overrideWith(
           () => _Active(chatId == null ? null : _stored(chatId)),
@@ -337,6 +343,56 @@ void main() {
     expect(find.text(l10n.recordingDiscardFailed), findsOneWidget);
   });
 
+  composerTest('a taken send clears the message box before its recordings are '
+      'looked up, and then discards them', (tester) async {
+    final recordings = _HeldLookUp(db);
+    late ProviderContainer container;
+    container = await pump(
+      tester,
+      draftContext: (
+        owner: (
+          backend: 'account',
+          account: 'kiln',
+          principal: 'me',
+          session: null,
+        ),
+        scope: 'chat',
+        chatId: 'chat-a',
+        store: _DraftsWith(db, recordings),
+        temporary: false,
+      ),
+      draftHost: (text, _, onPrepared) async {
+        ChatSendPlaceholderHandle? committed;
+        await durableSend(
+          container,
+          text,
+          null,
+          onAssistantPlaceholderCreated: (handle) {
+            onPrepared(handle);
+            committed = handle;
+          },
+        );
+        return committed;
+      },
+    );
+    await recording(tester, container, 'sent-recording');
+    await tester.enterText(find.byType(TextField), 'Four tiles');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await settle(tester);
+    expect(composerText(tester), isEmpty);
+
+    recordings.answer.complete();
+    await settle(tester);
+    expect(
+      await pumpDatabaseOperation(
+        tester,
+        () => db.composerRecordingsDao.readPcm('sent-recording'),
+      ),
+      isEmpty,
+    );
+  });
+
   composerTest(
     'an accepted typed send retires untranscribed draft audio and preserves newer input',
     (tester) async {
@@ -368,7 +424,7 @@ void main() {
           id: 'begun-after-send',
           scope: owner.scope,
           chatId: owner.chatId,
-          createdAt: DateTime.now()
+          createdAt: clock.now()
               .add(const Duration(hours: 1))
               .millisecondsSinceEpoch,
         );
@@ -735,6 +791,26 @@ final class _DrainEngine extends SyncEngine {
     if (!_reached.isCompleted) _reached.complete();
     await _gate?.future;
   }
+}
+
+/// Recordings whose look-up waits for [answer].
+final class _HeldLookUp extends ComposerRecordingStore {
+  _HeldLookUp(super.database);
+
+  final answer = Completer<void>();
+
+  @override
+  Stream<List<ComposerRecording>> watch(String scope, String chatId) async* {
+    await answer.future;
+    yield* super.watch(scope, chatId);
+  }
+}
+
+final class _DraftsWith extends ComposerDraftStore {
+  _DraftsWith(super.database, this.recordings);
+
+  @override
+  final ComposerRecordingStore recordings;
 }
 
 final class _Selected extends SelectedModel {
