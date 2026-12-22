@@ -1381,16 +1381,12 @@ impl ChatStore {
             .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
     }
 
-    /// The newest answer only waits to be sent, and nothing is being written:
-    /// it is streaming still, but there is nothing to stop. Over once the
-    /// daemon has a reply of this account's to stop (`queue.stop`), which it
-    /// says as the answer goes out.
+    /// The newest answer is streaming still, but the daemon has nothing of
+    /// this account's to stop (`queue.stop`): it only waits to be sent, or is
+    /// another person's in a shared chat. A turn of this window's is its own
+    /// to stop before the daemon says so.
     pub fn answer_waits(&self) -> bool {
-        self.answer_queued()
-            && !self.queue.stop
-            && !self.awaiting
-            && !self.live.as_ref().is_some_and(LiveTurn::streaming)
-            && !self.companions.iter().any(LiveTurn::streaming)
+        self.is_streaming() && !self.writes() && !self.queue.stop
     }
 
     /// `queue.get`: the chat's queue as the daemon has it now.
@@ -3070,10 +3066,14 @@ impl ChatStore {
     /// An answer is being written, or one is on its way (Stop shows
     /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
+        self.writes() || self.messages().last().is_some_and(|m| m.streaming)
+    }
+
+    /// A turn followed here is on its way or being written.
+    fn writes(&self) -> bool {
         self.awaiting
             || self.live.as_ref().is_some_and(LiveTurn::streaming)
             || self.companions.iter().any(LiveTurn::streaming)
-            || self.messages().last().is_some_and(|m| m.streaming)
     }
 
     /// The waiting row shows: a turn is on its way and its overlay has not
@@ -8999,8 +8999,8 @@ mod tests {
     }
 
     /// An answer in the outbox still counts as one being written, but there is
-    /// nothing to stop until the daemon says it goes out (`queue.stop`), which
-    /// may be before the chat is read again.
+    /// nothing to stop until the daemon says it goes out (`queue.stop`),
+    /// whether or not the answer shows as queued yet.
     #[gpui_kit::test]
     fn an_answer_waits_until_the_daemon_can_stop_it(cx: &mut TestAppContext) {
         let waits = |stored: ChatResult, stop: bool, cx: &mut TestAppContext| {
@@ -9029,8 +9029,8 @@ mod tests {
         assert!(!waits(answer(true), true, cx), "going out");
         assert!(!waits(answer(false), true, cx), "being written");
         assert!(
-            !waits(answer(false), false, cx),
-            "another person's, in a shared chat"
+            waits(answer(false), false, cx),
+            "not shown queued, but nothing to stop: another person's"
         );
     }
 
