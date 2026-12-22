@@ -150,6 +150,9 @@ class ComposerRecordingWriter {
   int _savedBytes = 0;
   int get savedBytes => _savedBytes;
 
+  /// Whether audio is still only in memory.
+  bool get hasUnsaved => _pending.isNotEmpty;
+
   void add(Uint8List pcm) {
     if (_closed || pcm.isEmpty) return;
     _pending.add(Uint8List.fromList(pcm));

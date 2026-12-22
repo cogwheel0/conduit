@@ -311,6 +311,40 @@ void main() {
     }
   });
 
+  testWidgets('an empty recording that could not be removed is not offered for '
+      'Retry at the next dictation', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    final ComposerDraftContext owner = (
+      owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+      scope: 'new:', chatId: '', store: store, temporary: false,
+    );
+    try {
+      await pump(tester, draftOwner: owner);
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => voice.recordingReady.future);
+      await tester.pumpAndSettle();
+      await pumpDatabaseOperation(tester, () => db.customStatement(
+        'CREATE TRIGGER kept BEFORE DELETE ON composer_recordings '
+        "BEGIN SELECT RAISE(ABORT, 'kept'); END",
+      ));
+      await tester.tap(find.byKey(const ValueKey('composer-dictation-stop-button')));
+      await pumpDatabaseOperation(tester, () => voice.stopped.future);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => db.customSelect('SELECT 1').get());
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(voice.initializeCalls, 1);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await pumpDatabaseOperation(tester, db.close);
+    }
+  });
+
   testWidgets(
     'a Cancel while a dictated draft is still saving puts the draft back as '
     'it was and keeps nothing said',

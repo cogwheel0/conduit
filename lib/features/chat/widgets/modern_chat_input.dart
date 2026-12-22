@@ -6255,8 +6255,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         try {
           await earlier.close();
         } catch (_) {
-          // Its last words are still only in memory, and the notice with their
-          // Retry may be gone.
+          if (!earlier.hasUnsavedAudio) rethrow;
+          // The notice with their Retry may be gone.
           _showRecordingSaveFailure(earlier);
           return;
         }
