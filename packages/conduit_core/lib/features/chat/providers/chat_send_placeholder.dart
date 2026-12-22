@@ -510,6 +510,8 @@ Future<void> durableSend(
   }
 
   final db = _readAppDatabaseOrNull(ref);
+  final turnModel = chatTurnModel(ref, activeAtSendStart);
+  if (turnModel is Future) await turnModel;
   final selectedModel = ref.read(selectedModelProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
@@ -752,6 +754,7 @@ Future<void> durableSend(
         title: title,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
         chatParams: draftChatParams,
