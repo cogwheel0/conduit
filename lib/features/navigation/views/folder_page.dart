@@ -41,6 +41,7 @@ import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/utils/uncovered_page.dart';
 import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -124,7 +125,7 @@ class FolderPage extends ConsumerStatefulWidget {
   ConsumerState<FolderPage> createState() => _FolderPageState();
 }
 
-class _FolderPageState extends ConsumerState<FolderPage> {
+class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   bool _isSendingComposerMessage = false;
   double _inputHeight = 0;
   int _composerResetNonce = 0;
@@ -288,7 +289,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       key: const ValueKey<String>('folder-page-model-selector'),
       label: label,
       maxWidth: maxModelWidth,
-      onPressed: _showModelSelector,
+      onPressed: () => covering(_showModelSelector()),
     );
   }
 
@@ -416,10 +417,10 @@ class _FolderPageState extends ConsumerState<FolderPage> {
 
     switch (action) {
       case 'edit-folder':
-        _showEditFolderSheet(folder);
+        unawaited(covering(_showEditFolderSheet(folder)));
         return;
       case 'system-prompt':
-        _showSystemPromptSheet(folder);
+        unawaited(covering(_showSystemPromptSheet(folder)));
         return;
       case 'share-folder':
         // The sheet captures the session and this folder's id now.
@@ -495,12 +496,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       await ThemedSheets.showCustom<void>(
         context: context,
         isScrollControlled: true,
-        builder: (sheetContext) =>
-            ModelSelectorSheet(
-              models: models,
-              selectedModelId: ref.read(selectedModelProvider)?.id,
-              onPick: _pickSingleModel,
-            ),
+        builder: (sheetContext) => ModelSelectorSheet(
+          models: models,
+          selectedModelId: ref.read(selectedModelProvider)?.id,
+          onPick: _pickSingleModel,
+        ),
       );
     } catch (_) {
       return;
@@ -516,18 +516,9 @@ class _FolderPageState extends ConsumerState<FolderPage> {
   }
 
   void _clearAttachmentsForConversationBoundary() {
-    unawaited(
-      ref.read(mediaUploadControllerProvider).clearAttachments().catchError((
-        Object error,
-        StackTrace stackTrace,
-      ) {
-        DebugLogger.error(
-          'attachment-boundary-cleanup-failed',
-          scope: 'navigation/folder',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }),
+    _cleanUp(
+      ref.read(mediaUploadControllerProvider).clearAttachments(),
+      'attachment-boundary-cleanup-failed',
     );
   }
 
@@ -661,6 +652,41 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     return committed.future;
   }
 
+  List<String> _uploadedFileIds(MediaAttachmentOwnershipSnapshot files) => [
+    for (final file in files.attachments)
+      if (file.status == FileUploadStatus.completed) ?file.fileId,
+  ];
+
+  /// Whether this folder is what the user sees. The shell keeps this page
+  /// mounted in a branch no longer shown, and a page pushed over it keeps it
+  /// mounted behind.
+  bool get _isShowing =>
+      mounted &&
+      NavigationService.isShowingNamed(
+        context,
+        RouteNames.folder,
+        pathParameters: {'id': widget.folderId},
+      );
+
+  void _retireSentFiles(
+    MediaUploadController media,
+    MediaAttachmentOwnershipSnapshot files,
+  ) => _cleanUp(
+    media.retireAttachmentOwnership(files),
+    'sent-attachment-cleanup-failed',
+  );
+
+  void _cleanUp(Future<void> cleanup, String failure) => unawaited(
+    cleanup.catchError((Object error, StackTrace stackTrace) {
+      DebugLogger.error(
+        failure,
+        scope: 'navigation/folder',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+  );
+
   /// Sends [text] as a new chat in this folder, with [sentFiles], the
   /// composer's files taken for it, or else the tray's uploaded files now.
   Future<chat.ChatSendPlaceholderHandle?> _handleComposerSend(
@@ -680,7 +706,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     setState(() => _isSendingComposerMessage = true);
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = chat.captureChatSendOwner(container);
+    final draft = _composerResetNonce;
+    final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
+    var leftForChat = false;
+    // Never over a page the user went to while the files were read.
+    Future<bool> maySay() async {
+      if (!leftForChat) await untilUncovered();
+      return leftForChat || _isShowing;
+    }
 
     try {
       final hasModel = await _ensureSelectedModel(container);
@@ -689,50 +723,39 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       }
       // Asked here, before the folder's draft gives way to a new chat: a
       // refusal leaves the user on this page with the draft.
-      final backendReady = requireChatBackendReady(
+      await requireChatBackendReady(
         container,
         container.read(selectedModelProvider),
       );
-      if (backendReady != null) {
-        await backendReady;
-        if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
-          return null;
-        }
+      if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
+        return null;
       }
 
-      final mediaUploadController = container.read(
-        mediaUploadControllerProvider,
-      );
       var retiredSentFiles = false;
       void retireSentFilesOnce() {
         if (retiredSentFiles) return;
         retiredSentFiles = true;
-        unawaited(
-          mediaUploadController.retireAttachmentOwnership(files).catchError((
-            Object error,
-            StackTrace stackTrace,
-          ) {
-            DebugLogger.error(
-              'sent-attachment-cleanup-failed',
-              scope: 'navigation/folder',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }),
-        );
+        _retireSentFiles(media, files);
       }
 
-      final uploadedFileIds = files.attachments
-          .where(
-            (file) =>
-                file.status == FileUploadStatus.completed &&
-                file.fileId != null,
-          )
-          .map((file) => file.fileId!)
-          .toList(growable: false);
+      final uploadedFileIds = _uploadedFileIds(files);
+      final hermesTurn = await chat.prepareHermesTurn(
+        container,
+        text: text,
+        attachmentIds: uploadedFileIds,
+        attachmentStates: files.attachments,
+      );
+      await untilUncovered();
+      // The user may have gone elsewhere, begun opening a chat or started the
+      // draft again meanwhile. The message then stays in the field, unsent.
+      if (!_isShowing ||
+          draft != _composerResetNonce ||
+          selection !=
+              container.read(conversationSelectionProvider).generation ||
+          !chat.chatSendOwnerIsCurrent(container, owner)) {
+        return null;
+      }
       final toolIds = container.read(selectedToolIdsProvider);
-      // Asked too before the folder's draft gives way to a new chat, with
-      // the files and context the send takes: a refusal leaves the user here.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -747,6 +770,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
 
+      leftForChat = true;
       NavigationService.router.go(Routes.chat);
 
       final selectedModel = container.read(selectedModelProvider);
@@ -779,6 +803,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
+        preparedHermesTurn: hermesTurn,
         pendingFolderIdOverride: widget.folderId,
         onAssistantPlaceholderCreated: (handle) {
           pendingSend = handle;
@@ -807,17 +832,26 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
-      if (mounted) showChatBackendNotReady(context, error.reason);
+      if (await maySay() && mounted) {
+        showChatBackendNotReady(context, error.reason);
+      }
       return null;
     } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (mounted) showHermesFilesRefused(context, error.reason);
+      if (await maySay() && mounted) {
+        showHermesFilesRefused(context, error.reason);
+      }
       return null;
     } on ChatContextNotTakenException {
-      if (mounted) showChatContextNotTaken(context);
+      if (await maySay() && mounted) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
+      final refusal = pendingSend == null ? chat.sendFileRefusal(e) : null;
+      if (refusal != null) {
+        if (await maySay() && mounted) showSendFileRefused(context, refusal);
+        return null;
+      }
       // Finishes the optimistic placeholder so it does not stay streaming.
       DebugLogger.error(
         'durable-send-failed',
@@ -855,17 +889,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     final container = ProviderScope.containerOf(context, listen: false);
 
     try {
-      final mediaUploadController = container.read(
-        mediaUploadControllerProvider,
-      );
-      final uploadedFileIds = files.attachments
-          .where(
-            (file) =>
-                file.status == FileUploadStatus.completed &&
-                file.fileId != null,
-          )
-          .map((file) => file.fileId!)
-          .toList(growable: false);
+      final uploadedFileIds = _uploadedFileIds(files);
       final toolIds = container.read(selectedToolIdsProvider);
 
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -885,35 +909,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         onAssistantPlaceholderCreated: onPrepared,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
-        onCommitted: () {
-          // The shell keeps this page mounted in a branch no longer shown,
-          // and a page pushed over it keeps it mounted behind.
-          if (!mounted ||
-              !NavigationService.isShowingNamed(
-                context,
-                RouteNames.folder,
-                pathParameters: {'id': widget.folderId},
-              )) {
-            return;
-          }
+        onCommitted: () async {
+          await untilUncovered();
+          if (!_isShowing) return;
           ConduitHaptics.selectionClick();
           NavigationService.router.go(Routes.chat);
         },
       );
 
-      unawaited(
-        mediaUploadController.retireAttachmentOwnership(files).catchError((
-          Object error,
-          StackTrace stackTrace,
-        ) {
-          DebugLogger.error(
-            'sent-attachment-cleanup-failed',
-            scope: 'navigation/folder',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }),
-      );
+      _retireSentFiles(media, files);
       return handles.first;
     } on chat.ComparisonAdmissionException catch (error) {
       if (mounted) {
@@ -1276,10 +1280,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                           });
                           try {
                             final trimmedUrl = url.trim();
-                            final page = await readUrlContext(
-                              api,
-                              trimmedUrl,
-                            );
+                            final page = await readUrlContext(api, trimmedUrl);
                             if (page.content.isEmpty) {
                               setError(
                                 page.youtube
