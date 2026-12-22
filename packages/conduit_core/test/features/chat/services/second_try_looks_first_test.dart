@@ -6,7 +6,9 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -47,9 +49,15 @@ class _Web implements HttpClientAdapter {
   int asked = 0;
   Map<String, Object?>? Function(int request) onAsk = (_) => null;
 
-  /// How often the chat was read, and whether that fails.
+  /// How often the chat was read, by either client, and what a read gives: the server's copy,
+  /// unless this throws or gives another.
   int reads = 0;
-  bool down = false;
+  Map<String, dynamic>? Function(Map<String, dynamic>? copy) onRead = _same;
+  static Map<String, dynamic>? _same(Map<String, dynamic>? copy) => copy;
+
+  /// Told as the running tasks are asked for, before they are listed.
+  final List<RequestOptions> taskAsks = [];
+  void Function() onTasks = () {};
 
   /// The stored message [id], as the server writes it.
   void write(String id, Map<String, Object?> fields) {
@@ -62,10 +70,15 @@ class _Web implements HttpClientAdapter {
     });
   }
 
-  Map<String, dynamic> stored(String id) =>
-      ((server.getChatById(_chat)!['chat']['history'] as Map)['messages']
-              as Map)[id]
-          as Map<String, dynamic>;
+  Map<dynamic, dynamic> get messages =>
+      (server.getChatById(_chat)!['chat']['history'] as Map)['messages'] as Map;
+
+  void remove(String id) => server.saveFromTask(_chat, {
+    'history': {
+      'messages': {...messages}..remove(id),
+      'currentId': null,
+    },
+  });
 
   @override
   Future<ResponseBody> fetch(
@@ -90,11 +103,14 @@ class _Web implements HttpClientAdapter {
       case '/api/chat/completions':
         final answer = onAsk(++asked);
         return answer == null ? drop() : json(answer);
+      // An older server's send saves its turn itself.
       case '/api/v1/chats/$_chat':
         reads++;
-        if (down) drop();
-        return json(server.getChatById(_chat));
+        final copy = onRead(server.getChatById(_chat));
+        return copy == null ? ResponseBody.fromString('{}', 404) : json(copy);
       case '/api/v1/chats/$_chat/runs' || '/api/tasks/chat/$_chat':
+        taskAsks.add(options);
+        onTasks();
         return json({'run_ids': server.getTaskIdsByChat(_chat)});
       default:
         return json(const <String, Object?>{});
@@ -103,6 +119,23 @@ class _Web implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+Never _dropped() => throw DioException.connectionError(
+  requestOptions: RequestOptions(),
+  reason: 'dropped',
+);
+
+class _Client extends FakeSyncApiClient {
+  _Client(this.web) : super(web.server);
+
+  final _Web web;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    web.reads++;
+    return web.onRead(await super.getChatRaw(id));
+  }
 }
 
 class _App {
@@ -133,9 +166,7 @@ class _App {
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(null),
         selectedModelProvider.overrideWithValue(null),
-        syncApiClientProvider.overrideWith(
-          (ref) => FakeSyncApiClient(web.server),
-        ),
+        syncApiClientProvider.overrideWith((ref) => _Client(web)),
         syncClockProvider.overrideWithValue(_TestClock()),
         isOnlineProvider.overrideWith((ref) => true),
         requestCompletionRunnerProvider.overrideWith(
@@ -157,8 +188,13 @@ class _App {
 
   /// Stores the question `q1` with an empty answer for each of [answers], and
   /// queues the chat's save and then the request, as a send does.
-  Future<void> send(List<String> answers) async {
+  Future<void> send(
+    List<String> answers, {
+    String? session = 'session-1',
+    bool queue = false,
+  }) async {
     await engine.pullChatNow(_chat);
+    web.reads = 0;
     MessageRowData row(String id, String? parent, Map<String, Object?> rest) =>
         MessageRowData(
           id: id,
@@ -194,7 +230,8 @@ class _App {
         assistantMessageId: answers.first,
         model: 'model-0',
         // A comparison is sent only with a socket to answer it.
-        sessionIdOverride: 'session-1',
+        sessionIdOverride: session,
+        queue: queue,
         comparison: answers.length < 2
             ? null
             : ComparisonGroupSnapshot(
@@ -220,6 +257,10 @@ class _App {
   }
 
   Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
+
+  /// Whether the answers wait in sight: shown as queued, with Cancel.
+  Future<bool> shown() async =>
+      queuedAnswerIds(await ops(), isOnline: true).isNotEmpty;
 
   Future<String> text(String id) async =>
       (await db.messagesDao.getMessage(_chat, id))!.content;
@@ -257,7 +298,13 @@ void main() {
     }),
   );
 
-  const taken = {'done': false, 'role': 'assistant'};
+  // An answer as the server marks it when it takes the request, with the run
+  // that writes it; and as one before 0.12.5 does.
+  const begun = {'done': false, 'role': 'assistant'};
+  const taken = {
+    ...begun,
+    'meta': {'run_id': 'run-1'},
+  };
   const finished = {'done': true, 'content': 'Grey ones.'};
 
   for (final (name, version, start, later) in [
@@ -276,6 +323,16 @@ void main() {
       '0.8.12',
       <String, Object?>{},
       {'content': 'Grey ones.'},
+    ),
+    (
+      'gave a file and no words, on a server that marks no answer',
+      '0.8.12',
+      <String, Object?>{},
+      {
+        'files': [
+          {'type': 'image', 'url': '/heron.png'},
+        ],
+      },
     ),
   ]) {
     secondTry('an answer the server $name is read, not asked for again', (
@@ -366,26 +423,176 @@ void main() {
     check(readsAtAsk).deepEquals([0, 1]);
   });
 
-  secondTry('while the chat cannot be read, nothing is asked', (
+  secondTry('an answer that ends between the two looks is read', (
     app,
     web,
   ) async {
+    web.onAsk = (_) {
+      web
+        ..write('a1', taken)
+        ..server.runTask(_chat, 'run-1');
+      return null;
+    };
+    web.onTasks = () {
+      if (web.server.getTaskIdsByChat(_chat).isEmpty) return;
+      web
+        ..write('a1', finished)
+        ..server.endTask(_chat, 'run-1');
+    };
+    await app.send(['a1']);
+    await app.again();
+    check(web.asked).equals(1);
+    check(await app.text('a1')).equals('Grey ones.');
+    // As the sign-in that sent it, whoever is signed in by then.
+    check(
+      web.taskAsks.every(
+        (ask) => ask.extra.containsKey(ApiAuthInterceptor.authSnapshotExtraKey),
+      ),
+    ).isTrue();
+  });
+
+  for (final (name, version, mark) in <(String, String, Map<String, Object?>?)>[
+    ('no mark, on a server that makes none', '0.8.12', null),
+    ('a mark that names no run', '0.9.0', begun),
+  ]) {
+    secondTry('while another reply runs, an answer with $name is waited for in '
+        'sight, and asked for once that ends', (app, web) async {
+      web.onAsk = (request) {
+        if (request > 1) {
+          web.write('a1', finished);
+          return {'status': true, 'task_ids': <String>[], 'chat_id': _chat};
+        }
+        if (mark != null) web.write('a1', mark);
+        web.server.runTask(_chat, 'other');
+        return null;
+      };
+      await app.send(['a1']);
+      await app.engine.drainNow();
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(web.asked).equals(1);
+      check(await app.shown()).isTrue();
+
+      web.server.endTask(_chat, 'other');
+      await app.again();
+      check(web.asked).equals(2);
+      check(await app.text('a1')).equals('Grey ones.');
+    }, version: version);
+  }
+
+  secondTry(
+    'another reply running does not hold up one whose own run is over',
+    (app, web) async {
+      web.onAsk = (_) {
+        web
+          ..write('a1', taken)
+          ..server.runTask(_chat, 'other');
+        return null;
+      };
+      await app.send(['a1']);
+      await app.again();
+      check(web.asked).isGreaterThan(1);
+    },
+  );
+
+  secondTry('while the chat cannot be read, nothing is asked, no try is '
+      'spent, and the answer shows as queued', (app, web) async {
     web.onAsk = (_) {
       web.write('a1', taken);
       return null;
     };
     await app.send(['a1']);
-    web.down = true;
+    web.onRead = (_) => _dropped();
     await app.engine.drainNow();
+    await Future<void>.delayed(const Duration(minutes: 20));
     check(web.asked).equals(1);
-    check((await app.ops()).single.status).equals(OutboxStatus.pending);
+    final op = (await app.ops()).single;
+    check(op.status).equals(OutboxStatus.pending);
+    check(op.attempts).equals(1);
+    check(await app.shown()).isTrue();
 
     web
-      ..down = false
+      ..onRead = _Web._same
       ..write('a1', finished);
     await app.again();
     check(web.asked).equals(1);
     check(await app.text('a1')).equals('Grey ones.');
+  });
+
+  for (final (name, onRead)
+      in <(String, Map<String, dynamic>? Function(Map<String, dynamic>? copy))>[
+        ('answers that there is no such chat', (_) => null),
+        (
+          'refuses the read',
+          (_) => throw DioException.badResponse(
+            statusCode: 401,
+            requestOptions: RequestOptions(),
+            response: Response(
+              requestOptions: RequestOptions(),
+              statusCode: 401,
+            ),
+          ),
+        ),
+        (
+          'gives a chat with no messages to read',
+          (copy) => {
+            ...?copy,
+            'chat': {'title': 'Herons'},
+          },
+        ),
+      ]) {
+    secondTry('a server that $name for five minutes fails the send in sight, '
+        'and Retry sends it', (app, web) async {
+      await app.send(['a1']);
+      web.onRead = onRead;
+      await app.engine.drainNow();
+      await Future<void>.delayed(const Duration(minutes: 4));
+      check(web.asked).equals(1);
+      check((await app.ops()).single.status).equals(OutboxStatus.pending);
+      check(await app.shown()).isTrue();
+
+      await Future<void>.delayed(const Duration(minutes: 2));
+      check(web.asked).equals(1);
+      final failed = (await app.ops()).single;
+      check(failed.status).equals(OutboxStatus.failed);
+
+      await app.db.outboxDao.requeueParked(
+        failed.seq,
+        nowEpochSeconds: _TestClock().nowEpochSeconds(),
+      );
+      await app.engine.drainNow();
+      check(web.asked).equals(2);
+    });
+  }
+
+  secondTry('a request sent with no session is listed nowhere, so its answer '
+      'is waited for', (app, web) async {
+    web.onAsk = (_) {
+      web.write('a1', begun);
+      return null;
+    };
+    await app.send(['a1'], session: null);
+    await app.engine.drainNow();
+    await Future<void>.delayed(const Duration(minutes: 2));
+    check(web.asked).equals(1);
+    check(await app.shown()).isTrue();
+
+    web.write('a1', finished);
+    await app.again();
+    check(web.asked).equals(1);
+    check(await app.text('a1')).equals('Grey ones.');
+  });
+
+  secondTry('a try that ends before its request goes is none', (
+    app,
+    web,
+  ) async {
+    // With no socket a comparison is not sent.
+    await app.send(['a1', 'a2'], session: null);
+    web.reads = 0;
+    await app.engine.drainNow();
+    check(web.asked).equals(0);
+    check(web.reads).equals(0);
+    check((await app.ops()).single.status).equals(OutboxStatus.pending);
   });
 
   secondTry('a request the app was closed on counts as made', (app, web) async {
@@ -434,27 +641,38 @@ void main() {
   for (final answered in [false, true]) {
     secondTry(
       'a question the server holds${answered ? ', and has answered '
-                'since under an id of its own,' : ''} is not asked again',
+                'since as one of its own,' : ''} is not asked again',
       (app, web) async {
         web.onAsk = (_) {
+          // The save left out the answer, as the request asks to be held.
+          check(web.messages.keys).not((it) => it.contains('a1'));
           web.write('q1', {
             'meta': {'status': 'pending'},
           });
           return null;
         };
-        await app.send(['a1']);
+        await app.send(['a1'], queue: true);
         if (answered) {
+          // Open WebUI replaces the held question by a copy, and answers that.
           web
-            ..write('q1', {'meta': <String, Object?>{}})
-            ..write('b1', {...finished, 'role': 'assistant', 'parentId': 'q1'});
+            ..remove('q1')
+            ..write('q2', {
+              'role': 'user',
+              'content': 'Which herons nest here?',
+              'parentId': null,
+              'childrenIds': ['b1'],
+            })
+            ..write('b1', {...finished, 'role': 'assistant', 'parentId': 'q2'});
         }
         await app.again();
         check(web.asked).equals(1);
         check(await app.db.messagesDao.getMessage(_chat, 'a1')).isNull();
-        check(await app.text('q1')).equals('Which herons nest here?');
-        if (!answered) return;
-      await app.engine.pullChatNow(_chat);
-      check(await app.text('b1')).equals('Grey ones.');
+        if (!answered) {
+          check(await app.text('q1')).equals('Which herons nest here?');
+          return;
+        }
+        check(await app.db.messagesDao.getMessage(_chat, 'q1')).isNull();
+        check(await app.text('b1')).equals('Grey ones.');
       },
     );
   }

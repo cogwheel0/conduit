@@ -9,6 +9,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
@@ -496,7 +497,8 @@ _queuedCompletionDisplayEntries(
 }
 
 /// A pending op that genuinely waits: offline-deferred, held until
-/// Tailscale connects ([isTailscaleHeld]), stalled across
+/// Tailscale connects ([isTailscaleHeld]), put off because the server does not
+/// say whether it took the request (`lookForSentTurn`), stalled across
 /// [_queuedCompletionStallAttempts] attempts, or tried and failed with the
 /// connection gone since ([queuedCompletionDisplayOf]). One being sent right
 /// now is not waiting, whatever its history: Retry and Cancel only reach a
@@ -505,6 +507,8 @@ bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
     op.status == OutboxStatus.pending &&
     (op.lastError == 'offline' ||
         isTailscaleHeld(op.lastError) ||
+        (op.lastError == kTimedDeferral &&
+            !requestCompletionSubmitted(op.payload)) ||
         op.attempts >= _queuedCompletionStallAttempts ||
         (!isOnline && op.attempts > 0));
 

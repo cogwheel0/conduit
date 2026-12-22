@@ -312,6 +312,17 @@ final Expando<Set<String>> _taken = Expando<Set<String>>();
 bool tookMessage(Conversation chat, String id) =>
     _taken[chat]?.contains(id) ?? true;
 
+/// The messages of a copy of a chat as the server gave it, by id: its history,
+/// or the plain list of a chat kept without one. Null when it has neither.
+Map<Object?, Object?>? savedMessages(Map<String, dynamic>? response) =>
+    switch (response?['chat']) {
+      {'history': {'messages': final Map messages}} => messages,
+      {'messages': final List list} => {
+        for (final entry in list.whereType<Map>()) entry['id']: entry,
+      },
+      _ => null,
+    };
+
 /// Notes for [tookMessage] what [response] gave the [stored] rows; with no
 /// response, nothing.
 @visibleForTesting
@@ -321,13 +332,7 @@ void noteTaken(
   List<MessageRow> stored = const [],
 ]) {
   final rows = {for (final row in stored) row.id: row};
-  final Map<Object?, Object?> given = switch (response?['chat']) {
-    {'history': {'messages': final Map messages}} => messages,
-    {'messages': final List list} => {
-      for (final entry in list.whereType<Map>()) entry['id']: entry,
-    },
-    _ => const {},
-  };
+  final given = savedMessages(response) ?? const {};
   _taken[chat] = {
     for (final MapEntry(key: id, value: message) in given.entries)
       if (id is String && _saysTheSame(rows[id], message)) id,

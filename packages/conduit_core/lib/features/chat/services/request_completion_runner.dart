@@ -9,14 +9,13 @@ import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show SyncTerminalException;
 
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/chat_completion_transport.dart'
-    show SentTurn;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
@@ -95,6 +94,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
   }) async {
     final decoded = RequestCompletionPayload.fromJson(payload);
     final assistantMessageId = decoded.assistantMessageId;
+    final tried = completionTried(payload);
 
     // Capture database, API, auth epoch, and database certification as one
     // synchronous ownership tuple. Reading only the database first leaves an
@@ -243,6 +243,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         db: db,
         owner: owner,
         requireCurrentConversationOwner: requireCurrentConversationOwner,
+        tried: tried,
         deferIfTargetIsBusy: deferIfTargetIsBusy,
         settledIfStopped: settledIfStopped,
       );
@@ -282,7 +283,9 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
       deferIfTargetIsBusy();
-      switch (await _sentBefore(decoded, owner, [assistantMessageId])) {
+      switch (await _sentBefore(decoded, tried, owner, [
+        assistantMessageId,
+      ])) {
         case SentTurn.held:
           return;
         case SentTurn.taken:
@@ -421,32 +424,28 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
 
 extension on ChatRequestCompletionRunner {
   /// What the server made of the request for [answerIds] when it was made
-  /// before and its reply never came ([ApiService.readSentTurn]): recorded as
-  /// taken, or settled as held, so that it is not made again. Throws when that
-  /// cannot be told, and the op waits for its next try.
+  /// before and its reply never came ([lookForSentTurn]): recorded as taken,
+  /// or settled as held, so that it is not made again.
   Future<SentTurn> _sentBefore(
     RequestCompletionPayload decoded,
+    ({bool queued, bool listed})? tried,
     OpenWebUiCompletionOwner owner,
     List<String> answerIds,
   ) async {
+    if (tried == null) return SentTurn.notTaken;
     final db = owner.database!;
-    final api = owner.api;
-    if (!await db.outboxDao.noteCompletionTry(
-          owner.chatId,
-          decoded.assistantMessageId,
-        ) ||
-        api is! ApiService) {
-      return SentTurn.notTaken;
-    }
-    final sent = await api.readSentTurn(
+    final questionId = (await db.messagesDao.getMessage(
       owner.chatId,
+      answerIds.first,
+    ))?.parentId;
+    final sent = await lookForSentTurn(
+      _ref,
+      owner: owner,
+      tried: tried,
+      questionId: questionId,
       answerIds: answerIds.toSet(),
-      recheck: _recoveryDelay,
-      authSnapshot: owner.authSnapshot,
+      delay: _recoveryDelay,
     );
-    if (!openWebUiCompletionContextIsCurrent(_ref, owner)) {
-      throw const CompletionDatabaseUnavailableException();
-    }
     DebugLogger.log(
       'completion-sent-before',
       scope: 'chat/completion',
@@ -465,15 +464,17 @@ extension on ChatRequestCompletionRunner {
       case SentTurn.held:
         await settleHeldOpenWebUiCompletion(
           _liveOwnerOf(owner) ?? _ref,
-          api: api,
+          api: owner.api,
           owner: owner,
-          questionId: (await db.messagesDao.getMessage(
-            owner.chatId,
-            answerIds.first,
-          ))?.parentId,
+          questionId: questionId,
           assistantMessageIds: answerIds,
           earlierHoldIds: decoded.heldEarlierIds,
         );
+        // Answered since, the question goes for the server's copy of it.
+        await _ref
+            .read(syncEngineProvider.notifier)
+            .pullChatNow(owner.chatId)
+            .then<void>((_) {}, onError: (_) {});
     }
     return sent;
   }
@@ -492,6 +493,7 @@ extension on ChatRequestCompletionRunner {
     required AppDatabase db,
     required OpenWebUiCompletionOwner owner,
     required void Function() requireCurrentConversationOwner,
+    required ({bool queued, bool listed})? tried,
     required void Function({Set<String>? ownedAssistantIds})
     deferIfTargetIsBusy,
     required Future<bool> Function(Iterable<String> answers) settledIfStopped,
@@ -551,7 +553,7 @@ extension on ChatRequestCompletionRunner {
     // another live stream must not prevent collecting the accepted answers.
     if (!accepted) {
       deferIfTargetIsBusy(ownedAssistantIds: ownIds);
-      switch (await _sentBefore(decoded, owner, slotIds)) {
+      switch (await _sentBefore(decoded, tried, owner, slotIds)) {
         case SentTurn.held:
           return;
         case SentTurn.taken:
@@ -559,6 +561,17 @@ extension on ChatRequestCompletionRunner {
         case SentTurn.notTaken:
       }
       requireCurrentConversationOwner();
+    }
+
+    // A comparison is sent with a socket session or not at all.
+    Future<bool> settledOrNoted() async {
+      if (await settledIfStopped(slotIds)) return true;
+      await db.outboxDao.noteCompletionTry(
+        owner.chatId,
+        decoded.assistantMessageId,
+        listed: true,
+      );
+      return false;
     }
 
     final chatRow = await db.chatsDao.getChat(chatId);
@@ -620,7 +633,7 @@ extension on ChatRequestCompletionRunner {
         chatSettings: decoded.chatSettings,
         recoveryAttempts: _recoveryAttempts,
         recoveryDelay: _recoveryDelay,
-        settledIfStopped: () => settledIfStopped(slotIds),
+        settledIfStopped: settledOrNoted,
       );
       return;
     }
@@ -658,7 +671,7 @@ extension on ChatRequestCompletionRunner {
       chatSettings: decoded.chatSettings,
       recoveryAttempts: _recoveryAttempts,
       recoveryDelay: _recoveryDelay,
-      settledIfStopped: () => settledIfStopped(slotIds),
+      settledIfStopped: settledOrNoted,
     );
   }
 }
