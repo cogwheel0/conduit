@@ -139,6 +139,15 @@ Open the function's gear icon in **Admin Panel → Functions**.
 | `timeout_s` | 5 | Seconds to wait for each push endpoint. |
 | `max_channel_recipients` | 500 | The most people one channel message notifies. 0 turns channel notifications off. |
 
+There is also a fixed limit, so that a burst can't exhaust your server: at most
+1000 notifications wait at once in each Open WebUI process. (One channel
+message, or one reply to several devices, counts as one.) At the limit the next
+reply, channel message or calendar alert is dropped, and the function logs
+`conduit push: too many notifications in flight, dropped one`. Scheduled tasks
+may take only half of it, and go to each person one run at a time; a task whose
+owner has no device subscribed to it takes nothing. A device's test may go past
+the limit, up to 2000, and doesn't wait behind other notifications.
+
 Endpoints must be `https`. Unless allowed above, each endpoint must pass Open
 WebUI's own URL check (the one it uses for web fetches, which applies
 `WEB_FETCH_FILTER_LIST`), and every address its host resolves to must be
@@ -189,7 +198,11 @@ recover. The values are:
 | `invalid` | The stored subscription is malformed. The function removes it, when it can take its lock (see above); Conduit registers the device again. |
 | `gone` | The endpoint answered 404 or 410: the app was uninstalled or its push token changed. The function removes it, when it can take its lock (see above). |
 | `timeout`, `network` | The endpoint couldn't be reached in `timeout_s` seconds. Check outbound HTTPS and proxies. |
-| `rate_limited`, `server_error`, `too_large`, `rejected` | The endpoint answered 429, 5xx, 413 or another 4xx. Notifications are best effort and aren't retried. |
+| `rate_limited` | The endpoint answered 429, and kept doing so for a minute (10 seconds for a test) or asked for a longer wait than that. |
+| `server_error`, `too_large`, `rejected` | The endpoint answered 5xx, 413 or another 4xx. Notifications are best effort and these aren't retried. |
+
+For an hour after a device's test, its status stays the one the test ended
+with; what happens to other notifications isn't recorded over it.
 
 If nothing arrives at all, check that the function is switched on and that its
 id is `conduit_push`.

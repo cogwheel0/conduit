@@ -110,6 +110,7 @@ class World:
         self.fail = set()
         self.gate = None
         self.calls = []
+        self.clock = 0.0  # Monotonic seconds, which only a sleep moves.
         self.after_read = {}  # nth valves read -> what happens right after it
 
     def subscribe(self, user_id, *devices, status=None, raw=None):
@@ -158,7 +159,8 @@ class _Post:
             outcome = outcome()
         if isinstance(outcome, BaseException):
             raise outcome
-        return SimpleNamespace(status=outcome)
+        status, headers = outcome if isinstance(outcome, tuple) else (outcome, {})
+        return SimpleNamespace(status=status, headers=headers)
 
     async def __aexit__(self, *exc):
         return False
@@ -364,6 +366,16 @@ def plugin(monkeypatch, world):
         return True
 
     monkeypatch.setattr(module, "_update_user_valves_locked", locked_write, raising=False)
+
+    real_sleep = asyncio.sleep
+
+    async def sleep(delay, result=None):
+        world.clock += delay
+        await real_sleep(0)
+        return result
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(module, "time", SimpleNamespace(time=time.time, monotonic=lambda: world.clock))
     return module
 
 
@@ -1760,6 +1772,174 @@ def test_failures_never_escape_and_logs_stay_clean(world, fn, caplog):
         for secret in (device.endpoint, device.entry["p256dh"], device.entry["auth"], device.sid):
             assert secret not in logs
     assert "three" not in logs and "secret details" not in logs and "database is down" not in logs
+
+
+# Bursts and rate limits
+
+
+async def handle(fn, name, data=None, actor=None, subject=None, req=None, run_id="evt"):
+    """Hands the function an event without waiting for its sends."""
+    event = {"id": run_id, "event": name, "data": data, "actor": actor, "subject": subject}
+    await fn.event(event, name, req, FID)
+
+
+async def until(condition):
+    for _ in range(1000):
+        if condition():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("never happened")
+
+
+def answers(*outcomes):
+    """Each outcome once, then the last one for good."""
+    left = list(outcomes)
+    return lambda: left.pop(0) if len(left) > 1 else left[0]
+
+
+@pytest.mark.parametrize("name", ["automation.run_completed", "automation.run_failed"])
+def test_a_burst_of_runs_nobody_subscribed_to_takes_no_room(world, fn, plugin, monkeypatch, name):
+    monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 2)
+    phone = Device(origin="any")
+    automation_world(world, phone, events=("reply",))
+
+    async def run():
+        for i in range(5):
+            await handle(fn, **ran(name=name), run_id="run%d" % i)
+        assert not fn._tasks
+        await handle(fn, **finished())
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert [phone.open(post)["k"] for post in world.posts] == ["reply"]
+
+
+def test_a_burst_of_runs_somebody_subscribed_to_leaves_room_and_goes_one_at_a_time(
+    world, fn, plugin, monkeypatch
+):
+    monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 3)
+    monkeypatch.setattr(plugin, "MAX_PENDING_TASK_JOBS", 2, raising=False)
+    phone = Device(origin="any")
+    automation_world(world, phone)
+
+    async def run():
+        world.gate = asyncio.Event()
+        for i in range(5):
+            await handle(fn, **ran(), run_id="run%d" % i)
+        await handle(fn, **finished())
+        await until(lambda: len(world.posts) == 2)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        # The second run waits for the first; the reply does not.
+        assert sorted(phone.open(post)["k"] for post in world.posts) == ["cron", "reply"]
+        world.gate.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert sorted(phone.open(post)["dk"] for post in world.posts) == [
+        "chat:c1:m1", "cron:auto1:run0", "cron:auto1:run1",
+    ]
+
+
+def test_a_device_test_goes_out_while_everything_else_waits(world, fn, plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 1)
+    monkeypatch.setattr(plugin, "SEND_CONCURRENCY", 1)
+    busy, tested = Device(origin="any"), Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    world.subscribe("u1", busy)
+    world.subscribe("u2", tested)
+
+    async def run():
+        world.gate = asyncio.Event()
+        await handle(fn, **finished())
+        await until(lambda: world.posts_to(busy))
+        await handle(fn, **valves_updated(user="u2"))
+        await until(lambda: world.posts_to(tested))
+        world.gate.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+
+
+def test_a_rate_limited_push_is_sent_again(world, fn):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = answers((429, {"Retry-After": "5"}), 429, 201)
+    dispatch(fn, **finished())
+    assert [phone.open(post)["dk"] for post in world.posts] == ["chat:c1:m1"] * 3
+    assert world.clock == 5 + 2  # What the endpoint asked for, then the function's own wait.
+    assert world.status("u1")[phone.sid]["err"] is None
+
+
+@pytest.mark.parametrize("answer", [429, (429, {"Retry-After": "3600"}), (429, {"Retry-After": "soon"})])
+def test_a_push_that_stays_rate_limited_is_given_up(world, fn, answer):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = answer
+    dispatch(fn, **finished())
+    assert world.clock <= 60
+    assert world.status("u1")[phone.sid]["err"] == "rate_limited"
+    # An endpoint that asks for more than that is not asked twice.
+    asks_too_much = answer == (429, {"Retry-After": "3600"})
+    assert (len(world.posts) == 1) == asks_too_much
+
+
+def test_a_rate_limited_test_is_settled_before_conduit_stops_waiting(world, fn):
+    phone = Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = 429
+    dispatch(fn, **valves_updated())
+    assert len(world.posts) > 1 and world.clock <= 10
+    status = world.status("u1")[phone.sid]
+    assert (status["err"], status["nonce"]) == ("rate_limited", "nonce-0001")
+
+
+def test_another_push_does_not_replace_what_a_recent_test_ended_with(world, fn):
+    now = int(time.time())
+    phone = Device(origin="any", test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    dispatch(fn, **valves_updated())
+    tested = world.status("u1")
+    assert tested[phone.sid]["err"] is None
+    world.responses[phone.endpoint] = 503
+    dispatch(fn, **finished())
+    assert world.status("u1") == tested
+
+    # One that failed still removes a device that is gone.
+    world.responses[phone.endpoint] = 410
+    dispatch(fn, **finished(msg="m2"))
+    assert world.stored("u1") == []
+
+    # Once the test is old, the record is the last push's again.
+    phone.entry["test"] = {"nonce": "nonce-0001", "at": now - 2 * 3600}
+    world.subscribe("u1", phone, status=tested)
+    world.responses[phone.endpoint] = 503
+    dispatch(fn, **finished(msg="m3"))
+    assert world.status("u1")[phone.sid]["err"] == "server_error"
+
+
+def test_the_account_is_read_again_for_each_device(world, fn):
+    # Archived once the first device's push has left: the second gets none,
+    # and only the first has a status.
+    first, second = Device(origin="any"), Device(origin="any")
+    world.subscribe("u1", first, second)
+    archive_after = iter([False, True])
+    world.after_user_read = lambda: next(archive_after, False) and world.archived.add("u1")
+    dispatch(fn, **finished())
+    assert [post.url for post in world.posts] == [first.endpoint]
+    assert set(world.status("u1")) == {first.sid}
+
+
+def test_a_test_given_back_late_leaves_a_newer_claim_alone(plugin, fn, monkeypatch):
+    monkeypatch.setattr(plugin, "NONCE_MEMORY", 1)
+    entry = Device(test={"nonce": "nonce-0001", "at": 1}).entry
+    older, other, newer = (plugin._parse_subscription(dict(entry))[1] for _ in range(3))
+    assert fn._claim_nonce("u1", older)
+    assert fn._claim_nonce("u2", other)  # The memory is full: the first claim is forgotten.
+    assert fn._claim_nonce("u1", newer)
+    fn._release_nonce("u1", older)
+    assert not fn._claim_nonce("u1", older)
+    fn._release_nonce("u1", newer)
+    assert fn._claim_nonce("u1", older)
 
 
 def test_event_returns_before_sending(world, fn):
