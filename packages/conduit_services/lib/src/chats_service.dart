@@ -77,12 +77,14 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
         WorkspaceAccessGrantInput,
         WorkspaceGrantPermission,
         WorkspacePrincipalType;
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show sendInOpenWebUiSession, untilOpenWebUiClientBack;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
-import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseLifetimeLease;
 import 'package:conduit_core/database/database_provider.dart';
-import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as mutations;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -1405,6 +1407,7 @@ final class ChatsService {
       return _refresh();
     }
     _refuseSignedOut();
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
     final bool current;
     try {
       // In the chat's lock, so a save of the chat under way cannot put back
@@ -1418,7 +1421,7 @@ final class ChatsService {
       );
     }
     // Renamed in an account signed out of since: not one of these chats.
-    if (current) await _afterEnvelopeChange(id);
+    if (current) await _afterEnvelopeChange(id, madeIn: session);
     return _refresh();
   }
 
@@ -1429,16 +1432,16 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
-      final account = AccountScope.capture(_container);
-      await _onServer(
-        id,
-        (api) => api.pinConversation(id, value),
-        // The pin a queued update would put back (after a folder move
-        // cleared it) is the one the server took last.
-        taken: (database) =>
-            database.chatsDao.updateEnvelope(id, pinned: Value(value)),
-      );
-      _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
+      _refuseSignedOut();
+      try {
+        await mutations.pinConversation(_container, id, value);
+      } on OpenWebUiAccountChangedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          args: <String, String>{'reason': 'account'},
+          debugMessage: 'the account changed before the chat was pinned',
+        );
+      }
     }
     return _refresh();
   }
@@ -1466,7 +1469,7 @@ final class ChatsService {
       _container,
       id,
       value,
-      () => _onServer(id, (api) => api.archiveConversation(id, value)),
+      () => _archiveOnServer(id, value),
     );
     if (!value) {
       _onOpenChat(id, account, (open) => open.copyWith(archived: false));
@@ -2375,6 +2378,12 @@ final class ChatsService {
         generated = await generateConversationTitle(_container, chatId);
       } on RpcError {
         rethrow;
+      } on OpenWebUiAccountChangedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          args: <String, String>{'reason': 'account'},
+          debugMessage: 'the account changed before the title was saved',
+        );
       } on Object catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,

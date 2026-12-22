@@ -56,8 +56,6 @@ final class _ServerApi extends ApiService {
   final Completer<void> asked = Completer<void>();
   Object? failure;
 
-  /// Holds the model's title, once asked for.
-  Completer<void>? titleGate;
   final Completer<void> titleAsked = Completer<void>();
 
   @override
@@ -67,19 +65,19 @@ final class _ServerApi extends ApiService {
     String? systemPrompt,
     List<String>? models,
     ApiAuthSnapshot? authSnapshot,
-  }) async {
+  }) => _send('save', authSnapshot, () async {
     if (!asked.isCompleted) asked.complete();
     await gate?.future;
     final refused = failure;
     if (refused != null) throw refused;
     server.updateChat(id, {'title': title});
-  }
+  });
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
     ApiAuthSnapshot? authSnapshot,
-  }) async => server.getChatById(id);
+  }) => _send('read', authSnapshot, () => server.getChatById(id));
 
   @override
   Future<String?> generateChatTitle({
@@ -87,14 +85,37 @@ final class _ServerApi extends ApiService {
     required List<Map<String, dynamic>> messages,
     String? chatId,
     ApiAuthSnapshot? authSnapshot,
-  }) async {
+  }) => _send('title', authSnapshot, () {
     if (!titleAsked.isCompleted) titleAsked.complete();
-    await titleGate?.future;
     return generatedTitle;
-  }
+  });
 
   /// The title the model writes.
   String generatedTitle = _renamed;
+
+  /// The requests this client sent.
+  final List<String> sent = [];
+
+  /// Runs once the server has answered each, before the answer is in.
+  void Function()? answered;
+
+  /// Closed by a rebuild: it finishes what it sent, and sends no more.
+  bool closed = false;
+
+  Future<T> _send<T>(
+    String request,
+    ApiAuthSnapshot? authSnapshot,
+    FutureOr<T> Function() answer,
+  ) async {
+    if (closed) throw StateError('the client is closed');
+    if (authSnapshot != null && !authSnapshotIsCurrent(authSnapshot)) {
+      throw StateError('the authorization changed');
+    }
+    sent.add(request);
+    final result = await answer();
+    answered?.call();
+    return result;
+  }
 }
 
 /// The signed-in account's database, which a sign-in elsewhere replaces.
@@ -124,7 +145,10 @@ final class _SignedInApi extends Notifier<ApiService?> {
 
   void signInElsewhere() => state = _ServerApi(FakeOpenWebUiServer());
 
-  void rebuild(ApiService? client) => state = client;
+  void rebuild(_ServerApi? client) {
+    (state as _ServerApi?)?.closed = true;
+    state = client;
+  }
 }
 
 final class _Session extends Notifier<Object> {
@@ -363,6 +387,11 @@ void main() {
 
   Object? serverTitle() => server.getChatById(_chatId)!['title'];
 
+  ({void Function() release, Future<void> reached}) holdSave(_ServerApi api) {
+    final gate = api.gate = Completer<void>();
+    return (release: gate.complete, reached: api.asked.future);
+  }
+
   /// Each way this device writes a chat's title: what it does, whether the
   /// account it was made in is still signed in after it, how it ends when
   /// that account's chats are closing before it starts, and the longest
@@ -381,10 +410,7 @@ void main() {
           name: 'a rename',
           write: (c) => renameOpenWebUiConversation(c, _chatId, _renamed),
           refused: throwsA(isA<OpenWebUiAccountChangedException>()),
-          hold: (api) {
-            final gate = api.gate = Completer<void>();
-            return (release: gate.complete, reached: api.asked.future);
-          },
+          hold: holdSave,
         ),
         (
           name: 'a generated title',
@@ -394,10 +420,7 @@ void main() {
             selectedModelId: 'llama3',
           )).current,
           refused: completion(isFalse),
-          hold: (api) {
-            final gate = api.titleGate = Completer<void>();
-            return (release: gate.complete, reached: api.titleAsked.future);
-          },
+          hold: holdSave,
         ),
       ];
   for (final (:name, :write, refused: _, hold: _) in titleWrites) {
@@ -917,6 +940,96 @@ void main() {
       expect(api.asked.isCompleted, isFalse);
       expect(serverTitle(), _title);
     });
+
+    for (final (:point, :before, :after) in [
+      (
+        point: 'while the model writes',
+        before: ['read', 'title'],
+        after: ['read', 'save'],
+      ),
+      (
+        point: 'just before the title is saved',
+        before: ['read', 'title', 'read'],
+        after: ['save'],
+      ),
+      (
+        point: 'as the title is saved',
+        before: ['read', 'title', 'read', 'save'],
+        after: <String>[],
+      ),
+    ]) {
+      /// Generates a title, with [change] made as the last of [before] is
+      /// answered.
+      Future<GeneratedConversationTitle> generate(void Function() change) {
+        api.answered = () {
+          if (api.sent.length == before.length) change();
+        };
+        return generateConversationTitle(
+          signedIn,
+          _chatId,
+          selectedModelId: 'llama3',
+        );
+      }
+
+      for (final reads in [false, if (after.isNotEmpty) true]) {
+        test('a title is saved through the client rebuilt $point'
+            '${reads ? ', once the configuration was read' : ''}', () async {
+          final rebuilt = _ServerApi(server);
+
+          final generated = await generate(() {
+            final client = signedIn.read(signedInApi.notifier);
+            if (!reads) return client.rebuild(rebuilt);
+            configRead = Completer<ServerConfig?>();
+            signedIn.invalidate(activeServerProvider);
+            client.rebuild(null);
+            unawaited(
+              pumpEventQueue().then((_) {
+                client.rebuild(rebuilt);
+                configRead.complete(null);
+              }),
+            );
+          });
+
+          expect(generated.outcome, ConversationTitleOutcome.saved);
+          expect(generated.current, isTrue);
+          expect(api.sent, before);
+          expect(rebuilt.sent, after);
+          expect(serverTitle(), _renamed);
+          final chats = signedIn.read(appDatabaseProvider)!.chatsDao;
+          expect((await chats.getChat(_chatId))!.title, _renamed);
+        });
+      }
+
+      test('a title is saved with the token renewed $point', () async {
+        final generated = await generate(() => api.updateAuthToken('renewed'));
+
+        expect(generated.outcome, ConversationTitleOutcome.saved);
+        expect(generated.current, isTrue);
+        expect(api.sent, [...before, ...after]);
+        expect(serverTitle(), _renamed);
+      });
+
+      if (after.isEmpty) continue;
+      // The client may be the one kept, or another: neither is asked.
+      for (final rebuilds in [false, true]) {
+        test('nothing more is sent once the session changed $point'
+            '${rebuilds ? ', with a new client' : ''}', () async {
+          final next = _ServerApi(server);
+
+          await expectLater(
+            generate(() {
+              signedIn.read(session.notifier).change();
+              if (rebuilds) signedIn.read(signedInApi.notifier).rebuild(next);
+            }),
+            throwsA(isA<OpenWebUiAccountChangedException>()),
+          );
+
+          expect(api.sent, before);
+          expect(next.sent, isEmpty);
+          expect(serverTitle(), _title);
+        });
+      }
+    }
 
     for (final (:name, :write, :refused, :hold) in titleWrites) {
       test(

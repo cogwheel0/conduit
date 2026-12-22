@@ -894,12 +894,13 @@ Future<void> durableSend(
       await capturedSyncEngine.drainNowForDatabase(db);
     }
     final created = voiceCreatedChat;
-    if (created != null) {
+    final session = sendMutationOwner.openWebUiAuthSessionEpoch;
+    if (created != null && session != null) {
       unawaited(
         _generateVoiceChatMetadata(
           ref,
-          owner: durableContextOwner,
-          authSnapshot: sendMutationOwner.openWebUiAuthSnapshot,
+          db: db,
+          session: session,
           syncEngine: capturedSyncEngine,
           localChatId: created.id,
           userMessageId: userMessageId,

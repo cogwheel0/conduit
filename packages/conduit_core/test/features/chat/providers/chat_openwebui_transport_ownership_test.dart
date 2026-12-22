@@ -1017,6 +1017,9 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   final renameApplied = Completer<void>();
   final tagAsked = Completer<void>();
 
+  /// Runs as the server answers the request of that name.
+  final answering = <String, void Function()>{};
+
   /// Each request's name, and whether it carried a session snapshot.
   final requests = <String, bool>{};
   final tagged = <(String, String)>[];
@@ -1040,6 +1043,7 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
     taskChatIds.add(chatId);
     taskMessages = messages;
     await titleGate?.future;
+    answering['title']?.call();
     return 'Weekend in Oslo';
   }
 
@@ -1049,6 +1053,7 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     requests['chat'] = authSnapshot != null;
+    answering['chat']?.call();
     return Conversation(
       id: id,
       title: serverTitle,
@@ -1624,6 +1629,7 @@ ProviderContainer _container({
   required Conversation? active,
   required List<ChatMessage> messages,
   required ApiService api,
+  ApiService? Function()? rebuiltApi,
   required _PersistingSyncEngine syncEngine,
   List<Override> extraOverrides = const [],
   SocketService? socket,
@@ -1641,7 +1647,7 @@ ProviderContainer _container({
       appDatabaseProvider.overrideWithValue(db),
       activeConversationProvider.overrideWith(() => _SeededActive(active)),
       chatMessagesProvider.overrideWith(_TestMessagesNotifier.new),
-      apiServiceProvider.overrideWithValue(api),
+      apiServiceProvider.overrideWith((ref) => rebuiltApi?.call() ?? api),
       // Signed in to [api]'s server.
       isAuthenticatedProvider2.overrideWithValue(true),
       if (modelSelectable)
@@ -6797,6 +6803,32 @@ void main() {
           ),
         );
 
+        ProviderContainer opened(
+          _VoiceMetadataApi api, {
+          _RemappingSyncEngine? engine,
+          ApiService? Function()? rebuiltApi,
+        }) {
+          final container = _container(
+            db: db,
+            active: null,
+            messages: const [],
+            api: api,
+            rebuiltApi: rebuiltApi,
+            syncEngine:
+                engine ?? _RemappingSyncEngine(db, api, remapOnDrain: true),
+          );
+          addTearDown(container.dispose);
+          return container;
+        }
+
+        Future<void> say(ProviderContainer container) => durableSend(
+          container,
+          'Plan a weekend in Oslo',
+          null,
+          contextAttachments: const [],
+          voice: exchange,
+        );
+
         Future<void> settle(
           bool Function() done, [
           Future<void> Function()? poll,
@@ -6810,23 +6842,7 @@ void main() {
 
         test('is titled and tagged once its creation lands', () async {
           final api = _VoiceMetadataApi();
-          final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-          final container = _container(
-            db: db,
-            active: null,
-            messages: const [],
-            api: api,
-            syncEngine: engine,
-          );
-          addTearDown(container.dispose);
-
-          await durableSend(
-            container,
-            'Plan a weekend in Oslo',
-            null,
-            contextAttachments: const [],
-            voice: exchange,
-          );
+          await say(opened(api));
           await settle(() => api.tagged.isNotEmpty);
 
           check(api.taskChatIds).deepEquals(['server-chat', 'server-chat']);
@@ -6857,22 +6873,7 @@ void main() {
         test('keeps a title the user gave it while it synced', () async {
           final api = _VoiceMetadataApi();
           final engine = _RemappingSyncEngine(db, api, remapOnDrain: false);
-          final container = _container(
-            db: db,
-            active: null,
-            messages: const [],
-            api: api,
-            syncEngine: engine,
-          );
-          addTearDown(container.dispose);
-
-          await durableSend(
-            container,
-            'Plan a weekend in Oslo',
-            null,
-            contextAttachments: const [],
-            voice: exchange,
-          );
+          await say(opened(api, engine: engine));
           // Renamed here or on the web before the creation landed.
           api.serverTitle = 'My trip';
           await engine.landCreation();
@@ -6885,23 +6886,8 @@ void main() {
 
         test('waits for a rename still reaching the server', () async {
           final api = _VoiceMetadataApi()..titleGate = Completer<void>();
-          final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-          final container = _container(
-            db: db,
-            active: null,
-            messages: const [],
-            api: api,
-            syncEngine: engine,
-          );
-          addTearDown(container.dispose);
-
-          await durableSend(
-            container,
-            'Plan a weekend in Oslo',
-            null,
-            contextAttachments: const [],
-            voice: exchange,
-          );
+          final container = opened(api);
+          await say(container);
           await settle(() => api.taskChatIds.isNotEmpty);
           // The user renames the chat while its title is being generated.
           final renameSent = Completer<void>();
@@ -6925,23 +6911,8 @@ void main() {
             'its way back', () async {
           const elsewhere = 'Oslo, renamed elsewhere';
           final api = _VoiceMetadataApi()..renameResponse = Completer<void>();
-          final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-          final container = _container(
-            db: db,
-            active: null,
-            messages: const [],
-            api: api,
-            syncEngine: engine,
-          );
-          addTearDown(container.dispose);
-
-          await durableSend(
-            container,
-            'Plan a weekend in Oslo',
-            null,
-            contextAttachments: const [],
-            voice: exchange,
-          );
+          final container = opened(api);
+          await say(container);
           await api.renameApplied.future;
           // Renamed on another device once the server took this title, and
           // stored here by a pull, in the chat's lock, before the answer to
@@ -6972,29 +6943,58 @@ void main() {
                 'autoTags': false,
               },
             };
-          final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-          final container = _container(
-            db: db,
-            active: null,
-            messages: const [],
-            api: api,
-            syncEngine: engine,
-          );
-          addTearDown(container.dispose);
-
-          await durableSend(
-            container,
-            'Plan a weekend in Oslo',
-            null,
-            contextAttachments: const [],
-            voice: exchange,
-          );
+          await say(opened(api));
           await settle(() => api.settingsReads > 0);
           await Future<void>.delayed(const Duration(milliseconds: 50));
 
           check(api.taskChatIds).isEmpty();
           check(api.renamed).isEmpty();
           check(api.tagged).isEmpty();
+        });
+
+        for (final (point, request) in [
+          ('while the model writes the title', 'title'),
+          ('just before the title is saved', 'chat'),
+        ]) {
+          test('goes on through the client rebuilt $point', () async {
+            final (api, rebuilt) = (_VoiceMetadataApi(), _VoiceMetadataApi());
+            ApiService? inUse;
+            final container = opened(api, rebuiltApi: () => inUse);
+            api.answering[request] = () {
+              inUse = rebuilt;
+              container.invalidate(apiServiceProvider);
+            };
+            await say(container);
+            await rebuilt.tagAsked.future;
+
+            check(api.requests.keys.last).equals(request);
+            check(rebuilt.serverTitle).equals('Weekend in Oslo');
+            check(rebuilt.requests.values).not((it) => it.contains(false));
+          });
+
+          test('sends nothing more once the session changed $point', () async {
+            final api = _VoiceMetadataApi();
+            final container = opened(api);
+            api.answering[request] = () =>
+                container.invalidate(openWebUiAuthSessionEpochProvider);
+            await say(container);
+            await pumpEventQueue(times: 200);
+
+            check(api.requests.keys.last).equals(request);
+            check(api.renamed).isEmpty();
+          });
+        }
+
+        test('is titled after the scope of its call has closed', () async {
+          final api = _VoiceMetadataApi();
+          final scope = ChatSessionScope.open(opened(api));
+          const model = Model(id: 'model-1', name: 'Model 1');
+          scope.container.read(selectedModelProvider.notifier).set(model);
+          api.answering['title'] = scope.dispose;
+          await say(scope.container);
+          await api.tagAsked.future;
+
+          check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
         });
       });
 

@@ -1,3 +1,5 @@
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -74,3 +76,17 @@ Future<String> untilOpenWebUiClientBack(
   }
   return id;
 }
+
+/// [sendInOpenWebUiSession] for a [request] bound to the client's
+/// authorization, which is read in that same turn. Another account's token
+/// follows the end of this session, so it is never that account's; and the
+/// client drops the request if the token is replaced before it goes out.
+Future<T> sendAuthorizedInOpenWebUiSession<T>(
+  dynamic ref,
+  Object session,
+  Future<T> Function(ApiService api, ApiAuthSnapshot authSnapshot) request,
+) => sendInOpenWebUiSession(
+  ref,
+  session,
+  (api) => request(api, api.captureAuthSnapshot()),
+);
