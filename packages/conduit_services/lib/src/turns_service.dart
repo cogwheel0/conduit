@@ -4246,6 +4246,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         !queued.isQueued(chatId, turn.messageId)) {
       return;
     }
+    _endWaitingCompanions(turn, queued: true);
     turn.finished = true;
     _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();

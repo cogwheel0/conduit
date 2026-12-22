@@ -336,12 +336,15 @@ void main() {
         .set(const Model(id: 'gpt-5', name: 'gpt-5'));
     final started = <TurnStarted>[];
     final ended = <String>[];
+    final waiting = <String>[];
     events.attach('probe', (envelope) {
       switch (envelope.event) {
         case ConduitEvents.turnStarted:
           started.add(TurnStarted.fromJson(envelope.payload));
         case ConduitEvents.turnCompleted || ConduitEvents.turnFailed:
           ended.add(envelope.payload['messageId']! as String);
+        case ConduitEvents.turnFinished when envelope.payload['queued'] == true:
+          waiting.add(envelope.payload['messageId']! as String);
       }
     });
     await clock.during(
@@ -377,6 +380,9 @@ void main() {
         if (m.metadata?[kMessageModelIdxMetadataKey] is int) m.id,
     ];
     expect(columns, hasLength(2));
+    // As it began to wait, each column ended queued, or a window that was
+    // told of it would show it streaming.
+    expect(waiting, unorderedEquals(columns));
     started.clear();
     ended.clear();
 
