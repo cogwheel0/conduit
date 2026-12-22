@@ -161,10 +161,14 @@ class _OpenWebUiWebSignInPageState
         await gate.ready();
     if (!mounted || attempt != _attempt) return;
     if (!ready) return _fail(null);
+    // The request begun and not yet shown: ended on every way out but one,
+    // the web view showing it ([_started] then ends it when left).
+    String? begun;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: server.id,
       );
+      begun = started.callbackPrefix;
       void cancel() => _manager.cancelOpenWebUiWebSignIn(
         callbackPrefix: started.callbackPrefix,
       );
@@ -192,7 +196,11 @@ class _OpenWebUiWebSignInPageState
       );
       if (!mounted || attempt != _attempt) return cancel();
       setState(() => _started = _ShownSignIn(started));
+      begun = null;
     } on OpenWebUiWebSignInException catch (error) {
+      if (begun != null) {
+        _manager.cancelOpenWebUiWebSignIn(callbackPrefix: begun);
+      }
       if (!mounted || attempt != _attempt) return;
       final onUnsupported = widget.onUnsupported;
       if (error.failure == OpenWebUiWebSignInFailure.unsupported &&
@@ -206,6 +214,9 @@ class _OpenWebUiWebSignInPageState
         scope: 'auth/web-sign-in',
         data: {'errorType': error.runtimeType.toString()},
       );
+      if (begun != null) {
+        _manager.cancelOpenWebUiWebSignIn(callbackPrefix: begun);
+      }
       if (mounted && attempt == _attempt) _fail(null);
     }
   }
