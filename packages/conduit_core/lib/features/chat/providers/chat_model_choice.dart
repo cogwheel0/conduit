@@ -13,7 +13,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesDesktopModelsProvider;
+    show hermesConfigProvider, hermesDesktopModelsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -98,7 +98,9 @@ Future<Model?> _offeredModel(
     await read(_directConnectionsReadProvider)();
     if (!current()) return null;
   }
-  if (modelId.startsWith(kHermesModelIdPrefix) && waitForLibreChat) {
+  if (modelId.startsWith(kHermesModelIdPrefix) &&
+      waitForLibreChat &&
+      read(hermesConfigProvider).isUsable) {
     final offered = await read(hermesDesktopModelsProvider.future);
     if (!current()) return null;
     final model = offered.where((model) => model.id == modelId).firstOrNull;

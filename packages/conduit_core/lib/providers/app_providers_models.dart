@@ -577,7 +577,10 @@ class Models extends _$Models {
       }
       return models;
     }
-    if (openChat.decides && !openChat.lost(currentSelected)) return models;
+    // The open chat's own: the resolver finds out whether it is gone.
+    if (openChat.decides && !ref.read(isManualModelSelectionProvider)) {
+      return models;
+    }
 
     final replacement = replacementForUnavailableLocalModel(
       models: models,
