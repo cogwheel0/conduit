@@ -1096,10 +1096,13 @@ void main() {
       }
     });
 
-    test('files Hermes does not have, or cannot be sent again, are named', () {
+    test('a file not taken is named, unless its sentence holds a limit', () {
       for (final reason in [
         FileRefusalReason.attachedElsewhere,
         FileRefusalReason.notRegenerated,
+        FileRefusalReason.tooMuchText,
+        FileRefusalReason.fileUnreadable,
+        FileRefusalReason.tooManyImages,
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(
@@ -1109,7 +1112,9 @@ void main() {
           ),
         );
         final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
-        expect(error.type, reason.name);
+        // A block has no place for the number: the text is said as it is.
+        final limited = reason == FileRefusalReason.tooManyImages;
+        expect(error.type, limited ? isNull : reason.name);
       }
     });
 

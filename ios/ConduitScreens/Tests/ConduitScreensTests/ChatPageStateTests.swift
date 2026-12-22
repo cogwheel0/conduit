@@ -395,6 +395,12 @@ final class ChatComposerRulesTests: XCTestCase {
       XCTAssertEqual(said(args), testCase["expected"] as! String, testCase["name"] as! String)
     }
     XCTAssertEqual(said(["refusal": "aLaterReason"]), english.errorMessage)
+    let words = TranscriptWords(english)
+    // An answer's error names the reason alone.
+    XCTAssertEqual(
+      words.error(MessageBlockDto(kind: .error, error: "As stored", type: "tooMuchText")),
+      english.fileRefusalTooMuchText)
+    XCTAssertEqual(words.error(MessageBlockDto(kind: .error, error: "As stored", type: "aLaterReason")), "As stored")
   }
 
   func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {

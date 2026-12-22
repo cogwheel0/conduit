@@ -261,9 +261,9 @@ public struct TranscriptWords {
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy
-    case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
-    case "notRegenerated": return strings.fileRefusalNotRegenerated
     default:
+      // A file the message's model did not take.
+      if let refused = block.type.flatMap({ fileRefusal($0) }) { return refused }
       let text = block.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return text.isEmpty ? strings.errorMessage : text
     }

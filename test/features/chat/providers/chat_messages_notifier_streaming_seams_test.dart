@@ -5338,7 +5338,7 @@ void main() {
           check(failed.id).equals(previousAssistant.id);
           check(failed.isStreaming).isFalse();
           check(assistantErrorWording(failed.error!))
-              .equals(AssistantErrorWording.fileRefusalNotRegenerated);
+              .equals(AssistantErrorWording.fileRefused);
           check(failed.versions).single
               .has((version) => version.content, 'content')
               .equals(previousAssistant.content);

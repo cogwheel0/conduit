@@ -47,4 +47,28 @@ void main() {
       );
     }
   });
+
+  for (final reason in FileRefusalReason.values) {
+    test('a stored error of ${reason.name} is read back with its values', () {
+      for (final (name, limit) in [
+        ('tide table (2).pdf', 8),
+        ('a.b is larger than 3 MB. Attach a smaller file..txt', 10),
+        (null, 1),
+      ]) {
+        final text = fileRefusalStoredText(
+          FileRefusal(reason, name: name, limit: limit),
+        );
+        final read = fileRefusalOfStoredText(' $text ');
+        expect(read?.reason, reason);
+        // The same sentence again: nothing of it was lost.
+        expect(fileRefusalStoredText(read!), text);
+      }
+    });
+  }
+
+  test('any other text is not a refusal', () {
+    for (final text in [null, '', 'HTTP 500: overloaded']) {
+      expect(fileRefusalOfStoredText(text), isNull);
+    }
+  });
 }

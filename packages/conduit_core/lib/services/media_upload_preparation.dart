@@ -10,14 +10,15 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     required int maxImages,
     required UploadAttempt inflight,
   }) async {
+    final shownName = directShownFileName(fileName);
     if (!isImage) {
       final isOpenRouterPdf =
           selectedModelSupportsOpenRouterPdf &&
           isDirectOpenRouterPdfFileNameSupported(fileName);
       if (!isOpenRouterPdf &&
           !isDirectLocalDocumentFileNameSupported(fileName)) {
-        throw const DirectChatInputException(
-          'Direct chats support local UTF-8 text and DOCX documents.',
+        throw DirectFileRefusedException(
+          FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
         );
       }
       final attachments = _ref.read(attachedFilesProvider);
@@ -29,16 +30,23 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         filePath,
       };
       if (documentPaths.length > kDirectMaxLocalDocuments) {
-        throw const DirectChatInputException(
-          'Direct chats support up to 4 local documents per message.',
+        throw const DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.tooManyFiles,
+            limit: kDirectMaxLocalDocuments,
+          ),
         );
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
       if (stat.size > kDirectMaxLocalDocumentBytes) {
-        throw const DirectChatInputException(
-          'This document exceeds the Direct local-document size limit.',
+        throw DirectFileRefusedException(
+          FileRefusal.over(
+            FileRefusalReason.fileTooLarge,
+            kDirectMaxLocalDocumentBytes,
+            name: shownName,
+          ),
         );
       }
       if (isOpenRouterPdf) {
@@ -55,8 +63,11 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           aggregatePdfBytes += bytes;
           _throwIfOperationNotActive(filePath, inflight);
           if (aggregatePdfBytes > _kDirectMaxAggregatePdfBytes) {
-            throw const DirectChatInputException(
-              'The attached PDFs exceed the Direct attachment size limit.',
+            throw DirectFileRefusedException(
+              FileRefusal.over(
+                FileRefusalReason.tooLargeTogether,
+                _kDirectMaxAggregatePdfBytes,
+              ),
             );
           }
         }
@@ -75,8 +86,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
 
     if (!selectedModelSupportsImages) {
-      throw const DirectChatInputException(
-        'This direct model does not support image attachments.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
       );
     }
 
@@ -89,9 +100,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
     if (imagePaths.length > maxImages) {
-      throw DirectChatInputException(
-        'Direct chats support up to $maxImages '
-        '${maxImages == 1 ? 'image' : 'images'} per message.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
       );
     }
 
@@ -109,6 +119,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           ? decodedImageByteLength(
               preparedDataUrl,
               maxDecodedBytes: kDirectMaxDecodedImageBytes - settledImageBytes,
+              limitBytes: kDirectMaxDecodedImageBytes,
             )
           : await File(path).length();
       _throwIfOperationNotActive(filePath, inflight);
@@ -120,9 +131,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       }
       settledImageBytes += bytes;
       if (settledImageBytes > kDirectMaxDecodedImageBytes) {
-        throw const DirectChatInputException(
-          'Direct chat images must be 20 MB or less in total.',
-        );
+        throw _directImagesTooLarge(imagePaths.length == 1 ? shownName : null);
       }
     }
     final inline = await _inlineImageSource(
@@ -134,9 +143,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       inflight: inflight,
     );
     if (inline == null) {
-      throw const DirectChatInputException(
-        'Direct chat images must be 20 MB or less in total.',
-      );
+      throw _directImagesTooLarge(imagePaths.length == 1 ? shownName : null);
     }
     final (path: source, otherBytes: otherImageBytes) = inline;
 
@@ -148,8 +155,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
     _throwIfOperationNotActive(filePath, inflight);
     if (dataUrl == null) {
-      throw const DirectChatInputException(
-        'The selected image could not be prepared for this direct model.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.fileUnreadable, name: shownName),
       );
     }
     final decodedBytes = validatePreparedDirectImageDataUrl(

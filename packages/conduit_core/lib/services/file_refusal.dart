@@ -100,8 +100,8 @@ FileRefusal? fileRefusalOf(Object error) =>
 
 /// [refusal] in English, for what has room for text alone: an answer's stored
 /// error, which Open WebUI's own pages show too, and a queue told over the
-/// protocol beside its
-/// code. A UI words a refusal itself, in the app's language.
+/// protocol, beside its code. A UI words a refusal itself, in the app's
+/// language.
 String fileRefusalStoredText(FileRefusal refusal) {
   final words = CoreStrings.of('en');
   final name = refusal.name ?? words.attachmentLabel;
@@ -137,15 +137,60 @@ String fileRefusalStoredText(FileRefusal refusal) {
   };
 }
 
-/// The reason a stored error is [fileRefusalStoredText] of, for the two an
-/// answer can end with; null for any other text.
-FileRefusalReason? fileRefusalOfStoredText(String? text) {
-  final stored = text?.trim();
-  for (final reason in const [
-    FileRefusalReason.attachedElsewhere,
-    FileRefusalReason.notRegenerated,
-  ]) {
-    if (stored == fileRefusalStoredText(FileRefusal(reason))) return reason;
+/// The refusal a stored error is [fileRefusalStoredText] of, with the values
+/// its sentence names; null for any other text.
+FileRefusal? fileRefusalOfStoredText(String? text) {
+  final stored = text?.trim() ?? '';
+  if (stored.isEmpty) return null;
+  for (final (refusal, pattern) in _storedPatterns) {
+    final match = pattern.firstMatch(stored);
+    if (match == null) continue;
+    return FileRefusal(
+      refusal.reason,
+      name: refusal.name == null ? null : _namedIn(match),
+      limit: refusal.limit == null
+          ? null
+          : match.groupNames.contains('limit')
+          ? int.parse(match.namedGroup('limit')!)
+          : 1,
+    );
   }
   return null;
 }
+
+/// The file's name in a sentence; null for the word that stands for none.
+String? _namedIn(RegExpMatch match) {
+  final name = match.namedGroup('name');
+  return name == CoreStrings.of('en').attachmentLabel ? null : name;
+}
+
+/// Each sentence [fileRefusalStoredText] makes, as the pattern of it.
+final List<(FileRefusal, RegExp)> _storedPatterns = () {
+  const name = '\u0001';
+  const limit = 987654;
+  return [
+    for (final reason in FileRefusalReason.values)
+      for (final number in [
+        limit,
+        // One of something is worded apart, with no number to read.
+        if (reason == FileRefusalReason.tooManyImages ||
+            reason == FileRefusalReason.tooManyFiles)
+          1,
+      ])
+        () {
+          final sentence = fileRefusalStoredText(
+            FileRefusal(reason, name: name, limit: number),
+          );
+          return (
+            FileRefusal(
+              reason,
+              name: sentence.contains(name) ? name : null,
+              limit: sentence.contains('$number') ? number : null,
+            ),
+            RegExp(
+              '^${RegExp.escape(sentence).replaceFirst(name, '(?<name>.+)').replaceFirst('$limit', r'(?<limit>\d+)')}\$',
+            ),
+          );
+        }(),
+  ];
+}();

@@ -18,7 +18,6 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
-import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -36,6 +35,8 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:conduit_core/conduit_core.dart';
+
+import 'direct_refusal_reasons.dart';
 
 AppDatabase? _testUploadDatabase;
 
@@ -236,10 +237,10 @@ void main() {
               fileSize: 1,
             ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('up to 2 images per message'),
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.tooManyImages, limit: 2),
           ),
         ),
       );
@@ -3297,12 +3298,10 @@ void main() {
         await expectLater(
           upload,
           throwsA(
-            isA<DirectChatInputException>().having(
-              (error) => error.message,
+            isA<DirectFileRefusedException>().having(
+              (error) => error.refusal.reason,
               name,
-              DirectAttachmentRefusal.values
-                  .byName(refusal)
-                  .message(limit: verdict['limit'] as int?),
+              directRefusalReasons[refusal],
             ),
           ),
           reason: name,
@@ -3344,10 +3343,10 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: document.path, fileName: 'notes.pdf', fileSize: 1),
       throwsA(
-        isA<DirectChatInputException>().having(
-          (error) => error.message,
-          'message',
-          contains('UTF-8 text'),
+        isA<DirectFileRefusedException>().having(
+          (error) => error.refusal,
+          'refusal',
+          const FileRefusal(FileRefusalReason.fileUnsupported, name: 'notes.pdf'),
         ),
       ),
     );
@@ -3476,10 +3475,10 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: third.path, fileName: 'third.pdf', fileSize: 1),
       throwsA(
-        isA<DirectChatInputException>().having(
-          (error) => error.message,
-          'message',
-          contains('attached PDFs exceed'),
+        isA<DirectFileRefusedException>().having(
+          (error) => error.refusal,
+          'refusal',
+          const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 16),
         ),
       ),
     );

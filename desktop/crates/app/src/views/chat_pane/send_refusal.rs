@@ -88,6 +88,15 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())
 }
 
+/// Why a file was not taken, by the core's `FileRefusalReason` alone: what an
+/// answer's error block carries.
+pub fn file_refusal_reason_text(reason: &str, l10n: &L10n) -> Option<String> {
+    file_refusal_text(
+        &BTreeMap::from([("refusal".to_string(), reason.to_string())]),
+        l10n,
+    )
+}
+
 /// Why a file was not taken: `args.refusal` is the core's
 /// `FileRefusalReason`, `name` the file's own and `limit` a count, or
 /// megabytes. `None` for a reason this build does not know.

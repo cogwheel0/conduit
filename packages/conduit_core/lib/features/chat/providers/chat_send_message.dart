@@ -778,8 +778,13 @@ Future<void> _sendMessageInternal(
           ),
         );
         if (resolved == null) {
-          throw const DirectChatInputException(
-            'This direct model does not support this attachment.',
+          throw DirectFileRefusedException(
+            FileRefusal(
+              FileRefusalReason.fileUnreadable,
+              name: directShownFileName(
+                directAttachmentFacts[attachment]?.name,
+              ),
+            ),
           );
         }
       }

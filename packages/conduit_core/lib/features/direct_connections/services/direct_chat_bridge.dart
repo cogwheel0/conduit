@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -16,6 +18,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/ollama_cloud_tools.dart';
 import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
+
+export 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 
 const String kDirectTransport = kConduitDirectTransport;
 const String kDirectRawAssistantContentMetadataKey =
@@ -70,7 +74,6 @@ const List<int> kDirectMaxImagesPerRequestOptions = <int>[
 /// receives, so it doesn't answer as if it could still see them.
 const String kDirectOmittedAttachmentsReplayText =
     '[Older attachments from this message were left out of this request.]';
-const int kDirectMaxDecodedImageBytes = 20 * 1024 * 1024;
 
 /// The image count a request to [adapterKey] can carry for the user's
 /// [configured] Images per request setting.
@@ -129,15 +132,6 @@ typedef DirectImageResolver = Future<String?> Function(
   String fileId,
   int maxDecodedBytes,
 );
-
-final class DirectChatInputException implements Exception {
-  const DirectChatInputException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
 
 typedef DirectContextHistory = ({
   List<ChatMessage> systemMessages,
@@ -644,10 +638,6 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
   }
 
-  final imageBytesLimitMessage =
-      'Direct chat images must be '
-      '${_formatDirectByteLimit(maxDecodedImageBytes)} or less in total.';
-
   // Returns the image to send, or null when it repeats one already in this
   // message or, for replayed history, no longer fits the request budget.
   Future<String?> claimImage(
@@ -661,8 +651,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     // Every caller has already classified this value as an image. Missing or
     // inaccessible image data must fail closed instead of changing the prompt.
     if (value.isEmpty) {
-      throw const DirectChatInputException(
-        'This direct model does not support this attachment.',
+      throw const DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.fileUnreadable),
       );
     }
     if (!seenImageReferences.add(value)) return null;
@@ -671,9 +661,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         omit();
         return null;
       }
-      throw DirectChatInputException(
-        'Direct chats support up to $maxImages '
-        '${maxImages == 1 ? 'image' : 'images'} per request.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
       );
     }
     final remainingBytes = maxDecodedImageBytes - decodedImageBytes;
@@ -682,13 +671,18 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         omit();
         return null;
       }
-      throw DirectChatInputException(imageBytesLimitMessage);
+      throw DirectFileRefusedException(
+        FileRefusal.over(
+          FileRefusalReason.tooLargeTogether,
+          maxDecodedImageBytes,
+        ),
+      );
     }
     if (!value.startsWith('data:image/')) {
       final resolver = resolveImage;
       if (resolver == null) {
-        throw const DirectChatInputException(
-          'This direct model does not support this attachment.',
+        throw const DirectFileRefusedException(
+          FileRefusal(FileRefusalReason.fileUnreadable),
         );
       }
       // A replayed image is fetched against the whole image budget, so a
@@ -701,8 +695,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           ))?.trim() ??
           '';
       if (value.isEmpty || !value.startsWith('data:image/')) {
-        throw const DirectChatInputException(
-          'This direct model does not support this attachment.',
+        throw const DirectFileRefusedException(
+          FileRefusal(FileRefusalReason.fileUnreadable),
         );
       }
     }
@@ -713,10 +707,10 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       bytes = decodedImageByteLength(
         value,
         maxDecodedBytes: required ? remainingBytes : maxDecodedImageBytes,
-        tooLargeMessage: imageBytesLimitMessage,
+        limitBytes: maxDecodedImageBytes,
       );
-    } on DirectChatInputException catch (error) {
-      if (required || error.message != imageBytesLimitMessage) rethrow;
+    } on DirectFileRefusedException catch (error) {
+      if (required || !error.isTooLarge) rethrow;
       omit();
       return null;
     }
@@ -761,8 +755,11 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
             omit();
             continue;
           }
-          throw const DirectChatInputException(
-            'Direct chats support up to 4 local documents per request.',
+          throw const DirectFileRefusedException(
+            FileRefusal(
+              FileRefusalReason.tooManyFiles,
+              limit: kDirectMaxLocalDocuments,
+            ),
           );
         }
         final characters = document.extractedText.runes.length;
@@ -772,8 +769,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
             omit();
             continue;
           }
-          throw const DirectChatInputException(
-            'The local document text exceeds the Direct prompt limit.',
+          throw const DirectFileRefusedException(
+            FileRefusal(FileRefusalReason.tooMuchText),
           );
         }
         documentCount++;
@@ -891,8 +888,11 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
             !replayableOpenRouterPdfIdsAfter[messageIndex].contains(
               attachmentId,
             )) {
-          throw const DirectChatInputException(
-            'This PDF is no longer available. Attach it again.',
+          throw DirectFileRefusedException(
+            FileRefusal(
+              FileRefusalReason.fileUnreadable,
+              name: directShownFileName(file['name']),
+            ),
           );
         }
       }
@@ -947,78 +947,6 @@ String _normalizeDirectFileReference(String candidate) {
   return match?.group(1) ?? value;
 }
 
-String _formatDirectByteLimit(int bytes) {
-  const kibibyte = 1024;
-  const mebibyte = 1024 * 1024;
-  if (bytes >= mebibyte && bytes % mebibyte == 0) {
-    return '${bytes ~/ mebibyte} MB';
-  }
-  if (bytes >= kibibyte && bytes % kibibyte == 0) {
-    return '${bytes ~/ kibibyte} KB';
-  }
-  return '$bytes ${bytes == 1 ? 'byte' : 'bytes'}';
-}
-
-/// Returns the decoded byte size without allocating or copying the payload.
-int decodedImageByteLength(
-  String dataUrl, {
-  int maxDecodedBytes = kDirectMaxDecodedImageBytes,
-  String tooLargeMessage = 'A direct image is too large.',
-}) {
-  if (maxDecodedBytes <= 0) {
-    throw DirectChatInputException(tooLargeMessage);
-  }
-  const maxMetadataCharacters = 256;
-  final maxPayloadCharacters = ((maxDecodedBytes + 2) ~/ 3) * 4;
-  if (dataUrl.length > maxMetadataCharacters + 1 + maxPayloadCharacters) {
-    throw DirectChatInputException(tooLargeMessage);
-  }
-  final comma = dataUrl.indexOf(',');
-  if (!dataUrl.startsWith('data:image/') ||
-      comma < 0 ||
-      comma > maxMetadataCharacters) {
-    throw const DirectChatInputException('A direct image is not a data URL.');
-  }
-  final metadata = dataUrl.substring(0, comma).toLowerCase();
-  if (!metadata.endsWith(';base64')) {
-    throw const DirectChatInputException(
-      'Direct images must use base64 data URLs.',
-    );
-  }
-  final payloadStart = comma + 1;
-  final payloadLength = dataUrl.length - payloadStart;
-  if (payloadLength <= 0) {
-    throw const DirectChatInputException('A direct image is empty.');
-  }
-  if (payloadLength > maxPayloadCharacters) {
-    throw DirectChatInputException(tooLargeMessage);
-  }
-  var padding = 0;
-  for (var index = payloadStart; index < dataUrl.length; index++) {
-    final code = dataUrl.codeUnitAt(index);
-    final isAlphabet =
-        (code >= 0x41 && code <= 0x5A) ||
-        (code >= 0x61 && code <= 0x7A) ||
-        (code >= 0x30 && code <= 0x39) ||
-        code == 0x2B ||
-        code == 0x2F;
-    if (isAlphabet && padding == 0) continue;
-    if (code == 0x3D && index >= dataUrl.length - 2) {
-      padding++;
-      continue;
-    }
-    throw const DirectChatInputException('A direct image is invalid.');
-  }
-  if (payloadLength % 4 == 1 || (padding > 0 && payloadLength % 4 != 0)) {
-    throw const DirectChatInputException('A direct image is invalid.');
-  }
-  final decodedBytes = (payloadLength * 3 ~/ 4) - padding;
-  if (decodedBytes > maxDecodedBytes) {
-    throw DirectChatInputException(tooLargeMessage);
-  }
-  return decodedBytes;
-}
-
 ({DirectGeneratedImage image, int decodedBytes}) normalizeDirectGeneratedImage(
   DirectGeneratedImage image, {
   int maxDecodedBytes = kDirectMaxDecodedImageBytes,
@@ -1038,14 +966,13 @@ int decodedImageByteLength(
     final decodedBytes = decodedImageByteLength(
       dataUrl,
       maxDecodedBytes: maxDecodedBytes,
-      tooLargeMessage: _kDirectGeneratedImageLimitMessage,
     );
     return (
       image: DirectGeneratedImage(dataUrl: dataUrl, mediaType: mediaType),
       decodedBytes: decodedBytes,
     );
-  } on DirectChatInputException catch (error) {
-    if (error.message == _kDirectGeneratedImageLimitMessage) {
+  } on DirectFileRefusedException catch (error) {
+    if (error.isTooLarge) {
       throw const DirectProviderException(_kDirectGeneratedImageLimitMessage);
     }
     throw const DirectProviderException(
