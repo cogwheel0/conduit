@@ -411,6 +411,17 @@ Plan planChecks(
     );
   }
 
+  if (any(_touchesIosAppStrings)) {
+    steps.add(
+      const Step('iPhone Localizable.strings', [
+        'dart',
+        'run',
+        'tool/generate_ios_app_strings.dart',
+        '--check',
+      ]),
+    );
+  }
+
   if (any(_touchesCoreStrings)) {
     steps.add(
       const Step('Core strings', [
@@ -736,6 +747,17 @@ Plan planChecks(
 bool _touchesIosStrings(String path) =>
     RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
     path.startsWith('ios/ConduitStrings/') ||
+    path == 'tool/generate_ios_strings.dart' ||
+    path == 'tool/src/arb_messages.dart';
+
+/// The inputs and outputs of tool/generate_ios_app_strings.dart: the app's ARB
+/// files, the files it writes, and the generator.
+bool _touchesIosAppStrings(String path) =>
+    RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
+    RegExp(
+      r'^ios/Runner/[^/]+\.lproj/Localizable\.strings$',
+    ).hasMatch(path) ||
+    path == 'tool/generate_ios_app_strings.dart' ||
     path == 'tool/generate_ios_strings.dart' ||
     path == 'tool/src/arb_messages.dart';
 
