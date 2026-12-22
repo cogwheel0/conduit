@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart';
@@ -15,12 +16,14 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
   Future<String> _resolve(String scope, String chatId) =>
       attachedDatabase.composerDraftsDao.resolveChatId(scope, chatId);
 
-  Future<void> _checkChat(String scope, String chatId) async {
-    if (scope != 'chat') return;
+  /// The most audio one recording keeps: ten minutes, which is also how long
+  /// a dictation listens.
+  static const int _maxBytes = 16000 * 2 * 600;
+
+  Future<bool> _chatGone(String scope, String chatId) async {
+    if (scope != 'chat') return false;
     final chat = await attachedDatabase.chatsDao.getChat(chatId);
-    if (chat == null || chat.deleted) {
-      throw StateError('The chat is no longer available for recording');
-    }
+    return chat == null || chat.deleted;
   }
 
   Future<void> create({
@@ -30,7 +33,9 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     required int createdAt,
   }) => attachedDatabase.transaction(() async {
     final resolved = await _resolve(scope, chatId);
-    await _checkChat(scope, resolved);
+    if (await _chatGone(scope, resolved)) {
+      throw StateError('The chat is no longer available for recording');
+    }
     await into(composerRecordings).insert(
       ComposerRecordingsCompanion.insert(
         id: id,
@@ -49,6 +54,9 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
         .watch();
   }
 
+  /// Adds [pcm] to recording [id], or as much of it as fits. An error is worth
+  /// trying again: audio that can never be kept is dropped instead, so that a
+  /// recording can always be closed.
   Future<void> append(String id, Uint8List pcm) =>
       attachedDatabase.transaction(() async {
         if (pcm.isEmpty || pcm.length.isOdd) {
@@ -58,21 +66,19 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
           composerRecordings,
         )..where((r) => r.id.equals(id))).getSingleOrNull();
         // Discard or chat deletion wins over an already queued capture chunk.
-        if (row == null) return;
-        await _checkChat(row.scope, row.chatId);
-        if (row.byteCount + pcm.length > 16000 * 2 * 600) {
-          throw StateError('Recording exceeds the ten-minute limit');
-        }
+        if (row == null || await _chatGone(row.scope, row.chatId)) return;
+        final kept = math.min(pcm.length, _maxBytes - row.byteCount);
+        if (kept <= 0) return;
         await into(composerRecordingChunks).insert(
           ComposerRecordingChunksCompanion.insert(
             recordingId: id,
             sequence: row.byteCount,
-            pcm: pcm,
+            pcm: Uint8List.sublistView(pcm, 0, kept),
           ),
         );
         await (update(composerRecordings)..where((r) => r.id.equals(id))).write(
           ComposerRecordingsCompanion(
-            byteCount: Value(row.byteCount + pcm.length),
+            byteCount: Value(row.byteCount + kept),
           ),
         );
       });

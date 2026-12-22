@@ -110,6 +110,8 @@ void main() {
       await tester.runAsync(() => _seedChat(db, chatId));
     }
     final container = ProviderContainer(
+      // A failed provider's retry is a timer that would outlive the test.
+      retry: (_, _) => null,
       overrides: [
         selectedModelProvider.overrideWith(() => _Selected(alpha)),
         activeConversationProvider.overrideWith(
@@ -297,6 +299,42 @@ void main() {
       ),
       [1, 0, 2, 0],
     );
+  });
+
+  composerTest('a send goes out though the draft\'s saved recordings cannot be '
+      'read', (tester) async {
+    await tester.runAsync(
+      () => db.customStatement(
+        'ALTER TABLE composer_recordings RENAME TO unreadable',
+      ),
+    );
+    late ProviderContainer container;
+    container = await pump(
+      tester,
+      draftHost: (text, _, onPrepared) async {
+        ordinarySends.add(text);
+        ChatSendPlaceholderHandle? committed;
+        await durableSend(
+          container,
+          text,
+          null,
+          onAssistantPlaceholderCreated: (handle) {
+            onPrepared(handle);
+            committed = handle;
+          },
+        );
+        return committed;
+      },
+    );
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Four tiles');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await settle(tester);
+
+    expect(ordinarySends, ['Four tiles']);
+    expect(composerText(tester), isEmpty);
+    expect(find.text(l10n.recordingDiscardFailed), findsOneWidget);
   });
 
   composerTest(
