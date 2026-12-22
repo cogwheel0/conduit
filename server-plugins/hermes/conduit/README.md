@@ -141,14 +141,21 @@ and a session nobody watches is fine. When `state.db` can't be read to the end
 of that lineage it ends nothing and answers `{"ok": false, "error":
 "lineage_unavailable"}`. A reply is decided against the watches as its turn
 ends, and a waiting prompt against those as it comes due, so a `watch` or an
-`unwatch` landing while the push waits to be sent doesn't change it. A `mobile`
-session needs no watch, so an `unwatch` doesn't quiet it. Older versions of the
-plugin answer `{"ok": false, "error": "unknown_op"}`.
+`unwatch` landing while the push waits to be sent doesn't change it. In versions
+after 1.2.0, a reply no watch covers yet waits up to five seconds for one, since
+Conduit can watch a chat that its first turn creates only once that turn runs.
+The next turn in that chat ends the wait. A `mobile` session needs no watch, so
+an `unwatch` doesn't quiet it. Older versions of the plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key can watch any of this profile's
-sessions; that session's replies (with their preview) and waiting prompts
-(title only) then reach the devices subscribed to this profile. The same key
+sessions of the kinds Conduit uses: an API server client's, Conduit's own, and
+Hermes Desktop's, which Hermes stores like Conduit's desktop-mode chats. In
+versions after 1.2.0, a `watch` on a messaging, CLI or cron session answers
+`{"ok": false, "error": "invalid_session_id"}`, and such a session never
+notifies. Up to 1.2.0, any session can be watched. A watched session's replies
+(with their preview) and waiting prompts (title only) then reach the devices
+subscribed to this profile. The same key
 already reads every session of the profile in full over the API server. Each
 profile keeps its own watches and subscriptions, and its turns read only its
 own. In Hermes as of commit `48e11bb` (December 2026), a multi-profile gateway

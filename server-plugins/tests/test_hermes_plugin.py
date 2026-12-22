@@ -713,11 +713,12 @@ def test_api_server_reply_in_a_compression_child_pushes_as_the_watched_chat(env)
     assert payload["t"] == "Title of api-0"
 
 
-def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, caplog):
+def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, later, caplog):
     env.subscribe(Device("a"))
     _make_lineage_db(env.home, _compressed_chain(2))
     caplog.set_level(logging.INFO)
     _turn(env, platform="api_server", session="api-1")
+    later.run_out(env)
     assert env.relay.requests == []
     assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert "api-1" not in caplog.text
@@ -868,7 +869,7 @@ def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(
     assert env.relay.requests == []
 
 
-def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
+def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, later):
     # The lookup runs on the two send threads every profile shares: a reply
     # nobody watches must not hold one while Hermes writes `state.db`.
     env.subscribe(Device("a"))
@@ -876,7 +877,6 @@ def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
     assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
     writer = sqlite3.connect(env.home / "state.db")
     writer.execute("BEGIN EXCLUSIVE")
-    caplog.set_level(logging.INFO)
     try:
         started = time.monotonic()
         _turn(env, platform="api_server", session="api-2")
@@ -885,8 +885,9 @@ def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
         writer.rollback()
         writer.close()
     assert env.relay.requests == []
-    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert waited < env.hooks.LINEAGE_BUSY_TIMEOUT + env.hooks.LINEAGE_BUDGET
+    later.run_due(env)  # the store is free again
+    assert len(env.relay.requests) == 1
 
 
 @pytest.mark.parametrize("model_config, pushed", [
@@ -968,7 +969,13 @@ class _Later:
 
     def run_due(self, env) -> None:
         self.fire()
+        env.hooks.dispatcher.join()
         env.hooks.waiting_dispatcher.join()
+
+    def run_out(self, env) -> None:
+        for _ in range(20):
+            self.run_due(env)
+        assert self.pending == {}
 
 
 @pytest.fixture
@@ -1126,6 +1133,84 @@ def test_a_prompt_before_the_first_watch_pushes_once_the_watch_lands(env, later,
     assert device.open(request)["ids"]["session"] == "desk-1"
 
 
+def test_a_prompt_in_a_continuation_pushes_once_the_first_watch_lands_on_its_chat(env, later):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3))
+    _ask(env, platform="local", session="api-2")
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("gap", ["expired", "unreadable"])
+def test_a_watched_prompt_due_in_a_gap_pushes_once_its_watch_is_back(env, later, unreadable, gap):
+    # The profile's only watch ran out during the grace and a turn renews it, or its file can't be read.
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1")
+    if gap == "expired":
+        env.store.Store(env.home).unwatch(["desk-1"])
+    else:
+        unreadable.add("watches.json")
+    later.run_due(env)
+    assert env.relay.requests == []
+    unreadable.clear()
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_out(env)
+    assert len(env.pushes_for(device)) == 1
+
+
+def test_a_watched_prompt_answered_or_never_renewed_pushes_nothing(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1", request="answered")
+    _ask(env, platform="local", session="desk-1", request="open")
+    env.store.Store(env.home).unwatch(["desk-1"])
+    later.run_due(env)
+    _answer(env, session="desk-1", request="answered")
+    assert list(later.pending) == ["open"]
+    later.run_out(env)
+    assert env.hooks._prompts == {}
+    assert env.relay.requests == []
+
+
+# What Hermes stores, as (source, created_source): a chat Conduit made as `gui` is the second.
+@pytest.mark.parametrize("source, created_source, accepted", [
+    ("api_server", "api_server", True), ("local", "desktop", True), ("local", "mobile", True),
+    ("mobile", "mobile", True), ("gui", None, True), ("desktop", "desktop", True), ("local", None, True),
+    ("telegram", "telegram", False), ("cli", "cli", False), ("local", "cli", False), ("local", "tui", False),
+    ("cron", "cron", False), ("bot_room", None, False),
+])
+def test_only_sessions_of_the_kinds_conduit_uses_can_be_watched(env, later, source, created_source, accepted):
+    device = Device("a", events=["reply", "waiting"])
+    env.subscribe(device)
+    # Watched before Hermes stored the session, which nothing can refuse yet.
+    assert env.op({"op": "watch", "session_id": "chat-1", "ttl": 600})["ok"]
+    _make_lineage_db(env.home, [("chat-1", None, None, None, {"created_source": created_source})])
+    with sqlite3.connect(env.home / "state.db") as conn:
+        conn.execute("UPDATE sessions SET source = ?", (source,))
+    conn.close()
+    _end_turn(env, "chat-1", platform="local")
+    _ask(env, platform="local", session="chat-1")
+    later.run_out(env)
+    assert [device.open(r)["k"] for r in env.pushes_for(device)] == (["reply", "waiting"] if accepted else [])
+    answer = env.op({"op": "watch", "session_id": "chat-1", "ttl": 600})
+    assert answer["ok"] if accepted else answer == {"ok": False, "error": "invalid_session_id"}
+    assert env.op({"op": "unwatch", "session_id": "chat-1"}) == {"ok": True, "ended": 1}
+
+
+def test_a_store_from_before_created_source_still_tells_a_messaging_chat(env):
+    _make_lineage_db(env.home, _compressed_chain(2), created_source=False)
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    with sqlite3.connect(env.home / "state.db") as conn:
+        conn.execute("UPDATE sessions SET source = 'telegram' WHERE id = 'api-1'")
+    conn.close()
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600}) == {"ok": False, "error": "invalid_session_id"}
+
+
 def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeypatch):
     monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
     env.subscribe(Device("replies", events=["reply"]))
@@ -1148,9 +1233,9 @@ def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, late
     env.subscribe(device)
     for index in range(8):
         _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
     later.fire()
     assert lane._queue.qsize() == 0
-    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
     _ask(env, platform="local", session="desk-1", request="w-1")
     later.fire()
     fn, args = lane._queue.get_nowait()
@@ -1235,6 +1320,119 @@ def test_a_first_watch_landing_while_the_turn_ends_still_pushes_its_reply(env):
     env.hooks.dispatcher.join()
     [request] = env.pushes_for(device)
     assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def _end_turn(env, session: str, *, turn: str = "t1", platform: str = "api_server", **ending: Any) -> None:
+    _turn(env, platform=platform, session=session, turn=f"{session}:{turn}", **ending)
+
+
+@pytest.mark.parametrize("platform", ["api_server", "local"])
+@pytest.mark.parametrize("failed", [False, True], ids=["reply", "reply_failed"])
+def test_a_first_watch_landing_just_after_the_turn_ended_still_pushes_it(env, later, platform, failed):
+    # A turn whose session the run creates can only be watched once it runs.
+    device = Device("a")
+    env.subscribe(device)
+    _end_turn(env, "desk-1", platform=platform, failed=failed)
+    later.run_due(env)
+    assert env.relay.requests == []
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_out(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["k"] == ("reply_failed" if failed else "reply")
+    assert device.open(request)["b"] == "Done. Here it is."
+
+
+def test_a_late_first_watch_on_the_chat_a_reply_was_compressed_from_pushes_it(env, later):
+    # Another chat is watched already, and the reply is in a continuation.
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(2))
+    assert env.op({"op": "watch", "session_id": "another-session", "ttl": 600})["ok"]
+    _end_turn(env, "api-1")
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    later.run_out(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_a_watch_after_the_wait_pushes_nothing(env, later):
+    env.subscribe(Device("a"))
+    _end_turn(env, "desk-1")
+    waits = []
+    while later.pending:
+        waits += [delay for delay, _, _ in later.calls]
+        later.run_due(env)
+    assert sum(waits) == 5.0
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_out(env)
+    assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("ending", [{}, {"interrupted": True}], ids=["finished", "interrupted"])
+def test_a_later_turn_ends_the_wait_of_the_one_before(env, later, ending):
+    device = Device("a")
+    env.subscribe(device)
+    _end_turn(env, "desk-1", text="First.")
+    _end_turn(env, "desk-other", text="Other.")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _end_turn(env, "desk-1", turn="t2", text="Second.", **ending)
+    later.run_out(env)
+    assert [device.open(r)["b"] for r in env.pushes_for(device)] == ([] if ending else ["Second."])
+
+
+def test_few_replies_wait_for_a_watch_and_none_without_a_device(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    env.subscribe(Device("cron-only", events=["cron"]))
+    _end_turn(env, "chat-0")
+    assert later.pending == {}
+    env.subscribe(Device("a"))
+    for index in range(4):
+        _end_turn(env, f"chat-{index}")
+    assert [session for session, _ in env.hooks._held] == ["chat-2", "chat-3"]
+    assert len(later.pending) == 2
+    later.run_out(env)
+    assert env.hooks._held == {}
+
+
+@pytest.fixture
+def unreadable(env, monkeypatch):
+    """Names of state files that can't be read now."""
+    names: set = set()
+    read_text = Path.read_text
+
+    def read(path, *args: Any, **kwargs: Any) -> str:
+        if path.name in names:
+            raise OSError("too many open files")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    return names
+
+
+@pytest.mark.parametrize("platform", ["api_server", "local"])
+@pytest.mark.parametrize("files", [{"watches.json"}, {"watches.json", "subscriptions.json"}],
+                         ids=["watches", "both"])
+def test_a_watched_reply_pushes_once_a_store_that_could_not_be_read_can(env, later, unreadable, platform, files):
+    device = Device("a")
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    unreadable |= files
+    _end_turn(env, "desk-1", platform=platform)
+    later.run_due(env)
+    assert env.relay.requests == []
+    unreadable.clear()
+    later.run_out(env)
+    assert len(env.pushes_for(device)) == 1
+
+
+def test_a_store_that_stays_unreadable_ends_the_wait(env, later, unreadable):
+    env.subscribe(Device("a", events=["reply", "waiting"]))
+    unreadable |= {"watches.json", "subscriptions.json"}
+    _end_turn(env, "desk-1")
+    _ask(env, platform="local", session="desk-1")
+    later.run_out(env)
+    assert env.hooks._held == {} and env.hooks._prompts == {}
+    assert env.relay.requests == []
 
 
 def test_turns_on_a_profile_nobody_watches_hold_few_replies(env, monkeypatch):

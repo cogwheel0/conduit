@@ -40,7 +40,8 @@ end one, it still notifies while an earlier turn's watch lasts (at most six
 hours). A chat that notifies without a watch (a desktop-mode chat on a
 dashboard without a session authority) notifies during a call too. The watch is
 what makes a session notify, not proof that Conduit started it: whoever holds a
-Hermes profile's API server key can watch any of that profile's sessions, and
+Hermes profile's API server key can watch that profile's sessions (with a plugin
+newer than 1.2.0, not its messaging, CLI or cron ones), and
 its replies then reach the devices subscribed to that profile. That key already
 reads every one of those sessions in full. Hermes (as of commit `48e11bb`,
 December 2026) checks each profile's routes against that profile's own key, so
