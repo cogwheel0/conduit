@@ -89,6 +89,22 @@ final class OpenWebUiEndpoint {
            if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
        });
 
+  /// How [config], an account's connection, reaches its server: without the
+  /// session headers the account captured there.
+  factory OpenWebUiEndpoint.fromConfig(ServerConfig config, {String id = ''}) =>
+      OpenWebUiEndpoint(
+        id: id,
+        url: config.url,
+        customHeaders: config.customHeaders,
+        allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+        mtlsCertificateChainPem: config.mtlsCertificateChainPem,
+        mtlsCertificateLabel: config.mtlsCertificateLabel,
+        mtlsPrivateKeyPem: config.mtlsPrivateKeyPem,
+        mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,
+        mtlsPrivateKeyPassword: config.mtlsPrivateKeyPassword,
+        tailscaleRouting: config.tailscaleRouting,
+      );
+
   final String id;
   final String url;
 
@@ -110,7 +126,7 @@ final class OpenWebUiEndpoint {
   /// as it is now: [sameConnection], apart from the session headers the
   /// account captured there.
   bool carries(ServerConfig config) =>
-      sameConnection(_splitConfig(config).connection);
+      sameConnection(OpenWebUiEndpoint.fromConfig(config));
 
   /// Whether [other] reaches the server the same way: same URL, headers, TLS
   /// policy, client identity and Tailscale routing. Ids and labels are names,
@@ -646,7 +662,29 @@ final class OpenWebUiRegistry {
         for (final draft in drafts.values)
           if (draft.referenced) draft.build(),
       ],
-      accounts: nextAccounts,
+      accounts: [
+        for (final account in nextAccounts)
+          _withoutMovedCookies(account, drafts[account.serverId]!),
+      ],
+    );
+  }
+
+  /// [account] without the cookies it had on the addresses [draft] moves:
+  /// they were issued to the old host, whichever account moved it. One that
+  /// came with the move was captured at the new address, and stays.
+  OpenWebUiAccount _withoutMovedCookies(
+    OpenWebUiAccount account,
+    _ServerDraft draft,
+  ) {
+    final before = this.account(account.id)?.capturedHeaders;
+    bool left(String endpointId, Map<String, String> captured) =>
+        draft.moves(endpointId) &&
+        _stringMapEquality.equals(captured, before?[endpointId]);
+    return account.copyWith(
+      capturedHeaders: {
+        for (final entry in account.capturedHeaders.entries)
+          if (!left(entry.key, entry.value)) entry.key: entry.value,
+      },
     );
   }
 
@@ -792,26 +830,12 @@ const Object _unset = Object();
 ({OpenWebUiEndpoint connection, Map<String, String> captured}) _splitConfig(
   ServerConfig config,
 ) {
-  final headers = <String, String>{};
-  final captured = <String, String>{};
-  for (final entry in config.customHeaders.entries) {
-    (isCapturedSessionHeader(entry.key) ? captured : headers)[entry.key] =
-        entry.value;
-  }
   return (
-    connection: OpenWebUiEndpoint(
-      id: '',
-      url: config.url,
-      customHeaders: headers,
-      allowSelfSignedCertificates: config.allowSelfSignedCertificates,
-      mtlsCertificateChainPem: config.mtlsCertificateChainPem,
-      mtlsCertificateLabel: config.mtlsCertificateLabel,
-      mtlsPrivateKeyPem: config.mtlsPrivateKeyPem,
-      mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,
-      mtlsPrivateKeyPassword: config.mtlsPrivateKeyPassword,
-      tailscaleRouting: config.tailscaleRouting,
-    ),
-    captured: captured,
+    connection: OpenWebUiEndpoint.fromConfig(config),
+    captured: {
+      for (final entry in config.customHeaders.entries)
+        if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+    },
   );
 }
 
@@ -858,6 +882,14 @@ final class _ServerDraft {
     final stored = original.endpoint(endpointId);
     if (stored == null || stored.sameConnection(connection)) return;
     _edits[endpointId] = stored.withConnectionOf(connection);
+  }
+
+  /// Whether the edits take [endpointId] to another origin or client
+  /// identity, where no session issued to it may follow.
+  bool moves(String endpointId) {
+    final edited = _edits[endpointId];
+    return edited != null &&
+        !original.endpoint(endpointId)!.sameSessionOwner(edited);
   }
 
   void rename(String name) {

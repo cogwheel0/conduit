@@ -146,6 +146,54 @@ void main() {
       check(edited.servers).length.equals(1);
     });
 
+    test('a moved address leaves every account\'s captured cookie behind', () {
+      final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
+        for (final id in ['a', 'b'])
+          config(
+            id,
+            url: 'https://chat.example.com',
+            headers: {'X-Tenant': 't', 'Cookie': 'proxy=$id'},
+          ),
+      ]);
+      final [a, b] = shared.projectAll();
+
+      for (final (:edit, :kept) in [
+        (edit: a.copyWith(url: 'https://chat.example.org'), kept: false),
+        (edit: a.copyWith(url: 'http://chat.example.com'), kept: false),
+        (
+          edit: a.copyWith(
+            mtlsCertificateChainPem: 'chain',
+            mtlsPrivateKeyPem: 'key',
+          ),
+          kept: false,
+        ),
+        // The same address, spelled or reached otherwise.
+        (edit: a.copyWith(url: 'https://chat.example.com/'), kept: true),
+        (edit: a.copyWith(allowSelfSignedCertificates: true), kept: true),
+      ]) {
+        final edited = shared.mergeServerConfigs([edit, b]);
+        for (final id in ['a', 'b']) {
+          check(because: '$id after ${edit.url}', edited.project(id)!).has(
+            (config) => config.customHeaders,
+            'customHeaders',
+          ).deepEquals({'X-Tenant': 't', if (kept) 'Cookie': 'proxy=$id'});
+        }
+      }
+
+      // One captured at the new address comes with the edit.
+      final signedIn = shared.mergeServerConfigs([
+        a.copyWith(
+          url: 'https://chat.example.org',
+          customHeaders: const {'X-Tenant': 't', 'Cookie': 'proxy=new'},
+        ),
+        b,
+      ]);
+      check(signedIn.project('a')!.customHeaders)
+          .deepEquals({'X-Tenant': 't', 'Cookie': 'proxy=new'});
+      check(signedIn.project('b')!.customHeaders)
+          .deepEquals({'X-Tenant': 't'});
+    });
+
     test('of two different edits to a shared endpoint, the later wins', () {
       final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
         config('a', url: 'https://chat.example.com'),
