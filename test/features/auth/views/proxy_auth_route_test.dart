@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -26,7 +27,8 @@ void main() {
   testWidgets('a refresh keeps the proxy page and the host it answers', (
     tester,
   ) async {
-    WebSignInRig(server);
+    final rig = WebSignInRig(server);
+    InAppWebViewPlatform.instance = rig.webViews;
     final answers = <ProxyAuthResult?>[];
     final router = GoRouter(
       routes: [

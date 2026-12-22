@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -22,6 +24,10 @@ import 'package:mocktail/mocktail.dart';
 /// web sign-in request answered by [sessionRequest]: a session id, or a
 /// status the server refuses it with. Set up for one test, and put back
 /// when it ends.
+///
+/// The test file itself installs [webViews] (`InAppWebViewPlatform.instance
+/// = rig.webViews`): the shard runner finds that line in a test file and
+/// runs the file in an isolate of its own, as a web view plugin needs.
 final class WebSignInRig {
   WebSignInRig(this.server, {Object sessionRequest = 'request-1'}) {
     debugIsWebViewSupportedOverride = true;
@@ -31,7 +37,16 @@ final class WebSignInRig {
     addTearDown(resetWebViewCookieHelperForTesting);
     OpenWebUiServerVersions.debugReset();
     addTearDown(OpenWebUiServerVersions.debugReset);
-    _FakeWebViews.install(this);
+    final previous = InAppWebViewPlatform.instance;
+    addTearDown(() {
+      _FakeWebViews._live = null;
+      if (previous != null) InAppWebViewPlatform.instance = previous;
+    });
+    SignInStoreMark.debugDirectory = markDirectory;
+    addTearDown(() {
+      SignInStoreMark.debugDirectory = null;
+      if (markDirectory.existsSync()) markDirectory.deleteSync(recursive: true);
+    });
     when(storage.getEffectiveActiveServerId).thenAnswer((_) async => server.id);
     when(storage.getServerConfigsStrict).thenAnswer((_) async => [server]);
     when(storage.getLocalBackendConfig).thenAnswer((_) async => null);
@@ -51,6 +66,29 @@ final class WebSignInRig {
 
   final ServerConfig server;
   final preferences = RefusablePreferences();
+
+  /// The web view plugin for this test, for the test file to install.
+  late final InAppWebViewPlatform webViews = _FakeWebViews._live =
+      _FakeWebViews(this);
+
+  /// Where the sign-in window's mark is kept ([SignInStoreMark]).
+  final markDirectory = Directory.systemTemp.createTempSync('web-sign-in');
+
+  /// The mark on disk now: `window`, `full`, or null.
+  String? get markOnDisk {
+    final file = File('${markDirectory.path}/sign_in_store_in_use');
+    return file.existsSync() ? file.readAsStringSync() : null;
+  }
+
+  /// From now on the mark cannot be written: where it would go is a file.
+  void refuseMark() {
+    final blocked = File('${markDirectory.path}/blocked')
+      ..writeAsStringSync('');
+    SignInStoreMark.debugDirectory = Directory(blocked.path);
+  }
+
+  /// The mark on disk each time a web view was built.
+  final markWhenBuilt = <String?>[];
   final storage = _MockStorage();
   final api = _MockApi();
 
@@ -120,15 +158,6 @@ final class _FakeWebViews extends InAppWebViewPlatform {
   final WebSignInRig rig;
   static _FakeWebViews? _live;
 
-  static void install(WebSignInRig rig) {
-    final previous = InAppWebViewPlatform.instance;
-    InAppWebViewPlatform.instance = _live = _FakeWebViews(rig);
-    addTearDown(() {
-      _live = null;
-      if (previous != null) InAppWebViewPlatform.instance = previous;
-    });
-  }
-
   @override
   PlatformCookieManager createPlatformCookieManager(
     PlatformCookieManagerCreationParams params,
@@ -139,6 +168,7 @@ final class _FakeWebViews extends InAppWebViewPlatform {
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
     rig.webViewsBuilt++;
+    rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }
 }

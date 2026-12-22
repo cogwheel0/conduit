@@ -8,6 +8,7 @@ import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -85,6 +86,7 @@ void main() {
       'the core first, and gives way to the page that reads the token when '
       'the server has no web sign-in', (tester) async {
     final rig = WebSignInRig(server, sessionRequest: 404);
+    InAppWebViewPlatform.instance = rig.webViews;
 
     await tester.pumpWidget(
       rig.app(const OpenWebUiSsoRoute(serverConfig: server)),
