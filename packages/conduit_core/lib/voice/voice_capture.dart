@@ -784,7 +784,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       if (!prefersServerOnly) {
         final hasMic = await checkPermissions();
         if (!hasMic) {
-          throw Exception('Microphone permission not granted');
+          throw const VoiceInputMicrophoneRefusedException();
         }
       }
       if (request != _stopRequests) return const Stream.empty();
@@ -803,13 +803,17 @@ abstract class VoiceCapture implements VoiceModeInput {
   Future<Stream<VoiceTranscriptEvent>> beginListeningEvents({
     bool iosAudioSessionManagedExternally = false,
   }) async {
+    final request = _stopRequests;
     await _begin(
       use: RecorderUse.call,
       iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
       nativeAccumulateResults: false,
       holdServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
     );
-    if (_startFailure case final error?) throw error;
+    // A start that was cancelled never failed: the failure is an earlier one's.
+    if (_startFailure case final error? when request == _stopRequests) {
+      throw error;
+    }
     return transcriptEvents;
   }
 

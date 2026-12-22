@@ -26,7 +26,10 @@ export 'package:conduit_core/voice/voice_capture.dart'
     show LocaleName, VoiceInputRecording;
 
 export 'package:conduit_core/voice/voice_events.dart'
-    show VoiceInputUnavailableException, VoiceTranscriptEvent;
+    show
+        VoiceInputMicrophoneRefusedException,
+        VoiceInputUnavailableException,
+        VoiceTranscriptEvent;
 
 export 'voice_input_permissions.dart';
 

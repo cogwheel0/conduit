@@ -170,6 +170,40 @@ void main() {
     });
   }
 
+  test('a start that is cancelled does not throw why an earlier one failed, '
+      'and one that failed itself still does', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final refused = StateError('Speech recognition was not granted');
+    capture.speech.startError = refused;
+    await expectLater(capture.beginListeningEvents(), throwsA(same(refused)));
+
+    final grant = Completer<bool>();
+    capture.permission = grant.future;
+    final starting = capture.beginListeningEvents();
+    await pumpEventQueue();
+    await capture.stopListening();
+    grant.complete(true);
+    await starting;
+
+    await expectLater(capture.beginListeningEvents(), throwsA(same(refused)));
+  });
+
+  test('a listen refused the microphone names it', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    capture.permission = Future.value(false);
+
+    await expectLater(
+      capture.beginListeningEvents(),
+      throwsA(isA<VoiceInputMicrophoneRefusedException>()),
+    );
+  });
+
   test(
     'cancel rolls back its own draft write and preserves later edits',
     () async {

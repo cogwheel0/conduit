@@ -302,26 +302,7 @@ void main() {
   test('cancelSpeaking while listening is an idempotent no-op', () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService();
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(),
-        authNavigationStateProvider.overrideWithValue(
-          AuthNavigationState.authenticated,
-        ),
-        selectedModelProvider.overrideWithValue(_model),
-        appSettingsProvider.overrideWithValue(const AppSettings()),
-        reviewerModeProvider.overrideWithValue(true),
-        voiceModeInputProvider.overrideWithValue(input),
-        voiceModeSpeechProvider.overrideWithValue(tts),
-        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
-        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-          _FakeChatVoiceBackgroundCoordinator(),
-        ),
-        voiceAudioSessionProvider.overrideWithValue(
-          _FakeChatVoiceAudioSessionCoordinator(),
-        ),
-      ],
-    );
+    final container = _callContainer(input, null, tts);
     addTearDown(container.dispose);
 
     final controller = container.read(chatVoiceModeControllerProvider.notifier);
@@ -709,6 +690,53 @@ void main() {
       check(snapshot.errorKind)
           .equals(ChatVoiceModeError.speechRecognitionDenied);
       check(callKit.endedCallIds).contains('call-1');
+    });
+  }
+
+  // The microphone opens again on its own once speech ends.
+  for (final (name, act, phase) in [
+    (
+      'a pause',
+      (ChatVoiceModeController c) => c.pause(),
+      ChatVoiceModePhase.paused,
+    ),
+    (
+      'a mute',
+      (ChatVoiceModeController c) => c.toggleMute(),
+      ChatVoiceModePhase.muted,
+    ),
+    (
+      'a pause and a resume',
+      (ChatVoiceModeController c) => c.pause().then((_) => c.resume()),
+      ChatVoiceModePhase.listening,
+    ),
+  ]) {
+    test('a listen still beginning at $name changes nothing', () async {
+      for (final opening in [true, false]) {
+        final input = _FakeVoiceInputService();
+        final tts = _FakeTextToSpeechService();
+        final container = _callContainer(input, null, tts);
+        addTearDown(container.dispose);
+        final call = container.read(chatVoiceModeControllerProvider.notifier);
+        await call.start(startNewConversation: false);
+        await input.completeCurrent('speak this', close: false);
+        await pumpEventQueue();
+        final gate = Completer<void>();
+        opening
+            ? input.nextBeginListeningGate = gate
+            : input.nextStopListeningGate = gate;
+        tts.emitError('the engine is gone');
+        await pumpEventQueue();
+        check(input.nextBeginListeningGate ?? input.nextStopListeningGate)
+            .isNull();
+        await act(call);
+        final begins = input.beginCalls;
+        opening ? gate.completeError(StateError('late')) : gate.complete();
+        await pumpEventQueue();
+        check(container.read(chatVoiceModeControllerProvider).phase)
+            .equals(phase);
+        check(input.beginCalls).equals(begins);
+      }
     });
   }
 
@@ -2990,26 +3018,7 @@ void main() {
   test('recreated controller waits for stale input stop', () async {
     final staleInputGate = Completer<void>();
     final input = _FakeVoiceInputService();
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(),
-        authNavigationStateProvider.overrideWithValue(
-          AuthNavigationState.authenticated,
-        ),
-        selectedModelProvider.overrideWithValue(_model),
-        appSettingsProvider.overrideWithValue(const AppSettings()),
-        reviewerModeProvider.overrideWithValue(true),
-        voiceModeInputProvider.overrideWithValue(input),
-        voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
-        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
-        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-          _FakeChatVoiceBackgroundCoordinator(),
-        ),
-        voiceAudioSessionProvider.overrideWithValue(
-          _FakeChatVoiceAudioSessionCoordinator(),
-        ),
-      ],
-    );
+    final container = _callContainer(input);
     addTearDown(container.dispose);
     final controller = container.read(chatVoiceModeControllerProvider.notifier);
 
@@ -3881,6 +3890,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   int responseWaitHandoffCalls = 0;
   Completer<void>? nextStopListeningGate;
   Completer<void>? nextResponseWaitHandoffGate;
+  Completer<void>? nextBeginListeningGate;
   Object? beginListeningError;
   Object? bufferedErrorWhenIntensityStarts;
   String? bufferedFinalWhenIntensityStarts;
@@ -3942,6 +3952,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
     bool iosAudioSessionManagedExternally = false,
   }) async {
     beginCalls += 1;
+    final gate = nextBeginListeningGate;
+    nextBeginListeningGate = null;
+    await gate?.future;
     final error = beginListeningError;
     if (error != null) {
       Error.throwWithStackTrace(error, StackTrace.current);
@@ -4435,6 +4448,7 @@ ChatMessage _lastAssistant(ProviderContainer container) => container
 ProviderContainer _callContainer(
   _FakeVoiceInputService input, [
   VoiceCallKitPort? callKit,
+  VoiceModeSpeech? speech,
 ]) => ProviderContainer(
   overrides: [
     ...openWebUiStorageOpenOverrides(),
@@ -4445,7 +4459,9 @@ ProviderContainer _callContainer(
     selectedModelProvider.overrideWithValue(_model),
     appSettingsProvider.overrideWithValue(const AppSettings()),
     voiceModeInputProvider.overrideWithValue(input),
-    voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
+    voiceModeSpeechProvider.overrideWithValue(
+      speech ?? _FakeTextToSpeechService(),
+    ),
     voiceCallKitProvider.overrideWithValue(
       callKit ?? _UnavailableCallKitService(),
     ),

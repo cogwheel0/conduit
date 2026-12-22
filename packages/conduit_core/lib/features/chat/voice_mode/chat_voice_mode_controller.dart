@@ -72,6 +72,7 @@ ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>
     ChatVoiceModeError.speechRecognitionDenied,
   _ => ChatVoiceModeError.other,
@@ -182,6 +183,9 @@ class _ChatVoiceModeServiceLifecycleGate {
 class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   static const int _maxEmptyTranscriptRestarts = 4;
   static const int _emptyTranscriptBaseDelayMs = 250;
+
+  /// Counts listens begun again, and what cancels one: a pause or a mute.
+  int _listenAttempt = 0;
   static const int _emptyTranscriptMaxDelayMs = 2000;
   static const Duration _backgroundKeepAliveInterval = Duration(minutes: 5);
 
@@ -555,10 +559,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             );
           }
           if (!await input.checkPermissions()) {
-            throw const _ChatVoiceModeFailure(
-              ChatVoiceModeError.microphoneDenied,
-              'Microphone permission denied.',
-            );
+            throw const VoiceInputMicrophoneRefusedException();
           }
           if (lostOwnership()) return;
           cancelIfRequested();
@@ -932,6 +933,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _pausedDuringSpeech =
           state.phase == ChatVoiceModePhase.speaking || state.isSpeaking;
       _pausedDuringAssistantTurn = wasAwaitingAssistant;
+      ++_listenAttempt;
       await _cancelListening();
       await _audioSessionCoordinator?.endResponseWaitCapture();
       if (_disposed) return;
@@ -1024,6 +1026,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!state.isMuted) {
         final token = _token;
         final phaseBeforeMute = state.phase;
+        ++_listenAttempt;
         try {
           final keepAssistantAlive =
               _awaitingAssistant && state.phase != ChatVoiceModePhase.paused;
@@ -1442,12 +1445,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   /// Every listen of a call after its first, which [start] answers for. One
-  /// that cannot begin ends the call like any other failure: nothing else
-  /// awaits it, and the call would go on saying it listens.
+  /// that cannot begin ends the call, unless it is no longer the current one.
   Future<void> _listenAgain(int token) async {
+    final attempt = ++_listenAttempt;
     try {
       await _startListening(token);
     } catch (error, stackTrace) {
+      if (attempt != _listenAttempt) return;
       await _failWith('listen-failed', error, stackTrace, token);
     }
   }
@@ -1460,6 +1464,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
+    final attempt = _listenAttempt;
     final input = _voiceInput!;
     final transferResponseCaptureToLocalStt = input.willUseNativeLocalStt;
     if (!transferResponseCaptureToLocalStt) {
@@ -1509,7 +1514,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     if (!_isCurrent(token)) return;
     await _audioSessionCoordinator?.configureForListening();
-    if (!_isCurrent(token)) return;
+    if (!_isCurrent(token) || attempt != _listenAttempt) return;
 
     _currentTranscript = '';
     state = state.copyWith(
@@ -1557,16 +1562,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
     });
 
-    final startupError = bufferedError;
-    if (startupError != null) {
-      final stackTrace = bufferedErrorStackTrace ?? StackTrace.current;
-      DebugLogger.error(
-        'listen-failed',
-        scope: 'chat/voice_mode',
-        error: startupError,
-        stackTrace: stackTrace,
+    if (bufferedError case final error?) {
+      Error.throwWithStackTrace(
+        error,
+        bufferedErrorStackTrace ?? StackTrace.current,
       );
-      Error.throwWithStackTrace(startupError, stackTrace);
     }
 
     beforeAcceptingTranscripts?.call();
