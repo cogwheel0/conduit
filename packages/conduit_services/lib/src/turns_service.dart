@@ -5058,7 +5058,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           account.require('the LibreChat pause is answered');
           return resolveLibreChatPendingAction(
             scope.container,
-            messageId,
+            messageId, action.actionId,
             decisions: decisions,
             answers: answers,
           );

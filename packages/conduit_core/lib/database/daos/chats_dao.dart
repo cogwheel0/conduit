@@ -299,7 +299,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// Starts a read of a chat on the server, and says when, for
   /// [mergeServerChat] to order it by. Open WebUI keeps the chat's date when
-  /// its share link changes, so nothing in the copies tells which is newer.
+  /// its share link or folder changes, so nothing in the copies tells which
+  /// is newer.
   int beginServerRead() => ++_observationClock;
 
   /// The link to store for chat [chatId] from a copy read at [readAt] with
@@ -322,6 +323,24 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final known = _latestShareLinks[chatId];
     if (known == null || readAt == null || readAt < known.at) return;
     _latestShareLinks[chatId] = (at: readAt, link: link);
+  }
+
+  final _foldersSetHere = <String, ({int at, String? folderId})>{};
+
+  /// This device put chat [chatId] in [folderId] on the server, by moving it
+  /// or by deleting its folder (null): a copy read before says nothing of
+  /// the chat's folder. Called in the chat's lock, once the server took it.
+  void noteFolderSetHere(String chatId, String? folderId) =>
+      _foldersSetHere[chatId] = (at: ++_observationClock, folderId: folderId);
+
+  /// [server], read at [readAt], in the folder to store: its own, or, when it
+  /// was read before this device last set it or does not say when, the one
+  /// stored.
+  Future<ChatRows> _inFolderKept(ChatRows server, int? readAt) async {
+    final set = _foldersSetHere[server.chat.id];
+    if (set == null || (readAt != null && readAt >= set.at)) return server;
+    final stored = await getChat(server.chat.id);
+    return server.inFolder(stored == null ? set.folderId : stored.folderId);
   }
 
   int _titleClock = 0;
@@ -742,7 +761,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   ///
   /// [readAt] is what [beginServerRead] gave before [server] was asked for;
   /// without it, [shareId] is stored only for a chat whose link this device
-  /// has not changed.
+  /// has not changed, and the copy's folder only for one whose
+  /// folder it has not set.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
     int? readAt,
@@ -759,7 +779,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       link = _latestShareLink(server.chat.id, readAt, shareId);
       final queued = await _queuedTurnWords(server.chat.id);
       final merged = await _mergeServerChatRows(
-        server: server,
+        server: await _inFolderKept(server, readAt),
         shareId: link,
         userId: userId,
         meta: meta,

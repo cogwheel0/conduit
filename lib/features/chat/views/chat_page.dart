@@ -4989,7 +4989,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       onResolve: ({decisions, answers}) =>
                           resolveLibreChatPendingAction(
                             composerRef,
-                            messageId,
+                            messageId, pendingLibreChatAction.actionId,
                             decisions: decisions,
                             answers: answers,
                           ),
