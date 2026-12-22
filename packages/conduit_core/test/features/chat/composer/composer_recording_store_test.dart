@@ -51,8 +51,7 @@ void main() {
     check(writer.savedBytes).equals(2);
   });
 
-  // Dictation closes the last recording before it starts another, so one that
-  // could never close blocked it until the app restarted.
+  // Dictation starts no recording before the last one is closed.
   test('a recording past ten minutes keeps the first ten and closes', () async {
     const limit = 16000 * 2 * 600;
     final writer = await store.begin(
@@ -114,8 +113,6 @@ void main() {
     check(empty.savedBytes).equals(0);
   });
 
-  // A send asks as it starts and discards what it is told once it was taken,
-  // without waiting for the answer in between.
   test('the saved recordings are those begun before it asked, not one begun '
       'before it was answered', () async {
     await db
