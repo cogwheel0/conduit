@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "Non inviato",
   "desktopAdminImportSummary": "Aggiunti: {added} · Non aggiunti: {notAdded} · Sconosciuti: {notKnown}",
   "desktopAdminImportNoAccount": "Nessuno ha questa email",
+  "desktopAdminImportArchived": "questa persona è archiviata.",
   "desktopAdminImportNothingSent": "Non è stato inviato nulla",
   "desktopAdminDefaultsNotSent": "Non è stato possibile leggere le autorizzazioni predefinite prima del salvataggio, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
   "desktopAdminDefaultsMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere le autorizzazioni predefinite. Qui vedi ciò che è stato salvato.",

@@ -1695,9 +1695,12 @@ final class AdminService {
               authSnapshot: snapshot,
             );
           } else {
-            final String? id;
+            final OpenWebUiAdminUser? person;
             try {
-              id = await _personByEmail(api, row.email, snapshot);
+              person = await api.getAdminUserByEmail(
+                row.email,
+                authSnapshot: snapshot,
+              );
             } on OpenWebUiAdminException catch (e) {
               _stillIn(k.accountId, session, api, snapshot);
               _learn(e, session);
@@ -1714,18 +1717,16 @@ final class AdminService {
               }
             }
             _stillIn(k.accountId, session, api, snapshot);
-            if (id == null) {
+            if (person == null) {
               held.outcomes[k.line] = _Outcome.refused;
               held.refusals[k.line] = AdminRefusal.notFound;
               return _settled(held, k.line);
             }
             _groupsHere();
             _sendNow(held, k.line);
-            await api.addAdminGroupMembers(
-              held.groupId,
-              [id],
-              authSnapshot: snapshot,
-            );
+            await api.addAdminGroupMembers(held.groupId, [
+              person.id,
+            ], authSnapshot: snapshot);
             // The server skips an id it has no person for and answers made
             // all the same: made only when the group, read after, holds
             // them.
@@ -1757,11 +1758,17 @@ final class AdminService {
               }
             }
             _stillIn(k.accountId, session, api, snapshot);
-            if (!members.contains(id)) {
+            if (!members.contains(person.id)) {
               // Nothing of it was stored: as a check finding them not in
-              // the group.
-              held.outcomes[k.line] = _Outcome.retry;
+              // the group. An archived person (0.14.1 and later skip them
+              // in an add) is not offered again.
+              held.outcomes[k.line] = person.archived
+                  ? _Outcome.refused
+                  : _Outcome.retry;
               held.refusals.remove(k.line);
+              if (person.archived) {
+                held.refusals[k.line] = AdminRefusal.archived;
+              }
               return _settled(held, k.line);
             }
           }
@@ -1846,13 +1853,12 @@ final class AdminService {
         // isn't sent again until a lookup found nobody.
         if (known == null) held.outcomes[k.line] = _Outcome.unknown;
         try {
-          final id = await _personByEmail(
-            api,
+          final person = await api.getAdminUserByEmail(
             held.rows[k.line]!.email,
-            snapshot,
+            authSnapshot: snapshot,
           );
           final bool made;
-          if (id == null) {
+          if (person == null) {
             made = false;
           } else if (held.kind == AdminImportKind.users) {
             made = true;
@@ -1870,11 +1876,16 @@ final class AdminService {
               _stillIn(k.accountId, session, api, snapshot);
               return _importGroupGone(held, k.line);
             }
-            made = members.contains(id);
+            made = members.contains(person.id);
           }
           _stillIn(k.accountId, session, api, snapshot);
-          held.outcomes[k.line] = made ? _Outcome.made : _Outcome.retry;
+          // Archived and not in the group: sent again, it'd be skipped again.
+          final archived = !made && person?.archived == true;
+          held.outcomes[k.line] = made
+              ? _Outcome.made
+              : (archived ? _Outcome.refused : _Outcome.retry);
           held.refusals.remove(k.line);
+          if (archived) held.refusals[k.line] = AdminRefusal.archived;
         } on OpenWebUiAdminException catch (e) {
           _stillIn(k.accountId, session, api, snapshot);
           _learn(e, session);
@@ -1998,37 +2009,6 @@ final class AdminService {
     }
     return result;
   }
-
-  /// The id of the one person, archived or not, whose email is [email]
-  /// (case-insensitive), or null when no page of the search holds one. The
-  /// search also matches names and parts of emails, so it is followed up to
-  /// [_lookupPages] pages; past that, whether the person is there is said
-  /// as not read ([OpenWebUiAdminFailure.unreachable]), never as nobody.
-  Future<String?> _personByEmail(
-    ApiService api,
-    String email,
-    ApiAuthSnapshot snapshot,
-  ) async {
-    final wanted = email.toLowerCase();
-    var seen = 0;
-    for (var page = 1; page <= _lookupPages; page++) {
-      final found = await api.getAdminUsers(
-        query: email,
-        page: page,
-        archived: null,
-        authSnapshot: snapshot,
-      );
-      for (final u in found.users) {
-        if (u.email.toLowerCase() == wanted) return u.id;
-      }
-      seen += found.users.length;
-      if (found.users.isEmpty || seen >= found.total) return null;
-    }
-    throw const OpenWebUiAdminException(OpenWebUiAdminFailure.unreachable);
-  }
-
-  /// Pages of a search an import's lookup follows (30 people each).
-  static const _lookupPages = 10;
 
   static String _importId() {
     final random = math.Random.secure();

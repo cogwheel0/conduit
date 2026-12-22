@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "Nie wysłano",
   "desktopAdminImportSummary": "Dodano: {added} · Nie dodano: {notAdded} · Nieznane: {notKnown}",
   "desktopAdminImportNoAccount": "Nikt nie ma tego adresu e-mail",
+  "desktopAdminImportArchived": "ta osoba jest zarchiwizowana.",
   "desktopAdminImportNothingSent": "Nic nie zostało wysłane",
   "desktopAdminDefaultsNotSent": "Nie udało się odczytać uprawnień domyślnych przed zapisem, więc nic nie zostało wysłane. Twoje zmiany wciąż tu są.",
   "desktopAdminDefaultsMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać uprawnień domyślnych. Widzisz to, co zostało zapisane.",

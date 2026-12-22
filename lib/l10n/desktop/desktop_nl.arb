@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "Niet verstuurd",
   "desktopAdminImportSummary": "Toegevoegd: {added} · Niet toegevoegd: {notAdded} · Onbekend: {notKnown}",
   "desktopAdminImportNoAccount": "Niemand heeft dit e-mailadres",
+  "desktopAdminImportArchived": "deze persoon is gearchiveerd.",
   "desktopAdminImportNothingSent": "Er is niets verstuurd",
   "desktopAdminDefaultsNotSent": "De standaardrechten konden niet worden gelezen voor het bewaren, dus er is niets verzonden. Je wijzigingen zijn er nog.",
   "desktopAdminDefaultsMadeUnread": "De wijziging is doorgevoerd, maar de standaardrechten konden niet opnieuw worden gelezen. Dit toont wat er is bewaard.",

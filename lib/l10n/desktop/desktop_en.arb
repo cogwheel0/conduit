@@ -8492,6 +8492,8 @@
   "@desktopAdminImportSummary": {"description": "Admin Panel › import results: the counts. {added}, {notAdded}, {notKnown} are numbers of rows.", "placeholders": {"added": {"type": "int"}, "notAdded": {"type": "int"}, "notKnown": {"type": "int"}}},
   "desktopAdminImportNoAccount": "No one has this email",
   "@desktopAdminImportNoAccount": {"description": "Admin Panel › import of group members: the reason a row wasn't added: no account on the server has its email."},
+  "desktopAdminImportArchived": "this person is archived.",
+  "@desktopAdminImportArchived": {"description": "Admin Panel › import of group members: the reason a row wasn't added, shown after 'Not added: ' (desktopAdminImportNotAdded): the person with its email is archived, and Open WebUI (0.14.1 and later) adds no archived person to a group, so the row has no Retry. Worded to end that sentence."},
   "desktopAdminImportNothingSent": "Nothing was sent",
   "@desktopAdminImportNothingSent": {"description": "Admin Panel › import of group members: the reason a row wasn't added: its person couldn't be looked up, so nothing was sent (Retry sends it)."},
   "desktopAdminDefaultsNotSent": "The default permissions couldn’t be read before saving, so nothing was sent. Your changes are still here.",

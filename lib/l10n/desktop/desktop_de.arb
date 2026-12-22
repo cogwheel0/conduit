@@ -2587,6 +2587,7 @@
   "desktopAdminImportNotSent": "Nicht gesendet",
   "desktopAdminImportSummary": "Hinzugefügt: {added} · Nicht hinzugefügt: {notAdded} · Unbekannt: {notKnown}",
   "desktopAdminImportNoAccount": "Niemand hat diese E-Mail-Adresse",
+  "desktopAdminImportArchived": "Diese Person ist archiviert.",
   "desktopAdminImportNothingSent": "Es wurde nichts gesendet",
   "desktopAdminDefaultsNotSent": "Die Standardberechtigungen ließen sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminDefaultsMadeUnread": "Die Änderung wurde ausgeführt, aber die Standardberechtigungen ließen sich nicht erneut laden. Hier siehst du, was gesichert wurde.",

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-d6e1745e73cd";
+pub const PROTOCOL_VERSION: &str = "wire-248b1dcb993f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -545,6 +545,10 @@ pub enum AdminRefusal {
     /// edit reads it first), so the server never saw it.
     #[serde(rename = "notSent")]
     NotSent,
+    /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
+    /// person to a group, so a members import can't add them.
+    #[serde(rename = "archived")]
+    Archived,
     /// Any other refusal.
     #[serde(rename = "other")]
     Other,

@@ -69,6 +69,10 @@ enum AdminRefusal {
   /// edit reads it first), so the server never saw it.
   notSent,
 
+  /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
+  /// person to a group, so a members import can't add them.
+  archived,
+
   /// Any other refusal.
   other,
 }
