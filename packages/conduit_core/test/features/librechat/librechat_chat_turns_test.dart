@@ -1400,10 +1400,11 @@ void main() {
       statusOfLive();
       ended = container.read(libreChatTurnCompletionsProvider).first;
       ended.ignore();
+      final opened = chat.nextStream;
       await open('conv-live');
       saved = visible().last;
       check(jsonEncode(saved.output)).contains('Let me see');
-      await _until(() => chat.streams.isNotEmpty);
+      await opened;
       final user = {'messageId': 'u-live', 'text': 'Still going?'};
       final named = {'responseMessageId': 'a-live', 'userMessage': user};
       chat.emit({'sync': true, 'resumeState': named});
@@ -1414,7 +1415,8 @@ void main() {
 
     test('loses its reasoning on screen once a new text is told', () async {
       chat.text('a-live', 'Anew');
-      await _until(() => shown() == 'Anew');
+      await pumpEventQueue();
+      check(shown()).equals('Anew');
 
       check(visible().last.output ?? const []).isEmpty();
     });
