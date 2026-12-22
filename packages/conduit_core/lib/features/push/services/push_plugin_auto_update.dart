@@ -246,12 +246,10 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     await _finished(scope, installed);
     checkpoint();
     if (backend is HermesDashboardPushBackend) {
-      if (_busy(target)) {
+      if (_busy(target) || !await backend.restartGateway()) {
         _restartOwed.add(scope);
-      } else {
-        await backend.restartGateway();
-        checkpoint();
       }
+      checkpoint();
     }
     return await _probeAgain(backend, checkpoint) ??
         PushProbe.ready(
@@ -262,7 +260,8 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
   }
 
   /// Scopes whose Hermes gateway still runs the plugin it had before an
-  /// update, as a turn or watch held its restart back.
+  /// update: a turn or watch held its restart back, or it was not back in
+  /// time. Tried again at the next check of this app run.
   final Set<String> _restartOwed = {};
 
   Future<void> _restartIfOwed(PushTarget target, PushBackend backend) async {
@@ -271,8 +270,7 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
         _busy(target)) {
       return;
     }
-    _restartOwed.remove(target.scope);
-    await backend.restartGateway();
+    if (await backend.restartGateway()) _restartOwed.remove(target.scope);
   }
 
   /// The probe again, or null when it isn't ready or fails.
