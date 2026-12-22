@@ -427,6 +427,9 @@ void main() {
       check(subscriptions).equals(7);
       check(asked).equals(4);
       check(updates.whereType<LibreChatTurnFailed>()).isEmpty();
+      check(
+        updates.whereType<LibreChatTurnReach>().map((it) => it.reached),
+      ).deepEquals([false, true]);
       check(updates.whereType<LibreChatTurnFinished>().single)
         ..has((it) => it.frame, 'frame').isNotNull()
         ..has((it) => it.lostTrack, 'lostTrack').isFalse();

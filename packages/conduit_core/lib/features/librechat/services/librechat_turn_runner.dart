@@ -57,6 +57,15 @@ final class LibreChatTurnPauseCleared extends LibreChatTurnUpdate {
   const LibreChatTurnPauseCleared();
 }
 
+/// Whether the server can be [reached], told as it changes: not once the
+/// tries ran out and it could not say whether it still writes the reply,
+/// and again with the first thing it says after that.
+final class LibreChatTurnReach extends LibreChatTurnUpdate {
+  const LibreChatTurnReach({required this.reached});
+
+  final bool reached;
+}
+
 /// The server titled the conversation.
 final class LibreChatTurnTitled extends LibreChatTurnUpdate {
   const LibreChatTurnTitled(this.title);
@@ -187,6 +196,7 @@ final class LibreChatTurnRunner {
     final reducer = LibreChatStreamReducer();
     var resumeNext = resume;
     var failures = 0;
+    var reached = true;
     while (true) {
       try {
         await for (final event in _streams.subscribe(
@@ -195,6 +205,10 @@ final class LibreChatTurnRunner {
           resume: resumeNext,
           cancelToken: _cancelToken,
         )) {
+          if (!reached) {
+            reached = true;
+            yield const LibreChatTurnReach(reached: true);
+          }
           if (event is LibreChatStreamSync) {
             yield* Stream.fromIterable(_snapshot(reducer, event));
             continue;
@@ -285,6 +299,10 @@ final class LibreChatTurnRunner {
           }
         }
         if (_cancelled) return;
+        if (reached != (status != null)) {
+          reached = !reached;
+          yield LibreChatTurnReach(reached: reached);
+        }
         // Active proves nothing unless both sides name the generation: it
         // may be a newer turn's.
         if (status != null &&

@@ -791,8 +791,8 @@ Future<void> _runLibreChatTurn(
       ?.database;
   final startConversationId = owner.conversationId;
   if (startConversationId != null) registry._bind(run, startConversationId);
-  final release = holdLocalChatGeneration(runRef);
-  run._releaseGeneration = release;
+  final held = _RemoteChatGeneration(runRef);
+  run._releaseGeneration = held.release;
   final projector = StructuredOutputStreamingProjector();
   var content = assistant.content;
   var materialized = !following;
@@ -1086,7 +1086,7 @@ Future<void> _runLibreChatTurn(
     if (announce) {
       registry._announceCompletion(run, title: latestTitle ?? owner._title);
     }
-    release();
+    held.release();
     final conversationId = run.conversationId;
     // Through the account the run wrote for: after a switch, the engine in
     // use is another account's.
@@ -1117,9 +1117,7 @@ Future<void> _runLibreChatTurn(
           run.generationCreatedAt = generation.createdAt;
           bindConversation(generation.conversationId);
           if (!admitted.isCompleted) admitted.complete();
-          if (run._stopRequested) {
-            unawaited(registry.stop(run));
-          }
+          if (run._stopRequested) unawaited(registry.stop(run));
         case LibreChatTurnCreated(:final userMessage):
           confirmUser(userMessage);
           materialize();
@@ -1146,6 +1144,8 @@ Future<void> _runLibreChatTurn(
           run.pendingAction = null;
           registry._publishAwaiting();
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
+        case LibreChatTurnReach(:final reached):
+          held.reached = reached;
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
         case LibreChatTurnFinished(:final frame, :final lostTrack):
