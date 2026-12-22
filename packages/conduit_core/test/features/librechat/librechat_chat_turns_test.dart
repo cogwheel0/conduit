@@ -1420,7 +1420,7 @@ void main() {
     };
     const question = {
       'type': 'tool_call',
-      'tool_call': {'id': 'call-2', 'name': 'ask_user', 'args': '{}'},
+      'tool_call': {'id': 'call-2', 'name': 'ask_user_question', 'args': '{}'},
     };
     final only = snapshot(null);
     final unnamed = snapshot([], named: false);

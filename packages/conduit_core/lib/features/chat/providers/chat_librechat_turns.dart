@@ -958,15 +958,15 @@ Future<void> _runLibreChatTurn(
   // say anything and an open question, which has its own card, do not), and
   // the parts are the whole answer from then on.
   List<Map<String, dynamic>>? lastParts;
-  bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
-      parts != null &&
+  List<StructuredOutputBlock> blocksOf(List<Map<String, dynamic>> parts) =>
       parseOpenWebUIStructuredOutput(
         LibreChatMessageMapper.outputItems(parts, inProgress: true),
-      ).any(
-        (block) =>
-            block is! StructuredOutputReasoningBlock ||
-            block.text.trim().isNotEmpty,
       );
+  bool holdsAnswer(List<StructuredOutputBlock> blocks) => blocks.any(
+    (block) =>
+        block is! StructuredOutputReasoningBlock ||
+        block.text.trim().isNotEmpty,
+  );
 
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
@@ -1002,7 +1002,7 @@ Future<void> _runLibreChatTurn(
     // with its saved text, reasoning and tools until the run has some, and
     // the placeholder goes.
     final live = run.assistant!;
-    final answered = holdsAnswer(lastParts);
+    final answered = holdsAnswer(blocksOf(lastParts ?? const []));
     if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
     // the live reply's: the saved row lacks it, and it would have no card.
@@ -1029,11 +1029,13 @@ Future<void> _runLibreChatTurn(
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
+    // Read once: this runs for every word of the reply.
+    final blocks = blocksOf(update.parts);
     // Parts with nothing to show replace nothing, neither a saved reply nor
     // what was streamed before a reconnect.
     final shown = run.assistant!;
     if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
-        !holdsAnswer(update.parts)) {
+        !holdsAnswer(blocks)) {
       return;
     }
     if (lastParts == null) {
@@ -1041,11 +1043,7 @@ Future<void> _runLibreChatTurn(
       updateAssistant((message) => message.copyWith(output: null));
     }
     lastParts = update.parts;
-    final items = LibreChatMessageMapper.outputItems(
-      update.parts,
-      inProgress: true,
-    );
-    final projection = projector.project(parseOpenWebUIStructuredOutput(items));
+    final projection = projector.project(blocks);
     switch (projection) {
       case StructuredOutputStreamingAppend(content: final fragment):
         content = '$content$fragment';

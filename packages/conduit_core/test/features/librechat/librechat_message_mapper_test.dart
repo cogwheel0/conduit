@@ -259,6 +259,30 @@ void main() {
       ..has((it) => it['arguments'], 'arguments').equals('{"message":"hi"}');
   });
 
+  test('a question is no step while it is open, and one once it is answered',
+      () {
+    List<Map<String, dynamic>> items({String? output, bool running = true}) =>
+        LibreChatMessageMapper.outputItems([
+          {
+            'type': 'tool_call',
+            'tool_call': {
+              'id': 'call_1',
+              'name': 'ask_user_question',
+              'args': '{"questions":[{"id":"city","question":"Which city?"}]}',
+              'type': 'tool_call',
+              'output': ?output,
+            },
+          },
+        ], inProgress: running);
+
+    check(items()).isEmpty();
+    check(
+      items(output: '{"answers":{"city":"port"}}').map((it) => it['type']),
+    ).deepEquals(['function_call', 'function_call_output']);
+    // Never answered, in a reply that has ended.
+    check(items(running: false).single['status']).equals('incomplete');
+  });
+
   test('calls a finished reply never answered stop spinning', () {
     final parts = [
       {
