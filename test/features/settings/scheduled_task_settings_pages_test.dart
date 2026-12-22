@@ -635,27 +635,57 @@ void main() {
       testWidgets("a page opened for one account's notification reads and "
           'changes the task in that account only', (tester) async {
         final session = await pumpAutomations(tester);
+        // Another account in use as the page opens, the first of the tasks'
+        // pages to: nothing is read or changed with it, its list included.
+        final other = scheduledTaskPageId('a', accountId: 'acct-other');
+        await session.open(other);
+        await session.change(
+          other.replaceFirst('scheduled-task:', 'scheduled-task.delete:'),
+        );
+        expect(session.wire.requests, isEmpty);
+        expect(
+          session.row(other, '$other-error')!.title,
+          _l10n.scheduledTasksAccountChanged,
+        );
+
         final own = scheduledTaskPageId(
           'a',
           accountId: automationTestServer.id,
         );
         await session.open(own);
         expect(session.page(own).title, 'Digest');
-
-        // Another account in use by the time the page opens: nothing is
-        // read or changed with it.
-        final other = scheduledTaskPageId('a', accountId: 'acct-other');
-        final before = session.wire.requests.length;
-        await session.open(other);
-        await session.change(
-          other.replaceFirst('scheduled-task:', 'scheduled-task.delete:'),
-        );
-        expect(session.wire.requests, hasLength(before));
-        expect(
-          session.row(other, '$other-error')!.title,
-          _l10n.scheduledTasksAccountChanged,
-        );
       });
+
+      for (final (closed, settings, serverEnabled) in [
+        ('Advanced off', const AppSettings(), true),
+        ('no scheduled tasks', advancedSettings, false),
+      ]) {
+        testWidgets("a page for another account's notification says the "
+            'account changed, not why the one in use has $closed', (
+          tester,
+        ) async {
+          final session = await pumpAutomations(
+            tester,
+            settings: settings,
+            serverEnabled: serverEnabled,
+          );
+          final other = scheduledTaskPageId('a', accountId: 'acct-other');
+          await session.open(other);
+          expect(session.titles(other), [_l10n.scheduledTasksAccountChanged]);
+          expect(session.wire.requests, isEmpty);
+
+          // Its own account's page still says why it is closed.
+          final own = scheduledTaskPageId(
+            'a',
+            accountId: automationTestServer.id,
+          );
+          await session.open(own);
+          expect(
+            session.titles(own),
+            isNot(contains(_l10n.scheduledTasksAccountChanged)),
+          );
+        });
+      }
 
       testWidgets('a deleted task stays deleted but does not close the '
           'page for the new account', (tester) async {

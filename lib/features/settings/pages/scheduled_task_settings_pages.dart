@@ -79,6 +79,11 @@ String _taskPageKey(String taskId, String? accountId) =>
     Uri.encodeComponent(taskId) +
     (accountId == null ? '' : '?${Uri.encodeComponent(accountId)}');
 
+/// The only account the page of [key] ([_taskPageKey]) may show, when it is
+/// for one.
+String? _taskPageAccount(String key) =>
+    key.contains('?') ? Uri.decodeComponent(key.split('?').last) : null;
+
 /// The editor of task [taskId], or of a new one when it is null.
 String scheduledTaskEditorPageId(String? taskId) =>
     '$scheduledTaskEditorPagePrefix${_taskKey(taskId)}';
@@ -353,24 +358,18 @@ NativeSheetItemConfig _taskRow(
 
 /// What a task's page holds while it is open, for the account it opened for.
 final class _TaskView {
-  _TaskView(this.key, this.owner)
-    : taskId = Uri.decodeComponent(key.split('?').first),
-      accountId = key.contains('?')
-          ? Uri.decodeComponent(key.split('?').last)
-          : null;
+  _TaskView(this.key, this.owner, {required this.refused})
+    : taskId = Uri.decodeComponent(key.split('?').first);
 
   /// The page's [_taskPageKey], which its rows carry.
   final String key;
   final String taskId;
 
-  /// The only account the page may show, when it is for one.
-  final String? accountId;
-
   String get pageId => '$scheduledTaskPagePrefix$key';
 
-  /// Whether the page opened with another account in use than its own.
-  bool get foreign =>
-      accountId != null && owner != null && owner!.accountId != accountId;
+  /// Whether the page is for one account only, and opened with another in
+  /// use: it has no [owner], and reads nothing.
+  final bool refused;
 
   /// The account the page was opened for. Every request and navigation is
   /// for it only.
@@ -1292,10 +1291,19 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       }
     } else if (detailId.startsWith(scheduledTaskPagePrefix)) {
       final key = detailId.substring(scheduledTaskPagePrefix.length);
+      final refused = _forAnotherAccount(key);
       // Another account's page, asked for again: this account's task is
       // read afresh in its place, unless the page is for the other only.
-      if (_stale(_tasks[key]?.owner)) _tasks.remove(key);
-      final view = _tasks[key] ??= _TaskView(key, _notifier.captureOwner());
+      if (refused ||
+          (_tasks[key]?.refused ?? false) ||
+          _stale(_tasks[key]?.owner)) {
+        _tasks.remove(key)?.stopPolling();
+      }
+      final view = _tasks[key] ??= _TaskView(
+        key,
+        refused ? null : _notifier.captureOwner(),
+        refused: refused,
+      );
       await _applyTask(l10n, view);
       // Back from the editor, the page shows what the server holds now.
       if (_gateOpen) unawaited(_loadTask(view));
@@ -1598,6 +1606,15 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     ];
   }
 
+  /// Whether the task's page of [key] is for one account only, and another
+  /// is in use. Asked before [_notifier], which reads the tasks of the
+  /// account in use as it is first made.
+  bool _forAnotherAccount(String key) {
+    final own = _taskPageAccount(key);
+    final inUse = _ref.read(apiServiceProvider)?.serverConfig.id;
+    return own != null && inUse != null && inUse != own;
+  }
+
   /// Whether [owner] -- a page's or a form's -- is no longer the account
   /// signed in: what it read or holds is not shown to the one there now.
   bool _stale(AutomationsOwner? owner) =>
@@ -1622,11 +1639,14 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
 
   Future<void> _applyTask(AppLocalizations l10n, _TaskView view) async {
     if (!identical(_tasks[view.key], view)) return;
-    if (!_gateOpen) {
+    final refused = view.refused || _forAnotherAccount(view.key);
+    // Why the pages are closed to the account in use is not told on a page
+    // for another.
+    if (!refused && !_gateOpen) {
       await _surface.applyDetail(_gatePage(l10n, view.pageId));
       return;
     }
-    if (view.foreign || _stale(view.owner)) {
+    if (refused || _stale(view.owner)) {
       await _surface.applyDetail(_accountChangedPage(l10n, view.pageId));
       return;
     }
@@ -1659,7 +1679,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _loadTask(_TaskView view) async {
-    if (view.foreign) return;
+    if (view.refused || _forAnotherAccount(view.key)) return;
     final owner = view.owner;
     if (owner == null) {
       view.loadError = AutomationsOwnerChangedException();
@@ -2326,7 +2346,10 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     final view = _tasks[key];
     // A row of a page for one account, left since or refused to the one in
     // use: not the list's row.
-    if (key.contains('?') && (view?.foreign ?? true)) return true;
+    if (_taskPageAccount(key) != null &&
+        (view == null || view.refused || _forAnotherAccount(key))) {
+      return true;
+    }
     final taskId = view?.taskId ?? Uri.decodeComponent(key);
     final editor = _editors[key];
     // A row of a task's page, or of the list's row for that task.
