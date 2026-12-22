@@ -200,27 +200,30 @@ void main() {
     },
   );
 
-  test('terminal empty discovery leaves a picked model, which cannot send', () async {
-    final fixture = _createFixture();
-    addTearDown(fixture.container.dispose);
+  test(
+    'terminal empty discovery leaves a picked model, which cannot send',
+    () async {
+      final fixture = _createFixture();
+      addTearDown(fixture.container.dispose);
 
-    await fixture.container.read(modelsProvider.future);
-    await Future<void>.delayed(Duration.zero);
-    expect(
-      fixture.container.read(selectedModelProvider),
-      same(fixture.selected),
-    );
+      await fixture.container.read(modelsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        fixture.container.read(selectedModelProvider),
+        same(fixture.selected),
+      );
 
-    fixture.discovery.complete(DirectModelDiscoveryState());
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+      fixture.discovery.complete(DirectModelDiscoveryState());
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-    expect(
-      fixture.container.read(selectedModelProvider),
-      same(fixture.selected),
-    );
-    expect(fixture.container.read(isManualModelSelectionProvider), isTrue);
-  });
+      expect(
+        fixture.container.read(selectedModelProvider),
+        same(fixture.selected),
+      );
+      expect(fixture.container.read(isManualModelSelectionProvider), isTrue);
+    },
+  );
 
   test('direct reconciliation logs omit remote model identity', () async {
     const remoteId = 'ID_LOG_SENTINEL';

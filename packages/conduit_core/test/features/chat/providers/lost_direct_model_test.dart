@@ -809,7 +809,8 @@ void main() {
     await pumpEventQueue();
     check(selected(app)).identicalTo(local);
     final admission = Provider(
-      (ref) => () => resolveVoiceCallEligibility(ref, newChat: true),
+      (ref) =>
+          () => resolveVoiceCallEligibility(ref, newChat: true),
     );
     check((await app.container.read(admission)()).model).identicalTo(cloud);
 

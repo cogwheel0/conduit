@@ -1967,7 +1967,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
     try {
-      // A comparison names its models itself.
       if (compareModels == null) {
         await prepareChatTurnBackend(ref);
         selectedModel = ref.read(selectedModelProvider);

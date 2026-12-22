@@ -70,9 +70,7 @@ Future<Model?> defaultModel(Ref ref) async {
   ref.watch(_modelAuthReadinessProvider);
   ref.watch(reviewerModeProvider);
   ref.watch(modelsProvider);
-  ref.watch(
-    appSettingsProvider.select((settings) => settings.defaultModel),
-  );
+  ref.watch(appSettingsProvider.select((settings) => settings.defaultModel));
   return resolved;
 }
 
@@ -80,8 +78,7 @@ Future<Model?> defaultModel(Ref ref) async {
 /// the default leaves it. A chat's own is no default, and takes none.
 bool _pickedElsewhere(Ref ref) =>
     ref.read(isManualModelSelectionProvider) &&
-    (ref.read(reviewerModeProvider) ||
-        !chatOwnsSelection(ref.container.read));
+    (ref.read(reviewerModeProvider) || !chatOwnsSelection(ref.container.read));
 
 /// Whether nothing else was selected since [selected]. What the open chat
 /// uses changes by itself, and does not concern the default.
@@ -221,11 +218,10 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
 
     final currentSelected = ref.read(selectedModelProvider);
     // The default does not follow what the open chat uses.
-    final current = chatOwnsSelection(ref.container.read) ? null : currentSelected;
-    final configuredDefaultId = _accountlessDefaultModelId(
-      ref,
-      current,
-    );
+    final current = chatOwnsSelection(ref.container.read)
+        ? null
+        : currentSelected;
+    final configuredDefaultId = _accountlessDefaultModelId(ref, current);
     final Model? standalone;
     // Read again: the active connection may have changed during the auth wait,
     // and the synthetic model carries its name.

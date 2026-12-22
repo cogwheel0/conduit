@@ -168,8 +168,7 @@ VoiceCallEligibility _eligibilityOf(
     );
   }
 
-  if (watch(authNavigationStateProvider) ==
-      AuthNavigationState.authenticated) {
+  if (watch(authNavigationStateProvider) == AuthNavigationState.authenticated) {
     return VoiceCallEligibility.eligible(model);
   }
 

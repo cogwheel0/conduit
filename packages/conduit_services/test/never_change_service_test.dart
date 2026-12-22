@@ -174,12 +174,12 @@ void main() {
             .has((e) => e.code, 'code')
             .equals(ConduitErrorCodes.notFound);
 
-      // A message for a chat of its own, as Ask Conduit's, takes the default.
-      turnEnded = Completer<void>();
-      await turns.send(const SendTurn(text: 'hello'));
-      await turnEnded.future;
-      check(owui.chats.completions.length).equals(toDirect ? 0 : 1);
-      check(provider.requests.length).equals(toDirect ? 1 : 0);
+        // A message for a chat of its own, as Ask Conduit's, takes the default.
+        turnEnded = Completer<void>();
+        await turns.send(const SendTurn(text: 'hello'));
+        await turnEnded.future;
+        check(owui.chats.completions.length).equals(toDirect ? 0 : 1);
+        check(provider.requests.length).equals(toDirect ? 1 : 0);
       },
     );
   }

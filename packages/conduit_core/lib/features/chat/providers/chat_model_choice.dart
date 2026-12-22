@@ -70,7 +70,13 @@ Future<Model?> _offeredModel(
   final service = ModelService.saved(modelId, chat);
   for (var left = maxModelQuestions; left > 0; left--) {
     if (!(isCurrent?.call() ?? true)) return null;
-    switch (offeredNow(read, modelId, service, chat: chat, byWireId: byWireId)) {
+    switch (offeredNow(
+      read,
+      modelId,
+      service,
+      chat: chat,
+      byWireId: byWireId,
+    )) {
       case UsesModel(:final model):
         return model;
       case FindingModel(:final find, :final loading)

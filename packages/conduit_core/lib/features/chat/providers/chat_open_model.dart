@@ -56,7 +56,8 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
   final shown = read(selectedModelProvider);
   if (shown == null) return pick;
   if (pick != null) {
-    return shown.id == pick.id && ModelService.of(shown) == ModelService.of(pick)
+    return shown.id == pick.id &&
+            ModelService.of(shown) == ModelService.of(pick)
         ? shown
         : pick;
   }
@@ -129,8 +130,10 @@ ChatModel? offeredNow(
   if (agentTerminal != null) {
     final selected = read(selectedTerminalIdProvider);
     final key = _agentKey(read, chat, id);
+    final last = read(_modelAnswersProvider)[key];
     // Left or gone since: only a pick by hand goes back to it.
-    if (known != null || shown != null && !_knownGone(read, key)) {
+    final left = last != null && last.answer == null;
+    if (known != null || shown != null && !left) {
       return selected == agentTerminal ? UsesModel(known ?? shown) : null;
     }
     // Asked once per opening: finding it selects its terminal, which the
@@ -208,10 +211,16 @@ ChatModel? offeredNow(
   final api = read(apiServiceProvider);
   if (api == null || service.isHermes || service.isLibreChat) return null;
   // Hidden from the picker, or gone.
-  return _answer(read, id, () async {
-    final all = await api.getModels(includeHidden: true);
-    return all.where((m) => m.id == id).firstOrNull;
-  }, listed: listed, shown: shown);
+  return _answer(
+    read,
+    id,
+    () async {
+      final all = await api.getModels(includeHidden: true);
+      return all.where((m) => m.id == id).firstOrNull;
+    },
+    listed: listed,
+    shown: shown,
+  );
 }
 
 /// What the Hermes models wait for: the gateway's list, or, looking turned off
@@ -260,11 +269,6 @@ final _modelAnswersProvider =
       return {};
     });
 
-bool _knownGone(ChatModelRead read, Object question) {
-  final known = read(_modelAnswersProvider)[question];
-  return known != null && known.answer == null;
-}
-
 ChatModel? _answer(
   ChatModelRead read,
   Object question,
@@ -273,35 +277,22 @@ ChatModel? _answer(
   Model? shown,
 }) {
   final answers = read(_modelAnswersProvider);
-  final known = answers[question];
-  Future<void>? asking;
-  if (known != null && identical(known.listed, listed)) {
-    switch (known.answer) {
-      case final Model model:
-        return UsesModel(model);
-      case null:
-        return null;
-      case final Future<void> running:
-        asking = running;
-    }
-  }
+  final last = answers[question];
+  final known = last != null && identical(last.listed, listed) ? last : null;
+  if (known != null && known.answer == null) return null;
+  if (known?.answer case final Model model) return UsesModel(model);
   return FindingModel(() {
-    if (asking case final running?) return running;
-    late final Future<void> mine;
-    void settle(void Function() write) {
-      if (identical(answers[question]?.answer, mine)) write();
-    }
-
-    mine = ask().then(
-      (model) =>
-          settle(() => answers[question] = (listed: listed, answer: model)),
-      onError: (Object error, StackTrace stack) {
-        settle(() => answers.remove(question));
-        Error.throwWithStackTrace(error, stack);
-      },
-    );
-    answers[question] = (listed: listed, answer: mine);
-    return mine;
+    if (known?.answer case final Future<void> running) return running;
+    final asking = () async {
+      try {
+        answers[question] = (listed: listed, answer: await ask());
+      } catch (_) {
+        answers.remove(question);
+        rethrow;
+      }
+    }();
+    answers[question] = (listed: listed, answer: asking);
+    return asking;
   }, shown: shown);
 }
 

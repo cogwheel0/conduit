@@ -24,7 +24,10 @@ Future<void> _sendMessageInternal(
   // Hermes runtime and the selected model. Thrown refusals keep the
   // composer's text, as for any send that did not go.
   if (!backendPrepared &&
-      _hermesConnectionSwitchOffered(ref, ref.read(activeConversationProvider))) {
+      _hermesConnectionSwitchOffered(
+        ref,
+        ref.read(activeConversationProvider),
+      )) {
     await prepareChatTurnBackend(ref);
     _refuseFilesHeldForAnotherModel(ref, filesModelId);
   }

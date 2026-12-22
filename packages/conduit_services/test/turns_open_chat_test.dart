@@ -1678,11 +1678,11 @@ void main() {
         'model', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
-      // The app's composer moved to another model since.
       final models = await readSettled(app, modelsProvider.future);
-      app
+      void choose(String id) => app
           .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+          .set(models.firstWhere((m) => m.id == id));
+      choose('kiln-model');
       app.read(isManualModelSelectionProvider.notifier).set(false);
       final modelsService = ModelsService(app, events: events);
       final pipe = StreamChannelController<String>(sync: true);
@@ -1737,9 +1737,7 @@ void main() {
 
       // An edit there takes the app composer's pick too.
       app.read(isManualModelSelectionProvider.notifier).set(true);
-      app
-          .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+      choose('harbor-model');
       await run(
         ConduitMethods.turnsEdit,
         EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
