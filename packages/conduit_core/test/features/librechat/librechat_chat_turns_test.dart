@@ -1446,6 +1446,7 @@ void main() {
           ('told a blank text', [snapshot([blank])], _saved, reconcile, _saved),
           ('told of thinking yet to say anything', [snapshot([thinking])], _saved, failed, _saved),
           ('told only an open question', [snapshot([question])], _saved, reconcile, _saved),
+          ('told an open question and thinking yet to say anything', [snapshot([question, thinking])], _saved, reconcile, _saved),
           ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
           ('told a text, then only its agent', [snapshot([text]), only, agent], 'Anew', reconcile, 'Anew'),
@@ -1456,6 +1457,7 @@ void main() {
           ('told a tool step', [snapshot([tool])], 'look_up', reconcile, 'look_up'),
           ('told its agent before its name, then a text', [unnamed, agent, snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text before its name', [snapshot([text], named: false), only], 'Anew', reconcile, 'Anew'),
+          ('told a text, then only its agent, before its name', [snapshot([text], named: false), unnamed, agent, only], 'Anew', failed, 'Anew'),
         ]) {
       test(label, () async {
         fake.addConversation(

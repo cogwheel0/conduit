@@ -960,10 +960,13 @@ Future<void> _runLibreChatTurn(
   List<Map<String, dynamic>>? lastParts;
   bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
       parts != null &&
-      LibreChatMessageMapper.outputItems(parts).isNotEmpty &&
       parseOpenWebUIStructuredOutput(
         LibreChatMessageMapper.outputItems(parts, inProgress: true),
-      ).isNotEmpty;
+      ).any(
+        (block) =>
+            block is! StructuredOutputReasoningBlock ||
+            block.text.trim().isNotEmpty,
+      );
 
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
