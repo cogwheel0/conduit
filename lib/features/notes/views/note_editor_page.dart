@@ -35,6 +35,8 @@ import 'package:conduit_core/features/notes/services/note_ai_actions.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
+import 'package:conduit/features/notes/utils/note_file_download.dart'
+    show kNoteFileShareMaxBytes;
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_file_cards.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
@@ -2650,8 +2652,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     bool stillOpen() => mounted && _isOpenSessionCurrent;
     try {
       await shareServerFile(
-        api: api,
-        auth: auth,
+        read: () => api.getFileContent(
+          fileId,
+          authSnapshot: auth,
+          maxBytes: kNoteFileShareMaxBytes,
+        ),
         fileId: fileId,
         name: name,
         stillOpen: stillOpen,

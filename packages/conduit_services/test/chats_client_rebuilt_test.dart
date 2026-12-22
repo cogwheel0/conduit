@@ -7,6 +7,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -74,6 +76,9 @@ void main() {
         foldersProvider.overrideWith(NoFolders.new),
         modelsProvider.overrideWith(NoModels.new),
         currentUserProvider2.overrideWithValue(null),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'picked', name: 'Picked'),
+        ),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
         ),
@@ -114,17 +119,22 @@ void main() {
     );
   });
 
-  test('a chat renamed while its account\'s client was rebuilt is fetched '
-      'again through the new client', () async {
-    asked.whileTitling = rebuild;
+  for (final (name, change) in <(String, Future<void> Function())>[
+    ('renamed', () => chats.rename('srv-chat', 'Seed swap')),
+    ('given a generated title', () => chats.generateTitle('srv-chat')),
+  ]) {
+    test('a chat $name while its account\'s client was rebuilt is fetched '
+        'again through the new client', () async {
+      asked.whileTitling = rebuild;
 
-    await chats.rename('srv-chat', 'Seed swap');
+      await change();
 
-    expect(asked.toggles, ['rename srv-chat']);
-    expect(engine.pulled, ['srv-chat']);
-    expect(engine.clients, [same(rebuilt)]);
-    expect(told, ['srv-chat']);
-  });
+      expect(asked.toggles, ['rename srv-chat']);
+      expect(engine.pulled, ['srv-chat']);
+      expect(engine.clients, [same(rebuilt)]);
+      expect(told, ['srv-chat']);
+    });
+  }
 
   test('the windows are told of a rename when the client is rebuilt during '
       'the fetch after it', () async {
@@ -147,36 +157,41 @@ void main() {
     expect(told, isEmpty);
   });
 
-  test('a generated title is never fetched again as another account, however '
-      'soon after its save the account changed', () async {
-    final afterChange = <int>[];
-    // Each turn of the microtasks between the save and the fetch.
-    for (var turns = 0; turns < 40; turns++) {
-      final asking = session = Object();
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-      asked.whileTitling = () {
-        Future<void> later() async {
-          for (var i = 0; i < turns; i++) {
-            await null;
+  for (final (name, change) in <(String, Future<void> Function())>[
+    ('a rename', () => chats.rename('srv-chat', 'Seed swap')),
+    ('a generated title', () => chats.generateTitle('srv-chat')),
+  ]) {
+    test('$name is never fetched again as another account, however soon after '
+        'its save the account changed', () async {
+      final afterChange = <int>[];
+      // Each turn of the microtasks between the save and the fetch.
+      for (var turns = 0; turns < 40; turns++) {
+        final asking = session = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        asked.whileTitling = () {
+          Future<void> later() async {
+            for (var i = 0; i < turns; i++) {
+              await null;
+            }
+            session = Object();
+            container.invalidate(openWebUiAuthSessionEpochProvider);
           }
-          session = Object();
-          container.invalidate(openWebUiAuthSessionEpochProvider);
-        }
 
-        unawaited(later());
-      };
-      engine.whilePulling = () {
-        if (!identical(session, asking)) afterChange.add(turns);
-      };
+          unawaited(later());
+        };
+        engine.whilePulling = () {
+          if (!identical(session, asking)) afterChange.add(turns);
+        };
 
-      await chats.generateTitle('srv-chat');
-      await pumpEventQueue();
-    }
+        await change();
+        await pumpEventQueue();
+      }
 
-    expect(afterChange, isEmpty);
-    // Some changed too late to matter.
-    expect(engine.pulled, isNotEmpty);
-  });
+      expect(afterChange, isEmpty);
+      // Some changed too late to matter.
+      expect(engine.pulled, isNotEmpty);
+    });
+  }
 
   for (final (name, change) in <(String, Future<void> Function(String))>[
     ('rename', (id) => chats.rename(id, 'Seed swap')),
@@ -184,19 +199,170 @@ void main() {
       'move',
       (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
     ),
+    ('pin', (id) => chats.setPinned(id, value: true)),
+    ('archive', (id) => chats.setArchived(id, value: true)),
+    ('generated title', (id) => chats.generateTitle(id)),
   ]) {
     for (final (label, id) in [
       ('', 'srv-chat'),
       (', under the id the chat has by now', 'local:seeds'),
     ]) {
-      test('a $name started while a route change reads the configuration goes '
-          'through the client it brings$label', () async {
-        await db.chatsDao.upsertEnvelopeStub(
-          id: 'local:seeds',
-          title: 'Seeds',
-          createdAt: 1,
-          updatedAt: 1,
-        );
+      test(
+        'the $name started while a route change reads the configuration goes '
+        'through the client it brings$label',
+        () async {
+          await db.chatsDao.upsertEnvelopeStub(
+            id: 'local:seeds',
+            title: 'Seeds',
+            createdAt: 1,
+            updatedAt: 1,
+          );
+          final remapper = IdRemapper(db);
+          addTearDown(remapper.dispose);
+          await remapper.remapChat(
+            localId: 'local:seeds',
+            serverId: 'srv-chat',
+            serverCreatedAt: 1,
+            serverUpdatedAt: 1,
+          );
+          loseClient();
+
+          final changing = change(id);
+          await pumpEventQueue();
+          rebuild();
+          configRead.complete(null);
+          await changing;
+
+          expect(asked.toggles, isEmpty);
+          // A generated title goes to the server as a rename.
+          final sent = name == 'generated title' ? 'rename' : name;
+          expect(rebuilt.toggles, ['$sent srv-chat']);
+          // A pin and an archive fetch nothing after.
+          final fetched = name != 'pin' && name != 'archive';
+          expect(told, [if (fetched) 'srv-chat']);
+        },
+      );
+    }
+  }
+
+  for (final (name, change) in <(String, Future<void> Function())>[
+    ('pin', () => chats.setPinned('srv-chat', value: true)),
+    ('archive', () => chats.setArchived('srv-chat', value: true)),
+  ]) {
+    test('the $name of a chat that was busy goes through the client rebuilt '
+        'meanwhile', () async {
+      final busy = Completer<void>();
+      final save = container
+          .read(chatLocksProvider)
+          .runExclusive('srv-chat', () => busy.future);
+
+      final changing = change();
+      rebuild();
+      busy.complete();
+      await save;
+      await changing;
+
+      expect(asked.toggles, isEmpty);
+      expect(rebuilt.toggles, ['$name srv-chat']);
+    });
+  }
+
+  Conversation openChat(String id, {bool archived = false}) {
+    final chat = Conversation(
+      id: id,
+      title: 'Seeds',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      archived: archived,
+    );
+    container.read(activeConversationProvider.notifier).set(chat);
+    return chat;
+  }
+
+  Future<void> stored(String id) => db.chatsDao.upsertEnvelopeStub(
+    id: id,
+    title: 'Seeds',
+    createdAt: 1,
+    updatedAt: 1,
+  );
+
+  for (final (label, lost) in [
+    ('was rebuilt', false),
+    ('was away while the configuration was read', true),
+  ]) {
+    test('the open chat leaves the screen once archived though the client '
+        '$label', () async {
+      openChat('srv-chat');
+      if (lost) loseClient();
+      final busy = Completer<void>();
+      final save = container
+          .read(chatLocksProvider)
+          .runExclusive('srv-chat', () => busy.future);
+
+      final changing = chats.setArchived('srv-chat', value: true);
+      await pumpEventQueue();
+      rebuild();
+      if (lost) configRead.complete(null);
+      busy.complete();
+      await save;
+      await changing;
+
+      expect(rebuilt.toggles, ['archive srv-chat']);
+      expect(container.read(activeConversationProvider), isNull);
+    });
+  }
+
+  // A chat made here gets its server's id, which only the account's database
+  // tells, and that is away with the client.
+  for (final (where, moved, opened) in [
+    ('is open under its new id already', 'srv-chat', null),
+    ('moves to its new id on screen meanwhile', 'local:seeds', 'srv-chat'),
+    ('made way for another meanwhile', 'local:seeds', 'srv-other'),
+  ]) {
+    for (final (name, change, shown)
+        in <
+          (
+            String,
+            Future<void> Function(),
+            Object? Function(Conversation? open),
+          )
+        >[
+          (
+            'renamed',
+            () => chats.rename('local:seeds', 'Seed swap'),
+            (open) => open?.title == 'Seed swap',
+          ),
+          (
+            'given a generated title',
+            () => chats.generateTitle('local:seeds'),
+            (open) => open?.title == 'Seed swap',
+          ),
+          (
+            'moved',
+            () => chats.move(
+              const MoveChat(chatId: 'local:seeds', folderId: 'folder-seeds'),
+            ),
+            (open) => open?.folderId == 'folder-seeds',
+          ),
+          (
+            'pinned',
+            () => chats.setPinned('local:seeds', value: true),
+            (open) => open?.pinned,
+          ),
+          (
+            'archived',
+            () => chats.setArchived('local:seeds', value: true),
+            (open) => open == null,
+          ),
+          (
+            'brought back',
+            () => chats.setArchived('local:seeds', value: false),
+            (open) => open?.archived == false,
+          ),
+        ]) {
+      test('a chat $name by its old id without a client, which $where, is '
+          'followed on screen, and no other is', () async {
+        await stored('local:seeds');
         final remapper = IdRemapper(db);
         addTearDown(remapper.dispose);
         await remapper.remapChat(
@@ -205,17 +371,128 @@ void main() {
           serverCreatedAt: 1,
           serverUpdatedAt: 1,
         );
+        final archived = name == 'brought back';
+        openChat(moved, archived: archived);
         loseClient();
 
-        final changing = change(id);
+        final changing = change();
         await pumpEventQueue();
+        if (opened != null) openChat(opened, archived: archived);
         rebuild();
         configRead.complete(null);
         await changing;
 
+        final open = container.read(activeConversationProvider);
+        final other = opened == 'srv-other';
+        expect(shown(open), !other);
+        if (other) expect(open?.id, 'srv-other');
+        if (name == 'given a generated title') {
+          // The model picked in the chat, when it is the open one.
+          expect(rebuilt.titledBy, other ? 'llama3' : 'picked');
+        }
+      });
+    }
+  }
+
+  test('a pin the server took is stored though the session changed as it '
+      'did', () async {
+    await stored('srv-chat');
+    asked.whileWriting = (_) {
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
+
+    await chats.setPinned('srv-chat', value: true);
+
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+  });
+
+  test('a pull that began before a pin whose answer was lost writes nothing '
+      'over the chat', () async {
+    await stored('srv-chat');
+    final since = db.chatsDao.localEnvelopeClock;
+    asked.pinRefused = TimeoutException('no answer');
+
+    await expectLater(
+      chats.setPinned('srv-chat', value: true),
+      throwsA(isA<TimeoutException>()),
+    );
+
+    expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
+  });
+
+  test('a pin the server took but this device could not store is not '
+      'answered as done', () async {
+    await stored('srv-chat');
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON chats '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final since = db.chatsDao.localEnvelopeClock;
+
+    await expectLater(
+      chats.setPinned('srv-chat', value: true),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(asked.toggles, ['pin srv-chat']);
+    expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
+  });
+
+  /// Every change of an Open WebUI chat made on its server.
+  final changes = <(String, Future<void> Function(String id))>[
+    ('rename', (id) => chats.rename(id, 'Seed swap')),
+    (
+      'move',
+      (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
+    ),
+    ('pin', (id) => chats.setPinned(id, value: true)),
+    ('archive', (id) => chats.setArchived(id, value: true)),
+    ('generated title', (id) => chats.generateTitle(id)),
+    ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('delete', (id) => chats.delete(id)),
+  ];
+
+  // Without a client the account may be out of reach or signed out of.
+  for (final (state, before, after, code)
+      in <(String, void Function(), void Function(), String)>[
+        (
+          'while its configuration, read again, brings no client',
+          () {},
+          () => configRead.complete(asked.serverConfig),
+          ConduitErrorCodes.connectionFailed,
+        ),
+        (
+          'once its configuration could not be read',
+          () => configRead.completeError(StateError('locked')),
+          () {},
+          ConduitErrorCodes.connectionFailed,
+        ),
+        (
+          'once it is signed out of',
+          () => configRead.complete(null),
+          () {},
+          ConduitErrorCodes.unauthenticated,
+        ),
+      ]) {
+    for (final (name, change) in changes) {
+      test('the $name of an account without a client is refused as $code '
+          '$state', () async {
+        loseClient();
+        container.listen(activeServerProvider, (_, _) {});
+        before();
+        await pumpEventQueue();
+
+        final refused = expectLater(
+          change('srv-chat'),
+          throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+        );
+        await pumpEventQueue();
+        after();
+        await refused;
+
         expect(asked.toggles, isEmpty);
-        expect(rebuilt.toggles, ['$name srv-chat']);
-        expect(told, ['srv-chat']);
       });
     }
   }
@@ -247,5 +524,24 @@ void main() {
     await refused;
 
     expect(asked.toggles, isEmpty);
+  });
+
+  test('a title whose account changed while the model wrote it is refused '
+      'as one that changed account', () async {
+    asked.whileModelWrites = () {
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
+
+    await expectLater(
+      chats.generateTitle('srv-chat'),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args, 'args', {'reason': 'account'}),
+      ),
+    );
+    expect(asked.toggles, isEmpty);
+    expect(engine.pulled, isEmpty);
   });
 }
