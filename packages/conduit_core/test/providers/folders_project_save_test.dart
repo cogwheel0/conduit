@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -725,6 +726,39 @@ void main() {
     };
     check(folderOf)
         .deepEquals({'in-p': null, 'in-child': null, 'in-shared': 'shared'});
+  });
+
+  test('a chat moved here into a folder deleted here since does not go back '
+      'to it as a copy read in between lands', () async {
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'kite',
+      title: 'Kite',
+      createdAt: 1,
+      updatedAt: 2,
+      folderId: const Value('p'),
+    );
+    db.chatsDao.noteFolderSetHere('kite', 'p');
+    final readAt = db.chatsDao.beginServerRead();
+    final folders = container.read(foldersProvider.notifier);
+    await container.read(foldersProvider.future);
+
+    await folders.deleteFolderKeepingContents('p');
+    await db.chatsDao.mergeServerChat(
+      server: const ChatRows(
+        chat: ChatRowData(
+          id: 'kite',
+          title: 'Kite',
+          folderId: 'p',
+          createdAt: 1,
+          updatedAt: 2,
+        ),
+        blobHadTitle: true,
+        blobHadHistory: false,
+      ),
+      readAt: readAt,
+    );
+
+    check((await db.chatsDao.getChat('kite'))!.folderId).isNull();
   });
 
   // A message action in the chat on screen writes its copy of the chat back

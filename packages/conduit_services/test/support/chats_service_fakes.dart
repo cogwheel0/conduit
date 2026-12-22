@@ -113,6 +113,10 @@ final class NotingOwuiApi extends ApiService {
   }
 
   @override
+  Future<void> moveConversationToFolder(String id, String? folderId) async =>
+      toggles.add('move $id');
+
+  @override
   Future<void> archiveConversation(String id, bool archived) async {
     whileWriting?.call(id);
     toggles.add('archive $id');
