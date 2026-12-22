@@ -1176,7 +1176,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
 
     // queue.*: messages queued behind a running answer.
-    _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueGet(r.id));
+    _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueRead(r.id));
     _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAdd(r));
     _on(ConduitMethodSpecs.queueEdit, (r) => _requireTurns().queueEdit(r));
     _on(ConduitMethodSpecs.queueRemove, (r) => _requireTurns().queueRemove(r));

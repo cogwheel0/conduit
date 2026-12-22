@@ -301,6 +301,24 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   return false;
 }
 
+/// Of a stored chat open nowhere: whether a reply runs at the end of
+/// [messages], and whether it is [userId]'s to stop, as the open chat's facts
+/// say ([isChatStreamingProvider], [isOwnChatStreamingProvider]). The answers
+/// [waiting] are still to go out.
+({bool answering, bool stop}) storedReplyFacts(
+  List<ChatMessage> messages, {
+  required String? userId,
+  required String? ownerId,
+  required Set<String> waiting,
+}) {
+  final answering = _messagesAreStreaming(messages);
+  return (
+    answering: answering,
+    stop:
+        answering && _ownAnswerIsStreaming(messages, userId, ownerId, waiting),
+  );
+}
+
 /// Whether a reply this account asked for is streaming, the one the composer
 /// offers to stop; not one still waiting to go out. In a chat shared with
 /// Allow replies another person's reply can be running; it streams here too,
