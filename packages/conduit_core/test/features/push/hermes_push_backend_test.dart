@@ -31,16 +31,32 @@ void main() {
   group('helpers', () {
     test('the install command pins the commit and names the profile', () {
       check(hermesPluginInstallCommand(ref: '')).equals(
-        'hermes plugins install cogwheel0/conduit-hermes-push --enable'
-        ' && hermes gateway restart',
+        'hermes -p default plugins install cogwheel0/conduit-hermes-push'
+        ' --enable && hermes -p default gateway restart',
       );
       check(hermesPluginInstallCommand(profile: 'work', ref: 'a' * 40)).equals(
         "hermes -p 'work' plugins install cogwheel0/conduit-hermes-push"
         " --ref ${'a' * 40} --enable && hermes -p 'work' gateway restart",
       );
       check(hermesPluginInstallCommand(profile: 'default'))
-          .isNotNull()
-          .not((it) => it.contains(' -p '));
+          .equals(hermesPluginInstallCommand());
+    });
+
+    // Without `-p`, Hermes follows the profile last picked with
+    // `hermes profile use`.
+    test('the update command names its profile, the default one too', () {
+      for (final (profile, flag) in [
+        (null, '-p default'),
+        ('default', '-p default'),
+        ('work', "-p 'work'"),
+      ]) {
+        check(
+          hermesPluginUpdateCommand(profile: profile, ref: 'a' * 40),
+        ).equals(
+          'hermes $flag plugins install cogwheel0/conduit-hermes-push --force'
+          ' --ref ${'a' * 40} --enable',
+        );
+      }
     });
 
     test('a malformed pin is left out of the command', () {

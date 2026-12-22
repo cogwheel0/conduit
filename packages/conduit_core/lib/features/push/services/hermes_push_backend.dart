@@ -95,10 +95,11 @@ String? hermesPluginUpdateCommand({
       ' --force --ref $ref --enable';
 }
 
-/// `hermes`'s flag for [profile], shell-quoted: none for the default one,
-/// null when [profile] is not a Hermes profile name.
+/// `hermes`'s flag for [profile], shell-quoted, or null when [profile] is not
+/// a Hermes profile name. The default one is named too: without a flag Hermes
+/// follows the profile last picked with `hermes profile use`.
 String? _hermesProfileFlag(String? profile) => isDefaultHermesProfile(profile)
-    ? ''
+    ? ' -p default'
     : HermesConfig.isValidDesktopProfile(profile!)
     ? " -p '$profile'"
     : null;
