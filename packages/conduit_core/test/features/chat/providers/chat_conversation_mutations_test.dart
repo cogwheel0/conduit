@@ -219,23 +219,12 @@ final _activeDatabaseProvider =
       () => throw UnimplementedError('override per test'),
     );
 
-final class _ApiState extends Notifier<ApiService?> {
-  _ApiState(this.initial);
-
-  final ApiService? initial;
-
-  @override
-  ApiService? build() => initial;
-
-  void set(ApiService? service) => state = service;
-}
-
 typedef _ToggleCall = ({String id, bool value});
 
 /// Records every conversation mutation the block sends to Open WebUI and can
 /// be told to fail or to block mid-flight.
 final class _MutationApi extends ApiService {
-  _MutationApi({this.label = 'api'})
+  _MutationApi()
     : super(
         serverConfig: const ServerConfig(
           id: 'server',
@@ -245,7 +234,6 @@ final class _MutationApi extends ApiService {
         workerManager: WorkerManager(),
       );
 
-  final String label;
   final List<_ToggleCall> pinCalls = <_ToggleCall>[];
   final List<_ToggleCall> archiveCalls = <_ToggleCall>[];
   final List<String> unreadCalls = <String>[];
@@ -2471,66 +2459,19 @@ void main() {
               ),
             );
 
-        final shareId = await shareConversation(
+        final (:shareId, url: _) = await shareConversation(
           ref,
           _openWebUiScoped('chat-s'),
         );
 
         expect(shareId, 'share-abc');
         expect(api.shareCalls, ['chat-s']);
-        // Optimistic only: the chat-list projection has no share_id column, so
-        // this value does not survive the next database emission.
         expect(listed(container).single.shareId, 'share-abc');
         expect(
           container.read(activeConversationProvider)!.shareId,
           'share-abc',
         );
         expect(pulls, ['cache-refresh']);
-      });
-    });
-
-    test('an API service swapped mid-flight still returns the share id '
-        'but skips every state update', () async {
-      final pulls = <String>[];
-      final first = _MutationApi(label: 'first')..shareIdResult = 'share-first';
-      final second = _MutationApi(label: 'second');
-      final apiState = NotifierProvider<_ApiState, ApiService?>(
-        () => _ApiState(first),
-      );
-      final container = containerWith(
-        pulls: pulls,
-        apiOverride: apiServiceProvider.overrideWith(
-          (ref) => ref.watch(apiState),
-        ),
-      );
-      final ref = container;
-
-      await runAsync(() async {
-        await seedServer('chat-s', title: 'Server');
-        await container.read(conversationsProvider.future);
-        container
-            .read(activeConversationProvider.notifier)
-            .set(
-              _conversation(
-                'chat-s',
-                title: 'Server',
-                storage: ChatStorageKind.openWebUi,
-              ),
-            );
-
-        first
-          ..gate = Completer<void>()
-          ..callStarted = Completer<void>();
-
-        final pending = shareConversation(ref, _openWebUiScoped('chat-s'));
-        await first.callStarted!.future.timeout(const Duration(seconds: 2));
-        container.read(apiState.notifier).set(second);
-        first.gate!.complete();
-
-        expect(await pending, 'share-first');
-        expect(listed(container).single.shareId, isNull);
-        expect(container.read(activeConversationProvider)!.shareId, isNull);
-        expect(pulls, isEmpty);
       });
     });
 
@@ -2563,7 +2504,7 @@ void main() {
               ),
             );
 
-        final shareId = await shareConversation(ref, 'collision');
+        final (:shareId, url: _) = await shareConversation(ref, 'collision');
 
         expect(shareId, 'share-xyz');
         expect(api.shareCalls, ['collision']);
@@ -2617,6 +2558,9 @@ void main() {
 
       await runAsync(() async {
         await seedServer('chat-s', title: 'Server');
+        await serverDb.customStatement(
+          "UPDATE chats SET share_id = 'share-abc'",
+        );
         await container.read(conversationsProvider.future);
         container
             .read(activeConversationProvider.notifier)
@@ -2628,9 +2572,7 @@ void main() {
                 shareId: 'share-abc',
               ),
             );
-        // The narrow chat-list projection has no share_id column, so the list
-        // row never carries one to begin with; only the active chat does.
-        expect(listed(container).single.shareId, isNull);
+        expect(listed(container).single.shareId, 'share-abc');
 
         await deleteSharedConversation(ref, _openWebUiScoped('chat-s'));
 

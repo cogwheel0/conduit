@@ -143,7 +143,7 @@ Map<String, Object?> _statusMap(Map<String, dynamic>? valves) {
 /// token. Requests ask the auth interceptor not to raise an app-wide auth
 /// failure, because a push check must never sign the user out of the
 /// account in use.
-final class OpenWebUiPushBackend implements PushBackend {
+final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
   OpenWebUiPushBackend({
     required Dio dio,
     required OpenWebUiFunctionSourceLoader bundledFunction,
@@ -204,11 +204,14 @@ final class OpenWebUiPushBackend implements PushBackend {
           bundled != null &&
           (installedVersion == null ||
               comparePushVersions(installedVersion, bundled.version) < 0);
+      final admin = outdated && await _isAdmin();
       return PushProbe.ready(
-        updateAvailable: outdated && await _isAdmin(),
+        updateAvailable: admin,
         serverVersion: version,
         pluginVersion: installedVersion,
         bundledVersion: bundled?.version,
+        pluginUpdatable:
+            admin && pushPluginOlder(installedVersion, bundled.version),
       );
     } on DioException catch (error) {
       return _probeFailure(error);
@@ -289,6 +292,52 @@ final class OpenWebUiPushBackend implements PushBackend {
           detail: failure.failure.detail == 'not_admin'
               ? 'not_admin'
               : _detail(error) ?? failure.failure.detail,
+        ),
+        signInNeeded: failure.signInNeeded,
+      );
+    }
+  }
+
+  /// Updates the function only: never creates, re-enables or downgrades it.
+  /// A function an admin deleted, switched off or replaced with a version
+  /// that is not older since the probe is left as it is. Open WebUI has no
+  /// conditional update, so another app's newer write can still land between
+  /// this read and the write; that app updates again at its next check.
+  @override
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite) async {
+    final bundled = await _loadBundled();
+    if (bundled == null || bundled.version != carried) return null;
+    try {
+      final existing = await _installedFunction();
+      if (existing == null || existing['is_active'] != true) return null;
+      if (!pushPluginOlder(_manifestVersion(existing), carried)) return null;
+      if (!mayWrite()) return null;
+      final updated = _map(
+        (await _dio.post(
+          '$_function/update',
+          data: {
+            'id': kConduitPushFunctionId,
+            'name': kConduitPushFunctionName,
+            'content': bundled.content,
+            'meta': {'description': bundled.description, 'manifest': {}},
+          },
+          options: _options,
+        )).data,
+      );
+      final version = _manifestVersion(updated);
+      if (pushPluginVersionParts(version) == null ||
+          pushPluginOlder(version, carried)) {
+        throw const PushBackendException(
+          PushFailure(PushFailureReason.installFailed, detail: 'not_confirmed'),
+        );
+      }
+      return version;
+    } on DioException catch (error) {
+      final failure = _backendError(error);
+      throw PushBackendException(
+        PushFailure(
+          PushFailureReason.installFailed,
+          detail: _detail(error) ?? failure.failure.detail,
         ),
         signInNeeded: failure.signInNeeded,
       );

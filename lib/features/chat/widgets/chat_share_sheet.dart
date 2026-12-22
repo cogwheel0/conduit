@@ -70,8 +70,8 @@ Future<String?> _lookUpLibreChatLink(
   }
 }
 
-/// Whether the sheet asks Open WebUI for [conversation]'s link: the chat
-/// list's summary never carries it.
+/// Whether the sheet asks Open WebUI for [conversation]'s link: the one the
+/// chat list shows may have been made or deleted elsewhere since.
 bool _looksUpOpenWebUiLink(Conversation conversation) =>
     !isLibreChatConversation(conversation) &&
     !isDirectLocalConversation(conversation) &&
@@ -424,9 +424,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     }
   }
 
-  /// Finds the Open WebUI chat's link before anything can be copied: the
-  /// list's summary does not carry it, and Open WebUI updates a link the chat
-  /// has when asked to share.
+  /// Finds the Open WebUI chat's link before anything can be copied: one
+  /// made or deleted elsewhere may not be stored here yet, and Open WebUI
+  /// updates a link the chat has when asked to share.
   Future<void> _lookUpOpenWebUiLinkForSheet() async {
     final found = await _lookUpOpenWebUiLink(
       _container,

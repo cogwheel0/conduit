@@ -83,7 +83,12 @@ HermesWaitingUpdate? pushHermesWaitingUpdate(
   final plugin = target.pluginVersion;
   final hermes = target.serverVersion;
   if (!known(plugin)) return null;
-  if (!hermesPluginPushesWaiting(plugin)) return HermesWaitingUpdate.plugin;
+  if (!hermesPluginPushesWaiting(plugin)) {
+    // New enough on its disk already: Hermes only has to restart.
+    return hermesPluginPushesWaiting(target.installedPluginVersion)
+        ? null
+        : HermesWaitingUpdate.plugin;
+  }
   if (!known(hermes) || hermesFiresPromptHooks(hermes)) return null;
   return HermesWaitingUpdate.hermes;
 }

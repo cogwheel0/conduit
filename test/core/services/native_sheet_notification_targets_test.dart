@@ -294,6 +294,7 @@ const _detail = NativeSheetRoutes.notificationSettings;
 const _localToggles = [
   'notifications-enabled',
   'push-enabled',
+  'push-auto-update',
   'push-privacy',
   'notification-in-app-banner',
   'notification-system',

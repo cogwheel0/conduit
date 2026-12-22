@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     show kConduitHermesPluginName;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
-    show HermesDashboardUnavailable;
+    show HermesDashboardRequestWithdrawn, HermesDashboardUnavailable;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
     show kMaxHermesJsonResponseBytes, kMaxHermesJsonResponseCharacters;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -38,6 +38,10 @@ const String kConduitHermesPluginRepo = 'cogwheel0/conduit-hermes-push';
 /// This one is plugin 1.2.0, as of #1848.
 const String kConduitHermesPluginRef =
     '9973c4eb0059aabc19e981e47df70b77e2125e7b';
+
+/// The plugin version at [kConduitHermesPluginRef]: what an older installed
+/// plugin is updated to. MAINTAINERS: change it with the ref, never apart.
+const String kConduitHermesPluginVersion = '1.2.0';
 
 /// Whether [ref] pins one mirror commit: exactly 40 lowercase hex
 /// characters.
@@ -106,11 +110,14 @@ String? pushStatusCategory(int status) {
 
 /// What the Hermes dashboard REST surface needs to look like for push setup.
 abstract interface class HermesDashboardClient {
+  /// [beforeSend] is asked right before each send, a retry's too: false
+  /// withdraws the request with [HermesDashboardRequestWithdrawn].
   Future<HermesDashboardResponse> request(
     String method,
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   });
 
   /// Whether the gateway behind the dashboard is running.
@@ -130,7 +137,14 @@ final class HermesDesktopDashboardClient implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
-  }) => _service.dashboardRequest(method, path, body: body, query: query);
+    bool Function()? beforeSend,
+  }) => _service.dashboardRequest(
+    method,
+    path,
+    body: body,
+    query: query,
+    beforeSend: beforeSend,
+  );
 
   @override
   Future<bool> gatewayRunning() async {
@@ -402,6 +416,7 @@ final class HermesApiPushBackend extends HermesPushBackend {
       return PushProbe.ready(
         pluginVersion: json['version']?.toString(),
         serverVersion: await _hermesVersion(),
+        bundledVersion: kConduitHermesPluginVersion,
       );
     }
     if (status == 503) {
@@ -441,7 +456,8 @@ final class HermesApiPushBackend extends HermesPushBackend {
 /// one too. Its install and enable routes always act on the profile the
 /// dashboard was started with, so a connection to another profile gets the
 /// command (with `-p <profile>`) instead of a one-tap install.
-final class HermesDashboardPushBackend extends HermesPushBackend {
+final class HermesDashboardPushBackend extends HermesPushBackend
+    implements PushPluginUpdatable {
   HermesDashboardPushBackend({
     required HermesDashboardClient client,
     required this.profile,
@@ -479,10 +495,20 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     try {
-      return await _client.request(method, path, body: body, query: query);
-    } on DioException {
+      return await _client.request(
+        method,
+        path,
+        body: body,
+        query: query,
+        beforeSend: beforeSend,
+      );
+    } on HermesDashboardRequestWithdrawn {
+      rethrow;
+    } on Exception {
+      // Dio's errors, and a cookie session's own (a TimeoutException).
       throw const PushBackendException(
         PushFailure(PushFailureReason.serverUnreachable),
       );
@@ -540,6 +566,20 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
       query: _hubQuery,
     );
     if (response.status == 404) return null;
+    _checkRead(response);
+    final plugins = HermesPushBackend._json(response.body)['plugins'];
+    if (plugins is List) {
+      for (final row in plugins) {
+        if (row is Map && row['name'] == kConduitHermesPluginName) {
+          return Map<String, Object?>.from(row);
+        }
+      }
+    }
+    return const {};
+  }
+
+  /// Throws unless [response] answers what was read.
+  static void _checkRead(HermesDashboardResponse response) {
     if (response.status == 401 || response.status == 403) {
       throw const PushBackendException(
         PushFailure(PushFailureReason.hermesAuthFailed),
@@ -554,15 +594,17 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
         ),
       );
     }
-    final plugins = HermesPushBackend._json(response.body)['plugins'];
-    if (plugins is List) {
-      for (final row in plugins) {
-        if (row is Map && row['name'] == kConduitHermesPluginName) {
-          return Map<String, Object?>.from(row);
-        }
-      }
+  }
+
+  /// [_hubRow] for a probe: null when it can't be read in time, or for a
+  /// profile that isn't the dashboard's own, whose copy it doesn't run.
+  Future<Map<String, Object?>?> _rowIfRead() async {
+    if (!isDefaultHermesProfile(profile)) return null;
+    try {
+      return await _hubRow().timeout(HermesPushBackend.versionReadDeadline);
+    } on Object {
+      return null;
     }
-    return const {};
   }
 
   /// The version the dashboard reports on its public `GET /api/status`, or
@@ -587,9 +629,23 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
       final hello = await _request('GET', _hello);
       final json = HermesPushBackend._json(hello.body);
       if (hello.ok && json['ok'] == true) {
+        final loaded = json['version']?.toString();
+        // The dashboard keeps the copy it loaded until Hermes restarts, and
+        // it is the one this app talks to; an update replaces the copy on
+        // disk, which the hub reads.
+        final (row, hermes) = await (_rowIfRead(), _hermesVersion()).wait;
+        // A copy removed or switched off is none a restart would load.
+        final gone = row != null && row['runtime_status'] != 'enabled';
+        final installed = gone ? loaded : row?['version']?.toString();
         return PushProbe.ready(
-          pluginVersion: json['version']?.toString(),
-          serverVersion: await _hermesVersion(),
+          pluginVersion: loaded,
+          installedPluginVersion: installed,
+          serverVersion: hermes,
+          bundledVersion: kConduitHermesPluginVersion,
+          pluginUpdatable:
+              canInstallInOneTap &&
+              !gone &&
+              pushPluginOlder(installed ?? loaded, kConduitHermesPluginVersion),
         );
       }
       if (hello.status == 401 || hello.status == 403) {
@@ -701,6 +757,83 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
         // The user restarts Hermes instead.
       }
     }
+  }
+
+  /// Moves the installed plugin to [kConduitHermesPluginRef], as
+  /// `hermes plugins install … --force --ref` does: Hermes clones that
+  /// commit from GitHub, keeps the plugin's state (its subscriptions and
+  /// watches live outside the plugin), scans it, and swaps it in. Only for
+  /// a dashboard serving the default profile, and only if the plugin's row,
+  /// read right before, is enabled and strictly older than [carried]:
+  /// another client can still install between that read and Hermes's own
+  /// lock, since the install route takes no expected version. With `force`,
+  /// Hermes accepts a "caution" scan verdict; a "dangerous" one never
+  /// installs. A blocked scan or a consent request throws `update_refused`.
+  ///
+  /// Hermes is never restarted for it: a gateway no service manages comes
+  /// back without the address and session token it was started with.
+  @override
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite) async {
+    if (!canInstallInOneTap || carried != kConduitHermesPluginVersion) {
+      return null;
+    }
+    if (await _servedProfile() != 'default') return null;
+    final row = await _hubRow();
+    if (row == null ||
+        row['runtime_status'] != 'enabled' ||
+        !pushPluginOlder(row['version']?.toString(), carried)) {
+      return null;
+    }
+    final HermesDashboardResponse response;
+    try {
+      response = await _request(
+        'POST',
+        '/api/dashboard/agent-plugins/install',
+        body: {
+          'identifier': kConduitHermesPluginRepo,
+          'ref': _pluginRef,
+          'enable': true,
+          'force': true,
+        },
+        beforeSend: mayWrite,
+      );
+    } on HermesDashboardRequestWithdrawn {
+      return null;
+    }
+    final json = HermesPushBackend._json(response.body);
+    final detail = json['detail'];
+    if (json['consent_required'] == true ||
+        json['scan_blocked'] == true ||
+        (response.status == 400 &&
+            detail is String &&
+            detail.startsWith(_scanBlocked))) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'update_refused'),
+      );
+    }
+    _checkInstalled(response);
+    final installed = (await _rowIfRead())?['version']?.toString();
+    if (pushPluginVersionParts(installed) == null ||
+        pushPluginOlder(installed, carried)) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'not_confirmed'),
+      );
+    }
+    return installed;
+  }
+
+  /// How Hermes words a blocked scan (`hermes_cli/plugins_cmd.py`,
+  /// `_scan_plugin_tree`), which its install route answers with a 400.
+  static const String _scanBlocked = 'Security scan blocked plugin install';
+
+  /// The profile the dashboard serves (`current` of `/api/profiles/active`),
+  /// or null when it doesn't say.
+  Future<String?> _servedProfile() async {
+    final response = await _request('GET', '/api/profiles/active');
+    if (response.status == 404) return null;
+    _checkRead(response);
+    final current = HermesPushBackend._json(response.body)['current'];
+    return current is String ? current : null;
   }
 
   /// Throws unless [response] says the plugin was installed (or enabled):

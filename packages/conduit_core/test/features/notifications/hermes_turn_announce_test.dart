@@ -1258,6 +1258,7 @@ final class _PluginDashboard implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     if (path != '/api/plugins/conduit/v1/events') {
       return const HermesDashboardResponse(404, '{}');

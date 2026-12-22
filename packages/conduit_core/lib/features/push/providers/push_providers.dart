@@ -30,6 +30,12 @@ import 'package:conduit_core/ports/push_platform_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+export 'package:conduit_core/features/push/services/push_plugin_auto_update.dart'
+    show
+        PushPluginUpdateFailure,
+        PushPluginUpdateState,
+        pushPluginUpdatesProvider;
+
 export 'package:conduit_core/features/push/services/push_backend_factory.dart'
     show pushOpenWebUiFunctionSourceProvider;
 export 'package:conduit_core/features/push/services/push_coordinator.dart';

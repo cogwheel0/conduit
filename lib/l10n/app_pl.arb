@@ -9770,6 +9770,42 @@
   "pushExplainNeedsAdminSetup": "Push wymaga na tym serwerze funkcji open source Conduit Push, a zainstalować ją może tylko administrator. Wyślij administratorowi link do konfiguracji.",
   "pushExplainCanInstall": "Push wymaga na tym serwerze funkcji open source Conduit Push. Jesteś administratorem, więc możesz ją teraz zainstalować.",
   "pushExplainUpdateAvailable": "Push działa. Ta aplikacja zawiera nowszą wersję funkcji Conduit Push.",
+  "pushAutoUpdateTitle": "Automatycznie aktualizuj wtyczki serwera",
+  "pushAutoUpdateDescription": "Na serwerach, którymi administrujesz, Conduit utrzymuje swoją funkcję i wtyczkę push w wersjach dołączonych do tej aplikacji.",
+  "pushPluginUpdatedTo": "Zaktualizowano do wersji {version}",
+  "@pushPluginUpdatedTo": {
+    "description": "Quiet line on an account's push page after Conduit updated the server's push function or plugin automatically. {version} is the new version.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.5.1"
+      }
+    }
+  },
+  "pushPluginTakesEffectOnRestart": "Wersja {version} jest zainstalowana. Zacznie w pełni działać po następnym ponownym uruchomieniu Hermesa.",
+  "@pushPluginTakesEffectOnRestart": {
+    "description": "Line on a Hermes connection's push page while a newer version of the Conduit plugin is on the server's disk than the one Hermes's dashboard has loaded. The part that sends notifications reloads as the plugin is installed; the part that takes this app's requests waits for Hermes to restart, which Conduit never does itself. {version} is the installed version.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.2.0"
+      }
+    }
+  },
+  "pushPluginUpdateFailed": "Aktualizacja do wersji {version} nie została ukończona. Push nadal działa w wersji {installed}.",
+  "@pushPluginUpdateFailed": {
+    "description": "Line on an account's push page when an automatic update of the server's push function or plugin failed, shown above the existing Update button where there is one. {version} is the version Conduit tried to install; {installed} is the one still running.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.5.1"
+      },
+      "installed": {
+        "type": "String",
+        "example": "1.4.0"
+      }
+    }
+  },
   "pushExplainPluginsDisabled": "Ten serwer Open WebUI działa z wyłączonymi funkcjami, więc Conduit Push nie może na nim działać. Administrator może je włączyć.",
   "pushExplainServerTooOld": "Ten serwer jest zbyt stary na powiadomienia push. Zaktualizuj go, aby z nich korzystać.",
   "pushExplainNeedsHermesPlugin": "Push wymaga wtyczki open source Conduit w Hermes. Conduit może ją zainstalować przez panel Hermes.",

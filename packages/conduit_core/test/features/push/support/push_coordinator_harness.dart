@@ -413,6 +413,18 @@ final class _Server {
   final String scope;
   PushProbe probe = const PushProbe.ready();
   PushProbe? probeAfterInstall;
+
+  /// What an update answers, when not [probeAfterInstall]'s version.
+  String? updateAnswers;
+
+  /// While set, a probe waits for it before it answers.
+  Completer<void>? probeGate;
+
+  /// While set, an update waits for it before it asks to write.
+  Completer<void>? updateGate;
+
+  /// Whether an update's own read rules it out.
+  bool updateDeclines = false;
   PushProbe? probeAfterSubscribeError;
 
   /// Answers ready after this many more probes.
@@ -444,7 +456,7 @@ final class _Server {
   int subscribes = 0;
 }
 
-final class _Backend implements PushBackend {
+final class _Backend implements PushBackend, PushPluginUpdatable {
   _Backend(this.server, this.log, this.platform);
 
   final _Server server;
@@ -463,7 +475,10 @@ final class _Backend implements PushBackend {
         server.readyAfterProbes = remaining - 1;
       }
     }
-    return server.probe;
+    // What it read before it was held is what it answers.
+    final answer = server.probe;
+    await server.probeGate?.future;
+    return answer;
   }
 
   @override
@@ -473,6 +488,23 @@ final class _Backend implements PushBackend {
     if (error != null) throw error;
     final next = server.probeAfterInstall;
     if (next != null) server.probe = next;
+  }
+
+  /// As the real backends do, an update answers what the server then
+  /// reports ([_Server.probeAfterInstall]).
+  @override
+  Future<String?> updatePlugin(
+    String carried,
+    bool Function() mayWrite,
+  ) async {
+    await server.updateGate?.future;
+    if (server.updateDeclines || !mayWrite()) return null;
+    server.installs++;
+    final error = server.installError;
+    if (error != null) throw error;
+    final next = server.probeAfterInstall;
+    if (next != null) server.probe = next;
+    return server.updateAnswers ?? next?.pluginVersion;
   }
 
   @override

@@ -31,7 +31,7 @@ part 'chats_dao.g.dart';
 
 const _chatListColumns =
     'id, title, created_at, updated_at, pinned, archived, folder_id, '
-    'last_read_at, held_unread, held_text_at';
+    'last_read_at, held_unread, held_text_at, share_id';
 
 const _archivedChatCountSql = '''
 SELECT COUNT(id) AS archived_count
@@ -106,6 +106,7 @@ class ChatListEntry {
     this.lastReadAt,
     this.heldTextUnstored = false,
     this.readStatesStored = 0,
+    this.shareId,
   });
 
   final String id;
@@ -128,6 +129,9 @@ class ChatListEntry {
   /// [ChatsDao.readStatesStored] when this row was read: it shows that many
   /// of this device's reads and unreads.
   final int readStatesStored;
+
+  /// The chat's share link, as stored here: null for none known.
+  final String? shareId;
 }
 
 /// Minimal local envelope used by full-list server reconciliation.
@@ -1829,6 +1833,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     Value<bool> pinned = const Value.absent(),
     Value<bool> archived = const Value.absent(),
     Value<int> updatedAt = const Value.absent(),
+    Value<String?> shareId = const Value.absent(),
     bool keepTitleWrittenHere = false,
   }) async {
     noteEnvelopeChanged(chatId);
@@ -1847,6 +1852,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         pinned: pinned,
         archived: archived,
         updatedAt: updatedAt,
+        shareId: shareId,
       ),
     );
   }
@@ -4004,6 +4010,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       chats.lastReadAt,
       chats.heldUnread,
       chats.heldTextAt,
+      chats.shareId,
     ]);
   }
 
@@ -4027,6 +4034,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       heldTextUnstored:
           row.read(chats.heldUnread)! && row.read(chats.heldTextAt) != null,
       readStatesStored: readStatesStored,
+      shareId: row.read(chats.shareId),
     );
   }
 
@@ -4048,6 +4056,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           row.read<bool>('held_unread') &&
           row.readNullable<int>('held_text_at') != null,
       readStatesStored: readStatesStored,
+      shareId: row.readNullable<String>('share_id'),
     );
   }
 }

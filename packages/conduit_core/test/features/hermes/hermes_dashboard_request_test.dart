@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
@@ -87,6 +90,78 @@ final class _Bridge implements HermesDashboardBridge {
   Future<void> close() async {}
 }
 
+/// A gateway on the native sign-in that refuses the first token, and renews
+/// it. [onRequest] runs as each request reaches it.
+final class _RenewingGateway implements HttpClientAdapter {
+  _RenewingGateway(this.onRequest);
+
+  final void Function(String path) onRequest;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    onRequest(path);
+    final (status, body) = switch (path) {
+      '/api/status' => (200, {'auth_required': true}),
+      '/auth/native/refresh' => (
+        200,
+        {
+          'access_token': 'second',
+          'refresh_token': 'second-refresh',
+          'expires_at': 4102444800,
+        },
+      ),
+      _ => (401, {'detail': 'expired'}),
+    };
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// The phone's hidden page, answering every request with a 401.
+final class _RefusingPage implements HermesDashboardPage {
+  _RefusingPage(this.root, this.onRequest);
+
+  final Uri root;
+  final void Function(String path) onRequest;
+
+  @override
+  Future<void> get loaded async {}
+
+  @override
+  Future<Uri?> currentUrl() async => root;
+
+  @override
+  Future<Object?> callAsyncJavaScript(
+    String functionBody,
+    Map<String, Object?> arguments,
+  ) async {
+    onRequest(Uri.parse(arguments['url']! as String).path);
+    return {'status': 401, 'body': '{}'};
+  }
+
+  @override
+  Future<Object?> evaluateJavaScript(String source) async => 'complete';
+
+  @override
+  Future<void> reload() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
 HermesDesktopApiService _tokenService(_ChunkedGateway gateway) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
@@ -160,4 +235,78 @@ void main() {
       service.dashboardRequest('GET', '/api/x'),
     ).throws<HermesResponseTooLargeException>();
   });
+
+  // A 401 renews the sign-in and sends the request again: each send asks.
+  for (final transport in ['native sign-in', 'WebView page', 'cookies']) {
+    test('over the $transport, a request is asked for before each send, and '
+        'a retry can be withdrawn', () async {
+      final sent = <String>[];
+      var allowed = true;
+      void onRequest(String path) {
+        if (path != '/api/x') return;
+        sent.add(path);
+        allowed = false;
+      }
+
+      var baseUrl = 'https://hermes.example';
+      if (transport == 'cookies') {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          onRequest(request.uri.path);
+          request.response.statusCode = 401;
+          await request.response.close();
+        });
+        baseUrl = 'http://127.0.0.1:${server.port}';
+      }
+      final native = transport == 'native sign-in';
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: baseUrl,
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: native
+              ? HermesDesktopAuthKind.nativePkce
+              : HermesDesktopAuthKind.dashboardCookie,
+          desktopCredentials: native
+              ? HermesDesktopCredentials(
+                  nativeTokens: HermesDesktopTokenSet(
+                    accessToken: 'first',
+                    refreshToken: 'first-refresh',
+                    expiresAt: DateTime.utc(2100),
+                  ),
+                )
+              : null,
+        ),
+        dio: native
+            ? (Dio()..httpClientAdapter = _RenewingGateway(onRequest))
+            : null,
+        dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+            transport == 'cookies'
+            ? HermesDashboardHttpSession(
+                root: root,
+                accessHeaders: accessHeaders,
+                jar: HermesDashboardCookieJar(),
+              )
+            : HermesDashboardRestSession(
+                root: root,
+                accessHeaders: accessHeaders,
+                openPage: (root, _) => _RefusingPage(root, onRequest),
+              ),
+      );
+      addTearDown(service.close);
+
+      Future<Object?> send() => service.dashboardRequest(
+        'POST',
+        '/api/x',
+        body: const {'a': 1},
+        beforeSend: () => allowed,
+      );
+      await check(send()).throws<HermesDashboardRequestWithdrawn>();
+      check(sent).length.equals(1);
+      // Withdrawn from the start, nothing goes out at all.
+      await check(send()).throws<HermesDashboardRequestWithdrawn>();
+      check(sent).length.equals(1);
+    });
+  }
 }

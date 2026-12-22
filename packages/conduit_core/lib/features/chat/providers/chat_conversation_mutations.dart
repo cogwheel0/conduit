@@ -397,28 +397,21 @@ Future<ChatShareLink> shareConversationLink(
       unconfirmedShareId: unconfirmedShareId,
     );
   }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw StateError('API service not available');
   if (unconfirmedShareId != null) {
     final now = await lookUpOpenWebUiShareLink(ref, conversationId);
     if (!now.confirmed) {
       throw StateError('The server could not say whether the chat has a link');
     }
     if (now.shareId.isNotEmpty && now.shareId != unconfirmedShareId) {
+      final api = _readProvider(ref, apiServiceProvider);
+      if (api == null) throw StateError('API service not available');
       return (
         shareId: now.shareId,
         url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: now.shareId),
       );
     }
   }
-  final shareId = await shareConversation(ref, conversationId);
-  if (shareId == null || shareId.isEmpty) {
-    throw StateError('Server did not return a share ID');
-  }
-  return (
-    shareId: shareId,
-    url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: shareId),
-  );
+  return shareConversation(ref, conversationId);
 }
 
 Future<ChatShareLink> _shareLibreChatConversation(
@@ -506,9 +499,9 @@ Future<String?> lookUpLibreChatShareLink(
 typedef OpenWebUiShareLinkLookup = ({String shareId, bool confirmed});
 
 /// Asks Open WebUI whether chat [conversationId] has a share link, without
-/// publishing or storing anything. The chat list's summary never carries the
-/// link, and the stored copy can lag: making or deleting one leaves the
-/// chat's `updated_at` as it was, so no pull reads the chat again for it.
+/// publishing or storing anything. The copy stored here, which the chat list
+/// shows, can lag: making or deleting a link elsewhere leaves the chat's
+/// `updated_at` as it was, so no pull reads the chat again for it.
 /// Open WebUI answers only with the whole chat.
 ///
 /// With [timeout], it gives up on a server that has not answered by then.
@@ -1314,83 +1307,135 @@ Future<void> archiveConversation(
   }
 }
 
-// Share conversation
-Future<String?> shareConversation(dynamic ref, String conversationId) async {
-  _requireNotLibreChat(conversationId);
-  try {
-    final api = _readProvider(ref, apiServiceProvider);
-    if (api == null) throw Exception('No API service available');
-    final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-
-    final shareId = await api.shareConversation(rawId);
-    if (!identical(_readProvider(ref, apiServiceProvider), api)) return shareId;
-
-    _readProvider(
-      ref,
-      conversationsProvider.notifier,
-    ).updateConversationFromRemote(
-      conversationId,
-      (Conversation conversation) => conversation.copyWith(shareId: shareId),
-    );
-
-    // Refresh conversations list to reflect the change
-    refreshConversationsCache(ref);
-
-    final activeConversation = _readProvider(ref, activeConversationProvider);
-    if (activeConversation != null &&
-        conversationMatchesScopedId(activeConversation, conversationId)) {
-      _readProvider(
-        ref,
-        activeConversationProvider.notifier,
-      ).set(activeConversation.copyWith(shareId: shareId));
-    }
-
-    return shareId;
-  } catch (e) {
-    DebugLogger.log('Error sharing conversation: $e', scope: 'chat/providers');
-    rethrow;
-  }
-}
-
-Future<void> deleteSharedConversation(
+/// Makes [request], a change of Open WebUI chat [conversationId]'s share
+/// link on its server, then stores and shows the link it answers with: null
+/// once the chat has none. A request that throws leaves the link known here.
+///
+/// The link is stored whether the chat list holds the chat or not, as no
+/// pull reads the chat again for it, and under the chat's lock with the
+/// request, so what is stored follows the order the server took them in. It
+/// goes to the database of the account that asked, leased through a switch
+/// to another account, but not to one another session has taken over. Whose
+/// answer it is goes by the auth session, never the client: a new route or
+/// new proxy cookies rebuild the client within a session. The server's part
+/// comes first: a database that cannot open (which leaves no
+/// lock either) or be written is only logged.
+Future<String?> _changeOpenWebUiShareLink(
   dynamic ref,
   String conversationId,
+  Future<String?> Function(ApiService api, String rawId) request,
 ) async {
   _requireNotLibreChat(conversationId);
+  ApiService api() =>
+      _readProvider(ref, apiServiceProvider) ??
+      (throw Exception('No API service available'));
+  api();
+  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  bool current() =>
+      identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
+  void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
+    'share-link-not-stored',
+    scope: 'chat/share',
+    error: error,
+    stackTrace: stackTrace,
+  );
+  AppDatabase? db;
+  DatabaseLifetimeLease? lease;
+  ChatLocks? locks;
   try {
-    final api = _readProvider(ref, apiServiceProvider);
-    if (api == null) throw Exception('No API service available');
-    final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-
-    await api.deleteSharedConversation(rawId);
-    if (!identical(_readProvider(ref, apiServiceProvider), api)) return;
-
-    _readProvider(
-      ref,
-      conversationsProvider.notifier,
-    ).updateConversationFromRemote(
-      conversationId,
-      (Conversation conversation) => conversation.copyWith(shareId: null),
-    );
-
-    refreshConversationsCache(ref);
-
-    final activeConversation = _readProvider(ref, activeConversationProvider);
-    if (activeConversation != null &&
-        conversationMatchesScopedId(activeConversation, conversationId)) {
-      _readProvider(
-        ref,
-        activeConversationProvider.notifier,
-      ).set(activeConversation.copyWith(shareId: null));
+    locks = _readProvider(ref, chatLocksProvider);
+    db = _readProvider(ref, appDatabaseProvider);
+    if (db != null) {
+      lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
     }
-  } catch (e) {
+  } catch (error, stackTrace) {
+    notStored(error, stackTrace);
+  }
+  bool inUse(AppDatabase database) {
+    try {
+      return identical(database, _readProvider(ref, appDatabaseProvider));
+    } catch (_) {
+      // The next account's, which could not open.
+      return false;
+    }
+  }
+
+  Future<String?> change() async {
+    if (!current()) throw const OpenWebUiAccountChangedException();
+    final link = await request(api(), rawId);
+    try {
+      if (db != null && (current() || !inUse(db))) {
+        await db.chatsDao.updateEnvelope(rawId, shareId: Value(link));
+      }
+    } catch (error, stackTrace) {
+      notStored(error, stackTrace);
+    }
+    return link;
+  }
+
+  final String? shareId;
+  try {
+    shareId = await (locks?.runExclusive(rawId, change) ?? change());
+  } catch (error) {
     DebugLogger.log(
-      'Error deleting shared conversation link: $e',
+      'Error changing a share link: $error',
       scope: 'chat/providers',
     );
     rethrow;
+  } finally {
+    await lease?.release();
   }
+  if (!current()) return shareId;
+  _readProvider(
+    ref,
+    conversationsProvider.notifier,
+  ).updateConversationFromRemote(
+    conversationId,
+    (Conversation conversation) => conversation.copyWith(shareId: shareId),
+  );
+  refreshConversationsCache(ref);
+  final active = _readProvider(ref, activeConversationProvider);
+  if (active != null && conversationMatchesScopedId(active, conversationId)) {
+    _readProvider(
+      ref,
+      activeConversationProvider.notifier,
+    ).set(active.copyWith(shareId: shareId));
+  }
+  return shareId;
 }
+
+/// Shares Open WebUI chat [conversationId], or updates the link it has.
+/// Open WebUI answers with the chat, link and all, or refuses, so an answer
+/// without a link is a failure and never means the chat has none. The link's
+/// address is that of the client that published it.
+Future<ChatShareLink> shareConversation(
+  dynamic ref,
+  String conversationId,
+) async {
+  late final String serverUrl;
+  final shareId = await _changeOpenWebUiShareLink(ref, conversationId, (
+    api,
+    rawId,
+  ) async {
+    final shareId = await api.shareConversation(rawId);
+    if (shareId == null || shareId.isEmpty) {
+      throw StateError('Server did not return a share ID');
+    }
+    serverUrl = api.baseUrl;
+    return shareId;
+  });
+  return (
+    shareId: shareId!,
+    url: buildChatShareUrl(serverUrl: serverUrl, shareId: shareId),
+  );
+}
+
+Future<void> deleteSharedConversation(dynamic ref, String conversationId) =>
+    _changeOpenWebUiShareLink(ref, conversationId, (api, rawId) async {
+      await api.deleteSharedConversation(rawId);
+      return null;
+    });
 
 // Clone conversation
 Future<void> cloneConversation(dynamic ref, String conversationId) async {

@@ -39,6 +39,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
       advanced: s.advancedFeaturesEnabled,
       distributors: _pushDistributors,
       distributorsFailed: _pushDistributorsFailed,
+      autoUpdatePlugins: _ref.read(pushPluginUpdatesProvider).automatic,
     );
     // With notifications off the rest cannot do anything, so it is not
     // shown, as Settings hides an app's alert options until they are

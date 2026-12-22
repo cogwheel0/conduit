@@ -191,7 +191,7 @@ Future<Conversation> assembleConversationWindowGuarded(
 /// Shared body-less summary builder. Timestamps are epoch SECONDS (scaled to
 /// millis), matching `_parseTimestamp` (local tz). Used by both the list-entry
 /// and search-hit mappers, whose envelopes are identical apart from field
-/// names.
+/// names and the share link, which a search hit does not carry.
 Conversation _summaryConversation({
   required String id,
   required String title,
@@ -201,6 +201,7 @@ Conversation _summaryConversation({
   required bool pinned,
   required bool archived,
   required String? folderId,
+  String? shareId,
 }) {
   return Conversation(
     id: id,
@@ -213,6 +214,7 @@ Conversation _summaryConversation({
     pinned: pinned,
     archived: archived,
     folderId: folderId,
+    shareId: shareId,
     messages: const [],
     tags: const [],
     metadata: const {},
@@ -231,6 +233,7 @@ Conversation conversationFromListEntry(ChatListEntry e) {
     pinned: e.pinned,
     archived: e.archived,
     folderId: e.folderId,
+    shareId: e.shareId,
   );
 }
 
