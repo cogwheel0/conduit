@@ -551,7 +551,9 @@ void main() {
     final opened = chat.nextStream;
     final send = sendMessageWithContainer(container, 'Plan a trip', null);
     await opened;
-    chat.emit(_question);
+    chat
+      ..created('u-srv', 'Plan a trip')
+      ..emit(_question);
     await _reaches(
       container,
       chatMessagesProvider,
@@ -979,7 +981,7 @@ void main() {
 
       await resolveLibreChatPendingAction(
         a.container,
-        a.container.read(chatMessagesProvider).last.id,
+        a.container.read(chatMessagesProvider).last.id, 'act_1',
         decisions: {
           'call_act_1': const LibreChatToolDecisionInput(
             LibreChatToolDecision.approve,
@@ -1310,6 +1312,25 @@ void main() {
     await send;
   });
 
+  test('an answer goes only to the question it was given for', () async {
+    final (:send) = await asked();
+    await send;
+    chat.emit(_pause('act_2', 'conv-new'));
+    await _reaches(
+      container,
+      chatMessagesProvider,
+      (messages) => '${messages.last.metadata}'.contains('act_2'),
+    );
+    await check(
+      resolveLibreChatPendingAction(
+        container,
+        visible().last.id, 'act_q',
+        answers: {'call_q': 'Lisbon'},
+      ),
+    ).throws<StateError>();
+    check(fake.requests.where((it) => it.path.endsWith('/resume'))).isEmpty();
+  });
+
   test('an answered question is read on at once, not after the wait between '
       'two tries', () async {
     final (:send) = await asked();
@@ -1327,7 +1348,7 @@ void main() {
     final reopened = chat.nextStream;
     await resolveLibreChatPendingAction(
       container,
-      visible().last.id,
+      visible().last.id, 'act_q',
       answers: {'call_q': 'Lisbon'},
     );
     await reopened;
@@ -2217,7 +2238,7 @@ void main() {
 
       await resolveLibreChatPendingAction(
         container,
-        replyId,
+        replyId, 'act_1',
         decisions: {
           'call_echo': const LibreChatToolDecisionInput(
             LibreChatToolDecision.approve,
@@ -2292,7 +2313,7 @@ void main() {
       await check(
         resolveLibreChatPendingAction(
           container,
-          replyId,
+          replyId, 'act_2',
           decisions: {
             'call_two': const LibreChatToolDecisionInput(
               LibreChatToolDecision.approve,
@@ -2332,14 +2353,14 @@ void main() {
 
       final first = resolveLibreChatPendingAction(
         container,
-        replyId,
+        replyId, 'act_q',
         answers: {'call_q': 'Paris'},
       );
       await _until(() => resumes.isNotEmpty);
       // The chat opened again shows the card again, answered again.
       final second = resolveLibreChatPendingAction(
         container,
-        replyId,
+        replyId, 'act_q',
         answers: {'call_q': 'Paris'},
       );
       answered.complete();
@@ -2374,7 +2395,7 @@ void main() {
       final replyId = visible().last.id;
       final answer = resolveLibreChatPendingAction(
         container,
-        replyId,
+        replyId, 'act_q',
         answers: {'call_q': 'Paris'},
       );
 
@@ -2409,7 +2430,7 @@ void main() {
       final (:send) = await asked();
       await resolveLibreChatPendingAction(
         page,
-        visible().last.id,
+        visible().last.id, 'act_q',
         answers: {'call_q': 'Paris'},
       );
       check(
@@ -2421,14 +2442,7 @@ void main() {
 
     test('a pause reported before the saved reply is adopted keeps its '
         'card', () async {
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      chat
-        ..created('u-srv', 'Plan a trip')
-        ..emit(_question);
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
       // The history the chat opened with already shows the reply.
       container.read(chatMessagesProvider.notifier).setMessages([
         ...container.read(chatMessagesProvider),
@@ -2454,14 +2468,7 @@ void main() {
 
     test('a pause answered elsewhere while the stream was away loses its '
         'card', () async {
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      chat
-        ..created('u-srv', 'Plan a trip')
-        ..emit(_question);
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
 
       // The stream drops, and the question is answered in LibreChat's web
       // app meanwhile: the snapshot it comes back with has no pause.
@@ -2495,7 +2502,7 @@ void main() {
       final (:send) = await asked();
       await resolveLibreChatPendingAction(
         container,
-        visible().last.id,
+        visible().last.id, 'act_q',
         answers: {'call_q': 'Paris'},
       );
       check(resumes.single['answer']).equals('Paris');
@@ -2718,12 +2725,7 @@ void main() {
       poll();
       await asked(1);
 
-      final opened = chat.nextStream;
-      final send = sendMessageWithContainer(container, 'Write a lot', null);
-      await opened;
-      chat
-        ..created('u-srv', 'Write a lot')
-        ..text('a-srv', 'Once');
+      final (:send) = await writing();
       await generating('conv-new');
       check(answering('conv-new')).isTrue();
       check(asks).equals(1);
@@ -2761,12 +2763,7 @@ void main() {
       poll();
       await asked(1);
 
-      final opened = chat.nextStream;
-      final send = sendMessageWithContainer(container, 'Write a lot', null);
-      await opened;
-      chat
-        ..created('u-srv', 'Write a lot')
-        ..text('a-srv', 'Once');
+      final (:send) = await writing();
       await generating('conv-new');
 
       // An ask goes out while the reply runs; the reply ends here, and

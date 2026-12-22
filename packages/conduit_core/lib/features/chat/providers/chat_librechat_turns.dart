@@ -1504,14 +1504,14 @@ LibreChatPendingAction? libreChatPendingActionFor(
 
 /// Answers the approval or questions the LibreChat run writing reply
 /// [messageId] paused on, with [decisions] for tool calls or [answers] for
-/// questions. The run carries on on the stream it was already following.
+/// questions: only for pause [actionId], the one the user saw.
 ///
 /// LibreChat resumes only with the settings the turn paused with, so the
 /// body repeats the turn's own request; a turn followed after reopening its
 /// chat never sent one here, and repeats the selected model's instead.
 Future<void> resolveLibreChatPendingAction(
   dynamic ref,
-  String messageId, {
+  String messageId, String? actionId, {
   Map<String, LibreChatToolDecisionInput>? decisions,
   Map<String, String>? answers,
 }) async {
@@ -1523,7 +1523,8 @@ Future<void> resolveLibreChatPendingAction(
   final raw = run?.pendingAction;
   // A run the user stopped takes no answer, though the server has not let
   // it go yet: it would carry on past the Stop.
-  if (run == null || raw == null || streams == null || run._stopRequested) {
+  if (run == null || raw == null || streams == null || run._stopRequested ||
+      raw['actionId'] != actionId) {
     throw StateError('The paused LibreChat reply is no longer running.');
   }
   final answering = run._answering;
