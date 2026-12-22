@@ -838,7 +838,7 @@ bool? composerOverflowSelectionState(WidgetRef ref, String actionId) {
   return ref.read(selectedToolIdsProvider).contains(toolId);
 }
 
-String composerOverflowToolDescription(Tool tool) {
+String? composerOverflowToolDescription(Tool tool) {
   final meta = tool.meta;
   if (meta != null) {
     final value = meta['description'];
@@ -847,31 +847,8 @@ String composerOverflowToolDescription(Tool tool) {
     }
   }
 
-  final customDescription = tool.description?.trim();
-  if (customDescription != null && customDescription.isNotEmpty) {
-    return customDescription;
-  }
-
-  final name = tool.name.toLowerCase();
-  if (name.contains('search') || name.contains('browse')) {
-    return 'Search the web for fresh context to improve answers.';
-  }
-  if (name.contains('image') || name.contains('vision')) {
-    return 'Understand or generate imagery alongside your conversation.';
-  }
-  if (name.contains('code') || name.contains('python')) {
-    return 'Execute code snippets and return computed results inline.';
-  }
-  if (name.contains('calc') || name.contains('math')) {
-    return 'Perform precise math and calculations on demand.';
-  }
-  if (name.contains('file') || name.contains('document')) {
-    return 'Access and summarize your uploaded files during chat.';
-  }
-  if (name.contains('api') || name.contains('request')) {
-    return 'Trigger API requests and bring external data into the chat.';
-  }
-  return 'Enhance responses with specialized capabilities from this tool.';
+  final description = tool.description?.trim();
+  return description == null || description.isEmpty ? null : description;
 }
 
 IconData composerOverflowToolCupertinoIcon(Tool tool) {

@@ -186,6 +186,8 @@ void main() {
     final tool = byId(ComposerOverflowActionIds.tool('calc'));
     expect(tool.kind, IosKeyboardAttachmentActionKind.toggle);
     expect(tool.sectionTitle, l10n.tools);
+    // Described by its server or not at all: nothing is guessed from a name.
+    expect(tool.subtitle, isNull);
 
     for (final id in [
       ComposerOverflowActionIds.toolSettings,

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/navigation/widgets/drawer_shell_page.dart'
+    show restFocusInAppShortcuts;
 import '../theme/theme_extensions.dart';
 import 'adaptive_toolbar_components.dart' show kConduitCupertinoToolbarHeight;
 import 'platform_ui/platform_ui.dart' show FoldableScope;
@@ -81,8 +83,36 @@ bool sidebarCoversMainPane(BuildContext context) {
       false;
 }
 
-/// Closes the sidebar only when it is presented as a mobile overlay.
+/// Marks the sidebar's search field, for [sidebarSearchHasFocus].
+class SidebarSearchFocusScope extends InheritedWidget {
+  const SidebarSearchFocusScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(SidebarSearchFocusScope oldWidget) => false;
+}
+
+bool sidebarSearchHasFocus() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.getInheritedWidgetOfExactType<SidebarSearchFocusScope>() !=
+    null;
+
+/// Takes the keyboard from the sidebar's search field, and leaves focus
+/// anywhere else alone, a sidebar row's included. The sidebar stays mounted
+/// while it is closed, so its field would otherwise keep taking what is typed.
+void releaseSidebarSearchFocus() {
+  if (sidebarSearchHasFocus()) restFocusInAppShortcuts();
+}
+
+/// Makes way for what a sidebar row opened: an overlay sidebar closes, and
+/// one docked beside it stays, without the search's keyboard.
 void closeSidebarDrawerIfOverlay(BuildContext context) {
+  releaseSidebarSearchFocus();
+  dismissSidebarOverlay(context);
+}
+
+/// Closes the sidebar only when it is presented as a mobile overlay. A docked
+/// one is left as it is, a search in progress included.
+void dismissSidebarOverlay(BuildContext context) {
   if (usesPersistentTabletSidebar(context)) return;
   SidebarDrawerControllerScope.maybeOf(context)?.close();
 }
