@@ -21,6 +21,7 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/file_refusal_text.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 
@@ -106,7 +107,10 @@ class ChatDraftQueueRow extends ConsumerWidget {
 String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
     queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
     ? l10n.chatContextNotTaken
-    : queue.refusal;
+    : switch (queue.fileRefusal) {
+        final refusal? => fileRefusalText(l10n, refusal),
+        null => queue.refusal,
+      };
 
 /// The "N queued messages" row above the composer, opening its sheet.
 Widget _queueRow(

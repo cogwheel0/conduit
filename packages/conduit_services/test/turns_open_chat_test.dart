@@ -1674,11 +1674,11 @@ void main() {
     });
 
     test('a send from a native page through the RPC handler runs on the '
-        'app\'s selection and leaves it unpicked, whatever the chat was saved '
-        'with', () async {
+        'app\'s selection and leaves it unpicked, in a chat saved with no '
+        'model', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
-      // The person chose another model in the app's composer since.
+      // The app's composer moved to another model since.
       final models = await readSettled(app, modelsProvider.future);
       app
           .read(selectedModelProvider.notifier)

@@ -376,6 +376,27 @@ final class ChatComposerRulesTests: XCTestCase {
     }
   }
 
+  /// The core's shared cases, as `turns.send` carries a refusal.
+  func testARefusedFileIsSaidInTheAppsWords() throws {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    func said(_ args: [String: String]) -> String {
+      TranscriptWords(english).refusal(
+        NotSent(RpcError(code: .invalidParams, args: args.merging(["reason": "fileRefused"]) { $1 })))
+    }
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("file_refusals.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertFalse(cases.isEmpty)
+    for testCase in cases {
+      var args = ["refusal": testCase["reason"] as! String]
+      args["name"] = testCase["file"] as? String
+      args["limit"] = (testCase["limit"] as? Int).map(String.init)
+      XCTAssertEqual(said(args), testCase["expected"] as! String, testCase["name"] as! String)
+    }
+    XCTAssertEqual(said(["refusal": "aLaterReason"]), english.errorMessage)
+  }
+
   func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
     // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
     let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)
