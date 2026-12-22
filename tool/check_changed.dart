@@ -411,6 +411,17 @@ Plan planChecks(
     );
   }
 
+  if (any(_touchesAndroidStrings)) {
+    steps.add(
+      const Step('Android strings', [
+        'dart',
+        'run',
+        'tool/generate_android_strings.dart',
+        '--check',
+      ]),
+    );
+  }
+
   if (any(_touchesCoreStrings)) {
     steps.add(
       const Step('Core strings', [
@@ -737,6 +748,14 @@ bool _touchesIosStrings(String path) =>
     RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
     path.startsWith('ios/ConduitStrings/') ||
     path == 'tool/generate_ios_strings.dart' ||
+    path == 'tool/src/arb_messages.dart';
+
+/// The inputs and outputs of tool/generate_android_strings.dart: the app's ARB
+/// files, the resources it writes among, and the generator.
+bool _touchesAndroidStrings(String path) =>
+    RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
+    path.startsWith('android/app/src/main/res/values') ||
+    path == 'tool/generate_android_strings.dart' ||
     path == 'tool/src/arb_messages.dart';
 
 /// The inputs and outputs of tool/generate_core_strings.dart: the app's ARB

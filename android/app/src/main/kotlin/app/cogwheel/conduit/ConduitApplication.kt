@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import app.cogwheel.conduit.push.FcmTransport
 import app.cogwheel.conduit.push.PushNotifier
 import java.util.concurrent.Executors
@@ -52,20 +53,26 @@ class ConduitApplication : Application() {
                 createChannelIfNeeded(
                     notificationManager,
                     channelId = BackgroundStreamingService.CHANNEL_ID,
-                    channelName = "Background Service",
-                    description = "Background service for Conduit",
+                    channelName = getString(R.string.background_channel_name),
+                    description = getString(R.string.background_channel_description),
                     importance = NotificationManager.IMPORTANCE_LOW,
                     recreateIfImportanceChanged = true,
+                )
+                notificationManager.renameChannel(
+                    BackgroundStreamingService.CHANNEL_ID,
+                    getString(R.string.background_channel_name),
+                    getString(R.string.background_channel_description),
                 )
             }
         }
 
-        // Voice call notification channel (used by VoiceCallNotificationService)
+        // Voice call notification channel (used by VoiceCallNotificationService,
+        // which renames it to Conduit's own language)
         createChannelIfNeeded(
             notificationManager,
             channelId = "voice_call_channel",
-            channelName = "Voice Call",
-            description = "Ongoing voice call notifications",
+            channelName = getString(R.string.voice_call_channel_name),
+            description = getString(R.string.voice_call_channel_description),
             importance = NotificationManager.IMPORTANCE_HIGH,
         )
     }
@@ -116,4 +123,18 @@ class ConduitApplication : Application() {
 
         manager.createNotificationChannel(channel)
     }
+}
+
+/**
+ * Gives an existing channel the texts of the phone's current language. Android
+ * keeps the ones it was created with until it is created again under the same
+ * id, which leaves the user's own settings for it alone.
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun NotificationManager.renameChannel(id: String, name: String, description: String) {
+    val channel = getNotificationChannel(id) ?: return
+    if (channel.name?.toString() == name && channel.description == description) return
+    channel.name = name
+    channel.description = description
+    createNotificationChannel(channel)
 }

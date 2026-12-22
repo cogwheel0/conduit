@@ -4991,6 +4991,51 @@
   "noteConflictCopySuffix": "（競合コピー）",
   "notificationChannelDescription": "チャンネルまたはDMでメッセージが送信されたときに通知します。",
   "notificationChannelMessagesDescription": "返信、チャンネルメッセージ、完了した応答",
+  "homeWidgetDescription": "Conduit のチャットをすばやく開けます。カメラ、写真、クリップボードのショートカット付き",
+  "homeWidgetClipboard": "クリップボード",
+  "voiceShortcut": "音声",
+  "backgroundServiceActive": "バックグラウンドサービスが動作中です",
+  "backgroundServiceChannelName": "バックグラウンドサービス",
+  "backgroundServiceChannelDescription": "Conduit のバックグラウンドサービス",
+  "assistantSummarizePage": "ページを要約",
+  "assistantAskAboutPage": "ページについて質問",
+  "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
+  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "共有コンテンツの保存領域を確認できませんでした。もう一度お試しください。",
+  "shareImportFailed": "取り込めませんでした: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "画像の上限 20 MB を超えています: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "ファイルの上限 100 MB を超えています: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "取り込み待ちの共有コンテンツがいっぱいです。以前の共有コンテンツの取り込みを終えてから、もう一度お試しください。",
+  "shareImportNotFinished": "共有コンテンツの取り込みを完了して保存できませんでした。",
+  "shareImportUnnamedFile": "共有ファイル",
   "notificationChannelMessagesName": "メッセージ",
   "notificationChannelTitle": "チャンネルメッセージ",
   "notificationChatDescription": "表示していないチャットで応答が完了したときに通知します。",

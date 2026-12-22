@@ -4859,6 +4859,51 @@
   "@notificationChannelMessagesDescription": {
     "description": "Android notification channel description for messages."
   },
+  "homeWidgetDescription": "Szybki dostęp do czatu Conduit ze skrótami do aparatu, zdjęć i schowka",
+  "homeWidgetClipboard": "Schowek",
+  "voiceShortcut": "Głos",
+  "backgroundServiceActive": "Usługa w tle jest aktywna",
+  "backgroundServiceChannelName": "Usługa w tle",
+  "backgroundServiceChannelDescription": "Usługa Conduit działająca w tle",
+  "assistantSummarizePage": "Podsumuj stronę",
+  "assistantAskAboutPage": "Zapytaj o stronę",
+  "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Nie udało się sprawdzić miejsca na udostępnioną zawartość. Spróbuj ponownie.",
+  "shareImportFailed": "Nie udało się zaimportować: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obraz przekracza limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Plik przekracza limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Zbyt wiele udostępnionej zawartości już czeka. Dokończ importowanie starszej i spróbuj ponownie.",
+  "shareImportNotFinished": "Nie udało się dokończyć i zapisać importu udostępnionej zawartości.",
+  "shareImportUnnamedFile": "udostępniony plik",
   "notificationDefaultTitle": "Nowa wiadomość",
   "@notificationDefaultTitle": {
     "description": "Fallback notification title when the source provides none."

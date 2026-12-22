@@ -3160,6 +3160,51 @@
   "noteConflictCopySuffix": "（冲突副本）",
   "notificationChannelDescription": "当有人在频道或私信中发送消息时通知。",
   "notificationChannelMessagesDescription": "回复、频道消息和已完成的响应",
+  "homeWidgetDescription": "快速打开 Conduit 聊天，并提供相机、照片和剪贴板快捷方式",
+  "homeWidgetClipboard": "剪贴板",
+  "voiceShortcut": "语音",
+  "backgroundServiceActive": "后台服务正在运行",
+  "backgroundServiceChannelName": "后台服务",
+  "backgroundServiceChannelDescription": "Conduit 的后台服务",
+  "assistantSummarizePage": "总结页面",
+  "assistantAskAboutPage": "询问此页面",
+  "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
+  "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "无法检查共享内容的存储空间。请重试。",
+  "shareImportFailed": "无法导入：{name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "图片超过 20 MB 的限制：{name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "文件超过 100 MB 的限制：{name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "待处理的共享内容已满。请先完成较早内容的导入，然后重试。",
+  "shareImportNotFinished": "无法完成并保存共享内容的导入。",
+  "shareImportUnnamedFile": "共享文件",
   "notificationChannelMessagesName": "消息",
   "notificationChannelTitle": "频道消息",
   "notificationChatDescription": "当你未查看的聊天中的响应完成时通知。",

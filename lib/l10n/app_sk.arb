@@ -5297,6 +5297,51 @@
   "noteConflictCopySuffix": " (konfliktná kópia)",
   "notificationChannelDescription": "Upozorniť, keď niekto pošle správu v kanáli alebo súkromnej správe.",
   "notificationChannelMessagesDescription": "Odpovede, správy kanála a dokončené odpovede",
+  "homeWidgetDescription": "Rýchly prístup k chatu Conduit so skratkami pre fotoaparát, fotky a schránku",
+  "homeWidgetClipboard": "Schránka",
+  "voiceShortcut": "Hlas",
+  "backgroundServiceActive": "Služba na pozadí je aktívna",
+  "backgroundServiceChannelName": "Služba na pozadí",
+  "backgroundServiceChannelDescription": "Služba aplikácie Conduit na pozadí",
+  "assistantSummarizePage": "Zhrnúť stránku",
+  "assistantAskAboutPage": "Opýtať sa na stránku",
+  "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Úložisko zdieľaného obsahu sa nepodarilo skontrolovať. Skúste to znova.",
+  "shareImportFailed": "Import zlyhal: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obrázok prekračuje limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Súbor prekračuje limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Čaká už príliš veľa zdieľaného obsahu. Dokončite import staršieho obsahu a skúste to znova.",
+  "shareImportNotFinished": "Import zdieľaného obsahu sa nepodarilo dokončiť a uložiť.",
+  "shareImportUnnamedFile": "zdieľaný súbor",
   "notificationChannelMessagesName": "Správy",
   "notificationChannelTitle": "Správy kanála",
   "notificationChatDescription": "Upozorniť, keď sa dokončí odpoveď v chate, ktorý si nepozeráš.",

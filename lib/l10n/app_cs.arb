@@ -5297,6 +5297,51 @@
   "noteConflictCopySuffix": " (konfliktní kopie)",
   "notificationChannelDescription": "Upozornit, když někdo pošle zprávu v kanálu nebo přímou zprávu.",
   "notificationChannelMessagesDescription": "Odpovědi, zprávy kanálu a dokončené odpovědi",
+  "homeWidgetDescription": "Rychlý přístup k chatu Conduit se zkratkami pro fotoaparát, fotky a schránku",
+  "homeWidgetClipboard": "Schránka",
+  "voiceShortcut": "Hlas",
+  "backgroundServiceActive": "Služba na pozadí je aktivní",
+  "backgroundServiceChannelName": "Služba na pozadí",
+  "backgroundServiceChannelDescription": "Služba aplikace Conduit na pozadí",
+  "assistantSummarizePage": "Shrnout stránku",
+  "assistantAskAboutPage": "Zeptat se na stránku",
+  "shareImportInterrupted": "Import sdíleného obsahu byl přerušen. Sdílejte prosím soubory znovu.",
+  "shareImportOnlyFirst": "Počet importovaných sdílených příloh: {count}. Další se do limitu nevešly.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Úložiště sdíleného obsahu se nepodařilo zkontrolovat. Zkuste to prosím znovu.",
+  "shareImportFailed": "Import se nezdařil: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "Obrázek překračuje limit 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Soubor překračuje limit 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Čeká už příliš mnoho sdíleného obsahu. Dokončete import staršího obsahu a zkuste to znovu.",
+  "shareImportNotFinished": "Import sdíleného obsahu se nepodařilo dokončit a uložit.",
+  "shareImportUnnamedFile": "sdílený soubor",
   "notificationChannelMessagesName": "Zprávy",
   "notificationChannelTitle": "Zprávy kanálu",
   "notificationChatDescription": "Upozornit, když se dokončí odpověď v chatu, který si nezobrazuješ.",

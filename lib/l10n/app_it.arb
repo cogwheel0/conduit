@@ -3160,6 +3160,51 @@
   "noteConflictCopySuffix": " (copia in conflitto)",
   "notificationChannelDescription": "Avvisa quando qualcuno invia un messaggio in un canale o in un MD.",
   "notificationChannelMessagesDescription": "Risposte, messaggi dei canali e risposte completate",
+  "homeWidgetDescription": "Accesso rapido alla chat di Conduit, con scorciatoie per fotocamera, foto e appunti",
+  "homeWidgetClipboard": "Appunti",
+  "voiceShortcut": "Voce",
+  "backgroundServiceActive": "Servizio in background attivo",
+  "backgroundServiceChannelName": "Servizio in background",
+  "backgroundServiceChannelDescription": "Servizio in background di Conduit",
+  "assistantSummarizePage": "Riassumi la pagina",
+  "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
+  "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
+  "shareImportOnlyFirst": "Sono stati importati solo i primi {count} allegati condivisi.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Impossibile controllare lo spazio dei contenuti condivisi. Riprova.",
+  "shareImportFailed": "Importazione non riuscita: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "L’immagine supera il limite di 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Il file supera il limite di 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Ci sono già troppi contenuti condivisi in attesa. Completa l’importazione dei precedenti e riprova.",
+  "shareImportNotFinished": "Impossibile completare e salvare l’importazione dei contenuti condivisi.",
+  "shareImportUnnamedFile": "file condiviso",
   "notificationChannelMessagesName": "Messaggi",
   "notificationChannelTitle": "Messaggi dei canali",
   "notificationChatDescription": "Avvisa quando una risposta viene completata in una chat che non stai visualizzando.",

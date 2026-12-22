@@ -52,6 +52,7 @@
         <!-- Camera Button -->
         <FrameLayout
             android:id="@+id/btn_camera"
+            android:contentDescription="@string/widget_camera"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -71,6 +72,7 @@
         <!-- Photos Button -->
         <FrameLayout
             android:id="@+id/btn_photos"
+            android:contentDescription="@string/widget_photos"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -90,6 +92,7 @@
         <!-- Voice/Mic Button -->
         <FrameLayout
             android:id="@+id/btn_mic"
+            android:contentDescription="@string/widget_mic"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -109,6 +112,7 @@
         <!-- Clipboard Button -->
         <FrameLayout
             android:id="@+id/btn_clipboard"
+            android:contentDescription="@string/widget_clipboard"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"

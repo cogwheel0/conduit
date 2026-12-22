@@ -3160,6 +3160,51 @@
   "noteConflictCopySuffix": " (copia en conflicto)",
   "notificationChannelDescription": "Notificar cuando alguien envía un mensaje en un canal o MD.",
   "notificationChannelMessagesDescription": "Respuestas, mensajes de canal y respuestas finalizadas",
+  "homeWidgetDescription": "Acceso rápido al chat de Conduit, con atajos para la cámara, las fotos y el portapapeles",
+  "homeWidgetClipboard": "Portapapeles",
+  "voiceShortcut": "Voz",
+  "backgroundServiceActive": "Servicio en segundo plano activo",
+  "backgroundServiceChannelName": "Servicio en segundo plano",
+  "backgroundServiceChannelDescription": "Servicio en segundo plano de Conduit",
+  "assistantSummarizePage": "Resumir la página",
+  "assistantAskAboutPage": "Preguntar sobre la página",
+  "shareImportInterrupted": "Se interrumpió la importación del contenido compartido. Vuelve a compartir los archivos.",
+  "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "No se pudo comprobar el almacenamiento del contenido compartido. Inténtalo de nuevo.",
+  "shareImportFailed": "No se pudo importar: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "La imagen supera el límite de 20 MB: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "El archivo supera el límite de 100 MB: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Ya hay demasiado contenido compartido pendiente. Termina de importar el anterior e inténtalo de nuevo.",
+  "shareImportNotFinished": "No se pudo terminar y guardar la importación del contenido compartido.",
+  "shareImportUnnamedFile": "archivo compartido",
   "notificationChannelMessagesName": "Mensajes",
   "notificationChannelTitle": "Mensajes de canal",
   "notificationChatDescription": "Notificar cuando finaliza una respuesta en un chat que no estás viendo.",
