@@ -88,29 +88,23 @@ final class RecordingsService {
     final store = context.store;
     if (store == null) return const RecordingList(stored: false);
     return RecordingList(
-      recordings: await _listed(store, context, openChat: target.openChat),
+      recordings: await _rows(store, context, openChat: target.openChat),
     );
   }
 
-  /// What a list answers. The app's own composer stores a recording before
-  /// it asks for the microphone, so of its open chat's ([openChat]) only
-  /// those that hold audio are listed, as its message box lists them.
-  Future<List<RecordingDto>> _listed(
-    ComposerDraftStore store,
-    ComposerDraftContext context, {
-    required bool openChat,
-  }) async => [
-    for (final row in await _rows(store, context))
-      if (!openChat || row.byteCount > 0) row,
-  ];
-
+  /// The draft's recordings; of the app's own open chat ([openChat]), those
+  /// its message box lists.
   Future<List<RecordingDto>> _rows(
     ComposerDraftStore store,
-    ComposerDraftContext context,
-  ) async {
-    final rows = await store.recordings
-        .watch(context.scope, context.chatId)
-        .first;
+    ComposerDraftContext context, {
+    bool openChat = false,
+  }) async {
+    final stored = store.recordings;
+    final rows =
+        await (openChat
+                ? stored.watchListed(context.scope, context.chatId)
+                : stored.watch(context.scope, context.chatId))
+            .first;
     return <RecordingDto>[
       for (final ComposerRecording row in rows)
         RecordingDto(
@@ -278,7 +272,7 @@ final class RecordingsService {
     }
     await store.recordings.discard(ref.id);
     return RecordingList(
-      recordings: await _listed(store, context, openChat: ref.openChat),
+      recordings: await _rows(store, context, openChat: ref.openChat),
     );
   }
 

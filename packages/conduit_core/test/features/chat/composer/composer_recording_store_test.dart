@@ -49,6 +49,27 @@ void main() {
     check(writer.savedBytes).equals(2);
   });
 
+  test('a recording is listed once it holds audio, and stored for a send to '
+      'clear before', () async {
+    Future<List<String>> ids(Stream<List<ComposerRecording>> rows) async => [
+      for (final row in await rows.first) row.id,
+    ];
+    final writer = await store.begin(
+      id: 'red-kite',
+      scope: 'new',
+      chatId: '',
+      onFailure: () => fail('save failed'),
+    );
+    addTearDown(writer.close);
+    check(await ids(store.watchListed('new', ''))).isEmpty();
+    check(await ids(store.watch('new', ''))).deepEquals(['red-kite']);
+
+    writer.add(Uint8List.fromList([1, 0]));
+    await writer.flush();
+
+    check(await ids(store.watchListed('new', ''))).deepEquals(['red-kite']);
+  });
+
   test(
     'a failure follows its recording when the chat gets its server id',
     () async {

@@ -22,7 +22,7 @@ import '../services/native_stt_service.dart';
 final composerRecordingsProvider = StreamProvider.autoDispose
     .family<List<ComposerRecording>, ComposerDraftContext>((ref, owner) {
       if (owner.temporary || owner.store == null) return Stream.value(const []);
-      return owner.store!.recordings.watch(owner.scope, owner.chatId);
+      return owner.store!.recordings.watchListed(owner.scope, owner.chatId);
     });
 
 /// What went wrong with [owner]'s recordings, from the core: what every UI
@@ -275,13 +275,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
               ref.invalidate(composerRecordingsProvider(widget.owner)),
         ),
       ),
-      data: (stored) {
-        // One is stored before the microphone is asked for, and holds nothing
-        // until it is heard.
-        final items = [
-          for (final item in stored)
-            if (item.byteCount > 0 || item.id == widget.activeId) item,
-        ];
+      data: (items) {
         if (items.isEmpty) return const SizedBox.shrink();
         return ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 200),
