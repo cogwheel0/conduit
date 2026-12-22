@@ -294,6 +294,24 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _localTurnVersions[chatId] = localTurnVersion(chatId) + 1;
   }
 
+  int _shareLinkClock = 0;
+  final _shareLinksWrittenHere = <String, ({int at, String? link})>{};
+
+  /// Advances whenever this device makes or deletes a chat's share link
+  /// ([updateEnvelope]). A fetch takes it before it reads the chat, and
+  /// stores [shareLinkOf] in place of the link it read: Open WebUI keeps the
+  /// chat's date when a link changes, so nothing else tells the copies apart.
+  int get localShareLinkClock => _shareLinkClock;
+
+  /// Chat [chatId]'s share link: the one written here since [since], or else
+  /// [fetched]. The chat need not be stored yet.
+  String? shareLinkOf(String chatId, {int? since, required String? fetched}) {
+    final written = _shareLinksWrittenHere[chatId];
+    return written != null && since != null && written.at > since
+        ? written.link
+        : fetched;
+  }
+
   int _titleClock = 0;
   final _titleWrittenAt = <String, int>{};
   final _titlesWrittenHere = <String, String>{};
@@ -1829,6 +1847,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     bool keepTitleWrittenHere = false,
   }) async {
     noteEnvelopeChanged(chatId);
+    if (shareId.present) {
+      _shareLinksWrittenHere[chatId] = (
+        at: ++_shareLinkClock,
+        link: shareId.value,
+      );
+    }
     var keptTitle = title;
     if (keepTitleWrittenHere && title.present) {
       final stored = await getChat(chatId);
