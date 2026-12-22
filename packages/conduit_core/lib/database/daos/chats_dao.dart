@@ -2794,7 +2794,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// After the server removed every share link of [accountId]: clears the
   /// stored `share_id` of each reached row. Returns the rows changed.
   Future<int> clearServerWideShareLinks(String accountId) {
-    _latestShareLinks.clear();
+    // The latest known of each, so an older read landing after one that found
+    // a link made elsewhere since does not undo it.
+    final at = ++_observationClock;
+    _latestShareLinks.updateAll((_, _) => (at: at, link: null));
     return customUpdate(
       'UPDATE chats SET share_id = NULL '
       'WHERE share_id IS NOT NULL AND $_serverWideReach',
