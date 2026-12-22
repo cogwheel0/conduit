@@ -285,6 +285,11 @@ void _pluginUpdateTests() {
             ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
         }
 
+        // Nor does a setup that can't read the disk forget it.
+        h.server(desk).probe = hermesRuns('1.0.0');
+        run(h.coordinator.retry(desk.scope));
+        check(h.target(desk.scope).installedPluginVersion).equals('1.2.0');
+
         // Hermes restarted: it runs the new one, which pushes `waiting`.
         h.server(desk).probe = hermesRuns('1.2.0', onDisk: '1.2.0');
         openPage(async, h);
