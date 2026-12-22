@@ -92,11 +92,7 @@ Future<GeneratedConversationTitle> generateConversationTitle(
   if (database != null &&
       lease == null &&
       databases.serverIdForDatabase(database) != null) {
-    return (
-      outcome: ConversationTitleOutcome.none,
-      title: null,
-      current: false,
-    );
+    throw const OpenWebUiAccountChangedException();
   }
   try {
     var modelId = selectedModelId;
@@ -150,18 +146,20 @@ Future<GeneratedConversationTitle> generateConversationTitle(
               authSnapshot: authSnapshot,
             ),
           ))?.trim();
+    // Nor does the next account hear that there was nothing to save.
+    if (!current()) throw const OpenWebUiAccountChangedException();
     if (title == null || title.isEmpty) {
       return (
         outcome: ConversationTitleOutcome.none,
         title: null,
-        current: current(),
+        current: true,
       );
     }
     if (title == titleAsked) {
       return (
         outcome: ConversationTitleOutcome.unchanged,
         title: title,
-        current: current(),
+        current: true,
       );
     }
     // Told apart from the title the server stored, not the chat list's copy,

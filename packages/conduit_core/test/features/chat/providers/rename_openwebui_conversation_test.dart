@@ -395,15 +395,13 @@ void main() {
   }
 
   /// Each way this device writes a chat's title: what it does, whether the
-  /// account it was made in is still signed in after it, how it ends when
-  /// that account's chats are closing before it starts, and the longest
+  /// account it was made in is still signed in after it, and the longest
   /// request it waits on, held.
   final titleWrites =
       <
         ({
           String name,
           Future<bool> Function(ProviderContainer) write,
-          Matcher refused,
           ({void Function() release, Future<void> reached}) Function(_ServerApi)
           hold,
         })
@@ -411,7 +409,6 @@ void main() {
         (
           name: 'a rename',
           write: (c) => renameOpenWebUiConversation(c, _chatId, _renamed),
-          refused: throwsA(isA<OpenWebUiAccountChangedException>()),
           hold: holdSave,
         ),
         (
@@ -421,11 +418,10 @@ void main() {
             _chatId,
             selectedModelId: 'llama3',
           )).current,
-          refused: completion(isFalse),
           hold: holdSave,
         ),
       ];
-  for (final (:name, :write, refused: _, hold: _) in titleWrites) {
+  for (final (:name, :write, hold: _) in titleWrites) {
     test('a pull that read the chat before $name does not put the old title '
         'back, nor does the next save', () async {
       final released = Completer<void>();
@@ -678,7 +674,7 @@ void main() {
       addTearDown(listed.dispose);
     });
 
-    for (final (:name, :write, refused: _, hold: _) in titleWrites) {
+    for (final (:name, :write, hold: _) in titleWrites) {
       test('is the title kept, shown and saved after $name', () async {
         const elsewhere = 'Renamed on another device';
         final shown = listed.listen(conversationsProvider, (_, _) {});
@@ -1038,7 +1034,30 @@ void main() {
       }
     }
 
-    for (final (:name, :write, :refused, :hold) in titleWrites) {
+    for (final (label, title) in [('no title', ''), ('the same title', _title)]) {
+      test('$label written for a session that has changed since is nothing to '
+          'tell the next one', () async {
+        api
+          ..generatedTitle = title
+          ..answered = () {
+            if (api.sent.last == 'title') {
+              signedIn.read(session.notifier).change();
+            }
+          };
+
+        await expectLater(
+          generateConversationTitle(
+            signedIn,
+            _chatId,
+            selectedModelId: 'llama3',
+          ),
+          throwsA(isA<OpenWebUiAccountChangedException>()),
+        );
+        expect(api.sent, ['read', 'title']);
+      });
+    }
+
+    for (final (:name, :write, :hold) in titleWrites) {
       test(
         '$name the server took as another server\'s account was signed '
         'in to is stored with the chats it was made in, and succeeds',
@@ -1074,7 +1093,10 @@ void main() {
           'is not sent', () async {
         databases.openForServerId('account-b');
 
-        await expectLater(write(signedIn), refused);
+        await expectLater(
+          write(signedIn),
+          throwsA(isA<OpenWebUiAccountChangedException>()),
+        );
         expect(api.asked.isCompleted, isFalse);
         expect(api.titleAsked.isCompleted, isFalse);
         expect(serverTitle(), _title);
