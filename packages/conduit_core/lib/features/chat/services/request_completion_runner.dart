@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -14,6 +15,8 @@ import 'package:conduit_core/sync/sync_api_client.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show SentTurn;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
@@ -273,12 +276,20 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       );
       return;
     }
-    final completionWasSubmitted =
+    var completionWasSubmitted =
         decoded.submitted || _placeholderMarkedSubmitted(placeholder);
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
       deferIfTargetIsBusy();
+      switch (await _sentBefore(decoded, owner, [assistantMessageId])) {
+        case SentTurn.held:
+          return;
+        case SentTurn.taken:
+          completionWasSubmitted = true;
+        case SentTurn.notTaken:
+      }
+      requireCurrentConversationOwner();
     }
 
     // 3. Path choice (Option B):
@@ -409,6 +420,64 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
 }
 
 extension on ChatRequestCompletionRunner {
+  /// What the server made of the request for [answerIds] when it was made
+  /// before and its reply never came ([ApiService.readSentTurn]): recorded as
+  /// taken, or settled as held, so that it is not made again. Throws when that
+  /// cannot be told, and the op waits for its next try.
+  Future<SentTurn> _sentBefore(
+    RequestCompletionPayload decoded,
+    OpenWebUiCompletionOwner owner,
+    List<String> answerIds,
+  ) async {
+    final db = owner.database!;
+    final api = owner.api;
+    if (!await db.outboxDao.noteCompletionTry(
+          owner.chatId,
+          decoded.assistantMessageId,
+        ) ||
+        api is! ApiService) {
+      return SentTurn.notTaken;
+    }
+    final sent = await api.readSentTurn(
+      owner.chatId,
+      answerIds: answerIds.toSet(),
+      recheck: _recoveryDelay,
+      authSnapshot: owner.authSnapshot,
+    );
+    if (!openWebUiCompletionContextIsCurrent(_ref, owner)) {
+      throw const CompletionDatabaseUnavailableException();
+    }
+    DebugLogger.log(
+      'completion-sent-before',
+      scope: 'chat/completion',
+      data: {'chatId': owner.chatId, 'turn': sent.name},
+    );
+    switch (sent) {
+      case SentTurn.notTaken:
+        break;
+      case SentTurn.taken:
+        for (final id in answerIds) {
+          await db.chatsDao.recordCompletionSubmitted(
+            chatId: owner.chatId,
+            messageId: id,
+          );
+        }
+      case SentTurn.held:
+        await settleHeldOpenWebUiCompletion(
+          _liveOwnerOf(owner) ?? _ref,
+          api: api,
+          owner: owner,
+          questionId: (await db.messagesDao.getMessage(
+            owner.chatId,
+            answerIds.first,
+          ))?.parentId,
+          assistantMessageIds: answerIds,
+          earlierHoldIds: decoded.heldEarlierIds,
+        );
+    }
+    return sent;
+  }
+
   /// Replays a comparison turn: ONE request for the whole group, or pull-only
   /// recovery once any answer shows the request was accepted.
   ///
@@ -471,7 +540,7 @@ extension on ChatRequestCompletionRunner {
       );
       return;
     }
-    final accepted =
+    var accepted =
         decoded.submitted ||
         rows.values.any(
           (row) =>
@@ -480,7 +549,17 @@ extension on ChatRequestCompletionRunner {
         );
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted answers.
-    if (!accepted) deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+    if (!accepted) {
+      deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+      switch (await _sentBefore(decoded, owner, slotIds)) {
+        case SentTurn.held:
+          return;
+        case SentTurn.taken:
+          accepted = true;
+        case SentTurn.notTaken:
+      }
+      requireCurrentConversationOwner();
+    }
 
     final chatRow = await db.chatsDao.getChat(chatId);
     requireCurrentConversationOwner();

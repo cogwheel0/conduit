@@ -1,6 +1,10 @@
 import 'dart:convert';
 
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:drift/drift.dart';
+
+import 'outbox_dao.dart';
 
 /// Every answer a request-completion op's [rawPayload] asks for: its own
 /// and, for a multi-model turn, each column's. Empty when unreadable.
@@ -35,4 +39,37 @@ bool requestCompletionSubmitted(String rawPayload, {bool unstopped = false}) {
   } catch (_) {
     return false;
   }
+}
+
+extension OutboxCompletionTries on OutboxDao {
+  /// Notes that the request for answer [assistantMessageId] of chat [chatId]
+  /// is about to be made, and returns whether it was before: the server may
+  /// have it then. Kept on the op, as a try the app did not outlive counts no
+  /// attempt.
+  Future<bool> noteCompletionTry(String chatId, String assistantMessageId) =>
+      transaction(() async {
+        final ops =
+            await (select(outboxOps)..where(
+                  (t) =>
+                      t.chatId.equals(chatId) &
+                      t.kind.equals(OutboxKind.requestCompletion.name),
+                ))
+                .get();
+        var before = false;
+        for (final op in ops) {
+          final payload = jsonDecode(op.payload);
+          if (payload is! Map<String, dynamic> ||
+              payload['assistantMessageId'] != assistantMessageId) {
+            continue;
+          }
+          before = payload['tried'] == true || op.attempts > 0;
+          if (payload['tried'] == true) continue;
+          await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
+            OutboxOpsCompanion(
+              payload: Value(jsonEncode({...payload, 'tried': true})),
+            ),
+          );
+        }
+        return before;
+      });
 }

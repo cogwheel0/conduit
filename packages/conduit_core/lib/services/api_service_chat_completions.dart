@@ -843,6 +843,93 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     return null;
   }
 
+  /// What the server made of a turn's request whose reply was lost: read before
+  /// the request goes a second time, since Open WebUI runs it again while the
+  /// answer is still empty.
+  ///
+  /// That the messages are there says nothing: the outbox saves them before it
+  /// asks. An answer the server took says `done` (0.9.0 on), written before it
+  /// answers the request. One it started and lost, in a restart, says `done:
+  /// false` with no words and no task: asked again under the same ids, it is
+  /// written into the same message.
+  ///
+  /// [recheck] lies between the two looks for a task: the server writes the
+  /// answer a moment before it starts one. Throws when the server cannot say.
+  Future<SentTurn> readSentTurn(
+    String chatId, {
+    required Set<String> answerIds,
+    required Duration recheck,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final Map<String, dynamic>? chat;
+    try {
+      chat = await getChatRaw(chatId, authSnapshot: authSnapshot);
+    } on DioException catch (error) {
+      // Not this account's to read: the request is refused for it too, and
+      // says why.
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403) return SentTurn.notTaken;
+      rethrow;
+    }
+    if (chat?['chat'] case {
+      'history': {'messages': final Map<dynamic, dynamic> messages},
+    }) {
+      final answers = [
+        for (final id in answerIds)
+          if (messages[id] case final Map<dynamic, dynamic> answer) answer,
+      ];
+      if (answers.any(_savedAnswerHasContent)) return SentTurn.taken;
+      if (_questionIsHeld(messages, answers, answerIds)) return SentTurn.held;
+      final started = answers.any((answer) => answer['done'] == false);
+      await _readServerVersionIfUnknown();
+      // From 0.9.0 on, one that does not say so was not started.
+      if (!started &&
+          _chatRequestMetadataFormat == _ChatRequestMetadataFormat.modernV09) {
+        return SentTurn.notTaken;
+      }
+      Future<bool> runs() async => (await getTaskIdsByChat(chatId)).isNotEmpty;
+      if (await runs()) return SentTurn.taken;
+      if (!started) return SentTurn.notTaken;
+      await Future<void>.delayed(recheck);
+      return await runs() ? SentTurn.taken : SentTurn.notTaken;
+    }
+    return SentTurn.notTaken;
+  }
+
+  static bool _savedAnswerHasContent(Map<dynamic, dynamic> answer) =>
+      answer['done'] == true ||
+      answer['error'] != null ||
+      (answer['content'] is String &&
+          (answer['content'] as String).trim().isNotEmpty) ||
+      (answer['output'] is List && (answer['output'] as List).isNotEmpty);
+
+  /// Whether the question of [answers] waits behind a reply running in its chat
+  /// ([ChatCompletionHeld]), or was answered since, under ids of the server's
+  /// own.
+  static bool _questionIsHeld(
+    Map<dynamic, dynamic> messages,
+    List<Map<dynamic, dynamic>> answers,
+    Set<String> answerIds,
+  ) {
+    final questionId = answers.firstOrNull?['parentId'];
+    if (questionId == null) return false;
+    final question = messages[questionId];
+    final meta = question is Map ? question['meta'] : null;
+    if (meta is Map &&
+        meta['status'] == 'pending' &&
+        meta['internal'] != true) {
+      return true;
+    }
+    return messages.entries.any(
+      (entry) =>
+          entry.value is Map &&
+          entry.value['parentId'] == questionId &&
+          entry.value['role'] == 'assistant' &&
+          entry.value['done'] is bool &&
+          !answerIds.contains(entry.key),
+    );
+  }
+
   // === Tasks control (parity with Web client) ===
   Future<void> stopTask(String taskId) => stopTaskRaw(taskId);
 

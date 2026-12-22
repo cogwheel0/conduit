@@ -49,6 +49,20 @@ final class ChatCompletionHttpException implements Exception {
   String toString() => 'Chat completion failed ($statusCode): $detail';
 }
 
+/// What the server made of a turn's request whose reply was lost
+/// ([ApiService.readSentTurn]).
+enum SentTurn {
+  /// Nothing, or it is not running and left no words: ask again.
+  notTaken,
+
+  /// It wrote the answer, or is writing it: read it.
+  taken,
+
+  /// It holds the question until a reply running in the chat ends, or has
+  /// answered it since.
+  held,
+}
+
 /// One answer a single completion request asks the server to generate: the
 /// model, the assistant message that will hold it, and the column (`modelIdx`)
 /// it occupies. Equal model ids in different columns are different answers.
