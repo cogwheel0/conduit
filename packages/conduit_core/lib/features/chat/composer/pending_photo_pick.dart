@@ -225,9 +225,9 @@ final class PendingPhotoPick {
   }
 
   /// Shows this message box again, with the model it had, for as long as
-  /// [hold] lasts. False when that did not happen; nothing opens for a model
-  /// that is gone or takes no pictures.
-  Future<bool> show(
+  /// [hold] lasts. Nothing opens for a model that is gone or takes no
+  /// pictures.
+  Future<void> show(
     Ref ref,
     LaunchHold hold,
     ConversationSelectionController selection,
@@ -239,10 +239,11 @@ final class PendingPhotoPick {
     );
     if (model == null ||
         !await modelTakesPictures(ref.read, model) ||
+        !hold.lasts ||
         // Something outside may have started the app on a chat of its own.
         ref.read(activeConversationProvider) != null ||
         ref.read(isLoadingConversationProvider)) {
-      return false;
+      return;
     }
     if (storage case final storage?) {
       hold.onEnd = selection.cancel;
@@ -259,16 +260,16 @@ final class PendingPhotoPick {
       );
       hold.onEnd = null;
     }
-    if (!hold.lasts || !_isBoxWith(ref.read, model)) return false;
+    // A load the hold's end cancelled has shown nothing.
+    if (!_isBoxWith(ref.read, model)) return;
     ref.read(isManualModelSelectionProvider.notifier).set(true);
     ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-    return true;
   }
 }
 
-/// The app's right to go on, after a start, with what the last run began. It
-/// lasts until the person first acts, whatever they do, and does not come
-/// back.
+/// The app's right, after a start, to open a chat or change the model by
+/// itself, to go on with what the last run began. It lasts until the person
+/// first acts, whatever they do, and does not come back.
 final class LaunchHold {
   bool _lasts = true;
   bool get lasts => _lasts;

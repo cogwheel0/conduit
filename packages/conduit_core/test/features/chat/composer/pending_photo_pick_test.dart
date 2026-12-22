@@ -221,11 +221,8 @@ void main() {
     final ref = after.read(_ref);
     await after.read(activeServerProvider.future);
     if (!await pick.accountReady(ref, timeout: Duration.zero)) return false;
-    return pick.show(
-      ref,
-      hold ?? LaunchHold(),
-      after.read(_selection.notifier),
-    );
+    await pick.show(ref, hold ?? LaunchHold(), after.read(_selection.notifier));
+    return pick.isShown(after.read);
   }
 
   String? shownChat(ProviderContainer container) =>

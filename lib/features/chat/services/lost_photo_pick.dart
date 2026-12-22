@@ -92,9 +92,8 @@ LaunchHold _holdUntilUsed(Ref ref) {
 Future<List<LocalAttachment>> _photosOnceCopied(
   Ref ref,
   PendingPhotoPick pick,
-  LaunchHold hold,
 ) async {
-  for (var asked = 0; asked < 240 && hold.lasts && pick.isNoted; asked++) {
+  for (var asked = 0; asked < 240 && ref.mounted && pick.isNoted; asked++) {
     try {
       final photos = await ref.read(lostPhotosProvider)();
       if (photos != null) return photos;
@@ -107,7 +106,7 @@ Future<List<LocalAttachment>> _photosOnceCopied(
 }
 
 Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
-  final photos = await _photosOnceCopied(ref, pick, hold);
+  final photos = await _photosOnceCopied(ref, pick);
   if (!ref.mounted) return;
   if (pick.isNoted) await PendingPhotoPick.note(null);
   if (photos.isEmpty || !await pick.accountReady(ref)) return;
@@ -117,14 +116,8 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
   for (final photo in ready) {
     if (await photo.file.length() > maxPickedImageBytes) return;
   }
-  if (!hold.lasts ||
-      !await pick.show(
-        ref,
-        hold,
-        ref.read(conversationSelectionProvider.notifier),
-      )) {
-    return;
-  }
+  if (!ref.mounted) return;
+  await pick.show(ref, hold, ref.read(conversationSelectionProvider.notifier));
   // The list may have been read again while the chat loaded.
   final model = await modelForId(ref.read, pick.modelId);
   if (model == null ||
@@ -138,7 +131,8 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
   await acceptPickedAttachments(
     ready,
     convertImages: false,
-    owns: () => hold.lasts && pick.isShown(ref.read),
+    // Its own box, whoever opened it.
+    owns: () => ref.mounted && pick.isShown(ref.read),
     addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
     upload: (attachment, size) => uploads.upload(
       filePath: attachment.file.path,

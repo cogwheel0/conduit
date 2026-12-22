@@ -347,6 +347,8 @@ void main() {
       await closedBehindCamera(chat: harbour);
       lost = [await photo(30)];
       final after = run();
+      // Listed already: finding the model takes no wait that would notice.
+      await after.read(modelsProvider.future);
       final back = after.read(lostPhotoPickProvider);
       // Coming to the front is the start, not the person.
       lifecycle(AppLifecycleState.resumed);
@@ -371,19 +373,56 @@ void main() {
     check(tray(after)).deepEquals(['shore.png']);
   });
 
-  test('is dropped when the person acts once its chat is open', () async {
+  test('goes in though the person acts, when its own box is shown', () async {
+    // A new chat, touched while the plugin copies.
+    await closedBehindCamera();
+    final started = run();
+    final picked = await photo(30);
+    fakeAsync((async) {
+      unawaited(started.read(lostPhotoPickProvider));
+      async.elapse(const Duration(seconds: 5));
+      uses['touches the screen']!();
+      async.elapse(const Duration(seconds: 5));
+    });
+    check(askedPlugin).isGreaterThan(15);
+    started.dispose();
+    lost = [picked];
+    final touched = run();
+    final back = touched.read(lostPhotoPickProvider);
+    uses['touches the screen']!();
+    await back;
+    check(tray(touched)).deepEquals(['shore.png']);
+
+    // A saved chat, touched once it is open.
     await closedBehindCamera(chat: harbour);
-    lost = [await photo(30)];
     final after = run();
-    // The last thing set before the photo goes in.
     after.listen(isManualModelSelectionProvider, (_, _) {
       uses['touches the screen']!();
     });
-
     await after.read(lostPhotoPickProvider);
+    check(tray(after)).deepEquals(['shore.png']);
+  });
 
-    check(after.read(activeConversationProvider)?.id).equals('harbour');
-    check(tray(after)).isEmpty();
+  test('goes into no other box the person moves to', () async {
+    for (final move in <void Function(ProviderContainer)>[
+      (after) => after.read(activeConversationProvider.notifier).set(null),
+      (after) => after
+          .read(selectedModelProvider.notifier)
+          .set(const Model(id: 'finch', name: 'Finch')),
+    ]) {
+      await closedBehindCamera(chat: harbour);
+      lost = [await photo(30)];
+      final after = run();
+      // The last thing set before the photo goes in.
+      after.listen(isManualModelSelectionProvider, (_, _) {
+        uses['touches the screen']!();
+        scheduleMicrotask(() => move(after));
+      });
+
+      await after.read(lostPhotoPickProvider);
+
+      check(tray(after)).isEmpty();
+    }
   });
 
   test('is refused when the models are read again and it takes no pictures '
