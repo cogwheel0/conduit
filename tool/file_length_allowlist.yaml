@@ -44,7 +44,7 @@ files:
   desktop/crates/app/src/views/main_window.rs: 4033
   desktop/crates/app/src/views/quick_ask.rs: 1883
   desktop/crates/app/src/views/settings.rs: 4934
-  desktop/crates/app/src/views/settings/account_security.rs: 3189
+  desktop/crates/app/src/views/settings/account_security.rs: 1816
   desktop/crates/app/src/views/settings/connection_editor.rs: 1989
   desktop/crates/app/src/views/settings/hermes_agent.rs: 1774
   desktop/crates/app/src/views/settings/server_sheet.rs: 2075

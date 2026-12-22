@@ -28,7 +28,7 @@
 //!
 //! | State | Set by | Freed by | Blocks |
 //! |---|---|---|---|
-//! | `key_busy` | a key read, a key change, the pane's own read | that call's own end (a change: its read-back, or a refusal for an old sign-in) | the key's buttons |
+//! | `key_busy` | a key read, a key change, the pane's own read | that call's own end (a change: its read-back) | the key's buttons |
 //! | `two_step_busy` | the row's Try Again | its own answer or failure | that Try Again |
 //! | `regen_busy` | Generate Recovery Codes | its own answer or failure | Generate, Manage/Cancel, the recovery toggle, Sign In Again |
 //! | `sign_in_busy` | Sign In Again | its own answer or failure | Sign In Again, Generate |
@@ -38,7 +38,8 @@
 //! `regen_note` goes when the code is edited, the toggle is used, Manage is
 //! closed or Generate is asked again; `sign_in_first` stays through edits,
 //! until Sign In Again, Cancel, or the pane forgets; `key_sign_in_first`
-//! until a key change's next answer, Sign In Again, or the pane forgets, and
+//! until a key change's next answer, a read that finds a key where there was
+//! none, Sign In Again, or the pane forgets, and
 //! `key_sign_in_failed` with it or when Sign In Again is asked again.
 
 use conduit_components::assets::IconName;
@@ -997,6 +998,10 @@ impl AccountSecurityPane {
     fn adopt(&mut self, mut security: AccountSecurityDto, part: Part, cx: &mut Context<Self>) {
         if !security.has_api_key {
             self.key = None;
+        } else if self.security.as_ref().is_some_and(|s| !s.has_api_key) {
+            // Made elsewhere since Create was refused: nothing left to make.
+            self.key_sign_in_first = false;
+            self.key_sign_in_failed = false;
         }
         // A key read-back keeps the two-step row as last read, unless what
         // is shown is not current (no state, or a failed read).
@@ -1215,10 +1220,8 @@ impl AccountSecurityPane {
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
                         Err(e) if e.code.as_str() == "auth.signInTooOld" => {
-                            // Nothing changed, so nothing is read back: a
-                            // read that failed would hide this.
                             s.key_sign_in_first = true;
-                            s.key_busy = false;
+                            s.read(Part::Key, cx);
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
@@ -1652,6 +1655,7 @@ impl AccountSecurityPane {
                 buttons.child(reveal).children(copy)
             };
             div()
+                .debug_selector(|| "api-key-held".into())
                 .flex()
                 .flex_col()
                 .items_end()
@@ -1697,20 +1701,47 @@ impl AccountSecurityPane {
             control,
             cx,
         )
+        .debug_selector(|| "api-key-row".into())
         .into_any_element();
-        let sign_in_first = self.key_sign_in_first.then(|| {
-            let again = Button::new(
-                "account-api-key-sign-in-again",
-                l10n.desktop_two_step_sign_in_again(),
+        Some(
+            settings_section(
+                l10n.api_key(),
+                None,
+                std::iter::once(row)
+                    .chain(note)
+                    .chain(self.key_sign_in_rows(l10n, cx))
+                    .collect(),
+                cx,
             )
-            .disabled(self.sign_in_busy || self.regen_busy)
-            .on_click(on(|s, _, cx| s.sign_in_again(cx)));
-            let text = l10n.desktop_account_api_key_sign_in_again();
-            // Shown to everyone: the refusal doesn't say how they signed in.
-            let sso = l10n.desktop_account_api_key_sign_in_again_sso();
-            settings_row(None, text, Some(sso.into()), again, cx).into_any_element()
-        });
-        let sign_in_failed = self.key_sign_in_failed.then(|| {
+            .into_any_element(),
+        )
+    }
+
+    /// Create API Key was refused for a sign-in too old: the line with Sign
+    /// In Again, and that one failing. Shown whether or not the status could
+    /// be read.
+    fn key_sign_in_rows(&self, l10n: &L10n, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !self.key_sign_in_first {
+            return vec![];
+        }
+        let view = cx.entity().downgrade();
+        let again = Button::new(
+            "account-api-key-sign-in-again",
+            l10n.desktop_two_step_sign_in_again(),
+        )
+        .disabled(self.sign_in_busy || self.regen_busy)
+        .on_click(Rc::new(
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |v, cx| v.sign_in_again(cx));
+            },
+        ));
+        let text = l10n.desktop_account_api_key_sign_in_again();
+        // Shown to everyone: the refusal doesn't say how they signed in.
+        let sso = l10n.desktop_account_api_key_sign_in_again_sso();
+        let row = settings_row(None, text, Some(sso.into()), again, cx)
+            .debug_selector(|| "key-sign-in-first".into())
+            .into_any_element();
+        let failed = self.key_sign_in_failed.then(|| {
             div()
                 .debug_selector(|| "key-sign-in-failed".into())
                 .px(px(12.))
@@ -1718,19 +1749,7 @@ impl AccountSecurityPane {
                 .child(forms::form_note(l10n.desktop_action_failed(), false, cx))
                 .into_any_element()
         });
-        Some(
-            settings_section(
-                l10n.api_key(),
-                None,
-                std::iter::once(row)
-                    .chain(note)
-                    .chain(sign_in_first)
-                    .chain(sign_in_failed)
-                    .collect(),
-                cx,
-            )
-            .into_any_element(),
-        )
+        std::iter::once(row).chain(failed).collect()
     }
 }
 
@@ -1745,24 +1764,32 @@ impl Render for AccountSecurityPane {
             } else {
                 l10n.desktop_action_failed()
             };
+            let sign_in = self.key_sign_in_rows(&l10n, cx);
+            let sign_in =
+                (!sign_in.is_empty()).then(|| settings_section(l10n.api_key(), None, sign_in, cx));
             let view = cx.entity().downgrade();
-            return div().id("account-security").child(
-                div()
-                    .id("account-security-failed")
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().flex_1().child(forms::form_note(text, false, cx)))
-                    .child(
-                        Button::new("account-security-retry", l10n.desktop_try_again())
-                            .disabled(self.key_busy)
-                            .on_click(Rc::new(
-                                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                                    let _ = view.update(cx, |v, cx| v.retry(cx));
-                                },
-                            )),
-                    ),
-            );
+            let failed = div()
+                .id("account-security-failed")
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(div().flex_1().child(forms::form_note(text, false, cx)))
+                .child(
+                    Button::new("account-security-retry", l10n.desktop_try_again())
+                        .disabled(self.key_busy)
+                        .on_click(Rc::new(
+                            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                let _ = view.update(cx, |v, cx| v.retry(cx));
+                            },
+                        )),
+                );
+            return div()
+                .id("account-security")
+                .flex()
+                .flex_col()
+                .gap(px(22.))
+                .child(failed)
+                .children(sign_in);
         }
         // A change whose outcome is not known: nothing is shown as current
         // until the read after it lands.

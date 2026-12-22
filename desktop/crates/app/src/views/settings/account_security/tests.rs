@@ -6,6 +6,8 @@ use super::*;
 use crate::stores::accounts::tests::{account, list};
 use crate::stores::rpc::fake::FakeDaemon;
 
+mod key_sign_in;
+
 fn security(has_api_key: bool) -> AccountSecurityDto {
     with_two_step(has_api_key, serde_json::json!({}))
 }
@@ -1253,52 +1255,6 @@ fn a_hint_is_shown_as_a_hint_and_never_copied(cx: &mut TestAppContext) {
     assert_eq!(clipboard(vcx), None, "a hint was copied as the key");
     assert_eq!(daemon.calls::<methods::ProfileSecurity>().len(), reads + 1);
     assert!(!view.read_with(vcx, |v, _| v.can_copy() || v.key_busy));
-}
-
-/// #1916: Create API Key refused for a sign-in too old says so in the
-/// key's section, with Sign In Again, here in Settings (which draws no
-/// toasts), and needs no read to stay; a later answer, or signing in
-/// again, takes it away. A Sign In Again that fails is told beside it.
-#[gpui_kit::test]
-fn a_key_refused_for_an_old_sign_in_says_so_in_the_section(cx: &mut TestAppContext) {
-    let daemon = FakeDaemon::new();
-    daemon.returns::<methods::ProfileSecurity>(security(false));
-    let too_old = || Err(conduit_daemon::protocol::error("auth.signInTooOld", "old"));
-    daemon.once::<methods::ProfileApiKeyCreate>(too_old());
-    daemon.once::<methods::ProfileApiKeyCreate>(Ok(ApiKeyCreated::default()));
-    daemon.once::<methods::ProfileApiKeyCreate>(too_old());
-    daemon.returns::<methods::ProfileSignInAgain>(conduit_protocol::OkResult { ok: true });
-    let (stores, view, vcx) = pane(&daemon, cx);
-    let flagged = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.key_sign_in_first);
-    let toasts = |vcx: &mut VisualTestContext| vcx.read(|cx| stores.toasts.read(cx).toasts.len());
-    let failure = |vcx: &mut VisualTestContext| vcx.debug_bounds("key-sign-in-failed").is_some();
-    let lost = || conduit_daemon::protocol::error("rpc.timeout", "lost");
-
-    daemon.on::<methods::ProfileSecurity>(move |_| Err(lost()));
-    view.update(vcx, |v, cx| v.create_key(cx));
-    vcx.run_until_parked();
-    assert!(flagged(vcx), "told only where Settings can't show it");
-    assert!(view.read_with(vcx, |v, _| !v.load_failed && !v.key_busy));
-    assert_eq!(toasts(vcx), 0);
-    daemon.returns::<methods::ProfileSecurity>(security(false));
-    // Made the next time: the line goes.
-    view.update(vcx, |v, cx| v.create_key(cx));
-    vcx.run_until_parked();
-    assert!(!flagged(vcx));
-    // Refused again, then Sign In Again: the line goes.
-    view.update(vcx, |v, cx| v.create_key(cx));
-    vcx.run_until_parked();
-    daemon.once::<methods::ProfileSignInAgain>(Err(lost()));
-    view.update(vcx, |v, cx| v.sign_in_again(cx));
-    vcx.run_until_parked();
-    assert!(flagged(vcx) && failure(vcx), "the failure went unseen");
-    let held = daemon.hold_one::<methods::ProfileSignInAgain>(0);
-    view.update(vcx, |v, cx| v.sign_in_again(cx));
-    vcx.run_until_parked();
-    assert!(flagged(vcx) && !failure(vcx), "kept through the retry");
-    held.release();
-    vcx.run_until_parked();
-    assert!(!flagged(vcx) && !failure(vcx));
 }
 
 /// A change whose reply this window lost (the daemon dropped) is not
