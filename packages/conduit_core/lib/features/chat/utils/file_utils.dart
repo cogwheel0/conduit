@@ -101,12 +101,10 @@ bool isImageFile(dynamic file) {
   return contentType.startsWith('image/');
 }
 
-/// Whether a file named [name] is an image the viewer draws.
-bool isDrawableImageName(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 &&
-      _drawableImageExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
+/// Whether a file named [name] is an image the viewer draws. A bare `png`
+/// counts, for a file already said to be an image.
+bool isDrawableImageName(String name) =>
+    _drawableImageExtensions.contains(name.toLowerCase().split('.').last);
 
 /// Whether a server's file [record] (`GET /api/v1/files/{id}`) is an image:
 /// by the type it declares, else by its name ([isDrawableImageName]), since
@@ -122,7 +120,7 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   if ('${type ?? ''}'.toLowerCase().startsWith('image/')) return true;
   final name =
       '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
-  return isDrawableImageName(name);
+  return name.contains('.') && isDrawableImageName(name);
 }
 
 /// Extracts the file URL or ID from a file map.
