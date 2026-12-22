@@ -65,6 +65,10 @@
 
 /* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
 "Quick access to chat, camera, photos, and voice." = "Rychlý přístup k chatu, fotoaparátu, fotkám a hlasu.";
+"Camera" = "Fotoaparát";
+"Photos" = "Fotky";
+"Voice" = "Hlas";
+"Clipboard" = "Schránka";
 "Recording audio" = "Nahrává se zvuk";
 "Recording interrupted" = "Nahrávání přerušeno";
 "%@ seconds saved" = "Uloženo: %@ s";

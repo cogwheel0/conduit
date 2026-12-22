@@ -65,6 +65,10 @@
 
 /* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
 "Quick access to chat, camera, photos, and voice." = "快速使用聊天、相機、照片和語音。";
+"Camera" = "相機";
+"Photos" = "照片";
+"Voice" = "語音";
+"Clipboard" = "剪貼簿";
 "Recording audio" = "正在錄音";
 "Recording interrupted" = "錄音已中斷";
 "%@ seconds saved" = "已儲存 %@ 秒";

@@ -65,6 +65,10 @@
 
 /* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
 "Quick access to chat, camera, photos, and voice." = "채팅, 카메라, 사진, 음성을 빠르게 이용하세요.";
+"Camera" = "카메라";
+"Photos" = "사진";
+"Voice" = "음성";
+"Clipboard" = "클립보드";
 "Recording audio" = "오디오 녹음 중";
 "Recording interrupted" = "녹음이 중단됨";
 "%@ seconds saved" = "%@초 저장됨";

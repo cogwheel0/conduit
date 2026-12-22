@@ -65,6 +65,10 @@
 
 /* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
 "Quick access to chat, camera, photos, and voice." = "チャット、カメラ、写真、音声にすばやくアクセスできます。";
+"Camera" = "カメラ";
+"Photos" = "写真";
+"Voice" = "音声";
+"Clipboard" = "クリップボード";
 "Recording audio" = "音声を録音中";
 "Recording interrupted" = "録音が中断されました";
 "%@ seconds saved" = "%@ 秒を保存済み";

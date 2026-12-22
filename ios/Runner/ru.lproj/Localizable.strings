@@ -65,6 +65,10 @@
 
 /* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
 "Quick access to chat, camera, photos, and voice." = "Быстрый доступ к чату, камере, фото и голосу.";
+"Camera" = "Камера";
+"Photos" = "Фото";
+"Voice" = "Голос";
+"Clipboard" = "Буфер обмена";
 "Recording audio" = "Идёт запись аудио";
 "Recording interrupted" = "Запись прервана";
 "%@ seconds saved" = "Сохранено: %@ с";
