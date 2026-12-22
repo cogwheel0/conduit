@@ -334,6 +334,13 @@ final class _TaskView {
   /// The state the switch was moved to, until the server answers.
   bool? pendingActive;
   bool deleting = false;
+
+  /// Whether the task was deleted from one of the pages: any other says so,
+  /// and asks nothing more of the server.
+  bool deleted = false;
+
+  /// The page it was deleted from, while it closes: drawn no more.
+  String? closingKey;
   ScheduledTaskRunPhase runPhase = ScheduledTaskRunPhase.idle;
 
   /// Why a request from this page was refused.
@@ -382,6 +389,13 @@ NativeSheetDetailConfig _buildTaskPage(
 ) {
   final pageId = '$scheduledTaskPagePrefix$key';
   final task = view.task;
+  if (view.deleted) {
+    return NativeSheetDetailConfig(
+      id: pageId,
+      title: l10n.scheduledTasksTitle,
+      items: [_warning('$pageId-load-error', l10n.scheduledTasksNotFound)],
+    );
+  }
   // A read that failed -- the task deleted meanwhile, say -- says so, rather
   // than leave the copy read before as if it were current.
   if (task == null || view.loadError != null) {
@@ -1584,7 +1598,9 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   /// for a run.
   void _dropTask(String key) {
     final view = _tasks.remove(key);
-    if (view != null && !_tasks.containsValue(view)) view.stopPolling();
+    if (view == null) return;
+    if (view.closingKey == key) view.closingKey = null;
+    if (!_tasks.containsValue(view)) view.stopPolling();
   }
 
   bool _refused(_TaskEditor editor) =>
@@ -1618,12 +1634,13 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
 
   bool _current(_TaskView view) =>
       _tasks.containsValue(view) &&
+      !view.deleted &&
       view.owner != null &&
       _notifier.isCurrentOwner(view.owner!);
 
   Future<void> _applyTask(AppLocalizations l10n, _TaskView view) async {
     for (final key in _keysOf(view)) {
-      if (!identical(_tasks[key], view)) continue;
+      if (!identical(_tasks[key], view) || key == view.closingKey) continue;
       final pageId = '$scheduledTaskPagePrefix$key';
       final refused = view.refused || _forAnotherAccount(key);
       // Why the pages are closed to the account in use is not told on a page
@@ -1665,7 +1682,8 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _loadTask(_TaskView view) async {
-    if (view.refused || _keysOf(view).any(_forAnotherAccount)) return;
+    if (view.refused || view.deleted) return;
+    if (_keysOf(view).any(_forAnotherAccount)) return;
     final owner = view.owner;
     if (owner == null) {
       view.loadError = AutomationsOwnerChangedException();
@@ -1886,7 +1904,14 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     await _redrawTask(view);
   }
 
-  Future<void> _delete(AppLocalizations l10n, _TaskView view) async {
+  /// Deletes the task from the page of [key], which closes. Another page of
+  /// it stays, saying the task is gone: closing it would take the pages above
+  /// it along, unsaved edits included.
+  Future<void> _delete(
+    AppLocalizations l10n,
+    String key,
+    _TaskView view,
+  ) async {
     final owner = view.owner;
     if (view.task == null || view.deleting) return;
     view
@@ -1897,11 +1922,12 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       if (owner == null) throw AutomationsOwnerChangedException();
       await _notifier.remove(view.taskId, owner: owner);
       if (!_current(view)) return;
-      view.stopPolling();
-      for (final key in _keysOf(view)) {
-        await _surface.closeDetail('$scheduledTaskPagePrefix$key');
-      }
-      return;
+      view
+        ..stopPolling()
+        ..deleted = true
+        ..task = null
+        ..closingKey = key;
+      await _surface.closeDetail('$scheduledTaskPagePrefix$key');
     } catch (error) {
       if (!_tasks.containsValue(view)) return;
       view.error = scheduledTaskErrorText(
@@ -2342,6 +2368,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         ((view == null && editor == null) || _forAnotherAccount(key))) {
       return true;
     }
+    if (view != null && view.deleted && editor == null) return true;
     final taskId = scheduledTaskOfKey(key);
     // A row of a task's page, or of the list's row for that task.
     switch (field) {
@@ -2357,7 +2384,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         );
         return true;
       case 'delete' when view != null:
-        await _delete(l10n, view);
+        await _delete(l10n, key, view);
         return true;
       case 'delete':
         await _listChange(

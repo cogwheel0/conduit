@@ -799,6 +799,46 @@ void main() {
       expect(session.wire.where('DELETE', '/a/delete'), hasLength(1));
       expect(session.closed, [_pageA]);
     });
+
+    testWidgets("Delete closes only the page it was tapped on: the task's "
+        "other page says it is gone, and another task's edit between them "
+        'stays', (tester) async {
+      final session = await pumpAutomations(
+        tester,
+        tasks: [
+          taskJson('a'),
+          taskJson('b', name: 'Weekly review'),
+        ],
+      );
+      final editB = scheduledTaskEditorPageId('b');
+      final nameB = scheduledTaskRowId('name', 'b');
+      await session.open(_pageA);
+      await session.open(editB);
+      await session.change(nameB, 'Monthly review');
+      await session.open(_ownA);
+
+      await session.change(_rowOf(_ownA, 'delete'));
+
+      // Closing a page closes every page above it.
+      expect(session.closed, [_ownA]);
+      expect(session.page(_ownA).title, 'Digest');
+      await session.leave(_ownA);
+      expect(session.row(editB, nameB)!.value, 'Monthly review');
+      expect(session.page(editB).edited, isTrue);
+
+      // Come back to, and tapped where its rows were: nothing is asked.
+      session.wire.requests.clear();
+      await session.open(_pageA);
+      for (final field in ['reload', 'run', 'active', 'delete']) {
+        await session.change(_row(field), field != 'active');
+      }
+      expect(session.titles(_pageA), [_l10n.scheduledTasksNotFound]);
+      expect(session.wire.requests, isEmpty);
+
+      // Opened from the notification again, it says so too.
+      await session.open(_ownA);
+      expect(session.titles(_ownA), [_l10n.scheduledTasksNotFound]);
+    });
   });
 
   group('the editor', () {
