@@ -457,6 +457,51 @@ void main() {
       });
     });
 
+    test('for a saved address being changed, the rule is made as if it were '
+        'saved, until the page closes', () {
+      fakeAsync((time) {
+        const saved = 'https://ai.internal.lan';
+        const always = (url: saved, routing: ServerTailscaleRouting.always);
+        for (final (others, blocked) in [
+          (const <({String url, ServerTailscaleRouting routing})>[], false),
+          // Another connection on the host keeps it at Always.
+          ([(url: '$saved/v1', routing: ServerTailscaleRouting.always)], true),
+        ]) {
+          final router = loading()..setServerOverrides([always, ...others]);
+          final refused = <bool>[];
+          final gate = TailscaleWebViewGate(
+            saved,
+            ServerTailscaleRouting.never,
+            routerOnceSaved: () => router.withSaved([
+              ...others,
+              (url: saved, routing: ServerTailscaleRouting.never),
+            ]),
+            router: router,
+            sync: WebViewProxySync<TailscaleRouter>((router, _) async {
+              refused.add(
+                webViewRuleDomains(router).match.contains('ai.internal.lan'),
+              );
+              return true;
+            }),
+          );
+          bool? ready;
+          gate.ready().then((it) => ready = it);
+          time.flushMicrotasks();
+
+          expect(ready, isTrue);
+          expect(refused, [blocked]);
+          // Requests go on by what is saved.
+          expect(
+            router.decide(Uri.parse('$saved/api')),
+            isA<TailscaleRefusedRoute>(),
+          );
+          gate.dispose();
+          time.flushMicrotasks();
+          expect(refused.last, isTrue);
+        }
+      });
+    });
+
     test('stops waiting for a rule the platform never acknowledges', () {
       fakeAsync((time) {
         final router = loading()..setServerOverrides(const []);

@@ -6,14 +6,14 @@ import 'package:riverpod/riverpod.dart';
 
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/providers/tailscale_overrides_sync.dart'
-    show routerOnceAutomatic;
+    show readOpenWebUiSavedAddresses, routerOnceSaved;
 import '../features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter, applyTailscaleProxyToHttpClient;
 import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
-import '../providers/app_providers.dart';
 import '../providers/openwebui_route_resolver.dart'
     show logoutFenceSuppressesCookies;
+import '../providers/storage_providers.dart';
 import '../services/api_service.dart';
 import '../services/worker_manager.dart';
 import '../utils/debug_logger.dart';
@@ -60,30 +60,29 @@ ApiService buildAddressCheckApi(
 
 /// What routes the check of an address of [serverId] about to be saved with
 /// [routing], in place of [endpointId] or as a new one, by the URL it is
-/// checked at. The app's own router (null), unless the address goes to
-/// Automatic: that one follows it as it is saved now, so the check asks as
-/// if it were saved already ([routerOnceAutomatic]). Without a [serverId] a
-/// new server is being signed in to, by the app's own router. Throws when
-/// the saved servers cannot be read.
+/// checked at: the app's router as if it were saved already
+/// ([routerOnceSaved]). The app's own follows an Automatic address as it is
+/// saved now. Without a [serverId] a new server is being signed in to, by the
+/// app's own router (null). Throws when the saved addresses cannot be read.
 Future<TailscaleRouter Function()? Function(String url)> addressCheckRouters(
   ProviderContainer container, {
   required String? serverId,
   required String? endpointId,
   required ServerTailscaleRouting routing,
 }) async {
-  if (serverId == null || routing != ServerTailscaleRouting.auto) {
-    return (_) => null;
-  }
-  final registry = await container
-      .read(optimizedStorageServiceProvider)
-      .getOpenWebUiRegistryStrict();
+  if (serverId == null) return (_) => null;
+  // Not the provider's future: with nothing listening, it may never answer.
+  final addresses = await readOpenWebUiSavedAddresses(
+    container.read(optimizedStorageServiceProvider),
+  );
   return (url) =>
-      () => routerOnceAutomatic(
+      () => routerOnceSaved(
         container.read,
-        registry: registry,
         serverId: serverId,
         endpointId: endpointId,
         url: url,
+        routing: routing,
+        addresses: addresses,
       );
 }
 

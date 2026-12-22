@@ -3,6 +3,25 @@ part of 'server_connection_page.dart';
 /// The sign-in proxy's part of the connection page: the cookie an address
 /// being edited keeps, and the proxy's own sign-in page.
 extension _ProxySignIn on _ServerConnectionPageState {
+  /// The typed address as it is checked, and what routes its check and its
+  /// proxy's sign-in page ([addressCheckRouters]).
+  Future<(String, TailscaleRouter Function()?)> _addressToCheck(
+    ProviderContainer container,
+  ) async {
+    final routerAt = await addressCheckRouters(
+      container,
+      serverId: widget.routesOfServerId,
+      endpointId: widget.endpointId,
+      routing: _tailscaleRouting,
+    );
+    final url = await resolveServerAddressInput(
+      _urlController.text.trim(),
+      routing: _tailscaleRouting,
+      routerAt: routerAt,
+    );
+    return (url, routerAt(url));
+  }
+
   /// [draft] with the proxy cookie kept on the address being edited, the
   /// active account's when it is on the server, else another account's.
   /// Unchanged while adding an address, or once [draft] reaches somewhere
@@ -38,6 +57,7 @@ extension _ProxySignIn on _ServerConnectionPageState {
     ServerConfig tempConfig,
     WorkerManager workerManager,
     int sessionRevision,
+    TailscaleRouter Function()? routerOnceSaved,
   ) {
     if (!mounted) return;
 
@@ -56,6 +76,7 @@ extension _ProxySignIn on _ServerConnectionPageState {
         RouteNames.proxyAuth,
         extra: ProxyAuthConfig(
           serverConfig: tempConfig,
+          routerOnceSaved: routerOnceSaved,
           freshSession: widget.addingAccount,
           onFinished: (result) {
             routeEditing?.end();

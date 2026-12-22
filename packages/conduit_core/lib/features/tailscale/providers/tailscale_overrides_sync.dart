@@ -15,15 +15,48 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
-import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart'
-    show OptimizedStorageRereads;
+    show OptimizedStorageRereads, OptimizedStorageService;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show serverConfigsProvider;
+
+/// Every address of every saved Open WebUI server, with its routing: those
+/// not in use too, which no account's configuration names. Read again with
+/// the accounts, and after an edit of any address, which leaves the clients
+/// in use alone when it is not theirs.
+final openWebUiSavedAddressesProvider = FutureProvider<List<SavedAddress>>((
+  ref,
+) async {
+  ref.watch(serverConfigsProvider);
+  return readOpenWebUiSavedAddresses(
+    ref.watch(optimizedStorageServiceProvider),
+  );
+});
+
+/// [openWebUiSavedAddressesProvider]'s list, read from [storage] now.
+Future<List<SavedAddress>> readOpenWebUiSavedAddresses(
+  OptimizedStorageService storage,
+) async => [
+  for (final server in (await storage.getOpenWebUiRegistryStrict()).servers)
+    for (final endpoint in server.endpoints)
+      (
+        serverId: server.id,
+        endpointId: endpoint.id,
+        url: endpoint.url,
+        routing: endpoint.tailscaleRouting,
+      ),
+];
+
+typedef SavedAddress = ({
+  String serverId,
+  String endpointId,
+  String url,
+  ServerTailscaleRouting routing,
+});
 
 /// Keeps [TailscaleRouter] synchronized with every saved server's per-server
 /// [ServerTailscaleRouting] override across Open WebUI, LibreChat, Direct
@@ -33,6 +66,7 @@ final tailscaleServerOverridesSyncProvider =
     Provider<List<({String url, ServerTailscaleRouting routing})>>((ref) {
       final router = ref.watch(tailscaleRouterProvider);
       final openWebUiSaved = ref.watch(serverConfigsProvider);
+      final addresses = ref.watch(openWebUiSavedAddressesProvider);
       final libreChatSaved = ref.watch(libreChatRegistryProvider);
       final directSaved = ref.watch(directConnectionProfilesProvider);
       final entries = _savedRoutes(ref.watch);
@@ -61,9 +95,12 @@ final tailscaleServerOverridesSyncProvider =
       ref.onDispose(markers.cancel);
       router.setServerOverrides(
         entries,
-        complete: !lists.values.any(
-          (saved) => saved.isLoading && !saved.retrying,
-        ),
+        // The addresses count while they are read again: an edit may just
+        // have set one to Always.
+        complete: ![
+          ...lists.values,
+          if (addresses.hasValue) addresses,
+        ].any((saved) => saved.isLoading && !saved.retrying),
         heldBack: heldBack,
       );
       return entries;
@@ -73,16 +110,26 @@ typedef _Read = T Function<T>(ProviderListenable<T> provider);
 
 /// Every saved server's route, Automatic ones too: a saved origin keeps its
 /// own setting beside a server set to Always on its host. [leaveOut] says
-/// which Open WebUI account's to leave out.
+/// which Open WebUI address to leave out. [addresses] are the addresses just
+/// read from storage, which count while the provider reads them again.
 List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
   _Read read, {
-  bool Function(ServerConfig account)? leaveOut,
+  List<SavedAddress>? addresses,
+  bool Function(SavedAddress address)? leaveOut,
 }) {
+  final known = read(openWebUiSavedAddressesProvider);
+  final listed = known.isLoading
+      ? addresses ?? known.value
+      : known.value ?? addresses;
   final libreChat = read(libreChatRegistryProvider).value;
   return [
-    for (final account
-        in read(serverConfigsProvider).value ?? const <ServerConfig>[])
-      if (!(leaveOut?.call(account) ?? false))
+    for (final address in listed ?? const <SavedAddress>[])
+      if (!(leaveOut?.call(address) ?? false))
+        (url: address.url, routing: address.routing),
+    // Until the addresses are read, those the accounts use.
+    if (listed == null || known.hasError)
+      for (final account
+          in read(serverConfigsProvider).value ?? const <ServerConfig>[])
         (url: account.url, routing: account.tailscaleRouting),
     if (libreChat != null) ...[
       for (final account in libreChat.accounts)
@@ -105,39 +152,28 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
   ];
 }
 
-/// The router that checks an address about to be saved as Automatic on the
-/// Open WebUI server [serverId], at [url], in place of its address
-/// [endpointId] or as a new one: the app's own, with that address counted as
-/// saved and every other connection as saved now
-/// ([TailscaleRouter.withSaved]). For its check alone; nothing else is routed
-/// by it. [registry] holds the server's addresses, those not in use too.
-TailscaleRouter routerOnceAutomatic(
+/// The router as it will be once an address of the Open WebUI server
+/// [serverId] is saved with [routing] at [url], in place of its address
+/// [endpointId] or as a new one: every other connection as saved now
+/// ([TailscaleRouter.withSaved]). For checking that address, and for the
+/// sign-in page of a proxy in front of it; nothing else is routed by it.
+/// [addresses] as in [_savedRoutes].
+TailscaleRouter routerOnceSaved(
   T Function<T>(ProviderListenable<T> provider) read, {
-  required OpenWebUiRegistry registry,
   required String serverId,
   required String? endpointId,
   required String url,
-}) {
-  final edited = endpointId == null
-      ? null
-      : registry.server(serverId)?.endpoint(endpointId);
-  final accounts = {
-    for (final account in registry.accountsOn(serverId)) account.id,
-  };
-  return read(tailscaleRouterProvider).withSaved([
-    ..._savedRoutes(
-      read,
-      leaveOut: (account) =>
-          accounts.contains(account.id) && account.url == edited?.url,
-    ),
-    // The addresses not in use, which the list above does not name.
-    for (final server in registry.servers)
-      for (final other in server.endpoints)
-        if (server.id != serverId || other.id != endpointId)
-          (url: other.url, routing: other.tailscaleRouting),
-    (url: url, routing: ServerTailscaleRouting.auto),
-  ]);
-}
+  required ServerTailscaleRouting routing,
+  List<SavedAddress>? addresses,
+}) => read(tailscaleRouterProvider).withSaved([
+  ..._savedRoutes(
+    read,
+    addresses: addresses,
+    leaveOut: (address) =>
+        address.serverId == serverId && address.endpointId == endpointId,
+  ),
+  (url: url, routing: routing),
+]);
 
 final _savedListRetriesProvider = Provider<_SavedListRetries>((ref) {
   final retries = _SavedListRetries(ref);

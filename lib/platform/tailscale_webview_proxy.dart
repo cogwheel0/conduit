@@ -25,8 +25,12 @@ final tailscaleWebViewProxyProvider = Provider<void>((ref) {
   // the rules without a new snapshot. A sign-in page's server not saved yet
   // asks for the rule itself ([TailscaleWebViewGate]).
   ref.watch(tailscaleServerOverridesSyncProvider);
-  _webViewProxySync.request(router);
+  _webViewProxySync.request(_draftRouter?.call() ?? router);
 });
+
+/// What the rule is made from while the page of a sign-in for an address
+/// about to be saved is open, as if it were saved ([routerOnceSaved]).
+TailscaleRouter Function()? _draftRouter;
 
 final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 
@@ -123,10 +127,15 @@ final class WebViewProxySync<T> {
 /// server goes through the node, or is refused) and it is not in force: the
 /// page then shows its failure, not the server, and may ask again. One gate
 /// serves a page for as long as it is open.
+///
+/// For a saved address being changed, [routerOnceSaved] is the router with
+/// that change saved: the rule, which is by host and for every web view, is
+/// made from it while the page is open.
 final class TailscaleWebViewGate {
   TailscaleWebViewGate(
     String url,
     ServerTailscaleRouting routing, {
+    TailscaleRouter Function()? routerOnceSaved,
     TailscaleRouter? router,
     WebViewProxySync<TailscaleRouter>? sync,
   }) {
@@ -137,13 +146,16 @@ final class TailscaleWebViewGate {
     }
     final active = router ?? TailscaleRouter.instance;
     final letGo = active.holdDraft(url, routing);
+    TailscaleRouter counted() => routerOnceSaved?.call() ?? active;
+    _draftRouter = routerOnceSaved;
     _release = () {
       letGo();
+      if (identical(_draftRouter, routerOnceSaved)) _draftRouter = null;
       proxy.request(active);
     };
     _ready = () async {
       await active.waitForServers();
-      proxy.request(active);
+      proxy.request(counted());
       // A platform that never acknowledges the rule is not waited on for
       // ever: its page then stays shut if it needs the rule.
       final applied = proxy.applied.timeout(
@@ -156,9 +168,10 @@ final class TailscaleWebViewGate {
       // A web view's rule is by host: one the rule covers needs it, even
       // for a page whose own server goes direct (another server on the
       // host set to Always), as the page could go on to that server.
-      return active.decide(page, explicitOverride: routing, waited: true)
+      final router = counted();
+      return router.decide(page, explicitOverride: routing, waited: true)
               is TailscaleDirectRoute &&
-          !_ruleCovers(active, tailscaleHostKey(page.host));
+          !_ruleCovers(router, tailscaleHostKey(page.host));
     };
   }
 

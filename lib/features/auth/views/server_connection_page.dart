@@ -23,6 +23,8 @@ import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
@@ -595,17 +597,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     var checkHeaders = const <String, String>{};
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      final routerAt = await addressCheckRouters(
-        container,
-        serverId: widget.routesOfServerId,
-        endpointId: widget.endpointId,
-        routing: _tailscaleRouting,
-      );
-      final url = await resolveServerAddressInput(
-        _urlController.text.trim(),
-        routing: _tailscaleRouting,
-        routerAt: routerAt,
-      );
+      final (url, routerFor) = await _addressToCheck(container);
       if (!mounted) return;
 
       final tempConfig = ServerConfig(
@@ -633,7 +625,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final api = buildAddressCheckApi(
         container,
         checkConfig,
-        routerFor: routerAt(url),
+        routerFor: routerFor,
       );
       connectionApi = api;
 
@@ -676,7 +668,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             );
             return;
           }
-          _handleProxyAuth(tempConfig, workerManager, sessionRevision);
+          _handleProxyAuth(
+            tempConfig,
+            workerManager,
+            sessionRevision,
+            routerFor,
+          );
           return;
         case ServerDiscoveryStep.proxyUnsupported:
           throw Exception(l10n.proxyAuthPlatformNotSupported);

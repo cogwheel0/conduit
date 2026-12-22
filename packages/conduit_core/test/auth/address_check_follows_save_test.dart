@@ -148,6 +148,7 @@ void main() {
     addTearDown(container.dispose);
     container.listen(tailscaleServerOverridesSyncProvider, (_, _) {});
     await container.read(serverConfigsProvider.future);
+    await container.read(openWebUiSavedAddressesProvider.future);
     await container.read(libreChatRegistryProvider.future);
     if (direct == null) {
       await container.read(directConnectionProfilesProvider.future);
@@ -309,6 +310,65 @@ void main() {
         .isA<TailscaleRefusedRoute>();
   });
 
+  test('an address not in use follows its new setting once saved', () async {
+    // Another server's, and this server's second address: neither is the
+    // connection in use, which must not be made anew for them.
+    await storage.saveServerConfigs([
+      ...await storage.getServerConfigsStrict(),
+      const ServerConfig(
+        id: 'finch',
+        name: 'Tide',
+        url: 'http://tide.internal.lan',
+      ),
+    ]);
+    await storage.setActiveServerId('wren');
+    await storage.editServerEndpoints(
+      (await lab()).id,
+      (saved) => [
+        ...saved,
+        OpenWebUiEndpoint(id: 'spare', url: 'http://spare.internal.lan'),
+      ],
+    );
+    final container = await run();
+    await container.read(activeServerProvider.future);
+    var reconnected = 0;
+    container.listen(activeServerProvider, (_, _) => reconnected++);
+    final registry = await storage.getOpenWebUiRegistryStrict();
+
+    for (final host in ['tide', 'spare']) {
+      final uri = Uri.parse('http://$host.internal.lan/api/models');
+      check(TailscaleRouter.instance.decide(uri)).isA<TailscaleDirectRoute>();
+      final server = registry.servers.firstWhere(
+        (server) => server.endpoints.any((e) => e.url.contains(host)),
+      );
+      final from = server.endpoints.firstWhere((e) => e.url.contains(host));
+      await saveCheckedAddress(
+        container,
+        serverId: server.id,
+        route: OpenWebUiEndpoint(
+          id: from.id,
+          url: from.url,
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+        adding: false,
+        editedFrom: from,
+        cookieOwner: null,
+        headers: const {},
+        sessionRevision: storage.sessionRevocationRevision,
+      );
+      // Never direct from here on, though the list is still being read.
+      container.read(tailscaleServerOverridesSyncProvider);
+      check(TailscaleRouter.instance.decide(uri)).isA<TailscaleRefusedRoute>();
+      await container.read(openWebUiSavedAddressesProvider.future);
+      container.read(tailscaleServerOverridesSyncProvider);
+      check(TailscaleRouter.instance.decide(uri))
+          .isA<TailscaleRefusedRoute>()
+          .has((it) => it.always, 'always')
+          .isTrue();
+    }
+    check(reconnected).equals(0);
+  });
+
   test('Always stays refused, and a check of it dials nothing', () async {
     refused(await checkAs(await run(), ServerTailscaleRouting.always));
   });
@@ -357,7 +417,7 @@ void main() {
       ),
     );
     check(saved).isA<ServerAddressSaved>();
-    await container.read(serverConfigsProvider.future);
+    await container.read(openWebUiSavedAddressesProvider.future);
     container.read(tailscaleServerOverridesSyncProvider);
     check(TailscaleRouter.instance.decide(uri)).isA<TailscaleDirectRoute>();
   });

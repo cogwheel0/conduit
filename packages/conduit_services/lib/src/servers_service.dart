@@ -7,6 +7,11 @@ import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart'
+    as routes
+    show routerOnceSaved;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways;
 import 'package:conduit_core/models/server_config.dart';
@@ -489,6 +494,30 @@ final class ServersService {
       checkId: id,
       url: config.url,
     );
+  }
+
+  /// The router as if the address last checked at [page]'s origin with
+  /// [routing], and waiting for its proxy's sign-in, were saved already; null
+  /// when none is.
+  TailscaleRouter? routerOnceSaved(Uri page, ServerTailscaleRouting routing) {
+    _forgetStale();
+    final checked = _checked.values
+        .where(
+          (checked) =>
+              checked.behindProxy &&
+              Uri.parse(checked.config.url).origin == page.origin &&
+              checked.config.tailscaleRouting == routing,
+        )
+        .lastOrNull;
+    return checked == null
+        ? null
+        : routes.routerOnceSaved(
+            _container.read,
+            serverId: checked.serverId,
+            endpointId: checked.endpointId,
+            url: checked.config.url,
+            routing: routing,
+          );
   }
 
   /// Saves a checked address ([core.saveVerifiedServerAddress]). What the

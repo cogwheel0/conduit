@@ -1,0 +1,111 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tailscale_service.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// The Tailscale rule of the window a proxy's sign-in page opens in, while a
+/// saved server's address is changed.
+void main() {
+  test('the sign-in window of a proxy follows the setting being saved: an '
+      'address going from Always to Direct only opens', () async {
+    final temporary = Directory.systemTemp.createTempSync('proxy-window-test');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    const users = {
+      'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+    };
+    final owui = await FakeOwuiAuthServer.start(users: users);
+    addTearDown(owui.close);
+    final proxied = await FakeOwuiAuthServer.start(
+      users: users,
+      proxyCookie: '_lab_proxy=let-in',
+    );
+    addTearDown(proxied.close);
+    final events = EventBus();
+    final accounts = AccountsService(runtime.container, events: events);
+    addTearDown(accounts.dispose);
+    final servers = ServersService(runtime.container, events: events);
+    addTearDown(servers.dispose);
+    final tailscale = TailscaleService(
+      runtime.container,
+      events: events,
+      routerOnceSaved: servers.routerOnceSaved,
+    );
+    addTearDown(TailscaleRouter.instance.reset);
+    addTearDown(tailscale.close);
+
+    final added = await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    final serverId = added.accounts.accounts
+        .singleWhere((a) => a.id == added.accounts.activeAccountId)
+        .serverId;
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    Future<void> alwaysAt(String id, String url) => storage.editServerEndpoints(
+      serverId,
+      (saved) => [
+        ...saved,
+        OpenWebUiEndpoint(
+          id: id,
+          url: url,
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ],
+    );
+    // As a save's own path does.
+    Future<void> addressesRead() async {
+      runtime.container.invalidate(openWebUiSavedAddressesProvider);
+      await readSettled(
+        runtime.container,
+        openWebUiSavedAddressesProvider.future,
+      );
+      // The router follows on a later turn, which a request from the app
+      // always comes after.
+      runtime.container.read(tailscaleServerOverridesSyncProvider);
+    }
+
+    Future<List<String>> refused() async => (await tailscale.webviewProxy(
+      TailscaleWebViewProxyRequest(
+        targetUrl: '${proxied.url}/',
+        routing: 'never',
+      ),
+    )).matchDomains;
+    await alwaysAt('gate', proxied.url);
+    await runtime.container.read(serverConfigsProvider.future);
+    await addressesRead();
+    // Before its check, the saved Always refuses the host.
+    expect(await refused(), contains('127.0.0.1'));
+
+    final found = await servers.check(
+      ServerAddressCheckRequest(
+        serverId: serverId,
+        endpointId: 'gate',
+        form: ServerAddressForm(url: proxied.url, tailscaleRouting: 'never'),
+      ),
+    );
+
+    expect(found.outcome, ServerAddressCheckOutcome.behindProxy);
+    expect(await refused(), isNot(contains('127.0.0.1')));
+    // Another connection there set to Always keeps it refused.
+    await alwaysAt('other', '${proxied.url}/other');
+    await addressesRead();
+    expect(await refused(), contains('127.0.0.1'));
+  });
+}
