@@ -2201,11 +2201,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _cancelMessageStream(clearStreamingContent: false);
   }
 
-  /// Has the composer show the model [next] uses. Where a chat that may not
-  /// send left none selected, the default is asked for again.
+  /// Has the composer show the model [next] uses. Where a chat whose model is
+  /// gone left none selected, the default is asked for again.
   void _showModelOf(Conversation? previous, Conversation? next) {
     if (chatOwnsSelection(ref.read)) return showChatModel(ref);
-    if (previous == null || ref.read(selectedModelProvider) != null) return;
+    if (_savedModelId(previous).isEmpty ||
+        ref.read(selectedModelProvider) != null) {
+      return;
+    }
     unawaited(
       Future<void>(() async {
         if (!ref.mounted ||

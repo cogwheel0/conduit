@@ -1969,7 +1969,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     try {
       // A comparison names its models itself.
       if (compareModels == null) {
-        selectedModel = await chatTurnModel(ref, owner.chat.conversation);
+        await prepareChatTurnBackend(ref);
+        selectedModel = ref.read(selectedModelProvider);
       }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
@@ -2055,6 +2056,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
           contextAttachments: contextAttachments,
+          backendPrepared: true,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;

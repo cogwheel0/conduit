@@ -20,6 +20,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -33,6 +34,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -83,6 +85,16 @@ final class _Api extends ApiService {
     if (includeHidden) await hiddenHeld?.future;
     return [...visible, if (includeHidden) ...hidden];
   }
+}
+
+/// The server's own terminals: none.
+final class _NoTerminals implements TerminalService {
+  @override
+  Future<List<TerminalServerInfo>> getSystemTerminalServers() async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
 }
 
 /// The model list, which arrives and changes when the test says.
@@ -307,6 +319,32 @@ void main() {
     },
   );
 
+  test('a model picked while the chat\'s is looked up in vain is sent with, '
+      'and the chat\'s own otherwise', () async {
+    for (final pickAnother in [true, false]) {
+      final app = await signedIn();
+      app.list.complete(listed);
+      await pumpEventQueue();
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(_hidden, allowHidden: true);
+      final held = _Api.hiddenHeld = Completer<void>();
+      open(app.container, _chat(_hidden.id));
+      final preparing = Future<void>.sync(
+        () => prepareChatTurnBackend(app.container),
+      );
+      await pumpEventQueue();
+      if (pickAnother) {
+        app.container.read(isManualModelSelectionProvider.notifier).set(true);
+        app.container.read(selectedModelProvider.notifier).set(_picked);
+      }
+      held.completeError(StateError('offline'));
+      await preparing;
+      check(selected(app.container))
+          .equals(pickAnother ? _picked.id : _hidden.id);
+    }
+  });
+
   test('a send whose chat\'s model cannot be read is refused, not sent with '
       'the default', () async {
     final app = await signedIn();
@@ -417,9 +455,14 @@ void main() {
     check(app.container.read(isManualModelSelectionProvider)).isTrue();
   });
 
-  for (final terminal in ['t2', null]) {
-    test('a chat saved with a coding agent leaves it for the default once '
-        '${terminal ?? 'no'} terminal is selected', () async {
+  for (final (how, picked) in [
+    ('another terminal is selected', false),
+    ('no terminal is selected', false),
+    ('the server offers its terminal no more', false),
+    ('the server offers its terminal no more', true),
+  ]) {
+    test('a chat ${picked ? 'moved to' : 'saved with'} a coding agent leaves '
+        'it for the default once $how', () async {
       const agent = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
       final offered = [
         for (final id in ['t1', 't2'])
@@ -430,24 +473,35 @@ void main() {
             baseUrl: Uri.parse('https://owui.example/$id'),
           ),
       ];
+      final terminals = StateProvider((ref) => offered);
       final app = await signedIn(
         overrides: [
-          terminalAvailableServersProvider.overrideWith((ref) async => offered),
-          terminalServiceProvider.overrideWithValue(null),
+          terminalAvailableServersProvider.overrideWith(
+            (ref) async => ref.watch(terminals),
+          ),
+          terminalServiceProvider.overrideWithValue(_NoTerminals()),
         ],
       );
       app.list.complete(listed);
       await pumpEventQueue();
       app.container.read(selectedTerminalIdProvider.notifier).set('t1');
+      if (picked) open(app.container, _chat(null));
+      app.container.read(isManualModelSelectionProvider.notifier).set(picked);
       app.container
           .read(selectedModelProvider.notifier)
           .set(agent, allowHidden: true);
-      open(app.container, _chat(agent.id));
+      if (!picked) open(app.container, _chat(agent.id));
       app.container.listen(terminalAgentSelectionGuardProvider, (_, _) {});
       await pumpEventQueue();
       check(selected(app.container)).equals(agent.id);
 
-      app.container.read(selectedTerminalIdProvider.notifier).set(terminal);
+      if (how.startsWith('the server')) {
+        app.container.read(terminals.notifier).state = [offered.last];
+      } else {
+        app.container
+            .read(selectedTerminalIdProvider.notifier)
+            .set(how.startsWith('no') ? null : 't2');
+      }
       await pumpEventQueue();
       check(selected(app.container)).equals(_accountDefault.id);
       app.models.show([...listed]);

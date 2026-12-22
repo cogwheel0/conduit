@@ -1,13 +1,11 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show NoModel, chatModelNow, chatTurnModel;
-import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
-    show chatBackendNotReady;
+    show chatOwnsSelection, chatTurnModel;
 import 'package:conduit_core/models/model.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -101,8 +99,13 @@ List<Override> chatSessionScopedVoiceCallEligibilityOverrides() => <Override>[
   voiceCallEligibilityProvider.overrideWith(_voiceCallEligibility),
 ];
 
-VoiceCallEligibility _voiceCallEligibility(Ref ref) {
-  final model = ref.watch(selectedModelProvider);
+VoiceCallEligibility _voiceCallEligibility(Ref ref) =>
+    _eligibilityOf(ref.watch, ref.watch(selectedModelProvider));
+
+VoiceCallEligibility _eligibilityOf(
+  T Function<T>(ProviderListenable<T> provider) watch,
+  Model? model,
+) {
   if (model == null) {
     return const VoiceCallEligibility.blocked(
       reason: VoiceCallEligibilityReason.modelRequired,
@@ -111,12 +114,12 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(reviewerModeProvider)) {
+  if (watch(reviewerModeProvider)) {
     return VoiceCallEligibility.eligible(model);
   }
 
   if (isHermesModel(model)) {
-    if (ref.watch(hermesSecretsLoadingProvider)) {
+    if (watch(hermesSecretsLoadingProvider)) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendInitializing,
         model: model,
@@ -124,7 +127,7 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
         errorMessage: 'Hermes is still loading. Try again in a moment.',
       );
     }
-    if (ref.watch(hermesConfigProvider).isUsable) {
+    if (watch(hermesConfigProvider).isUsable) {
       return VoiceCallEligibility.eligible(model);
     }
     return VoiceCallEligibility.blocked(
@@ -138,8 +141,8 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
   if (isLocallyMintedDirectModel(model)) {
     // The registry mutates in place. Discovery is its reactive invalidation
     // signal when a profile is replaced, disabled, or removed.
-    ref.watch(directModelDiscoveryProvider);
-    final binding = ref.watch(directModelRegistryProvider).resolve(model);
+    watch(directModelDiscoveryProvider);
+    final binding = watch(directModelRegistryProvider).resolve(model);
     if (binding == null) {
       return VoiceCallEligibility.blocked(
         reason: VoiceCallEligibilityReason.backendUnavailable,
@@ -165,7 +168,7 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
     );
   }
 
-  if (ref.watch(authNavigationStateProvider) ==
+  if (watch(authNavigationStateProvider) ==
       AuthNavigationState.authenticated) {
     return VoiceCallEligibility.eligible(model);
   }
@@ -183,8 +186,8 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
 /// default-model selection has finished hydrating.
 ///
 /// A call in the open chat waits for that chat's own model, and is not
-/// admitted where the chat may not send. One for a [newChat] then takes the
-/// default.
+/// admitted where the chat may not send. One for a [newChat] takes the default
+/// where the selection is the open chat's.
 Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Ref ref, {
   bool newChat = false,
@@ -198,18 +201,22 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     requested: cancellationRequested,
   );
   final chat = ref.read(activeConversationProvider);
-  if (!newChat || chatModelNow(ref.read, chat) is NoModel) {
+  final takesDefault = newChat && chat != null && chatOwnsSelection(ref.read);
+  if (!newChat || takesDefault) {
+    Future<T> bounded<T>(Future<T> wait) =>
+        cancellation.wait(wait.timeout(readinessTimeout));
     try {
-      final asked = newChat
-          ? ref.read(defaultModelProvider.future)
-          : chatTurnModel(ref, chat);
-      final model = asked is Future<Model?>
-          ? await cancellation.wait(asked.timeout(readinessTimeout))
-          : asked;
-      if (newChat && model != null) {
-        final refused = chatBackendNotReady(ref, model) != null;
-        if (!refused) return VoiceCallEligibility.eligible(model);
+      if (takesDefault) {
+        final model = await bounded(ref.read(defaultModelProvider.future));
+        if (model != null && isHermesModel(model)) {
+          await bounded(
+            ref.read(hermesConfigProvider.notifier).waitForSecretsHydration(),
+          );
+        }
+        return _eligibilityOf(ref.read, model);
       }
+      final asked = chatTurnModel(ref, chat);
+      if (asked is Future<Model?>) await bounded(asked);
     } on VoiceCallEligibilityResolutionCancelled {
       rethrow;
     } catch (_) {

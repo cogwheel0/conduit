@@ -105,7 +105,7 @@ class IsManualModelSelection extends _$IsManualModelSelection {
   void set(bool value) {
     final chat = value ? ref.read(activeConversationProvider) : null;
     _chat = chat == null ? null : captureChatMutationOwner(ref, chat);
-    _model = null;
+    _model = value ? ref.read(selectedModelProvider) : null;
     state = value;
   }
 
@@ -116,7 +116,7 @@ class IsManualModelSelection extends _$IsManualModelSelection {
     final here = madeIn == null
         ? chat == null
         : chat != null && chatMutationTokenStillActive(ref, madeIn);
-    return state && here ? _model ?? ref.read(selectedModelProvider) : null;
+    return state && here ? _model : null;
   }
 }
 

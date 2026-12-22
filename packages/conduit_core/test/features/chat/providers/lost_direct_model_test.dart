@@ -406,6 +406,68 @@ void main() {
     },
   );
 
+  test('a Direct model picked by hand is sent as its connection last '
+      'described it', () async {
+    final app = await start(signedIn: false);
+    app.discovery.list([mint(app, 'cloud'), mint(app, 'local')]);
+    await pumpEventQueue();
+    pick(app, mint(app, 'local'));
+    final seeing = app.registry.replaceProfileModels(_profile('local'), [
+      DirectRemoteModel(id: 'sample', isMultimodal: true),
+    ]).single;
+    app.discovery.list([mint(app, 'cloud'), seeing]);
+    await pumpEventQueue();
+    await prepareChatTurnBackend(app.container);
+    check(selected(app)).identicalTo(seeing);
+  });
+
+  // An account's chat may be on a server's model named like a Direct one, or
+  // on a Direct one that answered there.
+  for (final (:direct, :fallback, :taken) in [
+    (direct: false, fallback: 'server', taken: true),
+    (direct: false, fallback: 'local', taken: false),
+    (direct: true, fallback: 'server', taken: false),
+    (direct: true, fallback: 'local', taken: true),
+  ]) {
+    test('an account\'s chat on a gone ${direct ? 'Direct' : 'server'} model '
+        'with a Direct id, default on $fallback: '
+        '${taken ? 'it takes its place' : 'nothing is sent'}', () async {
+      final app = await start(signedIn: true);
+      final other = app.registry.replaceProfileModels(_profile('local'), [
+        DirectRemoteModel(id: 'other'),
+      ]).single;
+      app.discovery.list([other]);
+      await pumpEventQueue();
+      final standIn = fallback == 'server' ? _accountDefault : other;
+      (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+        standIn.id,
+      );
+      await pumpEventQueue();
+      open(
+        app,
+        withChatStorageProvenance(
+          _chat(localId).copyWith(
+            messages: [
+              ChatMessage(
+                id: 'a',
+                role: 'assistant',
+                content: 'Yes',
+                timestamp: DateTime.utc(2026),
+                model: localId,
+                metadata: {if (direct) 'transport': kDirectTransport},
+              ),
+            ],
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+      await pumpEventQueue();
+      if (!taken) return await refused(app);
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)?.id).equals(standIn.id);
+    });
+  }
+
   test('a chat whose Hermes gateway takes its model away goes to another of '
       'the gateway\'s', () async {
     final kept = hermesDesktopModel(modelId: 'a', name: 'A', provider: 'p');
@@ -718,6 +780,42 @@ void main() {
     check(elsewhere.canStart).isTrue();
     check(elsewhere.model).identicalTo(cloud);
     check(selected(app)).isNull();
+  });
+
+  test('a call for a new chat takes the default though the open chat has its '
+      'own model, and is refused where that has no calls', () async {
+    final libre = libreChatCatalog(
+      startupConfig: const {},
+      endpoints: const {
+        'Sample': {'order': 0},
+      },
+      models: const {
+        'Sample': ['kept'],
+      },
+    ).single;
+    final fallback = StateProvider<Model?>((ref) => null);
+    final app = await start(
+      signedIn: false,
+      overrides: [
+        defaultModelProvider.overrideWith((ref) async => ref.watch(fallback)),
+      ],
+    );
+    final cloud = mint(app, 'cloud');
+    final local = mint(app, 'local');
+    app.discovery.list([cloud, local]);
+    app.container.read(fallback.notifier).state = cloud;
+    await pumpEventQueue();
+    open(app, _chat(localId));
+    await pumpEventQueue();
+    check(selected(app)).identicalTo(local);
+    final admission = Provider(
+      (ref) => () => resolveVoiceCallEligibility(ref, newChat: true),
+    );
+    check((await app.container.read(admission)()).model).identicalTo(cloud);
+
+    app.container.read(fallback.notifier).state = libre;
+    check((await app.container.read(admission)()).reason)
+        .equals(VoiceCallEligibilityReason.backendUnsupported);
   });
 
   test(

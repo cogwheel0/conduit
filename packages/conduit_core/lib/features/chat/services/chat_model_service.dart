@@ -1,4 +1,6 @@
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -26,9 +28,17 @@ extension type const ModelService._(String _name) {
       };
 
   /// The service of the model [chat] was saved with as [id], for one no
-  /// longer listed.
+  /// longer listed. A server may name a model of its own like a Direct one:
+  /// in an account's chat, only an answer that came over a Direct connection
+  /// says that it is one.
   factory ModelService.saved(String id, Conversation? chat) {
-    if (DirectModelId.decode(id) case final direct?) {
+    final direct = DirectModelId.decode(id);
+    if (direct != null &&
+        (chatStorageKindOf(chat) != ChatStorageKind.openWebUi ||
+            chat!.messages.any(
+              (m) =>
+                  m.model == id && m.metadata?['transport'] == kDirectTransport,
+            ))) {
       return ModelService._('direct:${direct.profileId}');
     }
     if (id.startsWith(kHermesModelIdPrefix) ||

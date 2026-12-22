@@ -1042,7 +1042,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.turnsEdit,
       (r) async => _requireTurns().edit(
-        r.copyWith(model: r.model ?? await _models?.modelFor(r.chatId)),
+        // The app's open chat has its own model, which the turns service reads.
+        r.model != null || _requireTurns().runsInAppChat(r.chatId)
+            ? r
+            : r.copyWith(model: await _models?.modelFor(r.chatId)),
       ),
     );
     _on(ConduitMethodSpecs.turnsRate, (r) async {
@@ -1794,21 +1797,7 @@ class RpcSession {
 
     // calls.*: voice calls, run here; the window listens and plays.
     _on(ConduitMethodSpecs.callsGet, (_) async => _need(_calls).get());
-    // As a turn that names no model: its own chat's, but for the app's open
-    // chat, whose model the turns service reads.
-    _on(ConduitMethodSpecs.callsStart, (p) async {
-      final calls = _need(_calls);
-      return calls.start(
-        p.model != null || (_turns?.runsInAppChat(p.chatId) ?? false)
-            ? p
-            : p.copyWith(
-                model: await _models?.modelFor(
-                  p.chatId,
-                  temporary: p.temporary,
-                ),
-              ),
-      );
-    });
+    _on(ConduitMethodSpecs.callsStart, (p) => _need(_calls).start(p));
     _on(ConduitMethodSpecs.callsEnd, (_) => _need(_calls).end());
     _on(ConduitMethodSpecs.callsPause, (_) => _need(_calls).pause());
     _on(ConduitMethodSpecs.callsResume, (_) => _need(_calls).resume());

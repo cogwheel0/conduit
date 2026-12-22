@@ -7,7 +7,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         agentTerminalGone,
         captureOpenWebUiReasoningPickTargetFor,
-        chatOwnsSelection,
         modelControlChoicesProvider,
         modelControlStates,
         resolveTerminalAgentModel,
@@ -16,7 +15,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
-import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
     show DirectConnectionProfile, kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -61,7 +59,6 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'settled.dart';
 
-part 'models_service_current.dart';
 part 'models_service_summary.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
@@ -77,6 +74,34 @@ const _listSettingsWait = Duration(milliseconds: 1500);
 /// The section the picker's layout files coding agents under; the window
 /// draws them from [ModelList.agents] under its own heading.
 const _agentsSection = (label: '\u0000agents', order: 1 << 20);
+
+/// The model a turn that names none runs with: the account's selection, or
+/// else its default.
+///
+/// The default is the one the server's user settings name, or the one last
+/// used on this device. Resolving it also selects it, as the mobile chat
+/// screen does when it opens. Nothing in the daemon resolved it before, so a
+/// fresh sign-in reported no selection, and the first turn ran on whichever
+/// model the server happened to list first.
+Future<core.Model?> currentModel(ProviderContainer container) async {
+  final selected = container.read(selectedModelProvider);
+  if (selected != null) return selected;
+  core.Model? resolved;
+  try {
+    resolved = await readSettled(
+      container,
+      defaultModelProvider.future,
+    ).timeout(_defaultModelWait);
+  } on Object catch (error) {
+    DebugLogger.warning(
+      'default-model-unresolved',
+      scope: 'daemon/models',
+      data: <String, Object?>{'error': '$error'},
+    );
+    return null;
+  }
+  return container.read(selectedModelProvider) ?? resolved;
+}
 
 /// What [ModelsService._resolve] decides a chat's model from, read with no
 /// wait between: the chat's pick record, the account's selection, the
@@ -98,9 +123,6 @@ typedef _ModelInputs = ({
 typedef _Resolved = ({
   core.Model? shown,
   String? runs,
-
-  /// The chat's model, where it is gone and nothing may take its place.
-  String? refused,
   _Pick? record,
   List<core.Model> listed,
   Conversation? conversation,
@@ -920,12 +942,12 @@ final class ModelsService {
       (temporary && chatId == null) || model.isHidden
           ? () {}
           : () {
+              _container.read(selectedModelProvider.notifier).set(model);
               // Chosen by hand, as mobile's picker marks it: the default
               // restored when the account changes leaves it alone.
               _container
                   .read(isManualModelSelectionProvider.notifier)
                   .set(true);
-              _container.read(selectedModelProvider.notifier).set(model);
             },
       account,
       _slotOf(chatId, temporary: temporary),
@@ -976,15 +998,7 @@ final class ModelsService {
   /// chat: with no regular model left, the turn is refused.
   Future<String> modelFor(String? chatId, {bool temporary = false}) async {
     final account = AccountScope.capture(_container);
-    final (:runs, :refused, shown: _, record: _, listed: _, conversation: _) =
-        await _resolve(chatId, account, temporary: temporary);
-    if (refused != null) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'model': refused},
-        debugMessage: 'that model is not available',
-      );
-    }
+    final runs = (await _resolve(chatId, account, temporary: temporary)).runs;
     if (runs == null) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -1007,8 +1021,6 @@ final class ModelsService {
   /// * else, for a turn, the coding agent the chat was saved with (the list
   ///   offers it as Switch instead);
   /// * else the model the chat was saved with ([modelSavedWithChat]);
-  /// * where that is gone, only a model of the same service takes its place
-  ///   ([ModelService]): otherwise none is shown, and a turn is refused;
   /// * else the account's selection, while the server still offers it and
   ///   it is not another chat's coding agent; else the account's default,
   ///   else the first model ([_regularDefault]).
@@ -1079,7 +1091,6 @@ final class ModelsService {
             return (
               shown: hermes,
               runs: hermes?.id,
-              refused: null,
               record: read.pick,
               listed: models,
               conversation: null,
@@ -1094,23 +1105,12 @@ final class ModelsService {
             : null;
         final saved = holds
             ? null
-            : await _savedModel(savedId, read.chat, account, waitForLibreChat);
-        // Gone: what takes its place keeps to its service.
-        final ModelService? kept = holds || pickOffered || chatId == null
-            ? null
-            : pick != null
-            ? ModelService.of(pick)
-            : saved == null && savedAgent == null && (savedId ?? '').isNotEmpty
-            ? ModelService.saved(savedId!, read.chat)
-            : null;
-        bool standsIn(core.Model? model) =>
-            kept == null || model == null || ModelService.of(model) == kept;
+            : await _savedModel(savedId, account, waitForLibreChat);
         // The account's selection, else its default: with none selected the
         // list shows none, while a turn still runs on the default.
         core.Model? shownFallback;
         core.Model? runFallback;
-        final own = standsIn(saved) ? saved : null;
-        if (!holds && own == null) {
+        if (!holds && saved == null) {
           final selection = read.selected ?? await currentModel(_container);
           if (selection != null &&
               !isTerminalAgentModel(selection) &&
@@ -1128,21 +1128,12 @@ final class ModelsService {
         }
         account.require('the model in use is read');
         if (_sameInputs(read, inputs())) {
-          final refused =
-              !holds && own == null && savedAgent == null && !standsIn(runFallback);
-          final shown = refused
-              ? null
-              : holds
-              ? pick
-              : own ?? shownFallback;
+          final shown = holds ? pick : saved ?? shownFallback;
           return (
             shown: shown,
             runs: pickOffered
                 ? pick.id
-                : refused
-                ? null
-                : savedAgent ?? (own ?? runFallback)?.id,
-            refused: refused ? pick?.id ?? savedId : null,
+                : savedAgent ?? (saved ?? runFallback)?.id,
             record: read.pick,
             listed: models,
             conversation: read.chat ?? conversation,
@@ -1169,6 +1160,15 @@ final class ModelsService {
       return null;
     }
   }
+
+  static bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
+      identical(a.pick, b.pick) &&
+      identical(a.selected, b.selected) &&
+      identical(a.listed, b.listed) &&
+      identical(a.chat, b.chat) &&
+      a.defaultId == b.defaultId &&
+      a.terminal == b.terminal &&
+      identical(a.terminals, b.terminals);
 
   /// A terminal offers its own agents. A server can still offer a model
   /// it hides from the picker.
@@ -1197,7 +1197,6 @@ final class ModelsService {
   /// A saved coding agent is offered as Switch instead.
   Future<core.Model?> _savedModel(
     String? id,
-    Conversation? chat,
     AccountScope account,
     bool waitForLibreChat,
   ) async {
@@ -1206,7 +1205,6 @@ final class ModelsService {
       return await modelSavedWithChat(
         _container.read,
         id,
-        chat: chat,
         waitForLibreChat: waitForLibreChat,
         isCurrent: () => account.isCurrent,
       );

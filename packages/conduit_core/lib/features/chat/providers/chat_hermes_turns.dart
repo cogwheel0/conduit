@@ -705,42 +705,25 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(dynamic ref) {
   return target == null || target.id == config.connectionId ? null : target;
 }
 
-/// Whether a send on [model] will be offered a switch of connection
+/// Whether a send in [chat] on a Hermes model, whether or not this connection
+/// offers it, will be offered a switch of connection
 /// ([_offerHermesConnectionSwitchForMixedChat]): it answers on the one the
 /// offer ends on, not on the active one.
-bool _hermesConnectionSwitchOffered(dynamic ref, Model? model) {
-  if (model == null || !isHermesModel(model)) return false;
+bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
+  final ChatModelRead read = ref.read;
+  final savedId = _savedModelId(chat);
+  final model =
+      _knownIn(read, chat) ??
+      (savedId.isEmpty ? read(selectedModelProvider) : null);
+  final onHermes = model == null
+      ? ModelService.saved(savedId, chat).isHermes
+      : isHermesModel(model);
+  if (!onHermes) return false;
   try {
     return _hermesConnectionOwningMixedChatSession(ref) != null;
   } catch (_) {
     return false;
   }
-}
-
-/// [prepareChatTurnBackend], once the chat's model is known.
-Future<void>? _prepareAnsweringBackend(dynamic ref) {
-  if (!_hermesConnectionSwitchOffered(
-    ref,
-    ref.read(selectedModelProvider) as Model?,
-  )) {
-    return _requireAnsweringBackendReady(ref);
-  }
-  return () async {
-    final chat = captureChatMutationOwner(
-      ref,
-      ref.read(activeConversationProvider) as Conversation?,
-    );
-    await _offerHermesConnectionSwitchForMixedChat(ref);
-    // The user may have opened another chat while the prompt or the switch
-    // ran; this turn belongs to the chat it was asked for.
-    if (!chatMutationTokenStillActive(ref, chat)) {
-      throw ChatSendNotSent(
-        'The conversation changed while preparing the message.',
-      );
-    }
-    final ready = _requireAnsweringBackendReady(ref);
-    if (ready != null) await ready;
-  }();
 }
 
 Future<void>? _requireAnsweringBackendReady(dynamic ref) {

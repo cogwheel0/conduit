@@ -1716,26 +1716,35 @@ void main() {
         ).toJson(),
       );
 
-      final accepted = SendTurnAccepted.fromJson(
-        (await client.sendRequest(
-          ConduitMethods.turnsSend,
-          const SendTurn(
-            chatId: 'chat-glaze',
-            text: 'And then?',
-            openChat: true,
-          ).toJson(),
-        ) as Map).cast<String, dynamic>(),
+      Future<void> run(String method, Map<String, dynamic> turn) async {
+        final accepted = await client.sendRequest(method, turn) as Map;
+        await hears(
+          (e) =>
+              e.event == ConduitEvents.turnFinished &&
+              e.payload['messageId'] == accepted['assistantMessageId'],
+        );
+        await appIdle(chatId);
+      }
+
+      await run(
+        ConduitMethods.turnsSend,
+        SendTurn(chatId: chatId, text: 'And then?', openChat: true).toJson(),
       );
-      await hears(
-        (e) =>
-            e.event == ConduitEvents.turnFinished &&
-            e.payload['messageId'] == accepted.assistantMessageId,
-      );
-      await appIdle(chatId);
 
       expect(owui.chats.completions.last['model'], 'kiln-model');
       expect(app.read(selectedModelProvider)?.id, 'kiln-model');
       expect(app.read(isManualModelSelectionProvider), isFalse);
+
+      // An edit there takes the app composer's pick too.
+      app.read(isManualModelSelectionProvider.notifier).set(true);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+      await run(
+        ConduitMethods.turnsEdit,
+        EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
+      );
+      expect(owui.chats.completions.last['model'], 'harbor-model');
     });
 
     test('a Regenerate in the app\'s open chat runs on, and is checked '

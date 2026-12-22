@@ -63,7 +63,14 @@ extension OpenChatSend on TurnsService {
   /// The model [chat], the app's open one, sends with ([chatTurnModel]).
   Future<Model?> _appChatModel(Conversation chat) async {
     try {
-      return await chatTurnModel(_container, chat);
+      try {
+        return await chatTurnModel(_container, chat);
+      } on ChatBackendNotReadyException {
+        // The Hermes connection the chat's session is on may still offer it:
+        // the switch to it is offered before the turn is refused.
+        await prepareChatTurnBackend(_container);
+        return _container.read<Model?>(selectedModelProvider);
+      }
     } on ChatBackendNotReadyException catch (error) {
       final gone = error.reason == ChatBackendNotReady.modelUnavailable;
       throw RpcError(

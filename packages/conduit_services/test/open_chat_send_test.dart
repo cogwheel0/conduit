@@ -206,7 +206,10 @@ void main() {
 
   /// A stored chat with one question and its answer, which the app opens
   /// and a window shows.
-  Future<String> glazeChatOpenInApp({List<String>? savedModels}) async {
+  Future<String> glazeChatOpenInApp({
+    List<String>? savedModels,
+    bool answeredDirect = false,
+  }) async {
     const chatId = 'chat-glaze';
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
     if (savedModels != null) {
@@ -231,7 +234,9 @@ void main() {
           'childrenIds': <String>[],
           'role': 'assistant',
           'content': 'A day.',
-          'model': 'harbor-model',
+          'model': answeredDirect ? savedModels!.first : 'harbor-model',
+          if (answeredDirect)
+            'metadata': <String, dynamic>{'transport': 'direct'},
           'done': true,
           'timestamp': 1764000001,
         },
@@ -333,6 +338,7 @@ void main() {
       'server is asked', () async {
     final chatId = await glazeChatOpenInApp(
       savedModels: [DirectModelId.encode('gone', 'sample')],
+      answeredDirect: true,
     );
     final asked = owui.chats.completions.length;
 

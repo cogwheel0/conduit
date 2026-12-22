@@ -20,6 +20,14 @@ Future<void> _sendMessageInternal(
   PreparedHermesTurn? preparedTurn,
 ]) async {
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
+  // Before anything below is captured: switching connections replaces the
+  // Hermes runtime and the selected model. Thrown refusals keep the
+  // composer's text, as for any send that did not go.
+  if (!backendPrepared &&
+      _hermesConnectionSwitchOffered(ref, ref.read(activeConversationProvider))) {
+    await prepareChatTurnBackend(ref);
+    _refuseFilesHeldForAnotherModel(ref, filesModelId);
+  }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   final turnModel = chatTurnModel(ref, libreChatActive);
   final libreChatSelected = turnModel is Future<Model?>
@@ -45,17 +53,6 @@ Future<void> _sendMessageInternal(
   }
   if (isLibreChatConversation(libreChatActive)) {
     throw StateError('A LibreChat chat continues only with a LibreChat model.');
-  }
-  // Before anything below is captured: switching connections replaces the
-  // Hermes runtime and the selected model. Thrown refusals keep the
-  // composer's text, as for any send that did not go.
-  if (!backendPrepared &&
-      _hermesConnectionSwitchOffered(
-        ref,
-        ref.read(selectedModelProvider) as Model?,
-      )) {
-    await prepareChatTurnBackend(ref);
-    _refuseFilesHeldForAnotherModel(ref, filesModelId);
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;
