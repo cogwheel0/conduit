@@ -50,3 +50,13 @@ Future<T> sendInOpenWebUiSession<T>(
     }
   }
 }
+
+/// Waits, as a request would, for the client that a reload of the server's
+/// configuration brings back. The account's database is gone for that moment
+/// too, so a change started then waits before it reads either. Returns at
+/// once when there is a client, or none is on its way.
+Future<void> untilOpenWebUiClientBack(dynamic ref, Object session) async {
+  final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
+  if (ref.read(apiServiceProvider) != null || !server.isLoading) return;
+  await sendInOpenWebUiSession(ref, session, (_) async {});
+}

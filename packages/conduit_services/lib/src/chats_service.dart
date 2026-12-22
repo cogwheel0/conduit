@@ -1404,8 +1404,7 @@ final class ChatsService {
       await renameLibreChatConversation(_container, id, trimmed);
       return _refresh();
     }
-    // Refused while signed out, as the other Open WebUI writes here are.
-    _api;
+    _refuseSignedOut();
     final bool current;
     try {
       // In the chat's lock, so a save of the chat under way cannot put back
@@ -1548,11 +1547,11 @@ final class ChatsService {
     for (final id in request.chatIds) {
       refuseOtherAccountsChat(_container, id);
     }
+    final account = AccountScope.capture(_container);
     final lookups = <Future<String>?>[
       for (final id in request.chatIds) _moved(id),
     ];
     if (lookups.any((lookup) => lookup != null)) {
-      final account = AccountScope.capture(_container);
       final ids = await Future.wait(<Future<String>>[
         for (var i = 0; i < lookups.length; i++)
           lookups[i] ?? Future<String>.value(request.chatIds[i]),
@@ -1562,6 +1561,7 @@ final class ChatsService {
     }
     final failed = <String>[];
     for (final id in request.chatIds.toSet()) {
+      account.require('the next chat was changed');
       try {
         switch (request.action) {
           case BulkChatAction.archive:
@@ -2919,8 +2919,7 @@ final class ChatsService {
   }
 
   Future<void> _moveToFolder(String id, String? folderId) async {
-    // Refused while signed out, as the other Open WebUI writes here are.
-    _api;
+    _refuseSignedOut();
     try {
       await moveOpenWebUiConversation(_container, id, folderId);
     } on OpenWebUiAccountChangedException {
@@ -3171,6 +3170,13 @@ final class ChatsService {
       canPublish: state?.canPublish ?? false,
       audienceOffered: state?.audienceOffered ?? false,
     );
+  }
+
+  /// Refuses as [_api] does while signed out. While the server's
+  /// configuration is read again there is no client either: the core waits
+  /// for that one.
+  void _refuseSignedOut() {
+    if (!_container.read(activeServerProvider).isLoading) _api;
   }
 
   ApiService get _api {

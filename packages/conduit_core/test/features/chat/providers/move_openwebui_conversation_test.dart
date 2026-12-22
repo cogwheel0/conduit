@@ -61,7 +61,11 @@ void main() {
     configRead = Completer<ServerConfig?>()..complete(null);
     container = ProviderContainer(
       overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
+        openWebUiStorageOpenOverrides(database: db).first,
+        // Gone with the client, as while the configuration is read.
+        appDatabaseProvider.overrideWith(
+          (ref) => ref.watch(client) == null ? null : db,
+        ),
         directLocalDatabaseProvider.overrideWithValue(direct),
         isAuthenticatedProvider2.overrideWithValue(true),
         socketServiceProvider.overrideWithValue(null),
@@ -332,6 +336,46 @@ void main() {
     expect(await stored(), 'folder-sky');
   });
 
+  test('a chat this device did not hold is in its folder\'s listing once it '
+      'was moved', () async {
+    seed('folder-sea');
+    api.moved = () => seed('folder-sky');
+    final listing = folderConversationSummariesProvider('folder-sky');
+    container.listen(listing, (_, _) {});
+    expect(await container.read(listing.future), isEmpty);
+
+    await moveOpenWebUiConversation(container, id, 'folder-sky');
+
+    final listed = await container.read(listing.future);
+    expect(listed.map((chat) => chat.id), ['chat-kite']);
+  });
+
+  test('a move of a server chat named by its raw id leaves an on-device chat '
+      'with the same id where it is, listed and open', () async {
+    await direct
+        .into(direct.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'chat-kite',
+            title: 'On this device',
+            createdAt: 100,
+            updatedAt: 100,
+          ),
+        );
+    container.listen(conversationsProvider, (_, _) {});
+    final listed = await container.read(conversationsProvider.future);
+    expect(listed.single.title, 'On this device');
+    container.read(activeConversationProvider.notifier).set(listed.single);
+
+    await moveOpenWebUiConversation(container, 'chat-kite', 'folder-sky');
+
+    expect(
+      container.read(conversationsProvider).requireValue.single.folderId,
+      isNull,
+    );
+    expect(container.read(activeConversationProvider)?.folderId, isNull);
+  });
+
   test('a refused move leaves the folder known', () async {
     await store('folder-sea');
     api.refused = StateError('refused');
@@ -390,6 +434,29 @@ void main() {
       await changing;
 
       expect(rebuilt.sent, [startsWith(label)]);
+    });
+
+    test('a $label started while a route change reads the configuration goes '
+        'through the client it brings, and is stored', () async {
+      await store('folder-sea');
+      final rebuilt = _FolderApi(server);
+      addTearDown(rebuilt.dispose);
+      configRead = Completer<ServerConfig?>();
+      container.invalidate(activeServerProvider);
+      container.read(client.notifier).put(null);
+
+      final changing = change();
+      await pumpEventQueue();
+      container.read(client.notifier).put(rebuilt);
+      configRead.complete(null);
+      await changing;
+
+      expect(rebuilt.sent, [startsWith(label)]);
+      final row = (await db.chatsDao.getChat('chat-kite'))!;
+      expect(
+        label == 'move' ? row.folderId == 'folder-sky' : row.pinned,
+        isTrue,
+      );
     });
 
     test('a $label that waited for the chat while the session changed is not '

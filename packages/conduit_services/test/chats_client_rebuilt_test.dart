@@ -7,9 +7,11 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -30,6 +32,12 @@ void main() {
   late ChatsService chats;
   late void Function() rebuild;
 
+  // Holds a read of the account's configuration.
+  late Completer<ServerConfig?> configRead;
+
+  /// As a route change does until the configuration is read.
+  late void Function() loseClient;
+
   /// The chats the windows were told of by id.
   late List<Object?> told;
 
@@ -42,7 +50,8 @@ void main() {
     rebuilt = NotingOwuiApi();
     addTearDown(rebuilt.dispose);
     session = Object();
-    var client = asked;
+    NotingOwuiApi? client = asked;
+    configRead = Completer<ServerConfig?>()..complete(null);
     container = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
@@ -55,10 +64,18 @@ void main() {
         ),
         appDatabaseProvider.overrideWithValue(db),
         apiServiceProvider.overrideWith((ref) => client),
+        activeServerProvider.overrideWith((ref) => configRead.future),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
       ],
     );
     addTearDown(container.dispose);
+    loseClient = () {
+      client = null;
+      configRead = Completer<ServerConfig?>();
+      container
+        ..invalidate(apiServiceProvider)
+        ..invalidate(activeServerProvider);
+    };
     rebuild = () {
       client = rebuilt;
       container.invalidate(apiServiceProvider);
@@ -140,5 +157,58 @@ void main() {
     expect(afterChange, isEmpty);
     // Some changed too late to matter.
     expect(engine.pulled, isNotEmpty);
+  });
+
+  for (final (name, change) in <(String, Future<void> Function())>[
+    ('rename', () => chats.rename('srv-chat', 'Seed swap')),
+    (
+      'move',
+      () => chats.move(
+        const MoveChat(chatId: 'srv-chat', folderId: 'folder-seeds'),
+      ),
+    ),
+  ]) {
+    test('a $name started while a route change reads the configuration goes '
+        'through the client it brings', () async {
+      loseClient();
+
+      final changing = change();
+      await pumpEventQueue();
+      rebuild();
+      configRead.complete(null);
+      await changing;
+
+      expect(asked.toggles, isEmpty);
+      expect(rebuilt.toggles, ['$name srv-chat']);
+    });
+  }
+
+  test('a batch moves nothing more once the account changed', () async {
+    final busy = Completer<void>();
+    final save = container
+        .read(chatLocksProvider)
+        .runExclusive('chat-a', () => busy.future);
+
+    final refused = expectLater(
+      chats.bulk(
+        const BulkChats(
+          chatIds: ['chat-a', 'chat-b'],
+          action: BulkChatAction.move,
+          folderId: 'folder-seeds',
+        ),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args, 'args', {'reason': 'account'}),
+      ),
+    );
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    busy.complete();
+    await save;
+    await refused;
+
+    expect(asked.toggles, isEmpty);
   });
 }

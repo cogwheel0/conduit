@@ -325,22 +325,22 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _latestShareLinks[chatId] = (at: readAt, link: link);
   }
 
-  final _movedHere = <String, ({int at, String? folderId})>{};
+  final _foldersSetHere = <String, ({int at, String? folderId})>{};
 
-  /// This device moved chat [chatId] to [folderId] on the server: a copy read
-  /// before says nothing of the chat's folder. Called in the chat's lock,
-  /// once the server took the move.
-  void noteMovedHere(String chatId, String? folderId) =>
-      _movedHere[chatId] = (at: ++_observationClock, folderId: folderId);
+  /// This device put chat [chatId] in [folderId] on the server, by moving it
+  /// or by deleting its folder (null): a copy read before says nothing of
+  /// the chat's folder. Called in the chat's lock, once the server took it.
+  void noteFolderSetHere(String chatId, String? folderId) =>
+      _foldersSetHere[chatId] = (at: ++_observationClock, folderId: folderId);
 
   /// [server], read at [readAt], in the folder to store: its own, or, when it
-  /// was read before the chat was moved here or does not say when, the one
+  /// was read before this device last set it or does not say when, the one
   /// stored.
   Future<ChatRows> _inFolderKept(ChatRows server, int? readAt) async {
-    final move = _movedHere[server.chat.id];
-    if (move == null || (readAt != null && readAt >= move.at)) return server;
+    final set = _foldersSetHere[server.chat.id];
+    if (set == null || (readAt != null && readAt >= set.at)) return server;
     final stored = await getChat(server.chat.id);
-    return server.inFolder(stored == null ? move.folderId : stored.folderId);
+    return server.inFolder(stored == null ? set.folderId : stored.folderId);
   }
 
   int _titleClock = 0;
@@ -761,7 +761,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   ///
   /// [readAt] is what [beginServerRead] gave before [server] was asked for;
   /// without it, [shareId] is stored only for a chat whose link this device
-  /// has not changed, and the copy's folder only for one it has not moved.
+  /// has not changed, and the copy's folder only for one whose
+  /// folder it has not set.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
     int? readAt,

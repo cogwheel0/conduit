@@ -8,7 +8,6 @@ Future<void> moveOpenWebUiConversation(
   String conversationId,
   String? folderId,
 ) async {
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final sync = _readProvider(ref, syncEngineProvider.notifier);
   String? missing;
   await _changeOpenWebUiChat<void>(
@@ -16,7 +15,7 @@ Future<void> moveOpenWebUiConversation(
     conversationId,
     request: (api, rawId) => api.moveConversationToFolder(rawId, folderId),
     store: (db, rawId, _) async {
-      db.chatsDao.noteMovedHere(rawId, folderId);
+      db.chatsDao.noteFolderSetHere(rawId, folderId);
       final rows = await db.chatsDao.updateEnvelope(
         rawId,
         folderId: Value(folderId),
@@ -24,33 +23,30 @@ Future<void> moveOpenWebUiConversation(
       if (rows == 0) missing = rawId;
     },
     show: (chat, _) => chat.copyWith(folderId: folderId),
+    // One only the server holds, as its search finds, is fetched to be shown
+    // in the folder: no pull looks at it again for a move.
+    afterwards: () async {
+      final chatId = missing;
+      if (chatId == null) return;
+      try {
+        await sync.pullChatNow(chatId);
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'moved-chat-not-fetched',
+          scope: 'chat/providers',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    },
   );
-  // One only the server holds, as its search finds, is fetched to be shown in
-  // the folder: no pull looks at it again for a move.
-  final chatId = missing;
-  if (chatId == null ||
-      !identical(
-        session,
-        _readProvider(ref, openWebUiAuthSessionEpochProvider),
-      )) {
-    return;
-  }
-  try {
-    await sync.pullChatNow(chatId);
-  } catch (error, stackTrace) {
-    DebugLogger.error(
-      'moved-chat-not-fetched',
-      scope: 'chat/providers',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
 }
 
 /// Makes [request], a change of Open WebUI chat [conversationId] on its
 /// server, then stores its answer with [store] and shows it with [show], in
 /// the same turn of the chat's lock: what writes the chat next shows its own.
-/// A request that throws changes nothing here.
+/// A request that throws changes nothing here. The folders' listings are read
+/// again last, once [afterwards] has stored what else the change needs.
 ///
 /// The answer is stored whether the chat list holds the chat or not, as no
 /// pull reads the chat again for a change that leaves its date alone, and
@@ -67,13 +63,22 @@ Future<T> _changeOpenWebUiChat<T>(
   required Future<T> Function(ApiService api, String rawId) request,
   required Future<void> Function(AppDatabase db, String rawId, T answer) store,
   required Conversation Function(Conversation chat, T answer) show,
+  Future<void> Function()? afterwards,
 }) async {
   _requireNotLibreChat(conversationId);
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  if (_readProvider(ref, apiServiceProvider) == null) {
+    await untilOpenWebUiClientBack(ref, session);
+  }
   if (_readProvider(ref, apiServiceProvider) == null) {
     throw Exception('No API service available');
   }
   final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  // A chat of another store can have the same id.
+  final scopedId = ChatStorageIdentity(
+    rawId: rawId,
+    storage: ChatStorageKind.openWebUi,
+  ).scopedId;
   bool current() =>
       identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
   void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
@@ -118,12 +123,12 @@ Future<T> _changeOpenWebUiChat<T>(
     }
     if (!current()) return answer;
     _readProvider(ref, conversationsProvider.notifier).updateConversation(
-      conversationId,
+      scopedId,
       (conversation) => show(conversation, answer),
       alreadyStored: true,
     );
     final active = _readProvider(ref, activeConversationProvider);
-    if (_activeConversationMatchesSelection(active, conversationId)) {
+    if (_activeConversationMatchesSelection(active, scopedId)) {
       _readProvider(
         ref,
         activeConversationProvider.notifier,
@@ -144,7 +149,13 @@ Future<T> _changeOpenWebUiChat<T>(
   } finally {
     await lease?.release();
   }
-  if (current()) refreshConversationsCache(ref);
+  if (current()) await afterwards?.call();
+  if (!current()) return answer;
+  _readProvider(
+    ref,
+    conversationsProvider.notifier,
+  ).refreshFolderConversations();
+  refreshConversationsCache(ref);
   return answer;
 }
 

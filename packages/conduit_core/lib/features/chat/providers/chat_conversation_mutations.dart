@@ -224,10 +224,13 @@ Future<bool> renameOpenWebUiConversation(
   String title,
 ) async {
   final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  if (_readProvider(ref, apiServiceProvider) == null) {
+    await untilOpenWebUiClientBack(ref, session);
+  }
   if (_readProvider(ref, apiServiceProvider) == null) {
     throw StateError('No Open WebUI account is signed in.');
   }
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final database = _readProvider(ref, appDatabaseProvider);
   final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
   final ChatLocks chatLocks = _readProvider(ref, chatLocksProvider);
