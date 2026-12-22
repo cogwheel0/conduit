@@ -113,6 +113,11 @@ bool hasReservedDirectIdentity(Model model) =>
 bool isAppleFoundationModel(Model model) =>
     _trustedBindings[model]?.adapterKey == kApplePccAdapterKey;
 
+/// The connection [model] was minted for, whether or not it still offers it;
+/// null for any other model. Apple's two backends are connections here.
+DirectModelBinding? directBindingOf(Model? model) =>
+    model == null ? null : _trustedBindings[model];
+
 /// Removes locally minted runtime models before persisting or reconciling a
 /// server-owned model list. An id or metadata field that resembles Conduit's
 /// direct namespace is not provenance and must not hide a valid server model.
