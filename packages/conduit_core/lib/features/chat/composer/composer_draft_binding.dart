@@ -9,10 +9,6 @@ import 'composer_draft_context.dart';
 abstract interface class ComposerDraftInput {
   String snapshotDraft();
   bool restoreDraft(String snapshot);
-
-  /// Puts [snapshot] above what the input holds, keeping both. False, with
-  /// nothing changed, for a snapshot it cannot read.
-  bool restoreDraftAbove(String snapshot);
   void replacePlainText(String text);
   void addListener(void Function() listener);
   void removeListener(void Function() listener);
@@ -49,14 +45,11 @@ class ComposerDraftBinding {
   bool _loading = false;
   bool _loadFailed = false;
   bool _edited = false;
-  bool _failureShown = false;
 
-  /// Drafts whose stored text could not be read. Nothing is written over one
-  /// until it has been: what is typed meanwhile stays in [_memory].
-  final _unread = <ComposerDraftKey>{};
-
-  /// The [_version] a read before saving is under way for.
-  int? _readingBeforeSave;
+  /// Runs while a failure just reported is not said again: longer than its
+  /// notice stays, so typing on does not keep one over the input.
+  Timer? _failureSaid;
+  static const _failureQuiet = Duration(seconds: 30);
 
   /// The last prefill applied, while the input still holds it untouched, and
   /// which other new chats it may follow ([applyPrefill]).
@@ -112,12 +105,10 @@ class ComposerDraftBinding {
   bool _current(ComposerDraftContext context, int version) =>
       !_disposed && version == _version && context == _requested;
 
-  bool _restore(String snapshot, {bool above = false}) {
+  bool _restore(String snapshot) {
     _restoring = true;
     try {
-      final restored = above
-          ? _controller.restoreDraftAbove(snapshot)
-          : _controller.restoreDraft(snapshot);
+      final restored = _controller.restoreDraft(snapshot);
       _observed = _controller.snapshotDraft();
       return restored;
     } finally {
@@ -154,34 +145,27 @@ class ComposerDraftBinding {
     await Future<void>.value();
     if (!_current(next, version)) return;
     final previous = _context;
-    final nextKey = composerDraftKey(next);
-    final sameKey = previous != null && composerDraftKey(previous) == nextKey;
+    final sameKey =
+        previous != null &&
+        composerDraftKey(previous) == composerDraftKey(next);
     final ready = !_loading && !_loadFailed;
     final edited = _edited;
     final snapshot = _controller.snapshotDraft();
     final prefill = _prefill;
     if (!sameKey) _prefill = null;
     // Back on a draft a prefill left, the input shows that draft again.
-    _movedFrom.remove(nextKey);
+    _movedFrom.remove(composerDraftKey(next));
     if (previous != null) {
-      if (!_unread.contains(composerDraftKey(previous))) {
-        unawaited(_save());
-      } else if (edited) {
-        // Read below, or on the next visit; never both here and there.
-        _memory[composerDraftKey(previous)] = snapshot;
-      }
-      if (sameKey &&
-          !previous.temporary &&
-          next.temporary &&
-          !_unread.contains(nextKey)) {
+      unawaited(_save());
+      if (sameKey && !previous.temporary && next.temporary) {
         unawaited(_write(previous, ''));
       }
     }
     _context = next;
     _queued = null;
     _loading = false;
-    _loadFailed = !remapped && _unread.contains(nextKey);
-    _failureShown = false;
+    _loadFailed = false;
+    _failureSaid?.cancel();
     if (remapped &&
         previous != null &&
         previous.owner == next.owner &&
@@ -197,21 +181,16 @@ class ComposerDraftBinding {
             : await next.store!.read(next.scope, next.chatId);
         if (!_current(next, version)) return;
         _memory.remove(composerDraftKey(previous));
-        final unread = _unread.remove(composerDraftKey(previous));
         if (revision == _revision && !edited) {
           if (!_restore(saved ?? '')) {
             throw const FormatException('Invalid local draft');
           }
-          _memory[nextKey] = _observed;
+          _memory[composerDraftKey(next)] = _observed;
           _queued = saved ?? '';
-        } else if (unread) {
-          _unread.add(nextKey);
-          _loadFailed = true;
         }
       } catch (error) {
         _logFailure('draft-move-failed', error);
         if (_current(next, version)) {
-          _noteUnread(nextKey, error);
           _loadFailed = true;
           _report(next, loading: true);
         }
@@ -244,6 +223,7 @@ class ComposerDraftBinding {
       _prefill = prefill;
       _edited = true;
       final previousKey = composerDraftKey(previous);
+      final nextKey = composerDraftKey(next);
       _memory.remove(previousKey);
       // Drafts the prompt left earlier now wait for this one instead.
       _movedFrom.updateAll(
@@ -283,43 +263,32 @@ class ComposerDraftBinding {
       return;
     }
     _edited = false;
-    final unread = _unread.contains(nextKey);
-    _restore(unread ? _memory[nextKey] ?? '' : '');
-    _loadFailed = false;
+    _restore('');
     _loading = true;
     final revision = _revision;
-    final cached = reload || unread ? null : _memory[nextKey];
+    final cached = reload ? null : _memory[composerDraftKey(next)];
     try {
       final saved = cached ?? await next.store?.read(next.scope, next.chatId);
       if (!_current(next, version)) return;
-      _unread.remove(nextKey);
-      if (unread && _controller.snapshotDraft().isNotEmpty) {
-        if (saved != null) _restore(saved, above: true);
-        _edited = true;
-      } else if (revision == _revision) {
+      if (revision == _revision) {
         if (!_restore(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
         if (next.store != null || cached != null) {
-          _memory[nextKey] = _observed;
+          _memory[composerDraftKey(next)] = _observed;
         }
         _queued = cached == null ? saved ?? '' : null;
       }
     } catch (error) {
       _logFailure('draft-read-failed', error);
-      _noteUnread(nextKey, error);
-      if (_current(next, version)) {
+      if (_current(next, version) && revision == _revision) {
         _loadFailed = true;
-        if (_controller.snapshotDraft().isNotEmpty) _edited = true;
         _report(next, loading: true);
-        // The notice leaves by itself: the first edit that still cannot be
-        // saved says it again, with its Retry.
-        _failureShown = false;
       }
     } finally {
       if (_current(next, version)) {
         _loading = false;
-        if (!_loadFailed && (_edited || cached != null)) {
+        if (_edited || (cached != null && !_loadFailed)) {
           await _save();
         }
       }
@@ -335,59 +304,17 @@ class ComposerDraftBinding {
       return;
     }
     final snapshot = _controller.snapshotDraft();
-    if (_unread.contains(composerDraftKey(context)) &&
-        context.store != null &&
-        !_loading) {
-      _memory[composerDraftKey(context)] = snapshot;
-      return _readBeforeSaving(context);
-    }
     if (snapshot == _queued) return;
     _memory[composerDraftKey(context)] = snapshot;
     _queued = snapshot;
     if (context.store != null) await _write(context, snapshot);
   }
 
-  void _noteUnread(ComposerDraftKey key, Object error) {
-    // Read, but not a draft: there is nothing in it to keep.
-    if (error is! FormatException) _unread.add(key);
-  }
-
-  /// The input was edited while its stored draft is still unread: reads it
-  /// first, and puts it above what was typed.
-  Future<void> _readBeforeSaving(ComposerDraftContext context) async {
-    final version = _version;
-    // Left already: what was typed waits in memory for the next visit.
-    if (context != _requested || _readingBeforeSave == version) return;
-    _readingBeforeSave = version;
-    final String? saved;
-    try {
-      saved = await context.store?.read(context.scope, context.chatId);
-    } catch (error) {
-      _logFailure('draft-read-failed', error);
-      if (_current(context, version)) _report(context, loading: true);
-      return;
-    } finally {
-      if (_readingBeforeSave == version) _readingBeforeSave = null;
-    }
-    if (!_current(context, version)) return;
-    _unread.remove(composerDraftKey(context));
-    _loadFailed = false;
-    _failureShown = false;
-    if (saved != null) {
-      _restore(saved, above: true);
-      _revision++;
-      _prefill = null;
-    }
-    _edited = true;
-    onBound?.call();
-    await _save();
-  }
-
   Future<void> _write(ComposerDraftContext context, String snapshot) async {
     final write = ++_writes;
     try {
       await context.store?.save(context.scope, context.chatId, snapshot);
-      if (context == _context) _failureShown = false;
+      if (context == _context) _failureSaid?.cancel();
       _clearMovedFrom(context, write);
     } catch (error) {
       _logFailure('draft-save-failed', error);
@@ -433,11 +360,11 @@ class ComposerDraftBinding {
   }
 
   void _report(ComposerDraftContext context, {required bool loading}) {
-    if (_failureShown) return;
-    _failureShown = true;
+    if (_failureSaid?.isActive ?? false) return;
+    _failureSaid = Timer(_failureQuiet, () {});
     onFailure(loading, () {
       if (_disposed || context != _context || context != _requested) return;
-      _failureShown = false;
+      _failureSaid?.cancel();
       if (loading && !_edited) {
         unawaited(bind(context, reload: true));
       } else {
@@ -479,7 +406,7 @@ class ComposerDraftBinding {
     _prefill = follows == null ? null : (snapshot: _observed, follows: follows);
     _revision++;
     _edited = true;
-    _loadFailed = _unread.contains(composerDraftKey(current));
+    _loadFailed = false;
     await _save();
     return true;
   }
@@ -524,9 +451,7 @@ class ComposerDraftBinding {
     }
     if ((_memory[key] ?? expectedSnapshot) != expectedSnapshot) return false;
     _memory[key] = nextSnapshot;
-    if (!origin.temporary && !_unread.contains(key)) {
-      await _write(origin, nextSnapshot);
-    }
+    if (!origin.temporary) await _write(origin, nextSnapshot);
     return true;
   }
 
@@ -555,8 +480,6 @@ class ComposerDraftBinding {
     if (_disposed) return;
     final context = _context;
     await _save();
-    // The app is leaving the screen, and a notice shown before it with it.
-    _failureShown = false;
     await context?.store?.flush();
   }
 
@@ -564,6 +487,7 @@ class ComposerDraftBinding {
     if (_disposed) return;
     final write = flush();
     _disposed = true;
+    _failureSaid?.cancel();
     _version++;
     _controller.removeListener(_changed);
     await write;

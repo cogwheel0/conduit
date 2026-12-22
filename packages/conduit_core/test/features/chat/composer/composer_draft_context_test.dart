@@ -41,9 +41,6 @@ class _Input implements ComposerDraftInput {
     replacePlainText(snapshot);
     return true;
   }
-
-  @override
-  bool restoreDraftAbove(String snapshot) => restoreDraft('$snapshot\n$text');
 }
 
 /// Where a stored chat's composer draft lives: the database that holds the
@@ -183,6 +180,35 @@ void main() {
     container.invalidate(activeLibreChatAccountProvider);
 
     expect(composerDraftKey(newLibreChatChat()), isNot(composerDraftKey(first)));
+  });
+
+  test('a LibreChat account not known yet is not the device with no account',
+      () {
+    String owner(PrimaryAccountKind kind) {
+      final starting = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith((ref) async => null),
+          currentUserProvider2.overrideWithValue(null),
+          appDatabaseProvider.overrideWith((ref) => server),
+          libreChatDatabaseProvider.overrideWithValue(null),
+          primaryAccountKindProvider.overrideWithValue(kind),
+          activeLibreChatAccountProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(starting.dispose);
+      return resolveComposerDraftContext(
+        starting.read,
+        active: null,
+        selected: null,
+        pendingFolderId: null,
+        temporaryEnabled: false,
+      ).owner.account;
+    }
+
+    expect(
+      owner(PrimaryAccountKind.libreChat),
+      isNot(owner(PrimaryAccountKind.openWebUi)),
+    );
   });
 
   test('beside a LibreChat account, a new chat\'s draft is the account\'s with a '

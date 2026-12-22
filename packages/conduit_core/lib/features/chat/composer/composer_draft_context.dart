@@ -95,7 +95,7 @@ ComposerDraftContext resolveComposerDraftContext(
   final libreChat =
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
   final account = libreChat
-      ? read(activeLibreChatAccountProvider)?.id ?? 'local'
+      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
       : read(activeServerProvider).value?.id ?? 'local';
   final userId = read(currentUserProvider2)?.id ?? '';
   final hermes = active != null

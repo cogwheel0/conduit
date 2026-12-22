@@ -172,9 +172,6 @@ class _Input implements ComposerDraftInput {
     replacePlainText(snapshot);
     return true;
   }
-
-  @override
-  bool restoreDraftAbove(String snapshot) => restoreDraft('$snapshot\n$value');
 }
 
 class _Store extends Fake implements ComposerDraftStore {
