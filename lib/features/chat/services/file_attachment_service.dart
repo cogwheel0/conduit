@@ -11,6 +11,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -284,7 +285,9 @@ const maxPickedImageBytes = 20 * 1024 * 1024;
 /// was opened for is no longer the one shown (the pick would go to another
 /// backend), otherwise each added to the tray ([addFiles]) and uploaded
 /// ([upload]) with its size. False when refused; [discardStaged] then
-/// removes copies made only for this pick (the native page's).
+/// removes copies made only for this pick (the native page's). [onNotReady]
+/// hears, once, that the chat's backend or model takes no file now; the files
+/// stay in the tray.
 Future<bool> acceptPickedAttachments(
   List<LocalAttachment> picked, {
   required bool convertImages,
@@ -294,6 +297,7 @@ Future<bool> acceptPickedAttachments(
   Future<LocalAttachment> Function(LocalAttachment picked) convert =
       compressPickedImage,
   Future<void> Function(String path)? discardStaged,
+  void Function(ChatBackendNotReady reason)? onNotReady,
 }) async {
   final attachments = [
     for (final pick in picked)
@@ -321,10 +325,15 @@ Future<bool> acceptPickedAttachments(
   addFiles(attachments);
   // Each upload is the tray item's from here: a Remove while the originals
   // are cleaned up below finds it.
+  var told = false;
   for (final attachment in attachments) {
     unawaited(
-      upload(attachment, sizes[attachment]!).catchError((Object _) {
+      upload(attachment, sizes[attachment]!).catchError((Object error) {
         DebugLogger.log('picked-upload-failed', scope: 'chat/attachments');
+        if (error is ChatBackendNotReadyException && !told) {
+          told = true;
+          onNotReady?.call(error.reason);
+        }
       }),
     );
   }

@@ -55,3 +55,38 @@ fn a_context_notice_from_open_in_conduit_goes_with_the_context(cx: &mut TestAppC
     store.update(vcx, |s, cx| s.remove_knowledge("kb-tides", cx));
     assert_eq!(shown(vcx), None, "stayed after the context went");
 }
+
+/// Regenerate stopped by a file says why, as in the main window.
+#[gpui_kit::test]
+fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(serde_json::json!({
+            "chatId": "chat-q", "userMessageId": "u1", "assistantMessageId": "a1"
+        }))
+    });
+    view.update_in(vcx, |v, window, cx| {
+        v.send_text("First".into(), vec![], window, cx)
+    });
+    vcx.run_until_parked();
+    let mut refused = conduit_daemon::protocol::error("invalidParams", "refused");
+    for (k, v) in [("reason", "fileRefused"), ("refusal", "notRegenerated")] {
+        refused.args.insert(k.into(), v.into());
+    }
+    view.update(vcx, |v, cx| {
+        let store = v
+            .chat
+            .as_ref()
+            .expect("the send opened its chat")
+            .store
+            .clone();
+        store.update(cx, |s, cx| {
+            s.failed(crate::stores::chat::ChatAction::Regenerate, &refused, cx)
+        });
+    });
+    vcx.run_until_parked();
+    let (said, want) = view.read_with(vcx, |v, cx| {
+        (v.notice.clone(), cx.l10n().file_refusal_not_regenerated())
+    });
+    assert_eq!(said, Some(want));
+}

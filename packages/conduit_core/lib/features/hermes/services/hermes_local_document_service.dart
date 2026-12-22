@@ -23,18 +23,6 @@ const int kHermesApiServerMaxDocumentBytes =
     kLocalDocumentDefaultMaxSourceBytes;
 const int kHermesApiServerMaxAggregateDocumentBytes =
     kLocalDocumentDefaultMaxAggregateSourceBytes;
-const String kHermesApiServerTooManyFilesMessage =
-    'Hermes supports up to 4 local documents per message.';
-const String kHermesApiServerFileTooLargeMessage =
-    'This file exceeds the Hermes attachment size limit.';
-const String kHermesApiServerFilesTooLargeMessage =
-    'Hermes files exceed the 16 MB aggregate limit.';
-const String kHermesFilesTooLargeMessage =
-    'Hermes takes files of up to '
-    '${kHermesMaxLocalDocumentBytes ~/ (1024 * 1024)} MB.';
-const String kHermesTooManyFilesMessage =
-    'Hermes takes up to $kHermesMaxLocalDocuments files in a message.';
-
 const int kHermesMaxLocalDocumentPdfPages = kLocalDocumentDefaultMaxPdfPages;
 const int kHermesMaxLocalDocumentCharacters =
     kLocalDocumentDefaultMaxCharacters;

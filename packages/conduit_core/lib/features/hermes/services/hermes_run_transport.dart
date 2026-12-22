@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
 
@@ -2471,6 +2472,7 @@ HermesErrorSurface? hermesApiErrorSurface(Object error) {
 
 String _friendlyError(Object e) {
   if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
+  if (fileRefusalOf(e) case final refusal?) return fileRefusalStoredText(refusal);
   if (e is HermesStreamGuardException) return e.message;
   if (e is HermesModelSwitchHeld) return e.message;
   if (e is HermesModelSwitchDeclined) return e.message;

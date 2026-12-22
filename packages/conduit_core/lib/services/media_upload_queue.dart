@@ -136,7 +136,10 @@ extension _UploadExecution on MediaUploadCoordinator {
     final lowerName = fileName.toLowerCase();
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
-    final selectedModel = _ref.read(selectedModelProvider);
+    // The model decides where the file goes: that of the chat it was added in.
+    final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
+    final selectedModel = asked is Future<Model?> ? await asked : asked;
+    _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&
         nativeShareOwnership(selectedModel) !=
             NativeShareOwnership.durableQueue) {
@@ -155,7 +158,7 @@ extension _UploadExecution on MediaUploadCoordinator {
         final currentModel = _ref.read(selectedModelProvider);
         if (currentModel == null || !isHermesModel(currentModel)) {
           throw const HermesChatInputException(
-            'The selected backend changed while preparing this attachment.',
+            FileRefusal(FileRefusalReason.attachedElsewhere),
           );
         }
         onLocalOwnershipAcquired?.call(inflight);

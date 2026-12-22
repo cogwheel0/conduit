@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:openai_dart/openai_dart.dart' as openai;
 
 /// The largest file or image one message carries to a Desktop Gateway:
@@ -30,25 +31,17 @@ const int kHermesMaxReplayImages = kHermesApiServerMaxImages;
 const int kHermesMaxReplayDecodedImageBytes = kHermesApiServerMaxImageBytes;
 const int kHermesMaxReplayDocuments = 4;
 
-const String kHermesApiServerTooManyImagesMessage =
-    'Hermes supports up to 4 images per message.';
-const String kHermesApiServerImagesTooLargeMessage =
-    'Hermes images must be 6 MB or less in total.';
-
-const String kHermesImageTooLargeMessage =
-    'Hermes takes images of up to '
-    '${kHermesMaxAttachmentBytes ~/ (1024 * 1024)} MB.';
-const String kHermesTooManyImagesMessage =
-    'Hermes takes up to $kHermesMaxInlineImages images in a message.';
 const String kHermesLocalDocumentIdPrefix = 'hermes-local:';
 
-final class HermesChatInputException implements Exception {
-  const HermesChatInputException(this.message);
-
-  final String message;
+/// A message's images or files that Hermes does not take.
+final class HermesChatInputException implements FileRefusalException {
+  const HermesChatInputException(this.refusal);
 
   @override
-  String toString() => message;
+  final FileRefusal refusal;
+
+  @override
+  String toString() => '$refusal';
 }
 
 /// Typed input for Hermes's multimodal HTTP endpoints.

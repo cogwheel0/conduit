@@ -240,7 +240,6 @@ final class LibreChatComposerOptions {
       Tool(
         id: kLibreChatFileSearchToolId,
         name: fileSearchLabel,
-        // Its own: the composer's guess by name reads "search" as the web.
         meta: {'source': 'librechat', 'description': fileSearchDescription},
       ),
     for (final server in mcpServers)

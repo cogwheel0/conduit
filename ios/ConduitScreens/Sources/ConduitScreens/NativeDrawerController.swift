@@ -336,6 +336,8 @@
     private func settle(open: Bool, springVelocity: Double) {
       _ = interrupt()
       feedback.settling(open: open)
+      // The search's keyboard goes with the drawer, not after it.
+      if !open { content?.view.endEditing(true) }
       progress = open ? 1 : 0
       heading = open
       if UIAccessibility.isReduceMotionEnabled {

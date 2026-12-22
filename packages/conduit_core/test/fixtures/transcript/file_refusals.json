@@ -1,0 +1,24 @@
+{
+  "about": "Shared cases for what each UI says of a file not taken for a message (the core's FileRefusal; over the protocol, args.refusal, args.name and args.limit). A case gives the reason (FileRefusalReason), the file's name and the limit, where its sentence has them. Expected is the sentence in English. Every reason has a case, which the core's own test checks. The file names are invented.",
+  "cases": [
+    {"name": "no images", "reason": "imagesNotTaken", "expected": "This Hermes server can't read images. Remove them to send your message."},
+    {"name": "no PDFs", "reason": "pdfNotTaken", "expected": "This Hermes server can't read PDFs. Attach a text or DOCX file instead."},
+    {"name": "more images than one", "reason": "tooManyImages", "limit": 1, "expected": "You can attach 1 image."},
+    {"name": "more images than several", "reason": "tooManyImages", "limit": 10, "expected": "You can attach up to 10 images."},
+    {"name": "more files than one", "reason": "tooManyFiles", "limit": 1, "expected": "You can attach 1 file."},
+    {"name": "more files than several", "reason": "tooManyFiles", "limit": 4, "expected": "You can attach up to 4 files."},
+    {"name": "all together too large", "reason": "tooLargeTogether", "limit": 16, "expected": "These files are larger than 16 MB together. Remove one or attach smaller ones."},
+    {"name": "one too large", "reason": "fileTooLarge", "file": "tides.txt", "limit": 8, "expected": "tides.txt is larger than 8 MB. Attach a smaller file."},
+    {"name": "one unreadable", "reason": "fileUnreadable", "file": "tides.txt", "expected": "tides.txt couldn't be read. Attach it again, or attach another copy."},
+    {"name": "one without a name", "reason": "fileUnreadable", "expected": "Attachment couldn't be read. Attach it again, or attach another copy."},
+    {"name": "one empty", "reason": "fileEmpty", "file": "tides.txt", "expected": "tides.txt has no text to read. Attach another file."},
+    {"name": "one of another type", "reason": "fileUnsupported", "file": "tides.exe", "expected": "tides.exe isn't a type that can be read here. Attach a text or DOCX file."},
+    {"name": "a PDF with too many pages", "reason": "tooManyPages", "file": "tides.pdf", "limit": 50, "expected": "tides.pdf has more than 50 pages. Attach a shorter PDF."},
+    {"name": "one too large once unpacked", "reason": "unpacksTooLarge", "file": "tides.docx", "limit": 8, "expected": "tides.docx is larger than 8 MB once unpacked. Attach a shorter file."},
+    {"name": "one that is not UTF-8", "reason": "notUtf8", "file": "tides.txt", "expected": "tides.txt can't be read as text. Save it as UTF-8, then attach it again."},
+    {"name": "one with a password", "reason": "fileLocked", "file": "tides.pdf", "expected": "tides.pdf is password protected. Remove the password, then attach it again."},
+    {"name": "too much text", "reason": "tooMuchText", "expected": "These files hold too much text. Remove one or attach shorter ones."},
+    {"name": "files Hermes was not given here", "reason": "attachedElsewhere", "expected": "Hermes can't use these files. Remove them, then attach them again from this device."},
+    {"name": "files that Regenerate cannot send", "reason": "notRegenerated", "expected": "Files can't be sent again with Regenerate. Send your message again with the files attached."}
+  ]
+}

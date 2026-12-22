@@ -263,7 +263,7 @@ Future<void> _regenerateHermesMessage(
         file['source'] == 'hermes_responses_file',
   )) {
     const error = HermesAttachmentsUnsupportedException(
-      'File attachments cannot be regenerated. Send the file again.',
+      FileRefusal(FileRefusalReason.notRegenerated),
     );
     installAssistant(
       assistantMessage(isStreaming: false, error: chatMessageErrorFor(error)),

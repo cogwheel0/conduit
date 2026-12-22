@@ -77,10 +77,21 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
         WorkspaceAccessGrantInput,
         WorkspaceGrantPermission,
         WorkspacePrincipalType;
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show
+        OpenWebUiNotConnectedException,
+        openChatAskedFor,
+        openWebUiAccountGone,
+        sendInOpenWebUiSession,
+        untilOpenWebUiClientBack;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseLifetimeLease;
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart'
+    show requestCompletionSubmitted;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -1405,20 +1416,15 @@ final class ChatsService {
       return _refresh();
     }
     _refuseSignedOut();
-    final bool current;
-    try {
-      // In the chat's lock, so a save of the chat under way cannot put back
-      // the title it read before.
-      current = await renameOpenWebUiConversation(_container, id, trimmed);
-    } on OpenWebUiAccountChangedException {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed before the chat was renamed',
-      );
-    }
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    // In the chat's lock, so a save of the chat under way cannot put back
+    // the title it read before.
+    final current = await _asSession(
+      'the chat was renamed',
+      () => renameOpenWebUiConversation(_container, id, trimmed),
+    );
     // Renamed in an account signed out of since: not one of these chats.
-    if (current) await _afterEnvelopeChange(id);
+    if (current) await _afterEnvelopeChange(id, madeIn: session);
     return _refresh();
   }
 
@@ -1429,16 +1435,22 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
-      final account = AccountScope.capture(_container);
-      await _onServer(
+      final session = _container.read(openWebUiAuthSessionEpochProvider);
+      final sentAs = await _onServer(
         id,
-        (api) => api.pinConversation(id, value),
+        'the chat was pinned',
+        (api, id) => api.pinConversation(id, value),
         // The pin a queued update would put back (after a folder move
         // cleared it) is the one the server took last.
-        taken: (database) =>
+        taken: (database, id) =>
             database.chatsDao.updateEnvelope(id, pinned: Value(value)),
       );
-      _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
+      _onOpenChat(
+        id,
+        sentAs,
+        session,
+        (open) => open.copyWith(pinned: value),
+      );
     }
     return _refresh();
   }
@@ -1461,15 +1473,22 @@ final class ChatsService {
     }
     // The chat the app shows leaves the screen by the core's rule, as the
     // sidebar's archive leaves it; brought back, it stays, unarchived.
-    final account = AccountScope.capture(_container);
-    await archiveOpenWebUiConversation(
-      _container,
-      id,
-      value,
-      () => _onServer(id, (api) => api.archiveConversation(id, value)),
-    );
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    var sentAs = id;
+    await archiveOpenWebUiConversation(_container, id, value, () async {
+      return sentAs = await _onServer(
+        id,
+        'the chat was archived',
+        (api, id) => api.archiveConversation(id, value),
+      );
+    });
     if (!value) {
-      _onOpenChat(id, account, (open) => open.copyWith(archived: false));
+      _onOpenChat(
+        id,
+        sentAs,
+        session,
+        (open) => open.copyWith(archived: false),
+      );
     }
   }
 
@@ -1867,14 +1886,14 @@ final class ChatsService {
   }
 
   void _refuseWhileAnswering(String chatId) {
-    if (turns?.isRunning(chatId) ?? false) {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: const <String, String>{'reason': 'responseRunning'},
-        debugMessage: 'that chat is still answering',
-      );
-    }
+    if (turns?.isRunning(chatId) ?? false) throw _responseRunning;
   }
+
+  static const RpcError _responseRunning = RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'responseRunning'},
+    debugMessage: 'that chat is still answering',
+  );
 
   /// A branch operation the core refused, as the windows read it: the core's
   /// reason in `args.reason`.
@@ -2369,10 +2388,14 @@ final class ChatsService {
       );
     }
     try {
+      _refuseSignedOut();
       final session = _container.read(openWebUiAuthSessionEpochProvider);
       final GeneratedConversationTitle generated;
       try {
-        generated = await generateConversationTitle(_container, chatId);
+        generated = await _asSession(
+          'the title was saved',
+          () => generateConversationTitle(_container, chatId),
+        );
       } on RpcError {
         rethrow;
       } on Object catch (error) {
@@ -2475,7 +2498,15 @@ final class ChatsService {
       await locks.runExclusive(current, () async {
         account.require('compacting the chat');
         _refuseWhileAnswering(chatId);
-        if ((await database.outboxDao.pendingForChat(current)).isNotEmpty ||
+        final pending = await database.outboxDao.pendingForChat(current);
+        // One the server has accepted waits only for its answer, unless a Stop
+        // reached it: that one is only still to be settled here.
+        if (pending.any(
+          (op) => requestCompletionSubmitted(op.payload, unstopped: true),
+        )) {
+          throw _responseRunning;
+        }
+        if (pending.isNotEmpty ||
             await database.outboxDao.hasUnconfirmedUpdate(current)) {
           throw const RpcError(
             code: ConduitErrorCodes.conflict,
@@ -2503,13 +2534,7 @@ final class ChatsService {
           wait: _compactWait,
         );
       } on DioException catch (error) {
-        if (error.response?.statusCode == 409) {
-          throw const RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: <String, String>{'reason': 'responseRunning'},
-            debugMessage: 'that chat is still answering',
-          );
-        }
+        if (error.response?.statusCode == 409) throw _responseRunning;
         if (error.response != null || !sameAccount()) {
           throw RpcError(
             code: ConduitErrorCodes.serverError,
@@ -2920,15 +2945,10 @@ final class ChatsService {
 
   Future<void> _moveToFolder(String id, String? folderId) async {
     _refuseSignedOut();
-    try {
-      await moveOpenWebUiConversation(_container, id, folderId);
-    } on OpenWebUiAccountChangedException {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed before the chat was moved',
-      );
-    }
+    await _asSession(
+      'the chat was moved',
+      () => moveOpenWebUiConversation(_container, id, folderId),
+    );
   }
 
   /// The chat's link: made, or updated to the chat as it is now
@@ -3170,24 +3190,6 @@ final class ChatsService {
       canPublish: state?.canPublish ?? false,
       audienceOffered: state?.audienceOffered ?? false,
     );
-  }
-
-  /// Refuses as [_api] does while signed out. While the server's
-  /// configuration is read again there is no client either: the core waits
-  /// for that one.
-  void _refuseSignedOut() {
-    if (!_container.read(activeServerProvider).isLoading) _api;
-  }
-
-  ApiService get _api {
-    final api = _container.read(apiServiceProvider);
-    if (api == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        debugMessage: 'sign in before changing a conversation',
-      );
-    }
-    return api;
   }
 
   /// Re-reads the list after a server write.

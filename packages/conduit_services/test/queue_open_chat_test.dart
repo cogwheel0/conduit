@@ -13,6 +13,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show durableSend;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueSendProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
@@ -20,6 +22,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         loadConversationProvider,
         modelsProvider,
         selectedModelProvider;
+import 'package:conduit_core/services/local_document_extraction_service.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -41,14 +44,44 @@ void main() {
   late List<EventEnvelope> heard;
   late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
   late DateTime now;
+  Object? refuseQueue;
 
   setUp(() async {
+    refuseQueue = null;
     heard = <EventEnvelope>[];
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     now = DateTime.utc(2026, 12, 11, 9);
     temporary = Directory.systemTemp.createTempSync('queue-open-chat');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        chatDraftQueueSendProvider.overrideWithValue(
+          (
+            ref,
+            text,
+            fileIds, {
+            required attachmentStates,
+            toolIds,
+            contextAttachments,
+            onAssistantPlaceholderCreated,
+            onCommitted,
+          }) async {
+            if (refuseQueue case final refusal?) throw refusal;
+            await durableSend(
+              ref,
+              text,
+              fileIds,
+              attachmentStates: attachmentStates,
+              toolIds: toolIds,
+              contextAttachments: contextAttachments,
+              onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+              onCommitted: onCommitted,
+            );
+          },
+        ),
+      ],
+    );
     addTearDown(runtime.dispose);
     // The app watches which chats are answering while it runs: kept so an
     // answer's end, which marks its chat twice, finds it still there.
@@ -209,6 +242,54 @@ void main() {
       ..has((e) => e.args['reason'], 'reason').equals(reason);
   }
 
+  // Nothing is followed in a chat only read, so its stored answer says. The
+  // Conduit that asked for a reply saves it as running with the chat.
+  const running = {'isStreaming': true, 'done': false};
+  for (final (whose, author, mark, stop) in [
+    ("another person's reply", 'user-ben', running, false),
+    ('a reply a crash left running', 'user-ada', running, true),
+    ('a finished reply', 'user-ben', {'isStreaming': true, 'done': true}, null),
+  ]) {
+    test('queue.get of a chat only read says of $whose whether it is to '
+        'stop', () async {
+      const chatId = 'chat-pantry';
+      owui.chats.seed(chatId, userId: 'user-ada');
+      final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+      chat['history'] = <String, dynamic>{
+        'currentId': 'jam-a',
+        'messages': <String, dynamic>{
+          'jam-q': <String, dynamic>{
+            'id': 'jam-q',
+            'parentId': null,
+            'childrenIds': <String>['jam-a'],
+            'role': 'user',
+            'content': 'Is the jam set?',
+            'user_id': author,
+            'timestamp': 1764000000,
+          },
+          'jam-a': <String, dynamic>{
+            'id': 'jam-a',
+            'parentId': 'jam-q',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'Nearly',
+            'model': 'harbor-model',
+            'user_id': author,
+            'timestamp': 1764000001,
+            ...mark,
+          },
+        },
+      };
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      expect(turns.hasScope(chatId), isFalse);
+
+      final state = await turns.queueRead(chatId);
+      expect((state.answering, state.stop), (stop != null, stop ?? false));
+    });
+  }
+
   test('while the app answers, the queue says so, Stop is this account\'s, '
       'and the window is told when that ends', () async {
     final chatId = await chatOpenInApp();
@@ -349,6 +430,50 @@ void main() {
       ConduitErrorCodes.invalidParams,
     );
     check(turns.queueGet(chatId).drafts).isEmpty();
+  });
+
+  test('a batch refused for a file names the reason and what its sentence '
+      'takes, beside the text', () async {
+    final chatId = await chatOpenInApp();
+    final stream = await answering(chatId);
+    turns.queueAdd(
+      QueueAdd(chatId: chatId, text: 'And the north side?', openChat: true),
+    );
+    refuseQueue = const LocalDocumentExtractionException(
+      code: LocalDocumentExtractionError.sourceTooLarge,
+      documentName: 'tides.txt',
+      limit: 8 * 1024 * 1024,
+    );
+    stream.complete();
+    final told = QueueState.fromJson(
+      (await hears(
+        (e) =>
+            e.event == ConduitEvents.queueChanged &&
+            QueueState.fromJson(e.payload).admissionFailed,
+      )).payload,
+    );
+    check(told.refusalArgs).isNotNull().deepEquals({
+      'reason': 'fileRefused',
+      'refusal': 'fileTooLarge',
+      'name': 'tides.txt',
+      'limit': '8',
+    });
+    check(told.refusal).isNotNull().contains('tides.txt');
+
+    // Another reason has the text alone.
+    refuseQueue = StateError('out of reach');
+    heard.clear();
+    turns.queueRetry(chatId);
+    final again = QueueState.fromJson(
+      (await hears(
+        (e) =>
+            e.event == ConduitEvents.queueChanged &&
+            QueueState.fromJson(e.payload).admissionFailed,
+      )).payload,
+    );
+    check(again.refusalArgs).isNull();
+    emptyQueue(chatId);
+    await appIdle(chatId);
   });
 
   test('the first message queued says so once', () async {
