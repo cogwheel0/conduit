@@ -308,10 +308,10 @@ class _Settings extends AppSettingsNotifier {
 class _Config extends BackendConfigNotifier {
   _Config(this._config);
 
-  final BackendConfig _config;
+  final BackendConfig Function() _config;
 
   @override
-  Future<BackendConfig?> build() async => _config;
+  Future<BackendConfig?> build() async => _config();
 }
 
 class _Models extends Models {
@@ -342,21 +342,19 @@ class _Channels extends ChannelsList {
 }
 
 class _Storage extends Fake implements OptimizedStorageService {
+  ServerConfig server = automationTestServer;
+
   @override
   bool isUncommittedServerConfigCandidate(ServerConfig config) => false;
 
   @override
-  Future<List<ServerConfig>> getServerConfigs() async => const [
-    automationTestServer,
-  ];
+  Future<List<ServerConfig>> getServerConfigs() async => [server];
 
   @override
-  Future<List<ServerConfig>> getServerConfigsStrict() async => const [
-    automationTestServer,
-  ];
+  Future<List<ServerConfig>> getServerConfigsStrict() async => [server];
 
   @override
-  Future<String?> getActiveServerId() async => automationTestServer.id;
+  Future<String?> getActiveServerId() async => server.id;
 }
 
 final AppLocalizations automationL10n = lookupAppLocalizations(
@@ -381,9 +379,34 @@ final class AutomationSession {
   final AutomationWire wire;
   final ProviderContainer container;
   final GoRouter router;
-  final ApiService api;
+  ApiService api;
   Object epoch = Object();
   String token = 'token-a';
+
+  /// Another saved account, [id], takes over: a client, a session and tasks
+  /// of its own, answered by the same [wire], as another account of one
+  /// server is.
+  Future<void> useAccount(String id) async {
+    final server = automationTestServer.copyWith(id: id);
+    api = ApiService(
+      serverConfig: server,
+      workerManager: WorkerManager(),
+      authToken: 'token-$id',
+    )..dio.httpClientAdapter = wire;
+    addTearDown(api.dispose);
+    epoch = Object();
+    token = 'token-$id';
+    (container.read(optimizedStorageServiceProvider) as _Storage).server =
+        server;
+    container
+      ..invalidate(apiServiceProvider)
+      ..invalidate(activeServerProvider)
+      ..invalidate(backendConfigProvider)
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authTokenProvider3);
+    await settle(container.read(activeServerProvider.future));
+    await settle(container.read(backendConfigProvider.future));
+  }
 
   void switchAccount() {
     epoch = Object();
@@ -528,7 +551,7 @@ Future<AutomationSession> pumpAutomations(
   final container = ProviderContainer(
     overrides: [
       appSettingsProvider.overrideWith(() => _Settings(settings)),
-      apiServiceProvider.overrideWithValue(api),
+      apiServiceProvider.overrideWith((ref) => session.api),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       currentUserProvider2.overrideWithValue(
         User(
@@ -543,8 +566,8 @@ Future<AutomationSession> pumpAutomations(
       openWebUiAuthSessionEpochProvider.overrideWith((ref) => session.epoch),
       backendConfigProvider.overrideWith(
         () => _Config(
-          BackendConfig(
-            serverId: automationTestServer.id,
+          () => BackendConfig(
+            serverId: session.api.serverConfig.id,
             enableAutomations: serverEnabled,
             version: serverVersion,
           ),
