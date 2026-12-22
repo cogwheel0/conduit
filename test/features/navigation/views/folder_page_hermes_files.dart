@@ -38,6 +38,30 @@ class _RefusingHermesApi extends HermesApiService {
   }) => throw StateError('turn refused');
 }
 
+/// A file in memory, so that reading it stays on the test's clock.
+class _MemoryFile extends Fake implements File {
+  _MemoryFile(this.path, this.bytes);
+
+  @override
+  final String path;
+  final List<int> bytes;
+
+  @override
+  Future<int> length() async => bytes.length;
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) => Stream.value(bytes);
+}
+
+/// Opening a chat, and never done.
+class _Opening extends ConversationSelection {
+  void begin() => state = const ConversationSelectionState(
+    generation: 1,
+    pendingConversationId: 'another',
+    isLoading: true,
+  );
+}
+
 FileUploadState _file(String name, String id, {File? file}) => FileUploadState(
   file: file ?? File('/folder-test/private/$name'),
   fileName: name,
@@ -62,6 +86,7 @@ void hermesFileTests() {
     required AppDatabase db,
     bool toHermes = true,
     HermesLocalDocumentService? documents,
+    bool branches = false,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -79,6 +104,7 @@ void hermesFileTests() {
       selectedModel: toHermes ? hermesSyntheticModel() : null,
       extraOverrides: [
         attachedFilesProvider.overrideWith(_Tray.new),
+        conversationSelectionProvider.overrideWith(_Opening.new),
         if (toHermes) ...[
           hermesConfigProvider.overrideWith(_HermesConfig.new),
           hermesApiServiceProvider.overrideWithValue(_RefusingHermesApi()),
@@ -91,7 +117,9 @@ void hermesFileTests() {
       ],
     );
     addTearDown(container.dispose);
-    await tester.pumpWidget(_buildHarnessFromContainer(container));
+    await tester.pumpWidget(
+      _buildHarnessFromContainer(container, branches: branches),
+    );
     await tester.pumpAndSettle();
     // Attached once the folder's fresh draft is open, as a pick would be.
     (container.read(attachedFilesProvider.notifier) as _Tray).put(file);
@@ -151,35 +179,43 @@ void hermesFileTests() {
     });
   }
 
-  testWidgets('a file is read once, before the folder is left, and a second '
-      'Send meanwhile does nothing', (tester) async {
-    // A PDF's first bytes, under a name read on the device, so its reading
-    // waits on [reading].
-    final directory = Directory.systemTemp.createTempSync('folder-hermes-');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final document = File('${directory.path}/tides.txt')
-      ..writeAsBytesSync(const [0x25, 0x50, 0x44, 0x46, 0x2d]);
-    // Made outside the test's clock, where the send they gate runs.
-    late Completer<void> started;
-    late Completer<HermesPdfExtraction> reading;
-    await tester.runAsync(() async {
-      started = Completer<void>();
-      reading = Completer<HermesPdfExtraction>();
-    });
+  /// Sends a file whose reading waits for the result's [finish].
+  Future<
+    ({
+      ProviderContainer container,
+      Future<Object?> Function() send,
+      Future<Object?> sent,
+      void Function() finish,
+      int Function() reads,
+    })
+  >
+  sendReading(
+    WidgetTester tester, {
+    bool branches = false,
+    bool refused = false,
+  }) async {
     var reads = 0;
-    var ended = false;
+    final reading = Completer<HermesPdfExtraction>();
     final container = await open(
       tester,
-      _file('tides.txt', 'hermes-local:tides', file: document),
+      // A PDF's first bytes under a text file's name go to the extractor.
+      _file(
+        'tides.txt',
+        'hermes-local:tides',
+        file: _MemoryFile('/folder-test/tides.txt', const [
+          0x25, 0x50, 0x44, 0x46, 0x2d, //
+        ]),
+      ),
       db: AppDatabase(NativeDatabase.memory()),
+      branches: branches,
       documents: HermesLocalDocumentService(
         pdfExtractor: (_, {required maxPages, required maxCharacters}) {
           reads++;
-          if (!started.isCompleted) started.complete();
           return reading.future;
         },
       ),
     );
+    await tester.enterText(find.byType(TextField).first, 'When is high tide?');
     final composer = tester.widget<ModernChatInput>(
       find.byType(ModernChatInput),
     );
@@ -189,36 +225,110 @@ void hermesFileTests() {
       media.captureSentAttachments(),
       (_) {},
     );
-
-    await tester.runAsync(() async {
-      unawaited(send().whenComplete(() => ended = true));
-      await started.future.timeout(const Duration(seconds: 5));
-      expect(await send(), isNull);
-    });
+    final sent = send();
+    await tester.pump();
     await tester.pump();
     expect(reads, 1);
+    return (
+      container: container,
+      send: send,
+      sent: sent,
+      finish: () => reading.complete(
+        HermesPdfExtraction(
+          text: refused ? '' : 'High tide is at noon.',
+          pageCount: 1,
+        ),
+      ),
+      reads: () => reads,
+    );
+  }
+
+  testWidgets('a file is read once, before the folder is left, and a second '
+      'Send meanwhile does nothing', (tester) async {
+    final reading = await sendReading(tester);
+    expect(await reading.send(), isNull);
     expect(path(), '/folder/work');
     expect(
       tester.widget<ModernChatInput>(find.byType(ModernChatInput)).enabled,
       isFalse,
     );
 
-    reading.complete(
-      const HermesPdfExtraction(text: 'High tide is at noon.', pageCount: 1),
-    );
-    // The server refuses the turn, so the send ends.
-    for (var i = 0; i < 200 && !ended; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-    expect(ended, isTrue);
+    reading.finish();
+    await tester.pumpAndSettle();
+    await reading.sent;
     expect(path(), '/chat');
+    expect(reading.reads(), 1);
     expect(
-      container.read(chatMessagesProvider).first.files?.single['hermes_extracted_text'],
+      reading.container
+          .read(chatMessagesProvider)
+          .first
+          .files
+          ?.single['hermes_extracted_text'],
       'High tide is at noon.',
     );
-    expect(reads, 1);
   });
+
+  for (final (name, branches, leave, at) in [
+    (
+      'another tab is open',
+      true,
+      (ProviderContainer _) => NavigationService.router.go('/elsewhere'),
+      '/elsewhere',
+    ),
+    (
+      'another page is over the folder',
+      false,
+      (ProviderContainer _) =>
+          unawaited(NavigationService.router.push<void>('/elsewhere')),
+      '/folder/work',
+    ),
+    (
+      'another chat is opening',
+      false,
+      (ProviderContainer container) =>
+          (container.read(conversationSelectionProvider.notifier) as _Opening)
+              .begin(),
+      '/folder/work',
+    ),
+  ]) {
+    // The folder still shows while a chat opens, and so does a refusal.
+    for (final refused in [
+      false,
+      if (name != 'another chat is opening') true,
+    ]) {
+      testWidgets('a file ${refused ? 'refused' : 'read'} once $name takes '
+          'nobody to a chat and says nothing', (tester) async {
+        final reading = await sendReading(
+          tester,
+          branches: branches,
+          refused: refused,
+        );
+        leave(reading.container);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        reading.finish();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(await reading.sent, isNull);
+        expect(path(), at);
+        expect(
+          find.textContaining('no extractable text', skipOffstage: false),
+          findsNothing,
+        );
+        expect(reading.container.read(chatMessagesProvider), isEmpty);
+        // The message stays where it was written, to be sent again.
+        expect(reading.container.read(attachedFilesProvider), hasLength(1));
+        expect(
+          tester
+              .widget<TextField>(
+                find.byType(TextField, skipOffstage: false).first,
+              )
+              .controller!
+              .text,
+          'When is high tide?',
+        );
+      });
+    }
+  }
 }

@@ -661,6 +661,22 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     return committed.future;
   }
 
+  List<String> _uploadedFileIds(MediaAttachmentOwnershipSnapshot files) => [
+    for (final file in files.attachments)
+      if (file.status == FileUploadStatus.completed) ?file.fileId,
+  ];
+
+  /// Whether this folder is what the user sees. The shell keeps this page
+  /// mounted in a branch no longer shown, and a page pushed over it keeps it
+  /// mounted behind.
+  bool get _isShowing =>
+      mounted &&
+      NavigationService.isShowingNamed(
+        context,
+        RouteNames.folder,
+        pathParameters: {'id': widget.folderId},
+      );
+
   void _retireSentFiles(
     MediaUploadController media,
     MediaAttachmentOwnershipSnapshot files,
@@ -697,7 +713,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     setState(() => _isSendingComposerMessage = true);
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = chat.captureChatSendOwner(container);
+    final draft = _composerResetNonce;
     chat.ChatSendPlaceholderHandle? pendingSend;
+    var leftForChat = false;
+    // Never over a page the user went to while the files were read.
+    bool maySay() => leftForChat || _isShowing;
 
     try {
       final hasModel = await _ensureSelectedModel(container);
@@ -706,15 +726,12 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       }
       // Asked here, before the folder's draft gives way to a new chat: a
       // refusal leaves the user on this page with the draft.
-      final backendReady = requireChatBackendReady(
+      await requireChatBackendReady(
         container,
         container.read(selectedModelProvider),
       );
-      if (backendReady != null) {
-        await backendReady;
-        if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
-          return null;
-        }
+      if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
+        return null;
       }
 
       var retiredSentFiles = false;
@@ -724,26 +741,24 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         _retireSentFiles(media, files);
       }
 
-      final uploadedFileIds = files.attachments
-          .where(
-            (file) =>
-                file.status == FileUploadStatus.completed &&
-                file.fileId != null,
-          )
-          .map((file) => file.fileId!)
-          .toList(growable: false);
+      final uploadedFileIds = _uploadedFileIds(files);
       final hermesTurn = await chat.prepareHermesTurn(
         container,
         text: text,
         attachmentIds: uploadedFileIds,
         attachmentStates: files.attachments,
       );
-      if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
+      // The user may have gone elsewhere, begun opening a chat or started the
+      // draft again while the files were read. The message then stays in the
+      // field, unsent, and nothing takes them to a chat.
+      if (!_isShowing ||
+          draft != _composerResetNonce ||
+          container.read(conversationSelectionProvider).isLoading ||
+          !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
       final toolIds = container.read(selectedToolIdsProvider);
-      // Asked too before the folder's draft gives way to a new chat, with
-      // the files and context the send takes: a refusal leaves the user here.
+      // Asked here too: a refusal leaves the user on this page.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -758,6 +773,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
 
+      leftForChat = true;
       NavigationService.router.go(Routes.chat);
 
       final selectedModel = container.read(selectedModelProvider);
@@ -819,20 +835,20 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
-      if (mounted) showChatBackendNotReady(context, error.reason);
+      if (mounted && maySay()) showChatBackendNotReady(context, error.reason);
       return null;
     } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (mounted) showHermesFilesRefused(context, error.reason);
+      if (mounted && maySay()) showHermesFilesRefused(context, error.reason);
       return null;
     } on ChatContextNotTakenException {
-      if (mounted) showChatContextNotTaken(context);
+      if (mounted && maySay()) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
       final refusal = pendingSend == null ? chat.sendFileRefusal(e) : null;
       if (refusal != null) {
-        if (mounted) showSendFileRefused(context, refusal);
+        if (mounted && maySay()) showSendFileRefused(context, refusal);
         return null;
       }
       // Finishes the optimistic placeholder so it does not stay streaming.
@@ -872,14 +888,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     final container = ProviderScope.containerOf(context, listen: false);
 
     try {
-      final uploadedFileIds = files.attachments
-          .where(
-            (file) =>
-                file.status == FileUploadStatus.completed &&
-                file.fileId != null,
-          )
-          .map((file) => file.fileId!)
-          .toList(growable: false);
+      final uploadedFileIds = _uploadedFileIds(files);
       final toolIds = container.read(selectedToolIdsProvider);
 
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -900,16 +909,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
         onCommitted: () {
-          // The shell keeps this page mounted in a branch no longer shown,
-          // and a page pushed over it keeps it mounted behind.
-          if (!mounted ||
-              !NavigationService.isShowingNamed(
-                context,
-                RouteNames.folder,
-                pathParameters: {'id': widget.folderId},
-              )) {
-            return;
-          }
+          if (!_isShowing) return;
           ConduitHaptics.selectionClick();
           NavigationService.router.go(Routes.chat);
         },
