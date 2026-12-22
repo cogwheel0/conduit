@@ -428,6 +428,9 @@ class PullSync {
   /// the merge can tell a copy read before this device wrote the title.
   final _titleClocksAtFetch = Expando<int>();
 
+  /// [ChatsDao.beginServerRead] as each raw response was requested.
+  final _readsAt = Expando<int>();
+
   /// How many times a pull reads a chat whose copy comes back older than a
   /// push of it, or a turn stored here, which stores none of it
   /// (`ChatMergeWriteResult.staleRead`). Past that the chat waits for the
@@ -794,6 +797,7 @@ class PullSync {
     final pushVersion = _db.chatsDao.pushVersion(id);
     final localTurnVersion = _db.chatsDao.localTurnVersion(id);
     final titleClock = _db.chatsDao.localTitleClock;
+    final readAt = _db.chatsDao.beginServerRead();
     final generation = _locks.generation;
     final response = await _client.getChatRaw(id);
     if (response != null) {
@@ -802,6 +806,7 @@ class PullSync {
       _pushVersionsAtFetch[response] = pushVersion;
       _localTurnVersionsAtFetch[response] = localTurnVersion;
       _titleClocksAtFetch[response] = titleClock;
+      _readsAt[response] = readAt;
       _generationsAtFetch[response] = generation;
     }
     return response;
@@ -1056,6 +1061,10 @@ class PullSync {
       if (retainedTasks != null) meta['_conduit_tasks'] = retainedTasks;
     }
     final rows = await _rowsOf(resp);
+    final readAt = _readsAt[resp];
+    final shareId = resp['share_id'] is String
+        ? resp['share_id'] as String
+        : null;
 
     // §7.3 createChat crash-heal: if this server chat is the materialization of
     // a local createChat that crashed between server-create and remap-commit,
@@ -1073,7 +1082,8 @@ class PullSync {
       await _db.chatsDao.refreshServerEnvelope(
         id,
         meta: meta,
-        shareId: resp['share_id'] is String ? resp['share_id'] as String : null,
+        readAt: readAt,
+        shareId: shareId,
       );
       _db.chatsDao.clearPendingServerTasks(id);
       return (mustPush: false, staleRead: false);
@@ -1087,7 +1097,8 @@ class PullSync {
     final titlesAtFetch = _titleClocksAtFetch[resp];
     final write = await _db.chatsDao.mergeServerChat(
       server: rows,
-      shareId: resp['share_id'] is String ? resp['share_id'] as String : null,
+      readAt: readAt,
+      shareId: shareId,
       userId: resp['user_id']?.toString(),
       meta: meta,
       listLastReadAt: listLastReadAt,
