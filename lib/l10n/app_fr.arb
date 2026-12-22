@@ -5223,6 +5223,7 @@
   "pushExplainFailed": "Conduit réessaiera tout seul la prochaine fois que vous l'ouvrirez, ou vous pouvez réessayer maintenant.",
   "pushHermesCommandLatest": "Cela installe la dernière version publiée du plugin.",
   "pushHermesPluginUpdateForWaiting": "Mettez à jour le plugin Conduit dans Hermes pour être averti quand une conversation est en attente.",
+  "pushHermesPluginNewer": "Le push fonctionne. Cette app inclut une version plus récente du plugin Conduit.",
   "pushHermesUpdateForWaiting": "Mettez à jour Hermes vers la version 0.21.6 ou ultérieure pour être averti quand une conversation est en attente.",
   "hermesJobCreatedNotifyFailed": "Tâche créée, mais ses notifications n'ont pas pu être activées.",
   "hermesJobUpdatedNotifyFailed": "Tâche enregistrée, mais ses notifications n'ont pas pu être modifiées.",

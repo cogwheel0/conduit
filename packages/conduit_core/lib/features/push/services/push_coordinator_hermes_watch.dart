@@ -115,9 +115,16 @@ extension on PushCoordinator {
     bool stale() => _watchClients.generation(target.scope) != generation;
     // Decided before anything is awaited, so a turn starting its run from
     // here on doesn't count on a version the plugin may have rolled back.
+    // Asked for the read first: one already running leaves the next turn's due.
+    final free = _hermesWatches.readingVersion(
+      target.connectionId,
+      reading: true,
+    );
     final readVersion =
-        _watchClients.versionReadDue(target.scope, _now()) &&
-        _hermesWatches.readingVersion(target.connectionId, reading: true);
+        free && _watchClients.versionReadDue(target.scope, _now());
+    if (free && !readVersion) {
+      _hermesWatches.readingVersion(target.connectionId, reading: false);
+    }
     var reading = false;
     try {
       final backend = await _watchClients.sendWatch(
@@ -145,8 +152,9 @@ extension on PushCoordinator {
   Future<void> _readHermesPluginVersion(
     HermesPushTarget target,
     PushBackend backend,
-    bool Function() stale,
-  ) async {
+    bool Function() stale, {
+    bool resubscribes = true,
+  }) async {
     // Whether this read shows the plugin and Hermes still push `waiting`.
     var waiting = false;
     // A setup running during the read has the newer answer, or will.
@@ -159,18 +167,20 @@ extension on PushCoordinator {
       if (superseded || stale()) return;
       if (!probe.isReady) {
         // Unless it gave no answer, Hermes doesn't run the plugin: nothing
-        // counts as pushed by the version known before.
-        if (probe.outcome != PushProbeOutcome.failed &&
-            probe.outcome != PushProbeOutcome.signInNeeded) {
-          _setTarget(
-            target.scope,
-            (t) => t.copyWith(
-              versionsExactly: true,
-              serverVersion: t.serverVersion,
-              installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
-            ),
-          );
-        }
+        // counts as pushed by the version known before. Either way no update
+        // is offered for a version that may have changed since.
+        final answered =
+            probe.outcome != PushProbeOutcome.failed &&
+            probe.outcome != PushProbeOutcome.signInNeeded;
+        _setTarget(
+          target.scope,
+          (t) => t.copyWith(
+            versionsExactly: true,
+            serverVersion: t.serverVersion,
+            pluginVersion: answered ? null : t.pluginVersion,
+            installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
+          ),
+        );
         return;
       }
       final version = probe.pluginVersion;
@@ -187,6 +197,7 @@ extension on PushCoordinator {
           installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
           serverVersion: _version(probe, hermes, t.serverVersion),
           bundledVersion: probe.bundledVersion,
+          hermesUpdateCommand: probe.hermesUpdateCommand,
         ),
       );
       final events = _eventsFor(target);
@@ -198,7 +209,8 @@ extension on PushCoordinator {
         );
       }
       // An upgrade may push a kind more (`waiting`), a rollback one less.
-      if (record.sid != null &&
+      if (resubscribes &&
+          record.sid != null &&
           !record.optedOut &&
           !const ListEquality<String>().equals(record.events, events)) {
         unawaited(_reconcile(target));
@@ -271,11 +283,12 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   /// Reads [scope]'s plugin version again, as its turns do
   /// ([_readHermesPluginVersion]), for the page that shows it: no version is
   /// stored, and an account whose push is on is otherwise checked once a
-  /// day. A read already running answers for this one. It never throws.
+  /// day. It leaves the subscription alone: a kind more or less waits for the
+  /// next turn's read or that check. A read already running answers for this
+  /// one. It never throws.
   Future<void> readPluginVersions(String scope) async {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
-        target.mode != HermesBackendMode.desktopGateway ||
         !_isOn(scope) ||
         !_hermesWatches.readingVersion(target.connectionId, reading: true)) {
       return;
@@ -284,10 +297,16 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
     bool stale() => _watchClients.generation(scope) != generation;
     try {
       final backend = await _watchClients.forTarget(target);
-      await _readHermesPluginVersion(target, backend, stale);
+      await _readHermesPluginVersion(
+        target,
+        backend,
+        stale,
+        resubscribes: false,
+      );
     } catch (error) {
       PushCoordinator._log('push-plugin-versions-read-failed', error);
       if (!stale()) {
+        _setTarget(scope, (t) => t.copyWith(clearHermesUpdateCommand: true));
         _hermesWatches.readingVersion(target.connectionId, reading: false);
       }
     }

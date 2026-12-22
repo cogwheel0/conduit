@@ -2339,6 +2339,7 @@ class PushCoordinator extends _$PushCoordinator {
         pluginVersion: _version(probe, probe?.pluginVersion, t.pluginVersion),
         installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
+        hermesUpdateCommand: probe?.hermesUpdateCommand,
       ),
     );
     _scheduleDisplayConfig();
