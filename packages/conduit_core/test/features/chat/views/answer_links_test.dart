@@ -136,14 +136,18 @@ void main() {
       },
       false,
     ),
-    (
-      'its name, with a type that says nothing',
-      {
-        'filename': 'chart.png',
-        'meta': {'content_type': 'application/octet-stream'},
-      },
-      true,
-    ),
+    for (final type in [
+      'application/octet-stream; name=chart.png',
+      'binary/octet-stream',
+    ])
+      (
+        'its name, with $type',
+        {
+          'filename': 'chart.png',
+          'meta': {'content_type': type},
+        },
+        true,
+      ),
     ('nothing to go by', {'filename': 'png'}, false),
     ('a name the viewer may not draw', {'filename': 'chart.tiff'}, false),
     (

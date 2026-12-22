@@ -106,6 +106,9 @@ bool isImageFile(dynamic file) {
 bool isDrawableImageName(String name) =>
     _drawableImageExtensions.contains(name.toLowerCase().split('.').last);
 
+/// What a client that knows no type sends for a file.
+const _typesOfAnything = {'application/octet-stream', 'binary/octet-stream'};
+
 /// Whether a server's file [record] (`GET /api/v1/files/{id}`) is an image:
 /// by the type it declares, else by its name ([isDrawableImageName]), since
 /// Open WebUI stores no type for an upload that gave none.
@@ -116,12 +119,9 @@ bool isImageFileRecord(Map<String, dynamic> record) {
       record['content_type'] ??
       record['mime'];
   if (isVideoFile({...record, 'content_type': type})) return false;
-  final declared = '${type ?? ''}'.toLowerCase();
+  final declared = '${type ?? ''}'.split(';').first.trim().toLowerCase();
   if (declared.startsWith('image/')) return true;
-  // `application/octet-stream` is what a client that knows no type sends.
-  if (declared.isNotEmpty && declared != 'application/octet-stream') {
-    return false;
-  }
+  if (declared.isNotEmpty && !_typesOfAnything.contains(declared)) return false;
   final name =
       '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
   return name.contains('.') && isDrawableImageName(name);
