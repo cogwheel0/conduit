@@ -954,12 +954,16 @@ Future<void> _runLibreChatTurn(
   // The reply's parts as the stream last reported them: re-read as ended
   // once the run settles, so a tool cut short stops showing as running.
   // Null while a saved reply stands: it gives way as a whole, once the parts
-  // hold something that lasts (the agent's name, blank text and a thought
-  // yet to say anything do not), and the parts are the whole answer from
-  // then on.
+  // hold something that lasts (the agent's name, blank text, a thought yet to
+  // say anything and an open question, which has its own card, do not), and
+  // the parts are the whole answer from then on.
   List<Map<String, dynamic>>? lastParts;
   bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
-      parts != null && LibreChatMessageMapper.outputItems(parts).isNotEmpty;
+      parts != null &&
+      LibreChatMessageMapper.outputItems(parts).isNotEmpty &&
+      parseOpenWebUIStructuredOutput(
+        LibreChatMessageMapper.outputItems(parts, inProgress: true),
+      ).isNotEmpty;
 
   void confirmAssistant(String? serverId) {
     if (serverId == null ||

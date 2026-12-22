@@ -1418,6 +1418,10 @@ void main() {
       'type': 'tool_call',
       'tool_call': {'id': 'call-1', 'name': 'look_up', 'args': '{}'},
     };
+    const question = {
+      'type': 'tool_call',
+      'tool_call': {'id': 'call-2', 'name': 'ask_user', 'args': '{}'},
+    };
     final only = snapshot(null);
     final unnamed = snapshot([], named: false);
 
@@ -1441,6 +1445,7 @@ void main() {
           ('told its agent', [only, agent], _saved, reconcile, _saved),
           ('told a blank text', [snapshot([blank])], _saved, reconcile, _saved),
           ('told of thinking yet to say anything', [snapshot([thinking])], _saved, failed, _saved),
+          ('told only an open question', [snapshot([question])], _saved, reconcile, _saved),
           ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
           ('told a text, then empty', [snapshot([text])], 'Anew', ending([]), ''),
