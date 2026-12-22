@@ -549,15 +549,17 @@ void main() {
       String? lineFor(
         PushPluginUpdateState updates, {
         String plugin = '1.4.0',
+        PushStatus status = PushStatus.on,
+        String? bundled = '1.5.1',
       }) {
         final rows = _rowsOf(
           buildPushTargetPage(
             _l10n,
             target: PushTargetState(
               target: pushOwuiTarget,
-              status: PushStatus.on,
+              status: status,
               pluginVersion: plugin,
-              bundledVersion: '1.5.1',
+              bundledVersion: bundled,
             ),
             title: 'x',
             pushEnabled: true,
@@ -600,6 +602,26 @@ void main() {
           plugin: '1.5.1',
         ),
       ).isNull();
+      // Push not working: the line would claim it does.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          status: PushStatus.failed,
+        ),
+      ).isNull();
+      // After a relaunch, before a probe says which version the app carries.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          bundled: null,
+        ),
+      ).isNotNull();
       // Off, the page is as before.
       check(
         lineFor(
@@ -736,6 +758,23 @@ void main() {
     final privacy = rows.singleWhere((row) => row.id == pushPrivacyPageId);
     check(privacy.dismissOnSelect).equals(false);
     check(privacy.actionId).isNull();
+  });
+
+  test('the automatic update switch shows before push is on, so it can be '
+      'turned off first', () {
+    for (final push in [null, pushStateWith([_owui(PushStatus.on)])]) {
+      final rows = [
+        for (final section in buildNativePushSections(
+          _l10n,
+          push,
+          autoUpdatePlugins: false,
+        ))
+          ...section.items,
+      ];
+      final row = rows.singleWhere((row) => row.id == nativePushAutoUpdateId);
+      check(row.kind).equals(NativeSheetItemKind.toggle);
+      check(row.value).equals(false);
+    }
   });
 
   group("an account's row menu", () {

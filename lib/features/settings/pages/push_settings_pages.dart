@@ -262,7 +262,10 @@ NativeSheetSectionConfig? _pluginUpdateSection(
   if (updates.updatedTo[scope] case final version?) {
     line = l10n.pushPluginUpdatedTo(version);
   } else if (updates.failures[scope] case final failure?
-      when failure.version == target.bundledVersion &&
+      // It says push keeps working: only while it does.
+      when (target.status == PushStatus.on ||
+              target.status == PushStatus.updateAvailable) &&
+          (target.bundledVersion ?? failure.version) == failure.version &&
           target.pluginVersion != failure.version) {
     line = l10n.pushPluginUpdateFailed(
       failure.version,

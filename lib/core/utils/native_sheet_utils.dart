@@ -1984,7 +1984,9 @@ List<NativeSheetSectionConfig> buildNativePushSections(
                 ? 'checkmark.circle'
                 : 'exclamationmark.triangle',
           ),
-        if (enabled && push != null)
+        // Shown before push is on too, so it can be turned off before push
+        // first reaches a server.
+        if (switchable)
           NativeSheetItemConfig(
             id: nativePushAutoUpdateId,
             title: l10n.pushAutoUpdateTitle,

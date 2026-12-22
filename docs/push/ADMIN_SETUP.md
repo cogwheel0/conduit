@@ -86,9 +86,12 @@ creates the function with the id `conduit_push` and switches it on.
 
 When a newer version ships with the app, Conduit updates the function by itself
 during an admin's next push check: the same update the **Update** button makes,
-sent to this server only. Subscriptions and valves are kept, and a function
-newer than the app's is never replaced. Each admin can turn this off in
-Conduit's push settings (**Update Server Plugins Automatically**); Conduit then
+sent to this server only. Subscriptions and valves are kept. Conduit updates
+only a function that is still there and switched on, and only when both
+versions are plain numbers (such as `1.4.0`) and the server's is older: a
+deleted, switched-off, newer or differently numbered function is left alone.
+Each admin can turn this off in Conduit's push settings (**Update Server
+Plugins Automatically**, shown before push is turned on too); Conduit then
 offers the update instead.
 
 ### By hand
