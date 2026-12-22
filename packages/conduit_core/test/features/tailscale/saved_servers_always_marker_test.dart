@@ -292,12 +292,17 @@ void main() {
   });
 
   // A save of an Always server that the store fails: the marker it raised
-  // goes back to what it was, unless what stands may hold such a server.
+  // goes back to what it was only over a document that holds none.
   group('a save of an Always server the store fails:', () {
+    _FailingStore automatic(_List saved) => _FailingStore(_Stands.automatic, {
+      saved.storedKey: saved.document(always: false),
+    });
+
     // what stands, marker before -> marker after, held at the next read.
     const rows = <(_Stands, bool?), (bool?, bool)>{
-      (_Stands.nothing, false): (false, false),
-      (_Stands.nothing, null): (null, false),
+      // None found may be an unreadable store.
+      (_Stands.nothing, false): (true, true),
+      (_Stands.nothing, null): (true, true),
       (_Stands.nothing, true): (true, true),
       (_Stands.automatic, false): (false, false),
       (_Stands.theNewOne, false): (true, false),
@@ -339,7 +344,7 @@ void main() {
           writeInterceptor: (_, _, value) async => value == true ? null : false,
         );
         await check(
-          saved.save(_FailingStore(_Stands.nothing), always: true),
+          saved.save(automatic(saved), always: true),
         ).throws<_StoreFailed>();
         check(marker(saved.list)).equals(true);
       });
@@ -349,7 +354,7 @@ void main() {
         await PreferencesStore.blockWritesForAppDataClear();
         addTearDown(PreferencesStore.resumeWritesAfterAppDataClear);
         await check(
-          saved.save(_FailingStore(_Stands.nothing), always: true),
+          saved.save(automatic(saved), always: true),
         ).throws<_StoreFailed>();
         check(marker(saved.list)).isNull();
       });
@@ -363,7 +368,7 @@ void main() {
             false,
           );
           final gate = Completer<void>();
-          final store = _FailingStore(_Stands.nothing)..hold = gate.future;
+          final store = automatic(saved)..hold = gate.future;
           final first = check(
             saved.save(store, always: true),
           ).throws<_StoreFailed>();
@@ -402,6 +407,23 @@ void main() {
         for (final other in others) {
           check(because: other.name, marker(other)).isNull();
         }
+      });
+
+      test('removing a list the store has lost, its marker yes, '
+          '${saved.writesLower ? 'ends the hold' : 'keeps it'}', () async {
+        final store = InMemorySecureKeyValueStore();
+        await preferences.setBool(
+          SavedServersAlwaysMarker.keyOf(saved.list),
+          true,
+        );
+        await saved.read(store);
+        check(SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list))
+            .isTrue();
+        await saved.remove(store);
+        await saved.read(store);
+        check(marker(saved.list)).equals(!saved.writesLower);
+        check(SavedServersAlwaysMarker.foundNothingWhileMarked(saved.list))
+            .equals(!saved.writesLower);
       });
 
       test('a raise that does not reach disk stores nothing', () async {

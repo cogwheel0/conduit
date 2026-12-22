@@ -138,19 +138,20 @@ final class LibreChatRegistryStore {
   void allowSessionWrites() => _sessionWritesBlocked = false;
 
   /// Removes the registry and every LibreChat session, including any left
-  /// behind by an account no longer in the registry.
+  /// behind by an account no longer in the registry. The registry goes even
+  /// when none is found, so its Always marker is lowered: signing out is a
+  /// way out of the hold a lost registry leaves.
   Future<void> deleteAll() => _lock.synchronized(() async {
     final all = await _store.readAll();
     for (final entry in all.keys) {
-      if (entry == key) {
-        await SavedServersAlwaysMarker.removing(
-          SavedServerList.libreChat,
-          () => _store.delete(key: entry),
-        );
-      } else if (entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
+      if (entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
         await _store.delete(key: entry);
       }
     }
+    await SavedServersAlwaysMarker.removing(
+      SavedServerList.libreChat,
+      () => _store.delete(key: key),
+    );
   });
 }
 

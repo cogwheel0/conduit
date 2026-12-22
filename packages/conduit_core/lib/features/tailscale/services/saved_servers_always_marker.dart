@@ -23,7 +23,8 @@ enum SavedServerList { openWebUi, libreChat, direct }
 /// * A write that stores a document holding such a server raises it first,
 ///   every time, with a write that must reach disk, through the sign-out
 ///   wipe's hold on preference writes; the document is not stored if that
-///   fails, and the marker goes back if the document is not stored. A
+///   fails, and the marker goes back if the document is not stored over one
+///   that holds none. A
 ///   write storing one without, or a removal, lowers it after,
 ///   unless another write of that list began meanwhile or is still storing,
 ///   or the list's writes may be rolled back (Open WebUI's): a rollback
@@ -125,8 +126,8 @@ final class SavedServersAlwaysMarker {
   /// [evenIfMarkerFails]: a write that must never be refused, which only
   /// puts back what was stored or takes secrets away, goes on without it.
   /// When the document is not stored, a marker this raised goes back to what
-  /// it was, once [standing], a read of what is stored now, shows no such
-  /// server ([_putBack]).
+  /// it was, if [standing], a read of what is stored now, returns a document
+  /// with no such server ([_putBack]).
   static Future<void> storing(
     SavedServerList list,
     String raw,
@@ -214,11 +215,11 @@ final class SavedServersAlwaysMarker {
   }
 
   /// Puts [list]'s marker back to [before], after a write that raised it
-  /// stored nothing: left up, it would hold requests back for a server that
-  /// was never saved. Not when what stands may hold such a server (a host
-  /// can keep a document whose write it reported failed, as `conduitd`
-  /// does) or cannot be read, nor once another write has begun. The marker
-  /// then stays up, as it does when this fails.
+  /// was not stored, when the document that stands can be read and holds no
+  /// server set to Always. None found proves nothing, as in [reading]; a
+  /// document that may hold one can be the very one refused (`conduitd`
+  /// keeps it in memory). The marker then stays up, as it does once another
+  /// write has begun, or when this fails.
   static Future<void> _putBack(
     SavedServerList list,
     bool? before, {
@@ -231,7 +232,7 @@ final class SavedServersAlwaysMarker {
     } catch (_) {
       return;
     }
-    if (raw != null && documentMayHoldAlways(raw)) return;
+    if (raw == null || documentMayHoldAlways(raw)) return;
     // Through the sign-out wipe's hold, as the raise went.
     await _set(list, before, stillOwns: stillOwns, throughClear: true);
   }
