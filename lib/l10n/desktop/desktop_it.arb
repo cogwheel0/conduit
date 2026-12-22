@@ -2253,6 +2253,7 @@
   "desktopAccountApiKeyDeleteMessage": "La chiave API attuale verrà revocata.",
   "desktopAccountApiKeyCreated": "Chiave API creata.",
   "desktopAccountApiKeySignInAgain": "Per creare una chiave API, accedi prima di nuovo. Open WebUI lo consente solo entro pochi minuti dall’accesso.",
+  "desktopAccountApiKeySignInAgainSso": "Se accedi con SSO e continua a succedere, il tuo provider non conferma quando hai effettuato l’accesso. Accedi invece con una password, se il tuo account ne ha una, oppure crea la chiave in Open WebUI nel browser, confermando con la tua app di autenticazione se ne usi una.",
   "desktopAccountApiKeyDeleted": "Chiave API eliminata.",
   "desktopAccountApiKeyShownOnce": "Copia subito questa chiave. Non verrà più mostrata.",
   "desktopAccountApiKeyHintNote": "Questo server mostra una chiave API solo quando viene creata. Per avere una chiave da copiare, creane una nuova.",

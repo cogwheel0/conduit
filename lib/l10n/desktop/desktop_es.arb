@@ -2253,6 +2253,7 @@
   "desktopAccountApiKeyDeleteMessage": "Esto revoca la clave de API actual.",
   "desktopAccountApiKeyCreated": "Clave de API creada.",
   "desktopAccountApiKeySignInAgain": "Para crear una clave de API, vuelve a iniciar sesión primero. Open WebUI solo lo permite durante unos minutos después de iniciar sesión.",
+  "desktopAccountApiKeySignInAgainSso": "Si inicias sesión con SSO y esto sigue ocurriendo, tu proveedor no confirma cuándo iniciaste sesión. Inicia sesión con una contraseña si tu cuenta tiene una, o crea la clave en Open WebUI en tu navegador y confirma con tu aplicación de autenticación si usas una.",
   "desktopAccountApiKeyDeleted": "Clave de API eliminada.",
   "desktopAccountApiKeyShownOnce": "Copia esta clave ahora. No se volverá a mostrar.",
   "desktopAccountApiKeyHintNote": "Este servidor muestra una clave de API solo al crearla. Para obtener una clave que puedas copiar, crea una nueva.",

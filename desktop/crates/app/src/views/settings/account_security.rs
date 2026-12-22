@@ -1693,7 +1693,9 @@ impl AccountSecurityPane {
             .disabled(self.sign_in_busy || self.regen_busy)
             .on_click(on(|s, _, cx| s.sign_in_again(cx)));
             let text = l10n.desktop_account_api_key_sign_in_again();
-            settings_row(None, text, None, again.into_any_element(), cx).into_any_element()
+            // Shown to everyone: the refusal doesn't say how they signed in.
+            let sso = l10n.desktop_account_api_key_sign_in_again_sso();
+            settings_row(None, text, Some(sso.into()), again, cx).into_any_element()
         });
         Some(
             settings_section(

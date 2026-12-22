@@ -2253,6 +2253,7 @@
   "desktopAccountApiKeyDeleteMessage": "Hiermee wordt de huidige API-sleutel ingetrokken.",
   "desktopAccountApiKeyCreated": "API-sleutel gemaakt.",
   "desktopAccountApiKeySignInAgain": "Log eerst opnieuw in om een API-sleutel te maken. Open WebUI staat dit alleen toe binnen een paar minuten na het inloggen.",
+  "desktopAccountApiKeySignInAgainSso": "Als je met SSO inlogt en dit blijft gebeuren, bevestigt je provider niet wanneer je bent ingelogd. Log in plaats daarvan in met een wachtwoord als je account er een heeft, of maak de sleutel in Open WebUI in je browser en bevestig met je authenticator-app als je die gebruikt.",
   "desktopAccountApiKeyDeleted": "API-sleutel verwijderd.",
   "desktopAccountApiKeyShownOnce": "Kopieer deze sleutel nu. Hij wordt niet opnieuw getoond.",
   "desktopAccountApiKeyHintNote": "Deze server toont een API-sleutel alleen bij het aanmaken. Maak een nieuwe sleutel om er een te krijgen die je kunt kopiëren.",

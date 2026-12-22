@@ -2253,6 +2253,7 @@
   "desktopAccountApiKeyDeleteMessage": "這會撤銷目前的 API 金鑰。",
   "desktopAccountApiKeyCreated": "已建立 API 金鑰。",
   "desktopAccountApiKeySignInAgain": "若要建立 API 金鑰，請先重新登入。Open WebUI 只允許在登入後的幾分鐘內執行此操作。",
+  "desktopAccountApiKeySignInAgainSso": "如果你使用 SSO 登入且一直出現此提示，表示你的提供者未確認你的登入時間。如果你的帳號有密碼，請改用密碼登入；或者在瀏覽器中的 Open WebUI 裡建立金鑰，如果你使用驗證器應用程式，請用它確認。",
   "desktopAccountApiKeyDeleted": "已刪除 API 金鑰。",
   "desktopAccountApiKeyShownOnce": "請立即複製此金鑰，之後將不再顯示。",
   "desktopAccountApiKeyHintNote": "此伺服器僅在建立 API 金鑰時顯示它。如需可複製的金鑰，請建立新的金鑰。",

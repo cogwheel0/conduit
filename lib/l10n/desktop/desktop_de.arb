@@ -2253,6 +2253,7 @@
   "desktopAccountApiKeyDeleteMessage": "Dadurch wird der aktuelle API-Schlüssel widerrufen.",
   "desktopAccountApiKeyCreated": "API-Schlüssel erstellt.",
   "desktopAccountApiKeySignInAgain": "Melde dich zuerst erneut an, um einen API-Schlüssel zu erstellen. Open WebUI erlaubt das nur innerhalb weniger Minuten nach der Anmeldung.",
+  "desktopAccountApiKeySignInAgainSso": "Wenn du dich mit SSO anmeldest und das immer wieder passiert, bestätigt dein Anbieter nicht, wann du dich angemeldet hast. Melde dich stattdessen mit einem Passwort an, falls dein Konto eines hat, oder erstelle den Schlüssel in Open WebUI in deinem Browser und bestätige mit deiner Authenticator-App, falls du eine verwendest.",
   "desktopAccountApiKeyDeleted": "API-Schlüssel gelöscht.",
   "desktopAccountApiKeyShownOnce": "Kopiere diesen Schlüssel jetzt. Er wird nicht noch einmal angezeigt.",
   "desktopAccountApiKeyHintNote": "Dieser Server zeigt einen API-Schlüssel nur beim Erstellen an. Erstelle einen neuen, um einen Schlüssel zum Kopieren zu erhalten.",
