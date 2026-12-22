@@ -310,6 +310,7 @@ void main() {
       containsAllInOrder([
         'notifications-enabled',
         'push-enabled',
+        'push-auto-update',
         'push-privacy',
         'notification-in-app-banner',
       ]),

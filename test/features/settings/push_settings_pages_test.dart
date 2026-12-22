@@ -655,7 +655,7 @@ void main() {
             updates: updates,
           ),
         ))
-          if (row.id.startsWith('push-target-plugin-update:')) row.title,
+          if (row.id.startsWith('push-target-plugin-')) row.title,
       ];
       final updated = PushPluginUpdateState(
         automatic: true,
@@ -694,6 +694,29 @@ void main() {
           .deepEquals(['Updated to version 1.2.0']);
       check(lines('1.2.0', null)).isEmpty();
       check(lines('1.1.2', '1.1.2')).isEmpty();
+      // Another app put an older one back since.
+      check(lines('1.1.2', '1.1.2', updates: updated)).isEmpty();
+      // An update that didn't finish says so beside one waiting on disk.
+      check(
+        lines(
+          '1.0.0',
+          '1.1.2',
+          updates: PushPluginUpdateState(
+            automatic: true,
+            failures: {
+              pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                version: '1.2.0',
+                installed: '1.1.2',
+              ),
+            },
+          ),
+        ),
+      ).deepEquals([
+        "The update to version 1.2.0 didn't finish. Push keeps working with "
+            'version 1.0.0.',
+        'Version 1.1.2 is installed. It takes full effect the next time '
+            'Hermes restarts.',
+      ]);
     });
 
     testWidgets('a page whose target is gone closes', (tester) async {

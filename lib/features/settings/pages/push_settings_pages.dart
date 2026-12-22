@@ -250,10 +250,11 @@ NativeSheetSectionConfig? _diagnosticsSection(
   );
 }
 
-/// How [target]'s server plugin stands: an update of Conduit's that didn't
-/// finish while the installed one is still older; a version on Hermes's disk
-/// it has not loaded yet, whoever installed it; or one Conduit updated in
-/// this app run. What Conduit's own updates did only while they are on.
+/// How [target]'s server plugin stands, a row each: an update of Conduit's
+/// that didn't finish while the installed one is still older; and a version
+/// on Hermes's disk it has not loaded yet, whoever installed it, or one
+/// Conduit updated in this app run. What Conduit's own updates did shows
+/// only while they are on.
 NativeSheetSectionConfig? _pluginUpdateSection(
   AppLocalizations l10n,
   PushTargetState target,
@@ -261,36 +262,39 @@ NativeSheetSectionConfig? _pluginUpdateSection(
 ) {
   final scope = target.scope;
   final running = target.pluginVersion;
-  final onDisk = target.installedPluginVersion;
+  final onDisk = target.installedPluginVersion ?? running;
   final own = updates != null && updates.automatic ? updates : null;
-  final String line;
-  if (own?.failures[scope] case final failure?
-      // It says push keeps working: only while it does.
-      when (target.status == PushStatus.on ||
-              target.status == PushStatus.updateAvailable) &&
-          (target.bundledVersion ?? failure.version) == failure.version &&
-          (onDisk ?? running) != failure.version) {
-    line = l10n.pushPluginUpdateFailed(
-      failure.version,
-      running ?? failure.installed ?? '?',
-    );
-  } else if (onDisk != null && pushPluginOlder(running, onDisk)) {
-    line = l10n.pushPluginTakesEffectOnRestart(onDisk);
-  } else if (own?.updatedTo[scope] case final version?) {
-    line = l10n.pushPluginUpdatedTo(version);
-  } else {
-    return null;
-  }
-  return NativeSheetSectionConfig(
-    items: [
-      NativeSheetItemConfig(
-        id: 'push-target-plugin-update:${_encoded(scope)}',
-        title: line,
-        sfSymbol: 'puzzlepiece.extension',
-        kind: NativeSheetItemKind.info,
-      ),
-    ],
+  final failure = own?.failures[scope];
+  final updated = own?.updatedTo[scope];
+  // It says push keeps working: only while it does.
+  final working =
+      target.status == PushStatus.on ||
+      target.status == PushStatus.updateAvailable;
+  NativeSheetItemConfig line(String key, String text) => NativeSheetItemConfig(
+    id: 'push-target-plugin-$key:${_encoded(scope)}',
+    title: text,
+    sfSymbol: 'puzzlepiece.extension',
+    kind: NativeSheetItemKind.info,
   );
+  final rows = [
+    if (failure != null &&
+        working &&
+        (target.bundledVersion ?? failure.version) == failure.version &&
+        onDisk != failure.version)
+      line(
+        'update',
+        l10n.pushPluginUpdateFailed(
+          failure.version,
+          running ?? failure.installed ?? '?',
+        ),
+      ),
+    if (onDisk != null && pushPluginOlder(running, onDisk))
+      line('restart', l10n.pushPluginTakesEffectOnRestart(onDisk))
+    // Unless another app has put an older one back since.
+    else if (updated != null && !pushPluginOlder(onDisk, updated))
+      line('update', l10n.pushPluginUpdatedTo(updated)),
+  ];
+  return rows.isEmpty ? null : NativeSheetSectionConfig(items: rows);
 }
 
 /// The page of one account's or connection's push: what its status means,
