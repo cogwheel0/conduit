@@ -28,6 +28,24 @@ void main() {
     await writer.close();
   }
 
+  test('a last write that fails is said again, and can still be retried',
+      () async {
+    var fails = true;
+    var said = 0;
+    final writer = ComposerRecordingWriter((_) async {
+      if (fails) throw StateError('Synthetic disk failure');
+    }, onFailure: () => said++)..add(Uint8List.fromList([1, 0]));
+    await check(writer.flush()).throws<StateError>();
+    await check(writer.flush()).throws<StateError>();
+    check(said).equals(1);
+
+    await check(writer.close()).throws<StateError>();
+    check(said).equals(2);
+    fails = false;
+    await writer.flush();
+    check(writer.savedBytes).equals(2);
+  });
+
   test(
     'a failure follows its recording when the chat gets its server id',
     () async {

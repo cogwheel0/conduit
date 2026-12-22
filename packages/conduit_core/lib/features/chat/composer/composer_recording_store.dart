@@ -183,6 +183,9 @@ class ComposerRecordingWriter {
     _closed = true;
     _timer?.cancel();
     _timer = null;
+    // No timer tries again after this write, and the notice of an earlier
+    // failure, with its Retry, may be gone: this one is said anew.
+    _tail = _tail.then((_) => _failed = false);
     return flush();
   }
 }
