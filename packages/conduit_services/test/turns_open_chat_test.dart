@@ -1735,7 +1735,6 @@ void main() {
       expect(app.read(selectedModelProvider)?.id, 'kiln-model');
       expect(app.read(isManualModelSelectionProvider), isFalse);
 
-      // An edit there takes the app composer's pick too.
       app.read(isManualModelSelectionProvider.notifier).set(true);
       choose('harbor-model');
       await run(

@@ -329,19 +329,16 @@ void main() {
           .read(selectedModelProvider.notifier)
           .set(_hidden, allowHidden: true);
       final held = _Api.hiddenHeld = Completer<void>();
-      open(app.container, _chat(_hidden.id));
-      final preparing = Future<void>.sync(
-        () => prepareChatTurnBackend(app.container),
-      );
+      final chat = _chat(_hidden.id);
+      open(app.container, chat);
+      final asking = Future.value(chatTurnModel(app.container, chat));
       await pumpEventQueue();
       if (pickAnother) {
         app.container.read(isManualModelSelectionProvider.notifier).set(true);
         app.container.read(selectedModelProvider.notifier).set(_picked);
       }
       held.completeError(StateError('offline'));
-      await preparing;
-      check(selected(app.container))
-          .equals(pickAnother ? _picked.id : _hidden.id);
+      check((await asking)?.id).equals(pickAnother ? _picked.id : _hidden.id);
     }
   });
 
