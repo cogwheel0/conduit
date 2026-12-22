@@ -117,6 +117,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// send. A single shared instance serializes the two paths through one
   /// `_draining` mutex and runs recovery exactly once.
   OutboxDrainer? _drainer;
+  Timer? _outboxWake;
 
   AppDatabase? _boundDb;
   SyncApiClient? _boundClient;
@@ -200,9 +201,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         preserveMigration: _boundDb != null,
       );
       scheduleMicrotask(() {
-        if (ref.mounted) {
-          return;
-        }
+        if (ref.mounted) return;
+        _outboxWake?.cancel();
         _disposeSessionBoundState();
       });
     });
@@ -465,6 +465,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// rebuild meanwhile start work again.
   Future<void> close() async {
     _closed = true;
+    _outboxWake?.cancel();
     _debounce?.cancel();
     _debounce = null;
     _rerunRequested = false;
@@ -907,8 +908,15 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.read(isOnlineProvider),
       completion: completion,
       adapters: adapters,
+      onTimedWait: _wakeOutboxIn,
       testGate: ref.read(outboxDrainGateProvider),
     );
+  }
+
+  void _wakeOutboxIn(Duration? wait) {
+    _outboxWake?.cancel();
+    if (wait == null || _closed || !ref.mounted) return;
+    _outboxWake = Timer(wait, () => drainOutbox().ignore());
   }
 
   void _clearStaleDrainerIfIdle(OutboxDrainer drainer) {

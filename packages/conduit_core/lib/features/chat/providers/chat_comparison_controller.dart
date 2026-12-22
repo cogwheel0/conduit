@@ -1388,6 +1388,7 @@ Future<void> recoverSubmittedOpenWebUiComparison(
   int recoveryAttempts = 6,
   Duration recoveryDelay = const Duration(seconds: 2),
 }) async {
+  if (assistantMessageIds.isEmpty) return; // All settled already.
   final (:end, :missing) = await _awaitLanding(
     ref,
     owner: owner,
@@ -1396,7 +1397,7 @@ Future<void> recoverSubmittedOpenWebUiComparison(
     delay: recoveryDelay,
     outbox: true,
   );
-  _landingLooked(ref, assistantMessageIds.first, end);
+  _deferUnsettled(ref, assistantMessageIds, end);
   // Another end needs nothing: all landed; the backend changed under us, and
   // the next drain owns recovery; or the answers stay as they are, keeping
   // their accepted markers, for a later pull to collect.

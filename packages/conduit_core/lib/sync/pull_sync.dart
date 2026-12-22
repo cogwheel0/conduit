@@ -301,6 +301,15 @@ class _ChangedItem {
   final int? createdAt;
 }
 
+final Expando<bool> _staleReads = Expando<bool>();
+
+/// Whether [chat], as [PullSync.pullChat] returned it, is the stored copy: the
+/// server's was older than a change already pushed, and was not taken.
+bool isStaleRead(Conversation chat) => _staleReads[chat] ?? false;
+
+@visibleForTesting
+void markStaleRead(Conversation chat) => _staleReads[chat] = true;
+
 /// Watermark-delta pull (CDT-RFC-001 §7.1 + Q-03 archived sub-loop).
 ///
 /// All timestamp comparisons are int-vs-int server epoch seconds;
@@ -817,14 +826,13 @@ class PullSync {
             );
           }
           final messages = await _db.messagesDao.getForChat(id);
-          return (
-            readAgain: false,
-            conversation: await assembleConversationGuarded(
-              chat,
-              messages,
-              offload: _parseOffload,
-            ),
+          final stored = await assembleConversationGuarded(
+            chat,
+            messages,
+            offload: _parseOffload,
           );
+          if (merged.staleRead) markStaleRead(stored);
+          return (readAgain: false, conversation: stored);
         });
       } on StaleServerReadException {
         // A bulk change ended while this was in flight: nothing is stored, as

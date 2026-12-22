@@ -20,8 +20,10 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show markStaleRead;
 import 'package:conduit_core/sync/sync_engine.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -60,6 +62,16 @@ class _Server extends ApiService {
   /// engine not ready), null fails.
   bool? reads = true;
 
+  /// Each answer keeps the mark this device pushed with its placeholder: the
+  /// server writes its own words over the rest.
+  bool keepsPushedMark = false;
+
+  /// The chat is kept as a plain list of messages, with no history.
+  bool plainList = false;
+
+  /// Each read is older than a change already pushed, and is not taken.
+  bool stale = false;
+
   /// How long each request takes.
   Duration takes = Duration.zero;
   int readCount = 0;
@@ -80,6 +92,11 @@ class _Server extends ApiService {
     await Future<void>.delayed(takes);
     if (reads == null) throw StateError('no chat');
     if (reads == false) return null;
+    if (stale) {
+      final stored = await _stored(chatId);
+      markStaleRead(stored);
+      return stored;
+    }
     Map<String, dynamic> message(
       String id,
       String? parent,
@@ -94,40 +111,54 @@ class _Server extends ApiService {
         updatedAt: 1 + readCount,
         blob: <String, dynamic>{
           'title': 'Herons',
-          'history': <String, dynamic>{
-            'currentId': elsewhere ? 'u2' : answers.keys.first,
-            'messages': <String, dynamic>{
-              'u1': message('u1', null, {
-                'role': 'user',
-                'content': 'Herons?',
-                'childrenIds': answers.keys.toList(),
-              }),
-              for (final (slot, MapEntry(:key, :value))
-                  in answers.entries.indexed)
-                key: message(key, 'u1', {
+          if (plainList)
+            'messages': [
+              message('u1', null, {'role': 'user', 'content': 'Herons?'}),
+              for (final MapEntry(:key, :value) in answers.entries)
+                message(key, 'u1', {
                   'role': 'assistant',
                   'content': value.text,
-                  'childrenIds': <String>[],
-                  'model': 'model-$slot',
-                  'modelIdx': slot,
                   'done': ?value.done,
                 }),
-              if (elsewhere)
-                'u2': message('u2', null, {
+            ]
+          else
+            'history': <String, dynamic>{
+              'currentId': elsewhere ? 'u2' : answers.keys.first,
+              'messages': <String, dynamic>{
+                'u1': message('u1', null, {
                   'role': 'user',
-                  'content': 'Egrets?',
-                  'childrenIds': <String>[],
+                  'content': 'Herons?',
+                  'childrenIds': answers.keys.toList(),
                 }),
+                for (final (slot, MapEntry(:key, :value))
+                    in answers.entries.indexed)
+                  key: message(key, 'u1', {
+                    'role': 'assistant',
+                    'content': value.text,
+                    'childrenIds': <String>[],
+                    'model': 'model-$slot',
+                    'modelIdx': slot,
+                    'done': ?value.done,
+                    if (keepsPushedMark) 'isStreaming': true,
+                  }),
+                if (elsewhere)
+                  'u2': message('u2', null, {
+                    'role': 'user',
+                    'content': 'Egrets?',
+                    'childrenIds': <String>[],
+                  }),
+              },
             },
-          },
         },
       ),
     );
-    return assembleConversation(
-      (await db.chatsDao.getChat(chatId))!,
-      await db.messagesDao.getForChat(chatId),
-    );
+    return _stored(chatId);
   }
+
+  Future<Conversation> _stored(String chatId) async => assembleConversation(
+    (await db.chatsDao.getChat(chatId))!,
+    await db.messagesDao.getForChat(chatId),
+  );
 }
 
 class _Engine extends SyncEngine {
@@ -144,6 +175,31 @@ class _Engine extends SyncEngine {
 
   @override
   Future<void> drainOutbox() => drainer().drain();
+
+  Timer? _wake;
+
+  /// Drains again after [wait], as the app's engine does.
+  void wakeIn(Duration? wait) {
+    _wake?.cancel();
+    if (wait != null) _wake = Timer(wait, () => unawaited(drainOutbox()));
+  }
+}
+
+/// Takes a fifth of a second to read one op, as the drainer does before it
+/// works out when an op put off is due.
+class _SlowOutbox extends QueryInterceptor {
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('FROM "outbox_ops" WHERE "seq" = ?') ||
+        statement.contains('"outbox_ops"."seq" = ?')) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return executor.runSelect(statement, args);
+  }
 }
 
 /// The seconds of the test's own time.
@@ -170,7 +226,16 @@ class _Runner implements RequestCompletionRunner {
       return;
     }
     final owner = captureOpenWebUiCompletionOwner(container, chatId: chatId);
-    final ids = (payload['ids'] as List).cast<String>();
+    final db = container.read(appDatabaseProvider)!;
+    final ids = [
+      for (final id in (payload['ids'] as List).cast<String>())
+        if (!(await db.messagesDao.getMessage(
+          chatId,
+          id,
+        ))!.payload.contains('"done":true'))
+          id,
+    ];
+    if (ids.isEmpty) return;
     if (payload['compared'] == true) {
       await recoverSubmittedOpenWebUiComparison(
         container,
@@ -197,14 +262,17 @@ class _Landing {
   final AppDatabase db;
   final List<DateTime> others = [];
   late ProviderContainer container;
+  _Engine? engine;
 
   void _start() {
     late final OutboxDrainer drainer;
+    engine?.wakeIn(null);
+    final next = engine = _Engine(server, () => drainer);
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(server),
-        syncEngineProvider.overrideWith(() => _Engine(server, () => drainer)),
+        syncEngineProvider.overrideWith(() => next),
         syncClockProvider.overrideWithValue(_TestClock()),
       ],
     );
@@ -214,6 +282,7 @@ class _Landing {
       backoff: const Backoff(jitter: _noJitter),
       isOnline: () => true,
       completion: _Runner(container, others),
+      onTimedWait: next.wakeIn,
       adapters: const [],
     );
   }
@@ -258,6 +327,7 @@ class _Landing {
 
   Future<List<OutboxOp>> ops() => db.select(db.outboxOps).get();
 
+  /// On fake time: drift's own streams do not end there.
   Future<void> emptied() async {
     while ((await ops()).isNotEmpty) {
       await _seconds(1);
@@ -274,6 +344,28 @@ class _Landing {
     await queue(ids, compared: compared);
     drain();
     await emptied();
+    return watch.elapsed;
+  }
+
+  /// Collects the answer `a1` of a request with no operation, as an inline
+  /// send does once its chat was left.
+  Future<Duration> inline({bool viaTether = false}) async {
+    final watch = clock.stopwatch()..start();
+    await finishSubmittedOpenWebUiCompletionHeadlesslyForTest(
+      container,
+      session: ChatCompletionSession.taskSocket(
+        messageId: 'a1',
+        sessionId: 'session-1',
+        conversationId: _chatId,
+        taskId: 'task-1',
+      ),
+      chatId: _chatId,
+      assistantMessageId: 'a1',
+      recoveryAttempts: 6,
+      recoveryDelay: const Duration(seconds: 2),
+      requireDurableSubmittedMarker: false,
+      viaTether: viaTether,
+    );
     return watch.elapsed;
   }
 
@@ -299,11 +391,15 @@ void main() {
     Future<void> Function(_Landing l) body, {
     Map<String, String> rows = const {'a1': ''},
     List<String> chats = const [_chatId],
+    QueryInterceptor? interceptor,
   }) {
     test(
       name,
       () => onFakeTime(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final memory = NativeDatabase.memory();
+        final db = AppDatabase(
+          interceptor == null ? memory : memory.interceptWith(interceptor),
+        );
         for (final chatId in chats) {
           await db
               .into(db.chats)
@@ -342,6 +438,7 @@ void main() {
         try {
           await body(l);
         } finally {
+          l.engine?.wakeIn(null);
           l.container.dispose();
           await db.close();
         }
@@ -364,9 +461,17 @@ void main() {
       in <(String, _Answer, bool?, _Answer?, int, bool)>[
         ('is done', (text: 'Grey.', done: true), true, null, 1, false),
         (
-          'has no mark (before 0.9)',
+          'has no mark (before 0.9), and no task',
           (text: 'Grey.', done: null),
-          true,
+          false,
+          null,
+          2,
+          false,
+        ),
+        (
+          'has no mark, its tasks never readable',
+          (text: 'Grey.', done: null),
+          null,
           null,
           1,
           false,
@@ -410,6 +515,44 @@ void main() {
     check(await l.failed()).isEmpty();
     check(await l.text('a1')).equals('Grey.');
   });
+
+  landing('words with no mark are not the answer while a task runs', (l) async {
+    l.server
+      ..answers = {'a1': (text: 'Gr', done: null)}
+      ..running = true
+      ..at(60, () {
+        l.server
+          ..answers = {'a1': (text: 'Grey.', done: null)}
+          ..running = false;
+      });
+    await l.collect();
+    check(await l.text('a1')).equals('Grey.');
+  });
+
+  for (final (name, mark) in [('cut off', false), ('with no mark', null)]) {
+    landing('an answer $name that keeps the mark this device pushed with its '
+        'placeholder is not failed', (l) async {
+      l.server
+        ..answers = {'a1': (text: 'Grey.', done: mark)}
+        ..keepsPushedMark = true;
+      await l.collect();
+      check(await l.failed()).isEmpty();
+      check(await l.text('a1')).equals('Grey.');
+    });
+  }
+
+  landing(
+    'an answer in a chat kept as a plain list, which stores no rows, is found '
+    'in the copy just read',
+    rows: const {},
+    (l) async {
+      l.server
+        ..answers = done
+        ..plainList = true;
+      await l.inline();
+      check(l.server.readCount).isLessOrEqual(2);
+    },
+  );
 
   for (final (name, tasks) in [
     ('still being written', true),
@@ -484,6 +627,24 @@ void main() {
     check(await l.failed()).isEmpty();
     check(await l.text('a1')).equals('Grey.');
   });
+
+  // The clock says whole seconds: put off at .9 and timed after the next
+  // second began, the op is due later than its pause.
+  landing(
+    'an answer put off late in a second is looked for again',
+    interceptor: _SlowOutbox(),
+    (l) async {
+      l.server
+        ..answers = written
+        ..running = true;
+      finishes(l.server, 60);
+      final into = clock.now().millisecondsSinceEpoch % 1000;
+      await Future<void>.delayed(Duration(milliseconds: 1900 - into));
+      final took = await l.collect();
+      check(took).isLessOrEqual(const Duration(seconds: 80));
+      check(await l.text('a1')).equals('Grey.');
+    },
+  );
 
   landing('Stop leaves the answer the server has begun, and its request only '
       'settles it', (l) async {
@@ -576,6 +737,36 @@ void main() {
     check(await l.text('a1')).equals('Grey.');
   });
 
+  landing('a copy older than what is stored does not make the words read '
+      'before the server stopped the answer', (l) async {
+    l.server
+      ..answers = written
+      ..at(1, () => l.server.stale = true)
+      ..at(40, () {
+        l.server
+          ..answers = done
+          ..stale = false;
+      });
+    await l.collect();
+    check(await l.text('a1')).equals('Grey.');
+  });
+
+  landing('that the server had stopped is known at the next look, when only '
+      'the chat can be read', (l) async {
+    l.server
+      ..answers = written
+      ..at(1, () => l.server.reads = null)
+      // Between two looks.
+      ..at(24, () {
+        l.server
+          ..reads = true
+          ..running = null;
+      });
+    final took = await l.collect();
+    check(await l.text('a1')).equals('Gr');
+    check(took).isLessOrEqual(const Duration(seconds: 45));
+  });
+
   landing('a finished answer is found on a branch the chat no longer shows', (
     l,
   ) async {
@@ -607,6 +798,33 @@ void main() {
       check(await l.failed()).deepEquals(['a2']);
     },
   );
+
+  landing(
+    'a comparison is come back to for five minutes in all, whichever of its '
+    'answers land meanwhile',
+    rows: {'a1': '', 'a2': ''},
+    (l) async {
+      const other = (text: 'Wh', done: false);
+      l.server
+        ..answers = {'a1': (text: 'Gr', done: false), 'a2': other}
+        ..running = true
+        ..at(240, () {
+          l.server.answers = {'a1': (text: 'Grey.', done: true), 'a2': other};
+        });
+      final took = await l.collect(['a1', 'a2'], true);
+      check(await l.failed()).isEmpty();
+      check(took).isLessOrEqual(const Duration(minutes: 5, seconds: 20));
+    },
+  );
+
+  landing('a comparison with no answer left to collect is done', (l) async {
+    await recoverSubmittedOpenWebUiComparison(
+      l.container,
+      owner: captureOpenWebUiCompletionOwner(l.container, chatId: _chatId),
+      assistantMessageIds: const [],
+    );
+    check(l.server.readCount).equals(0);
+  });
 
   landing('one answer left of a comparison is waited for as any other', (
     l,
@@ -642,23 +860,8 @@ void main() {
       l.server
         ..answers = {'a1': (text: 'Gr', done: false)}
         ..running = true;
-      final watch = clock.stopwatch()..start();
-      await finishSubmittedOpenWebUiCompletionHeadlesslyForTest(
-        l.container,
-        session: ChatCompletionSession.taskSocket(
-          messageId: 'a1',
-          sessionId: 'session-1',
-          conversationId: _chatId,
-          taskId: 'task-1',
-        ),
-        chatId: _chatId,
-        assistantMessageId: 'a1',
-        recoveryAttempts: 6,
-        recoveryDelay: const Duration(seconds: 2),
-        requireDurableSubmittedMarker: false,
-        viaTether: true,
-      );
-      check(watch.elapsed).isLessOrEqual(const Duration(seconds: 10));
+      final took = await l.inline(viaTether: true);
+      check(took).isLessOrEqual(const Duration(seconds: 10));
       final row = (await l.db.messagesDao.getMessage(_chatId, 'a1'))!;
       final metadata =
           (jsonDecode(row.payload) as Map<String, dynamic>)['metadata'];

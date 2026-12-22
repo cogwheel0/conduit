@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart' show Provider;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
@@ -32,7 +33,8 @@ abstract interface class RequestCompletionRunner {
 /// network work and therefore must not burn retry/parking budget.
 abstract interface class OutboxDeferralException implements Exception {}
 
-/// A deferral that says how long to leave the op, rather than a second.
+/// A deferral that says how long to leave the op, rather than a second, and
+/// has the outbox drained again as it comes due.
 abstract interface class TimedOutboxDeferral
     implements OutboxDeferralException {
   Duration get retryAfter;
@@ -73,9 +75,11 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
+    void Function(Duration? wait)? onTimedWait,
     Future<void> Function()? testGate,
   }) : _db = db,
        _testGate = testGate,
+       _onTimedWait = onTimedWait,
        _clock = clock,
        _backoff = backoff,
        _isOnline = isOnline,
@@ -114,6 +118,12 @@ class OutboxDrainer {
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
   final Future<void> Function()? _testGate;
+
+  /// Told as each drain ends how long until an op put off for a time of its
+  /// own ([TimedOutboxDeferral]) is due, or null when none waits: the host
+  /// drains again then. Read from the stored ops, so one that came due too
+  /// late for this drain, or was put off before a restart, is not lost.
+  final void Function(Duration? wait)? _onTimedWait;
 
   /// Queue-domain keys currently held by a worker. Claims are serialized through
   /// [_claimTail] so a returned op is reserved in this set before any other
@@ -225,6 +235,26 @@ class OutboxDrainer {
       _draining = false;
       _drained = null;
       drained.complete();
+      await _tellTimedWait();
+    }
+  }
+
+  Future<void> _tellTimedWait() async {
+    final tell = _onTimedWait;
+    if (tell == null) return;
+    try {
+      final due = await _db.outboxDao.earliestTimedDeferral();
+      // The clock says whole seconds, rounded down, and so may be up to one
+      // behind: a wait counted from it ends once the op is due, never before.
+      final seconds = due == null ? 0 : due - _clock.nowEpochSeconds();
+      tell(due == null ? null : Duration(seconds: seconds < 1 ? 1 : seconds));
+    } catch (error, stack) {
+      DebugLogger.error(
+        'timed wait not read',
+        scope: 'outbox/drain',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 
@@ -592,12 +622,11 @@ class OutboxDrainer {
         stackTrace: stack,
         data: {'seq': op.seq, 'kind': kind.name, 'attempts': op.attempts},
       );
-      final seconds = error is TimedOutboxDeferral
-          ? error.retryAfter.inSeconds
-          : 1;
+      final timed = error is TimedOutboxDeferral;
+      final seconds = timed ? error.retryAfter.inSeconds : 1;
       await _db.outboxDao.markDeferred(
         op.seq,
-        error: message,
+        error: timed ? kTimedDeferral : message,
         nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + seconds),
       );
       return;

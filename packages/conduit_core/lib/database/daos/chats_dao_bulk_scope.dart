@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import 'chats_dao.dart';
+import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
 /// Reads one transactional snapshot of what an account-wide server action for
@@ -81,7 +82,10 @@ Future<ServerChatBulkScope> readServerWideBulkScope(
       unsentWork.add('op:$seq:${_digest([id, kind, payload])}');
       if (kind == OutboxKind.requestCompletion.name) {
         queued.add(id);
-        if (row.read<String>('status') == OutboxStatus.inFlight) {
+        final status = row.read<String>('status');
+        if (status == OutboxStatus.inFlight ||
+            (status == OutboxStatus.pending &&
+                requestCompletionSubmitted(payload))) {
           running.add(id);
         }
       } else {
