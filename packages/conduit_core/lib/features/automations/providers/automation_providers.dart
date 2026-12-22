@@ -54,6 +54,9 @@ final class AutomationsOwner {
   final ApiService _api;
   final ApiAuthSnapshot _auth;
   final OpenWebUiCacheOwnershipSnapshot _ownership;
+
+  /// The Open WebUI account (its server config's id) the surface opened in.
+  String get accountId => _api.serverConfig.id;
 }
 
 /// Which tasks the list shows.

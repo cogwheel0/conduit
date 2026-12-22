@@ -34,7 +34,7 @@ import '../settings_pages.dart';
 /// The list of scheduled tasks.
 const scheduledTasksPageId = NativeSheetRoutes.scheduledTasks;
 
-/// Prefix of a task's page; its URI-encoded id follows.
+/// Prefix of a task's page; its key ([_taskPageKey]) follows.
 const scheduledTaskPagePrefix = 'scheduled-task:';
 
 /// Prefix of a task's editor; the URI-encoded task id, or
@@ -68,8 +68,16 @@ const scheduledTaskRunPollLimit = automationRunPollLimit;
 /// An example rule shown in the empty recurrence rule field.
 const _rruleExample = 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9;BYMINUTE=0';
 
-String scheduledTaskPageId(String taskId) =>
-    '$scheduledTaskPagePrefix${Uri.encodeComponent(taskId)}';
+/// The page of task [taskId]: for Open WebUI account [accountId] only when
+/// given, as from a tapped notification, else for the account in use.
+String scheduledTaskPageId(String taskId, {String? accountId}) =>
+    '$scheduledTaskPagePrefix${_taskPageKey(taskId, accountId)}';
+
+/// What a task's page and its rows are told apart by: the URI-encoded task
+/// id, then `?` and the URI-encoded account when the page is for one only.
+String _taskPageKey(String taskId, String? accountId) =>
+    Uri.encodeComponent(taskId) +
+    (accountId == null ? '' : '?${Uri.encodeComponent(accountId)}');
 
 /// The editor of task [taskId], or of a new one when it is null.
 String scheduledTaskEditorPageId(String? taskId) =>
@@ -345,9 +353,24 @@ NativeSheetItemConfig _taskRow(
 
 /// What a task's page holds while it is open, for the account it opened for.
 final class _TaskView {
-  _TaskView(this.taskId, this.owner);
+  _TaskView(this.key, this.owner)
+    : taskId = Uri.decodeComponent(key.split('?').first),
+      accountId = key.contains('?')
+          ? Uri.decodeComponent(key.split('?').last)
+          : null;
 
+  /// The page's [_taskPageKey], which its rows carry.
+  final String key;
   final String taskId;
+
+  /// The only account the page may show, when it is for one.
+  final String? accountId;
+
+  String get pageId => '$scheduledTaskPagePrefix$key';
+
+  /// Whether the page opened with another account in use than its own.
+  bool get foreign =>
+      accountId != null && owner != null && owner!.accountId != accountId;
 
   /// The account the page was opened for. Every request and navigation is
   /// for it only.
@@ -411,8 +434,8 @@ NativeSheetDetailConfig _buildTaskPage(
   _TaskView view,
   _TaskNames names,
 ) {
-  final pageId = scheduledTaskPageId(view.taskId);
-  final key = _taskKey(view.taskId);
+  final pageId = view.pageId;
+  final key = view.key;
   final task = view.task;
   // A read that failed -- the task deleted meanwhile, say -- says so, rather
   // than leave the copy read before as if it were current.
@@ -1268,16 +1291,11 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         unawaited(_refresh());
       }
     } else if (detailId.startsWith(scheduledTaskPagePrefix)) {
-      final taskId = Uri.decodeComponent(
-        detailId.substring(scheduledTaskPagePrefix.length),
-      );
+      final key = detailId.substring(scheduledTaskPagePrefix.length);
       // Another account's page, asked for again: this account's task is
-      // read afresh in its place.
-      if (_stale(_tasks[taskId]?.owner)) _tasks.remove(taskId);
-      final view = _tasks[taskId] ??= _TaskView(
-        taskId,
-        _notifier.captureOwner(),
-      );
+      // read afresh in its place, unless the page is for the other only.
+      if (_stale(_tasks[key]?.owner)) _tasks.remove(key);
+      final view = _tasks[key] ??= _TaskView(key, _notifier.captureOwner());
       await _applyTask(l10n, view);
       // Back from the editor, the page shows what the server holds now.
       if (_gateOpen) unawaited(_loadTask(view));
@@ -1336,11 +1354,10 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       _listShown = false;
       _listNotice = null;
     } else if (detailId.startsWith(scheduledTaskPagePrefix)) {
-      final taskId = Uri.decodeComponent(
-        detailId.substring(scheduledTaskPagePrefix.length),
-      );
       // Its Run Now stops being watched; what it started stays started.
-      _tasks.remove(taskId)?.stopPolling();
+      _tasks
+          .remove(detailId.substring(scheduledTaskPagePrefix.length))
+          ?.stopPolling();
     } else if (detailId.startsWith(scheduledTaskEditorPagePrefix)) {
       // Left, the edit is abandoned.
       _editors
@@ -1599,22 +1616,18 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   );
 
   bool _current(_TaskView view) =>
-      identical(_tasks[view.taskId], view) &&
+      identical(_tasks[view.key], view) &&
       view.owner != null &&
       _notifier.isCurrentOwner(view.owner!);
 
   Future<void> _applyTask(AppLocalizations l10n, _TaskView view) async {
-    if (!identical(_tasks[view.taskId], view)) return;
+    if (!identical(_tasks[view.key], view)) return;
     if (!_gateOpen) {
-      await _surface.applyDetail(
-        _gatePage(l10n, scheduledTaskPageId(view.taskId)),
-      );
+      await _surface.applyDetail(_gatePage(l10n, view.pageId));
       return;
     }
-    if (_stale(view.owner)) {
-      await _surface.applyDetail(
-        _accountChangedPage(l10n, scheduledTaskPageId(view.taskId)),
-      );
+    if (view.foreign || _stale(view.owner)) {
+      await _surface.applyDetail(_accountChangedPage(l10n, view.pageId));
       return;
     }
     _followData();
@@ -1646,6 +1659,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _loadTask(_TaskView view) async {
+    if (view.foreign) return;
     final owner = view.owner;
     if (owner == null) {
       view.loadError = AutomationsOwnerChangedException();
@@ -1660,7 +1674,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         ..requestedRun = null
         ..loadError = null;
     } catch (error) {
-      if (!identical(_tasks[view.taskId], view)) return;
+      if (!identical(_tasks[view.key], view)) return;
       // Failed after another account signed in: the page says so, as it
       // does once it can no longer act, not why the read failed.
       view.loadError = _notifier.isCurrentOwner(owner)
@@ -1738,7 +1752,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       if (!_current(view)) return;
       view.task = task;
     } catch (error) {
-      if (!identical(_tasks[view.taskId], view)) return;
+      if (!identical(_tasks[view.key], view)) return;
       view.error = scheduledTaskErrorText(
         l10n,
         error,
@@ -1790,7 +1804,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
           (_) => _pollRun(l10n, view, baseline),
         );
     } catch (error) {
-      if (!identical(_tasks[view.taskId], view)) return;
+      if (!identical(_tasks[view.key], view)) return;
       view
         ..runPhase = ScheduledTaskRunPhase.idle
         ..error = scheduledTaskErrorText(
@@ -1809,7 +1823,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     _TaskView view,
     AutomationRunBaseline baseline,
   ) async {
-    if (!identical(_tasks[view.taskId], view)) {
+    if (!identical(_tasks[view.key], view)) {
       view.stopPolling();
       return;
     }
@@ -1878,10 +1892,10 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       await _notifier.remove(view.taskId, owner: owner);
       if (!_current(view)) return;
       view.stopPolling();
-      await _surface.closeDetail(scheduledTaskPageId(view.taskId));
+      await _surface.closeDetail(view.pageId);
       return;
     } catch (error) {
-      if (!identical(_tasks[view.taskId], view)) return;
+      if (!identical(_tasks[view.key], view)) return;
       view.error = scheduledTaskErrorText(
         l10n,
         error,
@@ -2257,8 +2271,9 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       await _surface.closeDetail('$scheduledTaskEditorPagePrefix${editor.key}');
       // The task's page, under the editor, shows what the server holds now.
       if (!draft.isNew) {
-        final view = _tasks[draft.original!.id];
-        if (view != null) unawaited(_loadTask(view));
+        for (final view in _tasks.values.toList()) {
+          if (view.taskId == draft.original!.id) unawaited(_loadTask(view));
+        }
       }
       return;
     } catch (error) {
@@ -2308,8 +2323,11 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       }
       return true;
     }
-    final taskId = Uri.decodeComponent(key);
-    final view = _tasks[taskId];
+    final view = _tasks[key];
+    // A row of a page for one account, left since or refused to the one in
+    // use: not the list's row.
+    if (key.contains('?') && (view?.foreign ?? true)) return true;
+    final taskId = view?.taskId ?? Uri.decodeComponent(key);
     final editor = _editors[key];
     // A row of a task's page, or of the list's row for that task.
     switch (field) {

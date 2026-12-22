@@ -576,7 +576,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
         child: SettingsDetailPage(
-          detailId: scheduledTaskPageId(state.pathParameters['id']!),
+          detailId: scheduledTaskPageId(
+            state.pathParameters['id']!,
+            // The account a tapped notification is for (`?account=…`).
+            accountId: state.uri.queryParameters['account'],
+          ),
         ),
       ),
     ),
