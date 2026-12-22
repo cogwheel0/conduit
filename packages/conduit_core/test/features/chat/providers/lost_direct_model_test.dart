@@ -870,6 +870,16 @@ void main() {
     await pumpEventQueue();
     check(selected(app)).identicalTo(first);
 
+    // Both offer it, whichever is listed last, in a list read again.
+    for (final firstLast in [false, true]) {
+      final both = [kept('first', 0), kept('second', 1)];
+      app.discovery.list(firstLast ? both.reversed.toList() : both);
+      await app.container.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)).identicalTo(both.first);
+    }
+
     app.registry.removeProfile('first');
     app.discovery.list([kept('second', 1)]);
     await pumpEventQueue();
