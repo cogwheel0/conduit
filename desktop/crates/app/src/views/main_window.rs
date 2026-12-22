@@ -750,8 +750,14 @@ impl MainWindow {
             }
         } else {
             self.release_side_pane(cx);
-            // Under the area, in the layout: over nothing of it, its own
-            // message box included. A card over it takes them ([`Self::render`]).
+            // Under the page, in the layout: over nothing of it, its own
+            // message box included. Over a terminal's bottom edge instead:
+            // fewer rows would redraw a full-screen program. A card over the
+            // page takes them ([`Self::render`]).
+            let terminal = matches!(
+                self.area_pane.read(cx).item(cx),
+                Some(AreaItem::Terminal(_))
+            );
             let toasts = (!self.approvals.read(cx).has_request(cx))
                 .then(|| toast_dock(&self.stores.toasts, window, cx))
                 .flatten();
@@ -759,8 +765,14 @@ impl MainWindow {
                 .size_full()
                 .flex()
                 .flex_col()
+                .relative()
                 .child(div().flex_1().min_h_0().child(self.area_pane.clone()))
-                .children(toasts.map(|d| d.flex_none().px(px(16.)).pt(px(4.))))
+                .children(toasts.map(|d| {
+                    d.flex_none()
+                        .px(px(16.))
+                        .pt(px(4.))
+                        .when(terminal, |d| d.absolute().bottom_0().left_0())
+                }))
                 .into_any_element()
         };
         let mut frame = MainWindowFrame::new(content)

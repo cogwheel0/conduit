@@ -449,6 +449,13 @@ impl Console {
         self.send(text.as_bytes().to_vec(), cx)
     }
 
+    /// The grid's columns and rows, as the shell was told.
+    #[cfg(test)]
+    pub fn grid(&self) -> (usize, usize) {
+        let size = self.emulator.size();
+        (size.cols, size.rows)
+    }
+
     /// Fits the grid to `size`, telling the shell. Called from paint.
     fn fit(&mut self, size: GridSize, cell: (f32, f32)) {
         if self.emulator.resize(size, cell)

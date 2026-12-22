@@ -38,11 +38,15 @@ fn note(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTest
 /// Draws frames until a message has faded in and reached its place.
 fn drawn(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
     for _ in 0..30 {
-        view.update(vcx, |_, cx| cx.notify());
-        vcx.run_until_parked();
-        vcx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
+        frame_drawn(view, vcx);
     }
+}
+
+fn frame_drawn(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(20));
 }
 
 /// Record Audio with the microphone refused, on the note as the window
@@ -89,4 +93,67 @@ fn a_message_is_drawn_once_wherever_the_window_is(cx: &mut TestAppContext) {
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     drawn(&view, vcx);
     assert!(vcx.debug_bounds("toast").is_some(), "drawn on the chat");
+}
+
+/// In a low window too, a message covers nothing of the note: the text gives
+/// way and its footer stays above the message.
+#[gpui_kit::test]
+fn a_message_covers_nothing_of_a_note_in_a_low_window(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = note(cx);
+    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(480.)));
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
+    });
+    drawn(&view, vcx);
+    let toast = vcx.debug_bounds("toast").expect("the message");
+    let footer = vcx.debug_bounds("note-footer").expect("the note's footer");
+    assert!(
+        footer.bottom() <= toast.top(),
+        "the footer {footer:?} is under the message {toast:?}"
+    );
+}
+
+/// A message comes and goes over a terminal's bottom edge: its rows stay
+/// what the shell was told, at every frame.
+#[gpui_kit::test]
+fn a_message_leaves_the_terminals_rows_alone(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalAttach>(
+        serde_json::from_value(json!({
+            "handle": "handle-avery", "cwd": "/", "supported": true, "portsOpenIn": "preview",
+        }))
+        .unwrap(),
+    );
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(700.)));
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(AreaItem::Terminal("box".into()), cx)
+    });
+    drawn(&view, vcx);
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    drawn(&view, vcx);
+    let console = view.read_with(vcx, |w, cx| {
+        let pane = w.area_pane.read(cx).shown_terminal(cx).expect("a terminal");
+        pane.read(cx).console.clone()
+    });
+    let grid = |vcx: &mut VisualTestContext| console.read_with(vcx, |c, _| c.grid());
+    let before = grid(vcx);
+    assert_ne!(before, (80, 24), "the console was never fitted");
+    let mut seen = std::collections::BTreeSet::new();
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
+    });
+    for frame in 0..60 {
+        if frame == 30 {
+            assert!(vcx.debug_bounds("toast").is_some(), "never drawn");
+            stores.toasts.update(vcx, |t, cx| {
+                let id = t.toasts[0].id;
+                t.dismiss(id, cx)
+            });
+        }
+        frame_drawn(&view, vcx);
+        seen.insert(grid(vcx));
+    }
+    assert!(vcx.debug_bounds("toast").is_none(), "never left");
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [before]);
 }
