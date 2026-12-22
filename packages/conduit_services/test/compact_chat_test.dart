@@ -259,9 +259,10 @@ void main() {
     },
   );
 
-  for (final (name, submitted, reason) in [
-    ('the server still answers', true, 'responseRunning'),
-    ('waits to be sent', false, 'unsavedChanges'),
+  for (final (name, submitted, stopped, reason) in [
+    ('the server still answers', true, false, 'responseRunning'),
+    ('stopped as the server answered it', true, true, 'unsavedChanges'),
+    ('waits to be sent', false, false, 'unsavedChanges'),
   ]) {
     test('a queued message $name: Compact says so, and asks nothing', () async {
       await signIn();
@@ -274,6 +275,7 @@ void main() {
           assistantMessageId: 'glaze-a2',
           model: 'kiln-model',
           submitted: submitted,
+          stopped: stopped,
         ).toJson(),
       );
       // Not due while Compact sends what waits.

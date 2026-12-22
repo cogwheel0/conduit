@@ -2477,8 +2477,11 @@ final class ChatsService {
         account.require('compacting the chat');
         _refuseWhileAnswering(chatId);
         final pending = await database.outboxDao.pendingForChat(current);
-        // One the server has accepted waits only for its answer.
-        if (pending.any((op) => requestCompletionSubmitted(op.payload))) {
+        // One the server has accepted waits only for its answer, unless a Stop
+        // reached it: that one is only still to be settled here.
+        if (pending.any(
+          (op) => requestCompletionSubmitted(op.payload, unstopped: true),
+        )) {
           throw _responseRunning;
         }
         if (pending.isNotEmpty ||
