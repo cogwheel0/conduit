@@ -189,26 +189,43 @@ Future<void> _openImageViewer({
   }
 
   if (!context.mounted) return;
-  final aspectRatio = _decodedAspectRatioOf(context);
-  await Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      opaque: false,
-      fullscreenDialog: true,
-      transitionDuration: const Duration(milliseconds: 250),
-      reverseTransitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (context, animation, secondaryAnimation) =>
-          FullScreenImageViewer(
-            items: items,
-            initialIndex: initialIndex,
-            initialEntry: initialEntry,
-            initialAspectRatio: aspectRatio,
-            heroTag: heroTag,
-          ),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-          FadeTransition(opacity: animation, child: child),
+  await _pushImageViewer(
+    context,
+    FullScreenImageViewer(
+      items: items,
+      initialIndex: initialIndex,
+      initialEntry: initialEntry,
+      initialAspectRatio: _decodedAspectRatioOf(context),
+      heroTag: heroTag,
     ),
   );
 }
+
+/// Shows the server's image file [fileId], which has no thumbnail on the
+/// page, full screen.
+Future<void> showImageFile(BuildContext context, String fileId) =>
+    _pushImageViewer(
+      context,
+      FullScreenImageViewer(
+        items: [ImageViewerItem(attachmentId: fileId)],
+        heroTag: 'linked-image-$fileId',
+      ),
+    );
+
+Future<void> _pushImageViewer(
+  BuildContext context,
+  FullScreenImageViewer viewer,
+) => Navigator.of(context).push(
+  PageRouteBuilder<void>(
+    opaque: false,
+    fullscreenDialog: true,
+    transitionDuration: const Duration(milliseconds: 250),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (context, animation, secondaryAnimation) => viewer,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+        FadeTransition(opacity: animation, child: child),
+  ),
+);
 
 class _NativeViewerFiles {
   const _NativeViewerFiles(this.directory, this.files, this.initialIndex);
