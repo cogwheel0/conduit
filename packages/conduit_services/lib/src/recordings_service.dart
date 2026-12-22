@@ -87,8 +87,22 @@ final class RecordingsService {
     );
     final store = context.store;
     if (store == null) return const RecordingList(stored: false);
-    return RecordingList(recordings: await _rows(store, context));
+    return RecordingList(
+      recordings: await _listed(store, context, openChat: target.openChat),
+    );
   }
+
+  /// What a list answers. The app's own composer stores a recording before
+  /// it asks for the microphone, so of its open chat's ([openChat]) only
+  /// those that hold audio are listed, as its message box lists them.
+  Future<List<RecordingDto>> _listed(
+    ComposerDraftStore store,
+    ComposerDraftContext context, {
+    required bool openChat,
+  }) async => [
+    for (final row in await _rows(store, context))
+      if (!openChat || row.byteCount > 0) row,
+  ];
 
   Future<List<RecordingDto>> _rows(
     ComposerDraftStore store,
@@ -263,7 +277,9 @@ final class RecordingsService {
       }
     }
     await store.recordings.discard(ref.id);
-    return RecordingList(recordings: await _rows(store, context));
+    return RecordingList(
+      recordings: await _listed(store, context, openChat: ref.openChat),
+    );
   }
 
   /// Recording [ref] as 16 kHz mono WAV.

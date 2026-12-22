@@ -126,11 +126,11 @@ void main() {
       for (final scope in ['hermes:$identity', 'hermes:other-connection']) {
         await db.composerDraftsDao.saveDraft(scope: scope, chatId: 'local:hermes_session-1', content: 'Three paper kites', updatedAt: 1);
         await db.composerRecordingsDao.create(id: scope, scope: scope, chatId: 'local:hermes_session-1', createdAt: 1);
-        await db.composerRecordingsDao.append(scope, Uint8List(2));
       }
     });
+    await pumpDatabaseOperation(tester, () => deleteHermesSession(widgetRef, 'session-1'));
+
     await pumpDatabaseOperation(tester, () async {
-      await deleteHermesSession(widgetRef, 'session-1');
       expectSync(await db.composerDraftsDao.readDraft('hermes:$identity', 'local:hermes_session-1'), isNull);
       expectSync(await db.composerRecordingsDao.watch('hermes:$identity', 'local:hermes_session-1').first, isEmpty);
       expectSync(await db.composerDraftsDao.readDraft('hermes:other-connection', 'local:hermes_session-1'), isNotNull);

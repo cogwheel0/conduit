@@ -220,4 +220,65 @@ void main() {
       },
     );
   }
+
+  testWidgets('a recording with no audio yet is listed only while it records', (
+    tester,
+  ) async {
+    const ComposerDraftContext owner = (
+      owner: (
+        backend: 'example',
+        account: 'example',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: 'chat',
+      chatId: 'paper',
+      store: null,
+      temporary: false,
+    );
+    Future<void> show({required int bytes, String? recording}) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            composerDraftContextProvider.overrideWithValue(owner),
+            composerRecordingsProvider(owner).overrideWith(
+              (ref) => Stream.value([
+                ComposerRecording(
+                  id: 'new',
+                  scope: 'chat',
+                  chatId: 'paper',
+                  createdAt: 1,
+                  byteCount: bytes,
+                ),
+              ]),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ComposerRecordings(
+                owner: owner,
+                activeId: recording,
+                onInsert: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    // Made, while the microphone is still asked for.
+    await show(bytes: 0);
+    expect(find.textContaining('·'), findsNothing);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+
+    await show(bytes: 0, recording: 'new');
+    expect(find.text('Recording... · 0:00'), findsOneWidget);
+
+    await show(bytes: 64000);
+    expect(find.text('Saved Recording · 0:02'), findsOneWidget);
+  });
 }

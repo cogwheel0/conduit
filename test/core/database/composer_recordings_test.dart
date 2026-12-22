@@ -121,30 +121,6 @@ void main() {
     },
   );
 
-  test('a recording is listed once it holds audio, not while the microphone '
-      'is asked for', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    await addChat(db, 'birch');
-    final store = ComposerDraftStore(db).recordings;
-    Future<List<String>> listed() async => [
-      for (final row in await store.watch('chat', 'birch').first) row.id,
-    ];
-    final writer = await store.begin(
-      id: 'first',
-      scope: 'chat',
-      chatId: 'birch',
-      onFailure: () => fail('write'),
-    );
-    addTearDown(writer.close);
-    expect(await listed(), isEmpty);
-
-    writer.add(Uint8List.fromList([1, 2]));
-    await writer.flush();
-
-    expect(await listed(), ['first']);
-  });
-
   test('audio-only drafts follow remaps and exact chat deletion', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

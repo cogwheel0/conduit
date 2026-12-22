@@ -275,7 +275,13 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
               ref.invalidate(composerRecordingsProvider(widget.owner)),
         ),
       ),
-      data: (items) {
+      data: (stored) {
+        // One is stored before the microphone is asked for, and holds nothing
+        // until it is heard.
+        final items = [
+          for (final item in stored)
+            if (item.byteCount > 0 || item.id == widget.activeId) item,
+        ];
         if (items.isEmpty) return const SizedBox.shrink();
         return ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 200),
