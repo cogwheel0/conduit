@@ -6251,7 +6251,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     if (mounted) setState(() {});
     try {
-      await _recordingSession?.close();
+      if (_recordingSession case final earlier?) {
+        try {
+          await earlier.close();
+        } catch (_) {
+          // Its last words are still only in memory, and the notice with their
+          // Retry may be gone.
+          _showRecordingSaveFailure(earlier);
+          return;
+        }
+      }
       final ok = await _voiceInputService.initialize();
       if (!mounted || generation != _voiceStartGeneration) return;
       if (!ok) {
