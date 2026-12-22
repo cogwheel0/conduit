@@ -38,7 +38,15 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -88,6 +96,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../support/native_platform_views.dart';
 
+part 'folder_page_hermes_files.dart';
 part 'folder_page_project_api.dart';
 
 void main() {
@@ -847,68 +856,7 @@ void main() {
     FlutterError.onError = originalFlutterErrorOnError;
   });
 
-  // A file taken for Hermes, sent with another model, is refused before the
-  // folder's draft gives way to a new chat: the user stays here with it.
-  testWidgets(
-    'a send refused for a file taken for Hermes stays in the folder',
-    (tester) async {
-      final originalErrorWidgetBuilder = ErrorWidget.builder;
-      final originalFlutterErrorOnError = FlutterError.onError;
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox.shrink());
-        ErrorWidget.builder = originalErrorWidgetBuilder;
-        FlutterError.onError = originalFlutterErrorOnError;
-      });
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      const image = 'data:image/png;base64,AQID';
-      final prepared = markHermesFile(
-        FileUploadState(
-          file: File('/folder-test/chart.png'),
-          fileName: 'chart.png',
-          fileSize: 3,
-          progress: 1,
-          status: FileUploadStatus.completed,
-          fileId: image,
-          isImage: true,
-          base64DataUrl: image,
-        ),
-      );
-      final container = _createContainer(
-        folders: const [Folder(id: 'work', name: 'Work')],
-        api: _ProjectApi(null, const {}),
-        isAuthenticated: true,
-        database: db,
-        extraOverrides: [attachedFilesProvider.overrideWith(_Tray.new)],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(_buildHarnessFromContainer(container));
-      await tester.pumpAndSettle();
-      // Attached once the folder's fresh draft is open, as a pick would be.
-      (container.read(attachedFilesProvider.notifier) as _Tray).put(prepared);
-      await tester.pump();
-
-      final composer = tester.widget<ModernChatInput>(
-        find.byType(ModernChatInput),
-      );
-      await tester.runAsync(() async {
-        final result = composer.onSendMessage('What does the chart show?');
-        if (result is Future) await result;
-      });
-      await tester.pumpAndSettle();
-
-      expect(
-        NavigationService.router.routerDelegate.currentConfiguration.uri.path,
-        '/folder/work',
-      );
-      expect(find.byType(ModernChatInput), findsOneWidget);
-      expect(find.text(kHermesFilesOnlyForHermesModelsMessage), findsOneWidget);
-      final chats = await tester.runAsync(
-        () => db.chatsDao.watchChatList().first,
-      );
-      expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
-    },
-  );
+  hermesFileTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -2549,6 +2497,24 @@ void main() {
 
           await expectTurnAdmittedInWorkOnce(tester);
           expect(NavigationService.currentRoute, '/elsewhere');
+        });
+
+        testWidgets('a page with Project Settings open takes the user to the '
+            'chat once they close it', (tester) async {
+          await sendHeld(tester);
+          await openSheet(tester);
+          final prompt = key('folder-project-system-prompt');
+          await tester.enterText(prompt, 'Not saved yet');
+
+          await release(tester);
+
+          await expectTurnAdmittedInWorkOnce(tester);
+          expect(NavigationService.currentRoute, '/folder/work');
+          expect(find.text('Not saved yet'), findsOneWidget);
+
+          Navigator.of(tester.element(prompt)).pop();
+          await settle(tester);
+          expect(NavigationService.currentRoute, '/chat');
         });
 
         testWidgets('a page kept behind another route does not take the user '
